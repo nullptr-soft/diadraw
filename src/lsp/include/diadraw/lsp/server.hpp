@@ -53,6 +53,8 @@ class Server {
   /// True once `shutdown` was requested.
   [[nodiscard]] bool shutting_down() const { return shutdown_; }
   /// Set once `exit` arrived: 0 after `shutdown`, 1 otherwise (as LSP asks).
+  /// How many times it parsed a document's text: once per open or change, which tests guard.
+  [[nodiscard]] std::size_t parse_count() const { return parses_; }
   [[nodiscard]] std::optional<int> exit_code() const { return exit_code_; }
 
  private:
@@ -63,12 +65,17 @@ class Server {
     std::string library_key;
     std::optional<LibraryContext> libraries;
     std::vector<library::UnresolvedLibrary> unresolved;
+    /// What the text is parsed with for its libraries on disk (library::parse_options).
+    std::optional<dsl::ParseOptions> options;
   };
 
   void respond(const Json& id, Json result);
   void respond_error(const Json& id, int code, const std::string& message);
   void notify(const std::string& method, Json params);
   void update_libraries(Document& doc, const std::string& uri);
+  void update_libraries(Document& doc, const std::string& uri, const std::optional<std::vector<LibraryUse>>& uses);
+  /// Parses the text, with its libraries once they are resolved (update_libraries).
+  void parse(Document& doc, const std::string& uri);
   void publish(const std::string& uri, Document& doc);
 
   Send send_;
@@ -76,6 +83,7 @@ class Server {
   std::map<std::string, Document, std::less<>> documents_;
   bool shutdown_ = false;
   std::optional<int> exit_code_;
+  std::size_t parses_ = 0;
 };
 
 }  // namespace dd::lsp

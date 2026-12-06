@@ -20,7 +20,9 @@ export function defaultAlias(name: string): string {
 }
 
 /** A model that uses the given libraries, for asking the core for their palette. */
-const using = (libraries: readonly { name: string; version: string; alias: string }[]): Model =>
+export const using = (
+  libraries: readonly { name: string; version: string; alias: string }[],
+): Model =>
   ({
     elements: {},
     relationships: {},

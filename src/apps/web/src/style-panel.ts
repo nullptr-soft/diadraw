@@ -1,23 +1,31 @@
 import type { DocumentFields } from './style-fields';
 import { BUILT_IN_THEMES } from './style-fields';
-import type { StyleBlocksControl, ThemeNodesControl } from './controls';
+import type { StyleBlocksControl } from './controls';
 import { typingIn } from './controls';
 
 const FIELDS: readonly {
   key: keyof DocumentFields;
   label: string;
   /** The control: a theme name to type or pick, unless given. */
-  control?: 'dd-style-blocks' | 'dd-theme-keys' | 'dd-theme-nodes';
+  control?: 'dd-style-blocks' | 'dd-theme-keys';
   hint?: string;
+  /** The suggestions a name field offers: the themes unless given. */
+  list?: 'dd-notations';
   /** In the section of the declared theme the view is drawn with. */
   declared?: boolean;
 }[] = [
   { key: 'theme', label: 'Theme', hint: 'a built-in theme such as dark or ocean, or a new name' },
   { key: 'viewTheme', label: "This view's theme", hint: "the document's" },
+  {
+    key: 'viewNotation',
+    label: "This view's notation",
+    hint: "the libraries' own",
+    list: 'dd-notations',
+  },
   { key: 'styles', label: 'Style blocks', control: 'dd-style-blocks' },
   { key: 'extends', label: 'Extends', hint: 'default', declared: true },
   { key: 'themeKeys', label: 'Theme keys', control: 'dd-theme-keys', declared: true },
-  { key: 'themeNodes', label: 'Node colours', control: 'dd-theme-nodes', declared: true },
+  { key: 'themeRules', label: 'Rules', control: 'dd-style-blocks', declared: true },
 ];
 
 /**
@@ -28,30 +36,25 @@ const FIELDS: readonly {
  * panel.
  *
  * The themes are fields that suggest the themes there are; the style blocks are a list, each with
- * a selector and the visual style editor; a declared theme's keys and node colours are colour
+ * a selector and the visual style editor, as are a declared theme's rules; its keys are colour
  * wells (controls.ts).
  */
 export class StylePanel extends HTMLElement {
   #fields: DocumentFields | undefined;
   /** Theme names to suggest besides the built-in ones. */
   themes: readonly string[] = [];
+  /** The libraries' notations a view can pick (`alias.name` and its label). */
+  notations: readonly { readonly ref: string; readonly label: string }[] = [];
 
   /** What the style blocks' selector pickers offer (field-editors.ts selectorChoices). */
   set selectors(selectors: readonly string[]) {
     this.#selectors = selectors;
-    const blocks = this.querySelector<StyleBlocksControl>('dd-style-blocks');
-    if (blocks) blocks.selectors = selectors;
-  }
-
-  /** What the node colours' kind picker offers. */
-  set kinds(kinds: readonly string[]) {
-    this.#kinds = kinds;
-    const nodes = this.querySelector<ThemeNodesControl>('dd-theme-nodes');
-    if (nodes) nodes.kinds = kinds;
+    // The document's blocks and the declared theme's rules.
+    for (const blocks of this.querySelectorAll<StyleBlocksControl>('dd-style-blocks'))
+      blocks.selectors = selectors;
   }
 
   #selectors: readonly string[] = [];
-  #kinds: readonly string[] = [];
 
   connectedCallback(): void {
     if (this.childElementCount) return;
@@ -61,17 +64,17 @@ export class StylePanel extends HTMLElement {
     this.innerHTML = `
       <div class="inspector-head"><strong>Theme and styles</strong></div>
       <datalist id="dd-themes"></datalist>
+      <datalist id="dd-notations"></datalist>
       ${FIELDS.map(
         (f) =>
           `${f.key === 'extends' ? '<div class="inspector-head" data-declared><strong class="theme-title"></strong></div>' : ''}
           ${
             f.control
               ? `<div class="field" ${f.declared ? 'data-declared' : ''}>${f.label}<${f.control} data-field="${f.key}"></${f.control}></div>`
-              : `<label ${f.declared ? 'data-declared' : ''}>${f.label}<input data-field="${f.key}" list="dd-themes" placeholder="${f.hint ?? ''}" spellcheck="false"></label>`
+              : `<label ${f.declared ? 'data-declared' : ''}>${f.label}<input data-field="${f.key}" list="${f.list ?? 'dd-themes'}" placeholder="${f.hint ?? ''}" spellcheck="false"></label>`
           }`,
       ).join('')}`;
     this.selectors = this.#selectors;
-    this.kinds = this.#kinds;
     this.addEventListener('change', (e) => {
       if ((e.target as HTMLElement).dataset.field) this.#commit();
     });
@@ -112,10 +115,17 @@ export class StylePanel extends HTMLElement {
     this.querySelector('#dd-themes')!.innerHTML = names
       .map((n) => `<option value="${n}">`)
       .join('');
+    const notations = this.querySelector('#dd-notations')!;
+    notations.replaceChildren();
+    for (const n of this.notations) {
+      const option = document.createElement('option');
+      option.value = n.ref;
+      option.label = n.label;
+      notations.append(option);
+    }
     for (const el of this.querySelectorAll<HTMLElement>('[data-declared]'))
       el.hidden = !fields.declared;
     this.querySelector('.theme-title')!.textContent = `Theme ${fields.declared}`;
-    if (!sameTheme) this.querySelector<ThemeNodesControl>('dd-theme-nodes')!.forget();
     for (const f of FIELDS) {
       const input = this.#field(f.key);
       if (!all && typingIn(input) && (!f.declared || sameTheme)) continue;

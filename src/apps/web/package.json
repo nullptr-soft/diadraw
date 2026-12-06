@@ -1,6 +1,6 @@
 {
   "name": "@diadraw/web",
-  "version": "0.0.8",
+  "version": "0.0.10",
   "description": "DiaDraw web app built with Web Components on the C++ core (WebAssembly): text pane beside an editable canvas.",
   "type": "module",
   "private": true,

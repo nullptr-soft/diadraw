@@ -1,14 +1,14 @@
 // Component view: an event-driven order platform with a message bus.
 model {
   platform = system "Order platform" {
-    gateway   = container "API gateway" tech "Envoy"
-    orders    = container "Order service" tech "Go"
-    billing   = container "Billing service" tech "Kotlin"
-    stock     = container "Inventory service" tech "Rust"
-    bus       = container "Event bus" tech "Kafka" shape queue
-    ordersDb  = container "Orders DB" tech "Postgres" shape cylinder
-    stockDb   = container "Inventory DB" tech "Redis" shape cylinder
-    reporting = container "Reporting" tech "dbt"
+    gateway   = container "API gateway" classifier "Envoy"
+    orders    = container "Order service" classifier "Go"
+    billing   = container "Billing service" classifier "Kotlin"
+    stock     = container "Inventory service" classifier "Rust"
+    bus       = queue "Event bus" classifier "Kafka"
+    ordersDb  = database "Orders DB" classifier "Postgres"
+    stockDb   = database "Inventory DB" classifier "Redis"
+    reporting = container "Reporting" classifier "dbt"
   }
 
   platform.gateway -> platform.orders "routes"
@@ -19,7 +19,7 @@ model {
   platform.stock -> platform.stockDb "reserves"
   platform.billing -> platform.bus "PaymentCaptured"
   platform.bus -> platform.orders "PaymentCaptured"
-  platform.bus --> platform.reporting "all events"
+  platform.bus ->> platform.reporting "all events"
 }
 
 view services of platform {

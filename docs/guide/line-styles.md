@@ -1,9 +1,11 @@
 # Line ends and line styles
 
-A relationship's arrow (`->`, `-->`, `<->`) gives the usual look: a solid or dashed line with a
+A relationship's arrow (`->`, `->>`, `<->`) gives the usual look: a solid or dashed line with a
 filled arrowhead. When a diagram follows a notation, such as UML, an entity-relationship model
-or a data flow, the ends and the line itself carry meaning. Give the relationship a style to pick
-them, on one line or for every line with a tag.
+or a data flow, the ends and the line itself carry meaning. A relationship kind brings its
+notation (`book -[uml.inherits]-> item`, see [Relationship kinds](../dsl.md#relationship-kinds));
+for anything else, give the relationship a style to pick them, on one line or for every line of a
+kind or with a tag.
 
 ## Picking them in the app
 
@@ -20,27 +22,34 @@ Select a line. The **Style** section of the properties panel has a control for e
 - **Routing** draws the line at right angles, **Curved** bends it smoothly through its bend
   points and **Rounded corners** rounds off its corners.
 
-Each control writes one key into the relationship's `style "…"` and leaves the rest of your text
-as it was. Setting a control back to its default removes its key again.
+Each control writes one key into the style block that names the line (`style places { … }`) and
+leaves the rest of your text as it was. Setting a control back to its default removes its key
+again. A line needs a name for that: give it one in the Name field first.
 
 ## Writing them in the text
 
-The same keys go in `style "key=value;…"` after the relationship:
+The same keys go in a style block that names the line:
 
 ```
+style places { startArrow ERmandOne endArrow ERzeroToMany }
+style notifies { dashed true dashPattern "1 3" endArrow open curved true }
+
 model {
   customer = process "Customer"
   order = process "Order"
-  customer -> order "places" style "startArrow=ERmandOne;endArrow=ERzeroToMany"
-  order -> customer "notifies" style "dashed=1;dashPattern=1 3;endArrow=open;curved=1"
+  places = customer -> order "places"
+  notifies = order -> customer "notifies"
 }
 ```
 
-To style every line with a tag, use a style block instead (see
+A line imported from draw.io keeps draw.io's `style "key=value;…"` on its declaration instead.
+
+To style every line of a kind or with a tag, use a style block instead (see
 [Styles and themes](styles-and-themes.md)):
 
 ```
-style relationship tag "async" { dashed true dashPattern "1 3" endArrow open }
+style relationship async { dashPattern "1 3" endArrow open }
+style relationship tag "legacy" { stroke "#999999" }
 ```
 
 ### Ends
@@ -72,7 +81,7 @@ Without `startArrow`, a line has no start end unless it is written with `<->`. W
 
 | Key                             | Effect                                                                     |
 | ------------------------------- | -------------------------------------------------------------------------- |
-| `dashed=1`                      | dashes the line (as `-->` does)                                            |
+| `dashed=1`                      | dashes the line (as `->>` does)                                            |
 | `dashPattern=…`                 | the dashes: `1 3` dotted, `3 3` short, `12 6` long, `8 3 1 3` dash and dot |
 | `double=1`                      | two lines with the background between them                                 |
 | `strokeWidth=…`                 | the width, 1.25 by default                                                 |
@@ -91,6 +100,6 @@ A `dashPattern` only shows on a dashed line; the app's Line style control sets b
 - The gap in a double line is painted in the page's background colour, so where a double line
   crosses a filled group or container the gap shows the page colour.
 - On export to draw.io, the ends, `dashPattern`, `curved` and `rounded` go with the line;
-  `double` does not, as draw.io draws double lines as a different kind of edge.
-- When importing from draw.io, the ends come over, but an edge's curves, rounded corners and
+  `double` does not, as draw.io draws double lines as a different kind of line.
+- When importing from draw.io, the ends come over, but a line's curves, rounded corners and
   dash pattern do not yet, so imported pages look as they did before this was added.

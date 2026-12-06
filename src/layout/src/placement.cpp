@@ -26,10 +26,6 @@ namespace {
 constexpr double kInf = std::numeric_limits<double>::infinity();
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kRootPadding = 12;
-// Container padding, as in the layered engine's final picture: room for the title on top.
-constexpr double kPadTop = 32, kPadSide = 16, kPadBottom = 16;
-
-double round2(double v) { return js_round(v * 100) / 100; }
 
 /// An edge between two members of a level, after lifting.
 struct LevelEdge {
@@ -78,7 +74,8 @@ class Frame {
     std::vector<Box> abs(g_.nodes.size());
     std::function<void(int, Point)> place = [&](int v, Point origin) {
       abs[v] = Box{origin.x + rel_[v].x, origin.y + rel_[v].y, rel_[v].width, rel_[v].height};
-      for (int k : kids_[v]) place(k, {abs[v].x + kPadSide, abs[v].y + kPadTop});
+      const ContainerPadding pad = container_padding(g_.nodes[v].header);
+      for (int k : kids_[v]) place(k, {abs[v].x + pad.left, abs[v].y + pad.top});
     };
     for (int r : roots_) place(r, {kRootPadding, kRootPadding});
 
@@ -109,13 +106,16 @@ class Frame {
       } else if (own != own_routes_.end() && !e.source_port && !e.target_port &&
                  !engine_routed.count(own->second.first)) {
         engine_routed.insert(own->second.first);
-        Point origin = parent_[s] < 0 ? Point{kRootPadding, kRootPadding}
-                                      : Point{abs[parent_[s]].x + kPadSide, abs[parent_[s]].y + kPadTop};
+        Point origin{kRootPadding, kRootPadding};
+        if (parent_[s] >= 0) {
+          const ContainerPadding pad = container_padding(g_.nodes[parent_[s]].header);
+          origin = {abs[parent_[s]].x + pad.left, abs[parent_[s]].y + pad.top};
+        }
         for (const auto& p : own->second.second) r.points.push_back({origin.x + p.x, origin.y + p.y});
         label_on_last = true;
       } else if (routing_ == Routing::Orthogonal || e.routing == EdgeRouting::Orthogonal || e.source_port ||
                  e.target_port) {
-        r.points = route_edge(sb, tb, obstacles, port_side(s, e.source_port), port_side(t, e.target_port));
+        r.points = route_line(e, sb, tb, obstacles, port_side(s, e.source_port), port_side(t, e.target_port));
       } else {
         Point sc{sb.x + sb.width / 2, sb.y + sb.height / 2};
         Point tc{tb.x + tb.width / 2, tb.y + tb.height / 2};
@@ -174,7 +174,8 @@ class Frame {
         sizes.push_back({g_.nodes[m].width, g_.nodes[m].height});
       } else {
         Size inner = level(m);
-        sizes.push_back({inner.width + 2 * kPadSide, inner.height + kPadTop + kPadBottom});
+        const ContainerPadding pad = container_padding(g_.nodes[m].header);
+        sizes.push_back({inner.width + pad.left + pad.right, inner.height + pad.top + pad.bottom});
       }
     }
     if (members.empty()) return {0, 0};
@@ -656,11 +657,16 @@ Geometry force_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
 
 Geometry graph_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& hints, const Geometry* previous) {
   const std::string& algorithm = graph.options.algorithm;
-  if (algorithm == "tree") return tree_layout(graph, hints);
-  if (algorithm == "grid") return grid_layout(graph, hints);
-  if (algorithm == "radial") return radial_layout(graph, hints);
-  if (algorithm == "force") return force_layout(graph, hints);
-  return layered_layout(graph, hints, true, previous);
+  const bool own_engine = algorithm == "tree" || algorithm == "grid" || algorithm == "radial" || algorithm == "force";
+  if (!own_engine) return layered_layout(graph, hints, true, previous);
+  GroupOptions options;
+  options.straight = algorithm == "radial" || algorithm == "force";
+  return layout_around_groups(graph, [&](const LayoutGraph& rest) {
+    return algorithm == "tree"     ? tree_layout(rest, hints)
+           : algorithm == "grid"   ? grid_layout(rest, hints)
+           : algorithm == "radial" ? radial_layout(rest, hints)
+                                   : force_layout(rest, hints);
+  }, options);
 }
 
 }  // namespace dd

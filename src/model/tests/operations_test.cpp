@@ -11,20 +11,17 @@ namespace {
 
 Element shop_el() { return make_element("shop", "system", "Shop"); }
 Element web_el() { return make_element("shop.web", "container", "Web app", "shop"); }
-Element db_el() {
-  auto e = make_element("shop.db", "container", "Orders DB", "shop");
-  e.ports.push_back({"sql", PortSide::North});
-  return e;
-}
+Element db_el() { return make_element("shop.db", "container", "Orders DB", "shop"); }
+Element sql_el() { return make_element("shop.db.sql", "port", "sql", "shop.db"); }
 Element customer_el() { return make_element("customer", "person", "Customer"); }
 Relationship writes() {
-  return make_relationship("r1", {"shop.web", {}}, {"shop.db", "sql"}, "writes");
+  return make_relationship("r1", {"shop.web"}, {"shop.db.sql"}, "writes");
 }
-Relationship places() { return make_relationship("r2", {"customer", {}}, {"shop.web", {}}); }
+Relationship places() { return make_relationship("r2", {"customer"}, {"shop.web"}); }
 
 Model base_model() {
   return build({op::AddElement{shop_el()}, op::AddElement{web_el()}, op::AddElement{db_el()},
-                op::AddRelationship{writes()}});
+                op::AddElement{sql_el()}, op::AddRelationship{writes()}});
 }
 
 }  // namespace
@@ -47,6 +44,19 @@ TEST(ApplyOperation, RejectsDuplicateIdsAndMissingParents) {
   EXPECT_TRUE((contains(apply_error(Model{}, op::AddElement{web_el()}), "Parent \"shop\"")));
 }
 
+TEST(ApplyOperation, KeepsAPortOnAnOwnersEdgeAndEmpty) {
+  auto model = base_model();
+  EXPECT_TRUE((contains(apply_error(model, op::AddElement{make_element("loose", "port")}), "needs a parent")));
+  auto inside = make_element("shop.db.sql.x", "process", "X", "shop.db.sql");
+  EXPECT_TRUE((contains(apply_error(model, op::AddElement{inside}), "holds nothing")));
+  auto db = db_el();
+  db.kind = "port";
+  EXPECT_TRUE((contains(apply_error(model, op::UpdateElement{db}), "holds nothing")));
+  auto web = web_el();
+  web.kind = "port";
+  EXPECT_TRUE(apply_ok(model, op::UpdateElement{web}).model.elements.find("shop.web")->kind == "port");
+}
+
 TEST(ApplyOperation, RenamesAnElementAndInvertsToTheOldName) {
   auto model = build({op::AddElement{shop_el()}});
   auto [renamed, inverse] = apply_ok(model, op::RenameElement{"shop", "Store"});
@@ -55,11 +65,12 @@ TEST(ApplyOperation, RenamesAnElementAndInvertsToTheOldName) {
 }
 
 TEST(ApplyOperation, AddsARelationshipOnlyBetweenExistingElementsAndPorts) {
-  auto model = build({op::AddElement{shop_el()}, op::AddElement{web_el()}, op::AddElement{db_el()}});
+  auto model = build({op::AddElement{shop_el()}, op::AddElement{web_el()}, op::AddElement{db_el()},
+                      op::AddElement{sql_el()}});
   EXPECT_TRUE((*apply_ok(model, op::AddRelationship{writes()}).model.relationships.find("r1") == writes()));
   EXPECT_TRUE((contains(apply_error(model, op::AddRelationship{places()}), "Endpoint \"customer\"")));
-  auto bad_port = make_relationship("r3", {"shop.web", "nope"}, {"shop.db", {}});
-  EXPECT_TRUE((contains(apply_error(model, op::AddRelationship{bad_port}), "Port \"shop.web.nope\"")));
+  auto bad_port = make_relationship("r3", {"shop.web.nope"}, {"shop.db"});
+  EXPECT_TRUE((contains(apply_error(model, op::AddRelationship{bad_port}), "Endpoint \"shop.web.nope\"")));
 }
 
 TEST(ApplyOperation, RemovesARelationshipAndRestoresItOnInverse) {
@@ -71,7 +82,7 @@ TEST(ApplyOperation, RemovesARelationshipAndRestoresItOnInverse) {
 
 TEST(ApplyOperation, CascadesElementRemovalToDescendantsAndRelationshipsAndUndoesItExactly) {
   auto model = build({op::AddElement{customer_el()}, op::AddElement{shop_el()},
-                      op::AddElement{web_el()}, op::AddElement{db_el()},
+                      op::AddElement{web_el()}, op::AddElement{db_el()}, op::AddElement{sql_el()},
                       op::AddRelationship{writes()}, op::AddRelationship{places()}});
   auto [removed, inverse] = apply_ok(model, op::RemoveElement{"shop"});
   EXPECT_TRUE((removed.elements.keys() == std::vector<std::string>{"customer"}));
@@ -174,6 +185,10 @@ TEST(GroupViewAndHintOperations, LibrariesUseRefuseATakenAliasUnuseBackToNone) {
   ASSERT_TRUE(model.libraries.has_value());
   EXPECT_TRUE(model.libraries->size() == 1);
   EXPECT_TRUE((contains(apply_error(model, op::UseLibrary{aws, {}}), "already in use")));
+  // A selector reads these words as keywords.
+  EXPECT_TRUE(contains(apply_error(Model{}, op::UseLibrary{{"aws-icons", "^1", "tag"}, {}}), "keyword in a selector"));
+  EXPECT_TRUE(
+      contains(apply_error(Model{}, op::UseLibrary{{"aws-icons", "^1", "relationship"}, {}}), "keyword in a selector"));
   auto back = apply_ok(model, inverse).model;
   EXPECT_FALSE(back.libraries.has_value());
 }
@@ -216,23 +231,174 @@ TEST(Operations, RouteHintsGoWithTheirRelationshipAndComeBackOnUndo) {
   EXPECT_TRUE(kinds(*gone.model.views.find("v")) == only_pin_at);
 }
 
-TEST(Operations, RemovingAnElementStripsItFromSequenceStepsFramesIncluded) {
+TEST(Operations, RemovingAnElementStripsItFromScenarioStepsFramesIncluded) {
   auto model = build({op::AddElement{make_element("a", "person")},
                       op::AddElement{make_element("b", "system")},
                       op::AddElement{make_element("c", "system")}});
-  View v = make_view("seq");
-  v.layout.algorithm = "sequence";
-  v.sequence = std::vector<SequenceItem>{
-      SequenceMessage{"a", "b", "hi", MessageStyle::Sync},
+  Scenario s{"login", "Log in", {
+      SequenceMessage{.from = "a", .to = "b", .label = "hi", .style = MessageStyle::Sync},
       SequenceFrame{FrameKind::Alt,
-                    {FrameSection{"ok", {SequenceMessage{"b", "c", {}, MessageStyle::Async},
-                                         SequenceMessage{"a", "b", {}, MessageStyle::Reply}}}}},
-  };
-  model = apply_ok(model, op::AddView{v}).model;
+                    {FrameSection{"ok", {SequenceMessage{.from = "b", .to = "c", .style = MessageStyle::Async},
+                                         SequenceMessage{.from = "a", .to = "b", .style = MessageStyle::Reply}}}}},
+  }};
+  model = apply_ok(model, op::AddScenario{s}).model;
   auto removed = apply_ok(model, op::RemoveElement{"c"});
-  const auto& seq = *removed.model.views.find("seq")->sequence;
+  const auto& seq = removed.model.scenarios.find("login")->steps;
   ASSERT_TRUE(seq.size() == 2);
   const auto& frame = std::get<SequenceFrame>(seq[1]);
   EXPECT_TRUE(frame.sections[0].items.size() == 1);
   EXPECT_TRUE(apply_ok(removed.model, removed.inverse).model == model);
+}
+
+// A scenario is in the elements' namespace, steps name elements, and a view draws one.
+TEST(Operations, AScenarioSharesTheElementsNames) {
+  auto model = build({op::AddElement{make_element("a", "person")}, op::AddElement{make_element("b", "system")}});
+  EXPECT_TRUE(contains(apply_error(model, op::AddScenario{{"a", "A", {}}}), "is an element"));
+  EXPECT_TRUE(contains(apply_error(model, op::AddScenario{{"s", "S", {SequenceMessage{.from = "a", .to = "x"}}}}),
+                       "\"x\""));
+  model = apply_ok(model, op::AddScenario{{"s", "S", {SequenceMessage{.from = "a", .to = "b"}}}}).model;
+  EXPECT_TRUE(contains(apply_error(model, op::AddElement{make_element("s", "process")}), "is a scenario"));
+  View v = make_view("v");
+  v.scenario = "s";
+  model = apply_ok(model, op::AddView{v}).model;
+  // Removing the scenario takes its views; undo brings both back.
+  auto removed = apply_ok(model, op::RemoveScenario{"s"});
+  EXPECT_FALSE(removed.model.views.contains("v"));
+  EXPECT_TRUE(apply_ok(removed.model, removed.inverse).model == model);
+}
+
+// A scenario declared in an element moves with it, and its steps follow renamed elements.
+TEST(Operations, ARenameCarriesScenariosAlong) {
+  auto model = build({op::AddElement{make_element("shop", "system")},
+                      op::AddElement{make_element("shop.web", "container", "Web", "shop")},
+                      op::AddScenario{{"shop.buy", "Buy", {SequenceActivation{true, "shop.web"}}}}});
+  View v = make_view("v");
+  v.scenario = "shop.buy";
+  model = apply_ok(model, op::AddView{v}).model;
+  auto [renamed, inverse] = apply_ok(model, op::ChangeElementId{"shop", "store", {}, {}, {}});
+  const Scenario* s = renamed.scenarios.find("store.buy");
+  ASSERT_TRUE(s != nullptr);
+  EXPECT_EQ(std::get<SequenceActivation>(s->steps[0]).element, "store.web");
+  EXPECT_EQ(renamed.views.find("v")->scenario, std::optional<std::string>("store.buy"));
+  EXPECT_TRUE(apply_ok(renamed, inverse).model == model);
+}
+
+// Removing an element takes the scenarios declared in it and their views; undo restores them in
+// an order that applies.
+TEST(Operations, RemovingAnElementTakesItsScenariosAndUndoBringsThemBack) {
+  auto model = build({op::AddElement{make_element("shop", "system")},
+                      op::AddElement{make_element("shop.web", "container", "Web", "shop")},
+                      op::AddElement{make_element("u", "person")},
+                      op::AddScenario{{"shop.buy", "Buy", {SequenceMessage{.from = "u", .to = "shop.web"}}}},
+                      op::AddScenario{{"talk",
+                                       "Talk",
+                                       {SequenceMessage{.from = "u", .to = "shop.web"}, SequenceActivation{true, "u"}}}}});
+  View v = make_view("v");
+  v.scenario = "shop.buy";
+  model = apply_ok(model, op::AddView{v}).model;
+  auto [removed, inverse] = apply_ok(model, op::RemoveElement{"shop"});
+  EXPECT_FALSE(removed.scenarios.contains("shop.buy"));
+  EXPECT_FALSE(removed.views.contains("v"));
+  ASSERT_TRUE(removed.scenarios.contains("talk"));
+  EXPECT_EQ(removed.scenarios.find("talk")->steps.size(), 1u);  // the message to shop.web is gone
+  EXPECT_TRUE(apply_ok(removed, inverse).model == model);
+}
+
+// A rename that would give a scenario the id of an element or of another scenario is refused, and
+// so is a scenario with a bad name or in no element.
+TEST(Operations, ScenarioIdsStayUnique) {
+  auto model = build({op::AddElement{make_element("shop", "system")}, op::AddElement{make_element("store", "system")},
+                      op::AddElement{make_element("shop.buy", "container", "Buy", "shop")},
+                      op::AddScenario{{"store.buy", "Buy", {}}}, op::AddScenario{{"pay", "Pay", {}}}});
+  EXPECT_TRUE(contains(apply_error(model, op::ChangeElementId{"shop", "store", {}, {}, {}}), "already exists"));
+  auto nested = build({op::AddElement{make_element("a", "system")}, op::AddElement{make_element("b", "system")},
+                       op::AddElement{make_element("b.x", "container", "X", "b")}, op::AddScenario{{"a.x", "X", {}}}});
+  EXPECT_TRUE(contains(apply_error(nested, op::ChangeElementId{"b", "a", {}, {}, {}}), "already exists"));
+  EXPECT_FALSE(apply_operation(model, op::AddScenario{{"nope.s", "S", {}}}).ok());
+  EXPECT_FALSE(apply_operation(model, op::AddScenario{{"2nd", "S", {}}}).ok());
+  View both = make_view("w", std::string("shop"));
+  both.scenario = "pay";
+  EXPECT_TRUE(contains(apply_error(model, op::AddView{both}), "of a scenario and of an element"));
+  model = apply_ok(model, op::AddView{make_view("w")}).model;
+  View missing = make_view("w");
+  missing.scenario = "nope";
+  EXPECT_TRUE(contains(apply_error(model, op::ReplaceView{missing}), "not found"));
+  EXPECT_TRUE(contains(apply_error(model, op::ReplaceView{both}), "of a scenario and of an element"));
+}
+
+namespace {
+
+StyleRule rule_for(std::string kind, std::string shape = "") {
+  StyleRule rule;
+  rule.kind = std::move(kind);
+  if (!shape.empty()) rule.style.set("shape", std::move(shape));
+  rule.style.set("fill", "#ff0000");
+  return rule;
+}
+
+}  // namespace
+
+TEST(ApplyOperation, ARenameTakesAStyleBlockThatNamesTheElementAlong) {
+  Model model = build({op::AddElement{shop_el()}, op::AddElement{web_el()}, op::AddStyleRule{rule_for("shop.web"), {}}});
+  auto [renamed, inverse] = apply_ok(model, op::ChangeElementId{"shop.web", "shop.site", {}, {}, {}});
+  EXPECT_EQ(renamed.styles[0].kind, std::optional<std::string>("shop.site"));
+  auto [back, again] = apply_ok(renamed, inverse);
+  EXPECT_TRUE(back.styles == model.styles);
+}
+
+// A block whose name is an element and a kind in use styles both; the rename leaves it with the
+// kind, and undoing the rename gives the same model.
+TEST(ApplyOperation, ARenameLeavesAStyleBlockWithAKindInUse) {
+  Model model = build({op::AddElement{make_element("process", "component", "P")},
+                       op::AddElement{make_element("b", "process", "B")}, op::AddStyleRule{rule_for("process"), {}}});
+  auto [renamed, inverse] = apply_ok(model, op::ChangeElementId{"process", "p2", {}, {}, {}});
+  EXPECT_EQ(renamed.styles[0].kind, std::optional<std::string>("process"));
+  auto [back, again] = apply_ok(renamed, inverse);
+  EXPECT_TRUE(back.styles == model.styles);
+}
+
+// Renaming an element to the name of a block no element uses as a kind would make the block
+// name the element, and renaming it back would take the block along. With an element of that
+// kind, the block stays the kind's both ways.
+TEST(ApplyOperation, ARenameDoesNotTakeTheNameOfAStyleBlock) {
+  Model model = build({op::AddElement{make_element("a", "component", "A")}, op::AddStyleRule{rule_for("container"), {}}});
+  EXPECT_TRUE(contains(apply_error(model, op::ChangeElementId{"a", "container", {}, {}, {}}), "style block"));
+  model = build({op::AddElement{make_element("a", "component", "A")}, op::AddElement{make_element("b", "container", "B")},
+                 op::AddStyleRule{rule_for("container"), {}}});
+  auto [renamed, inverse] = apply_ok(model, op::ChangeElementId{"a", "container", {}, {}, {}});
+  EXPECT_EQ(renamed.styles[0].kind, std::optional<std::string>("container"));
+  auto [back, again] = apply_ok(renamed, inverse);
+  EXPECT_TRUE(back.styles == model.styles);
+}
+
+// Taking the block onto a kind in use would style every element of that kind, and undo could not
+// tell the block apart from one written for the kind.
+TEST(ApplyOperation, ARenameOntoAKindInUseIsRefusedWhileABlockNamesTheElement) {
+  Model model = build({op::AddElement{make_element("x", "component", "X")}, op::AddElement{make_element("b", "process", "B")},
+                       op::AddStyleRule{rule_for("x"), {}}});
+  EXPECT_TRUE(contains(apply_error(model, op::ChangeElementId{"x", "process", {}, {}, {}}), "kind in use"));
+}
+
+TEST(ApplyOperation, AStyleBlockShapeIsAName) {
+  EXPECT_TRUE(contains(apply_error(Model{}, op::AddStyleRule{rule_for("container", "two words"), {}}), "Shape"));
+  (void)apply_ok(Model{}, op::AddStyleRule{rule_for("container", "acme.queue"), {}});
+}
+
+// The element's id beats its kind, and an id with a tag beats the id alone, whatever the order.
+TEST(RuleShape, TheMostSpecificRuleGivesTheShape) {
+  Element e = make_element("shop.db", "container", "DB", "shop");
+  e.tags = {"legacy"};
+  StyleRule tagged = rule_for("shop.db", "hexagon");
+  tagged.tag = "legacy";
+  std::vector<StyleRule> rules{tagged, rule_for("shop.db", "cylinder"), rule_for("container", "ellipse")};
+  Element drawn = e;
+  apply_rule_shape(rules, drawn);
+  EXPECT_EQ(drawn.shape, std::optional<std::string>("hexagon"));
+  rules.erase(rules.begin());
+  drawn = e;
+  apply_rule_shape(rules, drawn);
+  EXPECT_EQ(drawn.shape, std::optional<std::string>("cylinder"));
+  e.shape = "rect";  // the element's own shape wins
+  apply_rule_shape(rules, e);
+  EXPECT_EQ(e.shape, std::optional<std::string>("rect"));
 }

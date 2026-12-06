@@ -10,15 +10,18 @@ namespace dd::dsl {
 namespace {
 
 constexpr std::string_view kKeywords[] = {
-    "use",     "as",          "model",       "view",       "of",       "group",      "port",   "tech",
+    "use",     "as",          "model",       "view",       "of",       "group",      "classifier",
     "shape",   "tag",         "description", "include",    "exclude",  "layout",     "direction",
     "spacing", "pin",         "at",          "below",      "above",    "left",       "right",  "up",
-    "down",    "align",       "horizontally", "vertically", "order",   "north",      "south",  "east",
-    "west",    "style",       "prop",        "size",       "route",    "via",        "from",   "to",
-    "sequence", "activate",   "deactivate",  "over",       "divider",  "delay",      "ref",
+    "down",    "align",       "horizontally", "vertically", "order",
+    "style",       "prop",        "size",       "route",    "via",        "from",   "to",
+    "scenario", "activate",   "deactivate",  "over",       "divider",  "delay",      "ref",
     "autonumber", "alt",      "opt",         "loop",       "par",      "critical",   "break",  "else",
-    "note",    "theme",       "relationship", "extends",
-    "text",    "box",         "around",      "rotate",
+    "note",    "theme",       "relationship", "extends",    "kind",
+    "text",    "box",         "around",      "rotate",     "multiplicity", "on",    "compartment", "source",
+    "target",  "navigable",   "not",         "composite",  "shared",       "owned", "qualifier",
+    "in", "new", "lost", "found", "destroy", "coregion", "continuation", "invariant", "time", "duration", "before", "seq", "strict", "neg", "assert", "ignore", "consider",
+    "connector", "notation",
 };
 
 bool keyword(std::string_view w) {
@@ -153,6 +156,13 @@ std::vector<Token> highlight(std::string_view text) {
         emit(line_start + start, line_start + i, TokenKind::String);
         continue;
       }
+      // `#2` in `route a -> b #2`: which of the lines from a to b.
+      if (at(i) == '#' && digit(at(i + 1))) {
+        ++i;
+        while (digit(at(i))) ++i;
+        emit(line_start + start, line_start + i, TokenKind::Number);
+        continue;
+      }
       {
         std::size_t k = i + (at(i) == '-' ? 1 : 0);
         if (digit(at(k))) {
@@ -165,6 +175,28 @@ std::vector<Token> highlight(std::string_view text) {
           emit(line_start + start, line_start + i, TokenKind::Number);
           continue;
         }
+      }
+      if (starts(i, "-[") || starts(i, "<-[")) {
+        // `-[uml.inherits]->`: the arrow's ends are operators, the name between them a kind.
+        i += at(i) == '<' ? 3 : 2;
+        emit(line_start + start, line_start + i, TokenKind::Operator);
+        while (at(i) == ' ' || at(i) == '\t') ++i;  // `-[ async ]->` parses too
+        std::size_t k = i;
+        while (word_start(at(k))) {
+          while (word_char(at(k))) ++k;
+          if (at(k) != '.' || !word_start(at(k + 1))) break;
+          ++k;
+        }
+        if (k > i) {
+          emit(line_start + i, line_start + k, TokenKind::Kind);
+          i = k;
+        }
+        while (at(i) == ' ' || at(i) == '\t') ++i;
+        if (starts(i, "]->")) {
+          emit(line_start + i, line_start + i + 3, TokenKind::Operator);
+          i += 3;
+        }
+        continue;
       }
       if (starts(i, "-->") || starts(i, "->>") || starts(i, "<->")) {
         i += 3;
@@ -201,7 +233,7 @@ std::vector<Token> highlight(std::string_view text) {
           while (k < line.size())
             if (std::size_t n = space_at(line, k)) k += n;
             else break;
-          if (starts(k, "->") || starts(k, "-->") || starts(k, "<->")) {
+          if (starts(k, "->") || starts(k, "-->") || starts(k, "<->") || starts(k, "-[") || starts(k, "<-[")) {
             kind = TokenKind::Name;
           } else {
             kind = TokenKind::Kind;

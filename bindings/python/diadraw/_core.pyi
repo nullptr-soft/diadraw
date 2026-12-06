@@ -61,7 +61,8 @@ class Document:
     def to_source(self) -> str:
         """The model as canonical DiaDraw source."""
     def resolve_view(self, view: str) -> dict[str, Any]:
-        """The elements, relationships and groups a view shows, as a dict."""
+        """The elements, relationships and groups a view shows, as a dict; lines it draws as connectors are
+        under "connectors" (relationship, label, and whether the source and the target end get one)."""
 
 DocumentLike = str | Model | Document
 

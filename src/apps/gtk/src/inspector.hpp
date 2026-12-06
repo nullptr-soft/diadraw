@@ -3,7 +3,7 @@
 // to `committed` (elements) or `committed_relationship`, which turn them into a text change
 // through dd::host::Document::update.
 //
-// Kind, Shape and Tech are entries with a list to pick from, Tags are chips, Style is the visual
+// Kind, Shape and Classifiers are entries with a list to pick from, Tags are chips, Style is the visual
 // style editor, Properties a key/value table (field_controls.hpp); each writes the field's text.
 //
 // While a field is typed in, `check` (or `check_relationship`) says which fields the edit would
@@ -40,11 +40,11 @@ class Inspector : public Gtk::Box {
   void show_fields(const std::optional<dd::host::ElementFields>& fields);
   /// The same for a relationship.
   void show_fields(const std::optional<dd::host::RelationshipFields>& fields);
-  /// What Kind, Shape, Tech and Tags offer (Document::choices).
+  /// What Kind, Shape, Classifiers and Tags offer (Document::choices).
   void set_choices(const dd::host::FieldChoices& choices);
   /// For scripted tests: types `value` into the field `key` of the panel shown (an element's id,
-  /// kind, name, technology, shape, tags, description, style, props, shared-styles; a relationship's
-  /// name, label, technology, arrow, tags, style, props) and commits it; `style.<key>` sets one
+  /// kind, name, classifiers, shape, tags, description, style, props, shared-styles; a relationship's
+  /// name, label, classifiers, arrow, tags, style, props) and commits it; `style.<key>` sets one
   /// key in the style editor as its control would. False when hidden or the key is unknown.
   bool set_field(const std::string& key, const std::string& value);
   /// For scripted tests (`enter`): types `value` into the text field `key` as set_field does, without
@@ -63,8 +63,10 @@ class Inspector : public Gtk::Box {
     std::vector<std::string> choices;
     /// A control of field_controls.hpp; for a ChoiceEntry, `entry` is its entry.
     FieldControl* control = nullptr;
-    /// Which list a ChoiceEntry offers: kinds, shapes or technologies.
+    /// Which list a ChoiceEntry offers: kinds, shapes, relationship kinds or multiplicities.
     std::string list;
+    /// Under the Facts field: what the item's kind declares (`facts_hint`), hidden when nothing.
+    Gtk::Label* hint = nullptr;
   };
   /// The fields of one kind of item, in a box of their own.
   template <class Fields>
@@ -102,6 +104,8 @@ class Inspector : public Gtk::Box {
   Panel<dd::host::RelationshipFields> relationship_;
   bool filling_ = false;
   std::vector<dd::editor::FieldProblem> invalid_;
+  /// The last choices given, for the multiplicities of the line shown.
+  dd::host::FieldChoices choices_;
 };
 
 }  // namespace dd::gtk

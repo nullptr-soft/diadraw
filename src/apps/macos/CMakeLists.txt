@@ -16,6 +16,7 @@ add_executable(diadraw_macos MACOSX_BUNDLE
   src/DDDocument.mm
   src/DDCanvasView.mm
   src/DDInspector.mm
+  src/DDStepsPanel.mm
   src/DDStylePanel.mm
   src/DDStyleEditor.mm
   src/DDPropertiesTable.mm
@@ -73,7 +74,7 @@ install(TARGETS diadraw_macos BUNDLE DESTINATION . COMPONENT app)
 if(DIADRAW_BUILD_TESTS)
   foreach(name gestures undo inspector styles relationship-inspector reconnect style-editor grid fit multi-select views
                rename rename-inspector invalid-fields clear-canvas format
-               folding)
+               folding notation ports connectors flowchart uml steps er er-inspector)
     add_test(NAME macos_${name}
              COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/../shell-tests/run.sh" "$<TARGET_FILE:diadraw_macos>" ${name})
     set_tests_properties(macos_${name} PROPERTIES LABELS gui TIMEOUT 60)

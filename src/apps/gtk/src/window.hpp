@@ -16,6 +16,7 @@
 #include "canvas_view.hpp"
 #include "cloud_dialog.hpp"
 #include "inspector.hpp"
+#include "steps_panel.hpp"
 #include "style_panel.hpp"
 #include "text_folds.hpp"
 #include "host/document.hpp"
@@ -46,8 +47,12 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   void zoom_actual();
   void export_as(const std::string& extension);
   void add_element(const std::string& kind);
+  /// Add Port: a port on `owner`, selected; false when none was added.
+  bool add_port(const std::string& owner);
   /// Adds view `id` and shows it; renames or removes the view on the canvas.
   void new_view(const std::string& id);
+  /// Open Inside: shows the view of `element`, adding one when there is none.
+  void open_inside(const std::string& element);
   void rename_view(const std::string& id);
   void remove_view();
   /// Clear Canvas: makes the diagram empty as one undo step. ask_clear_canvas asks first when
@@ -64,6 +69,10 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   /// Rename Element…: asks for a new name for the element named at the text cursor (when the text
   /// has the focus) or the one selected on the canvas.
   void ask_rename_element();
+  /// Draw as Connectors…: asks for the label of the selected line's connectors, starting from the
+  /// one it has or a free one. set_connector draws a line as connectors, or with nullopt as a line.
+  void ask_connector_label();
+  void set_connector(std::string relationship, std::optional<std::string> label);
 
   /// Runs a test script (see DIADRAW_SCRIPT in main.cpp) and returns its log.
   std::string run_script(const std::string& script);
@@ -113,6 +122,8 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   CanvasView canvas_;
   Inspector inspector_;
   StylePanel style_panel_;
+  /// The steps of the scenario a sequence view draws, below the properties.
+  StepsPanel steps_;
   /// What the properties panel says while several items are selected.
   Gtk::Label panel_note_;
   Gtk::ScrolledWindow inspector_scroll_;

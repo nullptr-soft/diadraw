@@ -23,8 +23,8 @@ namespace {
 const std::string kSource = R"(// Shop, container level
 theme brand extends dark {
   background "#101418"
-  edge "#9aa5b1"   // lines
-  node person { fill "#08427b" stroke "#052e56" }
+  style relationship { stroke "#9aa5b1" }   // lines
+  style person { fill "#08427b" stroke "#052e56" }
 }
 
 theme brand
@@ -101,6 +101,14 @@ TEST(StyleBlocks, OneLineBlocksStayOnOneLine) {
   EXPECT_NE(u.source.find("style tag \"external\" { dashed true }"), std::string::npos) << u.source;
 }
 
+TEST(StyleBlocks, AnAddedOrChangedOnOffKeyIsWrittenTrueOrFalse) {
+  StyleRule r = rule(kSource, 1);
+  r.style = Style{{"fill", "#999999"}, {"dashed", "0"}, {"bold", "1"}};
+  auto u = update(op::UpdateStyleRule{1, r});
+  EXPECT_NE(u.source.find("style tag \"external\" { fill \"#999999\" dashed false bold true }"), std::string::npos)
+      << u.source;
+}
+
 TEST(StyleBlocks, ChangingTheSelectorKeepsTheBody) {
   StyleRule r = rule(kSource, 1);
   r.kind = "container";
@@ -115,11 +123,11 @@ TEST(StyleBlocks, AddedBlocksJoinTheOthers) {
   r.tag = "async";
   r.style = Style{{"dashed", "1"}};
   auto u = update(op::AddStyleRule{r, std::nullopt});
-  EXPECT_NE(u.source.find("{ fill \"#999999\" dashed true }\n\nstyle relationship tag \"async\" {\n  dashed 1\n}\n\nmodel"),
+  EXPECT_NE(u.source.find("{ fill \"#999999\" dashed true }\n\nstyle relationship tag \"async\" {\n  dashed true\n}\n\nmodel"),
             std::string::npos)
       << u.source;
   u = update(op::AddStyleRule{r, 0});
-  EXPECT_NE(u.source.find("theme brand\n\nstyle relationship tag \"async\" {\n  dashed 1\n}\n\nstyle container {"),
+  EXPECT_NE(u.source.find("theme brand\n\nstyle relationship tag \"async\" {\n  dashed true\n}\n\nstyle container {"),
             std::string::npos)
       << u.source;
 }
@@ -165,8 +173,10 @@ TEST(StyleBlocks, RefusesWhatCannotBeWritten) {
   EXPECT_FALSE(apply_operation(model, op::AddStyleRule{r, std::nullopt}).ok());
   r.style = Style{};
   r.target = StyleTarget::Relationships;
-  r.kind = "container";
+  r.kind = "my kind";
   EXPECT_FALSE(apply_operation(model, op::AddStyleRule{r, std::nullopt}).ok());
+  r.kind = "uml.inherits";  // a relationship rule may name a relationship kind
+  EXPECT_TRUE(apply_operation(model, op::AddStyleRule{r, std::nullopt}).ok());
   EXPECT_FALSE(apply_operation(model, op::RemoveStyleRule{7}).ok());
 }
 
@@ -194,32 +204,30 @@ TEST(Themes, AViewPicksItsOwnTheme) {
 TEST(Themes, UpdatingADeclarationTouchesOnlyWhatChanged) {
   ThemeDef t = theme(kSource, 0);
   t.base = "mono";
-  t.values.set("edge", "#cccccc");
+  t.rules[0].style.set("stroke", "#cccccc");
   t.values.set("fontFamily", "IBM Plex Sans, sans-serif");
-  t.nodes[0].second.set("text", "#ffffff");
+  t.rules[1].style.set("fontColor", "#ffffff");
   auto u = update(op::UpdateTheme{t});
   EXPECT_NE(u.source.find(R"(theme brand extends mono {
   background "#101418"
-  edge "#cccccc"   // lines
-  node person { fill "#08427b" stroke "#052e56" text "#ffffff" }
+  style relationship { stroke "#cccccc" }   // lines
+  style person { fill "#08427b" stroke "#052e56" fontColor "#ffffff" }
   fontFamily "IBM Plex Sans, sans-serif"
 })"),
             std::string::npos)
       << u.source;
 }
 
-TEST(Themes, NodeBlocksComeAndGo) {
+TEST(Themes, RulesComeAndGo) {
   ThemeDef t = theme(kSource, 0);
-  t.nodes.clear();
-  t.nodes.emplace_back("container", Style{{"fill", "#1168bd"}});
+  t.rules.pop_back();
+  t.rules.push_back({StyleTarget::Elements, std::string("container"), std::nullopt, Style{{"fill", "#1168bd"}}});
   t.base.reset();
   auto u = update(op::UpdateTheme{t});
   EXPECT_NE(u.source.find(R"(theme brand {
   background "#101418"
-  edge "#9aa5b1"   // lines
-  node container {
-    fill "#1168bd"
-  }
+  style relationship { stroke "#9aa5b1" }   // lines
+  style container { fill "#1168bd" }
 })"),
             std::string::npos)
       << u.source;
@@ -331,7 +339,7 @@ std::optional<Operation> random_style_operation(const Model& model, std::mt19937
       t.name = "theme" + tag + "x" + std::to_string(model.themes.size());
       if (chance(60)) t.base = chance(50) ? "dark" : "mono";
       if (chance(70)) t.values.set("background", "#10" + tag + "418");
-      if (chance(50)) t.nodes.emplace_back(kinds[pick(kinds.size())], Style{{"fill", "#1168bd"}});
+      if (chance(50)) t.rules.push_back({StyleTarget::Elements, kinds[pick(kinds.size())], std::nullopt, Style{{"fill", "#1168bd"}}});
       return op::AddTheme{t, chance(50) ? std::optional(pick(model.themes.size() + 1)) : std::nullopt};
     }
     case 5:
@@ -342,13 +350,10 @@ std::optional<Operation> random_style_operation(const Model& model, std::mt19937
       ThemeDef t = model.themes[pick(model.themes.size())];
       if (chance(30)) t.base = chance(30) ? std::nullopt : std::optional<std::string>("mono");
       t.values = random_style(t.values);
-      for (auto& [kind, look] : t.nodes) look = random_style(look);
-      if (chance(30) && !t.nodes.empty()) t.nodes.erase(t.nodes.begin() + static_cast<std::ptrdiff_t>(pick(t.nodes.size())));
-      if (chance(40)) {
-        std::string kind = "k" + tag;
-        if (std::none_of(t.nodes.begin(), t.nodes.end(), [&](const auto& p) { return p.first == kind; }))
-          t.nodes.emplace_back(kind, Style{{"stroke", "#222222"}});
-      }
+      for (auto& rule : t.rules) rule.style = random_style(rule.style);
+      if (chance(30) && !t.rules.empty()) t.rules.erase(t.rules.begin() + static_cast<std::ptrdiff_t>(pick(t.rules.size())));
+      if (chance(40)) t.rules.push_back({chance(30) ? StyleTarget::Relationships : StyleTarget::Elements, std::nullopt,
+                                         "t" + tag, Style{{"stroke", "#222222"}}});
       return op::UpdateTheme{t};
     }
   }
@@ -382,4 +387,13 @@ TEST(StyleEditsProperty, RandomEditsParseBackToTheExpectedModel) {
   }
   EXPECT_GT(total, 600);
   EXPECT_GT(static_cast<double>(minimal) / total, 0.95);
+}
+
+TEST(StyleBlocks, TheFirstBlockGoesAfterTheKindsItMayName) {
+  const std::string source = "theme dark\n\nkind phase = process {}\n\nmodel {\n  a = phase\n}\n";
+  StyleRule r;
+  r.kind = "phase";
+  r.style = Style{{"fill", "#438dd5"}};
+  auto u = update(op::AddStyleRule{r, std::nullopt}, source);
+  EXPECT_EQ(u.source, "theme dark\n\nkind phase = process {}\n\nstyle phase {\n  fill \"#438dd5\"\n}\n\nmodel {\n  a = phase\n}\n");
 }

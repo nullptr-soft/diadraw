@@ -8,11 +8,11 @@ view checkout {
   layout fixed
   pin web at 40, 40 size 160, 70
   pin db at 320, 200
-  route "writes" via 380, 90
+  route writes via 380, 90
 }
 ```
 
-`pin … at X, Y` setzt die linke obere Ecke eines Kastens auf einen Punkt; `size W, H` legt Breite und Höhe fest (ohne diese Angabe richtet sich die Größe nach der Beschriftung). `route "id" via X, Y …` führt die Knickpunkte einer Linie auf, die über die [ID der Beziehung](relationships.md#beziehungs-ids) angegeben wird. Elemente ohne `pin` stehen in einer Reihe unter den fixierten Elementen.
+`pin … at X, Y` setzt die linke obere Ecke eines Kastens auf einen Punkt; `size W, H` legt Breite und Höhe fest (ohne diese Angabe richtet sich die Größe nach der Beschriftung). `route writes via X, Y …` führt die Knickpunkte einer Linie auf; die Linie wird über ihren Namen angegeben oder über ihre Enden, `route web -> db` (siehe [Routen über Namen](relationships.md#routen-über-namen)). Elemente ohne `pin` stehen in einer Reihe unter den fixierten Elementen.
 
 Das alles kannst du als Text schreiben – oder einfach auf der Zeichenfläche zeichnen.
 
@@ -47,12 +47,12 @@ Wähle eine einzelne Linie aus. Auf ihr erscheinen Griffe:
 Beim Loslassen enthält die `route` der Linie alle Knickpunkte in ihrer Reihenfolge:
 
 ```
-  route "writes" via 380, 90 380, 150
+  route writes via 380, 90 380, 150
 ```
 
 Ein vorhandenes `from` oder `to` bleibt erhalten (also die Stelle, an der die Linie aus einem Kasten austritt oder in ihn eintritt). Hat eine Route weder Knickpunkte noch `from` oder `to`, wird sie entfernt und die Linie wieder gerade gezeichnet.
 
-Eine unbenannte Beziehung erhält ihre Route über die abgeleitete ID, etwa `route "web->db"`. Änderst du die Endpunkte der Beziehung oder löschst du eine parallele Beziehung, ändert sich diese ID und die Route greift nicht mehr. [Benenne die Beziehung](relationships.md#wann-sich-ein-name-lohnt) deshalb, wenn du ihre Linie von Hand formst: `writes = web -> db`.
+Eine unbenannte Beziehung wird über ihre Enden geführt, etwa `route web -> db`, mit `#2` für die zweite von zwei Linien zwischen ihnen. Beim Neuverbinden oder Löschen einer Linie auf der Zeichenfläche, oder wenn sie ein- oder beidseitig wird, werden die Routen umgeschrieben, deren Nummer sich ändert. Änderst du die Enden aber von Hand oder ordnest parallele Linien um, greift die Route womöglich nicht mehr oder landet auf einer anderen Linie. [Benenne die Beziehung](relationships.md#wann-sich-ein-name-lohnt) deshalb, wenn du ihre Linie von Hand formst: `writes = web -> db`.
 
 ## Was sich im Text ändert
 

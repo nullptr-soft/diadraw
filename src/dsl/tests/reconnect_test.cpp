@@ -37,7 +37,7 @@ SourceUpdate reconnect(const std::string& source, const RelationshipId& id, End 
   return std::move(*r);
 }
 
-Endpoint to(const std::string& element, std::optional<std::string> port = {}) { return {element, port}; }
+Endpoint to(const std::string& element) { return {element}; }
 
 const Relationship& rel(const SourceUpdate& u, const std::string& id) {
   const Relationship* r = u.result.model.relationships.find(id);
@@ -53,14 +53,14 @@ TEST(Reconnect, RewritesOnlyTheMovedEnd) {
   web    = container "Web"
   api    = container "API"
   legacy = container "Legacy API"
-  web -> legacy "REST" tech "HTTPS"  // to be migrated
+  web -> legacy "REST" classifier "HTTPS"  // to be migrated
 }
 )";
   auto r = reconnect(src, "web->legacy", End::Target, to("api"));
   EXPECT_TRUE(r.minimal);
   ASSERT_EQ(r.edits.size(), 1u);
   EXPECT_EQ(r.edits[0].insert, "api");
-  EXPECT_NE(r.source.find("  web -> api \"REST\" tech \"HTTPS\"  // to be migrated\n"), std::string::npos);
+  EXPECT_NE(r.source.find("  web -> api \"REST\" classifier \"HTTPS\"  // to be migrated\n"), std::string::npos);
   EXPECT_EQ(rel(r, "web->api").target.element, "api");
 }
 
@@ -82,14 +82,14 @@ TEST(Reconnect, NamedRelationshipKeepsItsIdAndRoute) {
 
 view main {
   include *
-  route "calls" via 200, 80
+  route calls via 200, 80
 }
 )";
   auto r = reconnect(src, "calls", End::Target, to("api"));
   EXPECT_TRUE(r.minimal);
   ASSERT_EQ(r.edits.size(), 1u);
   EXPECT_NE(r.source.find("calls = web -> api \"REST\""), std::string::npos);
-  EXPECT_NE(r.source.find("route \"calls\" via 200, 80"), std::string::npos);
+  EXPECT_NE(r.source.find("route calls via 200, 80"), std::string::npos);
   EXPECT_EQ(rel(r, "calls").target.element, "api");
 }
 
@@ -103,12 +103,12 @@ TEST(Reconnect, RouteFollowsADerivedId) {
 
 view main {
   include *
-  route "web->legacy" via 200, 80  // around the cache
+  route web -> legacy via 200, 80  // around the cache
 }
 )";
   auto r = reconnect(src, "web->legacy", End::Target, to("api"));
   EXPECT_TRUE(r.minimal);
-  EXPECT_NE(r.source.find("  route \"web->api\" via 200, 80  // around the cache\n"), std::string::npos);
+  EXPECT_NE(r.source.find("  route web -> api via 200, 80  // around the cache\n"), std::string::npos);
   const View* view = r.result.model.views.find("main");
   ASSERT_NE(view, nullptr);
   ASSERT_EQ(view->hints.size(), 1u);
@@ -128,8 +128,8 @@ TEST(Reconnect, ParallelLinesKeepTheirOwnRoutes) {
 
 view main {
   include *
-  route "order->billing" via 10, 10
-  route "order->billing#2" via 20, 20
+  route order -> billing via 10, 10
+  route order -> billing #2 via 20, 20
 }
 )";
   auto r = reconnect(src, "order->billing", End::Target, to("ledger"));
@@ -137,8 +137,8 @@ view main {
   EXPECT_EQ(rel(r, "order->ledger").label, "charge");
   EXPECT_EQ(rel(r, "order->billing").label, "audit");
   EXPECT_FALSE(r.result.model.relationships.contains("order->billing#2"));
-  EXPECT_NE(r.source.find("route \"order->ledger\" via 10, 10"), std::string::npos);
-  EXPECT_NE(r.source.find("route \"order->billing\" via 20, 20"), std::string::npos);
+  EXPECT_NE(r.source.find("route order -> ledger via 10, 10"), std::string::npos);
+  EXPECT_NE(r.source.find("route order -> billing via 20, 20"), std::string::npos);
 }
 
 TEST(Reconnect, JoiningAPairRenumbersTheLaterLine) {
@@ -152,14 +152,14 @@ TEST(Reconnect, JoiningAPairRenumbersTheLaterLine) {
 
 view main {
   include *
-  route "a->b" via 5, 5
+  route a -> b via 5, 5
 }
 )";
   auto r = reconnect(src, "a->c", End::Target, to("b"));
   EXPECT_TRUE(r.minimal);
   EXPECT_EQ(rel(r, "a->b").label, "first");
   EXPECT_EQ(rel(r, "a->b#2").label, "second");
-  EXPECT_NE(r.source.find("route \"a->b#2\" via 5, 5"), std::string::npos);
+  EXPECT_NE(r.source.find("route a -> b #2 via 5, 5"), std::string::npos);
 }
 
 TEST(Reconnect, NamingOneLineLeavesItsNeighboursAlone) {
@@ -185,7 +185,7 @@ TEST(Reconnect, WritesTheShortestReferenceFromWhereTheLineIsDeclared) {
   shop = system {
     web = container
     db  = container
-    api = container { port http north }
+    api = container { http = port }
     web -> db
   }
 }
@@ -198,7 +198,7 @@ TEST(Reconnect, WritesTheShortestReferenceFromWhereTheLineIsDeclared) {
   EXPECT_TRUE(outside.minimal);
   EXPECT_NE(outside.source.find("    web -> customer\n"), std::string::npos);
 
-  auto port = reconnect(src, "shop.web->shop.db", End::Target, to("shop.api", "http"));
+  auto port = reconnect(src, "shop.web->shop.db", End::Target, to("shop.api.http"));
   EXPECT_TRUE(port.minimal);
   EXPECT_NE(port.source.find("    web -> api.http\n"), std::string::npos);
   EXPECT_TRUE(port.result.model.relationships.contains("shop.web->shop.api.http"));
@@ -231,8 +231,8 @@ TEST(Reconnect, UndoesWithItsInverse) {
 
 view main {
   include *
-  route "order->billing" via 10, 10
-  route "order->billing#2" via 20, 20
+  route order -> billing via 10, 10
+  route order -> billing #2 via 20, 20
 }
 )";
   ParseResult parsed = parse(src);
@@ -257,14 +257,14 @@ TEST(Reconnect, RefusesMissingElementsPortsAndClashingIds) {
   Model m;
   m.elements.set("a", make_element("a", "system"));
   m.elements.set("b", make_element("b", "system"));
-  m.relationships.set("r", make_relationship("r", {"a", {}}, {"b", {}}));
-  m.relationships.set("s", make_relationship("s", {"b", {}}, {"a", {}}));
-  EXPECT_FALSE(apply_operation(m, op::ReconnectRelationship{"x", {"a", {}}, {"b", {}}, {}}).ok());
-  EXPECT_FALSE(apply_operation(m, op::ReconnectRelationship{"r", {"a", {}}, {"nobody", {}}, {}}).ok());
-  EXPECT_FALSE(apply_operation(m, op::ReconnectRelationship{"r", {"a", {}}, {"b", "http"}, {}}).ok());
-  EXPECT_FALSE(apply_operation(m, op::ReconnectRelationship{"r", {"a", {}}, {"a", {}}, {{"r", "s"}}}).ok());
+  m.relationships.set("r", make_relationship("r", {"a"}, {"b"}));
+  m.relationships.set("s", make_relationship("s", {"b"}, {"a"}));
+  EXPECT_FALSE(apply_operation(m, op::ReconnectRelationship{"x", {"a"}, {"b"}, {}}).ok());
+  EXPECT_FALSE(apply_operation(m, op::ReconnectRelationship{"r", {"a"}, {"nobody"}, {}}).ok());
+  EXPECT_FALSE(apply_operation(m, op::ReconnectRelationship{"r", {"a"}, {"b.http"}, {}}).ok());
+  EXPECT_FALSE(apply_operation(m, op::ReconnectRelationship{"r", {"a"}, {"a"}, {{"r", "s"}}}).ok());
   // Swapping two ids at once is fine.
-  auto swapped = apply_operation(m, op::ReconnectRelationship{"r", {"a", {}}, {"a", {}}, {{"r", "s"}, {"s", "r"}}});
+  auto swapped = apply_operation(m, op::ReconnectRelationship{"r", {"a"}, {"a"}, {{"r", "s"}, {"s", "r"}}});
   ASSERT_TRUE(swapped.ok());
   EXPECT_EQ(swapped->model.relationships.find("s")->target.element, "a");
   EXPECT_EQ(swapped->model.relationships.find("r")->source.element, "b");
@@ -272,7 +272,7 @@ TEST(Reconnect, RefusesMissingElementsPortsAndClashingIds) {
 }
 
 TEST(Reconnect, RoundTripsThroughJson) {
-  Operation op = op::ReconnectRelationship{"a->b", {"a", {}}, {"c", "http"}, {{"a->b", "a->c.http"}}};
+  Operation op = op::ReconnectRelationship{"a->b", {"a"}, {"c.http"}, {{"a->b", "a->c.http"}}};
   auto back = operation_from_json(to_json(op));
   ASSERT_TRUE(back.ok());
   EXPECT_EQ(*back, op);
@@ -315,7 +315,7 @@ TEST(Reconnect, RandomReconnectsOverTheCorpusPatchInPlaceAndKeepEveryRoute) {
       const Relationship& r = *parsed.model.relationships.find(id);
       std::string element = elements[pick(elements.size())];
       if (element == r.source.element || element == r.target.element) continue;
-      auto op = editor::reconnect_operation(parsed, id, end, {element, std::nullopt});
+      auto op = editor::reconnect_operation(parsed, id, end, {element});
       ASSERT_TRUE(op.ok() && op->has_value()) << file << " " << id;
       auto result = update_source(source, **op, &parsed);
       ASSERT_TRUE(result.ok()) << file << " " << id << ": " << result.error().message;
@@ -346,4 +346,193 @@ TEST(Reconnect, RandomReconnectsOverTheCorpusPatchInPlaceAndKeepEveryRoute) {
   }
   EXPECT_GT(total, 50);
   EXPECT_GT(static_cast<double>(minimal) / total, 0.9);
+}
+
+TEST(Reconnect, RoutesByTheirEndsOfParallelLinesFollowTheirNumbers) {
+  // A named or two-way line counts among the lines a route by its ends numbers, so moving one
+  // renumbers the others' routes in place; the rest of the text stays as written.
+  const std::string named = R"(model {
+  a = container "A"  // the a
+  b = container "B"
+  c = container "C"
+  pay = a -> b
+  a -> b "other"  // keep me
+}
+
+view v {
+  include *
+  layout fixed
+  route a -> b #2 via 2, 2
+}
+)";
+  auto r = reconnect(named, "pay", End::Target, to("c"));
+  EXPECT_TRUE(r.minimal);
+  EXPECT_NE(r.source.find("  route a -> b via 2, 2\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("// keep me"), std::string::npos);
+
+  // Onto a pair that already has a later line: that line becomes #2.
+  const std::string onto = R"(model {
+  a = container "A"
+  b = container "B"
+  x = container "X"
+  pay = x -> b
+  a -> b  // keep me
+}
+
+view v {
+  include *
+  layout fixed
+  route a -> b via 2, 2
+}
+)";
+  auto o = reconnect(onto, "pay", End::Source, to("a"));
+  EXPECT_TRUE(o.minimal);
+  EXPECT_NE(o.source.find("  route a -> b #2 via 2, 2\n"), std::string::npos) << o.source;
+
+  // A two-way line counts from its target too.
+  const std::string two_way = R"(model {
+  a = container "A"
+  b = container "B"
+  c = container "C"
+  b <-> a
+  a -> b  // keep me
+}
+
+view v {
+  include *
+  layout fixed
+  route a -> b #2 via 2, 2
+}
+)";
+  auto t = reconnect(two_way, "b->a", End::Target, to("c"));
+  EXPECT_TRUE(t.minimal);
+  EXPECT_NE(t.source.find("  route a -> b via 2, 2\n"), std::string::npos) << t.source;
+}
+
+TEST(Reconnect, AMovedLinesRouteKeepsItsEndsShortInAScopedView) {
+  const std::string src = R"(model {
+  shop = system "Shop" {
+    web = container "Web"
+    api = container "API"
+    db  = container "DB"
+    web -> api
+  }
+}
+
+view v of shop {
+  include *
+  layout fixed
+  route web -> api via 2, 2
+}
+)";
+  auto r = reconnect(src, "shop.web->shop.api", End::Target, to("shop.db"));
+  EXPECT_TRUE(r.minimal);
+  EXPECT_NE(r.source.find("  route web -> db via 2, 2\n"), std::string::npos) << r.source;
+}
+
+TEST(Reconnect, DeletingALineRenumbersTheRoutesByEndsAfterIt) {
+  const std::string src = R"(model {
+  a = container "A"  // the a
+  b = container "B"
+  pay = a -> b
+  a -> b
+  a -> b "third"
+}
+
+view v {
+  include *
+  layout fixed
+  route pay via 1, 1
+  route a -> b #2 via 2, 2
+  route a -> b #3 via 3, 3
+}
+)";
+  ParseResult parsed = parse(src);
+  auto r = update_source(src, op::RemoveRelationship{"pay"}, &parsed);
+  ASSERT_TRUE(r.ok());
+  EXPECT_TRUE(r->minimal);
+  EXPECT_EQ(r->source.find("route pay"), std::string::npos) << r->source;
+  EXPECT_NE(r->source.find("  route a -> b via 2, 2\n  route a -> b #2 via 3, 3\n"), std::string::npos) << r->source;
+  EXPECT_NE(r->source.find("// the a"), std::string::npos);
+}
+
+TEST(Reconnect, ARouteWrittenFromATwoWayLinesFarEndKeepsItsLineWhenAnotherLineGoes) {
+  const std::string src = R"(model {
+  a = container "A"  // the a
+  b = container "B"
+  c = container "C"
+  b -> a
+  a <-> b
+  b -> a
+  junk = a -> c
+  away = c -> a
+}
+
+view v {
+  include *
+  layout fixed
+  route b -> a #2 via 1, 1
+  route a -> b via 2, 2
+  route b -> a # 3 via 3, 3
+}
+)";
+  ParseResult parsed = parse(src);
+  // A line that joins other ends shifts no number: nothing in the view changes.
+  auto r = update_source(src, op::RemoveRelationship{"junk"}, &parsed);
+  ASSERT_TRUE(r.ok());
+  EXPECT_TRUE(r->minimal);
+  EXPECT_NE(r->source.find("  route b -> a #2 via 1, 1\n  route a -> b via 2, 2\n  route b -> a # 3 via 3, 3\n"),
+            std::string::npos)
+      << r->source;
+  EXPECT_NE(r->source.find("// the a"), std::string::npos);
+
+  // The first line from b to a goes: the two-way line is now the first from b, the last the second.
+  r = update_source(src, op::RemoveRelationship{"b->a"}, &parsed);
+  ASSERT_TRUE(r.ok());
+  EXPECT_TRUE(r->minimal);
+  EXPECT_NE(r->source.find("  route b -> a via 1, 1\n  route a -> b via 2, 2\n  route b -> a #2 via 3, 3\n"),
+            std::string::npos)
+      << r->source;
+
+  // An unrelated line reconnected keeps the view as written.
+  r = update_source(src, op::ReconnectRelationship{"away", {"c"}, {"b"}, {}}, &parsed);
+  ASSERT_TRUE(r.ok());
+  EXPECT_TRUE(r->minimal);
+  EXPECT_NE(r->source.find("  route b -> a #2 via 1, 1\n"), std::string::npos) << r->source;
+}
+
+TEST(Reconnect, ALineMadeTwoWayOrOneWayRenumbersTheRoutesFromItsTarget) {
+  const std::string src = R"(model {
+  a = container "A"  // the a
+  b = container "B"
+  pay = a -> b
+  b -> a
+}
+
+view v {
+  include *
+  layout fixed
+  route b -> a via 1, 1
+}
+)";
+  ParseResult parsed = parse(src);
+  Relationship pay = *parsed.model.relationships.find("pay");
+  pay.bidirectional = true;
+  // Two-way, `pay` is the first line from b to a: the route to the other one is now its #2.
+  auto r = update_source(src, op::UpdateRelationship{pay}, &parsed);
+  ASSERT_TRUE(r.ok());
+  EXPECT_TRUE(r->minimal);
+  EXPECT_NE(r->source.find("pay = a <-> b"), std::string::npos) << r->source;
+  EXPECT_NE(r->source.find("  route b -> a #2 via 1, 1\n"), std::string::npos) << r->source;
+  EXPECT_NE(r->source.find("// the a"), std::string::npos);
+
+  // And back: a route written from b to the two-way line is written from its source again.
+  pay.bidirectional = false;
+  const std::string with_route = r->source + "\nview w {\n  include *\n  layout fixed\n  route b -> a via 2, 2\n}\n";
+  ParseResult two_way = parse(with_route);
+  auto back = update_source(with_route, op::UpdateRelationship{pay}, &two_way);
+  ASSERT_TRUE(back.ok());
+  EXPECT_TRUE(back->minimal);
+  EXPECT_NE(back->source.find("  route b -> a via 1, 1\n"), std::string::npos) << back->source;
+  EXPECT_NE(back->source.find("  route pay via 2, 2\n"), std::string::npos) << back->source;
 }

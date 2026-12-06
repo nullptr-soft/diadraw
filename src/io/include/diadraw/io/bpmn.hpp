@@ -18,8 +18,9 @@ struct BpmnOptions {
 
 /// Imports BPMN 2.0 XML: processes, collaborations (pools, lanes, message flows), every flow node
 /// type, data, artifacts, conversations and choreographies. Each diagram plane becomes a fixed
-/// view. Shapes come from the built-in `bpmn` library; what DiaDraw has no field for is kept in
-/// `bpmn.*` properties so the exporter can write it back. Anything not imported is reported.
+/// view. Each element is one of the `bpmn` library's kinds, with the facts BPMN states about it
+/// (`trigger`, `loop`, `condition`…); what DiaDraw has no field for is kept in `bpmn.*`
+/// properties so the exporter can write it back. Anything not imported is reported.
 ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options = {});
 
 /// One diagram to write: a view and its laid-out geometry (the same shape as a draw.io page).
@@ -39,8 +40,6 @@ namespace bpmn {
 
 /// The local part of a qualified XML name.
 std::string_view local(std::string_view name);
-/// The element kind in the DiaDraw model for a BPMN type.
-std::string kind_of(std::string_view type);
 /// Serialises an XML node back to text (extension elements kept as passthrough).
 std::string serialize_xml(const XmlNode& node);
 std::string escape_attr(std::string_view v);

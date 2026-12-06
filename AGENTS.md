@@ -35,6 +35,15 @@ Fix each blocker and warning or explain in the PR why it does not apply. After n
 fixes, request another round with the previous findings and the commit to review from.
 List the rounds and fixes in the PR before handing it to the owner.
 
+## Independent DSL review
+
+Every change to the DSL (grammar, parser, lowering and diagnostics, printer and patcher,
+completions, editor grammars, what importers write, style keys, kinds, themes, and
+`docs/dsl.md`) needs a fresh `dsl-reviewer` running [/dsl-review](.claude/commands/dsl-review.md),
+which checks it against the [DSL principles](docs/dsl-principles.md). A change that goes against a
+firm rule (principles 1 to 5, and 9 from version 1.0.0) is a blocker unless the owner confirmed
+that exception for this change and the PR says so. List the DSL review rounds in the PR.
+
 ## Building and testing
 
 Run these checks from the repository root in the cloud environment (CMake, Ninja, a C++20

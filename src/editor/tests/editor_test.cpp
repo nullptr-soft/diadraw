@@ -35,8 +35,8 @@ Model sample_model() {
   m.elements.set("s.a", make_element("s.a", "container", {}, "s"));
   m.elements.set("b", make_element("b", "process"));
   m.elements.set("c", make_element("c", "process"));
-  m.relationships.set("b->c", make_relationship("b->c", {"b", {}}, {"c", {}}));
-  m.relationships.set("b->s.a", make_relationship("b->s.a", {"b", {}}, {"s.a", {}}));
+  m.relationships.set("b->c", make_relationship("b->c", {"b"}, {"c"}));
+  m.relationships.set("b->s.a", make_relationship("b->s.a", {"b"}, {"s.a"}));
   View v = make_view("v");
   v.hints = {PinHint{"c", Placement::Below, "b"}, OrderHint{{"b", "c"}}, AlignHint{{"b", "c"}, Axis::Horizontal}};
   m.views.set("v", v);
@@ -92,6 +92,32 @@ TEST(Gestures, CreateElementsWithFreshIds) {
 TEST(Gestures, ConnectWithTheIdTheTextWillProduce) {
   auto op = connect_operation(sample_model(), "b", "c");
   EXPECT_EQ(std::get<op::AddRelationship>(op).relationship.id, "b->c#2");
+}
+
+TEST(Gestures, ConnectAFlowchartCommentAttachesIt) {
+  // What the flowchart library's `connects` says, under the document's alias.
+  const std::vector<LineConnection> connects{{"f.annotates", {"f.comment"}, {}}};
+  Model m;
+  m.libraries = std::vector<LibraryUse>{{"flowchart", "^1", "f"}};
+  for (auto [id, kind] : {std::pair{"note", "f.comment"}, {"step", "process"}, {"other", "process"}}) {
+    Element e;
+    e.id = id;
+    e.kind = kind;
+    m.elements.set(id, e);
+  }
+  auto from = std::get<op::AddRelationship>(connect_operation(m, "note", "step", {}, connects)).relationship;
+  EXPECT_EQ(from.kind, std::optional<std::string>("f.annotates"));
+  EXPECT_EQ(from.source.element, "note");
+  // Drawn to the comment, the line still runs from it.
+  auto to = std::get<op::AddRelationship>(connect_operation(m, "step", "note", {}, connects)).relationship;
+  EXPECT_EQ(to.kind, std::optional<std::string>("f.annotates"));
+  EXPECT_EQ(to.source.element, "note");
+  EXPECT_EQ(to.target.element, "step");
+  EXPECT_EQ(to.id, "note->step");
+  auto plain = std::get<op::AddRelationship>(connect_operation(m, "step", "other", {}, connects)).relationship;
+  EXPECT_EQ(plain.kind, std::nullopt);
+  // Without connections (libraries that declare none), a plain line.
+  EXPECT_EQ(std::get<op::AddRelationship>(connect_operation(m, "note", "step")).relationship.kind, std::nullopt);
 }
 
 TEST(Gestures, DeleteOutermostElementsAndOnlyRelationshipsThatSurviveThem) {
@@ -211,7 +237,7 @@ view v {
   layout fixed
   pin a at 40, 40   // the source
   pin b at 300, 40 size 120, 60
-  route "pay" via 200, 0 from 1, 0.5
+  route pay via 200, 0 from 1, 0.5
   note "Draft" at 0, 200
 }
 )";
@@ -384,14 +410,14 @@ TEST(FixedView, DraggedBendPointsRewriteTheRouteByItsNameAndKeepWhereItLeaves) {
   auto r = dd::test::ok(session.reroute("v", "pay", {{210.4, -10}, {250, -10}}));
   ASSERT_TRUE(r.has_value());
   EXPECT_TRUE(r->minimal);
-  EXPECT_TRUE(dd::test::contains(session.source(), "  route \"pay\" via 210, -10 250, -10 from 1, 0.5\n  note"));
+  EXPECT_TRUE(dd::test::contains(session.source(), "  route pay via 210, -10 250, -10 from 1, 0.5\n  note"));
   EXPECT_FALSE(dd::test::ok(session.reroute("v", "pay", {{210, -10}, {250, -10}})).has_value());
 }
 
 TEST(FixedView, AnUnnamedEdgeGetsARouteByItsDerivedId) {
   Session session(kFixed);
   ASSERT_TRUE(dd::test::ok(session.reroute("v", "a->b", {{100, 150}})).has_value());
-  EXPECT_TRUE(dd::test::contains(session.source(), "route \"a->b\" via 100, 150\n}"));
+  EXPECT_TRUE(dd::test::contains(session.source(), "route a -> b #2 via 100, 150\n}"));
   auto rendered = dd::test::ok(session.render("v"));
   const auto& points = rendered.geometry.edges.find("a->b")->points;
   ASSERT_EQ(points.size(), 3u);
@@ -402,11 +428,11 @@ TEST(FixedView, RemovingEveryBendPointDropsAPlainRoute) {
   Session session(kFixed);
   dd::test::ok(session.reroute("v", "a->b", {{100, 150}}));
   ASSERT_TRUE(dd::test::ok(session.reroute("v", "a->b", {})).has_value());
-  EXPECT_FALSE(dd::test::contains(session.source(), "route \"a->b\""));
+  EXPECT_FALSE(dd::test::contains(session.source(), "route a -> b"));
   EXPECT_FALSE(dd::test::ok(session.reroute("v", "a->b", {})).has_value());
   // A route that says where the edge leaves stays, without its bend points.
   ASSERT_TRUE(dd::test::ok(session.reroute("v", "pay", {})).has_value());
-  EXPECT_TRUE(dd::test::contains(session.source(), "  route \"pay\" from 1, 0.5\n"));
+  EXPECT_TRUE(dd::test::contains(session.source(), "  route pay from 1, 0.5\n"));
   EXPECT_FALSE(session.reroute("v", "nope", {}).ok());
 }
 
@@ -438,7 +464,7 @@ TEST(FixedView, MovingSeveralElementsPinsEachAndShiftsTheRoutesBetweenThem) {
   // ends moved follows them, keeping where it leaves its source.
   EXPECT_TRUE(dd::test::contains(session.source(), "  pin a at 70, 20   // the source\n"));
   EXPECT_TRUE(dd::test::contains(session.source(), "  pin b at 330, 20 size 120, 60\n"));
-  EXPECT_TRUE(dd::test::contains(session.source(), "route \"pay\" via 230, -20 from 1, 0.5\n"));
+  EXPECT_TRUE(dd::test::contains(session.source(), "route pay via 230, -20 from 1, 0.5\n"));
   auto rendered = dd::test::ok(session.render("v"));
   EXPECT_EQ(rendered.geometry.nodes.find("b")->x, 330);
   EXPECT_EQ(rendered.geometry.nodes.find("b")->y, 20);
@@ -449,7 +475,7 @@ TEST(FixedView, MovingOneEndOfARouteLeavesItsBendPoints) {
   dd::test::ok(session.render("v"));
   ASSERT_TRUE(dd::test::ok(session.move("v", {"a"}, Point{0, 100})).has_value());
   EXPECT_TRUE(dd::test::contains(session.source(), "pin a at 40, 140"));
-  EXPECT_TRUE(dd::test::contains(session.source(), "route \"pay\" via 200, 0 from 1, 0.5\n"));
+  EXPECT_TRUE(dd::test::contains(session.source(), "route pay via 200, 0 from 1, 0.5\n"));
 }
 
 TEST(Session, MovingSeveralElementsInALaidOutViewPinsEachWhereItLands) {
@@ -493,7 +519,7 @@ TEST(FixedView, MovingHundredsOfElementsIsOneMinimalPatch) {
   for (int i = 0; i < 300; ++i)
     source += "  pin n" + std::to_string(i) + " at " + std::to_string(i * 10) + ", 0  // n" + std::to_string(i) + "\n";
   for (int i = 1; i < 300; ++i)
-    source += "  route \"n" + std::to_string(i - 1) + "->n" + std::to_string(i) + "\" via " + std::to_string(i * 10) +
+    source += "  route n" + std::to_string(i - 1) + " -> n" + std::to_string(i) + " via " + std::to_string(i * 10) +
               ", 50\n";
   source += "}\n";
   Session session(source);
@@ -505,7 +531,7 @@ TEST(FixedView, MovingHundredsOfElementsIsOneMinimalPatch) {
   EXPECT_TRUE(r->minimal);
   EXPECT_TRUE(dd::test::contains(session.source(), "  pin n0 at 5, 7  // n0\n"));
   EXPECT_TRUE(dd::test::contains(session.source(), "  pin n299 at 2995, 7  // n299\n"));
-  EXPECT_TRUE(dd::test::contains(session.source(), "  route \"n298->n299\" via 2995, 57\n"));
+  EXPECT_TRUE(dd::test::contains(session.source(), "  route n298 -> n299 via 2995, 57\n"));
 }
 
 TEST(Session, AGroupMoveRemovesTheRelativeHintsOfEveryMovedElementOnce) {
@@ -776,8 +802,8 @@ namespace {
 
 // draw.io's fig4: a component icon anchored on its box's top right corner.
 const char* kAdorned = R"(model {
-  comp = process "Component" style "whiteSpace=wrap" {
-    icon = process "" shape module style "anchor=1,0;anchorOffset=-27,7"
+  comp = process "Component" style "whiteSpace=wrap" prop "drawio.id" "2" {
+    icon = process "" shape module style "anchor=1,0;anchorOffset=-27,7" prop "drawio.id" "3"
   }
   other = process "Other"
 }
@@ -843,8 +869,8 @@ TEST(FixedView, AnAdornmentDoesNotMakeItsParentAContainer) {
   EXPECT_TRUE(dd::test::contains(session.source(), "pin comp at 170, 180")) << session.source();
   // An unpinned container moved together with its adornment and its child follows them.
   Session moved(R"(model {
-  sys = system "Sys" style "whiteSpace=wrap" {
-    icon = process "" style "anchor=1,0;anchorOffset=-24,4"
+  sys = system "Sys" style "whiteSpace=wrap" prop "drawio.id" "d1" {
+    icon = process "" style "anchor=1,0;anchorOffset=-24,4" prop "drawio.id" "d2"
     a = process "A"
   }
 }
@@ -882,4 +908,194 @@ TEST(FixedView, AResizeFromTheFarCornerKeepsAFractionalAnchorOffset) {
   ASSERT_TRUE(dd::test::ok(session.resize("v", "comp.icon", Box{icon.x, icon.y, 30, 30})).has_value());
   EXPECT_TRUE(dd::test::contains(session.source(), "anchorOffset=-27.5,7\"")) << session.source();
   EXPECT_TRUE(dd::test::contains(session.source(), "size comp.icon 30, 30")) << session.source();
+}
+
+// A scenario no view draws is drawn in a view of its own, which is not in the text: a change to it
+// writes it out first, and a rename renames that view, not another.
+TEST(Views, AScenariosImpliedViewIsWrittenOutWhenChanged) {
+  const std::string with_views =
+      "model {\n  a = person\n  b = system\n  pay = scenario { a -> b \"pay\" }\n}\n\nview v {\n}\n";
+  Session session(with_views);
+  ASSERT_TRUE((with_default_view(session.model()).views.keys() == std::vector<std::string>{"pay", "v"}));
+  LayoutOptions layout;
+  layout.algorithm = "sequence";
+  layout.direction = Direction::Down;
+  (void)dd::test::ok(session.apply(op::SetLayout{"pay", layout}));
+  EXPECT_TRUE(dd::test::contains(session.source(), "view pay of pay {\n  layout sequence direction down\n}"))
+      << session.source();
+  EXPECT_TRUE((session.model().views.keys() == std::vector<std::string>{"v", "pay"}));
+
+  Session bare("model {\n  a = person\n  b = system\n  pay = scenario { a -> b \"pay\" }\n}\n");
+  auto renamed = dd::test::ok(rename_view_operation(bare.parsed().model, "pay", "paying"));
+  ASSERT_TRUE(renamed.has_value());
+  (void)dd::test::ok(bare.apply(*renamed));
+  // The view of everything stays drawn: it is written out too.
+  EXPECT_TRUE((bare.model().views.keys() == std::vector<std::string>{"paying", "default"})) << bare.source();
+  EXPECT_EQ(bare.model().views.find("paying")->scenario, std::optional<std::string>("pay"));
+}
+
+// The other two cases: a change in a document without views writes `default` too, so it stays
+// drawn; a rename beside declared views writes only the scenario's view.
+TEST(Views, AScenariosImpliedViewBesideOthersOrNone) {
+  Session bare("model {\n  a = person\n  b = system\n  pay = scenario { a -> b \"pay\" }\n}\n");
+  LayoutOptions layout;
+  layout.algorithm = "sequence";
+  layout.direction = Direction::Down;
+  (void)dd::test::ok(bare.apply(op::SetLayout{"pay", layout}));
+  EXPECT_TRUE((bare.model().views.keys() == std::vector<std::string>{"pay", "default"})) << bare.source();
+
+  Session with_views("model {\n  a = person\n  b = system\n  pay = scenario { a -> b \"pay\" }\n}\n\nview v {\n}\n");
+  auto renamed = dd::test::ok(rename_view_operation(with_views.parsed().model, "pay", "paying"));
+  ASSERT_TRUE(renamed.has_value());
+  (void)dd::test::ok(with_views.apply(*renamed));
+  EXPECT_TRUE((with_views.model().views.keys() == std::vector<std::string>{"v", "paying"})) << with_views.source();
+}
+
+// ── Drawing a line as connectors (`connector "A" a -> b`) ──
+
+namespace {
+
+const char* const kConnectors = R"(model {
+  read = process "Read"
+  post = process "Post"
+  err = process "Error"
+  read -> post
+  retry = err -> read "retry"
+  login = scenario { read -> post "hi" }
+}
+
+view v {
+  route read -> post via 10, 10
+  connector "A" retry
+}
+
+view s of login {
+}
+)";
+
+}  // namespace
+
+TEST(ConnectorEdits, DrawingALineAsConnectorsReplacesItsRoutes) {
+  Session session(kConnectors);
+  EXPECT_EQ(free_connector_label(session.model(), "v"), "B");
+  ASSERT_TRUE(dd::test::ok(session.set_connector("v", "read->post", "B")).has_value());
+  EXPECT_FALSE(dd::test::contains(session.source(), "route read -> post"));
+  EXPECT_TRUE(dd::test::contains(session.source(), "  connector \"A\" retry\n  connector \"B\" read -> post\n}"));
+  EXPECT_EQ(connector_label(session.model(), "v", "read->post"), "B");
+  EXPECT_EQ(free_connector_label(session.model(), "v"), "C");
+  // Again with the same label: nothing to change.
+  EXPECT_FALSE(dd::test::ok(session.set_connector("v", "read->post", "B")).has_value());
+}
+
+TEST(ConnectorEdits, ANewLabelIsWrittenWhereTheConnectorStands) {
+  Session session(kConnectors);
+  ASSERT_TRUE(dd::test::ok(session.set_connector("v", "retry", "R")).has_value());
+  EXPECT_TRUE(dd::test::contains(session.source(), "  route read -> post via 10, 10\n  connector \"R\" retry\n}"));
+  EXPECT_EQ(free_connector_label(session.model(), "v"), "A");
+}
+
+TEST(ConnectorEdits, DrawingItAsALineAgainRemovesEveryConnectorOfTheLine) {
+  Session session(kConnectors);
+  ASSERT_TRUE(dd::test::ok(session.set_connector("v", "retry", std::nullopt)).has_value());
+  EXPECT_FALSE(dd::test::contains(session.source(), "connector"));
+  EXPECT_EQ(connector_label(session.model(), "v", "retry"), std::nullopt);
+  EXPECT_FALSE(dd::test::ok(session.set_connector("v", "retry", std::nullopt)).has_value());
+  EXPECT_FALSE(dd::test::ok(session.set_connector("v", "read->post", std::nullopt)).has_value());
+}
+
+TEST(ConnectorEdits, OnlyTheLastOfSeveralConnectorsStays) {
+  Session session(R"(model {
+  a = process
+  b = process
+  a -> b
+}
+view v {
+  connector "A" a -> b
+  route a -> b via 10, 10
+  connector "B" a -> b
+}
+)");
+  EXPECT_EQ(connector_label(session.model(), "v", "a->b"), "B");
+  ASSERT_TRUE(dd::test::ok(session.set_connector("v", "a->b", "C")).has_value());
+  EXPECT_EQ(session.model().views.find("v")->hints, (std::vector<LayoutHint>{ConnectorHint{"a->b", "C"}}));
+  EXPECT_TRUE(session.parsed().diagnostics.empty());
+}
+
+TEST(ConnectorEdits, RefuseAnEmptyLabelASequenceViewAndWhatIsNotThere) {
+  Session session(kConnectors);
+  EXPECT_FALSE(session.set_connector("v", "read->post", "").ok());
+  EXPECT_FALSE(session.set_connector("s", "read->post", "A").ok());
+  EXPECT_FALSE(session.set_connector("v", "nope", "A").ok());
+  EXPECT_FALSE(session.set_connector("nope", "retry", "A").ok());
+}
+
+TEST(ConnectorEdits, FreeLabelsGoOnPastZ) {
+  std::string source = "model {\n";
+  for (int i = 0; i < 27; ++i) source += "  e" + std::to_string(i) + " = process\n";
+  for (int i = 0; i < 26; ++i) source += "  l" + std::to_string(i) + " = e" + std::to_string(i) + " -> e" + std::to_string(i + 1) + "\n";
+  source += "}\nview v {\n";
+  for (int i = 0; i < 26; ++i) source += "  connector \"" + std::string(1, static_cast<char>('A' + i)) + "\" l" + std::to_string(i) + "\n";
+  source += "}\n";
+  Session session(source);
+  EXPECT_EQ(free_connector_label(session.model(), "v"), "A1");
+}
+
+TEST(ConnectorEdits, ALabelIsQuotedAsTheTextNeeds) {
+  Session session(kConnectors);
+  const std::string label = "say \"hi\" \\ there";
+  ASSERT_TRUE(dd::test::ok(session.set_connector("v", "read->post", label)).has_value());
+  EXPECT_EQ(connector_label(session.model(), "v", "read->post"), label);
+  EXPECT_TRUE(dd::test::contains(session.source(), R"(connector "say \"hi\" \\ there" read -> post)"));
+  EXPECT_TRUE(session.parsed().diagnostics.empty());
+  // Rewritten where it stands, quoted again.
+  ASSERT_TRUE(dd::test::ok(session.set_connector("v", "retry", label + "!")).has_value());
+  EXPECT_EQ(connector_label(session.model(), "v", "retry"), label + "!");
+  EXPECT_TRUE(session.parsed().diagnostics.empty());
+}
+
+TEST(ConnectorEdits, AViewThatIsNotThereHasNoConnectors) {
+  Session session(kConnectors);
+  EXPECT_EQ(connector_label(session.model(), "nope", "retry"), std::nullopt);
+  EXPECT_EQ(free_connector_label(session.model(), "nope"), "A");
+}
+
+// ── A port holds nothing ──
+
+TEST(Ports, NothingIsCreatedInAPortWhoeverAsks) {
+  // Ports the document knows: the built-in kind and a kind built on it here.
+  Session session("kind socket = port {}\n\nmodel {\n  api = component {\n    s = socket\n    http = port\n  }\n}\n");
+  for (const char* owner : {"api.s", "api.http"}) {
+    auto r = session.create("port", std::string(owner));
+    ASSERT_FALSE(r) << owner;
+    EXPECT_NE(r.error().message.find("A port holds nothing"), std::string::npos);
+  }
+  EXPECT_TRUE(session.create("port", std::string("api")));
+}
+
+TEST(Ports, AKindALibraryBuildsOnPortHoldsNothingEither) {
+  // Only the libraries' kinds say that `lib.socket` is built on port.
+  Session session("model {\n  api = component {\n    s = lib.socket\n  }\n}\n", [](const Model&) {
+    LibraryArt art;
+    art.kinds = [](const std::string& kind) -> std::optional<KindArt> {
+      if (kind != "lib.socket") return std::nullopt;
+      KindArt socket;
+      socket.base = "port";
+      return socket;
+    };
+    return art;
+  });
+  EXPECT_TRUE(session.is_port("api.s"));
+  EXPECT_FALSE(session.is_port("api"));
+  auto r = session.create("port", std::string("api.s"));
+  ASSERT_FALSE(r);
+  EXPECT_NE(r.error().message.find("A port holds nothing"), std::string::npos);
+}
+
+TEST(Create, ANewLibraryElementIsNamedAsASentenceSaysItsKind) {
+  EXPECT_EQ(new_element_name("a.initial1", "Initial node", true), "initial1");
+  EXPECT_EQ(new_element_name("acceptevent1", "Accept event action", false), "New accept event action");
+  EXPECT_EQ(new_element_name("x1", "UML class", false), "New UML class");  // an acronym keeps its capitals
+  EXPECT_EQ(new_element_name("x1", "A", false), "New a");
+  EXPECT_EQ(new_element_name("x1", "loop", false), "New loop");
+  EXPECT_EQ(new_element_name("box1", "", false), "New box1");  // no label: the id's last part
 }

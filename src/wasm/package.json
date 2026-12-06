@@ -1,6 +1,6 @@
 {
   "name": "@diadraw/wasm",
-  "version": "0.0.8",
+  "version": "0.0.10",
   "description": "The C++ core (src/) as WebAssembly, with a typed API: parse, print, patch, layout, render and an editing session.",
   "type": "module",
   "private": true,

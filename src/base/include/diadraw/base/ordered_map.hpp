@@ -97,6 +97,32 @@ class OrderedMap {
     return true;
   }
 
+  /// Erases every entry `pred(key, value)` holds for, keeping the others in their order, in one
+  /// pass: erase() of each would move the entries after it every time. Returns how many it erased.
+  /// `pred` must not throw or change the map: the entries are moved while it runs, and a throw
+  /// part way would leave the index out of step with them (no exception guarantee then).
+  template <class Pred>
+  std::size_t erase_if(Pred pred) {
+    std::size_t first = 0;  // the first erased entry: the index holds before it
+    while (first < items_.size() && !pred(std::as_const(items_[first].first), std::as_const(*items_[first].second)))
+      ++first;
+    if (first == items_.size()) return 0;
+    index_.erase(items_[first].first);
+    std::size_t kept = first;
+    for (std::size_t i = first + 1; i < items_.size(); ++i) {
+      if (pred(std::as_const(items_[i].first), std::as_const(*items_[i].second))) {
+        index_.erase(items_[i].first);
+        continue;
+      }
+      items_[kept] = std::move(items_[i]);  // kept < i: never onto itself, which empties the key
+      index_[items_[kept].first] = kept;
+      ++kept;
+    }
+    const std::size_t erased = items_.size() - kept;
+    items_.resize(kept);
+    return erased;
+  }
+
   /// Gives the value at `from` the key `to`, keeping its position. False when `from` is missing or
   /// `to` is taken by another value.
   bool rename(std::string_view from, std::string to) {

@@ -8,6 +8,7 @@ import {
   fontStyleBits,
   isColorKey,
   joinTags,
+  multiplicityChoices,
   normalizedColor,
   otherStyle,
   propertyRows,
@@ -27,20 +28,20 @@ import {
 // The same cases as the native apps' src/host/tests/field_editors_test.cpp.
 
 const element = (id: string, kind: string, extra: Partial<Element> = {}): Element =>
-  ({ id, kind, name: id, tags: [], ports: [], properties: {}, ...extra }) as Element;
+  ({ id, kind, name: id, tags: [], properties: {}, ...extra }) as Element;
 
 describe('field choices', () => {
   it('offers built-ins, the libraries and what the model uses', () => {
     const model = {
       elements: {
-        web: element('web', 'container', { tags: ['external', 'legacy'], technology: 'React' }),
+        web: element('web', 'container', { tags: ['external', 'legacy'], classifiers: ['React'] }),
         q: element('q', 'quue'),
       },
       relationships: {
         'web->q': {
           id: 'web->q',
           tags: ['async'],
-          technology: 'AMQP',
+          classifiers: ['AMQP'],
         } as unknown as Relationship,
       },
       themes: [{ name: 'brand', extends: 'dark' }, { name: 'dark' }],
@@ -48,16 +49,29 @@ describe('field choices', () => {
     const palette = [
       { type: 'kind', ref: 'aws.lambda', label: 'Lambda', id: 'lambda', alias: 'aws' },
       { type: 'shape', ref: 'aws.s3', label: '', id: 's3', alias: 'aws' },
+      // A shape that names its kind is a kind too, once when a kind has its name.
+      { type: 'shape', ref: 'aws.queue', label: 'Queue', id: 'queue', alias: 'aws', kind: 'task' },
+      {
+        type: 'shape',
+        ref: 'aws.lambda',
+        label: 'Lambda',
+        id: 'lambda',
+        alias: 'aws',
+        kind: 'aws.lambda',
+      },
       { type: 'fragment', ref: 'aws.x', label: 'X', id: 'x', alias: 'aws' },
     ] as unknown as PaletteItem[];
     const c = fieldChoices(model, palette);
     expect(c.kinds[0]).toEqual({ value: 'person', label: 'person', group: '' });
     expect(c.kinds).toContainEqual({ value: 'aws.lambda', label: 'Lambda', group: 'aws' });
+    expect(c.kinds.filter((k) => k.value === 'aws.lambda')).toHaveLength(1);
+    expect(c.kinds).toContainEqual({ value: 'aws.queue', label: 'Queue', group: 'aws' });
+    expect(c.shapes).toContainEqual({ value: 'aws.queue', label: 'Queue', group: 'aws' });
     expect(c.kinds.at(-1)).toEqual({ value: 'quue', label: 'quue', group: 'Used' });
     expect(c.shapes).toContainEqual({ value: 'aws.s3', label: 's3', group: 'aws' });
     expect(c.shapes.some((s) => s.value === 'aws.x')).toBe(false);
     expect(c.tags).toEqual(['async', 'external', 'legacy']);
-    expect(c.technologies).toEqual(['AMQP', 'React']);
+    expect(c.classifiers).toEqual(['AMQP', 'React']);
     expect(c.themes.map((t) => t.value)).toEqual([
       'default',
       'dark',
@@ -81,6 +95,37 @@ describe('field choices', () => {
     expect(c.themes.at(-1)!.group).toBe('Declared');
   });
 
+  it("offers the multiplicities a line kind's library draws, for a kind standing for it too", () => {
+    const model = {
+      elements: {},
+      relationships: {},
+      kinds: [
+        { name: 'fk', base: 'er.relates' },
+        { name: 'strong', base: 'fk' },
+        { name: 'weak', base: 'relationship' },
+      ],
+    } as unknown as Model;
+    const multiplicities = [
+      { value: '1', label: '1  exactly one' },
+      { value: '0..*', label: '0..*  zero or more' },
+    ];
+    const c = fieldChoices(
+      model,
+      [],
+      [
+        { ref: 'er.relates', label: 'Relates', alias: 'er', multiplicities },
+        { ref: 'er.subtype', label: 'Subtype', alias: 'er' },
+      ],
+    );
+    const offered = multiplicities.map((m) => ({ ...m, group: '' }));
+    expect(multiplicityChoices(c, 'er.relates')).toEqual(offered);
+    expect(multiplicityChoices(c, 'fk')).toEqual(offered);
+    expect(multiplicityChoices(c, 'strong')).toEqual(offered);
+    expect(multiplicityChoices(c, 'er.subtype')).toEqual([]);
+    expect(multiplicityChoices(c, 'weak')).toEqual([]);
+    expect(multiplicityChoices(c, 'toString')).toEqual([]);
+  });
+
   it('splits and joins tags', () => {
     expect(splitTags(' external,legacy , ,external')).toEqual(['external', 'legacy']);
     expect(splitTags('')).toEqual([]);
@@ -89,6 +134,14 @@ describe('field choices', () => {
 });
 
 describe('style editor', () => {
+  it("offers a port's side, for ports only", () => {
+    const keys = styleKeys('elements');
+    const side = keys.find((k) => k.key === 'side')!;
+    expect(side.section).toBe('Port');
+    expect(side.choices?.map((c) => c.value)).toEqual(['', 'north', 'south', 'east', 'west']);
+    expect(keys.filter((k) => k.portOnly).map((k) => k.key)).toEqual(['side']);
+  });
+
   it('sets and removes keys in place', () => {
     const style = 'fill=#dae8fc;stroke=#6c8ebf;rounded=1';
     expect(styleValue(style, 'stroke')).toBe('#6c8ebf');
@@ -245,9 +298,9 @@ describe('style blocks', () => {
     expect(
       blockText([
         { selector: '', style: 'fill=#fff' },
-        { selector: 'person', style: 'fill=#08427b;text=#ffffff' },
+        { selector: 'person', style: 'fill=#08427b;fontColor=#ffffff' },
       ]),
-    ).toBe('person: fill=#08427b;text=#ffffff');
+    ).toBe('person: fill=#08427b;fontColor=#ffffff');
   });
 
   it('know what they style', () => {
@@ -261,9 +314,17 @@ describe('style blocks', () => {
       selectorChoices({
         ...c,
         kinds: [{ value: 'container', label: '', group: '' }],
+        relationshipKinds: [{ value: 'async', label: '', group: '' }],
         tags: ['a"b'],
       }),
-    ).toEqual(['*', 'relationship', 'container', 'tag "a\\"b"', 'relationship tag "a\\"b"']);
+    ).toEqual([
+      '*',
+      'relationship',
+      'container',
+      'relationship async',
+      'tag "a\\"b"',
+      'relationship tag "a\\"b"',
+    ]);
     expect(isColorKey('background')).toBe(true);
     expect(isColorKey('fontFamily')).toBe(false);
   });

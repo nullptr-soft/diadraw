@@ -60,6 +60,15 @@ std::string unquote(std::string_view s) {
   return std::string(t);
 }
 
+void make_uml_element(ModelBuilder& b, ElementInit& init, std::string_view id) {
+  // Built aside: `id` may be a view of init.kind.
+  std::string kind = b.use_library("uml", "^1", "uml");
+  kind += '.';
+  kind += id;
+  init.kind = std::move(kind);
+  init.shape.reset();
+}
+
 std::string icon_shape(Ctx& ctx, std::string_view icon) {
   std::vector<std::string> libs;
   for (const auto& l : ctx.libraries)
@@ -224,7 +233,7 @@ const std::vector<std::pair<std::string, KeywordSpec>>& element_keywords() {
       {"folder", {"system", "folder"}},     {"frame", {"system", std::nullopt}},
       {"hexagon", {"component", "hexagon"}}, {"interface", {"component", "interface"}},
       {"label", {"note", "text"}},          {"node", {"system", "cube"}},
-      {"package", {"system", "folder"}},    {"queue", {"container", "queue"}},
+      {"package", {"system", "folder"}},    {"queue", {"queue", std::nullopt}},
       {"rectangle", {"system", std::nullopt}}, {"stack", {"component", std::nullopt}},
       {"storage", {"database", std::nullopt}}, {"usecase", {"process", "ellipse"}}};
   return kKeywords;

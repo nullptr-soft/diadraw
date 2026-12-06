@@ -1,5 +1,6 @@
 // Port of packages/import/src/bpmn/export.ts.
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <set>
@@ -8,6 +9,7 @@
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/diadraw.h"
+#include "diadraw/library/builtin.hpp"
 
 namespace dd::io {
 
@@ -19,7 +21,6 @@ bool starts_with(std::string_view s, std::string_view p) { return s.substr(0, p.
 bool ends_with(std::string_view s, std::string_view p) {
   return s.size() >= p.size() && s.substr(s.size() - p.size()) == p;
 }
-bool contains(std::string_view s, std::string_view p) { return s.find(p) != std::string_view::npos; }
 bool is_word(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
@@ -29,81 +30,39 @@ const std::string* prop(const Properties& props, std::string_view key) { return 
 /// `props[key]` is set and not empty (JavaScript truthiness).
 bool truthy(const std::string* v) { return v && !v->empty(); }
 
-/// `s.replace(/_(\w)/g, (_, c) => c.toUpperCase())`.
-std::string camel(std::string_view s) {
-  std::string out;
-  for (std::size_t i = 0; i < s.size(); ++i) {
-    if (s[i] == '_' && i + 1 < s.size() && is_word(s[i + 1])) {
-      char c = s[i + 1];
-      out.push_back(c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c);
-      ++i;
-    } else {
-      out.push_back(s[i]);
-    }
-  }
-  return out;
+/// The first value of a fact, or nothing when it is not written.
+std::optional<std::string_view> fact(const Facts& facts, std::string_view name) {
+  const Fact* f = find_fact(facts, name);
+  if (!f || f->values.empty()) return std::nullopt;
+  return f->values.front();
+}
+bool fact_is(const Facts& facts, std::string_view name, std::string_view value) { return fact(facts, name) == value; }
+
+/// The bpmn library kind an element is drawn as (`usertask`), or "" for another library's.
+std::string_view bpmn_kind(const Element& e) {
+  std::string_view k = e.kind;
+  return starts_with(k, "bpmn.") ? k.substr(5) : std::string_view();
 }
 
-/// BPMN type for an element without a `bpmn.type` (drawn in DiaDraw), from its shape or kind.
+/// The BPMN type an element is written as: its bpmn kind's (or which of the kind's types it was
+/// read as, `bpmn.element`), else one read from a generic kind (a diagram drawn in DiaDraw with
+/// `start`, `decision`, `pool`…).
 std::string type_of(const Element& e) {
-  if (const std::string* t = prop(e.properties, "bpmn.type"); truthy(t)) return *t;
-  std::string shape = e.shape && starts_with(*e.shape, "bpmn.") ? e.shape->substr(5) : "";
-  if (starts_with(shape, "start_event") || starts_with(shape, "start_non_interrupting_event")) return "startEvent";
-  if (starts_with(shape, "end_event")) return "endEvent";
-  if (starts_with(shape, "intermediate_throw_event")) return "intermediateThrowEvent";
-  if (starts_with(shape, "intermediate_catch"))
-    return truthy(prop(e.properties, "bpmn.attachedToRef")) || truthy(prop(e.properties, "bpmn.attachedTo"))
-               ? "boundaryEvent"
-               : "intermediateCatchEvent";
-  std::string base = shape;
-  for (const char* suffix : {"_loop", "_mi_parallel", "_mi_sequential", "_compensation"})
-    if (ends_with(base, suffix)) {
-      base.resize(base.size() - std::string_view(suffix).size());
-      break;
-    }
-  static const std::map<std::string, std::string, std::less<>> kDirect{
-      {"subprocess", "subProcess"},
-      {"event_subprocess", "subProcess"},
-      {"ad_hoc_subprocess", "adHocSubProcess"},
-      {"call_subprocess", "callActivity"},
-      {"exclusive_gateway_plain", "exclusiveGateway"},
-      {"event_based_gateway_start", "eventBasedGateway"},
-      {"parallel_event_based_gateway", "eventBasedGateway"},
-      {"data_object", "dataObjectReference"},
-      {"data_object_collection", "dataObjectReference"},
-      {"data_store", "dataStoreReference"}};
-  if (auto it = kDirect.find(base); it != kDirect.end()) return it->second;
-  if (!base.empty()) {
-    for (const char* word : {"task", "activity", "gateway", "annotation", "conversation", "transaction", "group",
-                             "message", "data_input", "data_output"})
-      if (contains(base, word)) {
-        std::string_view b = base;
-        if (ends_with(b, "_collection")) b.remove_suffix(11);
-        return camel(b);
-      }
-  }
-  const std::string& k = e.kind;
-  if (k == "event" || k == "start") return "startEvent";
-  if (k == "end") return "endEvent";
-  if (k == "gateway" || k == "decision") return "exclusiveGateway";
-  if (k == "subprocess") return "subProcess";
-  if (k == "pool") return "participant";
-  if (k == "lane") return "lane";
-  if (k == "data") return "dataObjectReference";
-  if (k == "database") return "dataStoreReference";
-  if (k == "annotation" || k == "note") return "textAnnotation";
-  if (k == "group") return "group";
-  return "task";
+  std::string_view k = bpmn_kind(e);
+  const std::string* element = prop(e.properties, "bpmn.element");
+  if (auto type = library::bpmn_written_type(k, element ? std::string_view(*element) : std::string_view()))
+    return std::string(*type);
+  return std::string(library::bpmn_type_for_generic_kind(k.empty() ? std::string_view(e.kind) : k));
 }
 
 /// Properties that belong to the export itself, not written as attributes.
 bool is_special(std::string_view k) {
   static const std::set<std::string, std::less<>> kSpecial{
-      "bpmn.type",         "bpmn.id",        "bpmn.eventDefinitions", "bpmn.timer",          "bpmn.loop",
-      "bpmn.script",       "bpmn.extensions", "bpmn.condition",       "bpmn.isDefault",      "bpmn.processName",
-      "bpmn.isExecutable", "bpmn.processRef", "bpmn.attachedToRef",   "bpmn.attachedTo",     "bpmn.default",
-      "bpmn.messageRef",   "bpmn.signalRef", "bpmn.errorRef",         "bpmn.escalationRef",  "bpmn.activityRef",
-      "bpmn.link",         "bpmn.categoryValueRef", "bpmn.dataObjectRef", "bpmn.sourceRef",   "bpmn.targetRef"};
+      "bpmn.element",       "bpmn.id",          "bpmn.triggers",        "bpmn.definitionIds", "bpmn.timer",
+      "bpmn.script",        "bpmn.extensions",  "bpmn.condition",       "bpmn.processName",   "bpmn.multiplicity",
+      "bpmn.calledElement", "bpmn.isExecutable", "bpmn.processRef",     "bpmn.default",       "bpmn.messageRef",
+      "bpmn.signalRef",     "bpmn.errorRef",    "bpmn.escalationRef",   "bpmn.activityRef",   "bpmn.link",
+      "bpmn.categoryValueRef", "bpmn.dataObjectRef", "bpmn.sourceRef", "bpmn.targetRef"};
   return kSpecial.count(k) > 0;
 }
 
@@ -111,6 +70,14 @@ bool is_flow_node(std::string_view t) {
   return ends_with(t, "Event") || ends_with(t, "Task") || t == "task" || t == "callActivity" || t == "subProcess" ||
          t == "transaction" || t == "adHocSubProcess" || ends_with(t, "Gateway") || t == "choreographyTask" ||
          t == "subChoreography" || t == "callChoreography";
+}
+bool is_choreography_type(std::string_view t) {
+  return t == "choreographyTask" || t == "subChoreography" || t == "callChoreography";
+}
+/// Whether an element of this BPMN type is a flow element that can name a category value: a flow
+/// node or a data object or store reference (not a message, a data input or output, an artifact).
+bool takes_category(std::string_view t) {
+  return is_flow_node(t) || t == "dataObjectReference" || t == "dataStoreReference";
 }
 bool is_container_type(std::string_view t) {
   return t == "subProcess" || t == "transaction" || t == "adHocSubProcess" || t == "subChoreography";
@@ -151,7 +118,23 @@ using OptId = std::optional<ElementId>;
 
 }  // namespace
 
-std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) {
+std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages) {
+  // Elements as their kinds draw them: a declared kind comes down to the bpmn kind it is built on,
+  // which says the BPMN type.
+  Model model = written;
+  // A style block for a kind picks the kinds built on it: `style bpmn.exclusive` (a gateway's X)
+  // reaches the kinds declared on it.
+  const RuleIndex rules(written.styles, written.kinds, library::builtin_kind_bases(written.libraries));
+  for (const Element& e : written.elements) {
+    Element drawn = e;
+    apply_declared_kind(written.kinds, drawn);
+    // By the library's name, whatever the document's alias for it.
+    drawn.kind = library_named(written.libraries, drawn.kind);
+    if (drawn != e) {
+      std::string id = drawn.id;  // before the move: argument order is unspecified
+      model.elements.set(std::move(id), std::move(drawn));
+    }
+  }
   std::vector<const Element*> elements;
   for (const Element& e : model.elements) elements.push_back(&e);
   std::vector<const Relationship*> relationships;
@@ -180,11 +163,6 @@ std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) 
     auto it = xml_id.find(id);
     return it == xml_id.end() ? std::string("undefined") : it->second;
   };
-  std::map<std::string, ElementId, std::less<>> by_original;
-  for (const Element* e : elements) {
-    const std::string* original = prop(e->properties, "bpmn.id");
-    by_original[original ? *original : std::string()] = e->id;
-  }
   std::map<RelationshipId, std::string, std::less<>> rel_ids;
   for (const Relationship* r : relationships) {
     const std::string* original = prop(r->properties, "bpmn.id");
@@ -245,13 +223,49 @@ std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) 
   for (const Element* e : elements) collect_xmlns(e->properties);
   for (const Relationship* r : relationships) collect_xmlns(r->properties);
 
-  auto attrs = [&](const Properties& props) {
+  /// Whether an element's or a line's kind is one of the bpmn library's, whose facts say attributes.
+  auto by_kind = [](const Element& item) { return starts_with(item.kind, "bpmn."); };
+  auto line_by_kind = [&](const Relationship& r) {
+    return r.kind && starts_with(library_named(model.libraries, relationship_kind_root(model.kinds, *r.kind)), "bpmn.");
+  };
+  /// The properties written as attributes of an element or line (`line`) written as `xml_type`,
+  /// after the attributes the export wrote itself (`said`, from its id, name, kind and facts), and
+  /// no attribute twice:
+  /// - none the export writes itself (library::bpmn_export_writes), in either spelling;
+  /// - a special `bpmn.<name>` only where the export writes it back (library::bpmn_written_back:
+  ///   a send task's `bpmn.messageRef` is its attribute, a message flow's is read);
+  /// - of `bpmn.<name>` and `bpmn.attr.<name>` (from a model lowering did not check), the first;
+  /// - on a kind of the bpmn library (`facts_say`), none its kind and facts say is theirs. On
+  ///   another kind, which has no such facts, a kept one goes back out as it was.
+  /// Lowering reports what is not written.
+  auto attrs = [&](const Properties& props, std::string_view xml_type, std::string_view said, bool facts_say,
+                   bool line) {
+    using library::BpmnExportWrites;
     std::string out;
     for (const auto& [k, v] : props) {
-      if (!starts_with(k, "bpmn.") || is_special(k) || starts_with(k, "bpmn.xmlns.")) continue;
-      out += " " + (starts_with(k, "bpmn.attr.") ? k.substr(10) : k.substr(5)) + "=\"" + escape_attr(v) + "\"";
+      if (!starts_with(k, "bpmn.") || starts_with(k, "bpmn.xmlns.")) continue;
+      const bool kept = starts_with(k, "bpmn.attr.");
+      std::string_view name = std::string_view(k).substr(kept ? 10 : 5);
+      const auto writes = library::bpmn_export_writes(xml_type, line, name);
+      if (writes == BpmnExportWrites::Itself || (kept && writes == BpmnExportWrites::FromProperty)) continue;
+      // A ref read on some types only is, on the others, the attribute it was read from.
+      if (!kept && is_special(k) && !library::bpmn_written_back(xml_type, line, name)) continue;
+      // Of both spellings (from a model lowering did not check), `bpmn.<name>` wins.
+      if (kept && library::bpmn_written_back(xml_type, line, name) && prop(props, "bpmn." + std::string(name)))
+        continue;
+      if ((facts_say || !kept) && library::bpmn_fact_attribute(xml_type, name)) continue;
+      const std::string attribute = " " + std::string(name) + "=\"";
+      if (said.find(attribute) != std::string_view::npos || out.find(attribute) != std::string::npos) continue;
+      out += attribute + escape_attr(v) + "\"";
     }
     return out;
+  };
+  /// An association's `towards`, as its associationDirection.
+  auto towards = [&](const Relationship& r) -> std::string {
+    auto value = fact(r.facts, "towards");
+    if (value == "target") return " associationDirection=\"One\"";
+    if (value == "both") return " associationDirection=\"Both\"";
+    return "";
   };
   auto common = [&](const Properties& props) -> std::string {
     const std::string* ext = prop(props, "bpmn.extensions");
@@ -259,6 +273,40 @@ std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) 
   };
 
   std::vector<std::string> categories;
+  /// The global tasks written for call activities, by id: each is written once.
+  std::map<std::string, std::string_view, std::less<>> globals;
+  /// A multi-instance pool's participantMultiplicity: the bounds it was read with, else 2..2.
+  auto multiplicity = [&](const Element& pool) {
+    std::string min = "2", max = "2";
+    if (const std::string* m = prop(pool.properties, "bpmn.multiplicity"); truthy(m)) {
+      auto dots = m->find("..");
+      min = m->substr(0, dots);
+      max = dots == std::string::npos ? "" : m->substr(dots + 2);
+    }
+    return "<bpmn:participantMultiplicity" + (min.empty() ? "" : " minimum=\"" + escape_attr(min) + "\"") +
+           (max.empty() ? "" : " maximum=\"" + escape_attr(max) + "\"") + "/>";
+  };
+  /// Each group's category and the category value it shows; its members name the value in their
+  /// categoryValueRef.
+  std::map<ElementId, std::pair<std::string, std::string>, std::less<>> group_value;
+  for (const Element* e : elements) {
+    if (type_at(e->id) != "group") continue;
+    // The category is declared here, not where the group is written: a group the process does not
+    // list (one inside a task) still declares the value its members name.
+    std::string value = fresh(xid(e->id) + "_value");
+    std::string category = fresh(xid(e->id) + "_category");
+    categories.push_back("<bpmn:category id=\"" + category + "\"><bpmn:categoryValue id=\"" + value +
+                         "\" value=\"" + escape_attr(e->name) + "\"/></bpmn:category>");
+    group_value[e->id] = {std::move(category), std::move(value)};
+  }
+  /// `<bpmn:categoryValueRef>`s for the groups a flow element is `in`.
+  auto category_refs = [&](const std::vector<ElementId>& member_of) {
+    std::string out;
+    for (const auto& g : member_of)
+      if (auto it = group_value.find(g); it != group_value.end())
+        out += "<bpmn:categoryValueRef>" + it->second.second + "</bpmn:categoryValueRef>";
+    return out;
+  };
   /// Root-level elements (messages, data stores) and process inputs/outputs, written apart.
   std::vector<std::string> roots;
   std::map<OptId, std::vector<std::string>> io;
@@ -266,9 +314,17 @@ std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) 
 
   /// How a relationship is written, and where.
   auto flow_kind = [&](const Relationship& r) -> std::string {
-    if (const std::string* t = prop(r.properties, "bpmn.type"); truthy(t)) return *t;
     std::string s = type_at(r.source.element);
     std::string d = type_at(r.target.element);
+    // The bpmn library's kinds say which flow a line is.
+    if (r.kind) {
+      std::string kind = library_named(model.libraries, relationship_kind_root(model.kinds, *r.kind));
+      if (kind == "bpmn.messageflow") return "messageFlow";
+      if (kind == "bpmn.association") return "association";
+      if (kind == "bpmn.conversationlink") return "conversationLink";
+      if (kind == "bpmn.dataassociation")
+        return starts_with(s, "data") ? "dataInputAssociation" : "dataOutputAssociation";
+    }
     if (s == "textAnnotation" || d == "textAnnotation" || s == "group" || d == "group") return "association";
     if (starts_with(s, "data") && is_flow_node(d)) return "dataInputAssociation";
     if (is_flow_node(s) && starts_with(d, "data")) return "dataOutputAssociation";
@@ -285,23 +341,22 @@ std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) 
       std::optional<std::string> id;
     };
     std::vector<Def> defs;
-    const std::string* listed_text = prop(e.properties, "bpmn.eventDefinitions");
-    std::vector<std::string> listed;
-    for (auto& d : split(listed_text ? *listed_text : "", ','))
-      if (!d.empty()) listed.push_back(d);
-    if (!listed.empty()) {
-      for (const auto& d : listed) {
-        auto parts = split(d, '#');
-        defs.push_back({parts[0], parts.size() > 1 ? std::optional<std::string>(parts[1]) : std::nullopt});
-      }
-    } else {
-      // Drawn in DiaDraw: the marker in the shape name.
-      for (const auto& [element, marker] : event_definitions())
-        if (e.shape && ends_with(*e.shape, "_" + std::string(marker))) {
-          defs.push_back({std::string(element), std::nullopt});
-          break;
-        }
+    // `trigger multiple` combines the triggers its `bpmn.triggers` lists (a message and a signal
+    // when it does not say).
+    std::vector<std::string> triggers;
+    if (auto trigger = fact(e.facts, "trigger"); trigger == "multiple" || trigger == "parallelmultiple") {
+      const std::string* listed = prop(e.properties, "bpmn.triggers");
+      for (auto& t : split(truthy(listed) ? *listed : "message,signal", ','))
+        if (!t.empty()) triggers.push_back(std::move(t));
+    } else if (trigger && *trigger != "none") {
+      triggers.emplace_back(*trigger);
     }
+    const std::string* ids_text = prop(e.properties, "bpmn.definitionIds");
+    const std::vector<std::string> ids = ids_text ? split(*ids_text, ',') : std::vector<std::string>();
+    for (std::size_t i = 0; i < triggers.size(); ++i)
+      if (auto element = library::bpmn_definition_element(triggers[i]))
+        defs.push_back(
+            {std::string(*element), i < ids.size() && !ids[i].empty() ? std::optional(ids[i]) : std::nullopt});
     std::string out;
     for (const auto& [name, id] : defs) {
       std::string id_attr = " id=\"" + escape_attr(id ? *id : fresh(xid(e.id) + "_" + name)) + "\"";
@@ -346,69 +401,100 @@ std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) 
                           ? "<bpmn:documentation>" + escape_text(*e.description) + "</bpmn:documentation>"
                           : "";
     std::string extra, head;
-    if (t == "boundaryEvent") {
-      const std::string* a = prop(e.properties, "bpmn.attachedToRef");
-      if (!a) a = prop(e.properties, "bpmn.attachedTo");
-      std::string host = a ? *a : "";
-      OptId host_id;
-      if (auto it = by_original.find(host); it != by_original.end()) host_id = it->second;
-      else if (model.elements.contains(host)) host_id = host;
-      head += " attachedToRef=\"" + escape_attr(host_id && !host_id->empty() ? xid(*host_id) : host) + "\"";
-    }
+    // A boundary event is attached to its `on`; xid writes "undefined" for an id the model lacks.
+    if (t == "boundaryEvent" && e.on) head += " attachedToRef=\"" + escape_attr(xid(*e.on)) + "\"";
     if (ends_with(t, "Gateway") || is_flow_node(t)) {
       for (const Relationship* r : relationships) {
-        const std::string* d = prop(r->properties, "bpmn.isDefault");
-        if (r->source.element == e.id && d && *d == "true") {
+        if (r->source.element == e.id && kinds[r->id] == "sequenceFlow" && fact_is(r->facts, "default", "true")) {
           head += " default=\"" + rel_ids[r->id] + "\"";
           break;
         }
       }
     }
-    if (t == "textAnnotation")
-      return "<bpmn:textAnnotation id=\"" + id + "\"" + attrs(e.properties) + ">" + doc + common(e.properties) +
-             "<bpmn:text>" + escape_text(e.name) + "</bpmn:text></bpmn:textAnnotation>";
+    if (t == "textAnnotation") {
+      const std::string opening = " id=\"" + id + "\"";
+      return "<bpmn:textAnnotation" + opening + attrs(e.properties, t, opening, by_kind(e), false) + ">" + doc +
+             common(e.properties) + "<bpmn:text>" + escape_text(e.name) + "</bpmn:text></bpmn:textAnnotation>";
+    }
     if (t == "group") {
-      std::string value = fresh(id + "_value");
-      std::string category = fresh(id + "_category");
-      categories.push_back("<bpmn:category id=\"" + category + "\"><bpmn:categoryValue id=\"" + value + "\" value=\"" +
-                           escape_attr(e.name) + "\"/></bpmn:category>");
-      return "<bpmn:group id=\"" + id + "\" categoryValueRef=\"" + value + "\"" + attrs(e.properties) + ">" + doc +
+      const std::string& value = group_value.at(e.id).second;
+      const std::string opening = " id=\"" + id + "\" categoryValueRef=\"" + value + "\"";
+      return "<bpmn:group" + opening + attrs(e.properties, t, opening, by_kind(e), false) + ">" + doc +
              common(e.properties) + "</bpmn:group>";
     }
     if (t == "dataObjectReference") {
       const std::string* r = prop(e.properties, "bpmn.dataObjectRef");
       std::string ref = r ? *r : fresh(id + "_object");
-      std::string collection = e.shape && contains(*e.shape, "collection") ? " isCollection=\"true\"" : "";
+      std::string collection = fact_is(e.facts, "collection", "true") ? " isCollection=\"true\"" : "";
       data_objects[container_of(e.id)].push_back("<bpmn:dataObject id=\"" + escape_attr(ref) + "\"" + collection + "/>");
       head += " dataObjectRef=\"" + escape_attr(ref) + "\"";
     }
-    if (ends_with(t, "Event")) extra += event_definitions_xml(e);
-    std::optional<std::string> loop;
-    if (const std::string* l = prop(e.properties, "bpmn.loop")) loop = *l;
-    else {
-      std::string shape = e.shape ? *e.shape : "";
-      if (ends_with(shape, "_loop")) loop = "standard";
-      else if (ends_with(shape, "_mi_parallel")) loop = "parallel";
-      else if (ends_with(shape, "_mi_sequential")) loop = "sequential";
+    if ((t == "dataObject" || t == "dataInput" || t == "dataOutput") && fact_is(e.facts, "collection", "true"))
+      head += " isCollection=\"true\"";
+    if (auto state = fact(e.facts, "state");
+        state && (t == "dataObjectReference" || t == "dataInput" || t == "dataOutput"))
+      extra += "<bpmn:dataState name=\"" + escape_attr(*state) + "\"/>";
+    if (ends_with(t, "Event")) {
+      if (fact_is(e.facts, "trigger", "parallelmultiple")) head += " parallelMultiple=\"true\"";
+      if (fact_is(e.facts, "interrupting", "false")) {
+        if (t == "startEvent") head += " isInterrupting=\"false\"";
+        if (t == "boundaryEvent") head += " cancelActivity=\"false\"";
+      }
+      extra += event_definitions_xml(e);
     }
-    if (loop == "standard") extra += "<bpmn:standardLoopCharacteristics/>";
-    else if (loop && !loop->empty())
-      extra += std::string("<bpmn:multiInstanceLoopCharacteristics") +
-               (*loop == "sequential" ? " isSequential=\"true\"" : "") + "/>";
+    if (t == "receiveTask" && fact_is(e.facts, "instantiate", "true")) head += " instantiate=\"true\"";
+    if (t == "eventBasedGateway") {
+      if (fact_is(e.facts, "instantiate", "true")) head += " instantiate=\"true\"";
+      if (fact_is(e.facts, "parallel", "true")) head += " eventGatewayType=\"Parallel\"";
+    }
+    std::optional<std::string_view> loop = fact(e.facts, "loop");
+    if (is_choreography_type(t)) {
+      // A choreography activity says its loop as an attribute, and lists its participants.
+      if (auto loop_type = loop ? library::bpmn_loop_type_for_loop(*loop) : std::nullopt)
+        head += " loopType=\"" + std::string(*loop_type) + "\"";
+      if (auto initiator = fact(e.facts, "initiator"))
+        head += " initiatingParticipantRef=\"" + escape_attr(xid(*initiator)) + "\"";
+      if (const Fact* participants = find_fact(e.facts, "party"))
+        for (const auto& p : participants->values)
+          extra += "<bpmn:participantRef>" + escape_text(xid(p)) + "</bpmn:participantRef>";
+    } else if (is_task(t) || is_subprocess(t)) {
+      // Only an activity has a loop and is for compensation.
+      if (fact_is(e.facts, "compensation", "true")) head += " isForCompensation=\"true\"";
+      if (loop == "standard") extra += "<bpmn:standardLoopCharacteristics/>";
+      else if (loop == "parallel" || loop == "sequential")
+        extra += std::string("<bpmn:multiInstanceLoopCharacteristics") +
+                 (loop == "sequential" ? " isSequential=\"true\"" : "") + "/>";
+    }
+    if (t == "callActivity") {
+      // What it calls: the element it was read with, and a global task when it says `calls`,
+      // written once beside the processes, under a fresh id if another element took that one.
+      const std::string* called = prop(e.properties, "bpmn.calledElement");
+      std::optional<std::string> ref = truthy(called) ? std::optional(*called) : std::nullopt;
+      auto calls = fact(e.facts, "calls");
+      if (auto global = calls ? library::bpmn_global_for_calls(*calls) : std::nullopt) {
+        auto it = ref ? globals.find(*ref) : globals.end();
+        if (it == globals.end() || it->second != *global) {
+          if (!ref || taken.count(*ref)) ref = fresh(id + "_called");
+          taken.insert(*ref);
+          globals.emplace(*ref, *global);
+          roots.push_back("<bpmn:" + std::string(*global) + " id=\"" + escape_attr(*ref) + "\"/>");
+        }
+      }
+      if (ref) head += " calledElement=\"" + escape_attr(*ref) + "\"";
+    }
     if (const std::string* script = prop(e.properties, "bpmn.script"))
       extra += "<bpmn:script>" + escape_text(*script) + "</bpmn:script>";
-    if (e.shape && starts_with(*e.shape, "bpmn.event_subprocess") &&
-        !truthy(prop(e.properties, "bpmn.triggeredByEvent")))
+    if (bpmn_kind(e) == "eventsubprocess")
       head += " triggeredByEvent=\"true\"";
     // Data associations live inside their activity.
     for (const Relationship* r : relationships) {
       const std::string& k = kinds[r->id];
-      if (k == "dataInputAssociation" && r->target.element == e.id)
-        extra += "<bpmn:dataInputAssociation id=\"" + rel_ids[r->id] + "\"><bpmn:sourceRef>" + xid(r->source.element) +
-                 "</bpmn:sourceRef></bpmn:dataInputAssociation>";
-      if (k == "dataOutputAssociation" && r->source.element == e.id)
-        extra += "<bpmn:dataOutputAssociation id=\"" + rel_ids[r->id] + "\"><bpmn:targetRef>" +
-                 xid(r->target.element) + "</bpmn:targetRef></bpmn:dataOutputAssociation>";
+      const bool in = k == "dataInputAssociation" && r->target.element == e.id;
+      if (!in && !(k == "dataOutputAssociation" && r->source.element == e.id)) continue;
+      const std::string opening = " id=\"" + rel_ids[r->id] + "\"";
+      const std::string end = in ? "sourceRef" : "targetRef";
+      extra += "<bpmn:" + k + opening + attrs(r->properties, k, opening, line_by_kind(*r), true) + "><bpmn:" + end +
+               ">" + xid(in ? r->source.element : r->target.element) + "</bpmn:" + end + "></bpmn:" + k + ">";
     }
     std::string incoming, outgoing;
     for (const Relationship* r : relationships)
@@ -418,7 +504,9 @@ std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) 
       if (kinds[r->id] == "sequenceFlow" && r->source.element == e.id)
         outgoing += "<bpmn:outgoing>" + rel_ids[r->id] + "</bpmn:outgoing>";
     std::string body = is_container_type(t) ? contents(e.id) : "";
-    return "<bpmn:" + t + " id=\"" + id + "\"" + name + head + attrs(e.properties) + ">" + doc + common(e.properties) +
+    const std::string opening = " id=\"" + id + "\"" + name + head;
+    return "<bpmn:" + t + opening + attrs(e.properties, t, opening, by_kind(e), false) + ">" + doc +
+           common(e.properties) + (takes_category(t) ? category_refs(e.member_of) : "") +
            (is_flow_node(t) ? incoming + outgoing : "") + extra + body + "</bpmn:" + t + ">";
   };
 
@@ -428,8 +516,15 @@ std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) 
     for (const Element* e : kids_of(parent))
       if (type_at(e->id) == "lane") lanes.push_back(e);
     if (lanes.empty()) return "";
+    // A lane lists the flow nodes `in` it and in its child lanes (and those a file written before
+    // membership nests in it).
     std::function<void(const ElementId&, std::vector<std::string>&)> nodes_in = [&](const ElementId& lane,
                                                                                       std::vector<std::string>& out) {
+      for (const Element* e : elements)
+        // Only a node of the lane's own process: a lane of another pool cannot list it.
+        if (std::ranges::find(e->member_of, lane) != e->member_of.end() && is_flow_node(type_at(e->id)) &&
+            e->parent == container_of(e->id) && container_of(e->id) == container_of(lane))
+          out.push_back(xid(e->id));
       for (const Element* e : kids_of(lane)) {
         std::string t = type_at(e->id);
         if (t == "lane") nodes_in(e->id, out);
@@ -443,7 +538,10 @@ std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) 
       out += "<bpmn:lane id=\"" + xid(l->id) + "\"" + (l->name.empty() ? "" : " name=\"" + escape_attr(l->name) + "\"") + ">";
       std::vector<std::string> nodes;
       nodes_in(l->id, nodes);
-      for (const auto& n : nodes) out += "<bpmn:flowNodeRef>" + n + "</bpmn:flowNodeRef>";
+      // A node `in` a lane and in its child lane is listed once.
+      std::set<std::string_view> listed;
+      for (const auto& n : nodes)
+        if (listed.insert(n).second) out += "<bpmn:flowNodeRef>" + n + "</bpmn:flowNodeRef>";
       if (!sub.empty()) {
         if (auto at = sub.find("<bpmn:laneSet"); at != std::string::npos) sub.replace(at, 13, "<bpmn:childLaneSet");
         if (ends_with(sub, "</bpmn:laneSet>")) sub.replace(sub.size() - 15, 15, "</bpmn:childLaneSet>");
@@ -482,10 +580,12 @@ std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) 
       if (k == "association" && pool_of(r->source.element) != pool_of(r->target.element)) continue;
       std::string name = r->label && !r->label->empty() ? " name=\"" + escape_attr(*r->label) + "\"" : "";
       std::string ends = " sourceRef=\"" + xid(r->source.element) + "\" targetRef=\"" + xid(r->target.element) + "\"";
-      const std::string* cond = prop(r->properties, "bpmn.condition");
-      std::string open = "<bpmn:" + k + " id=\"" + rel_ids[r->id] + "\"" + name + ends + attrs(r->properties) + ">" +
-                         common(r->properties);
-      out += cond && k == "sequenceFlow"
+      auto cond = k == "sequenceFlow" ? fact(r->facts, "condition") : std::nullopt;
+      const std::string direction = k == "association" ? towards(*r) : "";
+      const std::string opening = " id=\"" + rel_ids[r->id] + "\"" + name + ends + direction;
+      std::string open = "<bpmn:" + k + opening + attrs(r->properties, k, opening, line_by_kind(*r), true) + ">" +
+                         common(r->properties) + (k == "sequenceFlow" ? category_refs(r->member_of) : "");
+      out += cond
                  ? open + "<bpmn:conditionExpression xsi:type=\"bpmn:tFormalExpression\">" + escape_text(*cond) +
                        "</bpmn:conditionExpression></bpmn:" + k + ">"
                  : open + "</bpmn:" + k + ">";
@@ -546,23 +646,37 @@ std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) 
     for (const Element* p : pools) {
       auto it = process_ids.find(p->id);
       std::string ref = it == process_ids.end() ? "" : it->second;
-      collaboration += "<bpmn:participant id=\"" + xid(p->id) + "\"" +
-                       (p->name.empty() ? "" : " name=\"" + escape_attr(p->name) + "\"") +
-                       (ref.empty() ? "" : " processRef=\"" + escape_attr(ref) + "\"") + attrs(p->properties) + ">" +
+      const std::string opening = " id=\"" + xid(p->id) + "\"" +
+                                  (p->name.empty() ? "" : " name=\"" + escape_attr(p->name) + "\"") +
+                                  (ref.empty() ? "" : " processRef=\"" + escape_attr(ref) + "\"");
+      collaboration += "<bpmn:participant" + opening +
+                       attrs(p->properties, "participant", opening, by_kind(*p), false) + ">" +
                        (p->description && !p->description->empty()
                             ? "<bpmn:documentation>" + escape_text(*p->description) + "</bpmn:documentation>"
                             : "") +
-                       common(p->properties) + "</bpmn:participant>";
+                       common(p->properties) +
+                       (fact_is(p->facts, "multiple", "true") ? multiplicity(*p) : "") +
+                       "</bpmn:participant>";
     }
     for (const Relationship* r : relationships) {
       const std::string& k = kinds[r->id];
-      if (!(k == "messageFlow" ||
+      if (!(k == "messageFlow" || k == "conversationLink" ||
             (k == "association" && pool_of(r->source.element) != pool_of(r->target.element))))
         continue;
-      collaboration += "<bpmn:" + k + " id=\"" + rel_ids[r->id] + "\"" +
-                       (r->label && !r->label->empty() ? " name=\"" + escape_attr(*r->label) + "\"" : "") +
-                       " sourceRef=\"" + xid(r->source.element) + "\" targetRef=\"" + xid(r->target.element) + "\"" +
-                       attrs(r->properties) + ">" + common(r->properties) + "</bpmn:" + k + ">";
+      // The message a message flow carries: the drawn one it names, else the one it was read with.
+      std::string message;
+      if (k == "messageFlow") {
+        if (auto m = fact(r->facts, "message")) message = " messageRef=\"" + escape_attr(xid(*m)) + "\"";
+        else if (const std::string* ref = prop(r->properties, "bpmn.messageRef"); truthy(ref))
+          message = " messageRef=\"" + escape_attr(*ref) + "\"";
+      }
+      const std::string opening =
+          " id=\"" + rel_ids[r->id] + "\"" +
+          (r->label && !r->label->empty() ? " name=\"" + escape_attr(*r->label) + "\"" : "") + " sourceRef=\"" +
+          xid(r->source.element) + "\" targetRef=\"" + xid(r->target.element) + "\"" + message +
+          (k == "association" ? towards(*r) : "");
+      collaboration += "<bpmn:" + k + opening + attrs(r->properties, k, opening, line_by_kind(*r), true) + ">" +
+                       common(r->properties) + "</bpmn:" + k + ">";
     }
     collaboration += "</bpmn:collaboration>";
   }
@@ -594,9 +708,21 @@ std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) 
       std::string t = type_at(id);
       const Box& box = *page.nodes.find(id);
       std::string flags;
+      // A style key, inline or from a style block over its kinds (`kind vpool = bpmn.pool { horizontal 1 }`).
+      auto style_key = [&](std::string_view key) -> std::optional<std::string> {
+        if (const std::string* v = e.style ? e.style->find(key) : nullptr) return *v;
+        const Style from_rules = rule_style(model.styles, e, kind_style(model.kinds, e, std::optional<KindArt>()),
+                                            rules.lineage(written.elements.find(id)->kind));
+        if (const std::string* v = from_rules.find(key)) return *v;
+        return std::nullopt;
+      };
       if (t == "participant" || t == "lane") {
-        const std::string* h = e.style ? e.style->find("horizontal") : nullptr;
-        flags += std::string(" isHorizontal=\"") + (h && *h == "0" ? "true" : "false") + "\"";
+        // Its name runs down the side (draw.io's horizontal=0) unless a style says horizontal 1:
+        // bpmn.pool and bpmn.lane draw it so by default.
+        bool horizontal = style_key("horizontal") != "1";
+        // A lane the layout placed is horizontal when its name runs down its side.
+        if (auto lane = page.lanes.find(id); lane != page.lanes.end()) horizontal = lane->second;
+        flags += std::string(" isHorizontal=\"") + (horizontal ? "true" : "false") + "\"";
       }
       if (is_container_type(t) || t == "callActivity") {
         bool expanded = false;
@@ -610,8 +736,8 @@ std::string export_bpmn(const Model& model, const std::vector<BpmnPage>& pages) 
         flags += std::string(" isExpanded=\"") + (expanded ? "true" : "false") + "\"";
       }
       if (t == "exclusiveGateway")
-        flags += std::string(" isMarkerVisible=\"") +
-                 (e.shape && *e.shape == "bpmn.exclusive_gateway_plain" ? "false" : "true") + "\"";
+        // bpmn.exclusive draws its X unless its style says `gatewayMarker false`.
+        flags += std::string(" isMarkerVisible=\"") + (style_key("gatewayMarker") == "0" ? "false" : "true") + "\"";
       shapes += "<bpmndi:BPMNShape id=\"" + xid(id) + "_di\" bpmnElement=\"" + xid(id) + "\"" + flags +
                 "><dc:Bounds x=\"" + num(box.x) + "\" y=\"" + num(box.y) + "\" width=\"" + num(box.width) +
                 "\" height=\"" + num(box.height) + "\"/></bpmndi:BPMNShape>";

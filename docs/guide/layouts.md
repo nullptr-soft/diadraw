@@ -24,7 +24,7 @@ Without a `layout` line a view uses `layered`, flowing down.
 | `radial`   | on rings around the best-connected element           | straight        | hub and spoke, a system and its neighbours      |
 | `force`    | where connected elements pull together, others repel | straight        | networks and maps with no main direction        |
 | `fixed`    | exactly where `pin … at` puts them                   | as routed       | hand-drawn and imported diagrams                |
-| `sequence` | as lifelines, with the steps of `sequence { … }`     | messages        | interactions over time (see the DSL reference)  |
+| `sequence` | as lifelines, with the steps of a scenario           | messages        | interactions over time (see the DSL reference)  |
 
 When in doubt, start with `layered`: it handles any graph and respects the direction of your
 arrows. Switch when the picture you want has a shape of its own.

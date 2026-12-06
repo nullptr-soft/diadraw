@@ -5,7 +5,7 @@ Drei Dinge bestimmen das Aussehen eines Diagramms. Das **Design** legt die Farbe
 ```
 theme brand extends dark {
   background "#101418"
-  node person { fill "#08427b" stroke "#052e56" text "#ffffff" }
+  style person { fill "#08427b" stroke "#052e56" fontColor "#ffffff" }
 }
 
 theme brand
@@ -14,7 +14,7 @@ style container {
   fill "#438dd5"
 }
 style tag "external" { fill "#999999" dashed true }
-style relationship tag "async" { dashed true }
+style relationship tag "legacy" { dashed true }
 ```
 
 Die [DSL-Referenz](../dsl.md#stile-und-designs) nennt alle Selektoren und Schlüssel. Dieses Kapitel erklärt, wie du sie auf der Zeichenfläche bearbeitest: Du musst das Diagramm dafür nicht verlassen, und jede Änderung landet weiterhin im Text.
@@ -49,7 +49,7 @@ Jede Zeile enthält einen Selektor, einen Doppelpunkt und die Schlüssel in der 
 
 Das gestaltet bewusst **jedes** Element neu, auf das der Block zutrifft, nicht nur das ausgewählte. Um nur dieses Element zu ändern, verwende stattdessen sein Style-Feld.
 
-Das Feld akzeptiert nur Selektoren, die auf das ausgewählte Element zutreffen: seine Art, eines seiner Tags, die Art zusammen mit einem seiner Tags oder `*`. Eine Zeile für eine andere Art oder für Beziehungen wird mit einer Meldung in der Statuszeile abgelehnt. Bearbeite solche Zeilen ohne Auswahl (siehe unten).
+Das Feld akzeptiert nur Selektoren, die auf das ausgewählte Element zutreffen: seine Art, seine ID, eines seiner Tags, Art oder ID zusammen mit einem seiner Tags oder `*`. Eine Zeile mit seiner ID (`shop.db: fill=#fee2e2`) gestaltet nur dieses Element; ein Schlüssel `shape` gibt seine Umrissform an. Eine Zeile für eine andere Art oder für Beziehungen wird mit einer Meldung in der Statuszeile abgelehnt. Bearbeite solche Zeilen ohne Auswahl (siehe unten).
 
 ## Design und Stile des Dokuments
 
@@ -57,7 +57,7 @@ Klicke auf eine leere Stelle der Zeichenfläche. Solange nichts ausgewählt ist,
 
 - **Theme**: die `theme`-Anweisung des Dokuments. Gib ein eingebautes Design (etwa `default`, `dark`, `ocean`), ein selbst deklariertes Design oder ein Bibliotheksdesign (`acme.corporate`) ein. Leeren des Feldes entfernt die Anweisung.
 - **This view's theme**: das `theme` in der aktuellen Ansicht, das nur für diese Ansicht Vorrang vor dem Dokumentdesign hat. Leer bedeutet, dass die Ansicht das Dokumentdesign verwendet.
-- **Style blocks**: alle Stilblöcke im Dokument, auch Beziehungsstile wie `relationship tag "async": dashed=1`, einer pro Zeile wie oben.
+- **Style blocks**: alle Stilblöcke im Dokument, auch Beziehungsstile wie `relationship tag "legacy": dashed=1`, einer pro Zeile wie oben.
 
 ### Ein eigenes Design erstellen
 
@@ -72,8 +72,8 @@ theme night
 Wird die Ansicht mit einem im Dokument deklarierten Design gezeichnet, zeigt der Bereich den zugehörigen Abschnitt **Theme night** mit drei weiteren Feldern:
 
 - **Extends**: das Design, von dem es ausgeht. Leer bedeutet `default`.
-- **Theme keys**: ein `key=value` pro Zeile: `background`, `fontFamily`, `fontSize`, `edge`, `edgeText`, `boundary` sowie die übrigen in der [DSL-Referenz](../dsl.md#eigene-designs) aufgeführten Schlüssel.
-- **Node colours**: eine Art pro Zeile mit `fill`, `stroke` und `text`: `person: fill=#08427b;stroke=#052e56;text=#ffffff`. `default` steht für jede Art ohne eigene Zeile, `external` für jedes Element mit dem Tag `external`. Bei einer Person färbt `text` den Namen nur, wenn `shape` sie als gefüllten Kasten zeichnet. Der Name eines Strichmännchens steht auf der Zeichenfläche in der Farbe `labelText`.
+- **Theme keys**: ein `key=value` pro Zeile: `background`, `fontFamily`, `fontSize`, `boundary` sowie die übrigen in der [DSL-Referenz](../dsl.md#eigene-designs) aufgeführten Schlüssel.
+- **Rules**: die `style`-Regeln des Designs, als Liste wie die Stilblöcke oben: ein Selektor (`*`, eine Art, ein Tag, `relationship`, eine Beziehungsart) und seine Schlüssel im Stileditor. Eine Regel eines Designs nennt Arten und Tags, kein Element und keine Linie, und setzt keine Form. Bei einer Person färbt `fontColor` den Namen nur, wenn `shape` sie als gefüllten Kasten zeichnet. Eine Beschriftung außerhalb ihrer Form (die eines Strichmännchens, eines Akteurs oder unter einem Symbol) steht auf der Zeichenfläche in der Farbe `labelText`.
 
 Eingebaute Designs und Bibliotheksdesigns lassen sich nicht direkt bearbeiten. Erstelle ein eigenes Design, das sie erweitert.
 
@@ -82,17 +82,17 @@ Eingebaute Designs und Bibliotheksdesigns lassen sich nicht direkt bearbeiten. E
 Die Apps zeigen diese Felder als Bedienelemente an, die denselben Text schreiben:
 
 - **Theme**, **This view's theme** und **Extends** sind Kombinationsfelder mit den eingebauten Designs, den Bibliotheksdesigns und den im Dokument deklarierten Designs. Neue Namen lassen sich weiterhin eintippen.
-- **Style blocks** enthält eine Zeile pro Block. Wähle den Selektor oder tippe ihn ein (`*`, `relationship`, eine Art, `tag "external"`, `relationship tag "async"`). Klappe die Zeile mit dem Dreieck auf, um ihre Schlüssel im selben Stileditor wie im Elementinspektor zu ändern. Mit − entfernst du sie, **Add style block** fügt eine Zeile hinzu.
-- **Theme keys** bietet eine Farbschaltfläche für jeden Farbschlüssel (`background`, `edge`, `boundary`, …) und Textfelder für `fontFamily` und Schriftgrößen. Die Farbschaltflächen bieten dieselbe Palette wie der Elementinspektor, mit „Custom…“ für weitere Farben. Das × neben der Schaltfläche entfernt den Schlüssel, sodass wieder der Wert aus dem zugrunde liegenden Design gilt. Nicht aufgeführte Schlüssel bleiben erhalten.
-- **Node colours** zeigt eine Zeile pro Art mit Farbschaltflächen für Füllung, Linie und Text. Wähle eine Art und klicke für eine neue Zeile auf „Add“. Sie wird geschrieben, sobald sie eine Farbe hat.
+- **Style blocks** enthält eine Zeile pro Block. Wähle den Selektor oder tippe ihn ein (`*`, `relationship`, eine Art, `relationship async`, `tag "external"`, `relationship tag "legacy"`). Klappe die Zeile mit dem Dreieck auf, um ihre Schlüssel im selben Stileditor wie im Elementinspektor zu ändern. Mit − entfernst du sie, **Add style block** fügt eine Zeile hinzu.
+- **Theme keys** bietet eine Farbschaltfläche für jeden Farbschlüssel (`background`, `boundary`, …) und Textfelder für `fontFamily` und Schriftgrößen. Die Farbschaltflächen bieten dieselbe Palette wie der Elementinspektor, mit „Custom…“ für weitere Farben. Das × neben der Schaltfläche entfernt den Schlüssel, sodass wieder der Wert aus dem zugrunde liegenden Design gilt. Nicht aufgeführte Schlüssel bleiben erhalten.
+- **Rules** ist eine Liste wie Style blocks, eine Zeile pro Regel des Designs: Wähle oder tippe ihren Selektor und öffne die Zeile, um ihre Schlüssel im Stileditor zu ändern, der `shape` auslässt.
 
 In der Web-App schlagen die Designfelder die eingebauten und die im Dokument deklarierten Designs vor. Das Dreieck eines Stilblocks klappt ihn zu einer einzeiligen Übersicht seiner Schlüssel ein.
 
-In der Linux-App (GTK) sind Theme, This view's theme und Extends Eingabefelder mit einem ▾ für die Designliste. Style blocks ist eine Blockliste mit einem ▸ zum Öffnen des Stileditors; Theme keys und Node colours bieten Farbschaltflächen.
+In der Linux-App (GTK) sind Theme, This view's theme und Extends Eingabefelder mit einem ▾ für die Designliste. Style blocks und Rules sind Blocklisten mit einem ▸ zum Öffnen des Stileditors; Theme keys bietet Farbschaltflächen.
 
 ## Eine Änderung übernehmen
 
-Die Felder funktionieren wie im Elementinspektor. Die Eingabetaste oder das Verlassen eines geänderten Felds übernimmt die Änderung, Escape setzt sie zurück. Mehrzeilige Felder (Shared styles, Style blocks, Theme keys, Node colours) werden beim Verlassen übernommen, in der Web-App auch mit ⌘Enter / Strg+Enter. In der macOS-App übernimmt die Eingabetaste „Shared styles“; ⌥Return beginnt eine neue Zeile. In beiden Apps gilt eine ausgewählte Farbe oder Option in den Design- und Stileinstellungen sofort.
+Die Felder funktionieren wie im Elementinspektor. Die Eingabetaste oder das Verlassen eines geänderten Felds übernimmt die Änderung, Escape setzt sie zurück. Mehrzeilige Felder (Shared styles, Style blocks, Theme keys, Rules) werden beim Verlassen übernommen, in der Web-App auch mit ⌘Enter / Strg+Enter. In der macOS-App übernimmt die Eingabetaste „Shared styles“; ⌥Return beginnt eine neue Zeile. In beiden Apps gilt eine ausgewählte Farbe oder Option in den Design- und Stileinstellungen sofort.
 
 Jede Änderung ist ein einzelner Rückgängig-Schritt, gemeinsam mit dem Texteditor: ⌘Z nimmt sie auf beiden Seiten zurück.
 

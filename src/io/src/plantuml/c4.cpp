@@ -80,19 +80,16 @@ std::optional<Placement> direction_of(std::string_view word) {
   return std::nullopt;
 }
 
-struct ElementSpec {
-  const char* kind;
-  const char* shape;
-};
-const ElementSpec* element_spec(std::string_view base) {
-  static const std::map<std::string, ElementSpec, std::less<>> kElements{
-      {"Person", {"person", nullptr}},          {"System", {"system", nullptr}},
-      {"SystemDb", {"system", "cylinder"}},     {"SystemQueue", {"system", "queue"}},
-      {"Container", {"container", nullptr}},    {"ContainerDb", {"container", "cylinder"}},
-      {"ContainerQueue", {"container", "queue"}}, {"Component", {"component", nullptr}},
-      {"ComponentDb", {"component", "cylinder"}}, {"ComponentQueue", {"component", "queue"}}};
+/// The kind a C4 element macro (without `_Ext`) declares.
+const char* element_kind(std::string_view base) {
+  // A database or a queue is its own kind at any level: the C4 level comes from nesting.
+  static const std::map<std::string, const char*, std::less<>> kElements{
+      {"Person", "person"},           {"System", "system"},       {"SystemDb", "database"},
+      {"SystemQueue", "queue"},       {"Container", "container"}, {"ContainerDb", "database"},
+      {"ContainerQueue", "queue"},    {"Component", "component"}, {"ComponentDb", "database"},
+      {"ComponentQueue", "queue"}};
   auto it = kElements.find(base);
-  return it == kElements.end() ? nullptr : &it->second;
+  return it == kElements.end() ? nullptr : it->second;
 }
 
 /// Boundaries: the ones that stand for an element become that element; the rest are groups.
@@ -152,7 +149,7 @@ void parse_c4(Ctx& ctx) {
     init.name = plain_label(has(args, "$label") ? *arg(args, "$label") : alias);
     init.local = alias;
     if (shape && !shape->empty()) init.shape = shape;
-    if (has(args, "$techn")) init.technology = plain_label(*arg(args, "$techn"));
+    if (has(args, "$techn")) init.classifiers.push_back(plain_label(*arg(args, "$techn")));
     if (has(args, "$descr")) init.description = plain_label(*arg(args, "$descr"));
     init.parent = parent();
     init.group = group();
@@ -218,9 +215,8 @@ void parse_c4(Ctx& ctx) {
     std::string base = kExt.replace(name, "", false);
     const std::string ln = std::to_string(line);
 
-    if (const ElementSpec* spec = element_spec(base)) {
-      std::string key = element(get(args, "$alias").value_or("e" + ln), spec->kind, args,
-                                spec->shape ? std::optional<std::string>(spec->shape) : std::nullopt,
+    if (const char* kind = element_kind(base)) {
+      std::string key = element(get(args, "$alias").value_or("e" + ln), kind, args, std::nullopt,
                                 name.size() >= 4 && name.compare(name.size() - 4, 4, "_Ext") == 0);
       if (opens) stack.emplace_back(ElementFrame{key});
       continue;
@@ -269,7 +265,7 @@ void parse_c4(Ctx& ctx) {
         if (has(rel_args, "$tags")) properties.set("tags", *arg(rel_args, "$tags"));
         RelationshipInit init;
         if (has(rel_args, "$label")) init.label = plain_label(*arg(rel_args, "$label"));
-        if (has(rel_args, "$techn")) init.technology = plain_label(*arg(rel_args, "$techn"));
+        if (has(rel_args, "$techn")) init.classifiers.push_back(plain_label(*arg(rel_args, "$techn")));
         init.bidirectional = bi;
         init.properties = std::move(properties);
         b.add_relationship(s, d, std::move(init), line);

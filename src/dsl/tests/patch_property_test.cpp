@@ -63,8 +63,17 @@ std::optional<Operation> random_operation(const Model& model, Picker& pick, int 
   auto elements = values(model.elements);
   auto relationships = values(model.relationships);
   auto views = values(model.views);
+  auto scenarios = values(model.scenarios);
   std::string tag = std::to_string(n);
-  switch (static_cast<int>(pick() * 11)) {
+  // A message between two elements, for a scenario's steps.
+  auto message = [&]() -> std::optional<SequenceItem> {
+    const Element* a = pick.choose(elements);
+    const Element* b = pick.choose(elements);
+    if (!a || !b) return std::nullopt;
+    static const std::vector<MessageStyle> styles{MessageStyle::Sync, MessageStyle::Async, MessageStyle::Reply};
+    return SequenceMessage{.from = a->id, .to = b->id, .label = pick() < 0.7 ? std::optional("step " + tag) : std::nullopt, .style = *pick.choose(styles)};
+  };
+  switch (static_cast<int>(pick() * 14)) {
     case 0: {
       const Element* parent = pick() < 0.5 ? pick.choose(elements) : nullptr;
       static const std::vector<std::string> kinds{"process", "container", "decision", "database"};
@@ -86,7 +95,7 @@ std::optional<Operation> random_operation(const Model& model, Picker& pick, int 
       const Element* a = pick.choose(elements);
       const Element* b = pick.choose(elements);
       if (!a || !b) return std::nullopt;
-      Endpoint from{a->id, std::nullopt}, to{b->id, std::nullopt};
+      Endpoint from{a->id}, to{b->id};
       int index = 1;
       while (model.relationships.contains(dsl::relationship_id(from, to, index))) ++index;
       return op::AddRelationship{make_relationship(dsl::relationship_id(from, to, index), from, to,
@@ -129,7 +138,11 @@ std::optional<Operation> random_operation(const Model& model, Picker& pick, int 
       static const std::vector<std::string> kinds{"process", "container", "database", "aws.lambda"};
       if (pick() < 0.3) u.kind = *pick.choose(kinds);
       if (pick() < 0.3) u.name = "Named " + tag;
-      if (pick() < 0.4) u.technology = pick() < 0.3 ? std::nullopt : std::optional("Tech \"" + tag + "\"");
+      if (pick() < 0.4) {
+        if (!u.classifiers.empty() && pick() < 0.4) u.classifiers.erase(u.classifiers.begin());
+        if (pick() < 0.6) u.classifiers.push_back("Tech \"" + tag + "\"");
+        if (!u.classifiers.empty() && pick() < 0.3) u.classifiers.back() = "Other " + tag;
+      }
       if (pick() < 0.3) u.shape = pick() < 0.3 ? std::nullopt : std::optional<std::string>("cylinder");
       if (pick() < 0.3) u.description = pick() < 0.3 ? std::nullopt : std::optional("About " + tag);
       if (pick() < 0.4) {
@@ -144,6 +157,9 @@ std::optional<Operation> random_operation(const Model& model, Picker& pick, int 
         if (pick() < 0.6) props.set("key" + tag, "value " + tag);
         u.properties = std::move(props);
       }
+      // Only a draw.io import keeps its look on the declaration; anything else writes a style rule.
+      if ((u.shape || u.style) && !keeps_inline_look(u.properties))
+        u.properties.set(std::string(kDrawioIdProperty), "d" + tag);
       return op::UpdateElement{std::move(u)};
     }
     case 9: {
@@ -152,10 +168,15 @@ std::optional<Operation> random_operation(const Model& model, Picker& pick, int 
       if (!r) return std::nullopt;
       Relationship u = *r;
       if (pick() < 0.3) u.label = pick() < 0.3 ? std::nullopt : std::optional("Says \"" + tag + "\"");
-      if (pick() < 0.3) u.technology = pick() < 0.3 ? std::nullopt : std::optional("Tech " + tag);
+      if (pick() < 0.3) {
+        if (!u.classifiers.empty() && pick() < 0.4) u.classifiers.clear();
+        if (pick() < 0.6) u.classifiers.push_back("Tech " + tag);
+      }
       if (pick() < 0.3) {
         double arrow = pick();
-        u.line = arrow < 0.4 ? LineStyle::Dashed : LineStyle::Solid;
+        u.kind = arrow < 0.3   ? std::optional<std::string>("async")
+                 : arrow < 0.5 ? std::optional<std::string>("lib.flow")
+                               : std::nullopt;
         u.bidirectional = arrow > 0.7;
       }
       if (pick() < 0.3) {
@@ -164,6 +185,7 @@ std::optional<Operation> random_operation(const Model& model, Picker& pick, int 
       }
       if (pick() < 0.2) u.style = pick() < 0.3 ? std::nullopt : std::optional(Style{{"stroke", "#" + tag + "0f0f0"}});
       if (pick() < 0.3) u.properties.set("key" + tag, "value " + tag);
+      if (u.style && !keeps_inline_look(u.properties)) u.properties.set(std::string(kDrawioIdProperty), "d" + tag);
       std::optional<std::string> name = dsl::is_identifier(r->id) ? std::optional(r->id) : std::nullopt;
       if (pick() < 0.4) {
         std::string fresh = "line" + tag + "_" + std::to_string(model.relationships.size());
@@ -172,6 +194,27 @@ std::optional<Operation> random_operation(const Model& model, Picker& pick, int 
       auto op = editor::update_relationship_operation(model, u, name);
       if (!op || !*op) return std::nullopt;
       return std::move(**op);
+    }
+    case 10: {
+      auto m = message();
+      if (!m) return std::nullopt;
+      std::string id = "story" + tag + "_" + std::to_string(model.scenarios.size());
+      if (model.elements.contains(id) || model.scenarios.contains(id)) return std::nullopt;
+      return op::AddScenario{{id, pick() < 0.5 ? id : "Story " + tag, {std::move(*m)}}};
+    }
+    case 11: {
+      const Scenario* s = pick.choose(scenarios);
+      if (!s) return std::nullopt;
+      return op::RemoveScenario{s->id};
+    }
+    case 12: {
+      const Scenario* s = pick.choose(scenarios);
+      if (!s) return std::nullopt;
+      Scenario u = *s;
+      if (pick() < 0.3) u.name = "Told \"" + tag + "\"";
+      if (!u.steps.empty() && pick() < 0.4) u.steps.erase(u.steps.begin());
+      if (auto m = message(); m && pick() < 0.7) u.steps.push_back(std::move(*m));
+      return op::ReplaceScenario{std::move(u)};
     }
     default: {
       const View* v = pick.choose(views);
@@ -197,7 +240,7 @@ TEST(UpdateSourceProperty, RandomEditsParseBackToTheExpectedModel) {
   const auto files = corpus();
   ASSERT_FALSE(files.empty());
   Picker pick(42);
-  int total = 0, minimal = 0, relationship_edits = 0;
+  int total = 0, minimal = 0, relationship_edits = 0, scenario_edits = 0;
   for (int run = 0; run < 300; ++run) {
     std::string source = *pick.choose(files);
     for (int step = 0; step < 5; ++step) {
@@ -210,10 +253,13 @@ TEST(UpdateSourceProperty, RandomEditsParseBackToTheExpectedModel) {
         ASSERT_NE(d.severity, dsl::Severity::Error) << "run " << run << " step " << step << ": " << d.message;
       ASSERT_EQ(dsl::print(result->result.model), dsl::print(result->model)) << "run " << run << " step " << step;
       ++total;
-      // Inspector edits of relationships (alone, or a rename then an update) always patch in place.
       const auto& variant = static_cast<const Operation::variant&>(*op);
       const auto* batch = std::get_if<op::Batch>(&variant);
       const auto& first = static_cast<const Operation::variant&>(batch ? batch->operations.front() : *op);
+      if (std::holds_alternative<op::AddScenario>(first) || std::holds_alternative<op::RemoveScenario>(first) ||
+          std::holds_alternative<op::ReplaceScenario>(first))
+        ++scenario_edits;
+      // Inspector edits of relationships (alone, or a rename then an update) always patch in place.
       if (std::holds_alternative<op::UpdateRelationship>(first) ||
           std::holds_alternative<op::RenameRelationships>(first)) {
         ++relationship_edits;
@@ -231,5 +277,6 @@ TEST(UpdateSourceProperty, RandomEditsParseBackToTheExpectedModel) {
   }
   EXPECT_GT(total, 1000);
   EXPECT_GT(relationship_edits, 50);
+  EXPECT_GT(scenario_edits, 50);
   EXPECT_GT(static_cast<double>(minimal) / total, 0.9);
 }

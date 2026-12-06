@@ -149,6 +149,7 @@ std::string describe_hint(const LayoutHint& hint, const std::function<std::strin
     return out;
   }
   if (const auto* route = std::get_if<RouteHint>(&hint)) return "route " + route->relationship;
+  if (const auto* connector = std::get_if<ConnectorHint>(&hint)) return "connector " + connector->label;
   return "";
 }
 
@@ -176,15 +177,18 @@ void Canvas::show(const editor::ViewRender& render) {
   ends_.clear();
   for (const auto& e : render.view.elements) {
     elements_.push_back(e.id);
-    if (e.parent) containers_.push_back(*e.parent);
+    if (e.parent && !render.view.is_port(e.id)) containers_.push_back(*e.parent);
   }
   for (const auto& r : render.view.relationships)
     if (!r.implied) ends_[r.id] = {r.source.element, r.target.element};
+  // A line drawn as connectors is selected, banded and deleted as any line is.
+  for (const auto& c : render.view.connectors)
+    if (!c.relationship.implied) ends_[c.relationship.id] = {c.relationship.source.element, c.relationship.target.element};
   editor::Selection kept;
   for (const auto& id : selection_.elements)
     if (geometry_.nodes.contains(id)) kept.elements.push_back(id);
   for (const auto& id : selection_.relationships)
-    if (geometry_.edges.contains(id)) kept.relationships.push_back(id);
+    if (route_of(id)) kept.relationships.push_back(id);
   bool changed = kept.elements.size() != selection_.elements.size() ||
                  kept.relationships.size() != selection_.relationships.size();
   selection_ = kept;
@@ -269,11 +273,21 @@ std::optional<std::string> Canvas::node_at(draw::Point p, bool leaves_only) cons
 
 std::optional<std::string> Canvas::edge_at(draw::Point p) const {
   double tolerance = kEdgeTolerance * units_per_pixel();
+  // A connector and the short line to it stand for the line they are drawn for.
+  auto line = [](const std::string& id) {
+    auto connector = connector_of(id);
+    return connector ? std::string(connector->first) : id;
+  };
   for (const auto& id : geometry_.edges.keys()) {
     const auto& pts = geometry_.edges.find(id)->points;
     for (std::size_t i = 0; i + 1 < pts.size(); ++i)
-      if (distance_to_segment(p, pts[i], pts[i + 1]) <= tolerance) return id;
+      if (distance_to_segment(p, pts[i], pts[i + 1]) <= tolerance) return line(id);
   }
+  for (const auto& id : geometry_.nodes.keys())
+    if (connector_of(id)) {
+      const Box& b = *geometry_.nodes.find(id);
+      if (p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height) return line(id);
+    }
   return std::nullopt;
 }
 
@@ -360,10 +374,25 @@ editor::Selection Canvas::enclosed(draw::Point a, draw::Point b) const {
     Box r = rotated_bounds(*box, rotation_of(id));
     if (within({r.x, r.y}) && within({r.x + r.width, r.y + r.height})) out.elements.push_back(id);
   }
+  auto route_within = [&](const EdgeRoute* route) {
+    return route && !route->points.empty() && std::all_of(route->points.begin(), route->points.end(), within);
+  };
   for (const auto& entry : ends_) {
-    const EdgeRoute* route = geometry_.edges.find(entry.first);
-    if (route && !route->points.empty() && std::all_of(route->points.begin(), route->points.end(), within))
-      out.relationships.push_back(entry.first);
+    if (const EdgeRoute* route = geometry_.edges.find(entry.first)) {
+      if (route_within(route)) out.relationships.push_back(entry.first);
+      continue;
+    }
+    // A line drawn as connectors: each part it has, the short line and the connector, is inside.
+    bool any = false, all = true;
+    for (ConnectorEnd end : {ConnectorEnd::Source, ConnectorEnd::Target}) {
+      const std::string part = connector_id(entry.first, end);
+      const Box* box = geometry_.nodes.find(part);
+      if (!box) continue;
+      any = true;
+      all = all && route_within(geometry_.edges.find(part)) && within({box->x, box->y}) &&
+            within({box->x + box->width, box->y + box->height});
+    }
+    if (any && all) out.relationships.push_back(entry.first);
   }
   return out;
 }
@@ -558,8 +587,14 @@ std::optional<draw::Point> Canvas::end_point(editor::End end) const {
   return to_view(b->x + b->width / 2, b->y + b->height / 2);
 }
 
+const EdgeRoute* Canvas::route_of(const std::string& relationship) const {
+  if (const EdgeRoute* own = geometry_.edges.find(relationship)) return own;
+  if (const EdgeRoute* out = geometry_.edges.find(connector_id(relationship, ConnectorEnd::Source))) return out;
+  return geometry_.edges.find(connector_id(relationship, ConnectorEnd::Target));
+}
+
 std::optional<draw::Point> Canvas::label_point(const std::string& relationship) const {
-  const EdgeRoute* route = geometry_.edges.find(relationship);
+  const EdgeRoute* route = route_of(relationship);
   if (!route || route->points.size() < 2 || !list_) return std::nullopt;
   std::size_t i = (route->points.size() - 1) / 2;
   const auto &a = route->points[i], &b = route->points[i + 1];
@@ -577,7 +612,10 @@ std::optional<Edit> Canvas::edit_at(draw::Point p) const {
     edit.id = *node;
     edit.value = callbacks.name_of ? callbacks.name_of(*node) : "";
   } else if (e) {
-    const auto& route = *geometry_.edges.find(*e);
+    // A line drawn as connectors is edited at its source's part.
+    const EdgeRoute* found = route_of(*e);
+    if (!found) return std::nullopt;
+    const auto& route = *found;
     if (route.label) {
       anchor = *route.label;
     } else if (route.points.size() >= 2) {
@@ -805,7 +843,7 @@ bool Canvas::select_all() {
   for (const auto& id : elements_)
     if (geometry_.nodes.contains(id)) all.elements.push_back(id);
   for (const auto& entry : ends_)
-    if (geometry_.edges.contains(entry.first)) all.relationships.push_back(entry.first);
+    if (route_of(entry.first)) all.relationships.push_back(entry.first);
   gesture_ = {};
   select(std::move(all));
   return true;
@@ -929,9 +967,20 @@ draw::DisplayList Canvas::overlay() const {
     banded = gesture_.extend ? united(selection_, std::move(add)) : std::move(add);
   }
   const editor::Selection& shown = banded ? *banded : selection_;
-  for (const auto& id : shown.relationships)
-    if (const EdgeRoute* route = geometry_.edges.find(id); route && !route->points.empty())
-      out.items.push_back(stroke(polyline(route->points), 4, 0.45));
+  for (const auto& id : shown.relationships) {
+    if (const EdgeRoute* route = geometry_.edges.find(id)) {
+      if (!route->points.empty()) out.items.push_back(stroke(polyline(route->points), 4, 0.45));
+      continue;  // drawn whole, so it has no connectors
+    }
+    // A line drawn as connectors: the short lines and the connectors.
+    for (ConnectorEnd end : {ConnectorEnd::Source, ConnectorEnd::Target}) {
+      const std::string part = connector_id(id, end);
+      if (const EdgeRoute* route = geometry_.edges.find(part); route && !route->points.empty())
+        out.items.push_back(stroke(polyline(route->points), 4, 0.45));
+      if (const Box* b = geometry_.nodes.find(part))
+        out.items.push_back(stroke(rounded_rect(b->x - 3, b->y - 3, b->width + 6, b->height + 6, std::min(b->width, b->height) / 2 + 3), 2, 0.45));
+    }
+  }
   for (const auto& id : shown.elements)
     if (const Box* b = geometry_.nodes.find(id)) {
       // While it turns, the outline turns with the pointer.

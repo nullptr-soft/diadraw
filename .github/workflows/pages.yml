@@ -4,6 +4,10 @@ name: Website and web app (GitHub Pages)
 # tools/pages/build.mjs and deploys it to GitHub Pages: the site at the root, the app under app/.
 # Pushes to main deploy; pull requests that touch either only build, as a check.
 # Needs Settings → Pages → Source: GitHub Actions, once.
+#
+# The public site is the one deployed from nullptr-soft/diadraw. A deploy from any other copy of the
+# repository (the private one it is synced from) publishes only a redirect to PUBLIC_SITE, built
+# by tools/pages/redirect.mjs; pull requests there still build the full site, as a check.
 
 on:
   push:
@@ -30,9 +34,16 @@ concurrency:
   # A deploy in progress finishes; a newer push queues behind it.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  PUBLIC_SITE: https://nullptr-soft.github.io/diadraw/
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # The full site, or only a redirect to the public one (see the header). Job env cannot read
+      # the workflow env, so the public repository is named here.
+      FULL_SITE: ${{ github.repository == 'nullptr-soft/diadraw' || github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,18 +54,28 @@ jobs:
             package-lock.json
             site/package-lock.json
       # The web app runs on the C++ core, compiled to WebAssembly.
-      - uses: mymindstorm/setup-emsdk@v14
+      - if: env.FULL_SITE == 'true'
+        uses: mymindstorm/setup-emsdk@v14
         with:
           version: 6.0.10
-      - run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - run: npm ci
-      - run: npm ci --prefix site
+      - if: env.FULL_SITE == 'true'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - if: env.FULL_SITE == 'true'
+        run: npm ci
+      - if: env.FULL_SITE == 'true'
+        run: npm ci --prefix site
       # Where Pages serves the repository (a custom domain included); pull requests, which do not
       # deploy, build for the default address.
       - id: pages
         if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
+      - name: Redirect to the public site
+        if: env.FULL_SITE != 'true'
+        run: node tools/pages/redirect.mjs --to "$PUBLIC_SITE" --from-base "$BASE_PATH" --out "$RUNNER_TEMP/pages"
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path || format('/{0}', github.event.repository.name) }}
       - name: Build the site and the app
+        if: env.FULL_SITE == 'true'
         run: npm run pages:build -- --url "$PAGES_URL" --out "$RUNNER_TEMP/pages"
         env:
           PAGES_URL: ${{ steps.pages.outputs.base_url || format('https://{0}.github.io/{1}', github.repository_owner, github.event.repository.name) }}

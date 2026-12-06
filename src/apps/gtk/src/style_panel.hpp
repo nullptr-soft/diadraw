@@ -2,7 +2,7 @@
 // the inspector while nothing is selected and the Styles button is on. Committing a field (Enter,
 // leaving it after a change, or a change in one of its controls) hands every field to
 // `committed`. The themes are entries that list the themes there are; the style blocks, a
-// declared theme's keys and its node colours are edited visually (field_controls.hpp).
+// declared theme's keys and its style rules are edited visually (field_controls.hpp).
 
 #pragma once
 
@@ -26,19 +26,19 @@ class StylePanel : public Gtk::Box {
   /// Called with the fields as typed when one of them is committed.
   std::function<void(const dd::host::DocumentFields&)> committed;
 
-  /// What the theme lists, the style blocks' selector lists and the node colours' kinds offer.
+  /// What the theme lists, and the selector lists of the style blocks and the theme's rules offer.
   void set_choices(const dd::host::FieldChoices& choices);
   /// Shows the fields; nothing hides the panel. A field being typed in keeps its text.
   void show_fields(const std::optional<dd::host::DocumentFields>& fields);
-  /// For scripted tests: sets the field `key` (theme, view-theme, styles, extends, theme-keys,
-  /// theme-nodes) to the whole text `value` and commits it. False when hidden or the key is unknown.
+  /// For scripted tests: sets the field `key` (theme, view-theme, view-notation, styles, extends,
+  /// theme-keys, theme-rules) to the whole text `value` and commits it. False when hidden or the key is unknown.
   bool set_field(const std::string& key, const std::string& value);
 
  private:
   struct Row {
     std::string key;
     std::string dd::host::DocumentFields::*member;
-    /// A ChoiceEntry of themes, StyleBlocks, ThemeKeys or ThemeNodes.
+    /// A ChoiceEntry of themes, StyleBlocks or ThemeKeys.
     FieldControl* control = nullptr;
     /// The label and the field, hidden with the declared theme's section.
     std::vector<Gtk::Widget*> widgets;

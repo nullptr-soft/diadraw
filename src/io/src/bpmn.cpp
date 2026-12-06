@@ -1,5 +1,6 @@
 // Port of packages/import/src/bpmn/import.ts.
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <regex>
@@ -99,21 +100,6 @@ double number_or_zero(const std::string* v) {
   return std::isnan(d) || d == 0 ? 0 : d;
 }
 
-bool is_standard_attr(std::string_view k) {
-  static const std::set<std::string, std::less<>> kStandard{
-      "id",          "name",           "sourceRef",          "targetRef",
-      "attachedToRef", "cancelActivity", "isInterrupting",    "parallelMultiple",
-      "isForCompensation", "startQuantity", "completionQuantity", "default",
-      "gatewayDirection", "instantiate",  "eventGatewayType",   "triggeredByEvent",
-      "processRef",  "isExecutable",   "isClosed",           "processType",
-      "calledElement", "implementation", "scriptFormat",       "messageRef",
-      "dataObjectRef", "dataStoreRef",  "itemSubjectRef",     "isCollection",
-      "categoryValueRef", "associationDirection", "textFormat", "method",
-      "ordering",    "cancelRemainingInstances", "isImmediate", "operationRef",
-      "initiatingParticipantRef", "loopType"};
-  return kStandard.count(k) > 0;
-}
-
 bool is_non_visual(std::string_view t) {
   static const std::set<std::string, std::less<>> kNonVisual{
       "extensionElements", "documentation", "incoming", "outgoing", "ioSpecification", "property", "dataObject",
@@ -143,9 +129,6 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
       if (k == key) return v;
     return stats.emplace_back(key, 0).second;
   };
-  std::vector<std::pair<std::string, int>> unknown_shapes;
-  const auto& shapes = library::builtin_shape_ids("bpmn");
-  auto has_shape = [&](std::string_view s) { return shapes.count(s) > 0; };
 
   auto doc = parse_xml(xml);
   const XmlNode* definitions = nullptr;
@@ -215,14 +198,27 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
   // ---------------------------------------------------------------- elements
   auto key_of = [&](std::string_view id) { return b.has(id); };
 
-  auto properties = [&](const XmlNode& n, std::string_view type) {
+  /// `kind` is nothing for a line, whose kind and ends say its type.
+  auto properties = [&](const XmlNode& n, std::string_view type, std::optional<std::string_view> kind) {
     Properties props;
-    props.set("bpmn.type", std::string(type));
+    // The kind says the type, unless it stands for several (`implicitThrowEvent` is a bpmn.throw,
+    // `dataStore` a bpmn.datastore): then which one it was, for the exporter.
+    if (kind && library::bpmn_type_for_kind(*kind) != type) props.set("bpmn.element", std::string(type));
     if (const std::string* id = n.attr("id"); id && !id->empty()) props.set("bpmn.id", *id);
     for (const auto& [k, v] : n.attrs) {
-      if (k == "id" || k == "name" || k.rfind("xmlns", 0) == 0) continue;
-      if (is_standard_attr(k)) props.set("bpmn." + k, v);
-      else props.set("bpmn.attr." + k, v);
+      // A boundary event's attachedToRef is its `on`, set where the event is added.
+      if (k == "id" || k == "name" || k == "attachedToRef" || k.rfind("xmlns", 0) == 0) continue;
+      if (library::bpmn_fact_attribute(type, k)) continue;
+      // What the export writes from the item alone: a line's ends, a group's categoryValueRef.
+      const auto writes = library::bpmn_export_writes(type, !kind, k);
+      if (writes == library::BpmnExportWrites::Itself) continue;
+      // A standard attribute is `bpmn.<name>` exactly where the export reads that key or writes it
+      // back. Anything else is kept as written, like a vendor's: a retired key (an
+      // adHocSubProcess's triggeredByEvent, which no fact holds), an event's own messageRef.
+      if (writes == library::BpmnExportWrites::FromProperty || library::bpmn_written_back(type, !kind, k))
+        props.set("bpmn." + k, v);
+      else
+        props.set("bpmn.attr." + k, v);
     }
     const XmlNode* ext = kid(n, "extensionElements");
     if (ext && !ext->children.empty()) {
@@ -262,87 +258,89 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
     return trimmed(out);
   };
 
-  auto event_shape = [&](const XmlNode& n, std::string_view type) -> std::string {
-    std::vector<std::string> defs;
+  /// An event's definitions: its own, then those it refers to.
+  auto definitions_of = [&](const XmlNode& n) {
+    Nodes defs;
     for (const auto& c : n.children)
-      if (event_marker(local(c->name))) defs.emplace_back(local(c->name));
+      if (library::bpmn_trigger(local(c->name))) defs.push_back(c.get());
     for (const XmlNode* r : kids(n, "eventDefinitionRef")) {
       const XmlNode* target = lookup(trimmed(text_of(r)));
-      std::string t(local(target ? target->name : std::string()));
-      if (event_marker(t)) defs.push_back(t);
+      if (target && library::bpmn_trigger(local(target->name))) defs.push_back(target);
     }
-    std::string position =
-        type == "startEvent"   ? (attr_is(n, "isInterrupting", "false") ? "start_non_interrupting" : "start")
-        : type == "endEvent"   ? "end"
-        : type == "boundaryEvent"
-            ? (attr_is(n, "cancelActivity", "false") ? "intermediate_catch_non_interrupting" : "intermediate_catch")
-        : type == "intermediateThrowEvent" || type == "implicitThrowEvent" ? "intermediate_throw"
-                                                                           : "intermediate_catch";
-    std::string marker = defs.empty()      ? ""
-                         : defs.size() > 1 ? (attr_is(n, "parallelMultiple", "true") ? "parallel_multiple" : "multiple")
-                                           : std::string(*event_marker(defs[0]));
-    std::vector<std::string> candidates{position + "_event" + (marker.empty() ? "" : "_" + marker)};
-    // An event sub-process start may be interrupting with an error, escalation… marker.
-    if (position == "start" && !marker.empty()) {
-      candidates.push_back("start_event_subprocess_event_" + marker);
-      candidates.push_back("start_non_interrupting_event_" + marker);
-    }
-    candidates.push_back(position + "_event");
-    candidates.emplace_back(position.rfind("intermediate_catch", 0) == 0 ? "intermediate_catch_event" : "start_event");
-    for (const auto& c : candidates)
-      if (has_shape(c)) return c;
-    return "start_event";
+    return defs;
   };
 
-  auto activity_shape = [&](const XmlNode& n, std::string_view type, bool expanded) -> std::string {
-    std::string loop;
-    if (kid(n, "standardLoopCharacteristics")) loop = "loop";
-    else if (const XmlNode* mi = kid(n, "multiInstanceLoopCharacteristics"))
-      loop = attr_is(*mi, "isSequential", "true") ? "mi_sequential" : "mi_parallel";
-    else if (attr_is(n, "isForCompensation", "true")) loop = "compensation";
-    std::string base;
-    if (type == "subProcess") base = attr_is(n, "triggeredByEvent", "true") ? "event_subprocess" : "subprocess";
-    else if (type == "transaction") base = "transaction";
-    else if (type == "adHocSubProcess") base = "ad_hoc_subprocess";
-    else if (type == "callActivity") base = expanded ? "call_subprocess" : "call_activity";
-    else base = camel_to_snake(type);
-    std::string id = loop.empty() ? base : base + "_" + loop;
-    return has_shape(id) ? id : has_shape(base) ? base : "task";
+  auto word = [](std::string name, std::string value) {
+    return Fact{std::move(name), {std::move(value)}, FactValueKind::Word};
+  };
+  /// The ids of the drawn elements among XML ids (`{ref}` for one), as an element fact; nothing
+  /// when none is drawn.
+  auto element_fact = [&](std::string name, const std::vector<std::string>& refs) -> std::optional<Fact> {
+    Fact fact{std::move(name), {}, FactValueKind::Element};
+    for (const auto& ref : refs)
+      if (auto id = b.id(ref)) fact.values.push_back(*id);
+    if (fact.values.empty()) return std::nullopt;
+    return fact;
   };
 
-  auto gateway_shape = [&](const XmlNode& n, std::string_view type) -> std::string {
-    if (type == "exclusiveGateway") {
-      const DiShape* di = di_of(n);
-      // DI says whether the X is shown; without DI there is no reason to hide it.
-      return di && di->marker_visible == false ? "exclusive_gateway_plain" : "exclusive_gateway";
+  /// The facts BPMN states about a node, in the order the bpmn library declares them. Only what
+  /// differs from a fact's default is written.
+  auto facts_of = [&](const XmlNode& n, std::string_view type, std::string_view kind, const Nodes& defs) {
+    Facts facts;
+    if (is_event(type)) {
+      if (defs.size() == 1) facts.push_back(word("trigger", std::string(*library::bpmn_trigger(local(defs[0]->name)))));
+      else if (defs.size() > 1)
+        facts.push_back(word("trigger", attr_is(n, "parallelMultiple", "true") ? "parallelmultiple" : "multiple"));
+      if ((type == "startEvent" && attr_is(n, "isInterrupting", "false")) ||
+          (type == "boundaryEvent" && attr_is(n, "cancelActivity", "false")))
+        facts.push_back(word("interrupting", "false"));
     }
+    if (is_task(type) || is_subprocess(type)) {
+      const XmlNode* loop = kid(n, "standardLoopCharacteristics");
+      if (!loop) loop = kid(n, "multiInstanceLoopCharacteristics");
+      if (loop)
+        if (auto value = loop_value(local(loop->name), attr_is(*loop, "isSequential", "true")))
+          facts.push_back(word("loop", std::string(*value)));
+      if (attr_is(n, "isForCompensation", "true")) facts.push_back(word("compensation", "true"));
+    }
+    if (type == "callActivity") {
+      // A call activity that calls a global task draws that task's icon.
+      if (const XmlNode* called = lookup(attr_or(n, "calledElement")))
+        if (auto value = library::bpmn_calls_for_global(local(called->name)))
+          facts.push_back(word("calls", std::string(*value)));
+    }
+    if (type == "receiveTask" && attr_is(n, "instantiate", "true")) facts.push_back(word("instantiate", "true"));
     if (type == "eventBasedGateway") {
-      if (attr_is(n, "instantiate", "true"))
-        return attr_is(n, "eventGatewayType", "Parallel") ? "parallel_event_based_gateway" : "event_based_gateway_start";
-      return "event_based_gateway";
+      if (attr_is(n, "instantiate", "true")) facts.push_back(word("instantiate", "true"));
+      if (attr_is(n, "eventGatewayType", "Parallel")) facts.push_back(word("parallel", "true"));
     }
-    return camel_to_snake(type);
-  };
-
-  auto data_shape = [&](const XmlNode& n, std::string_view type) -> std::string {
-    if (type == "dataStoreReference" || type == "dataStore") return "data_store";
-    if (type == "message") return "message";
-    const XmlNode* target = type == "dataObjectReference" ? lookup(attr_or(n, "dataObjectRef")) : &n;
-    std::string collection = target && attr_is(*target, "isCollection", "true") ? "_collection" : "";
-    std::string base = type == "dataInput" ? "data_input" : type == "dataOutput" ? "data_output" : "data_object";
-    return base + collection;
-  };
-
-  /// Whether an element is drawn expanded (as a container of its children).
-  auto is_expanded = [&](const XmlNode& n) {
-    const DiShape* di = di_of(n);
-    if (di && di->expanded) return *di->expanded;
-    // Without DI: expanded when it has something to show.
-    for (const auto& c : n.children) {
-      std::string_view t = local(c->name);
-      if (is_event(t) || is_task(t) || is_subprocess(t) || is_gateway(t) || is_choreography(t)) return true;
+    if (kind == "dataobject" || kind == "datainput" || kind == "dataoutput") {
+      const XmlNode* target = type == "dataObjectReference" ? lookup(attr_or(n, "dataObjectRef")) : &n;
+      if (target && attr_is(*target, "isCollection", "true")) facts.push_back(word("collection", "true"));
+      if (const XmlNode* state = kid(n, "dataState"); state && !attr_or(*state, "name").empty())
+        facts.push_back(Fact{"state", {trimmed(attr_or(*state, "name"))}, FactValueKind::Text});
     }
-    return false;
+    if (type == "participant" && kid(n, "participantMultiplicity")) facts.push_back(word("multiple", "true"));
+    if (is_choreography(type)) {
+      // Participants are pools; one the diagram does not draw cannot be named, so it is reported.
+      std::vector<std::string> refs;
+      for (const XmlNode* r : kids(n, "participantRef")) refs.push_back(trimmed(text_of(r)));
+      if (auto fact = element_fact("party", refs)) facts.push_back(std::move(*fact));
+      for (const auto& ref : refs)
+        if (!b.has(ref))
+          b.drop("<" + std::string(type) + " id=\"" + attr_or(n, "id") + "\"> names participant " + ref +
+                     ", which is not drawn",
+                 std::nullopt, "participantRef");
+      std::string initiator = attr_or(n, "initiatingParticipantRef");
+      if (auto fact = element_fact("initiator", {initiator})) facts.push_back(std::move(*fact));
+      else if (!initiator.empty())
+        b.drop("<" + std::string(type) + " id=\"" + attr_or(n, "id") + "\"> is initiated by " + initiator +
+                   ", which is not drawn",
+               std::nullopt, "initiatingParticipantRef");
+      if (auto loop = library::bpmn_loop_for_loop_type(attr_or(n, "loopType")))
+        facts.push_back(word("loop", std::string(*loop)));
+    }
+    return facts;
   };
 
   auto name_of = [&](const XmlNode& n, std::string_view type) -> std::string {
@@ -359,6 +357,54 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
     return trimmed(collapse_whitespace(attr_or(n, "name")));
   };
 
+  // What an event's definitions name (a timer's expression, a message) is kept as properties of
+  // its node until the language has facts for it, and so is a script.
+  auto describe = [&](const XmlNode& n, const Nodes& defs, Properties& props) {
+    if (defs.size() > 1) {
+      // `trigger multiple` says there are several; which ones, for the exporter.
+      std::string list;
+      for (const XmlNode* d : defs)
+        list += (list.empty() ? "" : ",") + std::string(*library::bpmn_trigger(local(d->name)));
+      props.set("bpmn.triggers", list);
+    }
+    // The ids of its own definitions, in order, so the exporter writes them back.
+    std::string ids;
+    bool any_id = false, first = true;
+    for (const auto& c : n.children) {
+      if (!library::bpmn_trigger(local(c->name))) continue;
+      std::string did = attr_or(*c, "id");
+      any_id = any_id || !did.empty();
+      if (!first) ids += ",";
+      first = false;
+      ids += did;
+    }
+    if (any_id) props.set("bpmn.definitionIds", ids);
+    for (const XmlNode* d : defs) {
+      std::string timer;
+      for (std::size_t i = 0; i < d->children.size(); ++i) {
+        if (i) timer += ";";
+        timer += std::string(local(d->children[i]->name)) + "=" + trimmed(text_of(d->children[i].get()));
+      }
+      if (!timer.empty() && local(d->name) == "timerEventDefinition") props.set("bpmn.timer", timer);
+      for (const char* ref : {"messageRef", "signalRef", "errorRef", "escalationRef", "activityRef"}) {
+        std::string v = attr_or(*d, ref);
+        if (!v.empty()) props.set(std::string("bpmn.") + ref, v);
+      }
+      if (const XmlNode* condition = kid(*d, "condition"))
+        props.set("bpmn.condition", trimmed(text_of(condition)));
+      if (local(d->name) == "linkEventDefinition") {
+        std::string name = attr_or(*d, "name");
+        if (!name.empty()) props.set("bpmn.link", name);
+      }
+    }
+    if (const XmlNode* script = kid(n, "script")) props.set("bpmn.script", text_of(script));
+    // A multi-instance pool's bounds, when they are not the 2..2 the export writes by default
+    // (`..` when it states none).
+    if (const XmlNode* m = kid(n, "participantMultiplicity")) {
+      std::string min = attr_or(*m, "minimum"), max = attr_or(*m, "maximum");
+      if (!(min == "2" && max == "2")) props.set("bpmn.multiplicity", min + ".." + max);
+    }
+  };
   auto add_node = [&](const XmlNode& n, const std::string& type,
                       const std::optional<std::string>& parent) -> std::optional<std::string> {
     std::string id = attr_or(n, "id");
@@ -366,113 +412,44 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
       b.drop("<" + type + "> without an id", std::nullopt, "element " + type);
       return std::nullopt;
     }
-    std::optional<std::string> shape;
-    std::optional<Style> style;
-    if (is_event(type)) shape = event_shape(n, type);
-    else if (is_task(type) || is_subprocess(type)) {
-      bool expanded = is_subprocess(type) || type == "callActivity" ? is_expanded(n) : false;
-      if (expanded && is_subprocess(type)) {
-        shape = "rounded";
-        Style s;
-        s.set("rounded", "1");
-        s.set("fillColor", "#ffffff");
-        if (attr_is(n, "triggeredByEvent", "true")) {
-          s.set("dashed", "1");
-          s.set("dashPattern", "3 3");
-        }
-        if (type == "transaction") s.set("strokeWidth", "2");
-        style = std::move(s);
-      } else {
-        shape = activity_shape(n, type, expanded);
-      }
-    } else if (is_gateway(type)) shape = gateway_shape(n, type);
-    else if (is_data(type)) shape = data_shape(n, type);
-    else if (type == "textAnnotation") shape = "text_annotation";
-    else if (type == "group") shape = "group";
-    else if (is_conversation(type)) shape = camel_to_snake(type);
-    else if (type == "choreographyTask" || type == "callChoreography") shape = "choreography_task";
-    else if (type == "subChoreography") shape = is_expanded(n) ? "rounded" : "sub_choreography";
-    else if (type == "participant" || type == "lane") {
-      shape = "swimlane";
-      const DiShape* di = di_shapes.get(id);
-      Style s;
-      s.set("fillColor", "#ffffff");
-      if (!(di && di->horizontal == false)) s.set("horizontal", "0");
-      style = std::move(s);
+    auto kind = kind_for_type(type, attr_is(n, "triggeredByEvent", "true"));
+    if (!kind) {
+      b.drop("<" + type + "> is not imported", std::nullopt, "element " + type);
+      return std::nullopt;
     }
-    if (shape && !shape->empty() && *shape != "rounded" && *shape != "swimlane") {
-      if (!has_shape(*shape)) {
-        bool found = false;
-        for (auto& [k, count] : unknown_shapes)
-          if (k == *shape) {
-            ++count;
-            found = true;
-          }
-        if (!found) unknown_shapes.emplace_back(*shape, 1);
-        shape.reset();
-      } else {
-        shape = "bpmn." + *shape;
-      }
+    std::optional<Style> style;
+    const DiShape* di = di_shapes.get(id);
+    if (type == "participant" || type == "lane") {
+      Style s;
+      // bpmn.pool and bpmn.lane turn their name by default, so a horizontal pool says so.
+      s.set("horizontal", di && di->horizontal == false ? "1" : "0");
+      style = std::move(s);
+    } else if (type == "exclusiveGateway" && di && di->marker_visible == false) {
+      // DI says the X is not drawn; without DI there is no reason to hide it.
+      style = Style{{"gatewayMarker", "0"}};
     }
     std::string description = documentation(n);
     ElementInit init;
-    init.kind = kind_of(type);
+    init.kind = "bpmn." + std::string(*kind);
     init.name = name_of(n, type);
     init.parent = parent;
-    if (shape && !shape->empty()) init.shape = shape;
     init.style = std::move(style);
     if (!description.empty()) init.description = description;
-    init.properties = properties(n, type);
+    const Nodes defs = is_event(type) ? definitions_of(n) : Nodes{};
+    init.properties = properties(n, type, *kind);
+    describe(n, defs, *init.properties);
+    init.facts = facts_of(n, type, *kind, defs);
     b.add_element(id, std::move(init));
     ++stat("elements");
     ++stat("type:" + type);
     return id;
   };
 
-  // Event definitions, loop characteristics and the like are kept as properties of their node.
-  auto describe_node = [&](const XmlNode& n, const std::string& id) {
-    Nodes defs;
-    for (const auto& c : n.children)
-      if (event_marker(local(c->name))) defs.push_back(c.get());
-    if (!defs.empty()) {
-      std::string list;
-      for (std::size_t i = 0; i < defs.size(); ++i) {
-        if (i) list += ",";
-        list += local(defs[i]->name);
-        std::string did = attr_or(*defs[i], "id");
-        if (!did.empty()) list += "#" + did;
-      }
-      b.set_property(id, "bpmn.eventDefinitions", list);
-    }
-    for (const XmlNode* d : defs) {
-      std::string timer;
-      for (std::size_t i = 0; i < d->children.size(); ++i) {
-        if (i) timer += ";";
-        timer += std::string(local(d->children[i]->name)) + "=" + trimmed(text_of(d->children[i].get()));
-      }
-      if (!timer.empty() && local(d->name) == "timerEventDefinition") b.set_property(id, "bpmn.timer", timer);
-      for (const char* ref : {"messageRef", "signalRef", "errorRef", "escalationRef", "activityRef"}) {
-        std::string v = attr_or(*d, ref);
-        if (!v.empty()) b.set_property(id, std::string("bpmn.") + ref, v);
-      }
-      if (const XmlNode* condition = kid(*d, "condition"))
-        b.set_property(id, "bpmn.condition", trimmed(text_of(condition)));
-      if (local(d->name) == "linkEventDefinition") {
-        std::string name = attr_or(*d, "name");
-        if (!name.empty()) b.set_property(id, "bpmn.link", name);
-      }
-    }
-    const XmlNode* loop = kid(n, "standardLoopCharacteristics");
-    if (!loop) loop = kid(n, "multiInstanceLoopCharacteristics");
-    if (loop)
-      b.set_property(id, "bpmn.loop",
-                     local(loop->name) == "standardLoopCharacteristics" ? "standard"
-                     : attr_is(*loop, "isSequential", "true")          ? "sequential"
-                                                                        : "parallel");
-    if (const XmlNode* script = kid(n, "script")) b.set_property(id, "bpmn.script", text_of(script));
-  };
 
-  /// Lanes of a process: flow node id → lane id (the innermost lane listing it).
+
+  /// Lanes of a process: flow node id → lane id (the innermost lane listing it). A lane lists its
+  /// flow nodes without owning them: they stay in the pool and are `in` the lane. A child lane set
+  /// is owned by its lane.
   std::map<std::string, std::string, std::less<>> lane_of;
   auto lane_for = [&](std::string_view id) -> std::optional<std::string> {
     auto it = lane_of.find(id);
@@ -485,6 +462,14 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
       for (const XmlNode* ref : kids(*lane, "flowNodeRef")) lane_of[trimmed(text_of(ref))] = *key;
       if (const XmlNode* child = kid(*lane, "childLaneSet")) self(self, *child, *key);
     }
+  };
+
+  /// Puts the element added as `key` in the lane that lists it, if one does.
+  auto join_lane = [&](const std::string& key) {
+    auto lane = lane_for(key);
+    if (!lane) return;
+    auto lane_id = b.id(*lane);
+    if (lane_id) b.patch(key, [&](Element& e) { e.member_of.push_back(*lane_id); });
   };
 
   /// The flow elements of a process or sub-process, under `parent`.
@@ -515,30 +500,34 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
         b.drop("<" + type + "> is not imported", std::nullopt, "element " + type);
         continue;
       }
-      std::optional<std::string> lane = in_lanes ? lane_for(attr_or(n, "id")) : std::nullopt;
-      auto key = add_node(n, type, lane ? lane : parent);
+      auto key = add_node(n, type, parent);
       if (!key) continue;
-      describe_node(n, *key);
+      if (in_lanes) join_lane(*key);
       if (is_subprocess(type) || type == "subChoreography") nested.emplace_back(&n, *key);
     }
     for (const XmlNode* n : later) {
       auto host = attr(*n, "attachedToRef");
       bool host_known = host && !host->empty() && key_of(*host);
-      // Boundary events sit next to their activity: same parent, attachment kept as a property.
+      // Boundary events sit next to their activity: same parent, `on` the activity.
       std::optional<ElementId> host_parent;
       if (host_known) host_parent = b.model().elements.find(*b.id(*host))->parent;
       std::optional<std::string> parent_key;
       if (host_parent) parent_key = b.key_of(*host_parent);
-      else {
-        std::optional<std::string> lane = in_lanes ? lane_for(host ? *host : std::string()) : std::nullopt;
-        parent_key = lane ? lane : parent;
-      }
+      else parent_key = parent;
       if (!host_known) {
         auto id = attr(*n, "id");
         b.drop("Boundary event " + (id ? *id : std::string("undefined")) + " is attached to an unknown activity",
                std::nullopt, "boundaryEvent");
       }
-      if (auto key = add_node(*n, "boundaryEvent", parent_key)) describe_node(*n, *key);
+      if (auto key = add_node(*n, "boundaryEvent", parent_key)) {
+        // Only in a lane that lists it: a boundary event the file leaves out stays in no lane, so
+        // the export lists what the file listed.
+        if (in_lanes) join_lane(*key);
+        if (host_known) {
+          ElementId on = *b.id(*host);
+          b.patch(*key, [&](Element& e) { e.on = std::move(on); });
+        }
+      }
     }
     for (const auto& [n, id] : nested) self(self, *n, id, false);
   };
@@ -590,41 +579,38 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
              std::nullopt, "flow " + type);
       return;
     }
-    Properties props = properties(n, type);
-    Style style;
+    // The line's kind and its ends say the flow's type; a plain `->` is a sequence flow.
+    Properties props = properties(n, type, std::nullopt);
+    std::optional<std::string> kind;
+    Facts facts;
     if (type == "sequenceFlow") {
-      style.set("endArrow", "block");
-      style.set("endFill", "1");
       const XmlNode* src = lookup(*source);
-      const XmlNode* condition = kid(n, "conditionExpression");
-      if (condition) props.set("bpmn.condition", trimmed(text_of(condition)));
-      if (src && attr(*src, "default") == attr(n, "id")) {
-        style.set("startArrow", "dash");
-        props.set("bpmn.isDefault", "true");
-      } else if (condition && src && !is_gateway(local(src->name))) {
-        style.set("startArrow", "diamond");
-        style.set("startFill", "0");
-      }
+      if (const XmlNode* condition = kid(n, "conditionExpression"))
+        facts.push_back(Fact{"condition", {trimmed(text_of(condition))}, FactValueKind::Text});
+      if (src && attr(*src, "default") == attr(n, "id")) facts.push_back(word("default", "true"));
     } else if (type == "messageFlow") {
-      style = {{"dashed", "1"}, {"dashPattern", "6 3"}, {"startArrow", "oval"},
-               {"startFill", "0"}, {"endArrow", "block"}, {"endFill", "0"}};
+      kind = "bpmn.messageflow";
+      // The message it carries, when the diagram draws it.
+      if (auto fact = element_fact("message", {attr_or(n, "messageRef")})) {
+        facts.push_back(std::move(*fact));
+        props.erase("bpmn.messageRef");
+      }
     } else if (type == "conversationLink") {
-      style = {{"endArrow", "none"}, {"strokeWidth", "2.5"}};
-    } else {
+      kind = "bpmn.conversationlink";
+    } else if (type == "association") {
+      kind = "bpmn.association";
       auto direction = attr(n, "associationDirection");
-      bool one_or_both = direction && (*direction == "One" || *direction == "Both");
-      style = {{"dashed", "1"},
-               {"dashPattern", "2 3"},
-               {"endArrow", type == "association" ? (one_or_both ? "open" : "none") : "open"}};
-      if (direction && *direction == "Both") style.set("startArrow", "open");
+      if (direction == "One") facts.push_back(word("towards", "target"));
+      else if (direction == "Both") facts.push_back(word("towards", "both"));
+    } else {
+      kind = "bpmn.dataassociation";
     }
     std::string label = trimmed(collapse_whitespace(attr_or(n, "name")));
     RelationshipInit init;
     if (!label.empty()) init.label = label;
-    const std::string* dashed = style.find("dashed");
-    init.line = dashed && *dashed == "1" ? LineStyle::Dashed : LineStyle::Solid;
-    init.style = std::move(style);
+    init.kind = std::move(kind);
     init.properties = std::move(props);
+    init.facts = std::move(facts);
     auto rel = b.add_relationship(*source, *target, std::move(init));
     if (!rel) return;
     std::string id = attr_or(n, "id");
@@ -657,6 +643,46 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
     }
   };
   walk_flows(walk_flows, *definitions);
+
+  // Groups: a group shows a category value, and the flow elements that name that value in their
+  // categoryValueRef are `in` the group, without it owning them.
+  std::map<std::string, std::vector<std::string>, std::less<>> groups_of_value;
+  auto find_groups = [&](auto& self, const XmlNode& n) -> void {
+    for (const auto& child : n.children) {
+      if (local(child->name) == "group" && b.has(attr_or(*child, "id"))) {
+        std::string value = attr_or(*child, "categoryValueRef");
+        if (!value.empty()) groups_of_value[value].push_back(attr_or(*child, "id"));
+      }
+      self(self, *child);
+    }
+  };
+  find_groups(find_groups, *definitions);
+  auto join_groups = [&](auto& self, const XmlNode& n) -> void {
+    for (const auto& child : n.children) {
+      const XmlNode& c = *child;
+      std::vector<ElementId> groups;
+      for (const XmlNode* ref : kids(c, "categoryValueRef")) {
+        auto it = groups_of_value.find(trimmed(text_of(ref)));
+        if (it == groups_of_value.end()) continue;
+        for (const auto& g : it->second)
+          if (auto gid = b.id(g); gid && std::find(groups.begin(), groups.end(), *gid) == groups.end())
+            groups.push_back(*gid);
+      }
+      if (!groups.empty()) {
+        std::string id = attr_or(c, "id");
+        auto join = [&](std::vector<ElementId>& member_of) {
+          for (const auto& g : groups)
+            if (std::find(member_of.begin(), member_of.end(), g) == member_of.end()) member_of.push_back(g);
+        };
+        if (auto flow = flow_ids.find(id); flow != flow_ids.end())
+          b.patch_relationship(flow->second, [&](Relationship& r) { join(r.member_of); });
+        else if (auto own = b.id(id); own && std::find(groups.begin(), groups.end(), *own) == groups.end())
+          b.patch(id, [&](Element& e) { join(e.member_of); });
+      }
+      self(self, c);
+    }
+  };
+  if (!groups_of_value.empty()) join_groups(join_groups, *definitions);
 
   // ---------------------------------------------------------------- views
   auto relative = [](const Bounds& box, const Point2& p) -> Point2 {
@@ -712,7 +738,6 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
 
   ImportResult r = b.result();
   r.report.stats = stats;
-  if (!unknown_shapes.empty()) r.report.unknown_shapes = unknown_shapes;
   return r;
 }
 

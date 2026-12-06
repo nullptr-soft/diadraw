@@ -23,6 +23,7 @@
 #include <map>
 #include <numeric>
 #include <set>
+#include <tuple>
 
 #include "diadraw/layout/layout.hpp"
 
@@ -71,13 +72,14 @@ struct Orientation {
     }
   }
 
-  /// Container padding (top 32, others 16 in the final picture) in internal terms.
-  [[nodiscard]] Padding padding() const {
+  /// A container's padding in the final picture (container_padding) in internal terms.
+  [[nodiscard]] Padding padding(ContainerHeader header) const {
+    const ContainerPadding p = container_padding(header);
     switch (dir) {
-      case Direction::Down: return {16, 16, 32, 16};
-      case Direction::Up: return {16, 16, 16, 32};
-      case Direction::Right: return {32, 16, 16, 16};
-      default: return {32, 16, 16, 16};
+      case Direction::Down: return {p.left, p.right, p.top, p.bottom};
+      case Direction::Up: return {p.left, p.right, p.bottom, p.top};
+      case Direction::Right: return {p.top, p.bottom, p.left, p.right};
+      default: return {p.top, p.bottom, p.right, p.left};
     }
   }
 
@@ -259,6 +261,9 @@ struct FNode {
   int model = 0;        ///< position in the input, for stable tie-breaking
   /// Position across the flow in the previous layout, when there was one and it had this node.
   std::optional<double> prior;
+  /// How much of the node's sides across the flow, about its middle, lines attach to; 0 for all
+  /// of it. A loop's lines attach to its limits, narrower than the loop.
+  double attach = 0;
 };
 
 struct FEdge {
@@ -280,7 +285,28 @@ struct FResult {
   std::vector<Route> routes;
   std::vector<int> unrouted;  ///< graph edges this level wanted routed elsewhere
   Size size;
+  /// The boxes of the lanes its nodes are in (by the lane's id in LevelLanes), relative to the
+  /// level's content origin as `boxes` are.
+  std::vector<std::pair<int, Box>> lanes;
 };
+
+/// The lanes the nodes of one level are in: per node, the lane across the flow (a column when the
+/// flow goes down) and the lane along it (a row of a grid), each an id that also orders the
+/// lanes, or -1 for none.
+struct LevelLanes {
+  std::vector<int> across, along;
+  /// Where a lane across the flow has its name: at the end of the flow rather than its start,
+  /// so that it is at the top or the left of the final picture.
+  bool header_at_end = false;
+  [[nodiscard]] bool any() const {
+    return std::any_of(across.begin(), across.end(), [](int l) { return l >= 0; }) ||
+           std::any_of(along.begin(), along.end(), [](int l) { return l >= 0; });
+  }
+};
+
+/// The room a lane leaves for its name, and between its sides and its members.
+constexpr double kLaneHeader = 30;
+constexpr double kLanePad = 16;
 
 /// Stable topological order: each item keeps its place unless a (before, after) pair moves it.
 std::vector<int> constrained_order(const std::vector<int>& items, const std::vector<std::pair<int, int>>& pairs) {
@@ -318,8 +344,12 @@ std::vector<int> constrained_order(const std::vector<int>& items, const std::vec
 
 class Level {
  public:
-  Level(std::vector<FNode> nodes, std::vector<FEdge> edges, std::vector<std::pair<int, int>> before, Spacing sp)
-      : nodes_(std::move(nodes)), edges_(std::move(edges)), before_(std::move(before)), sp_(sp) {}
+  Level(std::vector<FNode> nodes, std::vector<FEdge> edges, std::vector<std::pair<int, int>> before, Spacing sp,
+        LevelLanes lanes = {})
+      : nodes_(std::move(nodes)), edges_(std::move(edges)), before_(std::move(before)), sp_(sp), lanes_(std::move(lanes)) {
+    lanes_.across.resize(nodes_.size(), -1);
+    lanes_.along.resize(nodes_.size(), -1);
+  }
 
   FResult run() {
     const int n = static_cast<int>(nodes_.size());
@@ -327,6 +357,7 @@ class Level {
     out.boxes.resize(static_cast<std::size_t>(n));
     if (n == 0) return out;
     break_cycles();
+    order_rows();
     rank_nodes();
     for (auto& e : edges_) {
       if (e.id < 0 || !e.local) continue;
@@ -346,7 +377,9 @@ class Level {
     order_layers();
     drop_ghosts();
     place_across();
+    band_lanes();
     place_along_and_route(out);
+    finish_lanes(out);
     return out;
   }
 
@@ -359,6 +392,11 @@ class Level {
     bool label = false;
     double key = 0;  ///< initial ordering key
   };
+  /// The width of a real node's side that lines attach to.
+  [[nodiscard]] double attach_width(const PNode& p) const {
+    const double attach = nodes_[static_cast<std::size_t>(p.real)].attach;
+    return attach > 0 ? std::min(attach, p.w) : p.w;
+  }
   struct Seg {
     int upper, lower;
     int edge;  ///< index into edges_
@@ -399,6 +437,32 @@ class Level {
     for (int i = 0; i < n; ++i) pos_[postorder[static_cast<std::size_t>(n - 1 - i)]] = i;
   }
 
+  // Lanes along the flow (the rows of a grid) come one after the other: each node's row decides
+  // which way its edges point before the order the depth-first search found, so an edge back to
+  // an earlier row is a reversed one. Nodes in no row come after the rows.
+  void order_rows() {
+    const int n = static_cast<int>(nodes_.size());
+    std::map<int, int> rows;  // lane → its row, in lane order
+    bool outside = false;
+    for (int l : lanes_.along) {
+      if (l >= 0) rows.emplace(l, 0);
+      else outside = true;
+    }
+    if (rows.empty()) return;
+    int next = 0;
+    for (auto& [_, row] : rows) row = next++;
+    row_.assign(static_cast<std::size_t>(n), 0);
+    for (int v = 0; v < n; ++v) {
+      const int l = lanes_.along[v];
+      row_[v] = l < 0 ? static_cast<int>(rows.size()) : rows.at(l);
+    }
+    rows_ = static_cast<int>(rows.size()) + (outside ? 1 : 0);
+    std::vector<int> by_pos(static_cast<std::size_t>(n));
+    for (int v = 0; v < n; ++v) by_pos[pos_[v]] = v;
+    std::stable_sort(by_pos.begin(), by_pos.end(), [&](int a, int b) { return row_[a] < row_[b]; });
+    for (int i = 0; i < n; ++i) pos_[by_pos[i]] = i;
+  }
+
   // 2. Layering.
   void rank_nodes() {
     std::vector<RankEdge> re;
@@ -408,7 +472,18 @@ class Level {
       int head = reversed(e) ? e.s : e.t;
       re.push_back({tail, head, e.minlen});
     }
-    rank_ = network_simplex(static_cast<int>(nodes_.size()), re);
+    const int n = static_cast<int>(nodes_.size());
+    // Each row's layers come after the previous row's: a separator node between two rows is
+    // below every node of the first and at most level with every node of the second.
+    const int separators = rows_ > 1 ? rows_ - 1 : 0;
+    // Every node gets its edges. Linking only a row's first and last nodes keeps the same
+    // constraints with fewer edges, but measured slower: network simplex then needs more pivots.
+    for (int v = 0; v < n && separators > 0; ++v) {
+      if (row_[v] < rows_ - 1) re.push_back({v, n + row_[v], 1});
+      if (row_[v] > 0) re.push_back({n + row_[v] - 1, v, 0});
+    }
+    rank_ = network_simplex(n + separators, re);
+    rank_.resize(static_cast<std::size_t>(n));
   }
 
   // 3. Dummy nodes.
@@ -877,6 +952,71 @@ class Level {
     }
   }
 
+  // Lanes across the flow: the nodes of each lane are moved, together, into a band of their own,
+  // the lanes side by side in the order of their ids and the nodes in no lane after them. Within a
+  // band the nodes keep their order and their places relative to each other, with wide gaps
+  // closed up, so nothing in a layer changes order and nothing overlaps. A dummy (a long edge's
+  // bend, or its label) goes with its edge's source.
+  void band_lanes() {
+    if (std::none_of(lanes_.across.begin(), lanes_.across.end(), [](int l) { return l >= 0; })) return;
+    constexpr int kUnset = -2;
+    std::vector<int> band(pnodes_.size(), kUnset);
+    for (std::size_t v = 0; v < pnodes_.size(); ++v)
+      if (pnodes_[v].real >= 0) band[v] = lanes_.across[pnodes_[v].real];
+    for (const auto& seg : segs_) {
+      const int lane = lanes_.across[edges_[seg.edge].s];
+      for (int v : {seg.upper, seg.lower})
+        if (band[v] == kUnset) band[v] = lane;
+    }
+    std::vector<int> visible;  // ghosts were dropped from the layers
+    for (const auto& layer : layers_) visible.insert(visible.end(), layer.begin(), layer.end());
+    std::set<int> ids;
+    bool outside = false;
+    for (int v : visible) {
+      if (band[v] == kUnset) band[v] = -1;
+      if (band[v] >= 0) ids.insert(band[v]);
+      else outside = true;
+    }
+    std::vector<int> order(ids.begin(), ids.end());
+    if (outside) order.push_back(-1);
+    // A grid's rows have their names at the start of every band.
+    double cursor = rows_ > 0 && row_has_lane() ? kLaneHeader : 0;
+    std::map<int, std::vector<int>> by_band;  // in visible order
+    for (int v : visible) by_band[band[v]].push_back(v);
+    for (std::size_t bi = 0; bi < order.size(); ++bi) {
+      const int b = order[bi];
+      std::vector<int>& items = by_band[b];
+      std::stable_sort(items.begin(), items.end(), [&](int a, int c) {
+        return x_[a] - pnodes_[a].w / 2 < x_[c] - pnodes_[c].w / 2;
+      });
+      const double start = cursor;
+      if (b < 0 && bi > 0) cursor += sp_.node;  // nodes in no lane keep clear of the last lane
+      double next = b >= 0 ? cursor + kLanePad : cursor;  // where the next run of nodes starts
+      double shift = 0, reach = -kInf, end = next;
+      for (int v : items) {
+        const double left = x_[v] - pnodes_[v].w / 2;
+        const double right = x_[v] + pnodes_[v].w / 2;
+        // A node clear of everything before it starts a new run, closed up to the last one.
+        if (left >= reach) shift = next - left;
+        reach = std::max(reach, right);
+        x_[v] += shift;
+        end = std::max(end, right + shift);
+        next = end + sp_.node;
+      }
+      if (b >= 0) {
+        end += kLanePad;
+        bands_.push_back({b, start, end});
+      }
+      cursor = end;
+    }
+    for (auto& layer : layers_) std::stable_sort(layer.begin(), layer.end(), [&](int a, int c) { return x_[a] < x_[c]; });
+  }
+
+  /// Whether some node of this level is in a lane along the flow.
+  [[nodiscard]] bool row_has_lane() const {
+    return std::any_of(lanes_.along.begin(), lanes_.along.end(), [](int l) { return l >= 0; });
+  }
+
   // 6 and 7. Layers along the flow, then routes in the channels between them.
   void place_along_and_route(FResult& out) {
     const std::size_t L = layers_.size();
@@ -903,9 +1043,10 @@ class Level {
       auto other = [&](std::size_t k) { return from_upper ? segs_[k].lower : segs_[k].upper; };
       std::stable_sort(list.begin(), list.end(), [&](std::size_t a, std::size_t b) { return x_[other(a)] < x_[other(b)]; });
       const double n = static_cast<double>(list.size());
-      const double left = x_[v] - p.w / 2, right = x_[v] + p.w / 2;
-      const double d = std::min(sp_.edge_edge, p.w / (n + 1));
-      const double inset = std::min(d, p.w / 2);
+      const double w = attach_width(p);
+      const double left = x_[v] - w / 2, right = x_[v] + w / 2;
+      const double d = std::min(sp_.edge_edge, w / (n + 1));
+      const double inset = std::min(d, w / 2);
       if (list.size() == 1) {
         at[list[0]] = std::clamp(x_[other(list[0])], left + inset, right - inset);
         if (std::fabs(at[list[0]] - x_[other(list[0])]) > 0.5) at[list[0]] = x_[v];
@@ -925,9 +1066,10 @@ class Level {
     auto try_slide = [&](std::size_t k, int v, std::vector<std::size_t>& list, std::vector<double>& at, double target) {
       const auto& p = pnodes_[v];
       if (p.real < 0) return false;
-      const double d = std::min(sp_.edge_edge, p.w / (static_cast<double>(list.size()) + 1));
-      const double inset = std::min(d, p.w / 2);
-      if (target < x_[v] - p.w / 2 + inset || target > x_[v] + p.w / 2 - inset) return false;
+      const double w = attach_width(p);
+      const double d = std::min(sp_.edge_edge, w / (static_cast<double>(list.size()) + 1));
+      const double inset = std::min(d, w / 2);
+      if (target < x_[v] - w / 2 + inset || target > x_[v] + w / 2 - inset) return false;
       for (std::size_t other : list) {
         if (other == k) continue;
         bool was_left = at[other] < at[k];
@@ -1064,6 +1206,81 @@ class Level {
     out.size = {width, height};
   }
 
+  // The lanes' boxes, around their members' bands: a lane across the flow runs the whole length
+  // of the lanes along it, with its name at the top; a row runs the whole width of the lanes, with
+  // its name at its start. Then everything moves so that the lanes start at the origin.
+  void finish_lanes(FResult& out) {
+    if (!lanes_.any()) return;
+    const int n = static_cast<int>(nodes_.size());
+    double top = kInf, bottom = -kInf, left = kInf, right = -kInf;
+    for (int v = 0; v < n; ++v) {
+      const Box& b = out.boxes[v];
+      top = std::min(top, b.y);
+      bottom = std::max(bottom, b.y + b.height);
+      left = std::min(left, b.x);
+      right = std::max(right, b.x + b.width);
+    }
+    // Rows: the layers of each, from halfway to the row before to halfway to the row after.
+    std::vector<std::pair<int, std::pair<double, double>>> rows;  // lane id, along range
+    if (row_has_lane()) {
+      std::map<int, std::pair<double, double>> extent;  // row index → top, bottom of its nodes
+      for (int v = 0; v < n; ++v) {
+        if (lanes_.along[v] < 0) continue;
+        const Box& b = out.boxes[v];
+        auto [it, fresh] = extent.try_emplace(row_[v], b.y, b.y + b.height);
+        if (!fresh) it->second = {std::min(it->second.first, b.y), std::max(it->second.second, b.y + b.height)};
+      }
+      std::map<int, int> lane_of_row;
+      for (int v = 0; v < n; ++v)
+        if (lanes_.along[v] >= 0) lane_of_row[row_[v]] = lanes_.along[v];
+      std::vector<std::pair<int, std::pair<double, double>>> spans(extent.begin(), extent.end());
+      for (std::size_t i = 0; i < spans.size(); ++i) {
+        const double from = i == 0 ? spans[i].second.first - kLanePad
+                                   : (spans[i - 1].second.second + spans[i].second.first) / 2;
+        const double to = i + 1 == spans.size() ? spans[i].second.second + kLanePad
+                                                : (spans[i].second.second + spans[i + 1].second.first) / 2;
+        rows.push_back({lane_of_row[spans[i].first], {from, to}});
+      }
+    }
+    // A column runs the length of the picture: its members outside every row sit after them.
+    const double along_from = rows.empty() ? top - kLanePad : std::min(rows.front().second.first, top - kLanePad);
+    const double along_to = rows.empty() ? bottom + kLanePad : std::max(rows.back().second.second, bottom + kLanePad);
+    std::vector<std::pair<int, Box>> boxes;
+    for (const auto& [lane, from, to] : bands_) {
+      const double y = lanes_.header_at_end ? along_from : along_from - kLaneHeader;
+      boxes.push_back({lane, Box{from, y, to - from, along_to - along_from + kLaneHeader}});
+    }
+    if (!rows.empty()) {
+      const double from = bands_.empty() ? left - kLanePad - kLaneHeader : 0;
+      // A row runs the width of the picture: its members outside every column sit after them.
+      const double to = bands_.empty() ? right + kLanePad : std::max(std::get<2>(bands_.back()), right + kLanePad);
+      for (const auto& [lane, range] : rows)
+        boxes.push_back({lane, Box{from, range.first, to - from, range.second - range.first}});
+    }
+    double dx = 0, dy = 0;
+    for (const auto& [_, b] : boxes) {
+      dx = std::max(dx, -b.x);
+      dy = std::max(dy, -b.y);
+    }
+    auto move = [&](Box& b) {
+      b.x += dx;
+      b.y += dy;
+    };
+    for (auto& b : out.boxes) move(b);
+    for (auto& route : out.routes) {
+      for (auto& p : route.points) p = {p.x + dx, p.y + dy};
+      if (route.label) move(*route.label);
+    }
+    out.size.width += dx;
+    out.size.height += dy;
+    for (auto& [_, b] : boxes) {
+      move(b);
+      out.size.width = std::max(out.size.width, b.x + b.width);
+      out.size.height = std::max(out.size.height, b.y + b.height);
+    }
+    out.lanes = std::move(boxes);
+  }
+
   std::vector<FNode> nodes_;
   std::vector<FEdge> edges_;
   std::vector<std::pair<int, int>> before_;
@@ -1076,6 +1293,13 @@ class Level {
   std::vector<std::vector<int>> up_, down_;
   std::vector<std::pair<int, int>> order_pairs_;
   std::vector<double> x_;
+  LevelLanes lanes_;
+  /// Each node's row (its lane along the flow, by order; nodes in none after the rows), and how
+  /// many rows there are; no rows when no node is in a lane along the flow.
+  std::vector<int> row_;
+  int rows_ = 0;
+  /// Each lane across the flow: its id and the band it spans.
+  std::vector<std::tuple<int, double, double>> bands_;
 };
 
 // ── The whole graph: containers from the innermost out ────────────────────────────────────────
@@ -1107,7 +1331,11 @@ class Engine {
     for (int i = 0; i < n; ++i) index_[g_.nodes[i].id] = i;
     parent_.assign(static_cast<std::size_t>(n), -1);
     kids_.assign(static_cast<std::size_t>(n), {});
+    // A group of other nodes is not laid out in a level: it is placed round its members after.
+    group_.assign(static_cast<std::size_t>(n), false);
+    for (int i = 0; i < n; ++i) group_[i] = g_.nodes[i].grouping != Grouping::None;
     for (int i = 0; i < n; ++i) {
+      if (group_[i]) continue;
       const auto& p = g_.nodes[i].parent;
       if (p && index_.count(*p)) {
         parent_[i] = index_.at(*p);
@@ -1118,6 +1346,7 @@ class Engine {
     }
     size_.resize(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i) size_[i] = o_.internal(g_.nodes[i].width, g_.nodes[i].height);
+    assign_lanes();
     rel_.resize(static_cast<std::size_t>(n));
     for (const auto& h : hints_) {
       if (const auto* pin = std::get_if<PinHint>(&h)) {
@@ -1140,26 +1369,111 @@ class Engine {
     }
   }
 
+  /// Each node's lane across the flow and along it. Two lanes that share a member cross: they are
+  /// a grid's column and row. The lanes are split into the two directions so that crossing lanes
+  /// go different ways, the first lane of each connected set across the flow. Where that cannot
+  /// be done (an odd cycle of crossing lanes), the later of two crossing lanes of one direction is
+  /// boxed instead (boxed_), so a node is in at most one lane each way.
+  void assign_lanes() {
+    const int n = static_cast<int>(g_.nodes.size());
+    across_.assign(static_cast<std::size_t>(n), -1);
+    along_lane_.assign(static_cast<std::size_t>(n), -1);
+    boxed_.assign(static_cast<std::size_t>(n), false);
+    lane_side_.assign(static_cast<std::size_t>(n), -1);
+    if (std::none_of(g_.nodes.begin(), g_.nodes.end(), [](const LayoutNode& v) { return !v.in.empty(); })) return;
+    std::vector<std::vector<int>> lanes_of(static_cast<std::size_t>(n));
+    std::vector<std::set<int>> crossing(static_cast<std::size_t>(n));
+    for (int v = 0; v < n; ++v) {
+      if (group_[v]) continue;
+      for (const auto& g : g_.nodes[v].in) {
+        auto it = index_.find(g);
+        if (it == index_.end() || g_.nodes[it->second].grouping != Grouping::Lane) continue;
+        lanes_of[v].push_back(it->second);
+      }
+      for (int a : lanes_of[v])
+        for (int b : lanes_of[v])
+          if (a != b) crossing[a].insert(b);
+    }
+    std::vector<int> side(static_cast<std::size_t>(n), -1);  // 0 across the flow, 1 along it
+    for (int start = 0; start < n; ++start) {
+      if (g_.nodes[start].grouping != Grouping::Lane || side[start] >= 0) continue;
+      side[start] = 0;
+      std::vector<int> stack{start};
+      while (!stack.empty()) {
+        int a = stack.back();
+        stack.pop_back();
+        for (int b : crossing[a])
+          if (side[b] < 0) {
+            side[b] = 1 - side[a];
+            stack.push_back(b);
+          }
+      }
+    }
+    // Lanes that cannot be 2-coloured (three that each share a member with the other two): the
+    // later declared of two crossing lanes of one colour is drawn as a box around its members,
+    // so every member still sits in its lanes or inside its box.
+    for (int a = 0; a < n; ++a) {
+      if (side[a] < 0 || boxed_[a]) continue;
+      for (int b : crossing[a])
+        if (b > a && side[b] == side[a]) boxed_[b] = true;
+    }
+    for (int a = 0; a < n; ++a)
+      if (boxed_[a]) side[a] = -1;
+    for (int v = 0; v < n; ++v)
+      for (int lane : lanes_of[v]) {
+        if (boxed_[lane]) continue;
+        int& slot = side[lane] == 0 ? across_[v] : along_lane_[v];
+        if (slot < 0) slot = lane;
+      }
+    lane_side_ = std::move(side);
+  }
+
   Geometry run() {
     Size root = layout_level(-1);
     // Absolute internal boxes.
     std::vector<Box> abs(g_.nodes.size());
     std::function<void(int, Point)> place = [&](int v, Point origin) {
       abs[v] = Box{origin.x + rel_[v].x, origin.y + rel_[v].y, rel_[v].width, rel_[v].height};
-      Padding pad = o_.padding();
+      const Padding pad = o_.padding(g_.nodes[v].header);
       for (int k : kids_[v]) place(k, {abs[v].x + pad.across_start, abs[v].y + pad.along_start});
     };
     for (int r : roots_) place(r, {kRootPadding, kRootPadding});
+    // Lanes sit where their level put them, relative to its container's content as its nodes are.
+    // A lane with members in several containers spans its part in each.
+    for (const auto& [lane, parts] : lane_level_) {
+      double x0 = kInf, y0 = kInf, x1 = -kInf, y1 = -kInf;
+      for (const auto& [container, box] : parts) {
+        Point origin{kRootPadding, kRootPadding};
+        if (container >= 0) {
+          const Padding pad = o_.padding(g_.nodes[container].header);
+          origin = {abs[container].x + pad.across_start, abs[container].y + pad.along_start};
+        }
+        x0 = std::min(x0, origin.x + box.x);
+        y0 = std::min(y0, origin.y + box.y);
+        x1 = std::max(x1, origin.x + box.x + box.width);
+        y1 = std::max(y1, origin.y + box.y + box.height);
+      }
+      abs[lane] = Box{x0, y0, x1 - x0, y1 - y0};
+    }
     const double along_total = root.height + 2 * kRootPadding;
     const double across_total = root.width + 2 * kRootPadding;
 
     Geometry g;
-    for (std::size_t v = 0; v < g_.nodes.size(); ++v) g.nodes.set(g_.nodes[v].id, o_.to_final(abs[v], along_total));
+    for (std::size_t v = 0; v < g_.nodes.size(); ++v) {
+      if (group_[v] && !lane_level_.count(static_cast<int>(v))) continue;  // placed below
+      g.nodes.set(g_.nodes[v].id, o_.to_final(abs[v], along_total));
+    }
+    for (const auto& [lane, _] : lane_level_)
+      // A row is a band across the picture when the flow goes down; a lane across the flow is one
+      // when it goes right.
+      g.lanes[g_.nodes[lane].id] = (lane_side_[lane] == 1) != o_.horizontal();
+    // Groups drawn round their members, and lanes that cross a lane of their own colour.
+    place_groups(g, g_, &boxed_);
     std::map<int, EdgeRoute> routes;
     for (auto& [level, route] : level_routes_) {
       Point origin{kRootPadding, kRootPadding};
       if (level >= 0) {
-        Padding pad = o_.padding();
+        const Padding pad = o_.padding(g_.nodes[level].header);
         origin = {abs[level].x + pad.across_start, abs[level].y + pad.along_start};
       }
       EdgeRoute r;
@@ -1173,12 +1487,13 @@ class Engine {
     // Edges no level could route: around the leaves, from and to the sides their ports name.
     std::vector<int> leaves;
     for (std::size_t v = 0; v < g_.nodes.size(); ++v)
-      if (kids_[v].empty()) leaves.push_back(static_cast<int>(v));
+      if (kids_[v].empty() && !group_[v]) leaves.push_back(static_cast<int>(v));
     for (std::size_t ei = 0; ei < g_.edges.size(); ++ei) {
       if (routes.count(static_cast<int>(ei))) continue;
       const auto& e = g_.edges[ei];
       if (!index_.count(e.source) || !index_.count(e.target)) continue;
       int s = index_.at(e.source), t = index_.at(e.target);
+      if (!g.nodes.contains(e.source) || !g.nodes.contains(e.target)) continue;  // a group with no box
       std::set<int> skip{s, t};
       for (int p = parent_[s]; p >= 0; p = parent_[p]) skip.insert(p);
       for (int p = parent_[t]; p >= 0; p = parent_[p]) skip.insert(p);
@@ -1188,7 +1503,7 @@ class Engine {
       const Box& sb = *g.nodes.find(e.source);
       const Box& tb = *g.nodes.find(e.target);
       EdgeRoute r;
-      r.points = s == t ? self_loop(sb) : route_edge(sb, tb, obstacles, port_side(s, e.source_port), port_side(t, e.target_port));
+      r.points = s == t ? self_loop(sb) : route_line(e, sb, tb, obstacles, port_side(s, e.source_port), port_side(t, e.target_port));
       if (e.label) {
         auto around = obstacles;
         around.push_back(sb);
@@ -1241,6 +1556,7 @@ class Engine {
 
   /// The direct child of `container` that holds `v`, or -1 when `v` is outside it.
   int child_of(int container, int v) const {
+    if (group_[v]) return -1;
     for (int cur = v; cur >= 0; cur = parent_[cur])
       if (parent_[cur] == container) return cur;
     return -1;
@@ -1248,10 +1564,10 @@ class Engine {
 
   Size layout_level(int container) {
     const std::vector<int>& members = container < 0 ? roots_ : kids_[container];
-    Padding pad = o_.padding();
     for (int v : members) {
       if (kids_[v].empty()) continue;
       Size content = layout_level(v);
+      const Padding pad = o_.padding(g_.nodes[v].header);
       size_[v] = {content.width + pad.across_start + pad.across_end, content.height + pad.along_start + pad.along_end};
     }
     std::map<int, int> local;
@@ -1259,6 +1575,8 @@ class Engine {
     for (std::size_t k = 0; k < members.size(); ++k) {
       local[members[k]] = static_cast<int>(k);
       FNode f{size_[members[k]].width, size_[members[k]].height, members[k], std::nullopt};
+      // A loop's lines attach to its limits, at least kLoopLimitWidth wide about its middle.
+      if (g_.nodes[members[k]].header == ContainerHeader::Limits && !o_.horizontal()) f.attach = kLoopLimitWidth;
       if (previous_)
         if (const Box* b = previous_->nodes.find(g_.nodes[members[k]].id))
           f.prior = o_.horizontal() ? b->y + b->height / 2 : b->x + b->width / 2;
@@ -1301,8 +1619,18 @@ class Engine {
       if (a < 0 || b < 0 || a == b) continue;
       before.push_back({local[a], local[b]});
     }
-    FResult r = Level(std::move(nodes), std::move(edges), std::move(before), sp_).run();
+    LevelLanes lanes;
+    lanes.header_at_end = o_.mirrored();
+    lanes.across.reserve(members.size());
+    lanes.along.reserve(members.size());
+    for (int v : members) {
+      lanes.across.push_back(across_[v]);
+      lanes.along.push_back(along_lane_[v]);
+    }
+    FResult r = Level(std::move(nodes), std::move(edges), std::move(before), sp_, std::move(lanes)).run();
     for (std::size_t k = 0; k < members.size(); ++k) rel_[members[k]] = r.boxes[k];
+    for (const auto& [lane, box] : r.lanes)
+      lane_level_[lane].emplace_back(container, box);
     for (auto& route : r.routes) level_routes_.push_back({container, std::move(route)});
     return r.size;
   }
@@ -1320,6 +1648,14 @@ class Engine {
   std::vector<Box> rel_;
   std::vector<std::pair<int, int>> along_, before_;
   std::vector<std::pair<int, FResult::Route>> level_routes_;
+  /// Nodes that are groups of others (Grouping), which no level lays out.
+  std::vector<bool> group_;
+  /// Each node's lane across the flow and along it (a node index, -1 for none), and each lane's
+  /// direction (0 across, 1 along).
+  std::vector<int> across_, along_lane_, lane_side_;
+  std::vector<bool> boxed_;  ///< a lane drawn as a box, since it crosses a lane of its own colour
+  /// The level (its container, -1 for the root) that placed each lane.
+  std::map<int, std::vector<std::pair<int, Box>>> lane_level_;  ///< lane → (container, box in it)
 };
 
 }  // namespace

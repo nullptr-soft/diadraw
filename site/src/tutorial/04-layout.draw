@@ -1,18 +1,18 @@
 model {
   customer = person "Customer"
   shop = system "Shop" description "Sells things online" {
-    web = container "Web app" tech "React"
-    api = container "API" tech "Go"
-    db  = container "Orders DB" tech "Postgres" shape cylinder
+    web = container "Web app" classifier "React"
+    api = container "API" classifier "Go"
+    db  = database "Orders DB" classifier "Postgres"
 
-    web -> api "calls" tech "JSON/HTTPS"
+    web -> api "calls" classifier "JSON/HTTPS"
     api -> db "reads and writes"
   }
   payments = system "Payment provider" tag "external"
 
   customer -> shop.web "places orders"
-  shop.api -> payments "charges cards" tech "HTTPS"
-  payments --> shop.api "confirms payment"
+  shop.api -> payments "charges cards" classifier "HTTPS"
+  payments ->> shop.api "confirms payment"
 }
 
 view context {
@@ -21,7 +21,7 @@ view context {
 }
 
 view containers of shop {
-  include * customer payments
+  include **
   layout layered direction down spacing 60
   pin db below api
   pin payments right of api

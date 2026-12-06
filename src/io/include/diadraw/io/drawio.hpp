@@ -13,8 +13,13 @@
 #include "diadraw/io/builder.hpp"
 #include "diadraw/io/codec.hpp"
 #include "diadraw/layout/types.hpp"
+#include "diadraw/render/svg.hpp"
 
 namespace dd::io {
+
+/// Set to "1" on an element the draw.io importer made up for something draw.io draws as part of
+/// another shape (an event sub-process's start event): the draw.io export leaves it out.
+inline constexpr std::string_view kDrawioDerivedProperty = "drawio.derived";
 
 /// The index of draw.io's stencil sets shipped as `drawio-*` libraries
 /// (packages/library/drawio/index.json.gz): style name → library and shape.
@@ -105,11 +110,21 @@ struct DrawioPage {
   ViewId view;
   OrderedMap<Box> nodes;
   OrderedMap<EdgeRoute> edges;
+  /// The lanes the layout placed (Geometry::lanes): whether each has its name down its side. A
+  /// lane's orientation is the layout's, whatever its kind's style says.
+  std::map<std::string, bool, std::less<>> lanes = {};
+  /// Drawn in its libraries' own drawing, whatever its view's `notation`: one that draws other
+  /// elements and lines than the model's (draw_in_notation) cannot be written as the model's.
+  bool own_drawing = false;
 };
 
 /// Exports views as a draw.io file, one page per view (a port of drawio-export.ts). Elements and
 /// relationships that came from draw.io get their original style, label HTML, custom data and
 /// cell id back, so a draw.io → DiaDraw → draw.io round trip keeps what DiaDraw does not use.
-std::string export_drawio(const Model& model, const std::vector<DrawioPage>& pages);
+/// Each page draws its view's `notation` (see notation_art), unless it is drawn in its libraries'
+/// own drawing (DrawioPage::own_drawing).
+/// Kinds draw with their notation: async's dash, a declared kind's style and, through `art`, a
+/// library kind's outline and style (a UML final node's ring) and a library relationship kind's.
+std::string export_drawio(const Model& model, const std::vector<DrawioPage>& pages, const LibraryArt& art = {});
 
 }  // namespace dd::io

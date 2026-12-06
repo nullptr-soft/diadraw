@@ -264,10 +264,18 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
         }
     ElementInit init;
     init.kind = spec.kind;
+    // A cylinder (or bucket) is a database and a pipe a queue, whatever the C4 level: kinds, not
+    // outlines. A person or a deployment or infrastructure node keeps its kind and the outline.
+    const bool c4_element = e->type != ElementType::Person && e->type != ElementType::DeploymentNode &&
+                            e->type != ElementType::InfrastructureNode;
+    if (c4_element && (shape == "cylinder" || shape == "queue")) {
+      init.kind = *shape == "cylinder" ? "database" : "queue";
+      shape.reset();
+    }
     init.name = e->name;
     init.local = e->local;
     if (truthy(e->description)) init.description = e->description;
-    if (truthy(e->technology)) init.technology = e->technology;
+    if (truthy(e->technology)) init.classifiers.push_back(*e->technology);
     if (shape) init.shape = shape;
     std::vector<std::string> tags;
     for (const auto& t : e->tags)
@@ -300,9 +308,7 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
     Style style = map_relationship_style(props, unknown_styles);
     RelationshipInit init;
     if (truthy(r.description)) init.label = r.description;
-    if (truthy(r.technology)) init.technology = r.technology;
-    const std::string* dashed = style.find("dashed");
-    init.line = dashed && *dashed == "1" ? LineStyle::Dashed : LineStyle::Solid;
+    if (truthy(r.technology)) init.classifiers.push_back(*r.technology);
     if (!style.empty()) init.style = style;
     Properties properties;
     for (const auto& [k, v] : r.properties.items) properties.set(k, v);
@@ -555,7 +561,7 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
           std::string label;
           if (truthy(s.description)) label = *s.description;
           if (truthy(s.technology)) label += (label.empty() ? "" : " ") + ("[" + *s.technology + "]");
-          SequenceMessage msg{*from, *to, std::nullopt, MessageStyle::Sync};
+          SequenceMessage msg{.from = *from, .to = *to, .style = MessageStyle::Sync};
           if (!label.empty()) msg.label = label;
           if (s.parallel) {
             if (!parallel || parallel->first != *s.parallel) {

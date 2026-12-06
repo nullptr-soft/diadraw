@@ -1,7 +1,18 @@
 ok   select user->shop
 ok   set label buys
-ok   set technology HTTPS
-ok   set arrow -->
+ok   set source-multiplicity 1
+ok   set target-multiplicity 0..*
+ok   set target-role orders
+ok   set source-multiplicity
+ok   set target-aggregation composite
+ok   set target-navigable not navigable
+ok   set target-qualifiers id: UUID
+ok   set source-owned owned
+ok   set source-owned
+FAIL set target-aggregation diamond
+ok   set in db
+ok   set classifiers HTTPS
+ok   set kind async
 ok   set tags public, web
 ok   set props retries=3
 ok   set name checkout
@@ -15,12 +26,17 @@ ok   set name order_flow
 ok   set tags
 FAIL set arrow sideways
 --- text
+style order_flow {
+  stroke "#c00"
+}
+
 // a comment that must survive
 model {
   user = person "Customer"
   shop = system "Shop"
   db = database "Orders"
-  order_flow = user <-> shop tech "HTTPS" prop "retries" "3" style "stroke=#c00"
+  order_flow = user <-[async]-> shop in db classifier "HTTPS" prop "retries" "3"
+    target "orders" multiplicity "0..*" not navigable composite qualifier "id: UUID"
 }
 
 view main {

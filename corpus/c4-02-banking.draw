@@ -4,13 +4,13 @@ model {
   staff  = person "Back office staff"
 
   bank = system "Internet banking" {
-    spa     = container "Single-page app" tech "React"
-    mobile  = container "Mobile app" tech "Swift / Kotlin"
-    api     = container "API application" tech "Node.js" {
-      port https north
-      port jdbc south
+    spa     = container "Single-page app" classifier "React"
+    mobile  = container "Mobile app" classifier "Swift / Kotlin"
+    api     = container "API application" classifier "Node.js" {
+      https = port
+      jdbc  = port
     }
-    db      = container "Database" tech "Postgres" shape cylinder
+    db      = database "Database" classifier "Postgres"
   }
 
   mainframe = system "Mainframe banking" tag "external"
@@ -18,14 +18,17 @@ model {
 
   client -> bank.spa "views accounts"
   client -> bank.mobile "views accounts"
-  bank.spa -> bank.api "calls" tech "JSON/HTTPS"
-  bank.mobile -> bank.api "calls" tech "JSON/HTTPS"
-  bank.api -> bank.db "reads and writes" tech "SQL"
-  bank.api -> mainframe "gets account data" tech "XML/HTTPS"
-  bank.api -> mail "sends e-mail" tech "SMTP"
-  mail --> client "delivers e-mail"
+  bank.spa -> bank.api "calls" classifier "JSON/HTTPS"
+  bank.mobile -> bank.api "calls" classifier "JSON/HTTPS"
+  bank.api -> bank.db "reads and writes" classifier "SQL"
+  bank.api -> mainframe "gets account data" classifier "XML/HTTPS"
+  bank.api -> mail "sends e-mail" classifier "SMTP"
+  mail ->> client "delivers e-mail"
   staff -> mainframe "uses"
 }
+
+style bank.api.https { side north }
+style bank.api.jdbc { side south }
 
 view context {
   include client staff bank mainframe mail

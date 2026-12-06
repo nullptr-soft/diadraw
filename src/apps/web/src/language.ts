@@ -12,10 +12,12 @@ import type { Diagnostic, FoldRange } from '@diadraw/wasm';
  */
 const KEYWORDS = new Set(
   (
-    'use as model view of group port tech shape tag description include exclude layout direction ' +
-    'spacing pin at below above left right up down align horizontally vertically order north south ' +
-    'east west style prop size route via from to sequence activate deactivate over divider delay ' +
-    'ref autonumber alt opt loop par critical break else note theme relationship extends text box around rotate'
+    'use as model view of group classifier shape tag description include exclude layout direction ' +
+    'spacing pin at below above left right up down align horizontally vertically order ' +
+    'style prop size route via from to scenario activate deactivate over divider delay ' +
+    'ref autonumber alt opt loop par critical break else note theme notation relationship extends kind text box around rotate ' +
+    'multiplicity on compartment source target navigable not composite shared owned qualifier ' +
+    'in new lost found destroy coregion continuation invariant time duration before seq strict neg assert ignore consider connector'
   ).split(' '),
 );
 
@@ -25,11 +27,18 @@ interface State {
   inBlockString: boolean;
   /** The next identifier is an element kind (after `name =`). */
   expectKind: boolean;
+  /** The next name is the kind in an arrow (after `-[`). */
+  inArrowKind: boolean;
 }
 
 const language = StreamLanguage.define<State>({
   name: 'diadraw',
-  startState: () => ({ inComment: false, inBlockString: false, expectKind: false }),
+  startState: () => ({
+    inComment: false,
+    inBlockString: false,
+    expectKind: false,
+    inArrowKind: false,
+  }),
   token(stream, state) {
     if (state.inBlockString) {
       // Up to the closing `"""`, skipping escapes, or the rest of the line.
@@ -61,7 +70,18 @@ const language = StreamLanguage.define<State>({
     }
     if (stream.match(/^"(?:[^"\\\n]|\\.)*"?/)) return 'string';
     if (stream.match(/^-?\d+(?:\.\d+)?/)) return 'number';
-    if (stream.match(/^(?:-->|->>|<->|->)/)) return 'operator';
+    // `#2` in `route a -> b #2`: which of the lines from a to b.
+    if (stream.match(/^#\d+/)) return 'number';
+    // `-[uml.inherits]->`: the arrow's ends are operators, the kind between them a type.
+    if (stream.match(/^<?-\[/)) {
+      state.inArrowKind = true;
+      return 'operator';
+    }
+    if (state.inArrowKind) {
+      state.inArrowKind = false;
+      if (stream.match(/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/)) return 'typeName';
+    }
+    if (stream.match(/^(?:\]->|-->|->>|<->|->)/)) return 'operator';
     if (stream.match(/^[{}]/)) return 'bracket';
     if (stream.match('=')) {
       state.expectKind = true;
@@ -72,7 +92,8 @@ const language = StreamLanguage.define<State>({
       if (state.expectKind) {
         state.expectKind = false;
         // In `name = a.b -> c` the word after `=` is an endpoint, not a kind.
-        if (stream.match(/^(?:\.[A-Za-z_]\w*)*\s*(?:-->|<->|->)/, false)) return 'variableName';
+        if (stream.match(/^(?:\.[A-Za-z_]\w*)*\s*(?:-->|<->|->|<?-\[)/, false))
+          return 'variableName';
         // A library's kind, `alias.kind`, is one name.
         stream.match(/^\.[A-Za-z_]\w*/);
         return 'typeName';

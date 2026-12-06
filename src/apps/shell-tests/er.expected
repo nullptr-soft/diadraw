@@ -1,0 +1,34 @@
+ok   add er:entity
+ok   add er:attribute
+ok   add er:attribute
+ok   add er:entity
+ok   add er:entity
+ok   connect entity2 entity3
+ok   add er:relationship
+ok   connect relationship1 entity2
+--- text
+use "er@^1"
+
+// a comment that must survive
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  db = database "Orders"
+  user -> shop "browses"
+  entity1 = er.entity "New entity" {
+    attribute1 = er.attribute "New attribute"
+    attribute2 = er.attribute "New attribute"
+  }
+  entity2 = er.entity "New entity"
+  entity3 = er.entity "New entity"
+  entity2 -[er.relates]-> entity3
+  relationship1 = er.relationship "New relationship"
+  entity2 -[er.participates]-> relationship1
+}
+
+view main {
+  include *
+  layout layered direction down
+}
+--- status
+

@@ -1,4 +1,4 @@
-import type { Box, LayoutHint, Point, RenderedView, Selection } from '@diadraw/wasm';
+import type { Box, EdgeRoute, LayoutHint, Point, RenderedView, Selection } from '@diadraw/wasm';
 import {
   center,
   corners,
@@ -171,7 +171,7 @@ export class DiagramCanvas extends HTMLElement {
     this.#scene.innerHTML = view.content;
     this.#drawBackdrop();
     const elements = this.#selection.elements.filter((id) => view.nodes[id]);
-    const relationships = this.#selection.relationships.filter((id) => view.edges[id]);
+    const relationships = this.#selection.relationships.filter((id) => routesOf(view, id).length);
     if (
       elements.length !== this.#selection.elements.length ||
       relationships.length !== this.#selection.relationships.length
@@ -304,9 +304,25 @@ export class DiagramCanvas extends HTMLElement {
       const r = rotatedBounds(box, this.#rotation(id));
       return inside(area, r) && inside(area, { x: r.x + r.width, y: r.y + r.height });
     });
+    const routeInside = (route: EdgeRoute | undefined) =>
+      !!route?.points.length && route.points.every((p) => inside(area, p));
     const relationships = Object.keys(view.ends).filter((id) => {
-      const points = view.edges[id]?.points;
-      return !!points?.length && points.every((p) => inside(area, p));
+      if (view.edges[id]) return routeInside(view.edges[id]);
+      // A line drawn as connectors: each part it has, the short line and the connector, is inside.
+      const parts = [`connector:source:${id}`, `connector:target:${id}`].filter(
+        (part) => view.nodes[part],
+      );
+      return (
+        parts.length > 0 &&
+        parts.every((part) => {
+          const box = view.nodes[part]!;
+          return (
+            routeInside(view.edges[part]) &&
+            inside(area, box) &&
+            inside(area, { x: box.x + box.width, y: box.y + box.height })
+          );
+        })
+      );
     });
     return { elements, relationships };
   }
@@ -621,8 +637,9 @@ export class DiagramCanvas extends HTMLElement {
       commit = (v) => {
         if (v.trim() && v !== value) this.#emit('dd-rename', { id: node, name: v.trim() });
       };
-    } else if (edge && view.edges[edge]) {
-      const route = view.edges[edge];
+    } else if (edge && routesOf(view, edge).length) {
+      // A line drawn as connectors is relabelled at its first part, which has its label.
+      const route = routesOf(view, edge)[0]!;
       const anchor = route.label ?? labelAnchor(route.points);
       if (!anchor) return;
       at = this.#toLocal(anchor);
@@ -771,7 +788,7 @@ export class DiagramCanvas extends HTMLElement {
     this.#gesture = { kind: 'idle' };
     this.#select({
       elements: view.elements.filter((id) => view.nodes[id]),
-      relationships: Object.keys(view.ends).filter((id) => view.edges[id]),
+      relationships: Object.keys(view.ends).filter((id) => routesOf(view, id).length),
     });
   }
 
@@ -786,8 +803,7 @@ export class DiagramCanvas extends HTMLElement {
       const band = g.kind === 'band' && g.moved ? g : undefined;
       const shown = band ? this.#banded(band) : this.#selection;
       for (const id of shown.relationships) {
-        const route = view.edges[id];
-        if (route)
+        for (const route of routesOf(view, id))
           parts.push(
             `<polyline class="sel-edge" points="${route.points.map((p) => `${p.x},${p.y}`).join(' ')}"/>`,
           );
@@ -1025,6 +1041,18 @@ function labelAnchor(points: readonly Point[]): Box | undefined {
   return { x: (a.x + b.x) / 2 - 40, y: (a.y + b.y) / 2 - 10, width: 80, height: 20 };
 }
 
+/**
+ * The routes a line is drawn with: its own, or for a line drawn as connectors the short lines
+ * to them (`connector:source:<id>` and `connector:target:<id>`), source first.
+ */
+function routesOf(view: RenderedView, id: string): EdgeRoute[] {
+  const own = view.edges[id];
+  if (own) return [own];
+  return [view.edges[`connector:source:${id}`], view.edges[`connector:target:${id}`]].filter(
+    (r): r is EdgeRoute => r !== undefined,
+  );
+}
+
 /** A short human phrase for a hint, shown while dragging. */
 export function describeHint(hint: LayoutHint, name: (id: string) => string): string {
   switch (hint.kind) {
@@ -1042,6 +1070,8 @@ export function describeHint(hint: LayoutHint, name: (id: string) => string): st
       return `size ${hint.width} × ${hint.height}`;
     case 'rotate':
       return `rotate ${hint.degrees}°`;
+    case 'connector':
+      return `connector ${hint.label}`;
   }
 }
 

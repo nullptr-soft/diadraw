@@ -15,14 +15,27 @@ off this list; the history of done work is in the git log and the pull requests.
       end's target is hidden by a nested name (inside `shop { … }`, a top-level `db` is hidden by
       `shop.db`), the file is reprinted instead of patched. A root-anchored form would keep that
       edit a minimal patch (from the reconnect work, `c840ea5`).
+- [ ] **Compartments for `uml.component`**: its provided and required interfaces as `provided` and
+      `required` lines, drawn for a component with children too (a component that holds others is
+      drawn as a container today, which shows no compartments). Left out of #126 for that reason.
+- [ ] **Stereotype tagged values** in a compartment of their own (from #126).
+- [ ] **Compartment lines on an element a style rule draws as a container or a table** are dropped
+      without a message: `style t { shape table }` on an element with compartment lines and
+      children, or any styled container with them. The table rule (#128) follows the kind's
+      `shape` only. Either draw the lines, or check against the shape after style rules and report
+      them (principle 4).
+- [ ] **A DSL kind's compartment options**: `compartment` declares a name only; a title, an
+      always-shown empty compartment and the corner placement are manifest-only (from #126).
 
 ## Canvas editing
 
 - [ ] **Drop an edge end onto a port.** Reconnecting on the canvas attaches the end to the element;
       ports can still be set only in the text.
 - [ ] **Reparent**: move an element into another container.
-- [ ] **Properties panel in the Windows (WinUI) app**, which does not have one yet, so it also has
-      none of the inspector controls or the theme and styles panel the other apps gained in #7–#15.
+- [ ] **Theme and styles panel in the Windows (WinUI) app.** It has the side panel and the
+      inspector with its controls now (not yet built on Windows), but not the document's theme and
+      `style` blocks panel the other apps show while nothing is selected, so the `styles` and
+      `invalid-fields` gesture scripts do not run there yet.
 - [ ] **Drag decorations**: moving a note, text or box on the canvas does not write its new `at`
       back to the text.
 - [ ] **Sequence views on the canvas** (messages, frames, activations). Today they are text-only.
@@ -48,6 +61,9 @@ off this list; the history of done work is in the git log and the pull requests.
 - [ ] **Export the `double` line style to draw.io** (#20 draws it but does not export it).
 - [ ] **The 945 draw.io shapes drawn in code** (floor-plan walls and doors, AWS groups, arrows,
       mock-ups, 3D servers).
+- [ ] **Every compartment in the draw.io export**: draw.io's class box has two sections, so a class's
+      `parameter`, an enumeration's `attribute`, a state's `behavior` and a document kind's own
+      compartments are not exported (from #126).
 
 ## Import
 
@@ -68,6 +84,15 @@ The planned set (diagnostics, outline, go to definition, hover, completion) is d
 
 - [ ] _Beyond plan:_ find references and code actions. (Formatting, rename and folding are
       done.)
+- [ ] **A context-aware completion engine in every editor** (required). While typing, the editor
+      offers only what fits where the cursor is: the statements valid there, an element's clauses,
+      the allowed values of the property being written (`kind`, `shape`, `layout`, `theme`, style
+      keys and their values), the element and relationship names in scope, and library aliases
+      and their kinds. The engine lives in the core and every editor uses it: the web, GTK, macOS
+      and WinUI editors have no completion today. The language server's completion
+      (`src/lsp/src/features.cpp`) is already context-aware, mostly by reading the text before
+      the cursor, and works only in VS Code. Move it into the core and base it on the parse tree,
+      so that it keeps up with the grammar and works in files that do not parse.
 
 ## Apps and distribution
 
@@ -91,6 +116,16 @@ The planned set (diagnostics, outline, go to definition, hover, completion) is d
 - [ ] **Publish `@diadraw/wasm`** as an npm library (every package is private today).
 - [ ] **Decide on the render server** that the README's vision still promises ("a render server
       later"): build it or take it out. (The Markdown plugins are done, #48.)
+
+## Documentation and website
+
+- [ ] **Say that the docs and the website copy were written with AI**, in a short note that readers
+      see on the site, in `docs/` and in the in-app guide.
+- [ ] **Rate the text on each page.** A small widget on every docs and site page (for example
+      "Was this page clear?" with a thumbs up or down and an optional comment) for feedback on
+      the text quality. Today the only route is the general Give feedback form (a GitHub issue,
+      `site/src/components/SocialIcons.astro`). Decide where the ratings go first: GitHub issues
+      need an account, and a hosted form or endpoint is a new service.
 
 ## Development workflow
 

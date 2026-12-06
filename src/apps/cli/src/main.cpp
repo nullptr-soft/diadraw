@@ -235,6 +235,7 @@ int main(int argc, char** argv) {
   const auto& done = std::get<dd::host::Exported>(exported);
   for (const auto& hint : done.ignored_hints)
     std::cerr << file << ": warning: " << dd::host::hint_warning(hint) << "\n";
+  for (const auto& note : done.notes) std::cerr << file << ": note: " << note << "\n";
   if (!output) {
     std::cout << done.bytes;
     return 0;

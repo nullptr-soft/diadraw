@@ -1,7 +1,10 @@
 // UML sequence diagram: paying for an order, with activations, an alt frame, a loop, notes
-// and asynchronous messages. The messages live in the view; the model keeps who talks to whom.
+// and asynchronous messages. The steps are a scenario in the model, beside who talks to whom; the
+// view sets the order of the lifelines and numbers the messages.
+use "uml@^1"
+
 model {
-  shopper = person "Shopper" shape actor
+  shopper = uml.actor "Shopper"
   web     = component "Web shop"
   orders  = component "Order service"
   pay     = system "Payment provider" tag "external"
@@ -13,13 +16,8 @@ model {
   orders -> stock "reserves items"
   orders -> pay "charges card"
   orders -> mail "sends receipt"
-}
 
-view checkout {
-  include shopper web orders stock pay mail
-  layout sequence
-  sequence {
-    autonumber
+  checkout = scenario "Pay for an order" {
     shopper -> web "Pay now"
     activate web
     web -> orders "placeOrder(cart)"
@@ -32,7 +30,7 @@ view checkout {
     alt "authorised" {
       pay --> orders "payment id"
       orders ->> mail "sendReceipt(order)"
-      note right of mail "queued, sent within a minute"
+      note "queued, sent within a minute" right of mail
       orders --> web "order confirmed"
       web --> shopper "Thank you page"
     } else "declined" {
@@ -44,4 +42,10 @@ view checkout {
     deactivate orders
     deactivate web
   }
+}
+
+view checkout of checkout {
+  include shopper web orders stock pay mail
+  layout sequence
+  autonumber
 }

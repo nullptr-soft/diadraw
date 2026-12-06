@@ -12,8 +12,19 @@ the [DSL reference](../dsl.md); the guide links to it rather than repeating it.
   reconnecting a line on the canvas, and when to give a relationship a name.
 - [Line ends and line styles](line-styles.md): arrows, diamonds, crow's foot and other ends,
   dotted, double, curved and rounded lines, and picking them in the app or the text.
+- [Drawing flowcharts on the canvas](flowcharts.md): adding the flowchart library's symbols
+  from Add, working on what a loop or a predefined process holds with Open Inside, and
+  attaching comments.
+- [Drawing UML diagrams on the canvas](uml.md): adding the uml library's kinds from Add, by
+  section, and where to edit their kinds and compartments.
+- [Drawing ER diagrams on the canvas](er-diagrams.md): adding the er library's entities,
+  attributes and relationships from Add, attributes that go into the selected entity, the line
+  kind a line drawn between two ER elements takes, and picking each end's cardinality.
 - [Layouts](layouts.md): the layout algorithms (`layered`, `tree`, `grid`, `radial`, `force`,
   `fixed`, `sequence`), which to pick, and how hints and containers work with them.
+- [Editing a sequence diagram's steps](scenario-steps.md): the Steps panel of a scenario's view,
+  adding every kind of step, typing in a row, moving steps into and out of frames, and removing
+  them.
 - [Editing properties on the canvas](element-properties.md): the inspector for elements and
   relationships, what each field writes, naming a line, and how the change lands in your text.
 - [Styles and themes on the canvas](styles-and-themes.md): style blocks for kinds, tags and

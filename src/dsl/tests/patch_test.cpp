@@ -15,8 +15,8 @@ const std::string kSource = R"(// Shop, C4 container level
 model {
   customer = person "Customer"   // the buyer
   shop = system "Shop" {
-    web = container "Web app" tech "React"
-    db  = container "Orders DB" tech "Postgres" shape cylinder
+    web = container "Web app" classifier "React"
+    db  = database "Orders DB" classifier "Postgres"
   }
   /* traffic */
   customer -> shop.web "places order"
@@ -62,7 +62,7 @@ TEST(UpdateSource, AddsTopLevelAndNestedElementsAtTheRightIndentation) {
   EXPECT_TRUE(has(r.source, "  shop.web -> shop.db \"writes\"\n  mail = system \"Mail\"\n}"));
   r = update(op::AddElement{make_element("shop.cache", "container", "Cache", "shop")});
   EXPECT_TRUE(has(r.source,
-            "    db  = container \"Orders DB\" tech \"Postgres\" shape cylinder\n    cache = container \"Cache\"\n  }"));
+            "    db  = database \"Orders DB\" classifier \"Postgres\"\n    cache = container \"Cache\"\n  }"));
 }
 
 TEST(UpdateSource, OpensABodyWhenAddingTheFirstChild) {
@@ -90,8 +90,8 @@ TEST(UpdateSource, RemovesAViewScopedToARemovedElementAndDropsSelectors) {
 }
 
 TEST(UpdateSource, AddsAndRemovesRelationships) {
-  auto rel = make_relationship(relationship_id({"customer", {}}, {"shop.db", {}}), {"customer", {}},
-                               {"shop.db", {}}, "reads");
+  auto rel = make_relationship(relationship_id({"customer"}, {"shop.db"}), {"customer"},
+                               {"shop.db"}, "reads");
   auto r = update(op::AddRelationship{rel});
   EXPECT_TRUE(r.minimal);
   EXPECT_TRUE(has(r.source, "  customer -> shop.db \"reads\"\n}"));
@@ -141,7 +141,7 @@ TEST(UpdateSource, RenamesAViewInPlace) {
 TEST(UpdateSource, AppliesBatchesAndCreatesAModelBlockWhenThereIsNone) {
   auto r = update(op::Batch{{op::AddElement{make_element("a", "process")},
                              op::AddElement{make_element("b", "process")},
-                             op::AddRelationship{make_relationship("a->b", {"a", {}}, {"b", {}})}}},
+                             op::AddRelationship{make_relationship("a->b", {"a"}, {"b"})}}},
                   "// empty\n");
   EXPECT_TRUE(r.minimal);
   EXPECT_TRUE((r.source == "model {\n  a = process\n  b = process\n  a -> b\n}\n\n// empty\n"));
@@ -249,4 +249,75 @@ TEST(UpdateSource, HintsAppendedTogetherKeepTheirOrder) {
   EXPECT_TRUE(r.minimal);
   EXPECT_TRUE(has(r.source, "  pin b below a pin c below b\n  pin a at 1, 0\n  pin b at 2, 0\n}\n")) << r.source;
   EXPECT_TRUE(has(r.source, "view w {\n  include *\n  pin a at 3, 0\n  pin c at 4, 0\n}\n")) << r.source;
+}
+
+namespace {
+
+const std::string kScenario = R"(model {
+  a = person
+  shop = system {
+    b = container
+    buy = scenario "Buy" {
+      a -> b "order"
+    }
+  }
+  hi = scenario {
+    a -> shop.b "hi"
+  }
+}
+
+view h of hi {
+  layout sequence
+}
+
+view all { include * }
+)";
+
+}  // namespace
+
+TEST(UpdateSource, RewritesAScenarioInPlaceAtItsIndentation) {
+  Scenario buy = *parse(kScenario).model.scenarios.find("shop.buy");
+  buy.name = "Purchase";
+  buy.steps.push_back(SequenceMessage{.from = "shop.b", .to = "a", .label = "ok", .style = MessageStyle::Reply});
+  auto r = update(op::ReplaceScenario{buy}, kScenario);
+  EXPECT_TRUE(r.minimal);
+  // Its steps name elements as seen from inside `shop`, where they are read back.
+  EXPECT_TRUE(has(r.source, "    buy = scenario \"Purchase\" {\n      a -> b \"order\"\n      b --> a \"ok\"\n    }\n"))
+      << r.source;
+  EXPECT_TRUE(r.model.scenarios.find("shop.buy")->steps == buy.steps);
+  EXPECT_TRUE(has(r.source, "  hi = scenario {\n    a -> shop.b \"hi\"\n  }\n"));
+}
+
+TEST(UpdateSource, RemovesAScenarioWithTheViewsThatDrawIt) {
+  auto r = update(op::RemoveScenario{"hi"}, kScenario);
+  EXPECT_TRUE(r.minimal);
+  EXPECT_FALSE(has(r.source, "hi"));
+  EXPECT_TRUE(has(r.source, "view all"));
+  EXPECT_TRUE(r.model.scenarios.contains("shop.buy"));
+}
+
+TEST(UpdateSource, AddsATopLevelScenarioToTheModelBlock) {
+  Scenario s{"pay", "Pay", {SequenceMessage{.from = "a", .to = "shop.b", .label = "pay", .style = MessageStyle::Sync}}};
+  auto r = update(op::AddScenario{s}, kScenario);
+  EXPECT_TRUE(r.minimal);
+  EXPECT_TRUE(has(r.source, "  pay = scenario \"Pay\" {\n    a -> shop.b \"pay\"\n  }\n}\n")) << r.source;
+}
+
+TEST(UpdateSource, RemovingAnElementTakesTheScenariosDeclaredInIt) {
+  auto r = update(op::RemoveElement{"shop"}, R"(model {
+  a = person
+  shop = system {
+    b = container
+    buy = scenario { b -> b "self" }
+  }
+}
+
+view b of shop.buy {
+}
+
+view all { include * }
+)");
+  EXPECT_FALSE(has(r.source, "buy"));
+  EXPECT_TRUE(r.model.scenarios.empty());
+  EXPECT_TRUE(r.model.views.contains("all"));
 }

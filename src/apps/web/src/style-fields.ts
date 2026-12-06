@@ -1,4 +1,4 @@
-import type { Element, Model, Operation, StyleRule, ThemeDef } from '@diadraw/wasm';
+import type { Element, Model, Operation, Relationship, StyleRule, ThemeDef } from '@diadraw/wasm';
 import { parseStyleText, printStyleText } from './element-fields';
 import { isName } from './relationship-fields';
 
@@ -37,14 +37,17 @@ const unquote = (literal: string): string =>
 
 /** What a block applies to, as written after `style`. */
 export function printSelector(rule: StyleRule): string {
-  let out = rule.target === 'relationships' ? 'relationship' : (rule.kind ?? (rule.tag ? '' : '*'));
+  let out =
+    rule.target === 'relationships'
+      ? `relationship${rule.kind !== undefined ? ` ${rule.kind}` : ''}`
+      : (rule.kind ?? (rule.tag ? '' : '*'));
   if (rule.tag !== undefined) out += `${out ? ' ' : ''}tag ${quote(rule.tag)}`;
   return out;
 }
 
 function parseSelector(text: string): StyleRule {
   const bad = new Error(
-    `"${text.trim()}" is not a selector: write *, a kind, tag "…", a kind and a tag, or relationship`,
+    `"${text.trim()}" is not a selector: write *, a kind or an element, tag "…", one of those and a tag, or relationship and an optional relationship kind`,
   );
   let rest = text.trim();
   const word = (w: string) => rest === w || rest.startsWith(`${w} `) || rest.startsWith(`${w}\t`);
@@ -54,6 +57,11 @@ function parseSelector(text: string): StyleRule {
   if (word('relationship')) {
     target = 'relationships';
     rest = rest.slice(12).trim();
+    if (rest && !word('tag')) {
+      const end = rest.search(/[ \t]|$/);
+      kind = rest.slice(0, end);
+      rest = rest.slice(end).trim();
+    }
   } else if (rest.startsWith('*')) {
     rest = rest.slice(1).trim();
   } else if (!word('tag')) {
@@ -76,10 +84,14 @@ function parseSelector(text: string): StyleRule {
   };
 }
 
-/** Why the core would refuse to add a block: a kind or a key that is not a name. */
+/** Why the core would refuse to add a block: a kind, a shape or a key that is not a name. */
 function ruleProblem(rule: StyleRule): string | undefined {
-  if (rule.kind !== undefined && (!isName(rule.kind) || rule.kind === 'tag'))
+  // A kind, a library's kind or an element's id: names joined by dots.
+  if (rule.kind !== undefined && (!rule.kind.split('.').every(isName) || rule.kind === 'tag'))
     return `Kind "${rule.kind}" of a style block is not a name`;
+  const shape = rule.style['shape'];
+  if (shape !== undefined && !shape.split('.').every(isName))
+    return `Shape "${shape}" of a style block is not a name`;
   const key = Object.keys(rule.style).find((k) => !isName(k));
   return key === undefined ? undefined : `Key "${key}" of a style block is not a name`;
 }
@@ -222,13 +234,86 @@ export function styleOperation(
 export function styleApplies(rule: StyleRule, element: Element): boolean {
   return (
     rule.target === 'elements' &&
-    (rule.kind === undefined || rule.kind === element.kind) &&
+    // The kind as written, or the element by its id, as the core matches them.
+    (rule.kind === undefined || rule.kind === element.kind || rule.kind === element.id) &&
     (rule.tag === undefined || element.tags.includes(rule.tag))
   );
 }
 
+/**
+ * Whether an item writes its look on its declaration (`shape`, `style "…"`): only one imported
+ * from draw.io, whose style string is the drawing. Everywhere else a look is a style block.
+ */
+export const keepsInlineLook = (item: { readonly properties: Readonly<Record<string, string>> }) =>
+  'drawio.id' in item.properties;
+
+/** Whether a name is a kind something uses, so a block of that name styles the kind. */
+function kindInUse(model: Model, name: string): boolean {
+  return (
+    (model.kinds ?? []).some((k) => k.name === name) ||
+    Object.values(model.elements).some((e) => e.kind === name) ||
+    Object.values(model.relationships).some((r) => r.kind === name)
+  );
+}
+
+/**
+ * The block that names an element or a named relationship by its id and nothing else
+ * (`style shop.db { … }`), whose keys the Shape and Style fields edit; as host/styles.cpp.
+ */
+export function ownStyle(model: Model, id: string): number | undefined {
+  if (kindInUse(model, id)) return undefined;
+  const i = (model.styles ?? []).findIndex(
+    (r) => r.kind === id && r.tag === undefined && r.target === 'elements',
+  );
+  return i < 0 ? undefined : i;
+}
+
+/** The item as the inspector shows it: its own block's `shape` and other keys as its own. */
+export function withOwnLook<T extends Element | Relationship>(model: Model, item: T): T {
+  if (keepsInlineLook(item)) return item;
+  const own = ownStyle(model, item.id);
+  const style: Record<string, string> = { ...(own === undefined ? {} : model.styles![own]!.style) };
+  const shape = style['shape'];
+  delete style['shape'];
+  const out: Record<string, unknown> = { ...item };
+  delete out['shape'];
+  delete out['style'];
+  if (shape !== undefined && 'kind' in item && !('source' in item)) out['shape'] = shape;
+  if (Object.keys(style).length > 0) out['style'] = style;
+  return out as T;
+}
+
+/** The own block the Shape and Style fields ask for: `shape` first, then the other keys. */
+export function wantedLook(shape: string | undefined, style: Style | undefined): Style {
+  return { ...(shape ? { shape } : {}), ...(style ?? {}) };
+}
+
+/**
+ * The operation that makes `id`'s own block say `wanted` (none when it does), as the native apps
+ * do. Throws when `id` is also a kind in use, since a block of that name styles the kind.
+ */
+export function ownStyleOperation(model: Model, id: string, wanted: Style): Operation | undefined {
+  const own = ownStyle(model, id);
+  if (Object.keys(wanted).length === 0)
+    return own === undefined ? undefined : { type: 'removeStyleRule', index: own };
+  if (kindInUse(model, id))
+    throw new Error(
+      `"${id}" is also a kind: a style block of that name styles every ${id}, so it cannot have a look of its own`,
+    );
+  const rule: StyleRule = { target: 'elements', kind: id, style: wanted };
+  if (own === undefined) return { type: 'addStyleRule', rule };
+  const was = model.styles![own]!.style;
+  const style = ordered(was, wanted);
+  if (printStyleText(style) === printStyleText(was)) return undefined;
+  return { type: 'updateStyleRule', index: own, rule: { ...rule, style } };
+}
+
+/** The blocks that apply to an element, but for its own block (the Shape and Style fields). */
 export function stylesFor(model: Model, element: Element): number[] {
-  return (model.styles ?? []).flatMap((rule, i) => (styleApplies(rule, element) ? [i] : []));
+  const own = ownStyle(model, element.id);
+  return (model.styles ?? []).flatMap((rule, i) =>
+    i !== own && styleApplies(rule, element) ? [i] : [],
+  );
 }
 
 /** The element inspector's Shared styles field. */
@@ -257,6 +342,8 @@ export interface DocumentFields {
   readonly theme: string;
   /** The current view's own `theme`. */
   readonly viewTheme: string;
+  /** The current view's `notation` (`alias.name`); empty for the libraries' own drawing. */
+  readonly viewNotation: string;
   /** Every `style` block. */
   readonly styles: string;
   /** The declared theme the view is drawn with (not editable); empty for built-in ones. */
@@ -264,13 +351,13 @@ export interface DocumentFields {
   readonly extends: string;
   /** Theme-wide keys, one `key=value` per line. */
   readonly themeKeys: string;
-  /** Node colours, one `kind: fill=…;stroke=…;text=…` per line. */
-  readonly themeNodes: string;
+  /** Its `style` rules, as `styleLines` writes them (`*: fill=#ffffff`, `relationship: stroke=#555555`). */
+  readonly themeRules: string;
 }
 
-const THEME_META = new Set(['name', 'extends', 'nodes']);
+const THEME_META = new Set(['name', 'extends', 'rules']);
 
-/** A theme's own keys (`background`, `edge`, …), without its name, base and nodes. */
+/** A theme's own keys (`background`, `fontFamily`, …), without its name, base and rules. */
 function themeValues(theme: ThemeDef): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(theme)) if (!THEME_META.has(k)) out[k] = String(v);
@@ -289,6 +376,7 @@ export function documentFields(model: Model, view: string | undefined): Document
   return {
     theme: model.theme ?? '',
     viewTheme: (view !== undefined ? model.views[view]?.theme : undefined) ?? '',
+    viewNotation: (view !== undefined ? model.views[view]?.notation : undefined) ?? '',
     styles: styleLines(
       styles,
       styles.map((_, i) => i),
@@ -300,10 +388,11 @@ export function documentFields(model: Model, view: string | undefined): Document
           .map(([k, v]) => `${k}=${v}`)
           .join('\n')
       : '',
-    themeNodes: declared
-      ? Object.entries(declared.nodes ?? {})
-          .map(([kind, look]) => `${kind}: ${printStyleText(look as Style)}`)
-          .join('\n')
+    themeRules: declared
+      ? styleLines(
+          declared.rules ?? [],
+          (declared.rules ?? []).map((_, i) => i),
+        )
       : '',
   };
 }
@@ -349,6 +438,12 @@ export function documentOperation(
   };
   pick(undefined, typed.theme, now.theme);
   if (view !== undefined && model.views[view]) pick(view, typed.viewTheme, now.viewTheme);
+  const notation = typed.viewNotation.trim();
+  if (view !== undefined && model.views[view] && notation !== now.viewNotation) {
+    if (notation && !/^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(notation))
+      throw new Error("A notation is a library's: write alias.name, such as er.chen");
+    ops.push({ type: 'setNotation', view, ...(notation && { notation }) });
+  }
 
   if (typed.styles !== now.styles) {
     const styles = model.styles ?? [];
@@ -367,7 +462,7 @@ export function documentOperation(
     declared &&
     (typed.extends !== now.extends ||
       typed.themeKeys !== now.themeKeys ||
-      typed.themeNodes !== now.themeNodes)
+      typed.themeRules !== now.themeRules)
   ) {
     const values: Record<string, string> = {};
     for (const raw of typed.themeKeys.split('\n')) {
@@ -377,35 +472,31 @@ export function documentOperation(
       const key = (eq < 0 ? line : line.slice(0, eq)).trim();
       if (key) values[key] = eq < 0 ? '' : line.slice(eq + 1).trim();
     }
-    const typedNodes: [string, Record<string, string>][] = [];
-    typed.themeNodes.split('\n').forEach((raw, i) => {
-      const line = raw.trim();
-      if (!line) return;
-      const colon = line.indexOf(':');
-      if (colon < 0)
-        throw new Error(
-          `Node colours, line ${i + 1}: write a kind, a colon and the keys: person: fill=#08427b`,
+    let rules = declared.rules ?? [];
+    if (typed.themeRules !== now.themeRules) {
+      let wanted: StyleRule[];
+      try {
+        wanted = parseStyleLines(typed.themeRules);
+      } catch (e) {
+        throw new Error(`Rules, ${(e as Error).message.replace(/^L/, 'l')}`);
+      }
+      // A rule that keeps its selector keeps its key order.
+      const used = new Set<number>();
+      rules = wanted.map((rule) => {
+        const at = (declared.rules ?? []).findIndex(
+          (r, i) => !used.has(i) && printSelector(r) === printSelector(rule),
         );
-      const kind = line.slice(0, colon).trim();
-      const look = parseStyleText(line.slice(colon + 1).trim());
-      const same = typedNodes.find(([k]) => k === kind);
-      if (same) Object.assign(same[1], look);
-      else typedNodes.push([kind, look]);
-    });
-    // Kinds already declared keep their place and key order; new ones follow.
-    const before = (declared.nodes ?? {}) as Record<string, Style>;
-    const nodes: Record<string, Record<string, string>> = {};
-    for (const [kind, look] of Object.entries(before)) {
-      const typedLook = typedNodes.find(([k]) => k === kind);
-      if (typedLook) nodes[kind] = ordered(look, typedLook[1]);
+        if (at < 0) return rule;
+        used.add(at);
+        return { ...rule, style: ordered(declared.rules![at]!.style, rule.style) };
+      });
     }
-    for (const [kind, look] of typedNodes) if (!(kind in nodes)) nodes[kind] = look;
     const base = typed.extends.trim();
     const theme: ThemeDef = {
       name: declared.name,
       ...(base && { extends: base }),
       ...ordered(themeValues(declared), values),
-      ...(Object.keys(nodes).length > 0 && { nodes }),
+      ...(rules.length > 0 && { rules }),
     };
     if (JSON.stringify(theme) !== JSON.stringify(declared))
       ops.push({ type: 'updateTheme', theme });

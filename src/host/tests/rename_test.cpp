@@ -4,11 +4,13 @@
 
 #include <gtest/gtest.h>
 
-#include "diadraw/dsl/patch.hpp"
+#include "document_helpers.hpp"
 #include "host/document.hpp"
+#include "host/field_editors.hpp"
 
 using namespace dd;
 using namespace dd::host;
+using dd::host::test::applied;
 
 namespace {
 
@@ -22,18 +24,6 @@ const std::string kSource = R"(model {
   shop.web -> shop.db
 }
 )";
-
-/// Applies a change as a shell applies it to its text view, and hands the text back to the
-/// document as typing would, to check the change and the session agree.
-std::string applied(Document& doc, const std::string& before, const Result<std::optional<Change>>& change) {
-  EXPECT_TRUE(change.ok()) << (change.ok() ? "" : change.error().message);
-  if (!change.ok() || !*change) return before;
-  std::string after = dsl::apply_edits(before, (*change)->edits);
-  EXPECT_EQ(after, doc.text());
-  doc.set_text(after);
-  doc.refresh();
-  return after;
-}
 
 std::size_t at(const std::string& text, std::string_view what, std::size_t plus = 0) {
   return text.find(what) + plus;
@@ -78,14 +68,14 @@ TEST(DocumentRename, AnInspectorEditRenamesAndUpdatesAsOneChange) {
   auto fields = doc.fields("shop.web");
   ASSERT_TRUE(fields.has_value());
   fields->local_id = "store";
-  fields->technology = "React";
+  fields->classifiers = "React";
   std::string renamed;
   auto change = doc.update(*fields, &renamed);
   ASSERT_TRUE(change.ok() && change->has_value());
   EXPECT_EQ(renamed, "shop.store");
   EXPECT_EQ((*change)->edits.size(), 1u);  // one edit, so one undo step in a text view
   std::string text = applied(doc, kSource, change);
-  EXPECT_NE(text.find("    store = container \"Web app\" tech \"React\"\n"), std::string::npos);
+  EXPECT_NE(text.find("    store = container \"Web app\" classifier \"React\"\n"), std::string::npos);
   EXPECT_NE(text.find("  user -> shop.store\n  shop.store -> shop.db\n"), std::string::npos);
 }
 
@@ -121,4 +111,47 @@ TEST(DocumentRename, ANameOnSeveralLinesReadsBack) {
   // One string with an escaped line break, which parses back to the same name.
   EXPECT_NE(text.find(R"(db = database "Orders\nand lines")"), std::string::npos) << text;
   EXPECT_EQ(doc.name_of("shop.db"), "Orders\nand lines");
+}
+
+// The Classifiers field shows the list joined with ", ": saving another field must not split a
+// classifier that has a comma in it, nor rewrite its clauses.
+TEST(DocumentFields, AClassifierWithACommaStaysWholeWhenAnotherFieldChanges) {
+  const std::string source = "model {\n  api = container \"API\" classifier \"Java, Spring MVC\" classifier \"REST\"\n}\n";
+  Document doc(source, "test.draw");
+  doc.refresh();
+  auto fields = doc.fields("api");
+  ASSERT_TRUE(fields.has_value());
+  EXPECT_EQ(fields->classifiers, "Java, Spring MVC, REST");
+  fields->name = "Orders API";
+  std::string text = applied(doc, source, doc.update(*fields, nullptr));
+  EXPECT_EQ(text, "model {\n  api = container \"Orders API\" classifier \"Java, Spring MVC\" classifier \"REST\"\n}\n");
+  // Edited text is read as a list again.
+  fields = doc.fields("api");
+  ASSERT_TRUE(fields.has_value());
+  fields->classifiers = "Java, REST";
+  text = applied(doc, text, doc.update(*fields, nullptr));
+  EXPECT_EQ(text, "model {\n  api = container \"Orders API\" classifier \"Java\" classifier \"REST\"\n}\n");
+}
+
+// A token field gives the list back trimmed and without repeats or empty entries: that is still
+// the field left as it was, for an element and for a relationship.
+TEST(DocumentFields, ATokenFieldsSpellingOfTheClassifiersChangesNothing) {
+  const std::string source = "model {\n  a = container \"A\" classifier \"Go\" classifier \"Go\" classifier \"\"\n"
+                             "  b = container \"B\"\n  a -> b \"calls\" classifier \" Java, Spring \"\n}\n";
+  Document doc(source, "test.draw");
+  doc.refresh();
+  auto fields = doc.fields("a");
+  ASSERT_TRUE(fields.has_value());
+  fields->classifiers = join_tags(split_tags(fields->classifiers));
+  fields->name = "Alpha";
+  std::string text = applied(doc, source, doc.update(*fields, nullptr));
+  EXPECT_NE(text.find("a = container \"Alpha\" classifier \"Go\" classifier \"Go\" classifier \"\"\n"),
+            std::string::npos)
+      << text;
+  auto rel = doc.relationship_fields("a->b");
+  ASSERT_TRUE(rel.has_value());
+  rel->classifiers = join_tags(split_tags(rel->classifiers));
+  rel->label = "uses";
+  text = applied(doc, text, doc.update(*rel));
+  EXPECT_NE(text.find("a -> b \"uses\" classifier \" Java, Spring \"\n"), std::string::npos) << text;
 }

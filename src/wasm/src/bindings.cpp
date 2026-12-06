@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,6 +21,7 @@
 #include "diadraw/dsl/json.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/editor/editor.hpp"
+#include "diadraw/editor/steps.hpp"
 #include "diadraw/io/drawio_stencil.hpp"
 #include "diadraw/io/import.hpp"
 #include "diadraw/library/builtin.hpp"
@@ -55,9 +58,22 @@ dd::Result<std::vector<std::string>> parse_ids(const std::string& ids_json) {
   return ids;
 }
 
+dd::library::Resolution resolve_libraries(const dd::Model& model);
+
+/// `source` parsed with the libraries it uses that were added (addLibrary), so their facts are
+/// read as facts.
+dd::dsl::ParseResult parse_with_libraries(const std::string& source) {
+  // Asked once its `use` lines are read (only when it has any): one parse either way.
+  return dd::dsl::parse(source, [](const std::vector<dd::LibraryUse>& uses) {
+    dd::Model model;
+    model.libraries = uses;
+    return dd::library::parse_options(std::make_shared<const dd::library::LibrarySet>(resolve_libraries(model).set));
+  });
+}
+
 /// `parse(source)`: `{ model, diagnostics, sourceMap, operations }` with UTF-16 offsets.
 std::string parse(const std::string& source) {
-  return dd::dsl::to_json(dd::dsl::parse(source), source).dump();
+  return dd::dsl::to_json(parse_with_libraries(source), source).dump();
 }
 
 /// `print(modelJson)`: canonical source, or `{"error": …}` JSON when the model is malformed.
@@ -75,7 +91,8 @@ std::string update_source(const std::string& source, const std::string& operatio
   if (!json) return error_json(json.error().message);
   auto op = dd::operation_from_json(*json);
   if (!op) return error_json(op.error().message);
-  auto update = dd::dsl::update_source(source, *op);
+  const dd::dsl::ParseResult parsed = parse_with_libraries(source);
+  auto update = dd::dsl::update_source(source, *op, &parsed);
   if (!update) return error_json(update.error().message);
   return dd::dsl::to_json(*update, source).dump();
 }
@@ -189,7 +206,27 @@ std::string library_palette(const std::string& model_json) {
   auto r = resolve_libraries(*model);
   dd::Json::Array items;
   for (const auto& item : r.set.palette()) items.push_back(dd::library::to_json(item));
-  return dd::Json(dd::Json::Object{{"items", dd::Json(std::move(items))}, {"unresolved", unresolved_json(r.unresolved)}})
+  dd::Json::Array kinds;
+  for (const auto& [ref, label] : r.set.relationship_kinds()) {
+    dd::Json::Object kind{
+        {"ref", dd::Json(ref)}, {"label", dd::Json(label)}, {"alias", dd::Json(ref.substr(0, ref.find('.')))}};
+    // The multiplicities its ends offer (`endArrows`: er.relates' crow's feet).
+    dd::Json::Array ends;
+    for (const auto& [multiplicity, shown] : r.set.end_multiplicities(ref))
+      ends.emplace_back(dd::Json::Object{{"value", dd::Json(multiplicity)}, {"label", dd::Json(shown)}});
+    if (!ends.empty()) kind.emplace_back("multiplicities", dd::Json(std::move(ends)));
+    kinds.emplace_back(std::move(kind));
+  }
+  dd::Json::Array notations;
+  for (const auto& n : r.set.notations()) {
+    dd::Json entry(dd::Json::Object{{"ref", dd::Json(n.ref)}, {"label", dd::Json(n.label)}});
+    if (n.description) entry.set("description", *n.description);
+    notations.push_back(std::move(entry));
+  }
+  return dd::Json(dd::Json::Object{{"items", dd::Json(std::move(items))},
+                                   {"relationshipKinds", dd::Json(std::move(kinds))},
+                                   {"notations", dd::Json(std::move(notations))},
+                                   {"unresolved", unresolved_json(r.unresolved)}})
       .dump();
 }
 
@@ -272,15 +309,21 @@ std::string render_view(const std::string& model_json, const std::string& view_i
   if (!json) return error_json(json.error().message);
   auto model = dd::model_from_json(*json);
   if (!model) return error_json(model.error().message);
-  auto view = dd::resolve_view(dd::with_default_view(*model), view_id);
+  dd::LibraryArt library_art = resolve_libraries(*model).set.renderer();
+  auto view = dd::resolve_view(dd::with_default_view(*model), view_id, dd::kind_bases(library_art.kinds));
   if (!view) return error_json(view.error().message);
-  dd::LibraryArt art = resolve_libraries(*model).set.renderer();
+  dd::LibraryArt art = dd::notation_art(library_art, view->view.notation);
+  dd::draw_in_notation(*view, art);
   dd::Theme theme = dd::theme_for(*view, art.themes);
   auto geometry = dd::layout(*view, dd::create_measure(theme, art.shapes, art.kinds));
   if (!geometry) return error_json(geometry.error().message);
   dd::RenderOptions options;
   options.shapes = art.shapes;
   options.kinds = art.kinds;
+  options.relationships = art.relationships;
+  options.line_notations = art.line_notations;
+  options.kind_facts = art.kind_facts;
+  options.relationship_ends = art.relationship_ends;
   options.theme = &theme;
   return dd::Json(dd::Json::Object{{"svg", dd::render_svg(*view, *geometry, options)}}).dump();
 }
@@ -332,7 +375,7 @@ std::string import_diagram(const std::string& data, const std::string& file_name
 
 /// `exportDrawio(modelJson, pagesJson)`: draw.io XML. Pages are `[{ view, nodes, edges }]` with
 /// the shapes of `Geometry`.
-/// Export pages from JSON: `[{ view, nodes, edges }]` with the shapes of `Geometry`.
+/// Export pages from JSON: `[{ view, nodes, edges, lanes? }]` with the shapes of `Geometry`.
 std::optional<std::vector<dd::io::DrawioPage>> pages_from_json(const std::string& pages_json) {
   auto pj = dd::Json::parse(pages_json);
   if (!pj || !pj->is_array()) return std::nullopt;
@@ -351,6 +394,10 @@ std::optional<std::vector<dd::io::DrawioPage>> pages_from_json(const std::string
           for (const auto& pt : pts->as_array()) r.points.push_back({num(pt.get("x")), num(pt.get("y"))});
         page.edges.set(id, std::move(r));
       }
+    if (const dd::Json* lanes = p.get("lanes"); lanes && lanes->is_object())
+      for (const auto& [id, side] : lanes->as_object())
+        if (side.is_bool()) page.lanes[id] = side.as_bool();
+    if (const dd::Json* own = p.get("ownDrawing"); own && own->is_bool()) page.own_drawing = own->as_bool();
     pages.push_back(std::move(page));
   }
   return pages;
@@ -368,9 +415,19 @@ dd::Json pages_to_json(const std::vector<dd::io::DrawioPage>& pages) {
       for (const auto& p : page.edges.find(id)->points) points.emplace_back(dd::Json::Object{{"x", p.x}, {"y", p.y}});
       edges.emplace_back(id, dd::Json(dd::Json::Object{{"points", std::move(points)}}));
     }
-    out.emplace_back(dd::Json::Object{{"view", page.view}, {"nodes", std::move(nodes)}, {"edges", std::move(edges)}});
+    dd::Json lanes = dd::Json::object();
+    for (const auto& [id, side] : page.lanes) lanes.add(id, dd::Json(side));
+    dd::Json::Object entry{
+        {"view", page.view}, {"nodes", std::move(nodes)}, {"edges", std::move(edges)}, {"lanes", std::move(lanes)}};
+    if (page.own_drawing) entry.emplace_back("ownDrawing", true);
+    out.emplace_back(std::move(entry));
   }
   return dd::Json(std::move(out));
+}
+
+/// draw.io XML with the art of the libraries the model uses: a library kind's outline and notation.
+std::string drawio_with_libraries(const dd::Model& model, const std::vector<dd::io::DrawioPage>& pages) {
+  return dd::io::export_drawio(model, pages, resolve_libraries(model).set.renderer());
 }
 
 /// `exportDrawio(modelJson, pagesJson)` / `exportBpmn(modelJson, pagesJson)`: `{ xml }` or `{ error }`.
@@ -409,7 +466,13 @@ class Session {
  public:
   Session(const std::string& source, const std::string& path, emscripten::val listener)
       : s_(source, [path](const dd::Model& model) { return resolve_libraries_for(model, path).set.renderer(); }),
-        listener_(std::move(listener)) {
+        listener_(std::move(listener)),
+        path_(path) {
+    // The facts of a library on disk or added are read and checked as a built-in library's.
+    s_.set_parse_options([path](const dd::Model& model) {
+      return dd::library::parse_options(
+          std::make_shared<const dd::library::LibrarySet>(resolve_libraries_for(model, path).set));
+    });
     if (listener_.isUndefined() || listener_.isNull()) return;
     s_.set_listener([this](const dd::editor::SessionEvent& e) {
       if (e.kind == dd::editor::SessionEvent::Kind::Libraries) {
@@ -431,8 +494,8 @@ class Session {
   /// `{ model, diagnostics, views: [{ id, algorithm }] }` for the panes around the canvas.
   [[nodiscard]] std::string state() const { return state_json().dump(); }
 
-  /// `{ content, viewBox, width, height, algorithm, nodes, edges, rotations, ignoredHints, elements,
-  /// relationships, ends }`.
+  /// `{ content, viewBox, width, height, algorithm, nodes, edges, rotations, lanes, ignoredHints,
+  /// elements, relationships, ends }`.
   std::string render(const std::string& view_id) {
     auto r = s_.render(view_id);
     if (!r) return error_json(r.error().message);
@@ -442,16 +505,26 @@ class Session {
     for (const auto& h : r->geometry.ignored_hints) ignored.push(dd::to_json(h));
     dd::Json rotations = dd::Json::object();
     for (const auto& id : r->geometry.rotations.keys()) rotations.add(id, *r->geometry.rotations.find(id));
+    dd::Json lanes = dd::Json::object();
+    for (const auto& [id, side] : r->geometry.lanes) lanes.add(id, dd::Json(side));
     std::vector<std::string> elements, relationships, parents;
     for (const auto& e : r->view.elements) {
       elements.push_back(e.id);
-      if (e.parent) parents.push_back(*e.parent);
+      if (e.parent && !r->view.is_port(e.id)) parents.push_back(*e.parent);
     }
     dd::Json ends = dd::Json::object();
     for (const auto& rel : r->view.relationships) {
       relationships.push_back(rel.id);
       if (!rel.implied)
         ends.add(rel.id, dd::Json(dd::Json::Object{{"source", rel.source.element}, {"target", rel.target.element}}));
+    }
+    // A line drawn as connectors is shown too; its parts are `connector:source:<id>` and
+    // `connector:target:<id>` in nodes and edges.
+    for (const auto& c : r->view.connectors) {
+      relationships.push_back(c.relationship.id);
+      if (!c.relationship.implied)
+        ends.add(c.relationship.id, dd::Json(dd::Json::Object{{"source", c.relationship.source.element},
+                                                              {"target", c.relationship.target.element}}));
     }
     return dd::Json(dd::Json::Object{{"content", r->scene.content},
                                      {"viewBox", r->scene.view_box},
@@ -461,6 +534,7 @@ class Session {
                                      {"nodes", nodes},
                                      {"edges", edges},
                                      {"rotations", rotations},
+                                     {"lanes", lanes},
                                      {"ignoredHints", ignored},
                                      {"elements", strings_json(elements)},
                                      {"containers", strings_json(parents)},
@@ -532,6 +606,25 @@ class Session {
     return dd::dsl::to_json(**r, before).dump();
   }
 
+  /// A line drawn as a pair of connectors labelled `label` (`connector "A" …`): the text update,
+  /// or `null`.
+  std::string drawAsConnectors(const std::string& view_id, const std::string& id, const std::string& label) {
+    return set_connector(view_id, id, label);
+  }
+  /// A line drawn as connectors drawn as a line again: the text update, or `null`.
+  std::string drawAsLine(const std::string& view_id, const std::string& id) {
+    return set_connector(view_id, id, std::nullopt);
+  }
+  /// The label of the line's connectors in a view (a JSON string), or `null` for a line.
+  [[nodiscard]] std::string connectorLabel(const std::string& view_id, const std::string& id) const {
+    auto label = dd::editor::connector_label(s_.model(), view_id, id);
+    return label ? dd::Json(*label).dump() : "null";
+  }
+  /// A label no connector in the view has yet (A, B, … then A1, …).
+  [[nodiscard]] std::string freeConnectorLabel(const std::string& view_id) const {
+    return dd::editor::free_connector_label(s_.model(), view_id);
+  }
+
   /// Bend points dragged in a fixed view (`[{ x, y }, …]`): the text update, or `null`.
   std::string reroute(const std::string& view_id, const std::string& id, const std::string& points_json) {
     auto json = dd::Json::parse(points_json);
@@ -558,6 +651,19 @@ class Session {
     return *r ? dd::to_json(**r).dump() : "null";
   }
 
+  /// A view as a page of a draw.io or BPMN export: in the library's own drawing when its notation
+  /// draws other elements and lines than the model's (Chen's diamonds), which the export cannot
+  /// write. The canvas's view is laid out again afterwards by the caller's next render.
+  std::string exportPage(const std::string& view_id) {
+    const dd::View* view = s_.model().views.find(view_id);
+    const bool own_drawing = view && dd::notation_redraws(s_.art(), view->notation);
+    auto r = s_.render(view_id, !own_drawing);
+    if (!r) return error_json(r.error().message);
+    std::vector<dd::io::DrawioPage> page{{view_id, std::move(r->geometry.nodes), std::move(r->geometry.edges),
+                                          std::move(r->geometry.lanes), own_drawing}};
+    return pages_to_json(page).as_array().front().dump();
+  }
+
   std::string exportSvg(const std::string& view_id) {
     auto r = s_.export_svg(view_id);
     if (!r) return error_json(r.error().message);
@@ -575,7 +681,7 @@ class Session {
     if (end != "source" && end != "target") return error_json("End must be \"source\" or \"target\"");
     auto which = end == "source" ? dd::editor::End::Source : dd::editor::End::Target;
     std::string before = s_.source();
-    auto r = s_.reconnect(id, which, dd::Endpoint{element, std::nullopt});
+    auto r = s_.reconnect(id, which, dd::Endpoint{element});
     if (!r) return error_json(r.error().message);
     if (!*r) return "null";
     return dd::Json(dd::Json::Object{{"id", (*r)->id}, {"update", dd::dsl::to_json((*r)->update, before)}}).dump();
@@ -615,6 +721,21 @@ class Session {
 
   /// A free id for a new view: `view1`, `view2`, …
   std::string freshViewId() const { return dd::editor::fresh_view_id(s_.model()); }
+  /// Whether element `id` is a port: its kind is `port`, or built on it here or in a library.
+  [[nodiscard]] bool isPort(const std::string& id) const { return s_.is_port(id); }
+
+  /// The alias a new `use` of library `name` gets, as the native apps' Add and the unknown-kind
+  /// hint give it (dd::library::new_library_use): `fc` for the flowchart library, `fc2`… when taken.
+  std::string newLibraryAlias(const std::string& name) const {
+    return dd::library::new_library_use(s_.parsed().model, name).alias;
+  }
+
+  /// Where Add puts a new element of `kind` while `selected` is the one element selected (an
+  /// attribute into an entity, or beside an attribute); "" for the view's scope
+  /// (editor::Session::row_parent).
+  std::string rowParent(const std::string& view, const std::string& kind, const std::string& selected) const {
+    return s_.row_parent(view, kind, selected.empty() ? std::nullopt : std::optional<std::string>(selected)).value_or("");
+  }
 
   /// Adds view `id` (of `scope`, "" for the whole model); writes the implied default view first
   /// when the text declares none.
@@ -631,6 +752,49 @@ class Session {
     if (!op) return error_json(op.error().message);
     std::string before = s_.source();  // a copy: apply() replaces the text the edits refer to
     return update(before, s_.apply(*op));
+  }
+
+  /// The steps panel of scenario `id`: `{ rows: [{ kind, depth, text, canMoveUp, canMoveDown }],
+  /// templates: [{ label, text }] }` (see dd::editor::scenario_steps).
+  [[nodiscard]] std::string scenarioSteps(const std::string& id) const {
+    static constexpr const char* kKinds[] = {"step", "frame", "section", "coregion"};
+    dd::Json rows = dd::Json::array();
+    for (const auto& r : dd::editor::scenario_steps(s_.parsed().model, id))
+      rows.as_array().emplace_back(dd::Json::Object{{"kind", kKinds[static_cast<int>(r.kind)]},
+                                                    {"depth", static_cast<double>(r.depth)},
+                                                    {"text", r.text},
+                                                    {"canMoveUp", r.can_move_up},
+                                                    {"canMoveDown", r.can_move_down}});
+    dd::Json templates = dd::Json::array();
+    for (const auto& t : dd::editor::step_templates(s_.parsed().model, id))
+      templates.as_array().emplace_back(dd::Json::Object{{"label", t.label}, {"text", t.text}});
+    return dd::Json(dd::Json::Object{{"rows", std::move(rows)}, {"templates", std::move(templates)}}).dump();
+  }
+
+  /// A steps panel's edit of scenario `id` (see dd::editor::edit_scenario_steps): `edit` is
+  /// `insert`, `replace`, `remove`, `moveUp` or `moveDown`, `row` a row's index or -1 for none.
+  /// `{ row, update }`, `row` the row to select afterwards (null for none) and `update` null when
+  /// nothing changed.
+  std::string editSteps(const std::string& id, const std::string& edit, double row, const std::string& text) {
+    dd::editor::StepEdit e{};
+    if (edit == "insert") e = dd::editor::StepEdit::Insert;
+    else if (edit == "replace") e = dd::editor::StepEdit::Replace;
+    else if (edit == "remove") e = dd::editor::StepEdit::Remove;
+    else if (edit == "moveUp") e = dd::editor::StepEdit::MoveUp;
+    else if (edit == "moveDown") e = dd::editor::StepEdit::MoveDown;
+    else return error_json("Unknown step edit \"" + edit + "\"");
+    std::optional<std::size_t> at;
+    if (row >= 0 && row < 1e9) at = static_cast<std::size_t>(row);
+    std::string before = s_.source();  // a copy: the edit replaces the text its edits refer to
+    auto change = s_.edit_steps(id, e, at, text);
+    if (!change) return error_json(change.error().message);
+    if (!*change) return dd::Json(dd::Json::Object{{"row", at ? dd::Json(static_cast<double>(*at)) : dd::Json()},
+                                                   {"update", dd::Json()}})
+                             .dump();
+    const auto& selected = (*change)->row;
+    return dd::Json(dd::Json::Object{{"row", selected ? dd::Json(static_cast<double>(*selected)) : dd::Json()},
+                                     {"update", dd::dsl::to_json((*change)->update, before)}})
+        .dump();
   }
 
   /// The text update, or `null` when the name stays.
@@ -661,7 +825,26 @@ class Session {
     if (!json) return error_json(json.error().message);
     auto element = dd::element_from_json(*json);
     if (!element) return error_json(element.error().message);
-    return problems_json(dd::editor::element_problems(s_.source(), s_.parsed(), *element, dd::trim(local_id)));
+    auto problems = dd::editor::element_problems(s_.source(), s_.parsed(), *element, dd::trim(local_id), s_.art().kinds);
+    add_fact_problem(problems, s_.model().elements.find(element->id), *element);
+    return problems_json(problems);
+  }
+
+  /// What the facts of element `id`'s kind take, for the Facts field's hint (dd::library::facts_hint).
+  [[nodiscard]] std::string elementFactsHint(const std::string& id) const {
+    const dd::Element* e = s_.model().elements.find(id);
+    if (!e) return "";
+    const auto& set = libraries();
+    return dd::library::facts_hint(
+        dd::library::element_fact_specs(s_.model().kinds, e->written_kind(), set.lookup(), set.kind_bases()));
+  }
+
+  /// The same for relationship `id`.
+  [[nodiscard]] std::string relationshipFactsHint(const std::string& id) const {
+    const dd::Relationship* r = s_.model().relationships.find(id);
+    if (!r) return "";
+    const auto& set = libraries();
+    return dd::library::facts_hint(dd::library::relationship_fact_specs(s_.model(), *r, set.lookup(), set.kind_bases()));
   }
 
   /// The same for a relationship (see dd::editor::relationship_problems): `name` as
@@ -671,8 +854,10 @@ class Session {
     if (!json) return error_json(json.error().message);
     auto relationship = dd::relationship_from_json(*json);
     if (!relationship) return error_json(relationship.error().message);
-    return problems_json(dd::editor::relationship_problems(s_.model(), *relationship,
-                                                           name.empty() ? std::nullopt : std::optional(name)));
+    auto problems = dd::editor::relationship_problems(s_.model(), *relationship,
+                                                     name.empty() ? std::nullopt : std::optional(name));
+    add_fact_problem(problems, s_.model().relationships.find(relationship->id), *relationship);
+    return problems_json(problems);
   }
 
   /// The element whose name is written at `offset` (UTF-16, as the text editor counts), in its
@@ -683,7 +868,7 @@ class Session {
     // UTF-16 units never outnumber UTF-8 bytes; clamped, the cast below is defined (Infinity too).
     offset = std::min(offset, static_cast<double>(text.size()));
     auto target = dd::editor::rename_target(s_.parsed(), dd::byte_offset(text, static_cast<std::size_t>(offset)));
-    return target ? target->element : "";
+    return target && !target->relationship ? target->element : "";
   }
 
   /// An inspector's edit of a relationship (see dd::editor::update_relationship_operation): `name`
@@ -707,6 +892,34 @@ class Session {
     return dd::dsl::to_json(*r, before).dump();
   }
 
+  /// The libraries of the document, resolved as for drawing, by the `use` lines they were
+  /// resolved for: an inspector asks on every keystroke.
+  [[nodiscard]] const dd::library::LibrarySet& libraries() const {
+    std::string key = dd::library_uses_key(s_.model().libraries);
+    if (!libraries_ || libraries_->first != key) libraries_.emplace(key, resolve_libraries_for(s_.model(), path_).set);
+    return libraries_->second;
+  }
+
+  /// The first fact problem of `edited` as `facts`, when its facts are not the ones `existing` has
+  /// (the field as shown reports nothing; the text's own diagnostics do).
+  template <class Item>
+  void add_fact_problem(std::vector<dd::editor::FieldProblem>& problems, const Item* existing, const Item& edited) const {
+    if (!existing || existing->facts == edited.facts) return;
+    auto facts = dd::library::edited_fact_problems(s_.model(), edited, libraries());
+    if (!facts.empty()) problems.push_back({"facts", std::move(facts.front().message)});
+  }
+
+  /// A line drawn as connectors labelled `label`, or with nullopt as a line: the text update, or
+  /// `null`.
+  std::string set_connector(const std::string& view_id, const std::string& id,
+                            const std::optional<std::string>& label) {
+    std::string before = s_.source();
+    auto r = s_.set_connector(view_id, id, label);
+    if (!r) return error_json(r.error().message);
+    if (!*r) return "null";
+    return dd::dsl::to_json(**r, before).dump();
+  }
+
   static std::string problems_json(const std::vector<dd::editor::FieldProblem>& problems) {
     dd::Json::Object out;
     for (const auto& p : problems) out.emplace_back(p.field, dd::Json(p.message));
@@ -724,6 +937,8 @@ class Session {
 
   dd::editor::Session s_;
   emscripten::val listener_;
+  std::string path_;
+  mutable std::optional<std::pair<std::string, dd::library::LibrarySet>> libraries_;
 };
 
 /// The language server (dd::lsp::Server): `send(messageJson)` hands it one JSON-RPC message;
@@ -801,7 +1016,7 @@ EMSCRIPTEN_BINDINGS(diadraw) {
   emscripten::function("importDiagram", &import_diagram);
   emscripten::function("loadDrawioIndex", &load_drawio_index);
   emscripten::function("readStencilSets", &read_stencil_sets);
-  emscripten::function("exportDrawio", &export_pages<dd::io::export_drawio>);
+  emscripten::function("exportDrawio", &export_pages<drawio_with_libraries>);
   emscripten::function("exportBpmn", &export_pages<dd::io::export_bpmn>);
   emscripten::function("bpmnFixedPages", &bpmn_fixed_pages);
 
@@ -826,8 +1041,13 @@ EMSCRIPTEN_BINDINGS(diadraw) {
       .function("reroute", &Session::reroute)
       .function("fit", &Session::fit)
       .function("rotate", &Session::rotate)
+      .function("drawAsConnectors", &Session::drawAsConnectors)
+      .function("drawAsLine", &Session::drawAsLine)
+      .function("connectorLabel", &Session::connectorLabel)
+      .function("freeConnectorLabel", &Session::freeConnectorLabel)
       .function("move", &Session::move)
       .function("exportSvg", &Session::exportSvg)
+      .function("exportPage", &Session::exportPage)
       .function("connect", &Session::connect)
       .function("reconnect", &Session::reconnect)
       .function("create", &Session::create)
@@ -836,11 +1056,18 @@ EMSCRIPTEN_BINDINGS(diadraw) {
       .function("renameElement", &Session::renameElement)
       .function("elementProblems", &Session::elementProblems)
       .function("relationshipProblems", &Session::relationshipProblems)
+      .function("elementFactsHint", &Session::elementFactsHint)
+      .function("relationshipFactsHint", &Session::relationshipFactsHint)
       .function("elementAt", &Session::elementAt)
       .function("freshViewId", &Session::freshViewId)
+      .function("isPort", &Session::isPort)
+      .function("newLibraryAlias", &Session::newLibraryAlias)
+      .function("rowParent", &Session::rowParent)
       .function("addView", &Session::addView)
       .function("removeView", &Session::removeView)
       .function("renameView", &Session::renameView)
+      .function("scenarioSteps", &Session::scenarioSteps)
+      .function("editSteps", &Session::editSteps)
       .function("refreshLibraries", &Session::refreshLibraries);
 
 }

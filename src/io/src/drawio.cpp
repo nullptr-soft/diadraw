@@ -4,16 +4,31 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <functional>
+#include <iterator>
+#include <limits>
+#include <map>
 #include <regex>
+#include <set>
+#include <tuple>
+#include <utility>
 #include <unordered_map>
 #include <unordered_set>
 
 #include "diadraw/base/text.hpp"
 #include "diadraw/io/codec.hpp"
 #include "diadraw/io/xml.hpp"
+#include "diadraw/library/builtin.hpp"
+#include "diadraw/library/library.hpp"
+#include "diadraw/render/svg.hpp"
+#include "drawio_bpmn.hpp"
+#include "drawio_er.hpp"
+#include "drawio_flowchart.hpp"
+#include "drawio_uml.hpp"
 
 namespace dd::io {
 
@@ -180,35 +195,35 @@ const std::unordered_map<std::string_view, std::string_view>& exact_shapes() {
       {"note", "note"}, {"note2", "note"}, {"card", "card"}, {"step", "step"}, {"singleArrow", "arrow"},
       {"doubleArrow", "arrow"}, {"flexArrow", "arrow"}, {"process", "process"}, {"process2", "process"}, {"cube", "cube"},
       {"swimlane", "swimlane"}, {"folder", "folder"}, {"text", "text"}, {"image", "image"}, {"line", "rect"},
-      {"link", "rect"}, {"callout", "note"}, {"tape", "document"}, {"dataStorage", "cylinder"},
-      {"internalStorage", "rect"}, {"corner", "rect"}, {"tee", "rect"}, {"cross", "rect"}, {"plus", "rect"},
-      {"orEllipse", "ellipse"}, {"sumEllipse", "ellipse"}, {"lineEllipse", "ellipse"}, {"manualInput", "trapezoid"},
-      {"loopLimit", "hexagon"}, {"offPageConnector", "step"}, {"delay", "stadium"}, {"display", "document"},
+      {"link", "rect"}, {"callout", "note"}, {"tape", "papertape"}, {"dataStorage", "stored"},
+      {"internalStorage", "internal"}, {"corner", "rect"}, {"tee", "rect"}, {"cross", "rect"}, {"plus", "rect"},
+      {"orEllipse", "ellipse"}, {"sumEllipse", "ellipse"}, {"lineEllipse", "ellipse"}, {"manualInput", "manualinput"},
+      {"loopLimit", "looplimit"}, {"offPageConnector", "step"}, {"delay", "delay"}, {"display", "display"},
       {"xor", "ellipse"}, {"or", "ellipse"}, {"and", "ellipse"}, {"partialRectangle", "rect"}, {"table", "rect"},
       {"tableRow", "rect"}, {"group", "invisible"}, {"waypoint", "invisible"}, {"message", "card"},
       {"dimension", "rect"}, {"smileyFace", "ellipse"}, {"curlyBracket", "text"}, {"switch", "rect"},
       {"umlState", "rounded"}, {"umlFrame2", "rect"}, {"mxRectangle", "rect"},
-      {"mxgraph.flowchart.parallel_mode", "rect"}, {"module", "module"}, {"component", "rect"},
+      {"mxgraph.flowchart.parallel_mode", "parallel"}, {"module", "module"}, {"component", "rect"},
       {"umlLifeline", "lifeline"}, {"umlFrame", "frame"}, {"umlBoundary", "circle"}, {"umlEntity", "circle"},
       {"umlControl", "circle"}, {"umlDestroy", "rect"}, {"providedRequiredInterface", "interface"},
       {"requiredInterface", "interface"}, {"lollipop", "interface"}, {"startState", "circle"}, {"endState", "circle"},
-      {"ext", "rect"}, {"isoCube", "cube"}, {"isoCube2", "cube"}, {"isoRectangle", "rhombus"},
+      {"ext", "rect"}, {"associativeEntity", "rect"}, {"isoCube", "cube"}, {"isoCube2", "cube"}, {"isoRectangle", "rhombus"},
       {"mxgraph.flowchart.terminator", "stadium"}, {"mxgraph.flowchart.process", "rect"},
       {"mxgraph.flowchart.decision", "rhombus"}, {"mxgraph.flowchart.data", "parallelogram"},
-      {"mxgraph.flowchart.document", "document"}, {"mxgraph.flowchart.multi-document", "document"},
-      {"mxgraph.flowchart.database", "cylinder"}, {"mxgraph.flowchart.stored_data", "cylinder"},
-      {"mxgraph.flowchart.direct_data", "cylinder"}, {"mxgraph.flowchart.sequential_data", "circle"},
-      {"mxgraph.flowchart.predefined_process", "process"}, {"mxgraph.flowchart.manual_input", "trapezoid"},
-      {"mxgraph.flowchart.manual_operation", "trapezoid"}, {"mxgraph.flowchart.preparation", "hexagon"},
-      {"mxgraph.flowchart.delay", "stadium"}, {"mxgraph.flowchart.display", "document"},
-      {"mxgraph.flowchart.card", "card"}, {"mxgraph.flowchart.paper_tape", "document"},
-      {"mxgraph.flowchart.annotation_1", "text"}, {"mxgraph.flowchart.annotation_2", "text"},
+      {"mxgraph.flowchart.document", "document"}, {"mxgraph.flowchart.multi-document", "documents"},
+      {"mxgraph.flowchart.database", "cylinder"}, {"mxgraph.flowchart.stored_data", "stored"},
+      {"mxgraph.flowchart.direct_data", "drum"}, {"mxgraph.flowchart.sequential_data", "tape"},
+      {"mxgraph.flowchart.predefined_process", "process"}, {"mxgraph.flowchart.manual_input", "manualinput"},
+      {"mxgraph.flowchart.manual_operation", "manual"}, {"mxgraph.flowchart.preparation", "hexagon"},
+      {"mxgraph.flowchart.delay", "delay"}, {"mxgraph.flowchart.display", "display"},
+      {"mxgraph.flowchart.card", "card"}, {"mxgraph.flowchart.paper_tape", "papertape"},
+      {"mxgraph.flowchart.annotation_1", "bracket"}, {"mxgraph.flowchart.annotation_2", "text"},
       {"mxgraph.flowchart.on-page_reference", "circle"}, {"mxgraph.flowchart.off-page_reference", "step"},
       {"mxgraph.flowchart.start_1", "ellipse"}, {"mxgraph.flowchart.start_2", "circle"},
-      {"mxgraph.flowchart.extract_or_measurement", "triangle"}, {"mxgraph.flowchart.merge_or_storage", "triangle"},
+      {"mxgraph.flowchart.extract_or_measurement", "extract"}, {"mxgraph.flowchart.merge_or_storage", "merge"},
       {"mxgraph.flowchart.or", "circle"}, {"mxgraph.flowchart.summing_function", "circle"},
-      {"mxgraph.flowchart.collate", "triangle"}, {"mxgraph.flowchart.sort", "rhombus"},
-      {"mxgraph.flowchart.loop_limit", "hexagon"}, {"mxgraph.flowchart.internal_storage", "rect"},
+      {"mxgraph.flowchart.collate", "collate"}, {"mxgraph.flowchart.sort", "sort"},
+      {"mxgraph.flowchart.loop_limit", "looplimit"}, {"mxgraph.flowchart.internal_storage", "internal"},
       {"mxgraph.flowchart.transfer", "arrow"}, {"mxgraph.bpmn.task", "rounded"}, {"mxgraph.bpmn.gateway2", "rhombus"},
       {"mxgraph.bpmn.event", "circle"}, {"mxgraph.bpmn.data", "note"}, {"mxgraph.bpmn.data2", "note"},
       {"mxgraph.bpmn.conversation", "hexagon"}, {"mxgraph.basic.rect", "rect"}, {"mxgraph.basic.ellipse", "ellipse"},
@@ -216,6 +231,12 @@ const std::unordered_map<std::string_view, std::string_view>& exact_shapes() {
       {"mxgraph.basic.cloud_rect", "cloud"}, {"mxgraph.basic.document", "document"},
   };
   return m;
+}
+
+/// A BPMN 1 shape's symbol that names a gateway, compiled once.
+const std::regex& gateway_symbol() {
+  static const std::regex re("gw|gateway", std::regex::icase);
+  return re;
 }
 
 const std::vector<std::pair<std::regex, std::string>>& families() {
@@ -238,21 +259,20 @@ const std::vector<std::pair<std::regex, std::string>>& families() {
 }
 
 std::string kind_of(std::string_view base) {
-  if (base == "rhombus") return "decision";
-  if (base == "cylinder") return "database";
+  // The flowchart's sort was a rhombus before it had an outline of its own.
+  if (base == "rhombus" || base == "sort") return "decision";
+  // The flowchart's stored data and drum were cylinders before they had outlines of their own.
+  if (base == "cylinder" || base == "stored" || base == "drum") return "database";
+  if (base == "queue") return "queue";
   if (base == "actor") return "person";
-  if (base == "note" || base == "text") return "note";
+  if (base == "note" || base == "text" || base == "bracket") return "note";
   if (base == "swimlane") return "system";
   return "process";
 }
 
-using Values = std::vector<std::pair<std::string, std::string>>;
-
-const std::string* value_of(const Values& values, std::string_view key) {
-  for (const auto& [k, v] : values)
-    if (k == key) return &v;
-  return nullptr;
-}
+using drawio::Values;
+using drawio::value_of;
+using drawio::parse_style;
 
 }  // namespace
 
@@ -272,7 +292,7 @@ ShapeInfo shape_for(const std::vector<std::string>& names, const Values& values)
     // BPMN 1 shapes: the symbol says whether it is a gateway (diamond) or an event (circle).
     const std::string* symbol = value_of(values, "symbol");
     bool gateway = (shape->size() >= 8 && shape->compare(shape->size() - 8, 8, "gateway2") == 0) ||
-                   (symbol && std::regex_search(*symbol, std::regex("gw|gateway", std::regex::icase))) ||
+                   (symbol && std::regex_search(*symbol, gateway_symbol())) ||
                    (perimeter && *perimeter == "rhombusPerimeter");
     return info(gateway ? "rhombus" : "circle", *shape);
   }
@@ -284,11 +304,18 @@ ShapeInfo shape_for(const std::vector<std::string>& names, const Values& values)
     return base;
   };
   const auto& exact = exact_shapes();
+  // A cylinder on its side is a queue (what the export writes for one).
+  if (shape && (*shape == "cylinder3" || *shape == "cylinder")) {
+    const std::string* direction = value_of(values, "direction");
+    if (direction && (*direction == "south" || *direction == "north")) return info("queue", *shape);
+  }
   if (shape) {
     if (auto it = exact.find(*shape); it != exact.end()) return info(by_perimeter(std::string(it->second)), *shape);
     if (shape->rfind("stencil(", 0) == 0) return info("image", "stencil");
     for (const auto& [re, base] : families()) {
-      if (std::regex_search(*shape, re)) {
+      // Every family is anchored at the start: match_continuous tries that position only, where
+      // regex_search would try every position of the name before failing.
+      if (std::regex_search(*shape, re, std::regex_constants::match_continuous)) {
         ShapeInfo s = info(by_perimeter(base), *shape);
         s.stencil = base == "image";
         return s;
@@ -640,6 +667,31 @@ std::vector<FontRun> html_font_runs(std::string_view html, int base) {
   return font_runs(styled_lines(html, base, html_to_text(html)), base);
 }
 
+void drawio::parse_style(const std::string& style, std::vector<std::string>& names, Values& values) {
+  std::size_t start = 0;
+  while (start <= style.size()) {
+    auto end = style.find(';', start);
+    if (end == std::string::npos) end = style.size();
+    std::string part = style.substr(start, end - start);
+    if (!part.empty()) {
+      auto eq = part.find('=');
+      if (eq == std::string::npos) {
+        if (std::find(names.begin(), names.end(), part) == names.end()) names.push_back(part);
+      } else {
+        std::string key = part.substr(0, eq), value = part.substr(eq + 1);
+        bool replaced = false;
+        for (auto& [k, v] : values)
+          if (k == key) {
+            v = value;
+            replaced = true;
+          }
+        if (!replaced) values.emplace_back(std::move(key), std::move(value));
+      }
+    }
+    start = end + 1;
+  }
+}
+
 // ── Import ────────────────────────────────────────────────────────────────────────────────────
 
 namespace {
@@ -668,30 +720,6 @@ struct Cell {
   Values data;
 };
 
-void parse_style(const std::string& style, std::vector<std::string>& names, Values& values) {
-  std::size_t start = 0;
-  while (start <= style.size()) {
-    auto end = style.find(';', start);
-    if (end == std::string::npos) end = style.size();
-    std::string part = style.substr(start, end - start);
-    if (!part.empty()) {
-      auto eq = part.find('=');
-      if (eq == std::string::npos) {
-        if (std::find(names.begin(), names.end(), part) == names.end()) names.push_back(part);
-      } else {
-        std::string key = part.substr(0, eq), value = part.substr(eq + 1);
-        bool replaced = false;
-        for (auto& [k, v] : values)
-          if (k == key) {
-            v = value;
-            replaced = true;
-          }
-        if (!replaced) values.emplace_back(std::move(key), std::move(value));
-      }
-    }
-    start = end + 1;
-  }
-}
 
 double number_attr(const XmlNode& n, std::string_view key) {
   const std::string* v = n.attr(key);
@@ -912,16 +940,170 @@ std::string label_of(const Cell& c) {
   return std::string(js_trim(raw));
 }
 
+/// How many a map of counts by cell holds for `id`; 0 when it has none.
+template <typename Counts>
+int count_in(const Counts& counts, std::string_view id) {
+  auto it = counts.find(id);
+  return it == counts.end() ? 0 : it->second;
+}
+
+/// draw.io's own value of a style key, for a key a library kind's look sets: what draw.io draws
+/// when the cell leaves the key out. It covers every key a `style` block of the flowchart
+/// manifest sets: a look that sets a new key adds it here.
+std::optional<std::string_view> drawio_default(std::string_view key) {
+  static constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kDefaults{{
+      {"dashed", "0"},
+      {"dashPattern", "3 3"},
+      {"endArrow", "classic"},
+      {"startArrow", "none"},
+      {"align", "center"},
+      {"spacingLeft", "0"},
+  }};
+  for (const auto& [k, v] : kDefaults)
+    if (k == key) return v;
+  return std::nullopt;
+}
+
+/// For each key the flowchart library's `kind` (in its manifest's `section`, `kinds` or
+/// `relationships`) sets in its look and `out` leaves out, writes what draw.io drew: the cell's
+/// own value when its style sets the key, else draw.io's default (an empty value is the default,
+/// an empty arrowhead none), so the kind's look does not change the drawing. A line keeps a
+/// pattern only when it is dashed.
+void keep_drawio_look(Style& out, const Values& cell, std::string_view section, std::string_view kind) {
+  const Json* bundle = library::builtin_bundle("flowchart");
+  const Json* kinds = bundle ? bundle->get(section) : nullptr;
+  const Json* entry = kinds && kinds->is_object() ? kinds->get(kind) : nullptr;
+  const Json* look = entry && entry->is_object() ? entry->get("style") : nullptr;
+  if (!look || !look->is_object()) return;
+  for (const auto& [key, _] : look->as_object()) {
+    if (out.find(key)) continue;
+    const std::string* own = value_of(cell, key);
+    const bool arrow = key == "startArrow" || key == "endArrow";
+    if (own && (arrow || !own->empty())) {  // an empty value is draw.io's default, an empty arrowhead none
+      out.set(key, own->empty() ? std::string("none") : *own);
+    } else if (auto value = drawio_default(key)) {
+      out.set(key, std::string(*value));
+    }
+  }
+  if (const std::string* dashed = out.find("dashed"); section == "relationships" && (!dashed || *dashed != "1"))
+    out.erase("dashPattern");
+}
+
+/// The room a cell's label keeps from its edges, which every shape honours.
+void add_label_spacing(Style& out, const Cell& c) {
+  for (const char* k : {"spacingTop", "spacingLeft", "spacingRight", "spacingBottom"})
+    if (const std::string* v = value_of(c.style, k); v && !v->empty()) out.set(k, *v);
+}
+
+/// How far along an edge (draw.io's relative x, -1 to 1) a label on it sits at one of its ends.
+constexpr double kEndLabelAt = 0.8;
+
+/// The labels on an edge at each of its ends, in the order of the cells.
+struct EndLabels {
+  std::vector<std::string> source, target;
+};
+
+/// What an edge says about its ends when it is a UML association: the facts, and the labels
+/// that are not end facts, which join the line's label as before.
+struct EndFacts {
+  bool association = false;
+  RelationshipEnd source, target;
+  std::vector<std::string> rest;
+};
+
+/// An edge's UML association ends, from its arrows and the labels at its ends. A diamond says the
+/// end's aggregation (filled: composite, hollow: shared) and a cross that it is not navigable. An
+/// edge with either, or with a multiplicity at an end, is an association: then an open arrowhead
+/// says its end is navigable, and an end label that is not a multiplicity is the end's role.
+/// Otherwise the end labels join the line's label, and the arrows stay the look they were.
+EndFacts end_facts(const Values& style, const EndLabels& labels) {
+  EndFacts out;
+  auto arrow = [&](std::string_view arrow_key, std::string_view fill_key, RelationshipEnd& end) {
+    const std::string* kind = value_of(style, arrow_key);
+    if (!kind) return false;
+    const std::string* fill = value_of(style, fill_key);
+    if (*kind == "diamond" || *kind == "diamondThin") {
+      end.aggregation = fill && *fill == "0" ? Aggregation::Shared : Aggregation::Composite;
+      return true;
+    }
+    if (*kind == "cross" || *kind == "sysMLx") {
+      end.navigable = false;
+      return true;
+    }
+    return false;
+  };
+  bool association = arrow("startArrow", "startFill", out.source);
+  association = arrow("endArrow", "endFill", out.target) || association;
+  // A multiplicity on its own line of a label, at either end.
+  auto lines_of = [](const std::vector<std::string>& texts) {
+    std::vector<std::string> lines;
+    for (const auto& t : texts)
+      for (std::size_t start = 0; start <= t.size();) {
+        std::size_t end = t.find('\n', start);
+        if (end == std::string::npos) end = t.size();
+        if (auto line = std::string(js_trim(std::string_view(t).substr(start, end - start))); !line.empty())
+          lines.push_back(std::move(line));
+        start = end + 1;
+      }
+    return lines;
+  };
+  const auto source_lines = lines_of(labels.source);
+  const auto target_lines = lines_of(labels.target);
+  // Without a diamond or a cross, a multiplicity at an end makes an association only on a line
+  // drawn as one: no arrowhead or an open one at each end (draw.io draws a classic one when the
+  // style names none). Numbered steps on a flowchart's arrows stay labels.
+  auto plain = [&](std::string_view key, const char* unnamed) {
+    const std::string* kind = value_of(style, key);
+    const std::string_view k = kind ? std::string_view(*kind) : std::string_view(unnamed);
+    return k == "none" || k.empty() || k == "open" || k == "openThin";
+  };
+  if (!association && plain("startArrow", "none") && plain("endArrow", "classic"))
+    for (const auto* lines : {&source_lines, &target_lines})
+      association = association || std::ranges::any_of(*lines, [](const std::string& l) { return drawio_er::is_multiplicity(l); });
+  if (!association) {
+    for (const auto* texts : {&labels.source, &labels.target})
+      out.rest.insert(out.rest.end(), texts->begin(), texts->end());
+    return out;
+  }
+  out.association = true;
+  // An open arrowhead on an association says the end is navigable; a dashed line is no association.
+  const std::string* dashed = value_of(style, "dashed");
+  if (dashed && *dashed == "1") {
+    out = {};
+    for (const auto* texts : {&labels.source, &labels.target})
+      out.rest.insert(out.rest.end(), texts->begin(), texts->end());
+    return out;
+  }
+  for (const auto& [arrow_key, end] : {std::pair{"startArrow", &out.source}, std::pair{"endArrow", &out.target}})
+    if (const std::string* kind = value_of(style, arrow_key); kind && (*kind == "open" || *kind == "openThin") && !end->navigable)
+      end->navigable = true;
+  for (const auto& [lines, end] : {std::pair{&source_lines, &out.source}, std::pair{&target_lines, &out.target}}) {
+    for (const auto& line : *lines) {
+      const bool multiplicity = drawio_er::is_multiplicity(line);
+      if (multiplicity && !end->multiplicity)
+        end->multiplicity = line;
+      else if (!multiplicity && !end->role)
+        end->role = line;
+      else
+        out.rest.push_back(line);
+    }
+  }
+  return out;
+}
+
 /// The shape keys of draw.io's cube, note, folder and module, its label spacing and its bounded
 /// labels, with draw.io's defaults where DiaDraw's own shape would draw differently without them.
 void add_shape_style(Style& out, const Cell& c, const std::string& base) {
   const std::string* shape = value_of(c.style, "shape");
-  auto copy = [&](std::string_view key, std::optional<std::string_view> fallback = std::nullopt) {
+  // `key` as `to` (itself when empty), or `fallback` when the cell has none.
+  auto copy = [&](std::string_view key, std::optional<std::string_view> fallback = std::nullopt,
+                  std::string_view to = {}) {
     const std::string* value = value_of(c.style, key);
+    const std::string target(to.empty() ? key : to);
     if (value && !value->empty())
-      out.set(std::string(key), *value);
+      out.set(target, *value);
     else if (fallback)
-      out.set(std::string(key), std::string(*fallback));
+      out.set(target, std::string(*fallback));
   };
   const bool drawio_shape = shape && *shape == base;
   if (base == "cube") {
@@ -938,12 +1120,29 @@ void add_shape_style(Style& out, const Cell& c, const std::string& base) {
   } else if (base == "module") {
     copy("jettyWidth");
     copy("jettyHeight");
+  } else if (base == "frame") {
+    // draw.io's umlFrame: a tab `width` × `height` and a body filled with swimlaneFillColor.
+    // Without a size the tab keeps DiaDraw's, which fits the name (draw.io's is 60 × 30).
+    // Only a size written as the DSL writes a non-negative number (digits and a point) is kept; any
+    // other stays in drawio.style alone. The check is stricter than is_number_text in
+    // src/dsl/src/lower.cpp, so the imported file warns about nothing its author wrote.
+    auto plain_number = [](const std::string& v) {
+      return std::any_of(v.begin(), v.end(), [](char ch) { return ch >= '0' && ch <= '9'; }) &&
+             std::all_of(v.begin(), v.end(), [](char ch) { return (ch >= '0' && ch <= '9') || ch == '.'; }) &&
+             std::isfinite(js_to_number(v));
+    };
+    for (const auto& [key, to] : {std::pair<const char*, const char*>{"width", "tabWidth"}, {"height", "tabHeight"}})
+      if (const std::string* v = value_of(c.style, key); v && plain_number(*v)) out.set(to, *v);
+    // draw.io's `default` body is white; DiaDraw's `default` is no fill, as for every colour.
+    if (const std::string* body = value_of(c.style, "swimlaneFillColor"); body && !body->empty())
+      out.set("bodyFill", *body == "default" ? std::string("#ffffff") : *body);
   } else if (base == "lifeline") {
     copy("size");
     copy("participant");
     copy("lifelineDashed");
   }
-  for (const char* k : {"spacingTop", "spacingLeft", "spacingRight", "spacingBottom", "boundedLbl"}) copy(k);
+  add_label_spacing(out, c);
+  if (const std::string* v = value_of(c.style, "boundedLbl"); v && !v->empty()) out.set("boundedLbl", *v);
 }
 
 /// A <b>, <strong>, <i>, <em>, <u>, <s>, <strike> or <del> tag in `html`; without one every line has
@@ -1029,7 +1228,258 @@ bool is_lifeline(const Cell& c) {
          std::find(c.names.begin(), c.names.end(), "umlLifeline") != c.names.end();
 }
 
-Direction flow_direction(const std::vector<Cell>& cells, const std::map<std::string, const Cell*>& by_id) {
+/// How a page reads before any element is made: its vertices (edge labels left out), the cells
+/// that hold others, its class boxes and their rows, its UML facts and diagram, the cells the
+/// import keeps (the first of each id, outermost first) and whether it draws a flowchart. The
+/// connector pre-scan and the page's own pass both read a page with it, so they agree.
+struct PageReading {
+  std::vector<const Cell*> vertices;
+  std::set<std::string, std::less<>> containers;
+  std::map<std::string_view, std::string_view, std::less<>> row_owner;  // row cell → class box cell
+  std::map<std::string_view, drawio_uml::ClassBox, std::less<>> class_boxes;
+  std::map<std::string_view, std::vector<const Cell*>, std::less<>> box_rows;
+  std::vector<drawio_uml::Vertex> facts;
+  std::vector<std::size_t> fact_of;  // by cell index; kNoFact for none
+  drawio_uml::Page uml;
+  std::vector<const Cell*> ordered;  // vertices, outermost first
+  std::vector<int> depth_of;         // by cell index: how many cells hold each vertex (-1 for others)
+  std::vector<const Cell*> kept;     // the first of each id in `ordered`
+  std::vector<drawio_flowchart::Vertex> shapes;  // shapes[i] is kept[i]
+  // Which reading a page takes, by the first that holds: UML (drawio_uml::page_of, which only
+  // certain marks say), entity relation (drawio_er::is_er_page), BPMN, flowchart (is_flowchart_page).
+  bool er = false;            // an entity relation page: not UML, and is_er_page
+  bool er_overruled = false;  // a UML page that is_er_page too, read as UML
+  bool bpmn = false;          // a BPMN page: neither UML nor entity relation, and draws a BPMN shape
+                              // other than a start or end event (which other notations borrow)
+  bool flowchart = false;     // a flowchart page: none of the above, and is_flowchart_page
+  // What a BPMN container holds: draw.io makes a boundary event a child of its activity, which
+  // does not make a task a sub-process.
+  std::set<std::string_view, std::less<>> bpmn_content;
+  static constexpr std::size_t kNoFact = static_cast<std::size_t>(-1);
+};
+
+/// In ErInput::line_of: a cell that is no line the er rules read.
+constexpr std::size_t kNoErLine = static_cast<std::size_t>(-1);
+
+/// A page as the er rules look at it: its vertices, its lines attached at both ends (`line_of`
+/// gives each line's index among them by cell index), and the labels at each line's ends. A line's
+/// own label is one of them where it sits at an end, as on a UML line: Chen's `N` dragged to the
+/// entity's end is that end's. Views into the page's cells and labels, and into `end_labels`.
+struct ErInput {
+  std::vector<drawio_er::Vertex> vertices;
+  std::vector<drawio_er::Line> lines;
+  std::vector<std::size_t> line_of;
+  std::vector<EndLabels> with_own;  // reserved up front: lines point into it
+
+  // Move-only: a copy's lines would point into the original's `with_own`. A move keeps the
+  // vectors' buffers, and with them what the lines point to.
+  ErInput() = default;
+  ErInput(const ErInput&) = delete;
+  ErInput& operator=(const ErInput&) = delete;
+  ErInput(ErInput&&) = default;
+  ErInput& operator=(ErInput&&) = default;
+  ~ErInput() = default;
+};
+
+/// Whether a page has a cell that may make it an entity relation page, so that it is worth
+/// reading closer (drawio_er::is_er_page).
+bool may_be_er_page(const std::vector<Cell>& cells, const std::vector<const Cell*>& vertices) {
+  return std::any_of(vertices.begin(), vertices.end(),
+                     [](const Cell* v) { return drawio_er::may_be_er(v->names, v->style); }) ||
+         std::any_of(cells.begin(), cells.end(), [](const Cell& c) { return c.edge && drawio_er::is_er_line(c.style); });
+}
+
+/// The ErInput of a page. `labels` holds each vertex's label by cell index; without `end_labels`,
+/// the lines have no labels at their ends (enough to tell an entity relation page).
+template <class Find, class IsLayer>
+ErInput er_input(const std::vector<Cell>& cells, const std::vector<const Cell*>& vertices,
+                 const std::vector<std::string>& labels, const std::map<std::string, EndLabels>* end_labels,
+                 const Find& find, const IsLayer& is_layer) {
+  ErInput in;
+  in.vertices.reserve(vertices.size());
+  for (const Cell* v : vertices) {
+    drawio_er::Vertex x{v->id, std::nullopt, &v->names, &v->style, labels[static_cast<std::size_t>(v - cells.data())]};
+    if (!is_layer(v->parent)) x.parent = *v->parent;
+    if (v->geometry) {
+      x.x = v->geometry->x;
+      x.width = v->geometry->width;
+    }
+    in.vertices.push_back(x);
+  }
+  in.line_of.assign(cells.size(), kNoErLine);
+  if (end_labels) in.with_own.reserve(static_cast<std::size_t>(std::count_if(cells.begin(), cells.end(), [](const Cell& c) { return c.edge; })));
+  static const EndLabels kNone;
+  for (const auto& c : cells) {
+    const Cell* source = c.edge ? find(c.source) : nullptr;
+    const Cell* target = c.edge ? find(c.target) : nullptr;
+    if (!source || !target || !source->vertex || !target->vertex) continue;
+    const EndLabels* at = nullptr;
+    if (end_labels) {
+      const auto found = end_labels->find(c.id);
+      at = found == end_labels->end() ? &kNone : &found->second;
+      const double own_at = c.geometry && std::isfinite(c.geometry->x) ? c.geometry->x : 0;
+      if (own_at <= -kEndLabelAt || own_at >= kEndLabelAt)
+        if (std::string own = label_of(c); !own.empty()) {
+          EndLabels& with = in.with_own.emplace_back(*at);
+          auto& side = own_at < 0 ? with.source : with.target;
+          side.insert(side.begin(), std::move(own));
+          at = &with;
+        }
+    }
+    in.line_of[static_cast<std::size_t>(&c - cells.data())] = in.lines.size();
+    in.lines.push_back({c.id, source->id, target->id, &c.style, at ? &at->source : nullptr, at ? &at->target : nullptr});
+  }
+  return in;
+}
+
+/// `labels` holds each vertex's label by cell index; when empty, it is filled here. The reading
+/// holds views into `cells` and `labels`, which must outlive it.
+PageReading read_page(const std::vector<Cell>& cells, const std::map<std::string, const Cell*, std::less<>>& by_id,
+                      std::vector<std::string>& labels) {
+  PageReading r;
+  auto find = [&](const std::optional<std::string>& id) -> const Cell* {
+    if (!id) return nullptr;
+    auto it = by_id.find(*id);
+    return it == by_id.end() ? nullptr : it->second;
+  };
+  auto is_layer = [&](const std::optional<std::string>& id) {
+    const Cell* c = find(id);
+    return !c || (!c->vertex && !c->edge);
+  };
+  for (const auto& c : cells) {
+    if (!c.vertex) continue;
+    if (const Cell* parent = find(c.parent); parent && parent->edge) continue;
+    r.vertices.push_back(&c);
+  }
+  auto index_of = [&](const Cell& c) { return static_cast<std::size_t>(&c - cells.data()); };
+  if (labels.empty()) {
+    labels.resize(cells.size());
+    for (const Cell* v : r.vertices) labels[index_of(*v)] = label_of(*v);
+  }
+  auto label_at = [&](const Cell& c) -> const std::string& { return labels[index_of(c)]; };
+  for (const Cell* v : r.vertices)
+    if (v->parent && !is_layer(v->parent)) {
+      r.containers.insert(*v->parent);
+      if (!drawio_bpmn::is_boundary_event(v->style)) r.bpmn_content.insert(*v->parent);
+    }
+  std::map<std::string_view, int, std::less<>> incoming, outgoing;
+  for (const auto& c : cells)
+    if (c.edge) {
+      if (c.source) ++outgoing[*c.source];
+      if (c.target) ++incoming[*c.target];
+    }
+  auto is_divider = [](const Cell& c) {
+    const std::string* shape = value_of(c.style, "shape");
+    return std::find(c.names.begin(), c.names.end(), "line") != c.names.end() || (shape && *shape == "line");
+  };
+  if (std::any_of(r.vertices.begin(), r.vertices.end(),
+                  [](const Cell* v) { return drawio_uml::is_class_box(v->names, v->style); })) {
+    std::map<std::string_view, std::vector<const Cell*>, std::less<>> children;
+    for (const Cell* v : r.vertices)
+      if (v->parent) children[*v->parent].push_back(v);
+    for (const Cell* v : r.vertices) {
+      if (!drawio_uml::is_class_box(v->names, v->style)) continue;
+      auto kids = children.find(v->id);
+      if (kids == children.end() || kids->second.empty()) continue;
+      auto is_row = [&](const Cell* c) {
+        if (r.containers.count(c->id)) return false;
+        if (is_divider(*c)) return true;
+        const std::string* shape = value_of(c->style, "shape");
+        const std::string* stroke = value_of(c->style, "strokeColor");
+        const bool text = std::find(c->names.begin(), c->names.end(), "text") != c->names.end() ||
+                          std::find(c->names.begin(), c->names.end(), "label") != c->names.end() ||
+                          (stroke && *stroke == "none");
+        return text && !shape;
+      };
+      if (!std::all_of(kids->second.begin(), kids->second.end(), is_row)) continue;
+      std::vector<const Cell*> rows = std::move(kids->second);  // each cell has one parent
+      std::stable_sort(rows.begin(), rows.end(), [](const Cell* a, const Cell* c) {
+        return (a->geometry ? a->geometry->y : 0) < (c->geometry ? c->geometry->y : 0);
+      });
+      std::vector<drawio_uml::Row> texts;
+      texts.reserve(rows.size());
+      for (const Cell* row : rows)
+        texts.push_back(is_divider(*row) ? drawio_uml::Row{{}, true} : drawio_uml::Row{label_at(*row), false});
+      const std::string* font = value_of(v->style, "fontStyle");
+      const int bits = font ? js_to_int32(js_to_number(*font)) : 0;
+      auto box = drawio_uml::class_box(label_at(*v), texts, bits);
+      if (!box) continue;  // a list, not a class: its items stay elements
+      for (const Cell* row : rows) r.row_owner[row->id] = v->id;
+      r.class_boxes.emplace(v->id, std::move(*box));
+      r.box_rows.emplace(v->id, std::move(rows));
+    }
+  }
+  r.fact_of.assign(cells.size(), PageReading::kNoFact);
+  for (const Cell* v : r.vertices) {
+    if (r.row_owner.count(v->id)) continue;
+    drawio_uml::Vertex f;
+    f.names = &v->names;
+    f.style = &v->style;
+    f.label = label_at(*v);
+    if (v->geometry) {
+      f.width = v->geometry->width;
+      f.height = v->geometry->height;
+    }
+    f.incoming = count_in(incoming, v->id);
+    f.outgoing = count_in(outgoing, v->id);
+    f.has_children = r.containers.count(v->id) > 0;
+    if (auto cb = r.class_boxes.find(v->id); cb != r.class_boxes.end()) f.class_box = cb->second.certain;
+    r.fact_of[index_of(*v)] = r.facts.size();
+    r.facts.push_back(std::move(f));
+  }
+  r.uml = drawio_uml::page_of(r.facts);
+  // A box that may be a list is a class only on a UML page; elsewhere its rows are its items.
+  if (!r.uml.uml)
+    for (auto cb = r.class_boxes.begin(); cb != r.class_boxes.end();) {
+      if (cb->second.certain) {
+        ++cb;
+        continue;
+      }
+      if (auto rows = r.box_rows.find(cb->first); rows != r.box_rows.end())
+        for (const Cell* row : rows->second) r.row_owner.erase(row->id);
+      cb = r.class_boxes.erase(cb);
+    }
+  // Vertices outermost first, so a container is there before what it holds; of two cells with one
+  // id, the first in this order is kept. Each cell's depth is worked out once, and kept for the
+  // cells it holds (a cycle of parents is cut off by the guard).
+  r.depth_of.assign(cells.size(), -1);
+  std::function<int(const Cell&, int)> depth = [&](const Cell& c, int guard) -> int {
+    int& known = r.depth_of[static_cast<std::size_t>(&c - cells.data())];
+    if (known >= 0) return known;
+    if (guard > 10000) return 0;
+    return known = is_layer(c.parent) ? 0 : 1 + depth(*find(c.parent), guard + 1);
+  };
+  {
+    std::vector<std::pair<int, const Cell*>> by_depth;
+    by_depth.reserve(r.vertices.size());
+    for (const Cell* v : r.vertices) by_depth.emplace_back(depth(*v, 0), v);
+    std::ranges::stable_sort(by_depth, {}, &std::pair<int, const Cell*>::first);
+    r.ordered.reserve(by_depth.size());
+    for (const auto& [d, v] : by_depth) r.ordered.push_back(v);
+  }
+  std::unordered_set<std::string_view> seen;
+  for (const Cell* v : r.ordered)
+    if (seen.insert(v->id).second) r.kept.push_back(v);
+  r.shapes.reserve(r.kept.size());
+  for (const Cell* v : r.kept) r.shapes.push_back({v->names, v->style});
+  // A UML page is read as UML, as before the entity relation and flowchart rules: its rhombuses
+  // and notes are the uml library's, and flowchart stencils keep their shapes. An entity relation
+  // page is read as one before the flowchart rules: its double diamonds are relationships, not
+  // decisions, unless a symbol only flowcharts draw is beside them and nothing else says ER.
+  if (may_be_er_page(cells, r.vertices)) {
+    const ErInput in = er_input(cells, r.vertices, labels, nullptr, find, is_layer);
+    const bool er = drawio_er::is_er_page(in.vertices, in.lines, drawio_flowchart::has_flowchart_symbol(r.shapes));
+    r.er = er && !r.uml.uml;
+    r.er_overruled = er && r.uml.uml;
+  }
+  r.bpmn = !r.uml.uml && !r.er && std::any_of(r.vertices.begin(), r.vertices.end(), [](const Cell* v) {
+             return drawio_bpmn::is_bpmn_shape(v->style) && !drawio_bpmn::is_start_or_end_event(v->style);
+           });
+  r.flowchart = !r.uml.uml && !r.er && !r.bpmn && drawio_flowchart::is_flowchart_page(r.shapes);
+  return r;
+}
+
+Direction flow_direction(const std::vector<Cell>& cells, const std::map<std::string, const Cell*, std::less<>>& by_id) {
   double dx = 0, dy = 0;
   for (const auto& e : cells) {
     if (!e.edge) continue;
@@ -1048,6 +1498,142 @@ Direction flow_direction(const std::vector<Cell>& cells, const std::map<std::str
   return dy >= 0 ? Direction::Down : Direction::Up;
 }
 
+/// What the er rules read on a page, and each edge's index among the lines read (by cell index);
+/// all empty on a page that draws no entity relation diagram.
+struct ErPage {
+  /// In `lines`: a cell that is no line read.
+  static constexpr std::size_t kNoLine = kNoErLine;
+
+  drawio_er::Reading reading;
+  std::vector<std::size_t> lines;
+
+  /// Whether the page is read as an entity relation page.
+  [[nodiscard]] bool read() const { return !reading.shapes.empty() || !reading.lines.empty(); }
+  /// The reading of the edge `cells[cell]`, if any.
+  [[nodiscard]] const drawio_er::LineReading* line(std::size_t cell) const {
+    if (cell >= lines.size() || lines[cell] == kNoLine) return nullptr;
+    auto it = reading.lines.find(lines[cell]);
+    return it == reading.lines.end() ? nullptr : &it->second;
+  }
+  /// The attribute whose tie to its owner the edge `cells[cell]` is, if it is one.
+  [[nodiscard]] const std::string* tie(std::size_t cell) const {
+    if (cell >= lines.size() || lines[cell] == kNoLine) return nullptr;
+    auto it = reading.ties.find(lines[cell]);
+    return it == reading.ties.end() ? nullptr : &it->second;
+  }
+};
+
+/// The er reading of an entity relation page (PageReading::er, which has told it is one, so it is
+/// not told again). `labels` holds each vertex's label
+/// by cell index, and outlives the reading's use.
+template <class Find, class IsLayer>
+ErPage read_er(const std::vector<Cell>& cells, const std::vector<const Cell*>& vertices,
+               const std::vector<std::string>& labels, const std::map<std::string, EndLabels>& end_labels,
+               const Find& find, const IsLayer& is_layer) {
+  ErInput in = er_input(cells, vertices, labels, &end_labels, find, is_layer);
+  ErPage out;
+  out.reading = drawio_er::read_page(in.vertices, in.lines);  // read_page told it is one
+  out.lines = std::move(in.line_of);
+  return out;
+}
+
+/// The er library's attribute as the renderer draws it, read from the built-in manifest once:
+/// the marks its rows show and the looks its facts add (`art`), and those looks as draw.io's ER
+/// palette draws them on a table row (`row_looks`: a key row's underline bold too, fontStyle 5,
+/// or 21 for a partial key).
+struct ErAttributeArt {
+  KindArt art;
+  std::vector<std::pair<std::string, Style>> row_looks;
+};
+
+const ErAttributeArt& er_attribute_art() {
+  static const ErAttributeArt art = [] {
+    const auto resolved = library::resolve_uses({LibraryUse{"er", "*", "er"}}, {library::builtin_source()});
+    ErAttributeArt out{resolved.set.kind("er.attribute").value_or(KindArt{}), {}};
+    out.row_looks = out.art.fact_styles;
+    for (auto& [fact, look] : out.row_looks)
+      if (const std::string* font = look.find("fontStyle"))
+        look.set("fontStyle", std::to_string(drawio::font_bits(*font) | 1));
+    return out;
+  }();
+  return art;
+}
+
+/// An element read as an er kind: drawn as its kind (a table, a row), with its facts, whose looks
+/// are the kind's (its factStyles: a key's underline, a partial key's dotted one, a derived
+/// attribute's dashes; the canvas draws only the underline, the draw.io export writes them back on
+/// imported cells: underlines and dashes on a Chen ellipse or a text cell, underlines on a table
+/// row) and marks (`PK`). draw.io's looks beyond them stay: an attribute's text colour and size
+/// and a fontStyle that is more than its facts' (bold on a row that is no key, an underline not
+/// bold on a key row), and a table row's key column width and name cell width
+/// (`drawio.keyWidth`, `drawio.nameWidth`) and the column's text where it says more than the
+/// facts (`drawio.key`, `FK1`), which the draw.io export draws back. `shape` is copied: cells
+/// that share an id share it.
+void apply_er_shape(ElementInit& init, const drawio_er::Shape& shape, const std::string& alias) {
+  init.kind = alias + "." + shape.kind;
+  if (shape.name) {
+    init.name = *shape.name;
+    init.local = init.name.substr(0, init.name.find('\n'));
+    if (init.properties) init.properties->erase("drawio.label");
+  }
+  init.classifiers = shape.classifiers;
+  init.facts = shape.facts;
+  init.shape.reset();
+  if (shape.kind == "attribute") {
+    Style kept;
+    if (init.style)
+      for (const char* k : {"fontColor", "fontSize", "fontStyle", "dashed"})
+        if (const std::string* v = init.style->find(k)) kept.set(k, *v);
+    if (shape.font_style) kept.set("fontStyle", *shape.font_style);
+    init.style = kept.empty() ? std::nullopt : std::optional<Style>(std::move(kept));
+  }
+  // The kind draws a holding fact's look (its factStyles: a key underlined, a derived attribute
+  // dashed), so a style key that only restates it is the kind's to draw. On a table row that look
+  // is draw.io's ER palette's key row, underlined and bold (fontStyle 5, or 21 for a partial
+  // key), which the export writes back; a row's plain underline (4) stays its own. A row with no
+  // key column is a row too.
+  if (init.style)
+    for (const auto& [fact, look] : shape.row ? er_attribute_art().row_looks : er_attribute_art().art.fact_styles) {
+      if (!fact_holds(init.facts, fact)) continue;
+      for (const auto& [key, value] : look)
+        if (const std::string* own = init.style->find(key); own && *own == value) init.style->erase(key);
+    }
+  if (init.style && init.style->empty()) init.style.reset();  // all its kind's: nothing to print
+  if (shape.key && init.properties) {
+    if (*shape.key != marks_text(shape.facts, er_attribute_art().art.marks))
+      init.properties->set("drawio.key", *shape.key);
+    init.properties->set("drawio.keyWidth", js_number_string(round2(shape.key_width)));
+    init.properties->set("drawio.nameWidth", js_number_string(round2(shape.name_width)));
+  }
+}
+
+/// An er line's own style, as draw.io paints the line (`drawn`, its draw.io style; `reversed` when
+/// it is read the other way round, so that its arrowheads changed ends): an arrowhead its ends'
+/// multiplicities draw, or none, is left to the kind. A double line (`shape=link`) paints no
+/// arrowheads at all; on any other line draw.io's classic end, where the style names no endArrow,
+/// is drawn as one named (the reversed reading has written it at the start already). A solid
+/// line stays solid, as draw.io drew it (er.relates is dashed unless `identifying`, which a solid
+/// line does not say). The line's drawio.style keeps draw.io's own for the export.
+void keep_er_look(Style& style, const drawio_er::LineReading& line, const RelationshipEnd& source,
+                  const RelationshipEnd& target, const drawio::Values& drawn, bool reversed) {
+  if (line.solid) style.set("dashed", "0");
+  if (const std::string* shape = value_of(drawn, "shape"); shape && *shape == "link") {
+    for (const char* k : {"startArrow", "endArrow", "startFill", "endFill"}) style.erase(k);
+    return;
+  }
+  if (!reversed && !value_of(drawn, "endArrow")) style.set("endArrow", "classic");
+  for (const auto& [arrow, fill, end] : {std::tuple{"startArrow", "startFill", &source},
+                                         std::tuple{"endArrow", "endFill", &target}}) {
+    const std::string* painted = style.find(arrow);
+    if (!painted) continue;
+    if (*painted == "none" || painted->empty() ||
+        (end->multiplicity && drawio_er::arrow_multiplicity(*painted) == end->multiplicity)) {
+      style.erase(arrow);
+      style.erase(fill);
+    }
+  }
+}
+
 }  // namespace
 
 ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options) {
@@ -1056,10 +1642,24 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
   std::vector<std::pair<std::string, int>> unknown_shapes, unknown_styles;
   std::vector<std::pair<std::string, double>> stats{{"pages", 0},         {"vertices", 0}, {"edges", 0},
                                                     {"elements", 0},      {"relationships", 0}, {"anchors", 0},
-                                                    {"hidden", 0},        {"stencils", 0}, {"artwork", 0}};
+                                                    {"hidden", 0},        {"stencils", 0}, {"artwork", 0},
+                                                    {"flowchart symbols", 0}, {"flowchart lines", 0},
+                                                    {"flowchart connectors", 0}, {"loop lines", 0},
+                                                    {"attachments", 0}};
+  double uml_shapes = 0, uml_lines = 0;  // read as the uml library's kinds
+  double er_shapes = 0, er_lines = 0;  // read as the er library's kinds
+  double er_moved = 0;  // labels at a relationship's end that are no multiplicity
+  double er_overruled = 0;  // UML pages that would be entity relation pages too
+  double self_lines = 0;    // lines from a shape to itself, which DiaDraw does not draw yet
+  double bpmn_shapes = 0, bpmn_lines = 0;  // read as the bpmn library's kinds
+  double bpmn_participants = 0;            // choreography participants drawn without a pool
+  double bpmn_borrowed = 0;  // BPMN shapes on other pages (a UML final node), read as bpmn kinds
+  std::vector<std::string> bpmn_approximate;  // shapes BPMN does not define, by their cell id
+  std::vector<std::string> unattached_boundaries;  // boundary events on no activity, by cell id
   auto stat = [&](std::string_view key) -> double& {
     for (auto& [k, v] : stats)
       if (k == key) return v;
+    assert(false && "every stat has its key in `stats`");
     return stats.front().second;
   };
   const DrawioIndex* stencil_index = options.stencils;
@@ -1124,18 +1724,158 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
   if (pages.empty()) b.drop("No draw.io diagram found; nothing imported");
 
   bool collapsed_seen = false;
+  // Only a page that may draw a connector is read before the others: its connectors are joined
+  // across pages, and its cells live until they are. Every other page is read in its turn and
+  // let go after it, so the import holds one such page at a time.
+  auto may_draw_connector = [](const XmlNode& model) {
+    bool any = false;
+    walk_xml(model, [&](const XmlNode& n) {
+      if (any) return;
+      if (const std::string* s = n.attr("style"))
+        any = s->find("page_reference") != std::string::npos || s->find("offPageConnector") != std::string::npos ||
+              s->find("ellipse") != std::string::npos;
+    });
+    return any;
+  };
+  std::vector<std::vector<Cell>> page_cells(pages.size());
+  std::vector<bool> read_early(pages.size(), false);
+  for (std::size_t p = 0; p < pages.size(); ++p)
+    if (may_draw_connector(*pages[p].model)) {
+      page_cells[p] = cells_of(*pages[p].model);
+      read_early[p] = true;
+    }
+  // Flowchart connectors (draw.io's on-page circles and off-page pentagons) that the import joins
+  // into the line they stand for: on a page by their label, and off-page ones across pages. A
+  // label's connectors are joined when lines go into one or more of them and out of exactly one,
+  // by exactly one line, so each line in has one line out to join. Decided over every page first,
+  // from the same flows on both sides, so no half waits for a partner that is never joined.
+  struct ConnectorHalf {
+    std::size_t page = 0;
+    Endpoint step;               // the step the line leaves or reaches
+    std::string kind;            // that step's flowchart kind, if any
+    const Cell* edge = nullptr;  // the line as drawn (page_cells lives to the end)
+    RelationshipInit rel;        // and as it was read
+  };
+  struct ConnectorPair {
+    std::vector<ConnectorHalf> from, to;  // the halves the line leaves a step by and reaches one by
+  };
+  std::map<std::tuple<bool, std::size_t, std::string>, ConnectorPair> connector_pairs;  // (off-page, page, label)
+  std::vector<std::optional<ViewInit>> page_views(pages.size());  // added once connectors are joined
+  struct PageConnectors {
+    std::unordered_map<std::string_view, std::pair<bool, std::string>> joined;  // connector → (off-page, label)
+    std::unordered_set<std::string_view> halves;  // the lines into or out of them
+  };
+  std::vector<PageConnectors> page_connectors(pages.size());
+  // Each page's vertex labels by cell index, when the pre-scan worked them out, for its own pass.
+  std::vector<std::vector<std::string>> page_labels(pages.size());
+  // And how it read each page it looked at (views into the page's cells and labels, which live on).
+  std::vector<std::optional<PageReading>> page_readings(pages.size());
+  std::vector<std::map<std::string, const Cell*, std::less<>>> page_by_id(pages.size());
+  {
+    struct Candidate {
+      std::size_t page;
+      const Cell* cell;
+      bool leaves;  // lines leave it (the line's second half), else reach it
+      std::vector<const Cell*> lines;
+    };
+    std::map<std::tuple<bool, std::size_t, std::string>, std::vector<Candidate>> candidates;
+    for (std::size_t p = 0; p < page_cells.size(); ++p) {
+      const std::vector<Cell>& cells = page_cells[p];
+      // A cheap look first: a page with no connector shape is not read here.
+      if (std::ranges::none_of(cells, [](const Cell& c) {
+            if (!c.vertex) return false;
+            const auto m = drawio_flowchart::mark_of({c.names, c.style});
+            return m == drawio_flowchart::Mark::on_page || m == drawio_flowchart::Mark::off_page;
+          }))
+        continue;
+      // Only on a page its own pass reads as a flowchart, read here as that pass reads it (and the
+      // reading kept for it), and of the cells that pass keeps.
+      std::map<std::string, const Cell*, std::less<>>& by_id = page_by_id[p];
+      for (const auto& c : cells) by_id[c.id] = &c;
+      const PageReading& reading = page_readings[p].emplace(read_page(cells, by_id, page_labels[p]));
+      if (!reading.flowchart) continue;
+      // A vertex id drawn twice is left alone: which cell a line's end names is not certain.
+      std::unordered_map<std::string_view, int> drawn;
+      for (const Cell* v : reading.vertices) ++drawn[v->id];
+      std::unordered_map<std::string_view, const Cell*> vertex;
+      for (const Cell* v : reading.kept)
+        if (drawn[v->id] == 1) vertex.emplace(v->id, v);
+      std::unordered_map<std::string_view, drawio_flowchart::Mark> marks;
+      for (const auto& [id, c] : vertex)
+        if (const auto m = drawio_flowchart::mark_of({c->names, c->style});
+            m == drawio_flowchart::Mark::on_page || m == drawio_flowchart::Mark::off_page)
+          marks.emplace(id, m);
+      if (marks.empty()) continue;
+      // Flows: lines between two kept vertices (not edge labels), neither a comment, and not both
+      // connectors.
+      auto step = [&](const std::optional<std::string>& id) -> const Cell* {
+        if (!id) return nullptr;
+        auto it = vertex.find(*id);
+        if (it == vertex.end() || drawio_flowchart::is_comment({it->second->names, it->second->style})) return nullptr;
+        return it->second;
+      };
+      std::unordered_map<std::string_view, std::pair<std::vector<const Cell*>, std::vector<const Cell*>>> lines;
+      for (const auto& c : cells) {
+        if (!c.edge) continue;
+        const Cell* from = step(c.source);
+        const Cell* to = step(c.target);
+        if (!from || !to || (marks.contains(from->id) && marks.contains(to->id))) continue;
+        lines[to->id].first.push_back(&c);
+        lines[from->id].second.push_back(&c);
+      }
+      for (const auto& [id, m] : marks) {
+        auto it = lines.find(id);
+        if (it == lines.end() || it->second.first.empty() == it->second.second.empty()) continue;
+        const Cell& c = *vertex.at(id);
+        std::string label = label_of(c);
+        if (label.empty()) continue;
+        const bool off = m == drawio_flowchart::Mark::off_page;
+        const bool leaves = it->second.first.empty();
+        candidates[{off, off ? 0 : p, std::move(label)}].push_back(
+            Candidate{p, &c, leaves, leaves ? it->second.second : it->second.first});
+      }
+    }
+    for (const auto& [where, found] : candidates) {
+      const auto out = std::ranges::count_if(found, [](const Candidate& c) { return c.leaves; });
+      if (out != 1 || std::cmp_equal(out, found.size())) continue;
+      if (std::ranges::any_of(found, [](const Candidate& c) { return c.leaves && c.lines.size() != 1; })) continue;
+      for (const Candidate& c : found) {
+        PageConnectors& on = page_connectors[c.page];
+        on.joined.emplace(c.cell->id, std::pair{std::get<0>(where), std::get<2>(where)});
+        for (const Cell* line : c.lines) on.halves.insert(line->id);
+      }
+    }
+  }
+
   for (std::size_t page_index = 0; page_index < pages.size(); ++page_index) {
     const Page& page = pages[page_index];
     stat("pages")++;
-    std::vector<Cell> cells = cells_of(*page.model);
-    std::map<std::string, const Cell*> by_id;
-    for (const auto& c : cells) by_id[c.id] = &c;  // a later cell with the same id wins, as in a Map
-    auto find = [&](const std::optional<std::string>& id) -> const Cell* {
-      if (!id) return nullptr;
-      auto it = by_id.find(*id);
+    if (!read_early[page_index]) page_cells[page_index] = cells_of(*page.model);
+    // Lines drawn through a joined connector are joined after the last page; the rest go now.
+    struct LetGo {
+      std::vector<Cell>& cells;
+      bool keep;
+      ~LetGo() {
+        if (!keep) std::vector<Cell>().swap(cells);
+      }
+    } let_go{page_cells[page_index], !page_connectors[page_index].joined.empty()};
+    std::vector<Cell>& cells = page_cells[page_index];
+    // A later cell with the same id wins, as in a Map; built here unless the pre-scan built it.
+    std::map<std::string, const Cell*, std::less<>> by_id = std::move(page_by_id[page_index]);
+    if (by_id.empty())
+      for (const auto& c : cells) by_id[c.id] = &c;
+    auto find_id = [&](std::string_view id) -> const Cell* {
+      auto it = by_id.find(id);
       return it == by_id.end() ? nullptr : it->second;
     };
-    auto key = [&](const std::string& id) { return std::to_string(page_index) + ":" + id; };
+    auto find = [&](const std::optional<std::string>& id) -> const Cell* { return id ? find_id(*id) : nullptr; };
+    auto key = [&](std::string_view id) { return std::to_string(page_index) + ":" + std::string(id); };
+    // A key for an element the import makes up, which no draw.io cell id (any text) may take.
+    auto fresh_key = [&](const std::string& id) {
+      std::string candidate = id;
+      for (int n = 2; b.has(key(candidate)) || by_id.count(candidate); ++n) candidate = id + "#" + std::to_string(n);
+      return key(candidate);
+    };
     // Any parent that is neither a vertex nor an edge is a layer (or the root).
     auto is_layer = [&](const std::optional<std::string>& id) {
       const Cell* c = find(id);
@@ -1185,38 +1925,432 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       return false;
     };
 
-    // Labels that sit on edges (child vertices of an edge) belong to that edge.
+    // Labels that sit on edges (child vertices of an edge) belong to that edge. Those at an end
+    // (draw.io's relative x of -1 or 1, where its UML association puts a role and a multiplicity)
+    // may say what the line says about that end; see end_facts.
     std::map<std::string, std::string> edge_labels;
-    std::vector<const Cell*> vertices;
+    std::map<std::string, EndLabels> end_labels;
     for (const auto& c : cells) {
       if (!c.vertex) continue;
       const Cell* parent = find(c.parent);
-      if (parent && parent->edge) {
-        std::string text = label_of(c);
-        if (!text.empty()) {
-          auto& joined = edge_labels[parent->id];
-          joined = joined.empty() ? text : joined + " " + text;
-        }
-        continue;
+      if (!parent || !parent->edge) continue;
+      std::string text = label_of(c);
+      if (text.empty()) continue;
+      const double along = c.geometry && c.geometry->relative ? c.geometry->x : 0;
+      if (along <= -kEndLabelAt) {
+        end_labels[parent->id].source.push_back(std::move(text));
+      } else if (along >= kEndLabelAt) {
+        end_labels[parent->id].target.push_back(std::move(text));
+      } else {
+        auto& joined = edge_labels[parent->id];
+        joined = joined.empty() ? text : joined + " " + text;
       }
-      vertices.push_back(&c);
     }
+    // The page's vertices, class boxes, UML facts, kept cells and whether it draws a flowchart,
+    // read as the connector pre-scan read them; each vertex's label is worked out once (the
+    // pre-scan's, if it read them).
+    // Moving the labels moves their buffer, so the reading's views into them stay valid.
+    std::vector<std::string> labels = std::move(page_labels[page_index]);
+    PageReading reading =
+        page_readings[page_index] ? std::move(*page_readings[page_index]) : read_page(cells, by_id, labels);
+    page_readings[page_index].reset();
+    const std::vector<const Cell*>& vertices = reading.vertices;
     stat("vertices") += static_cast<double>(vertices.size());
-    std::set<std::string, std::less<>> containers;
-    for (const Cell* v : vertices)
-      if (v->parent && !is_layer(v->parent)) containers.insert(*v->parent);
+    const std::set<std::string, std::less<>>& containers = reading.containers;
+    const std::set<std::string_view, std::less<>>& bpmn_content = reading.bpmn_content;
+    auto index_of = [&](const Cell& c) { return static_cast<std::size_t>(&c - cells.data()); };
+    auto label_at = [&](const Cell& c) -> const std::string& { return labels[index_of(c)]; };
+    auto& row_owner = reading.row_owner;
+    auto& class_boxes = reading.class_boxes;
+    const std::vector<drawio_uml::Vertex>& facts = reading.facts;
+    const std::vector<std::size_t>& fact_of = reading.fact_of;
+    constexpr std::size_t kNoFact = PageReading::kNoFact;
+    const drawio_uml::Page& uml_page = reading.uml;
+    std::map<std::string_view, std::string, std::less<>> uml_kinds;  // cell → its uml kind, for the lines
+    // An entity relation page (neither UML nor a flowchart) is read as the er library.
+    const ErPage er_page = reading.er ? read_er(cells, vertices, labels, end_labels, find, is_layer) : ErPage{};
+    const drawio_er::Reading& er = er_page.reading;
+    if (reading.er_overruled) ++er_overruled;
+    const std::string er_alias = er_page.read() ? b.use_library("er", "^1", "er") : std::string();
+    std::set<std::string_view, std::less<>> er_owned;  // attributes nested in their tied owner
+
+    // BPMN: whether the page draws BPMN, and draw.io's choreography activities, whose bands and
+    // inner task are drawn parts of one element: like a class box's rows they are not elements,
+    // and a line drawn to one of them is drawn to the activity.
+    // A page that borrows only BPMN's start or end event (a UML activity diagram's final node) is
+    // not BPMN (PageReading::bpmn). Those events are still read as bpmn kinds.
+    const bool bpmn_page = reading.bpmn;
+    std::map<std::string_view, std::string, std::less<>> bpmn_kinds;  // cell → its bpmn kind, for the lines
+    struct ChoreographyCell {
+      drawio_bpmn::Choreography meaning;
+      std::string name;  // the inner task's label
+    };
+    std::map<std::string_view, ChoreographyCell, std::less<>> choreographies;
+    if (bpmn_page) {
+      std::map<std::string_view, std::vector<const Cell*>, std::less<>> children;
+      for (const Cell* v : vertices)
+        if (v->parent && !row_owner.count(v->id)) children[*v->parent].push_back(v);
+      for (const Cell* v : vertices) {
+        auto kids = children.find(v->id);
+        if (kids == children.end() || row_owner.count(v->id)) continue;
+        // draw.io stacks a choreography's parts: only a stack is asked about them.
+        const std::string* layout = value_of(v->style, "childLayout");
+        if (!layout || *layout != "stackLayout") continue;
+        std::vector<const drawio_bpmn::Values*> styles;
+        styles.reserve(kids->second.size());
+        for (const Cell* c : kids->second) styles.push_back(&c->style);
+        if (!drawio_bpmn::is_choreography(v->style, styles)) continue;
+        // The stack layout draws the parts in their order in the file, top to bottom.
+        const Cell* task = nullptr;
+        std::vector<drawio_bpmn::Band> bands;
+        for (const Cell* c : kids->second) {
+          const std::string* shape = value_of(c->style, "shape");
+          if (shape && *shape == "mxgraph.bpmn.task2") {
+            task = c;
+            continue;
+          }
+          const std::string* fill = value_of(c->style, "fillColor");
+          bands.push_back({label_at(*c), fill && ascii_iequals(*fill, "#c0c0c0")});
+        }
+        if (!task) continue;  // is_choreography found exactly one
+        for (const Cell* c : kids->second) row_owner[c->id] = v->id;
+        choreographies.emplace(v->id, ChoreographyCell{drawio_bpmn::choreography(v->style, task->style, bands),
+                                                       label_at(*task)});
+      }
+    }
+    // Boundary events not drawn inside their activity: attached `on` the activity they sit on
+    // once every shape is added.
+    std::vector<const Cell*> loose_boundaries;
 
     std::vector<std::string> include;
     std::vector<LayoutHint> hints;
-    std::function<int(const Cell&, int)> depth = [&](const Cell& c, int guard) -> int {
-      if (is_layer(c.parent) || guard > 10000) return 0;
-      return 1 + depth(*find(c.parent), guard + 1);
+    std::vector<const Cell*>& ordered = reading.ordered;  // sorted again below on a page with loops
+    // An attribute tied to its owner by a line (a Chen ellipse) goes after its owner too: the er
+    // rules rank every vertex after its owner, or the vertex it sits in.
+    if (!er.ranks.empty()) {
+      std::vector<std::pair<int, const Cell*>> ranked;
+      ranked.reserve(ordered.size());
+      for (const Cell* v : ordered) {
+        auto it = er.ranks.find(v->id);
+        ranked.emplace_back(it == er.ranks.end() ? reading.depth_of[index_of(*v)] : it->second, v);
+      }
+      std::ranges::stable_sort(ranked, {}, &std::pair<int, const Cell*>::first);
+      for (std::size_t i = 0; i < ranked.size(); ++i) ordered[i] = ranked[i].second;
+    }
+
+    // Flowchart: whether the page draws one, and how many flow lines meet each cell (a
+    // terminal is a start or an end by them). Lines to or from a comment are not flows.
+    // Only the cells add_element keeps (the first of each id in `ordered`) are read.
+    const std::vector<const Cell*>& kept = reading.kept;
+    const std::vector<drawio_flowchart::Vertex>& page_shapes = reading.shapes;
+    // Off a flowchart page no vertex has a flowchart kind (every stencil vertex_kind reads marks
+    // the page), so the rest is worked out only on one.
+    const bool flowchart_page = reading.flowchart;
+    std::unordered_map<std::string_view, int> flows_in, flows_out;
+    if (flowchart_page) {
+      std::unordered_set<std::string_view> comments;  // page_shapes[i] is kept[i]
+      for (std::size_t i = 0; i < kept.size(); ++i)
+        if (drawio_flowchart::is_comment(page_shapes[i])) comments.insert(kept[i]->id);
+      for (const auto& c : cells)
+        if (c.edge && !(c.source && comments.contains(*c.source)) && !(c.target && comments.contains(*c.target))) {
+          if (c.source) ++flows_out[*c.source];
+          if (c.target) ++flows_in[*c.target];
+        }
+    }
+    // The flowchart's structure (only on a flowchart page). A loop limit and a flipped one with
+    // one label are one fc.loop, which owns the steps between them; a lane (a swimlane in a pool)
+    // is a group its steps are `in`; connectors with one label are the one line they stand for.
+    // A loop's cell is its begin limit, or the unlabelled group that holds both limits and the steps
+    // between them (as the export writes a loop).
+    struct LoopLimits {
+      const Cell* begin;
+      const Cell* end;
     };
-    std::vector<const Cell*> ordered = vertices;
-    std::stable_sort(ordered.begin(), ordered.end(),
-                     [&](const Cell* a, const Cell* c) { return depth(*a, 0) < depth(*c, 0); });
+    std::unordered_map<std::string_view, LoopLimits> loops_at;          // loop's cell → its limits
+    // A limit that is not the loop's cell → the loop's cell.
+    std::unordered_map<std::string_view, std::string_view> loop_of;
+    std::unordered_map<std::string_view, std::string_view> loop_owner;  // step → its loop's cell
+    std::unordered_map<std::string_view, std::vector<std::string_view>> loop_body;  // loop's cell → all its steps
+    // Flows into and out of each step of a loop from its own loop's other steps.
+    std::unordered_map<std::string_view, int> inner_in, inner_out;
+    std::unordered_set<std::string_view> lanes;
+    std::unordered_map<std::string_view, std::string_view> lane_of;  // step → its lane
+    // The pre-scan read the page as this pass does, so this only guards: a page that is not a
+    // flowchart keeps its connectors as drawn.
+    if (!flowchart_page) page_connectors[page_index] = {};
+    const auto& joined = page_connectors[page_index].joined;
+    const auto& halves = page_connectors[page_index].halves;
+    if (flowchart_page) {
+      // The page's flows as a graph over the cells lines join, numbered once, so each loop's two
+      // searches below allocate nothing.
+      std::unordered_map<std::string_view, std::uint32_t> node_of;
+      std::vector<std::string_view> node_id;
+      std::vector<const Cell*> node_cell;
+      std::vector<std::vector<std::uint32_t>> next, prev;
+      auto node = [&](std::string_view id) {
+        auto [it, fresh] = node_of.try_emplace(id, static_cast<std::uint32_t>(node_id.size()));
+        if (fresh) {
+          node_id.push_back(id);
+          node_cell.push_back(find_id(id));
+          next.emplace_back();
+          prev.emplace_back();
+        }
+        return it->second;
+      };
+      for (const auto& c : cells)
+        if (c.edge && c.source && c.target) {
+          const std::uint32_t from = node(*c.source);
+          const std::uint32_t to = node(*c.target);
+          next[from].push_back(to);
+          prev[to].push_back(from);
+        }
+      std::map<std::string, std::pair<std::vector<const Cell*>, std::vector<const Cell*>>, std::less<>> limits;
+      std::unordered_map<std::string_view, int> limits_in;  // parent → the loop limits it holds
+      for (std::size_t i = 0; i < kept.size(); ++i) {
+        const Cell& v = *kept[i];
+        const drawio_flowchart::Mark mark = drawio_flowchart::mark_of(page_shapes[i]);
+        if (mark == drawio_flowchart::Mark::none) continue;
+        if ((mark == drawio_flowchart::Mark::loop_begin || mark == drawio_flowchart::Mark::loop_end) && v.parent)
+          ++limits_in[*v.parent];
+        const std::string& label = label_at(v);
+        if (label.empty()) continue;
+        if (mark == drawio_flowchart::Mark::loop_begin) limits[label].first.push_back(&v);
+        if (mark == drawio_flowchart::Mark::loop_end) limits[label].second.push_back(&v);
+      }
+      // A loop's body: the steps on a flow from its begin limit to its end limit, between the two
+      // limits. `seen[n] == stamp` marks what one search reached; each loop has its own stamp, so
+      // the marks are never cleared. A search goes on only from a step between the limits, so it
+      // covers the loop's own area, not the whole page a flow back to its start leads to.
+      std::vector<std::uint32_t> seen_ahead(node_id.size(), 0), seen_behind(node_id.size(), 0), todo, reached;
+      std::uint32_t stamp = 0;
+      auto reach = [&](std::uint32_t from, std::uint32_t stop, const auto& adjacent, std::vector<std::uint32_t>& seen,
+                       const auto& goes_on) {
+        reached.clear();
+        todo.assign(1, from);
+        while (!todo.empty()) {
+          const std::uint32_t at = todo.back();
+          todo.pop_back();
+          for (const std::uint32_t n : adjacent[at])
+            if (n != stop && n != from && seen[n] != stamp) {
+              seen[n] = stamp;
+              reached.push_back(n);
+              if (goes_on(n)) todo.push_back(n);
+            }
+        }
+      };
+      struct Loop {
+        const Cell* begin;
+        const Cell* end;
+        std::vector<std::string_view> body;
+        const Cell* group = nullptr;  // the export's group, which is the loop
+      };
+      std::vector<Loop> loops;
+      // The export's loop: an unlabelled group holding the two limits, no others, and the body.
+      // The export draws a line into the loop to its begin limit and one out of it from its end
+      // limit, so a line from a step in the group into the begin limit, or from the end limit to a
+      // step in the group, is a user's: a group drawn round a chart, read by its flows.
+      auto export_group = [&](const Cell* begin, const Cell* end) -> const Cell* {
+        const Cell* group = find(begin->parent);
+        if (!group || !group->vertex || std::ranges::find(group->names, "group") == group->names.end() ||
+            !label_at(*group).empty() || count_in(limits_in, group->id) != 2)
+          return nullptr;
+        auto inside = [&](std::uint32_t n) {
+          const Cell* other = node_cell[n];
+          return other && other != begin && other != end && other->parent && *other->parent == group->id;
+        };
+        if (auto at = node_of.find(begin->id); at != node_of.end() && std::ranges::any_of(prev[at->second], inside))
+          return nullptr;
+        if (auto at = node_of.find(end->id); at != node_of.end() && std::ranges::any_of(next[at->second], inside))
+          return nullptr;
+        return group;
+      };
+      for (const auto& [label, ends] : limits) {
+        const auto& [begins, finishes] = ends;
+        if (begins.size() != 1 || finishes.size() != 1 || begins[0]->parent != finishes[0]->parent) continue;
+        const Cell* begin = begins[0];
+        const Cell* end = finishes[0];
+        if (const Cell* group = export_group(begin, end)) {
+          // Its body is the rest of the group: the flows from the limits are the loop's own.
+          Loop loop{begin, end, {}, group};
+          for (const Cell* c : kept)
+            if (c != begin && c != end && c->parent && *c->parent == group->id) loop.body.push_back(c->id);
+          if (!loop.body.empty()) loops.push_back(std::move(loop));
+          continue;
+        }
+        const auto begin_at = node_of.find(begin->id);
+        const auto end_at = node_of.find(end->id);
+        if (begin_at == node_of.end() || end_at == node_of.end()) continue;
+        Loop loop{begin, end, {}};
+        bool ok = true;
+        // A step on such a flow is in the body only between the two limits: a flow back to a step
+        // before the loop ("next day") does not take that step in.
+        auto between = [&](const Cell* step) {
+          if (!begin->geometry || !end->geometry || !step->geometry) return true;
+          const Point2 a = local(*begin), z = local(*end), at = local(*step);
+          const double x = at.x + step->geometry->width / 2, y = at.y + step->geometry->height / 2;
+          return x >= std::min(a.x, z.x) && x <= std::max(a.x + begin->geometry->width, z.x + end->geometry->width) &&
+                 y >= std::min(a.y, z.y) && y <= std::max(a.y + begin->geometry->height, z.y + end->geometry->height);
+        };
+        auto inside = [&](std::uint32_t n) {
+          const Cell* step = node_cell[n];
+          return !step || !step->vertex || between(step);
+        };
+        ++stamp;
+        reach(end_at->second, begin_at->second, prev, seen_behind, inside);
+        reach(begin_at->second, end_at->second, next, seen_ahead, inside);
+        std::ranges::sort(reached);  // the body in the page's order of lines
+        for (const std::uint32_t n : reached) {
+          if (seen_behind[n] != stamp || !inside(n)) continue;
+          const std::string_view id = node_id[n];
+          const Cell* step = node_cell[n];
+          ok = ok && step && step->vertex && step->parent == begin->parent && !joined.contains(id);
+          loop.body.push_back(id);
+        }
+        if (ok && !loop.body.empty()) loops.push_back(std::move(loop));
+      }
+      // Outer loops first, so a step in two is owned by the inner one.
+      std::stable_sort(loops.begin(), loops.end(),
+                       [](const Loop& a, const Loop& c) { return a.body.size() > c.body.size(); });
+      // Two loops whose limits sit in each other's bodies cannot both own the other: the one that
+      // would close a ring of owners (its cell, or a loop that owns it, is a step of its body) is
+      // not a loop. One walk up the owners per loop.
+      std::unordered_set<std::string_view> in_body;
+      auto closes_ring = [&](std::string_view cell, const std::vector<std::string_view>& body) {
+        in_body.clear();
+        in_body.insert(body.begin(), body.end());
+        std::string_view owner = cell;
+        for (std::size_t hops = 0; hops <= loops.size(); ++hops) {
+          if (in_body.contains(owner)) return true;
+          auto it = loop_owner.find(owner);
+          if (it == loop_owner.end()) return false;
+          owner = it->second;
+        }
+        return true;  // a ring already: never taken
+      };
+      for (const Loop& loop : loops) {
+        const std::string_view cell = loop.group ? std::string_view(loop.group->id) : std::string_view(loop.begin->id);
+        if (closes_ring(cell, loop.body)) continue;
+        if (loop.group) loop_of.emplace(loop.begin->id, cell);
+        loops_at.emplace(cell, LoopLimits{loop.begin, loop.end});
+        loop_of.emplace(loop.end->id, cell);
+        for (std::string_view id : loop.body) loop_owner[id] = cell;
+        loop_body.emplace(cell, loop.body);
+      }
+      for (const auto& c : cells)
+        if (c.edge && c.source && c.target) {
+          auto from = loop_owner.find(*c.source), to = loop_owner.find(*c.target);
+          if (from != loop_owner.end() && to != loop_owner.end() && from->second == to->second) {
+            ++inner_out[*c.source];
+            ++inner_in[*c.target];
+          }
+        }
+      if (!loops_at.empty()) {
+        // A loop is added before the steps it owns.
+        auto loop_depth = [&](std::string_view id) {
+          std::size_t d = 0;
+          for (auto it = loop_owner.find(id); it != loop_owner.end() && d <= loops_at.size();
+               it = loop_owner.find(it->second))
+            ++d;
+          return d;
+        };
+        std::stable_sort(ordered.begin(), ordered.end(), [&](const Cell* a, const Cell* c) {
+          const int da = reading.depth_of[static_cast<std::size_t>(a - cells.data())];
+          const int dc = reading.depth_of[static_cast<std::size_t>(c - cells.data())];
+          return da != dc ? da < dc : loop_depth(a->id) < loop_depth(c->id);
+        });
+      }
+    }
+    // Lanes, on a page not read as UML: a swimlane in a swimlane (a pool) that holds no swimlane
+    // itself, when the page draws a flowchart or BPMN, or the lane has draw.io's lane look (the
+    // lane or its pool titled at the side, or the pool stacking its lanes). Elsewhere a swimlane in
+    // a swimlane is draw.io's container in a container. A lane's steps are `in` it, and are the
+    // pool's children.
+    if (!uml_page.uml) {
+      auto stacked = [](const Cell& c) {
+        const std::string* layout = value_of(c.style, "childLayout");
+        return layout && *layout == "stackLayout";
+      };
+      auto sideways = [](const Cell& c) {
+        const std::string* horizontal = value_of(c.style, "horizontal");
+        return horizontal && *horizontal == "0";
+      };
+      // shape_for runs draw.io's family patterns: ask it once per cell, and only of a cell whose
+      // style can make a swimlane (the `swimlane` shape or name).
+      std::unordered_set<const Cell*> swimlanes;
+      for (const auto& c : cells) {
+        if (!c.vertex) continue;
+        const std::string* shape = value_of(c.style, "shape");
+        if (shape ? *shape != "swimlane" : std::ranges::find(c.names, "swimlane") == c.names.end()) continue;
+        if (shape_for(c.names, c.style).base == "swimlane") swimlanes.insert(&c);
+      }
+      auto is_swimlane = [&](const Cell* c) { return c && swimlanes.contains(c); };
+      // A stacked swimlane is a list, not a lane; one that holds swimlanes is a pool.
+      std::unordered_set<std::string_view> pools;
+      if (swimlanes.size() >= 2)
+        for (const Cell* v : kept)
+          if (is_swimlane(v) && v->parent && !stacked(*v)) pools.insert(*v->parent);
+      // On a BPMN page every swimlane in a swimlane is a lane, as drawio_bpmn::vertex_kind reads
+      // it: a stacked one too, and one that holds lanes (BPMN's child lane set).
+      if (!pools.empty() || bpmn_page)
+        for (const Cell* v : kept) {
+          if (!is_swimlane(v) || (!bpmn_page && (stacked(*v) || pools.contains(v->id)))) continue;
+          const Cell* pool = find(v->parent);
+          if (!is_swimlane(pool)) continue;
+          if (bpmn_page || flowchart_page || sideways(*v) || sideways(*pool) || stacked(*pool)) lanes.insert(v->id);
+        }
+      // A step in a lane's cell is in the lane; so is a step drawn as the pool's child over a lane,
+      // as draw.io leaves a step dropped on a pool, or one a lane was drawn over later.
+      std::unordered_map<std::string_view, std::vector<const Cell*>> pool_lanes;
+      for (const Cell* v : kept)
+        if (lanes.contains(v->id)) pool_lanes[*v->parent].push_back(v);
+      for (const Cell* v : kept) {
+        if (!v->parent || is_swimlane(v)) continue;
+        if (lanes.contains(*v->parent)) {
+          lane_of.emplace(v->id, *v->parent);
+          continue;
+        }
+        auto pool = pool_lanes.find(*v->parent);
+        if (pool == pool_lanes.end() || !v->geometry || v->geometry->relative) continue;
+        const Point2 at = local(*v);
+        const double x = at.x + v->geometry->width / 2, y = at.y + v->geometry->height / 2;
+        for (const Cell* lane : pool->second) {
+          if (!lane->geometry) continue;
+          const Point2 l = local(*lane);
+          if (x >= l.x && x <= l.x + lane->geometry->width && y >= l.y && y <= l.y + lane->geometry->height) {
+            lane_of.emplace(v->id, lane->id);
+            break;
+          }
+        }
+      }
+    }
+    // The cell a line's end stands for: a limit's is its loop's.
+    auto loop_cell = [&](const std::optional<std::string>& id) -> std::optional<std::string> {
+      if (id)
+        if (auto it = loop_of.find(*id); it != loop_of.end()) return std::string(it->second);
+      return id;
+    };
+    // Whether `step` is inside the loop whose begin limit is `loop`, at any depth.
+    auto in_loop = [&](std::string_view step, std::string_view loop) {
+      if (!loops_at.contains(loop)) return false;
+      std::size_t hops = 0;  // owners form no ring, but a bound costs nothing
+      for (auto it = loop_owner.find(step); it != loop_owner.end() && hops++ <= loops_at.size();
+           it = loop_owner.find(it->second))
+        if (it->second == loop) return true;
+      return false;
+    };
+    std::unordered_map<std::string_view, std::string_view> flow_kinds;  // cell → its flowchart kind
+    std::optional<std::string> fc_alias;
+    auto flowchart_alias = [&]() -> const std::string& {
+      if (!fc_alias) fc_alias = b.use_library("flowchart", "^1", "fc");
+      return *fc_alias;
+    };
+
     for (const Cell* vp : ordered) {
       const Cell& v = *vp;
+      if (row_owner.count(v.id)) continue;  // a class box's row: one of its members
+      if (er.absorbed.count(v.id)) continue;  // a table row's cell, an Entity's text: its attributes
+      // An end limit is its loop's (the begin limit's element); a joined connector is the line.
+      if (loop_of.contains(v.id) || joined.contains(v.id)) continue;
       ShapeInfo shape = shape_for(v.names, v.style);
       if (shape.unknown && shape.name && !shape.name->empty()) count(unknown_shapes, *shape.name);
       // Stencils draw with draw.io's own artwork from the drawio-* libraries.
@@ -1227,7 +2361,8 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         if (!icon) icon = value_of(v.style, "prIcon");
         const std::string* style_shape = value_of(v.style, "shape");
         static const std::regex tile_re("^mxgraph\\.(aws4\\.(resourceIcon|productIcon)|cisco19\\.rect)$", std::regex::icase);
-        bool tile = icon && std::regex_search(style_shape ? *style_shape : std::string(), tile_re);
+        // ^…$ spans the whole name, so regex_match checks it once where regex_search would retry at every position.
+        bool tile = icon && style_shape && std::regex_match(*style_shape, tile_re);
         std::optional<std::string> name;
         if (tile)
           name = icon->find('.') != std::string::npos ? *icon : style_shape->substr(0, style_shape->rfind('.')) + "." + *icon;
@@ -1240,9 +2375,8 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
           if (hit != stencil_index->styles.end() && hit->second.first < stencil_index->sets.size()) {
             const auto& set = stencil_index->sets[hit->second.first];
             std::string major = set.version.substr(0, set.version.find('.'));
-            std::string alias = set.name.rfind("drawio-", 0) == 0 ? set.name.substr(7) : set.name;
-            alias = std::regex_replace(alias, std::regex("[^A-Za-z0-9_]+"), "_");
-            alias = b.use_library(set.name, "^" + major, alias);
+            // The core's alias for the set (`aws4` for `drawio-aws4`), as the web palette gives it.
+            std::string alias = b.use_library(set.name, "^" + major, library::preferred_library_alias(set.name));
             Style style = style_for(v.style, false);
             if (tile) {
               // A resource icon: the glyph in the stroke colour on a tile of the fill colour.
@@ -1273,13 +2407,15 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         }
       }
       if (shape.stencil && !artwork) stat("stencils")++;
+      // A umlFrame's `height` is its tab's; on any other shape it is not read.
+      const bool uml_frame = shape.base == "frame";
       for (const auto& [k, _] : v.style)
-        if (!is_known_style_key(k)) count(unknown_styles, k);
+        if (!is_known_style_key(k) && !(uml_frame && k == "height")) count(unknown_styles, k);
       std::optional<std::string> container = is_layer(v.parent) ? std::nullopt : v.parent;
-      std::string label = label_of(v);
+      std::string label = label_at(v);
       const Cell* layer = layer_of(v);
       Properties properties;
-      properties.set("drawio.id", v.id);
+      properties.set(std::string(kDrawioIdProperty), v.id);
       properties.set("drawio.style", v.style_text);
       const std::string* html = value_of(v.style, "html");
       if (html && *html == "1" && has_tag(v.value)) properties.set("drawio.label", v.value);
@@ -1295,10 +2431,27 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         shape_tail = dot == std::string::npos ? *shape.name : shape.name->substr(dot + 1);
       }
       init.local = !first_line.empty() ? first_line : !shape_tail.empty() ? shape_tail : "shape";
-      init.shape = artwork ? artwork->first : shape.base;
+      // A symbol from draw.io's Flowchart palette is a flowchart kind. A library kind draws its own
+      // symbol, so it takes no shape and none of the shape's keys; a built-in kind (process,
+      // decision, start, end) keeps draw.io's shape as its look.
+      std::optional<drawio_flowchart::Kind> flow_kind;
+      // A second cell with a kept cell's id is dropped (add_element), so it gives no kind.
+      if (!artwork && flowchart_page && !b.has(key(v.id))) {
+        flow_kind = drawio_flowchart::vertex_kind(
+            {v.names, v.style, label, count_in(flows_in, v.id), count_in(flows_out, v.id)}, flowchart_page);
+      }
+      const bool own_symbol = flow_kind && flow_kind->library;
+      init.shape = artwork ? std::optional<std::string>(artwork->first)
+                   : own_symbol ? std::nullopt
+                                : std::optional<std::string>(shape.base);
       init.style = artwork ? artwork->second : style_for(v.style, false);
       if (!artwork) {
-        add_shape_style(*init.style, v, shape.base);
+        if (own_symbol) {
+          add_label_spacing(*init.style, v);
+          keep_drawio_look(*init.style, v.style, "kinds", flow_kind->kind);
+        } else {
+          add_shape_style(*init.style, v, shape.base);
+        }
         add_line_font_styles(*init.style, v, label);
         // draw.io centres a container's label unless its style says otherwise; DiaDraw would put
         // it in a header at the top.
@@ -1307,7 +2460,9 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         const std::string* start = value_of(v.style, "startSize");
         const bool header = (shape.name && (*shape.name == "table" || *shape.name == "umlLifeline")) ||
                             (start && js_to_number(*start) > 0);
-        if (containers.count(v.id) && !header && !value_of(v.style, "verticalAlign") && shape.base != "swimlane" &&
+        // A BPMN activity that holds only its boundary events holds nothing (bpmn_content).
+        const bool holds = containers.count(v.id) && (!drawio_bpmn::is_bpmn_shape(v.style) || bpmn_content.count(v.id));
+        if (holds && !header && !value_of(v.style, "verticalAlign") && shape.base != "swimlane" &&
             shape.base != "frame" && shape.base != "invisible")
           init.style->set("verticalAlign", "middle");
       }
@@ -1325,25 +2480,417 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
           init.style->set("anchorOffset",
                           js_number_string(v.geometry->offset.x) + "," + js_number_string(v.geometry->offset.y));
       }
+      if (flow_kind) {
+        if (flow_kind->library) {
+          init.kind = flowchart_alias() + "." + std::string(flow_kind->kind);
+          if (label.empty()) init.local = std::string(flow_kind->kind);
+        } else {
+          init.kind = std::string(flow_kind->kind);
+        }
+        flow_kinds.emplace(v.id, flow_kind->kind);
+        if (flow_kind->library) stat("flowchart symbols")++;
+      }
+      // A begin limit with its end limit is the loop, drawn round its steps by the kind.
+      const auto loop_at = loops_at.find(v.id);
+      const bool loop = loop_at != loops_at.end();
+      // The export's group holding the loop.
+      const bool loop_group = loop && loop_at->second.begin != &v;
+      if (loop) {
+        init.kind = flowchart_alias() + ".loop";
+        init.shape.reset();
+        if (loop_group) {
+          init.name = label_at(*loop_at->second.begin);
+          const std::string first = init.name.substr(0, init.name.find('\n'));
+          init.local = first.empty() ? std::string("loop") : first;
+          init.style = style_for(loop_at->second.begin->style, false);
+        }
+        // The export writes the loop again, with both its limits.
+        init.properties->erase("drawio.style");
+        if (!own_symbol) stat("flowchart symbols")++;
+        flow_kinds.insert_or_assign(v.id, std::string_view("loop"));
+      }
+      // A lane is a group its steps are `in`.
+      if (lanes.contains(v.id)) {
+        init.kind = "group";
+        flow_kinds.erase(v.id);
+      }
+      // A loop's steps are its children; a lane's steps are its pool's, and `in` the lane.
+      std::optional<std::string_view> lane;
+      if (!adornment) {
+        if (auto owner = loop_owner.find(v.id); owner != loop_owner.end()) {
+          init.parent = key(owner->second);
+        } else if (auto in = lane_of.find(v.id); in != lane_of.end()) {
+          // The pool: the nearest cell holding the lane that is no lane itself (a lane in a lane
+          // is BPMN's child lane set).
+          const Cell* pool = find_id(in->second);
+          for (std::size_t hops = 0; pool && lanes.contains(pool->id) && hops <= lanes.size(); ++hops)
+            pool = is_layer(pool->parent) ? nullptr : find(pool->parent);
+          init.parent.reset();
+          if (pool && !lanes.contains(pool->id) && b.has(key(pool->id))) init.parent = key(pool->id);
+        }
+        // A loop's step is in the loop's lane through the loop; a step over another lane is in it.
+        if (auto in = lane_of.find(v.id); in != lane_of.end() && b.has(key(in->second))) {
+          const auto owner = loop_owner.find(v.id);
+          const auto loop_lane = owner == loop_owner.end() ? lane_of.end() : lane_of.find(owner->second);
+          if (loop_lane == lane_of.end() || loop_lane->second != in->second) lane = in->second;
+        }
+      }
+      // A shape from draw.io's UML palettes is the uml library's kind; a class box takes its rows
+      // as members.
+      std::optional<drawio_uml::Kind> uml;
+      drawio_uml::ClassBox* box = nullptr;
+      if (auto cb = class_boxes.find(v.id); cb != class_boxes.end()) {
+        box = &cb->second;
+        uml = box->kind;
+      } else if (!artwork && !flow_kind) {  // never both: a flowchart page is not a UML page
+        if (const std::size_t f = fact_of[index_of(v)]; f != kNoFact) uml = drawio_uml::vertex_kind(facts[f], uml_page);
+      }
+      if (uml) {
+        init.kind = b.use_library("uml", "^1", "uml") + "." + uml->kind;
+        if (uml->name) {
+          // The «keyword» line left the name for a classifier: its line's font style goes too.
+          const auto lines = [](std::string_view t) { return std::count(t.begin(), t.end(), '\n') + 1; };
+          const auto gone = lines(init.name) - lines(*uml->name);
+          init.name = *uml->name;
+          std::string first = init.name.substr(0, init.name.find('\n'));
+          if (!first.empty()) init.local = first;
+          // Runs over the code points of the old label no longer add up to the name.
+          if (init.style) init.style->erase("fontRuns");
+          if (init.style)
+            if (const std::string* fonts = init.style->find("lineFontStyles")) {
+              std::string rest = *fonts;
+              for (auto i = gone; i > 0 && !rest.empty(); --i) {
+                const auto comma = rest.find(',');
+                rest = comma == std::string::npos ? std::string() : rest.substr(comma + 1);
+              }
+              if (rest.empty() || rest.find(',') == std::string::npos) {
+                init.style->erase("lineFontStyles");
+                if (!rest.empty()) init.style->set("fontStyle", rest);
+              } else {
+                init.style->set("lineFontStyles", rest);
+              }
+            }
+        }
+        if (init.name.empty()) init.local = uml->kind;  // `initial`, not draw.io's `ellipse`
+        init.classifiers = uml->classifiers;
+        // The drawing keeps draw.io's look (a folder, a note's fold, a box for an interface); the
+        // kind says what it is. A class or an object is always drawn as a class box, by its kind.
+        if (box || uml->kind == "class" || uml->kind == "object") init.shape.reset();
+        uml_kinds[v.id] = uml->kind;
+        ++uml_shapes;
+      }
+      // A shape of draw.io's Entity Relation palette is the er library's kind.
+      const auto er_shape = er.shapes.find(v.id);
+      const bool row = er_shape != er.shapes.end() && er_shape->second.kind == "attribute";
+      if (er_shape != er.shapes.end()) {
+        apply_er_shape(init, er_shape->second, er_alias);
+        if (const auto& owner = er_shape->second.owner; owner && b.has(key(*owner))) {
+          init.parent = key(*owner);
+          er_owned.insert(v.id);
+        }
+        ++er_shapes;
+      }
+      // A shape from draw.io's BPMN palette is the bpmn library's kind, its markers the kind's
+      // facts. The kind draws it, in the drawing's colours.
+      std::optional<drawio_bpmn::Kind> bpmn;
+      const ChoreographyCell* choreography = nullptr;
+      // A second cell with a kept cell's id is dropped (add_element), so it gives no kind.
+      if (!uml && !artwork && !flow_kind && !b.has(key(v.id))) {
+        if (auto ch = choreographies.find(v.id); ch != choreographies.end()) {
+          choreography = &ch->second;
+          bpmn = choreography->meaning.kind;
+        } else {
+          drawio_bpmn::Context context;
+          context.bpmn_page = bpmn_page;
+          context.in_swimlane =
+              container_cell && container_cell->vertex && drawio_bpmn::is_swimlane(container_cell->names, container_cell->style);
+          context.has_children = bpmn_content.count(v.id) > 0;
+          bpmn = drawio_bpmn::vertex_kind(v.names, v.style, context);
+        }
+      }
+      std::optional<ElementId> host;  // the activity a boundary event drawn inside it is `on`
+      if (bpmn) {
+        const std::string alias = b.use_library("bpmn", "^1", "bpmn");
+        init.kind = alias + "." + bpmn->kind;
+        init.shape.reset();
+        if (choreography && init.name.empty()) init.name = choreography->name;
+        for (auto& [name, value] : bpmn->facts)
+          init.facts.push_back(Fact{std::move(name), {std::move(value)}, FactValueKind::Word});
+        if (drawio_bpmn::is_data(bpmn->kind) && bpmn->kind != "datastore") {
+          // `Order [approved]`: the data's state is a fact, not part of its name.
+          auto [name, state] = drawio_bpmn::split_state(init.name);
+          if (state) {
+            init.name = std::move(name);
+            init.facts.push_back(Fact{"state", {std::move(*state)}, FactValueKind::Text});
+          }
+        }
+        {
+          std::string first = init.name.substr(0, init.name.find('\n'));
+          init.local = first.empty() ? bpmn->kind : first;
+        }
+        if (bpmn->boundary) {
+          auto host_kind = container_cell ? bpmn_kinds.find(container_cell->id) : bpmn_kinds.end();
+          if (host_kind != bpmn_kinds.end() && drawio_bpmn::is_activity(host_kind->second))
+            host = b.id(key(container_cell->id));
+          if (host) {
+            // As BPMN's own importer writes it: beside its activity, with the activity's parent
+            // (its pool when a lane holds it).
+            init.parent.reset();
+            if (const Element* activity = b.model().elements.find(*host); activity && activity->parent)
+              init.parent = b.key_of(*activity->parent);
+            if (init.style) {
+              init.style->erase("anchor");
+              init.style->erase("anchorOffset");
+            }
+          } else {
+            loose_boundaries.push_back(&v);
+          }
+        }
+        if (bpmn->markerless) {
+          // BPMN's plain diamond: an exclusive gateway without its marker, in the spelling the
+          // library's look reads (`unlessStyle gatewayMarker 0`).
+          if (!init.style) init.style = Style{};
+          init.style->set("gatewayMarker", "0");
+        }
+        if (bpmn->approximate) bpmn_approximate.push_back(v.id);
+        // draw.io's shape was all its style said: the kind draws it now.
+        if (init.style && init.style->empty()) init.style.reset();
+        bpmn_kinds[v.id] = bpmn->kind;
+        ++(bpmn_page ? bpmn_shapes : bpmn_borrowed);
+      }
       ElementId id = b.add_element(key(v.id), std::move(init));
+      if (lane)
+        if (auto group = b.id(key(*lane)))
+          b.patch(key(v.id), [&](Element& el) { el.member_of.push_back(*group); });
+      if (host) {
+        // `on` its activity, and in the activity's lanes, as a boundary event drawn loose over the
+        // lane would be.
+        const Element* activity = b.model().elements.find(*host);
+        std::vector<ElementId> lanes_of = activity ? activity->member_of : std::vector<ElementId>{};
+        b.patch(key(v.id), [&](Element& el) {
+          el.on = std::move(*host);
+          el.member_of = std::move(lanes_of);
+        });
+      }
+      if (box && (!box->attributes.empty() || !box->methods.empty()))
+        b.patch(key(v.id), [&](Element& el) {
+          // The rows go in the compartments the kind has (an object's slots, an enumeration's
+          // literals); the box is not read again.
+          // Every kind a class box reads as has them; a class's are the fallback.
+          const auto members = library::builtin_member_compartments("uml", box->kind.kind)
+                                   .value_or(library::MemberCompartments{"attribute", "method", true});
+          const std::string& above = members.attributes;
+          const std::string& below = members.operations;
+          std::vector<std::string> lines = std::move(box->attributes);
+          if (above == below)
+            lines.insert(lines.end(), std::make_move_iterator(box->methods.begin()),
+                         std::make_move_iterator(box->methods.end()));
+          set_compartment_lines(el, above, std::move(lines));
+          if (above != below) set_compartment_lines(el, below, std::move(box->methods));
+        });
       stat("elements")++;
       if (hidden(v))
         stat("hidden")++;
       else
         include.push_back(key(v.id));
-      if (keep && v.geometry && adornment) {
+      if (auto lines = er.text_attributes.find(v.id); lines != er.text_attributes.end())
+        for (const auto& attribute : lines->second) {
+          ElementInit line;
+          line.kind = er_alias + ".attribute";
+          line.local = attribute.name;
+          line.name = attribute.name;
+          line.parent = key(v.id);
+          b.add_element(key(attribute.key), std::move(line));
+          stat("elements")++;
+          ++er_shapes;
+          if (!hidden(v)) include.push_back(key(attribute.key));
+        }
+      if (keep && v.geometry && adornment && !host) {
         hints.emplace_back(SizeHint{id, round2(v.geometry->width), round2(v.geometry->height)});
-      } else if (keep && v.geometry) {
+      } else if (keep && v.geometry && loop && !loop_group) {
+        // The loop's box takes in both limits and every step between them.
+        Point2 o = origin(container);
+        double x0 = std::numeric_limits<double>::infinity(), y0 = x0, x1 = -x0, y1 = -x0;
+        auto take = [&](const Cell* c) {
+          if (!c || !c->geometry) return;
+          const Point2 at = local(*c);
+          x0 = std::min(x0, at.x);
+          y0 = std::min(y0, at.y);
+          x1 = std::max(x1, at.x + c->geometry->width);
+          y1 = std::max(y1, at.y + c->geometry->height);
+        };
+        take(&v);
+        take(loop_at->second.end);
+        for (std::string_view step : loop_body.at(v.id)) take(find_id(step));
+        hints.emplace_back(PinAtHint{id, round2(o.x + x0), round2(o.y + y0), round2(x1 - x0), round2(y1 - y0)});
+      } else if (keep && v.geometry && !row) {  // a row's table places it
         Point2 o = origin(container);
         Point2 at = local(v);
         hints.emplace_back(PinAtHint{id, round2(o.x + at.x), round2(o.y + at.y),
                                      round2(v.geometry->width), round2(v.geometry->height)});
       }
+      // An event sub-process's corner marker is its start event, unless it holds one already
+      // (draw.io drawn from an export of a start event a line was drawn to).
+      auto holds_start = [&] {
+        return std::any_of(vertices.begin(), vertices.end(), [&](const Cell* c) {
+          if (c->parent != v.id) return false;
+          const auto k = drawio_bpmn::vertex_kind(c->names, c->style, drawio_bpmn::Context{});
+          return k && k->kind == "start";
+        });
+      };
+      if (bpmn && bpmn->start && !holds_start()) {
+        ElementInit start;
+        start.kind = b.use_library("bpmn", "^1", "bpmn") + ".start";
+        start.local = bpmn->start->trigger.empty() ? std::string("start") : bpmn->start->trigger + "_start";
+        start.parent = key(v.id);
+        // Not drawn by draw.io as a shape of its own: the export leaves it to the corner marker.
+        start.properties = Properties{{std::string(kDrawioDerivedProperty), "1"}};
+        if (!bpmn->start->trigger.empty())
+          start.facts.push_back(Fact{"trigger", {bpmn->start->trigger}, FactValueKind::Word});
+        if (!bpmn->start->interrupting) start.facts.push_back(Fact{"interrupting", {"false"}, FactValueKind::Word});
+        const std::string start_key = fresh_key(v.id + "#start");
+        ElementId start_id = b.add_element(start_key, std::move(start));
+        stat("elements")++;
+        if (!hidden(v)) include.push_back(start_key);
+        if (keep && v.geometry) {
+          Point2 o = origin(container);
+          Point2 at = local(v);
+          // Where draw.io draws an event sub-process's start event marker.
+          constexpr double kMarkerInset = 6, kMarkerSize = 20;
+          hints.emplace_back(PinAtHint{start_id, round2(o.x + at.x + kMarkerInset), round2(o.y + at.y + kMarkerInset),
+                                       kMarkerSize, kMarkerSize});
+        }
+      }
     }
 
-    for (const auto& e : cells) {
-      if (!e.edge) continue;
+    // Absolute bounds of a vertex, for the BPMN rules that go by where a shape is drawn.
+    struct Bounds {
+      double x, y, width, height;
+    };
+    auto bounds_of = [&](const Cell& c) -> std::optional<Bounds> {
+      if (!c.geometry) return std::nullopt;
+      const Point2 o = origin(is_layer(c.parent) ? std::nullopt : c.parent);
+      const Point2 at = local(c);
+      return Bounds{o.x + at.x, o.y + at.y, c.geometry->width, c.geometry->height};
+    };
+    // A boundary event drawn over its activity's edge rather than inside it: `on` the smallest
+    // activity its centre lies in or on. Each activity's box is worked out once.
+    struct ActivityBox {
+      const Cell* cell;
+      Bounds box;
+    };
+    std::vector<ActivityBox> activities;
+    if (!loose_boundaries.empty())
+      for (const auto& [cell_id, kind] : bpmn_kinds)
+        if (drawio_bpmn::is_activity(kind))
+          if (const Cell* c = find_id(cell_id))
+            if (auto box = bounds_of(*c)) activities.push_back({c, *box});
+    for (const Cell* event : loose_boundaries) {
+      const auto at = bounds_of(*event);
+      if (!at) continue;
+      const double cx = at->x + at->width / 2, cy = at->y + at->height / 2;
+      const Cell* host = nullptr;
+      double area = 0;
+      for (const auto& [c, box] : activities) {
+        if (c == event || cx < box.x || cx > box.x + box.width || cy < box.y || cy > box.y + box.height) continue;
+        if (!host || box.width * box.height < area) {
+          host = c;
+          area = box.width * box.height;
+        }
+      }
+      std::optional<ElementId> on = host ? b.id(key(host->id)) : std::nullopt;
+      if (!on) {
+        unattached_boundaries.push_back(event->id);
+        continue;
+      }
+      b.patch(key(event->id), [&](Element& el) { el.on = std::move(*on); });
+    }
+    // A choreography's participants are the pools of their names; one drawn only as a band is a
+    // pool the page does not show.
+    if (!choreographies.empty()) {
+      std::map<std::string, std::string, std::less<>> pools;  // name → source key
+      for (const auto& [cell_id, kind] : bpmn_kinds)
+        if (kind == "pool")
+          if (const Cell* c = find_id(cell_id)) pools.emplace(label_at(*c), key(c->id));
+      auto pool_for = [&](const std::string& name) -> ElementId {
+        auto it = pools.find(name);
+        if (it == pools.end()) {
+          ElementInit pool;
+          pool.kind = b.use_library("bpmn", "^1", "bpmn") + ".pool";
+          pool.name = name;
+          pool.local = name;
+          const std::string pool_key = fresh_key("party:" + name);
+          b.add_element(pool_key, std::move(pool));
+          stat("elements")++;
+          ++bpmn_participants;
+          it = pools.emplace(name, pool_key).first;
+        }
+        return *b.id(it->second);
+      };
+      for (const auto& [cell_id, c] : choreographies) {
+        if (!bpmn_kinds.count(cell_id)) continue;  // read as something else
+        // The fact's name as the bpmn library declares it (see specs/kind-facts/shape.md).
+        constexpr const char* kParty = "party";
+        Fact party{kParty, {}, FactValueKind::Element};
+        for (const std::string& name : c.meaning.participants) party.values.push_back(pool_for(name));
+        std::optional<Fact> initiator;
+        if (c.meaning.initiator) initiator = Fact{"initiator", {pool_for(*c.meaning.initiator)}, FactValueKind::Element};
+        if (party.values.empty() && !initiator) continue;
+        b.patch(key(std::string(cell_id)), [&](Element& el) {
+          if (!party.values.empty()) el.facts.push_back(std::move(party));
+          if (initiator) el.facts.push_back(std::move(*initiator));
+        });
+      }
+    }
+
+    // Edges come after the edges they end on (an association class's link, a note on a line):
+    // their ends name the lines those became. Edges that end on each other in a ring are dropped.
+    std::vector<const Cell*> edges;
+    std::set<std::string, std::less<>> ended_on;  // the edges other edges end on
+    {
+      std::vector<const Cell*> later;
+      std::set<std::string_view> placed;
+      auto ends_on_edge = [&](const Cell& e) {
+        for (const auto* end : {&e.source, &e.target})
+          if (const Cell* c = find(*end); c && c->edge && !placed.contains(c->id)) return true;
+        return false;
+      };
+      for (const auto& e : cells)
+        if (e.edge) (ends_on_edge(e) ? later : edges).push_back(&e);
+      if (!later.empty())
+        for (const Cell* e : edges) placed.insert(e->id);
+      for (const Cell* e : later)
+        for (const auto* end : {&e->source, &e->target})
+          if (const Cell* c = find(*end); c && c->edge) ended_on.insert(c->id);
+      // One pass per level of edges on edges, which UML keeps to one or two.
+      while (!later.empty()) {
+        std::vector<const Cell*> waiting;
+        for (const Cell* e : later) {
+          if (ends_on_edge(*e)) {
+            waiting.push_back(e);
+            continue;
+          }
+          placed.insert(e->id);
+          edges.push_back(e);
+        }
+        if (waiting.size() == later.size()) break;
+        later = std::move(waiting);
+      }
+      for (const Cell* e : later) {
+        stat("edges")++;
+        b.drop("Line " + e->id + " on \"" + page.name + "\" ends on lines that end on it");
+      }
+    }
+    // The line each edge became, by the edge's cell id.
+    std::map<std::string, RelationshipId, std::less<>> edge_lines;
+
+    for (const Cell* edge : edges) {
+      const Cell& e = *edge;
       stat("edges")++;
+      // An attribute's tie to its owner, which its nesting says, unless it could not be nested.
+      const auto cell_index = static_cast<std::size_t>(&e - cells.data());
+      if (const std::string* tie = er_page.tie(cell_index); tie && er_owned.count(*tie)) continue;
+      const drawio_er::LineReading* er_line = er_page.line(cell_index);
       for (const auto& [k, _] : e.style)
         if (!is_known_style_key(k)) count(unknown_styles, k);
       Point2 offset = origin(is_layer(e.parent) ? std::nullopt : e.parent);
@@ -1351,12 +2898,19 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       // Whether each end is its cell's element (not a loose end's anchor).
       bool attached_from = false, attached_to = false;
       auto end = [&](const std::optional<std::string>& cell_id, const std::optional<Point2>& point, const char* which,
-                     bool& attached) -> std::optional<std::string> {
+                     bool& attached) -> std::optional<Endpoint> {
         if (cell_id) {
-          std::string k = key(*cell_id);
-          if (b.has(k)) {
+          if (auto line = edge_lines.find(*cell_id); line != edge_lines.end()) {
             attached = true;
-            return k;
+            return Endpoint{ElementId{}, line->second};
+          }
+          // A line drawn from a class box's row leaves the class; one on a table row's cell ends on
+          // its row.
+          const std::string_view cell = er.end_of(*cell_id);
+          auto owner = row_owner.find(cell);
+          if (auto id = b.id(key(owner == row_owner.end() ? cell : owner->second))) {
+            attached = true;
+            return Endpoint{*id};
           }
         }
         if (!keep || !point) return std::nullopt;
@@ -1373,50 +2927,328 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         hints.emplace_back(PinAtHint{anchor, p.x, p.y, 0.0, 0.0});
         if (!hidden(e)) include.push_back(anchor_key);
         stat("anchors")++;
-        return anchor_key;
+        return Endpoint{anchor};
       };
-      auto from = end(e.source, e.geometry ? e.geometry->source_point : std::nullopt, "source", attached_from);
-      auto to = end(e.target, e.geometry ? e.geometry->target_point : std::nullopt, "target", attached_to);
-      if (!from || !to) {
-        b.drop("Connector " + e.id + " on \"" + page.name + "\" is not attached at both ends");
+      // A line into or out of an end limit is its loop's, and one between a loop and a step in it
+      // is what the loop draws already. A line into or out of a joined connector is half of the
+      // line the connector stands for, joined with its other half after the last page.
+      const std::optional<std::string> source_id = loop_cell(e.source), target_id = loop_cell(e.target);
+      if (source_id && target_id &&
+          (in_loop(*target_id, *source_id) || in_loop(*source_id, *target_id) ||
+           (*source_id == *target_id && loops_at.contains(*source_id)))) {
+        // The loop draws a flow from its begin limit to each of its steps no flow in it reaches,
+        // and to its end limit from each no flow in it leaves; such a line, unlabelled, is that
+        // flow. Any other line between the loop and its body (a labelled one, a break to the end
+        // limit from a step that also goes on in the loop) cannot be kept beside the loop, and
+        // the report says so.
+        const std::string_view loop = loops_at.contains(*source_id) ? *source_id : *target_id;
+        const LoopLimits& limits = loops_at.at(loop);
+        auto owned = [&](const std::optional<std::string>& step) {
+          auto it = step ? loop_owner.find(*step) : loop_owner.end();
+          return it != loop_owner.end() && it->second == loop;
+        };
+        // The label is read last: it is built (placeholders, HTML) only for a line the loop draws.
+        const bool drawn =
+            ((e.source == limits.begin->id && owned(e.target) && count_in(inner_in, *e.target) == 0) ||
+             (e.target == limits.end->id && owned(e.source) && count_in(inner_out, *e.source) == 0)) &&
+            !edge_labels.contains(e.id) && !end_labels.contains(e.id) && label_of(e).empty();
+        if (drawn)
+          stat("loop lines")++;
+        else
+          b.drop("Line " + e.id + " on \"" + page.name + "\" runs between the loop \"" + label_at(*limits.begin) +
+                 "\" and itself or a step in it, which the loop cannot draw; it is not kept");
         continue;
       }
-      std::string label = label_of(e);
+      const bool joined_source = source_id && joined.contains(*source_id);
+      const bool joined_target = target_id && joined.contains(*target_id);
+      if ((joined_source || joined_target) && !halves.contains(e.id)) {
+        // A comment's line, or one between two connectors: the connector is the line now.
+        b.drop("Line " + e.id + " on \"" + page.name + "\" goes to a connector that stands for a line; it is not kept");
+        continue;
+      }
+      std::optional<Endpoint> from, to;
+      if (!joined_source)
+        from = end(source_id, e.geometry ? e.geometry->source_point : std::nullopt, "source", attached_from);
+      if (!joined_target)
+        to = end(target_id, e.geometry ? e.geometry->target_point : std::nullopt, "target", attached_to);
+      // The connector's end stands in for the step at the other half's end until they are joined.
+      const Cell* joined_at = nullptr;
+      if (joined_source) {
+        joined_at = find(source_id);
+        from = to;
+      } else if (joined_target) {
+        joined_at = find(target_id);
+        to = from;
+      }
+      if (!from || !to) {
+        b.drop("Line " + e.id + " on \"" + page.name + "\" is not attached at both ends");
+        continue;
+      }
+      // An anchor: a dashed, arrowless, unlabelled link from a shape to a line, as UML draws an
+      // association class's and a note's. The shape sits on the line (`on`); the link is drawn
+      // from that.
+      if (from->relationship.has_value() != to->relationship.has_value()) {
+        const Endpoint& line = from->relationship ? *from : *to;
+        const Endpoint& owner = from->relationship ? *to : *from;
+        const Element* el = b.model().elements.find(owner.element);
+        const std::string* dashed = value_of(e.style, "dashed");
+        auto arrowless = [&](std::string_view k, bool by_default) {
+          const std::string* v = value_of(e.style, k);
+          return v ? v->empty() || *v == "none" : by_default;
+        };
+        if (el && !el->on && !el->on_relationship && !el->properties.find("drawio.anchor") && dashed &&
+            *dashed == "1" && arrowless("startArrow", true) && arrowless("endArrow", false) && label_of(e).empty() &&
+            !edge_labels.contains(e.id) && !end_labels.contains(e.id)) {
+          if (auto k = b.key_of(owner.element)) {
+            b.attach_to_line(*k, *line.relationship);
+            b.set_property(*k, "drawio.attachment", e.id);
+            stat("attachments")++;
+            continue;
+          }
+        }
+      }
+      const std::string own = label_of(e);  // the edge's own label, before the labels on it join it
+      std::string label = own;
       if (auto el = edge_labels.find(e.id); el != edge_labels.end() && !el->second.empty())
         label = label.empty() ? el->second : label + " " + el->second;
+      // A UML association's ends: its diamonds, crosses, roles and multiplicities. draw.io's own
+      // UML templates put the source's end label on the edge itself, at its end.
+      static const EndLabels kNoEndLabels;
+      auto found_end_labels = end_labels.find(e.id);
+      const EndLabels& child_end_labels = found_end_labels == end_labels.end() ? kNoEndLabels : found_end_labels->second;
+      const double own_at = e.geometry && std::isfinite(e.geometry->x) ? e.geometry->x : 0;
+      // A flowchart line's kind. An annotation runs from its comment, whichever way it was drawn.
+      bool reversed = false;
+      std::optional<std::string_view> flow_line;
+      // A line from or to a flowchart step has no UML ends, whatever kind it reads as.
+      // A loose end is no step.
+      auto kind_at = [&](const std::optional<std::string>& cell, bool attached) -> std::string_view {
+        if (!cell || !attached) return {};
+        auto it = flow_kinds.find(*cell);
+        return it == flow_kinds.end() ? std::string_view() : it->second;
+      };
+      const std::string_view source_kind = kind_at(source_id, attached_from);
+      const std::string_view target_kind = kind_at(target_id, attached_to);
+      const bool flow_ends = !source_kind.empty() || !target_kind.empty();
+      if (!flow_kinds.empty() && attached_from && attached_to) {
+        flow_line = drawio_flowchart::line_kind(e.style, source_kind, target_kind);
+        if (flow_line) {
+          stat("flowchart lines")++;
+          // line_kind gives `annotates` only when exactly one end is a comment.
+          reversed = *flow_line == "annotates" && target_kind == "comment";
+          if (reversed) std::swap(from, to);
+        }
+      }
+      // An er.participates line runs from the entity.
+      if (er_line && er_line->reverse) {
+        reversed = true;
+        std::swap(from, to);
+      }
+      // The kind (in `kinds`) of the element a line end is drawn to: a row's is its class box's.
+      auto kind_of_end = [&](const auto& kinds, const std::optional<std::string>& cell) -> std::string_view {
+        if (!cell) return {};
+        auto owner = row_owner.find(*cell);
+        auto it = kinds.find(owner == row_owner.end() ? std::string_view(*cell) : owner->second);
+        return it == kinds.end() ? std::string_view() : std::string_view(it->second);
+      };
+      // A line from or to a BPMN shape on a BPMN page: the bpmn library's line kind and facts, or
+      // a sequence flow (a plain line) with its own. Its ends are BPMN's notation, not UML's.
+      std::optional<drawio_bpmn::Line> bpmn_line;
+      if (bpmn_page && !flow_line && !er_line && !joined_at) {
+        const std::string_view bpmn_source = kind_of_end(bpmn_kinds, e.source);
+        const std::string_view bpmn_target = kind_of_end(bpmn_kinds, e.target);
+        if (!bpmn_source.empty() || !bpmn_target.empty()) {
+          bpmn_line = drawio_bpmn::line_kind(e.style, label, bpmn_source, bpmn_target);
+          // Only a line from a BPMN shape is a sequence flow, which has facts.
+          if (bpmn_line->kind.empty() && bpmn_source.empty()) {
+            bpmn_line->facts.clear();
+            bpmn_line->notation_start = false;
+          }
+          if (bpmn_line->reversed) {
+            reversed = true;
+            std::swap(from, to);
+          }
+        }
+      }
+      const bool uml_ends = !flow_line && !flow_ends && !joined_at && !er_line && !bpmn_line;
+      EndFacts ends;
+      bool own_at_end = false;
+      if (uml_ends && !own.empty() && (own_at <= -kEndLabelAt || own_at >= kEndLabelAt)) {
+        EndLabels with_own = child_end_labels;
+        auto& side = own_at < 0 ? with_own.source : with_own.target;
+        side.insert(side.begin(), own);
+        ends = end_facts(e.style, with_own);
+        own_at_end = ends.association;
+      }
+      if (er_line) {
+        ends.rest = er_line->rest;  // the end labels the er rules did not read
+        // The line's own label at an end was the er rules' to read as that end's (er_input).
+        own_at_end = !own.empty() && (own_at <= -kEndLabelAt || own_at >= kEndLabelAt);
+      } else if (!uml_ends) {
+        // A flowchart line has no UML ends: the labels at its ends join its label.
+        for (const auto* texts : {&child_end_labels.source, &child_end_labels.target})
+          ends.rest.insert(ends.rest.end(), texts->begin(), texts->end());
+      } else if (!own_at_end) {
+        ends = end_facts(e.style, child_end_labels);
+      }
+      if (own_at_end) {
+        label.clear();
+        if (auto el = edge_labels.find(e.id); el != edge_labels.end()) label = el->second;
+      }
+      for (const auto& rest : ends.rest) label = label.empty() ? rest : label + " " + rest;
       Properties properties;
-      properties.set("drawio.id", e.id);
+      properties.set(std::string(kDrawioIdProperty), e.id);
       properties.set("drawio.style", e.style_text);
       for (const auto& [k, val] : e.data) properties.set(k, val);
       const std::string* start = value_of(e.style, "startArrow");
       const std::string* end_style = value_of(e.style, "endArrow");
-      std::string end_arrow = end_style ? *end_style : "classic";
-      const std::string* dashed = value_of(e.style, "dashed");
+      // An empty arrowhead is none, as draw.io draws it.
+      std::string end_arrow = !end_style ? "classic" : end_style->empty() ? "none" : *end_style;
       RelationshipInit rel;
       if (!label.empty()) rel.label = label;
-      rel.line = dashed && *dashed == "1" ? LineStyle::Dashed : LineStyle::Solid;
-      rel.bidirectional = start && !start->empty() && *start != "none" && end_arrow != "none";
+      if (er_line) {
+        rel.kind = er_alias + "." + er_line->kind;
+        rel.source_end = er_line->source_end;
+        rel.target_end = er_line->target_end;
+        er_moved += er_line->moved;
+        ++er_lines;
+      } else if (flow_line) {
+        rel.kind = flowchart_alias() + "." + std::string(*flow_line);
+      } else if (bpmn_line) {
+        if (!bpmn_line->kind.empty()) rel.kind = b.use_library("bpmn", "^1", "bpmn") + "." + bpmn_line->kind;
+        // A sequence flow's `condition` is text: draw.io has no condition expression, so its label
+        // is the condition, and stays the line's label, which layout places and BPMN shows.
+        for (auto& [name, value] : bpmn_line->facts) {
+          const FactValueKind as = name == "condition" ? FactValueKind::Text : FactValueKind::Word;
+          rel.facts.push_back(Fact{std::move(name), {std::move(value)}, as});
+        }
+        if (rel.kind || !rel.facts.empty()) ++bpmn_lines;
+      } else if (ends.association) {
+        rel.kind = b.use_library("uml", "^1", "uml") + ".associates";
+        if (uml_page.uml) {  // the note speaks of UML pages only; there, a «keyword» is a classifier
+          ++uml_lines;
+          if (rel.label) {
+            auto [keyword, rest] = drawio_uml::split_keyword(*rel.label);
+            if (keyword) {
+              rel.classifiers.push_back(std::move(*keyword));
+              if (rest.empty())
+                rel.label.reset();
+              else
+                rel.label = std::move(rest);
+            }
+          }
+        }
+        rel.source_end = std::move(ends.source);
+        rel.target_end = std::move(ends.target);
+      } else if (uml_ends) {
+        if (auto line = drawio_uml::line_kind(e.style, label, kind_of_end(uml_kinds, e.source), kind_of_end(uml_kinds, e.target), uml_page)) {
+          rel.kind = b.use_library("uml", "^1", "uml") + "." + line->kind;
+          ++uml_lines;
+          rel.classifiers = line->classifiers;
+          if (line->label)
+            rel.label = *line->label;
+          else
+            rel.label.reset();
+        }
+      }
+      // An association's arrowheads are what its ends say, not a second direction; an er line's
+      // are its ends' multiplicities; a BPMN line's are its kind's or facts' notation.
+      const bool notation_ends = bpmn_line && (!bpmn_line->kind.empty() || bpmn_line->notation_start);
+      rel.bidirectional = !ends.association && !er_line && !notation_ends && start && !start->empty() && *start != "none" && end_arrow != "none";
       rel.style = style_for(e.style, true);
-      // Which side of its spot the label sits on; an unlabelled edge has no label to place.
-      if (!label.empty())
+      if (flow_line) keep_drawio_look(*rel.style, e.style, "relationships", *flow_line);
+      // An association's arrowheads that its ends read (a diamond, a cross, an open one) are the
+      // ends' facts now: kept in its own style as well, they would hide an edit to an end. An
+      // arrowhead no end reads (a classic or a block one) stays in its style, and so is drawn;
+      // draw.io's classic end, drawn where the style names no endArrow, is written out, because
+      // the association's own look draws none.
+      if (ends.association)
+        for (const auto& [said, arrow, fill] : {std::tuple{&rel.source_end, "startArrow", "startFill"},
+                                                std::tuple{&rel.target_end, "endArrow", "endFill"}}) {
+          const std::string* kind = value_of(e.style, arrow);
+          const bool read = said->aggregation != Aggregation::None || said->navigable;
+          if (read || (kind && (*kind == "none" || kind->empty()))) {
+            rel.style->erase(arrow);
+            rel.style->erase(fill);
+          } else if (!kind && std::string_view(arrow) == "endArrow") {
+            rel.style->set(arrow, "classic");
+          }
+        }
+      if (reversed) {
+        // The look stays as drawn: the arrowheads change ends with the line.
+        auto value = [&](std::string_view k) {
+          const std::string* v = value_of(e.style, k);
+          return v ? *v : std::string();
+        };
+        rel.style->set("startArrow", end_arrow);
+        rel.style->set("endArrow", start && !start->empty() ? *start : "none");
+        const std::string start_fill = value("startFill"), end_fill = value("endFill");
+        rel.style->erase("startFill");
+        rel.style->erase("endFill");
+        if (!end_fill.empty()) rel.style->set("startFill", end_fill);
+        if (!start_fill.empty()) rel.style->set("endFill", start_fill);
+      }
+      if (er_line) keep_er_look(*rel.style, *er_line, rel.source_end, rel.target_end, e.style, reversed);
+      // A BPMN line's notation is its kind's or its facts' to draw (a message flow's oval, an
+      // association's arrows by `towards`, a condition's diamond, a default's slash): kept in its
+      // own style as well, it would hide an edit to the kind or the fact. A sequence flow keeps
+      // its arrowhead, which is draw.io's look, not notation.
+      if (bpmn_line) {
+        const bool kind_draws_ends = !bpmn_line->kind.empty();
+        if (kind_draws_ends || bpmn_line->notation_start)
+          for (const char* k : {"startArrow", "startFill"}) rel.style->erase(k);
+        if (kind_draws_ends)  // and its dashes: a message flow's, an association's
+          for (const char* k : {"endArrow", "endFill", "dashed", "dashPattern"}) rel.style->erase(k);
+      }
+      // Which side of its spot the label sits on; a line with no text has none to place. A
+      // conditional flow's text is its condition.
+      const Fact* condition = find_fact(rel.facts, "condition");
+      const bool shows_text = rel.label || (condition && !condition->values.empty() && !condition->values.front().empty());
+      if (shows_text)
         for (const char* k : {"align", "verticalAlign"})
           if (const std::string* v = value_of(e.style, k); v && !v->empty()) rel.style->set(k, *v);
       // The label's spot: draw.io's relative x along the line (-1..1), its y off it, its offset.
-      if (e.geometry && !label.empty()) {
+      if (e.geometry && shows_text && !own_at_end) {
         const Geo& g = *e.geometry;
         // Within the bounds the layout reads (label_anchor_of), so neither number is dropped.
-        if (std::isfinite(g.x) && std::isfinite(g.y) && (g.x != 0 || g.y != 0))
-          rel.style->set("labelAt", js_number_string(std::clamp(g.x, -1.0, 1.0)) +
-                                        (g.y != 0 ? "," + js_number_string(std::clamp(g.y, -1e6, 1e6)) : std::string()));
+        if (std::isfinite(g.x) && std::isfinite(g.y) && (g.x != 0 || g.y != 0)) {
+          // A turned line runs the other way: along and away both change sign.
+          const double along = reversed ? -g.x : g.x, away = reversed ? -g.y : g.y;
+          rel.style->set("labelAt", js_number_string(std::clamp(along, -1.0, 1.0)) +
+                                        (away != 0 ? "," + js_number_string(std::clamp(away, -1e6, 1e6)) : std::string()));
+        }
         if (std::isfinite(g.offset.x) && std::isfinite(g.offset.y) && (g.offset.x != 0 || g.offset.y != 0))
           rel.style->set("labelOffset", js_number_string(std::clamp(g.offset.x, -1e6, 1e6)) + "," +
                                             js_number_string(std::clamp(g.offset.y, -1e6, 1e6)));
       }
+      if (reversed) properties.set("drawio.style", drawio_flowchart::reversed_line_style(e.style_text));
+      // An er line whose look is all its kind's has no style of its own to print.
+      if (er_line && rel.style && rel.style->empty()) rel.style.reset();
       rel.properties = std::move(properties);
-      auto rid = b.add_relationship(*from, *to, std::move(rel));
+      // A line another line ends on, or a shape sits on, gets a name at once, which they write.
+      const bool named = ended_on.contains(e.id);
+      rel.named = named;
+      if (joined_at) {
+        const auto& [off, mark] = joined.at(joined_at->id);
+        ConnectorPair& pair = connector_pairs[{off, off ? 0 : page_index, mark}];
+        const std::optional<std::string>& step = joined_source ? target_id : source_id;
+        std::string step_kind;
+        if (auto it = step ? flow_kinds.find(*step) : flow_kinds.end(); it != flow_kinds.end())
+          step_kind = it->second;
+        (joined_source ? pair.to : pair.from)
+            .push_back(ConnectorHalf{page_index, joined_source ? std::move(*to) : std::move(*from),
+                                     std::move(step_kind), &e, std::move(rel)});
+        continue;
+      }
+      const bool to_itself = *from == *to && !from->relationship;
+      auto rid = b.add_relationship(std::move(*from), std::move(*to), std::move(rel));
       if (!rid) continue;
+      if (to_itself) ++self_lines;
+      // A line that another ends on, or that a class sits on, is named, so that they can name it.
+      if (named) edge_lines.emplace(e.id, *rid);
       stat("relationships")++;
-      if (keep && e.geometry) {
+      // A line on a row leaves its table from the row's side, as the layout routes it.
+      if (keep && e.geometry && !(er_line && er_line->row_end)) {
         auto num = [&](std::string_view k) -> std::optional<double> {
           const std::string* v = value_of(e.style, k);
           if (!v) return std::nullopt;
@@ -1428,12 +3260,20 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
           if (!a || !c) return std::nullopt;
           return Point2{*a, *c};
         };
-        auto exit = pair("exitX", "exitY");
-        auto entry = pair("entryX", "entryY");
+        // On a class box's row, draw.io's exit and entry are fractions of the row, not the box.
+        auto on_row = [&](const std::optional<std::string>& c) { return c && row_owner.count(*c) > 0; };
+        auto exit = on_row(e.source) ? std::nullopt : pair("exitX", "exitY");
+        auto entry = on_row(e.target) ? std::nullopt : pair("entryX", "entryY");
         std::vector<Point2> points;
         for (const auto& p : e.geometry->points) points.push_back(at(p));
+        if (reversed) {  // the line now runs from the drawing's target
+          std::swap(exit, entry);
+          std::reverse(points.begin(), points.end());
+        }
         const std::string* edge_style = value_of(e.style, "edgeStyle");
-        const bool message = edge_style && *edge_style == "sequenceEdgeStyle" && attached_from && attached_to;
+        // A turned annotation is routed by its points, not as a message measured on the drawn ends.
+        const bool message =
+            edge_style && *edge_style == "sequenceEdgeStyle" && attached_from && attached_to && !reversed;
         // Only messages pay for looking their terminals up.
         const Cell* source = message ? find(e.source) : nullptr;
         const Cell* target = message ? find(e.target) : nullptr;
@@ -1491,18 +3331,124 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
     view.direction = keep ? Direction::Down : flow_direction(cells, by_id);
     view.include = std::move(include);
     view.hints = std::move(hints);
-    b.add_view(page.name, std::move(view));
+    page_views[page_index] = std::move(view);
   }
 
+  // Each connector's halves join into the line it stands for, drawn as a connector by the views
+  // of the pages its halves were on.
+  for (auto& [where, pair] : connector_pairs) {
+    const std::string& mark = std::get<2>(where);
+    // Both sides were decided from the same flows, so a half is alone only when the other's line
+    // could not be read (its step was not imported). The pre-scan reads each page as its own pass
+    // does (read_page), so no page it joined turns out not to be a flowchart.
+    if (pair.from.empty() || pair.to.empty()) {
+      for (const auto* lone : {&pair.from, &pair.to})
+        for (const auto& half : *lone)
+          b.drop("Line " + half.edge->id + " on \"" + pages[half.page].name + "\" goes to connector \"" + mark +
+                 "\", whose other half was not read as a flow; it is not kept");
+      continue;
+    }
+    const ConnectorHalf& reach = pair.to.front();  // exactly one: the joining rule asks for it
+    // The line keeps the look of its first half: the second half's own look, where it differs
+    // other than at the connector (the export draws each half's arrowhead at its own end), is
+    // reported once.
+    auto look = [](const Values& style) {
+      Values out;
+      for (const auto& kv : style)
+        // Not a look: each half's arrowhead at its own end (as the export draws them), where it
+        // meets its shapes, and keys that draw nothing different.
+        if (kv.first != "startArrow" && kv.first != "startFill" && kv.first != "endArrow" && kv.first != "endFill" &&
+            !kv.first.starts_with("exit") && !kv.first.starts_with("entry") && kv.first != "html" &&
+            kv.first != "jettySize" && kv.first != "orthogonalLoop" && !(kv.first == "rounded" && kv.second == "0"))
+          out.push_back(kv);
+      std::ranges::sort(out);
+      return out;
+    };
+    if (look(reach.edge->style) != look(pair.from.front().edge->style))
+      b.drop("The look of line " + reach.edge->id + " on \"" + pages[reach.page].name + "\", after connector \"" +
+             mark + "\", is not kept: the joined line is drawn like line " + pair.from.front().edge->id);
+    bool label_reported = false;
+    for (ConnectorHalf& leave : pair.from) {
+      RelationshipInit rel = std::move(leave.rel);
+      // The second half's label joins an unlabelled line; one that differs is reported once.
+      if (!rel.label) {
+        rel.label = reach.rel.label;
+      } else if (reach.rel.label && *reach.rel.label != *rel.label && !std::exchange(label_reported, true)) {
+        b.drop("The label \"" + *reach.rel.label + "\" of line " + reach.edge->id + " on \"" + pages[reach.page].name +
+               "\", after connector \"" + mark + "\", is not kept: the joined line keeps \"" + *rel.label + "\"");
+      }
+      // The joined line's flowchart kind, from its two steps, as an unbroken line would read.
+      if (auto kind = drawio_flowchart::line_kind(leave.edge->style, leave.kind, reach.kind);
+          kind && *kind != "annotates") {
+        rel.kind = b.use_library("flowchart", "^1", "fc") + "." + std::string(*kind);
+        if (!rel.style) rel.style = Style{};
+        keep_drawio_look(*rel.style, leave.edge->style, "relationships", *kind);
+        stat("flowchart lines")++;
+      }
+      auto rid = b.add_relationship(leave.step, reach.step, std::move(rel));
+      if (!rid) continue;
+      stat("relationships")++;
+      stat("flowchart connectors")++;
+      if (auto& v = page_views[leave.page]) v->hints.emplace_back(ConnectorHint{*rid, mark});
+      if (auto& v = page_views[reach.page]; v && reach.page != leave.page)
+        v->hints.emplace_back(ConnectorHint{*rid, mark});
+    }
+  }
+  for (std::size_t i = 0; i < pages.size(); ++i)
+    if (page_views[i]) b.add_view(pages[i].name, std::move(*page_views[i]));
+
   auto js_count = [](double n) { return js_number_string(n); };
+  // The first ten of a list, comma-separated, for a note.
+  auto first_ten = [](const auto& items, auto&& text) {
+    std::string list;
+    for (std::size_t i = 0; i < items.size() && i < 10; ++i) list += (i ? ", " : "") + text(items[i]);
+    return list;
+  };
+  auto itself = [](const std::string& s) -> const std::string& { return s; };
   if (stat("hidden") > 0)
     b.note(js_count(stat("hidden")) + " shapes on hidden layers or in collapsed containers are imported but not shown");
   if (collapsed_seen) b.note("Collapsed containers are shown collapsed");
+  // What each page reading read, in one wording.
+  auto read_as = [&](double shapes, double lines, std::string_view page_kind, std::string_view library) {
+    if (shapes + lines > 0)
+      b.note(js_count(shapes) + " shapes and " + js_count(lines) + " lines on " + std::string(page_kind) +
+             " pages were read as kinds of the " + std::string(library) + " library");
+  };
+  read_as(er_shapes, er_lines, "entity relation", "er");
+  if (er_moved > 0)
+    b.note(js_count(er_moved) +
+           " label(s) at the relationship end of participation lines are not multiplicities; they were read as "
+           "the entity end's role or joined the line's label");
+  if (er_overruled > 0)
+    b.note(js_count(er_overruled) +
+           " pages with entity relation marks were read as UML pages, which their UML marks make them");
+  read_as(uml_shapes, uml_lines, "UML", "uml");
+  read_as(bpmn_shapes, bpmn_lines, "BPMN", "bpmn");
+  if (bpmn_borrowed > 0)
+    b.note(js_count(bpmn_borrowed) + " BPMN shapes on pages that are not BPMN pages (a UML final node) were read as kinds of the bpmn library");
+  if (bpmn_participants > 0)
+    b.note(js_count(bpmn_participants) +
+           " choreography participants drawn only as bands were added as pools that no view shows");
+  if (!unattached_boundaries.empty()) {
+    b.note(js_count(static_cast<double>(unattached_boundaries.size())) +
+           " boundary events sit on no activity and are attached to none: " + first_ten(unattached_boundaries, itself));
+  }
+  if (!bpmn_approximate.empty()) {
+    b.note("Gateways with markers BPMN does not define were read as exclusive gateways without a marker: " +
+           first_ten(bpmn_approximate, itself));
+  }
+  read_as(stat("flowchart symbols"), stat("flowchart lines"), "flowchart", "flowchart");
+  if (stat("flowchart connectors") > 0)
+    b.note(js_count(stat("flowchart connectors")) + " lines drawn through connectors were joined into one line each");
+  if (stat("loop lines") > 0)
+    b.note(js_count(stat("loop lines")) + " lines between a loop limit and the loop's steps are drawn by the loop");
+  if (self_lines > 0)
+    b.note(js_count(self_lines) +
+           " lines from a shape to itself are kept, but DiaDraw does not draw them yet");
   if (stat("anchors") > 0) b.note(js_count(stat("anchors")) + " loose connector ends were kept with invisible anchors");
   if (!unknown_shapes.empty()) {
-    std::string list;
-    for (std::size_t i = 0; i < unknown_shapes.size() && i < 10; ++i) list += (i ? ", " : "") + unknown_shapes[i].first;
-    b.note("Unknown shapes were drawn as rectangles: " + list);
+    b.note("Unknown shapes were drawn as rectangles: " +
+           first_ten(unknown_shapes, [](const auto& shape) -> const std::string& { return shape.first; }));
   }
   if (stat("artwork") > 0)
     b.note(js_count(stat("artwork")) +

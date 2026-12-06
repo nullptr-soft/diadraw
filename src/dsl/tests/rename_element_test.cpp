@@ -34,8 +34,8 @@ SourceUpdate rename(const std::string& source, const ElementId& id, std::string_
 const char* const kShop = R"(model {
   customer = person "Customer"
   shop = system "Shop" {
-    web = container "Web app" tech "React"  // the storefront
-    db  = container "Orders DB" shape cylinder
+    web = container "Web app" classifier "React"  // the storefront
+    db  = database "Orders DB"
     web -> db "writes"
     group "Edge" {
       cdn = container "CDN"
@@ -43,13 +43,18 @@ const char* const kShop = R"(model {
   }
   customer -> shop.web "places order"
   orders = shop.web -> shop.db "orders"
+  opening = scenario {
+    customer -> shop.web "opens"
+    activate shop.web
+    note "hi" over customer shop.web
+  }
 }
 
 view checkout of shop {
   include *
   layout fixed
   pin web at 10, 20
-  route "shop.web->shop.db" via 50, 60
+  route shop.web -> shop.db via 50, 60
   note "Main entry" right of web
 }
 
@@ -59,14 +64,9 @@ view all {
   align customer shop.web
 }
 
-view login {
+view login of opening {
   include customer shop.web
   layout sequence
-  sequence {
-    customer -> shop.web "opens"
-    activate shop.web
-    note over customer shop.web "hi"
-  }
 }
 )";
 
@@ -75,16 +75,16 @@ view login {
 TEST(RenameElement, RewritesTheDeclarationAndEveryReference) {
   auto r = rename(kShop, "shop.web", "store");
   EXPECT_TRUE(r.minimal);
-  EXPECT_TRUE(test::contains(r.source, "    store = container \"Web app\" tech \"React\"  // the storefront\n"));
+  EXPECT_TRUE(test::contains(r.source, "    store = container \"Web app\" classifier \"React\"  // the storefront\n"));
   EXPECT_TRUE(test::contains(r.source, "    store -> db \"writes\"\n"));
   EXPECT_TRUE(test::contains(r.source, "  customer -> shop.store \"places order\"\n"));
   EXPECT_TRUE(test::contains(r.source, "  orders = shop.store -> shop.db \"orders\"\n"));
   EXPECT_TRUE(test::contains(r.source, "  pin store at 10, 20\n"));
-  EXPECT_TRUE(test::contains(r.source, "  route \"shop.store->shop.db\" via 50, 60\n"));
+  EXPECT_TRUE(test::contains(r.source, "  route shop.store -> shop.db via 50, 60\n"));
   EXPECT_TRUE(test::contains(r.source, "  note \"Main entry\" right of store\n"));
   EXPECT_TRUE(test::contains(r.source, "  include customer shop.store\n  exclude shop.cdn\n  align customer shop.store\n"));
   EXPECT_TRUE(test::contains(r.source, "    customer -> shop.store \"opens\"\n    activate shop.store\n"));
-  EXPECT_TRUE(test::contains(r.source, "    note over customer shop.store \"hi\"\n"));
+  EXPECT_TRUE(test::contains(r.source, "    note \"hi\" over customer shop.store\n"));
   EXPECT_FALSE(test::contains(r.source, "web"));
   // The derived id moved; the named one stayed.
   EXPECT_TRUE(r.model.relationships.contains("shop.store->shop.db"));
@@ -105,7 +105,7 @@ TEST(RenameElement, RenamingAParentMovesItsDescendantsAndTheirGroups) {
   EXPECT_TRUE(test::contains(r.source, "  customer -> store.web \"places order\"\n"));
   EXPECT_TRUE(test::contains(r.source, "view checkout of store {\n"));
   EXPECT_TRUE(test::contains(r.source, "  pin web at 10, 20\n"));
-  EXPECT_TRUE(test::contains(r.source, "  route \"store.web->store.db\" via 50, 60\n"));
+  EXPECT_TRUE(test::contains(r.source, "  route store.web -> store.db via 50, 60\n"));
   EXPECT_TRUE(test::contains(r.source, "  exclude store.cdn\n"));
   EXPECT_EQ(r.model.elements.keys(),
             (std::vector<std::string>{"customer", "store", "store.web", "store.db", "store.cdn"}));
@@ -118,7 +118,7 @@ TEST(RenameElement, RenamingAParentMovesItsDescendantsAndTheirGroups) {
 TEST(RenameElement, PortsAndParallelLinesKeepTheirIds) {
   const std::string src = R"(model {
   a = process {
-    port out east
+    out = port
   }
   b = process
   a.out -> b
@@ -130,18 +130,18 @@ TEST(RenameElement, PortsAndParallelLinesKeepTheirIds) {
 view v {
   include *
   layout fixed
-  route "a->b#2" via 5, 5
+  route a -> b #2 via 5, 5
 }
 )";
-  auto r = rename(src, "a", "start");
+  auto r = rename(src, "a", "begin");
   EXPECT_TRUE(r.minimal) << r.source;
   // Without a label the element shows its id, so its name follows; a label stays.
-  EXPECT_EQ(r.model.elements.find("start")->name, "start");
-  EXPECT_TRUE(test::contains(r.source, "  start = process {\n    port out east\n  }\n"));
-  EXPECT_TRUE(test::contains(r.source, "  start.out -> b\n  start -> b \"first\"\n  start -> b \"second\"\n  b -> start\n"));
-  EXPECT_TRUE(test::contains(r.source, "route \"start->b#2\" via 5, 5"));
+  EXPECT_EQ(r.model.elements.find("begin")->name, "begin");
+  EXPECT_TRUE(test::contains(r.source, "  begin = process {\n    out = port\n  }\n"));
+  EXPECT_TRUE(test::contains(r.source, "  begin.out -> b\n  begin -> b \"first\"\n  begin -> b \"second\"\n  b -> begin\n"));
+  EXPECT_TRUE(test::contains(r.source, "route begin -> b #2 via 5, 5"));
   EXPECT_EQ(r.model.relationships.keys(),
-            (std::vector<std::string>{"start.out->b", "start->b", "start->b#2", "b->start"}));
+            (std::vector<std::string>{"begin.out->b", "begin->b", "begin->b#2", "b->begin"}));
 }
 
 TEST(RenameElement, RefusesBadAndTakenNames) {
@@ -259,7 +259,7 @@ TEST(RenameElement, GroupIdsAreNumberedAsTheTextNumbersThem) {
 }
 
 TEST(RenameElement, KeywordsAreNamesToo) {
-  for (std::string_view name : {"view", "model", "port", "group", "include", "system", "of", "tech"}) {
+  for (std::string_view name : {"view", "model", "include", "of", "tech"}) {
     editor::Session session(kShop);
     auto r = session.rename_element("shop.web", name);
     ASSERT_TRUE(r.ok()) << name << ": " << r.error().message;
@@ -347,4 +347,23 @@ view all {
   EXPECT_EQ(box(after, "z/G").y, inner.y);
   EXPECT_EQ(box(after, "z/G#2").x, outer1.x);
   EXPECT_EQ(box(after, "z/G#3").x, outer2.x);
+}
+
+// A view of a scenario declared in an element names the element in its path, and a rename
+// rewrites that part in place.
+TEST(RenameElement, RewritesTheViewOfAScenarioDeclaredInIt) {
+  auto r = rename(R"(model {
+  shop = system {
+    web = container
+    buy = scenario { web -> web "self" }  // kept
+  }
+}
+
+view b of shop.buy {
+}
+)", "shop", "store");
+  EXPECT_TRUE(r.minimal);
+  EXPECT_TRUE(test::contains(r.source, "view b of store.buy {\n"));
+  EXPECT_TRUE(test::contains(r.source, "// kept"));
+  EXPECT_TRUE(r.model.scenarios.contains("store.buy"));
 }

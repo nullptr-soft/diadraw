@@ -97,6 +97,7 @@ ChoiceEntry::ChoiceEntry() : FieldControl(Gtk::Orientation::HORIZONTAL, 0) {
   entry_.set_hexpand(true);
   append(entry_);
   button_.set_icon_name("pan-down-symbolic");
+  button_.set_sensitive(false);  // until set_choices gives it something to offer
   button_.set_tooltip_text("Choose");
   button_.set_popover(popover_);
   append(button_);
@@ -117,6 +118,7 @@ ChoiceEntry::ChoiceEntry() : FieldControl(Gtk::Orientation::HORIZONTAL, 0) {
 }
 
 void ChoiceEntry::set_choices(const std::vector<dd::host::Choice>& choices) {
+  button_.set_sensitive(!choices.empty());  // a line kind that offers no multiplicities
   if (choices == choices_) return;
   choices_ = choices;
   while (auto* row = list_.get_row_at_index(0)) list_.remove(*row);
@@ -479,6 +481,10 @@ void ColorField::show() {
 
 // ── StyleEditor ──────────────────────────────────────────────────────────────────────────────
 
+void StyleEditor::show_port_keys(bool shown) {
+  for (auto* widget : port_rows_) widget->set_visible(shown);
+}
+
 StyleEditor::StyleEditor(dd::StyleTarget target) : FieldControl(Gtk::Orientation::VERTICAL, 4), target_(target) {
   add_css_class("card");
   set_margin_bottom(6);
@@ -505,8 +511,12 @@ StyleEditor::StyleEditor(dd::StyleTarget target) : FieldControl(Gtk::Orientation
       auto heading = caption(section, "heading");
       heading->set_margin_top(row ? 6 : 0);
       grid->attach(*heading, 0, row++, 2, 1);
+      // A section of port keys only (Port) is hidden with them.
+      if (k.port_only) port_rows_.push_back(heading);
     }
-    grid->attach(*caption(k.label, nullptr), 0, row);
+    auto* label = caption(k.label, nullptr);
+    grid->attach(*label, 0, row);
+    if (k.port_only) port_rows_.push_back(label);
     Control c{&k};
     Gtk::Widget* widget = nullptr;
     switch (k.control) {
@@ -604,6 +614,7 @@ StyleEditor::StyleEditor(dd::StyleTarget target) : FieldControl(Gtk::Orientation
     }
     widget->set_halign(Gtk::Align::START);
     grid->attach(*widget, 1, row++);
+    if (k.port_only) port_rows_.push_back(widget);
     controls_.push_back(std::move(c));
   }
   grid->attach(*caption("Other", nullptr), 0, row);
@@ -894,104 +905,6 @@ void ThemeKeys::set(const std::string& key, const std::string& value) {
   if (text == text_) return;
   text_ = text;
   notify();
-}
-
-// ── ThemeNodes ───────────────────────────────────────────────────────────────────────────────
-
-namespace {
-const std::pair<const char*, const char*> kNodeKeys[] = {{"fill", "Fill"}, {"stroke", "Line"}, {"text", "Text"}};
-}
-
-ThemeNodes::ThemeNodes() : FieldControl(Gtk::Orientation::VERTICAL, 4) {
-  append(list_);
-  auto row = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 4);
-  add_.set_hexpand(true);
-  add_.entry().set_placeholder_text("kind");
-  add_.changed = [this] { add_kind(); };
-  add_.entry().signal_activate().connect([this] { add_kind(); });
-  row->append(add_);
-  auto button = Gtk::make_managed<Gtk::Button>("Add");
-  button->signal_clicked().connect([this] { add_kind(); });
-  row->append(*button);
-  append(*row);
-}
-
-void ThemeNodes::show_text(const std::string& text, bool keep_typing) {
-  if (keep_typing && editing() && text == text_) return;
-  auto rows = dd::host::block_rows(text);
-  // A kind just added has no colours yet, so the text does not have it: keep it shown, unless
-  // another theme is shown (keep_typing false).
-  if (keep_typing)
-    for (const auto& r : rows_)
-      if (r.style.empty() &&
-          std::none_of(rows.begin(), rows.end(), [&](const auto& t) { return t.selector == r.selector; }))
-        rows.push_back(r);
-  bool same_shape = rows.size() == rows_.size() && fields_.size() == rows.size();
-  for (std::size_t i = 0; same_shape && i < rows.size(); ++i) same_shape = rows[i].selector == rows_[i].selector;
-  text_ = text;
-  rows_ = std::move(rows);
-  if (!same_shape) rebuild();
-  for (std::size_t i = 0; i < rows_.size(); ++i)
-    for (std::size_t k = 0; k < 3; ++k)
-      fields_[i][k]->show_text(dd::host::style_value(rows_[i].style, kNodeKeys[k].first).value_or(""), false);
-}
-
-void ThemeNodes::rebuild() {
-  while (auto* child = list_.get_first_child()) list_.remove(*child);
-  fields_.clear();
-  for (std::size_t i = 0; i < rows_.size(); ++i) {
-    auto head = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 4);
-    auto kind = Gtk::make_managed<Gtk::Label>(rows_[i].selector);
-    kind->set_xalign(0);
-    kind->set_hexpand(true);
-    kind->add_css_class("heading");
-    head->append(*kind);
-    auto remove = flat_button("list-remove-symbolic", "Remove this kind's colours");
-    remove->signal_clicked().connect([this, i] {
-      if (i >= rows_.size()) return;
-      rows_.erase(rows_.begin() + static_cast<long>(i));
-      text_ = dd::host::block_text(rows_);
-      Glib::signal_idle().connect_once([this] { show_text(text_, false); });
-      notify();
-    });
-    head->append(*remove);
-    list_.append(*head);
-    auto wells = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 4);
-    std::vector<ColorField*> fields;
-    for (std::size_t k = 0; k < 3; ++k) {
-      auto label = Gtk::make_managed<Gtk::Label>(kNodeKeys[k].second);
-      label->add_css_class("dim-label");
-      wells->append(*label);
-      auto field = Gtk::make_managed<ColorField>(true);
-      field->changed = [this, i, k, field] {
-        if (i >= rows_.size()) return;
-        auto value = field->text();
-        rows_[i].style = dd::host::with_style_value(rows_[i].style, kNodeKeys[k].first,
-                                                    value.empty() ? std::nullopt : std::optional<std::string>(value));
-        std::string text = dd::host::block_text(rows_);
-        if (text == text_) return;
-        text_ = text;
-        notify();
-      };
-      wells->append(*field);
-      fields.push_back(field);
-    }
-    list_.append(*wells);
-    fields_.push_back(std::move(fields));
-  }
-}
-
-void ThemeNodes::add_kind() {
-  std::string kind = trim(add_.text());
-  if (kind.empty()) return;
-  add_.entry().set_text("");
-  if (std::any_of(rows_.begin(), rows_.end(), [&](const auto& r) { return r.selector == kind; })) return;
-  // Written once it has a colour; until then it is a row of unset buttons.
-  rows_.push_back({kind, ""});
-  rebuild();
-  for (std::size_t i = 0; i < rows_.size(); ++i)
-    for (std::size_t k = 0; k < 3; ++k)
-      fields_[i][k]->show_text(dd::host::style_value(rows_[i].style, kNodeKeys[k].first).value_or(""), false);
 }
 
 }  // namespace dd::gtk

@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -72,21 +73,36 @@ struct ElementInit {
   std::optional<GroupId> group;
   /// Identifier to declare the element with; derived from the source id when absent.
   std::optional<std::string> local;
-  std::optional<std::string> technology;
+  /// Empty entries are dropped.
+  std::vector<std::string> classifiers;
   std::optional<std::string> description;
   std::optional<std::string> shape;
   std::optional<std::vector<std::string>> tags;
   std::optional<Style> style;
   std::optional<Properties> properties;
+  /// The facts its kind declares (`trigger timer`), copied as they are: a value that names an
+  /// element is that element's id in the model, so an importer sets one with `patch` once the
+  /// element exists.
+  Facts facts;
 };
 
 struct RelationshipInit {
   std::optional<std::string> label;
-  std::optional<std::string> technology;
-  std::optional<LineStyle> line;
+  /// Empty entries are dropped.
+  std::vector<std::string> classifiers;
+  /// `async` for a dashed flow, or a library's kind (`uml.inherits`, with its `use`).
+  std::optional<std::string> kind;
   bool bidirectional = false;
   std::optional<Style> style;
   std::optional<Properties> properties;
+  /// What the line says about its ends (a UML multiplicity, a role, a diamond); an empty role or
+  /// multiplicity is dropped.
+  RelationshipEnd source_end;
+  RelationshipEnd target_end;
+  /// Named at once, from its label or its ends, because another line or an `on` will name it.
+  bool named = false;
+  /// As ElementInit's.
+  Facts facts;
 };
 
 struct ViewInit {
@@ -97,6 +113,7 @@ struct ViewInit {
   /// Source ids, or `*`.
   std::optional<std::vector<std::string>> include;
   std::vector<LayoutHint> hints;
+  /// Steps: the view becomes the view of a new scenario of these steps, named as the view is.
   std::optional<std::vector<SequenceItem>> sequence;
   bool autonumber = false;
 };
@@ -108,7 +125,8 @@ class ModelBuilder {
   void drop(std::string message, std::optional<int> line = {}, std::optional<std::string> construct = {});
   void note(const std::string& message);
 
-  /// Adds `use "name@range" as alias` once; returns the alias.
+  /// Adds `use "name@range" as alias` once; returns the alias, numbered (`fc2`) when an element,
+  /// a scenario or another library already has that name.
   std::string use_library(const std::string& name, const std::string& range, const std::string& alias);
 
   /// The DiaDraw id for a source id, if that element was added.
@@ -131,8 +149,20 @@ class ModelBuilder {
     model_.elements.set(std::move(key), std::move(copy));
   }
 
+  /// As patch, for a relationship added earlier, by its id.
+  template <class F>
+  void patch_relationship(const RelationshipId& id, F&& change) {
+    const Relationship* rel = model_.relationships.find(id);
+    if (!rel) return;
+    Relationship copy = *rel;
+    change(copy);
+    model_.relationships.set(id, std::move(copy));
+  }
+
   void set_property(std::string_view source_id, const std::string& key, const std::string& value);
-  void add_port(std::string_view source_id, const std::string& port);
+  /// Adds a port named `port` to the element added as `source_id`, once: a child of kind `port`.
+  /// Returns the port's source id, by which lines attach to it.
+  std::string add_port(std::string_view source_id, const std::string& port);
   void set_view_spacing(std::string_view view_id, double spacing);
 
   /// Adds a group named `name` (unique by name within its parent group) and returns its id.
@@ -140,10 +170,20 @@ class ModelBuilder {
 
   std::optional<RelationshipId> add_relationship(const std::string& from, const std::string& to,
                                                  RelationshipInit init = {}, std::optional<int> line = {});
+  /// The same between ends resolved already: an element (by its DiaDraw id) or a line added
+  /// with `RelationshipInit::named` (a dependency on an association).
+  std::optional<RelationshipId> add_relationship(Endpoint source, Endpoint target, RelationshipInit init = {},
+                                                 std::optional<int> line = {});
+  /// Attaches the element added under `source_id` to the line `line`, added with
+  /// `RelationshipInit::named` (a UML association class on its association, a note on a line).
+  void attach_to_line(std::string_view source_id, const RelationshipId& line);
 
   ViewId add_view(const std::string& name, ViewInit init = {});
 
-  [[nodiscard]] ImportResult result() const { return {model_, {dropped_, notes_, {}, {}, {}}}; }
+  /// The model and the report. A look an importer gave an element or a line (`shape`, `style`)
+  /// becomes a style rule that names it, as a hand-written file writes it; only draw.io's items
+  /// (`prop "drawio.id"`) keep theirs on the declaration.
+  [[nodiscard]] ImportResult result() const;
   [[nodiscard]] const std::vector<ImportIssue>& dropped() const { return dropped_; }
   [[nodiscard]] const std::vector<std::string>& notes() const { return notes_; }
 
@@ -155,6 +195,11 @@ class ModelBuilder {
   std::map<ElementId, std::string, std::less<>> keys_;
   std::vector<ImportIssue> dropped_;
   std::vector<std::string> notes_;
+  /// The kinds the elements and lines added so far are written with, kept as they are added so
+  /// that choosing an id needs no scan of the model (is_kind_name).
+  NameSet kinds_in_use_;
+  /// The last names of nested elements: in their blocks, `on` a line of such a name would name them.
+  NameSet nested_names_;
 };
 
 }  // namespace dd::io

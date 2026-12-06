@@ -1,0 +1,6 @@
+# Add Port puts a port on the selected element; a port holds nothing.
+add-port shop
+add-port shop
+add-port shop.port1
+add-port nowhere
+undo

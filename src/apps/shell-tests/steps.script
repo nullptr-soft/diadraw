@@ -1,0 +1,29 @@
+# Scenario steps from the steps panel: each edit rewrites the scenario's block in the text.
+view login
+steps
+select-step 1
+add-step Activate
+steps
+step-down
+steps
+step-up
+step-up
+steps
+edit-step 1 activate api
+steps
+edit-step 1 activate nobody
+steps
+select-step 3
+step-down
+steps
+select-step 5
+add-step else section
+steps
+select-step 4
+remove-step
+steps
+undo
+steps
+select-step 2
+remove-step
+steps

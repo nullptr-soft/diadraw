@@ -1,4 +1,5 @@
-// OrderedMap's renames: one key, and several at once where one takes the key another gives up.
+// OrderedMap's renames (one key, and several at once where one takes the key another gives up)
+// and its erase_if.
 
 #include <gtest/gtest.h>
 
@@ -48,4 +49,37 @@ TEST(OrderedMap, RenameAllDropsAValueWhoseKeyStaysTaken) {
   two.rename_all({{"a", "x"}, {"b", "x"}});
   EXPECT_EQ(two.keys(), (std::vector<std::string>{"x", "c"}));
   EXPECT_EQ(*two.find("x"), 1);
+}
+
+TEST(OrderedMap, EraseIfKeepsTheRestInOrderAndFindable) {
+  OrderedMap<int> m = numbers();
+  m.set("d", 4);
+  EXPECT_EQ(m.erase_if([](const std::string& key, int value) { return key == "a" || value == 3; }), 2u);
+  EXPECT_EQ(m.keys(), (std::vector<std::string>{"b", "d"}));
+  EXPECT_FALSE(m.contains("a"));
+  EXPECT_FALSE(m.contains("c"));
+  ASSERT_NE(m.find("b"), nullptr);
+  EXPECT_EQ(*m.find("b"), 2);
+  ASSERT_NE(m.find("d"), nullptr);
+  EXPECT_EQ(*m.find("d"), 4);
+  EXPECT_EQ(m.erase_if([](const std::string&, int) { return false; }), 0u);
+  m.set("e", 5);  // added after the rest, as ever
+  EXPECT_EQ(m.keys(), (std::vector<std::string>{"b", "d", "e"}));
+}
+
+TEST(OrderedMap, EraseIfInTheMiddleKeepsTheIndexBeforeAndAfter) {
+  OrderedMap<int> m = numbers();
+  m.set("d", 4);
+  EXPECT_EQ(m.erase_if([](const std::string& key, int) { return key == "c"; }), 1u);
+  EXPECT_EQ(m.keys(), (std::vector<std::string>{"a", "b", "d"}));
+  ASSERT_NE(m.find("a"), nullptr);  // before the erased entry
+  EXPECT_EQ(*m.find("a"), 1);
+  ASSERT_NE(m.find("d"), nullptr);  // moved down into its place
+  EXPECT_EQ(*m.find("d"), 4);
+  EXPECT_FALSE(m.contains("c"));
+  m.set("b", 20);  // replaced where it is
+  m.set("d", 40);
+  EXPECT_EQ(m.keys(), (std::vector<std::string>{"a", "b", "d"}));
+  EXPECT_EQ(*m.find("b"), 20);
+  EXPECT_EQ(*m.find("d"), 40);
 }

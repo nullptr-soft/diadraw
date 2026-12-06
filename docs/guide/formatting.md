@@ -25,7 +25,7 @@ the same afterwards.
 model {
 customer=person "Customer"
    shop = system "Shop" {
-  web = container "Web app"   tech "React"
+  web = container "Web app"   classifier "React"
       }
 customer->shop.web "places order"   // the main flow
 }
@@ -37,7 +37,7 @@ becomes
 model {
   customer = person "Customer"
   shop = system "Shop" {
-    web = container "Web app" tech "React"
+    web = container "Web app" classifier "React"
   }
   customer -> shop.web "places order" // the main flow
 }

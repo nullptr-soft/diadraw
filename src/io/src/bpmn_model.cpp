@@ -3,6 +3,7 @@
 #include "bpmn_model.hpp"
 
 #include "diadraw/base/text.hpp"
+#include "diadraw/library/builtin.hpp"
 
 namespace dd::io::bpmn {
 
@@ -18,11 +19,8 @@ bool is_event(std::string_view t) {
   return in(t, {"startEvent", "endEvent", "intermediateCatchEvent", "intermediateThrowEvent", "boundaryEvent",
                 "implicitThrowEvent"});
 }
-bool is_task(std::string_view t) {
-  return in(t, {"task", "userTask", "serviceTask", "sendTask", "receiveTask", "manualTask", "businessRuleTask",
-                "scriptTask", "callActivity"});
-}
 bool is_subprocess(std::string_view t) { return in(t, {"subProcess", "transaction", "adHocSubProcess"}); }
+bool is_task(std::string_view t) { return library::bpmn_is_activity(t) && !is_subprocess(t); }
 bool is_gateway(std::string_view t) {
   return in(t, {"exclusiveGateway", "inclusiveGateway", "parallelGateway", "complexGateway", "eventBasedGateway"});
 }
@@ -37,46 +35,9 @@ bool is_flow(std::string_view t) {
                 "conversationLink"});
 }
 
-const std::vector<std::pair<std::string_view, std::string_view>>& event_definitions() {
-  static const std::vector<std::pair<std::string_view, std::string_view>> defs{
-      {"messageEventDefinition", "message"},         {"timerEventDefinition", "timer"},
-      {"errorEventDefinition", "error"},             {"escalationEventDefinition", "escalation"},
-      {"cancelEventDefinition", "cancel"},           {"compensateEventDefinition", "compensation"},
-      {"conditionalEventDefinition", "conditional"}, {"linkEventDefinition", "link"},
-      {"signalEventDefinition", "signal"},           {"terminateEventDefinition", "terminate"}};
-  return defs;
-}
-
-std::optional<std::string_view> event_marker(std::string_view definition) {
-  for (const auto& [k, v] : event_definitions())
-    if (k == definition) return v;
-  return std::nullopt;
-}
-
-std::optional<std::string_view> definition_element(std::string_view marker) {
-  for (const auto& [k, v] : event_definitions())
-    if (v == marker) return k;
-  return std::nullopt;
-}
-
 std::string_view local(std::string_view name) {
   auto colon = name.find(':');
   return colon == std::string_view::npos ? name : name.substr(colon + 1);
-}
-
-std::string kind_of(std::string_view type) {
-  if (is_event(type)) return "event";
-  if (is_task(type) || type == "choreographyTask" || type == "callChoreography") return "task";
-  if (is_subprocess(type) || type == "subChoreography") return "subprocess";
-  if (is_gateway(type)) return "gateway";
-  if (type == "dataStoreReference" || type == "dataStore") return "database";
-  if (is_data(type)) return "data";
-  if (type == "textAnnotation") return "annotation";
-  if (type == "group") return "group";
-  if (is_conversation(type)) return "conversation";
-  if (type == "participant") return "pool";
-  if (type == "lane") return "lane";
-  return "task";
 }
 
 std::string escape_attr(std::string_view v) {
@@ -111,17 +72,15 @@ std::string serialize_xml(const XmlNode& node) {
   return inner.empty() ? "<" + node.name + attrs + "/>" : "<" + node.name + attrs + ">" + inner + "</" + node.name + ">";
 }
 
-std::string camel_to_snake(std::string_view type) {
-  std::string out;
-  for (char c : type) {
-    if (c >= 'A' && c <= 'Z') {
-      out.push_back('_');
-      out.push_back(static_cast<char>(c - 'A' + 'a'));
-    } else {
-      out.push_back(c);
-    }
-  }
-  return out;
+std::optional<std::string_view> kind_for_type(std::string_view type, bool triggered_by_event) {
+  if (type == "subProcess" && triggered_by_event) return "eventsubprocess";
+  return library::bpmn_kind_for_type(type);
+}
+
+std::optional<std::string_view> loop_value(std::string_view loop_element, bool sequential) {
+  if (loop_element == "standardLoopCharacteristics") return "standard";
+  if (loop_element == "multiInstanceLoopCharacteristics") return sequential ? "sequential" : "parallel";
+  return std::nullopt;
 }
 
 }  // namespace dd::io::bpmn

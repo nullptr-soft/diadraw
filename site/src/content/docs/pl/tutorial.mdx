@@ -33,12 +33,12 @@ który określa, co narysować.
 
 ## 2. Więcej o relacjach
 
-Elementom i relacjom możesz przypisać dodatkowe informacje: opis (`description`), technologię
-(`tech`) i znaczniki (`tag`), na podstawie których później nadasz im styl.
+Elementom i relacjom możesz przypisać dodatkowe informacje: opis (`description`), klasyfikator
+(`classifier`, czyli czym jest lub z czego jest zbudowany, rysowany jako `[React]`) i znaczniki (`tag`), na podstawie których później nadasz im styl.
 
 <TryIt code={step2} name="02-relationships" views={['context']} />
 
-- `->` oznacza linię ciągłą, a `-->` przerywaną. Strzałka `<->` wskazuje oba kierunki.
+- `->` oznacza linię ciągłą, a `->>` asynchroniczną, przerywaną. Strzałka `<->` wskazuje oba kierunki.
 - `layout layered direction right` rozmieszcza elementy diagramu od lewej do prawej. Bez
   instrukcji `layout` widok korzysta z układu `layered` z góry na dół.
 
@@ -51,8 +51,9 @@ a następnie drugi widok, który je pokaże.
 
 - Elementy można zagnieżdżać. Wewnątrz `shop { … }` do aplikacji internetowej odwołujesz się po
   prostu przez `web`; poza blokiem używasz `shop.web`.
-- Zakresem `view containers of shop` jest sklep: `include *` obejmuje jego bezpośrednie elementy
-  podrzędne, a `customer` i `payments` dodajesz po nazwie.
+- Zakresem `view containers of shop` jest sklep: `include **` obejmuje jego bezpośrednie elementy
+  podrzędne, rysuje sklep jako obrys wokół nich i dodaje jego sąsiadów, `customer` i `payments`,
+  które mają z nim linie. `include *` objęłoby same elementy podrzędne.
 - Widok `context` nadal pokazuje sklep jako jeden prostokąt. Linie prowadzące do `shop.web`
   i `shop.api` łączą się w tym widoku z samym sklepem. Dzięki temu obraz całości pozostaje
   poprawny, nawet gdy dodajesz szczegóły.
@@ -60,8 +61,8 @@ a następnie drugi widok, który je pokaże.
 Z listy widoków na pasku narzędzi aplikacji wybierz widok, który chcesz wyświetlić.
 
 <Aside type="tip">
-  Oba widoki powstają na podstawie tego samego modelu. Zmień nazwę **Web app** w jednym widoku,
-  a zmieni się również w drugim.
+  Oba widoki powstają na podstawie tego samego modelu. Zmień nazwę **Web app** w jednym widoku, a
+  zmieni się również w drugim.
 </Aside>
 
 ## 4. Dostosuj układ
@@ -96,16 +97,17 @@ opatrzyć widok komentarzem bez dodawania czegokolwiek do modelu.
 
 ## 6. Pokaż przebieg zamówienia na diagramie sekwencji
 
-W widoku z układem `layout sequence` elementy są przedstawione jako linie życia, a komunikaty
-z bloku `sequence` biegną kolejno od góry do dołu.
+Scenariusz w modelu zawiera kroki jednej interakcji, a widok `of` tego scenariusza rysuje je jako
+diagram sekwencji: uczestników jako linie życia, a komunikaty kolejno od góry do dołu.
 
 <TryIt code={step6} name="06-sequence" views={['checkout']} />
 
 - `->` oznacza wywołanie, `->>` komunikat asynchroniczny, a `-->` odpowiedź.
 - `activate` i `deactivate` rysują pasek aktywności. Ramki `alt`, `opt`, `loop`, `par` i inne
   służą do grupowania komunikatów.
-- Komunikaty należą do widoku, a nie do modelu, więc ci sami uczestnicy mogą występować
-  w wielu widokach sekwencji.
+- Scenariusz nie jest relacją: ci sami uczestnicy mogą występować w wielu scenariuszach, a relacje
+  nadal podsumowują, kto z kim się komunikuje.
+- Widok ustala kolejność linii życia (`include`) i numeruje komunikaty (`autonumber`).
 
 ## Co dalej?
 

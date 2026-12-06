@@ -62,8 +62,8 @@ export type ImportFormat = (typeof IMPORT_FORMATS)[number]['id'];
 export const STARTER_SOURCE = `model {
   user = person "User"
   app = system "Our app" {
-    web = container "Web app" tech "React"
-    db = container "Database" tech "Postgres" shape cylinder
+    web = container "Web app" classifier "React"
+    db = database "Database" classifier "Postgres"
   }
   user -> app.web "uses"
   app.web -> app.db "reads and writes"

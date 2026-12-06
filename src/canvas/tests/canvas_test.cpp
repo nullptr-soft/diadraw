@@ -254,7 +254,7 @@ view v {
   layout fixed
   pin a at 0, 0 size 100, 50
   pin b at 300, 0 size 100, 50
-  route "pay" via 200, 150
+  route pay via 200, 150
 }
 )";
 
@@ -868,4 +868,52 @@ TEST_F(CanvasTest, AClickOnOneOfSeveralSelectedSelectsItAlone) {
   EXPECT_EQ(canvas.selection().elements.size(), 2u);  // still both while the button is down: a drag moves both
   canvas.release(p.x, p.y, {});
   EXPECT_EQ(log.back(), "select db");
+}
+
+TEST(CanvasConnectors, AConnectorStandsForItsLine) {
+  dd::editor::Session session{R"(model {
+  a = process "A"
+  b = process "B"
+  go = a -> b "go"
+}
+view main { connector "1" go }
+)"};
+  auto r = session.render("main");
+  ASSERT_TRUE(r);
+  Canvas canvas;
+  canvas.show(*r);
+  std::vector<std::string> selected;
+  canvas.callbacks.selected = [&](const dd::editor::Selection& s) {
+    selected.push_back(s.relationships.empty() ? "-" : s.relationships.front());
+  };
+  // Clicking the connector at the target selects the line.
+  auto at = canvas.center_of("connector:target:go");
+  ASSERT_TRUE(at);
+  canvas.press(at->x, at->y, 1, {});
+  canvas.release(at->x, at->y, {});
+  ASSERT_EQ(canvas.selection().relationships, (std::vector<std::string>{"go"}));
+  // Its parts are outlined: both short lines and both connectors.
+  EXPECT_EQ(canvas.overlay().items.size(), 4u);
+  // Showing the view again keeps the line selected.
+  canvas.show(*r);
+  EXPECT_EQ(canvas.selection().relationships, (std::vector<std::string>{"go"}));
+  EXPECT_EQ(selected, (std::vector<std::string>{"go"}));
+  // Select-all and a band round the whole drawing pick it too.
+  canvas.select_all();
+  EXPECT_EQ(canvas.selection().relationships, (std::vector<std::string>{"go"}));
+  canvas.escape();
+  auto from = canvas.to_view(-50, -50);
+  auto to = canvas.to_view(2000, 2000);
+  canvas.press(from.x, from.y, 1, {});
+  for (int i = 1; i <= 5; ++i) canvas.drag(from.x + (to.x - from.x) * i / 5, from.y + (to.y - from.y) * i / 5, {});
+  canvas.release(to.x, to.y, {});
+  EXPECT_EQ(canvas.selection().relationships, (std::vector<std::string>{"go"}));
+  // Its label is edited where the source's part draws it.
+  auto label = canvas.label_point("go");
+  ASSERT_TRUE(label);
+  std::optional<Edit> edit;
+  canvas.press(label->x, label->y, 2, {}, &edit);
+  ASSERT_TRUE(edit);
+  EXPECT_EQ(edit->id, "go");
+  EXPECT_TRUE(edit->relationship);
 }

@@ -196,6 +196,9 @@ class Canvas {
   };
 
   void select(editor::Selection selection);
+  /// The route a line is drawn by: its own, or for a line drawn as connectors the short line at
+  /// its source (else at its target, for an off-page connector at the target). Null when none.
+  [[nodiscard]] const EdgeRoute* route_of(const std::string& relationship) const;
   [[nodiscard]] std::optional<Box> handle_box() const;
   /// The relationship whose ends can be dragged: the only selected item, drawn, not implied.
   [[nodiscard]] const EdgeRoute* reconnectable() const;
@@ -234,8 +237,9 @@ class Canvas {
   std::vector<std::string> containers_;
   bool fixed_ = false;
   bool sequence_ = false;
-  /// Relationships of the view, with their ends; implied ones are left out (they are not in the
-  /// text, so they cannot be reconnected).
+  /// Relationships of the view, lines drawn as connectors among them, with their ends; implied
+  /// ones are left out (they are not in the text). Only those with a route of their own can be
+  /// reconnected.
   std::map<std::string, std::pair<std::string, std::string>, std::less<>> ends_;
   editor::Selection selection_;
   Gesture gesture_;

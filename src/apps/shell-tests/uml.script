@@ -1,0 +1,7 @@
+add uml:class
+undo
+add uml:state
+add uml:initial
+connect initial1 state1
+add uml:acceptevent
+add uml:nosuchkind

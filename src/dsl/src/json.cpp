@@ -100,6 +100,15 @@ Json source_map_json(const SourceMap& map, std::string_view source) {
     views.add(id, std::move(j));
   }
   out.set("views", std::move(views));
+  if (!map.scenarios.empty()) {
+    Json scenarios = Json::object();
+    for (const auto& [id, sc] : map.scenarios) {
+      Json j(Json::Object{{"decl", span_json(u, sc.decl)}, {"name", span_json(u, sc.name)}});
+      if (sc.body) j.set("body", span_json(u, *sc.body));
+      scenarios.add(id, std::move(j));
+    }
+    out.set("scenarios", std::move(scenarios));
+  }
   if (!map.libraries.empty()) {
     Json libs = Json::object();
     for (const auto& [alias, s] : map.libraries) libs.add(alias, span_json(u, s));

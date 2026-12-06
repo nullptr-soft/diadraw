@@ -17,8 +17,8 @@ DiaDraw для Confluence Cloud додає на сторінки Confluence ма
 model {
   author = person "Author"
   confluence = system "Confluence page" {
-    macro = container "DiaDraw macro" tech "Forge app"
-    core = container "DiaDraw core" tech "WebAssembly"
+    macro = container "DiaDraw macro" classifier "Forge app"
+    core = container "DiaDraw core" classifier "WebAssembly"
   }
   author -> confluence.macro "writes the text"
   confluence.macro -> confluence.core "draws it in the browser"

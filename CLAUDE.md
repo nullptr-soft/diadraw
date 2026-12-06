@@ -1,7 +1,8 @@
 # Working on DiaDraw with Claude
 
 Read [README.md](README.md) for the repository map and [src/README.md](src/README.md) for the
-C++ core and its build. Design decisions are in [docs/decisions.md](docs/decisions.md).
+C++ core and its build. Design decisions are in [docs/decisions.md](docs/decisions.md), and the
+DSL's principles in [docs/dsl-principles.md](docs/dsl-principles.md).
 
 ## Workflow
 
@@ -44,6 +45,20 @@ bindings under `bindings/`):
   apply, and asks for another round (`round 2 since <commit>; earlier findings: …`) when the
   fixes were not trivial. Only then is the pull request ready for the owner's review.
 - The pull request description lists the review rounds and what was fixed.
+
+## Reviewing changes to the DSL
+
+The language is designed by the principles in [docs/dsl-principles.md](docs/dsl-principles.md).
+Every change to it (the grammar, the parser, the lowering and its diagnostics, the printer and the
+patcher, completions, editor grammars, what importers write, style keys, kinds and themes, and
+`docs/dsl.md`) gets an independent review against them:
+
+- When the change is done, a fresh `dsl-reviewer` agent runs `/dsl-review` on it, as the C++
+  reviewers do. The agent that wrote the change never reviews it.
+- A change that goes against a firm rule (principles 1 to 5, and 9 from version 1.0.0) is a
+  blocker unless the owner confirmed that exception for this change, and the pull request says
+  so. Fix every blocker and warning, or say in the pull request why one does not apply.
+- The pull request description lists the DSL review rounds beside the C++ ones.
 
 ## Building and testing in the cloud
 

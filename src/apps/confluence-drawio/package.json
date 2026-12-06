@@ -1,6 +1,6 @@
 {
   "name": "@diadraw/confluence-drawio",
-  "version": "0.0.8",
+  "version": "0.0.10",
   "description": "Diagrams drawn in the draw.io editor for Confluence Cloud: an Atlassian Forge app whose macro bundles the draw.io editor, opens it in embed mode and shows the saved drawing in the page.",
   "type": "module",
   "private": true,

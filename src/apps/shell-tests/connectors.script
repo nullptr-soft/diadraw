@@ -1,0 +1,8 @@
+# Draw as Connectors draws a line as a labelled pair of connectors (a free label, or the one typed);
+# Draw as Line draws it as one line again.
+connectors user->shop
+connectors user->shop P1
+draw-line user->shop
+draw-line user->shop
+connectors nowhere
+undo

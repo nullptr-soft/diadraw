@@ -7,8 +7,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>  // defines __GLIBC__ where it applies
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace dd {
 
@@ -36,12 +38,44 @@ namespace dd {
   return a.size() == b.size() && starts_with_ascii_icase(a, b);
 }
 
+/// Levenshtein distance between two words, letter case ignored, or `limit + 1` once it is known
+/// to exceed `limit`.
+[[nodiscard]] std::size_t edit_distance(std::string_view a, std::string_view b, std::size_t limit);
+
+/// The candidate `word` most likely misspells: one that differs only in letter case, or else is
+/// at most one edit away (two for words of six letters or more). None when nothing is that close,
+/// or `word` is a candidate itself. The first candidate wins a tie.
+template <class Candidates>
+[[nodiscard]] std::optional<std::string> closest(std::string_view word, const Candidates& candidates) {
+  const std::size_t limit = word.size() >= 6 ? 2 : word.size() >= 3 ? 1 : 0;
+  std::optional<std::string> best;
+  std::size_t best_distance = limit + 1;
+  for (const auto& c : candidates) {
+    std::string_view candidate(c);
+    if (candidate == word) return std::nullopt;
+    // Case is ignored, so a candidate in another case is 0 away and wins.
+    if (best_distance == 0) continue;  // still look for `word` itself among the rest
+    std::size_t d = edit_distance(word, candidate, best_distance - 1);
+    if (d < best_distance) {
+      best = std::string(candidate);
+      best_distance = d;
+    }
+  }
+  return best;
+}
+
 /// ASCII whitespace plus the no-break space and BOM, as the DSL treats them.
 [[nodiscard]] bool is_js_space(std::string_view s, std::size_t i, std::size_t* length);
 
 /// `s` without leading and trailing whitespace (JavaScript `trim`, for the characters the DSL meets).
 [[nodiscard]] std::string_view trim(std::string_view s);
 [[nodiscard]] std::string_view trim_end(std::string_view s);
+/// A dotted id's parts: `a.b.c` as {a, b, c}.
+[[nodiscard]] std::vector<std::string> split_dots(std::string_view dotted);
+/// The lines of `s`, without their `\n`: one more than it has line breaks.
+[[nodiscard]] std::vector<std::string> split_lines(std::string_view s);
+/// `parts` with `sep` between each two.
+[[nodiscard]] std::string join(const std::vector<std::string>& parts, std::string_view sep);
 
 /// `std::from_chars` for a double. Apple's libc++ has the floating-point overload only from a
 /// recent macOS, so a build for an older one (the Python wheels, macOS 13.3) uses

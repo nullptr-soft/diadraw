@@ -25,4 +25,6 @@
 /// `other` for the Other field); an empty value puts the control back to its default. False for
 /// a key without a control.
 - (BOOL)setKey:(NSString*)key to:(NSString*)value;
+/// Shows or hides the keys only a port has (StyleKey::port_only), with their section.
+- (void)showPortKeys:(BOOL)shown;
 @end

@@ -27,7 +27,7 @@ enum class NodeType : std::uint8_t {
   String,
   Number,
   Keyword,  ///< A contextual keyword; its text says which.
-  Punct,    ///< `{ } = . , * -> --> <-> ->>`
+  Punct,    ///< `{ } = . , * # -> --> <-> ->>`
   Error,    ///< Skipped or missing input (Lezer's ⚠ node).
   // Structure
   Document,
@@ -40,7 +40,7 @@ enum class NodeType : std::uint8_t {
   Group,
   Port,
   PortSide,
-  Technology,
+  Classifier,
   Shape,
   Tag,
   Description,
@@ -70,7 +70,7 @@ enum class NodeType : std::uint8_t {
   Align,
   Axis,
   Order,
-  Sequence,
+  Scenario,  ///< `login = scenario "Log in" { … }` in the model
   SeqBody,
   Message,
   MessageArrow,
@@ -95,7 +95,7 @@ enum class NodeType : std::uint8_t {
   ThemeDef,       ///< `theme name extends base { … }`
   ThemeBase,      ///< `extends base`
   ThemeBody,
-  ThemeNode,      ///< `node kind { … }` in a theme
+  ThemeNode,      ///< `node kind { … }` in a theme, the old spelling of a `style` rule (an error)
   // View decorations
   ViewNote,
   ViewText,
@@ -104,6 +104,30 @@ enum class NodeType : std::uint8_t {
   // Size and rotation
   Resize,  ///< `size a 160, 80` in a view
   Rotate,  ///< `rotate a 30` in a view
+  // Added later, at the end so the other values keep their numbers
+  RouteIndex,    ///< `#2` after `route a -> b`: the second of the lines from a to b
+  ViewSelector,  ///< `container tag "x"` or `tag "x"` in `include`/`exclude`: elements by kind and tag
+  KindDef,       ///< `kind state = process { shape rounded … }`: a kind the document declares
+  KindBase,      ///< `= process`: the kind a declared kind is a kind of
+  KindBody,      ///< its `shape` and style keys
+  Member,        ///< `attribute "id: UUID"`: a line of the compartment its word names
+  Compartment,   ///< `compartment literal` in a kind's body: a compartment its elements draw
+  Multiplicity,  ///< `multiplicity "1" "*"` on a line: the old spelling of its ends (an error)
+  On,            ///< `on ship`: the element this one is attached to
+  End,           ///< `source "order" multiplicity "1" composite`: what a line says about one end
+  EndFact,       ///< `multiplicity "1"`, `navigable`, `not navigable`, `composite`, `shared`, `owned`, `qualifier "k"`
+  In,            ///< `in finance europe`: the groups an element or a line belongs to
+  Gate,                ///< `[` or `]` as a message's end: the scenario's frame
+  Destroy,             ///< `destroy session`: a lifeline ends
+  Coregion,            ///< `coregion over web { … }`
+  Continuation,        ///< `continuation "Logged in" over user web`
+  Invariant,           ///< `invariant "{balance >= 0}" over web`: a state invariant
+  TimeConstraint,      ///< `time "{t..t+3}" at sent`
+  DurationConstraint,  ///< `duration "{0..13}" from sent to got`
+  GeneralOrder,        ///< `sent before got`
+  Connector,           ///< `connector "A" a -> b` in a view: the line drawn as connectors labelled A
+  Fact,                ///< `trigger timer`, `condition "ok"`: a fact the item's kind declares, and its value
+  NotationDecl,        ///< `notation er.chen` in a view: how the view draws a library's kinds
 };
 
 /// The grammar's name for a node type, e.g. "ElementDecl".
@@ -145,7 +169,7 @@ struct Lexeme {
     Identifier,
     String,  ///< a closed string, one-line or block
     Number,
-    Punct,    ///< `{ } = . , * -> --> <-> ->>`
+    Punct,    ///< `{ } = . , * # -> --> <-> ->>`
     Invalid,  ///< a character that is no token, or a string that is not closed
   };
   Kind kind = Kind::Invalid;

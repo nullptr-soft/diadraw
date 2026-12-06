@@ -28,11 +28,11 @@ Un document contient un bloc `model`, qui définit ce qui existe, et un ou plusi
 
 ## 2. Préciser les relations
 
-Les éléments et les relations acceptent des précisions : une description (`description`), une technologie (`tech`) et des étiquettes (`tag`) auxquelles vous pourrez associer un style.
+Les éléments et les relations acceptent des précisions : une description (`description`), un classificateur (`classifier` : ce qu’il est ou ce avec quoi il est construit, dessiné `[React]`) et des étiquettes (`tag`) auxquelles vous pourrez associer un style.
 
 <TryIt code={step2} name="02-relationships" views={['context']} />
 
-- `->` donne un trait continu et `-->` un trait en tirets ; `<->` pointe dans les deux sens.
+- `->` donne un trait continu et `->>` un flux asynchrone en tirets ; `<->` pointe dans les deux sens.
 - `layout layered direction right` agence le diagramme de gauche à droite. Sans instruction `layout`, la vue utilise `layered`, de haut en bas.
 
 ## 3. Explorer l’intérieur de la boutique
@@ -42,7 +42,7 @@ La boutique est composée de plusieurs parties. Donnez-lui un bloc contenant ses
 <TryIt code={step3} name="03-inside" views={['context', 'containers']} />
 
 - Les éléments peuvent s’imbriquer. Dans `shop { … }`, l’application web s’appelle simplement `web` ; en dehors, son nom est `shop.web`.
-- La portée de `view containers of shop` est limitée à la boutique : `include *` sélectionne ses enfants, puis on ajoute `customer` et `payments` par leur nom.
+- La portée de `view containers of shop` est limitée à la boutique : `include **` sélectionne ses enfants, dessine la boutique comme un contour autour d’eux et ajoute ses voisins, `customer` et `payments`, qui ont des lignes vers elle. `include *` ne prendrait que les enfants.
 - La vue `context` représente toujours la boutique par un seul bloc. Les lignes qui rejoignent `shop.web` et `shop.api` sont rattachées à la boutique elle-même : la vue d’ensemble reste donc juste à mesure que vous ajoutez des détails.
 
 Choisissez la vue à dessiner dans le sélecteur de vues de la barre d’outils.
@@ -75,13 +75,14 @@ Les thèmes et les blocs de style changent l’apparence de tout le document. Le
 
 ## 6. Raconter une histoire avec un diagramme de séquence
 
-Une vue avec `layout sequence` représente ses éléments par des lignes de vie et affiche les messages de son bloc `sequence` de haut en bas.
+Un scénario du modèle contient les étapes d’une interaction, et une vue `of` ce scénario les dessine en diagramme de séquence : les participants en lignes de vie et les messages de haut en bas.
 
 <TryIt code={step6} name="06-sequence" views={['checkout']} />
 
 - `->` est un appel, `->>` un message asynchrone et `-->` une réponse.
 - `activate` et `deactivate` dessinent une barre d’activation ; `alt`, `opt`, `loop`, `par` et les autres cadres regroupent des messages.
-- Les messages appartiennent à la vue et non au modèle. Les mêmes participants peuvent donc figurer dans plusieurs vues de séquence.
+- Un scénario n’est pas une relation : les mêmes participants peuvent figurer dans plusieurs scénarios, et les relations résument toujours qui parle à qui.
+- La vue fixe l’ordre des lignes de vie (`include`) et numérote les messages (`autonumber`).
 
 ## Pour aller plus loin
 

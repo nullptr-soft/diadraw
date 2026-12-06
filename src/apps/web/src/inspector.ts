@@ -1,12 +1,13 @@
 import type { Element, FieldProblems, Relationship } from '@diadraw/wasm';
 import type { ElementFields } from './element-fields';
-import { applyFields, fieldsOf, localId } from './element-fields';
+import { applyFields, factsProblem, fieldsOf, localId } from './element-fields';
 import type { Choice, FieldChoices } from './field-editors';
-import { fieldChoices } from './field-editors';
-import type { TagsControl } from './controls';
+import { fieldChoices, multiplicityChoices } from './field-editors';
+import type { StyleEditor, TagsControl } from './controls';
 import { typingIn } from './controls';
 import type { RelationshipFields } from './relationship-fields';
 import {
+  END_CHOICES,
   applyRelationshipFields,
   relationshipFieldsOf,
   isName,
@@ -17,8 +18,10 @@ interface FieldSpec<K extends string> {
   key: K;
   label: string;
   /** The control: a line of text unless given. */
-  control?: 'area' | 'style' | 'tags' | 'props' | 'arrow';
+  control?: 'area' | 'style' | 'tags' | 'props' | 'arrow' | 'select';
   list?: string;
+  /** For `select`: the values and what the pop-up shows for them. */
+  options?: readonly { readonly value: string; readonly label: string }[];
   hint?: string;
 }
 
@@ -26,22 +29,64 @@ const FIELDS: readonly FieldSpec<keyof ElementFields>[] = [
   { key: 'id', label: 'Id' },
   { key: 'kind', label: 'Kind', list: 'dd-kinds' },
   { key: 'name', label: 'Name' },
-  { key: 'technology', label: 'Tech', list: 'dd-technologies' },
+  { key: 'classifiers', label: 'Classifiers', control: 'tags' },
   { key: 'shape', label: 'Shape', list: 'dd-shapes', hint: 'from the kind' },
   { key: 'tags', label: 'Tags', control: 'tags' },
   { key: 'description', label: 'Description', control: 'area' },
+  {
+    key: 'compartments',
+    label: 'Compartments (one line each, its word first)',
+    control: 'area',
+    hint: 'attribute + id: Int',
+  },
+  { key: 'on', label: 'Attached to', hint: 'none (an element id or a line name)' },
+  { key: 'in', label: 'In groups', hint: 'none (element ids, comma-separated)' },
+  { key: 'facts', label: 'Facts (one per line: name value)', control: 'area' },
   { key: 'style', label: 'Style', control: 'style' },
   { key: 'props', label: 'Properties', control: 'props' },
 ];
 
+/** An end's fields: its role and multiplicity, then its facts as pop-ups and its qualifiers. */
+function endFields(side: 'source' | 'target'): FieldSpec<keyof RelationshipFields>[] {
+  const Side = side === 'source' ? 'Source' : 'Target';
+  return [
+    { key: `${side}Role`, label: `${Side} role`, hint: 'none' },
+    {
+      key: `${side}Multiplicity`,
+      label: `${Side} multiplicity`,
+      list: 'dd-multiplicities',
+      hint: 'none',
+    },
+    {
+      key: `${side}Navigable`,
+      label: `${Side} navigable`,
+      control: 'select',
+      options: END_CHOICES.navigable,
+    },
+    {
+      key: `${side}Aggregation`,
+      label: `${Side} aggregation`,
+      control: 'select',
+      options: END_CHOICES.aggregation,
+    },
+    { key: `${side}Owned`, label: `${Side} owned`, control: 'select', options: END_CHOICES.owned },
+    { key: `${side}Qualifiers`, label: `${Side} qualifiers (one per line)`, control: 'area' },
+  ];
+}
+
 const RELATIONSHIP_FIELDS: readonly FieldSpec<keyof RelationshipFields>[] = [
   { key: 'label', label: 'Label' },
-  { key: 'technology', label: 'Tech', list: 'dd-technologies' },
+  ...endFields('source'),
+  ...endFields('target'),
+  { key: 'in', label: 'In groups', hint: 'none (element ids, comma-separated)' },
+  { key: 'classifiers', label: 'Classifiers', control: 'tags' },
   { key: 'arrow', label: 'Arrow', control: 'arrow' },
+  { key: 'kind', label: 'Kind', list: 'dd-relationship-kinds', hint: 'none' },
   { key: 'name', label: 'Name (optional id)' },
   { key: 'tags', label: 'Tags', control: 'tags' },
   { key: 'style', label: 'Style', control: 'style' },
   { key: 'props', label: 'Properties', control: 'props' },
+  { key: 'facts', label: 'Facts (one per line: name value)', control: 'area' },
 ];
 
 /** A field's control: an <input>, a <textarea> or one of controls.ts, all with a text `value`. */
@@ -62,8 +107,15 @@ function fieldHtml(panel: 'element' | 'relationship', f: FieldSpec<string>): str
       return `<div class="field">${f.label}<dd-props ${field}></dd-props></div>`;
     case 'style':
       return `<details class="field style-field" open><summary>${f.label}<code class="style-summary"></code></summary><dd-style-editor ${field} target="${target}"></dd-style-editor></details>`;
+    case 'select':
+      return `<label>${f.label}<select ${field}>${(f.options ?? [])
+        .map((o) => `<option value="${escape(o.value)}">${escape(o.label)}</option>`)
+        .join('')}</select></label>`;
     case 'area':
-      return `<label>${f.label}<textarea ${field} rows="2" class="grow"></textarea></label>`;
+      // The Facts field says under it what the item's kind declares (`factsHint`).
+      return `<label>${f.label}<textarea ${field} rows="2" class="grow"${
+        f.key === 'facts' ? ' spellcheck="false"' : ''
+      }></textarea>${f.key === 'facts' ? '<small class="facts-hint" hidden></small>' : ''}</label>`;
     default:
       return `<label>${f.label}<input ${field} ${f.list ? `list="${f.list}"` : ''} placeholder="${f.hint ?? ''}" spellcheck="false"></label>`;
   }
@@ -86,7 +138,7 @@ const options = (choices: readonly Choice[]): string =>
  * `dd-update` with the whole updated element, the Shared styles field as typed and, when the Id
  * field changed, `rename` (the new last part of the id), or
  * `dd-update-relationship` with the updated relationship and its name; Escape puts the field
- * back. Set `choices` and `sharedStyles`, then `element`, or set `relationship` to show one;
+ * back. Set `choices`, `sharedStyles` and `port`, then `element`, or set `relationship` to show one;
  * undefined hides the panel.
  *
  * Kind, Tech and Shape suggest what the document and its libraries have, Tags are chips, Style is
@@ -102,6 +154,13 @@ export class ElementInspector extends HTMLElement {
   #choices: FieldChoices = fieldChoices(undefined);
   /** The `style` blocks that apply to the element, one `selector: key=value;…` per line. */
   sharedStyles = '';
+  /** Whether the element shown is a port, whose style editor offers its side (`side`). */
+  port = false;
+  /**
+   * What the facts of the shown item's kind take, under the Facts field (see
+   * `Session.elementFactsHint`); set before `element` or `relationship`.
+   */
+  factsHint = '';
   /**
    * Which fields an edit of the shown element would refuse, and why (see
    * `Session.elementProblems`): `element` with the typed fields applied, `id` and `sharedStyles`
@@ -109,6 +168,8 @@ export class ElementInspector extends HTMLElement {
    */
   checkElement:
     ((element: Element, typed: { id: string; sharedStyles: string }) => FieldProblems) | undefined;
+  /** Whether a name typed in the `on` field is a named line's rather than an element's. */
+  isLine: ((name: string) => boolean) | undefined;
   /** The same for the shown relationship, with its `name` as typed. */
   checkRelationship:
     ((relationship: Relationship, name: string | undefined) => FieldProblems) | undefined;
@@ -122,7 +183,8 @@ export class ElementInspector extends HTMLElement {
       <div class="inspector-head"><span class="inspector-id"></span></div>
       <datalist id="dd-kinds"></datalist>
       <datalist id="dd-shapes"></datalist>
-      <datalist id="dd-technologies"></datalist>
+      <datalist id="dd-relationship-kinds"></datalist>
+      <datalist id="dd-multiplicities"></datalist>
       <div class="inspector-fields" data-panel="element">${FIELDS.map((f) =>
         fieldHtml('element', f),
       ).join('')}
@@ -169,12 +231,20 @@ export class ElementInspector extends HTMLElement {
     };
     set('dd-kinds', options(this.#choices.kinds));
     set('dd-shapes', options(this.#choices.shapes));
-    set(
-      'dd-technologies',
-      options(this.#choices.technologies.map((t) => ({ value: t, label: t, group: '' }))),
-    );
+    set('dd-relationship-kinds', options(this.#choices.relationshipKinds));
+    if (this.#relationship) this.#fillMultiplicities(this.#relationship.kind ?? '');
     for (const tags of this.querySelectorAll<TagsControl>('dd-tags'))
-      tags.suggestions = this.#choices.tags;
+      tags.suggestions =
+        tags.dataset['field'] === 'classifiers' ? this.#choices.classifiers : this.#choices.tags;
+  }
+
+  /** What the ends' Multiplicity fields suggest for a line of `kind` (er.relates' crow's feet). */
+  #fillMultiplicities(kind: string): void {
+    const list = this.querySelector('#dd-multiplicities')!;
+    const html = multiplicityChoices(this.#choices, kind)
+      .map((c) => `<option value="${escape(c.value)}" label="${escape(c.label)}">`)
+      .join('');
+    if (list.innerHTML !== html) list.innerHTML = html;
   }
 
   get element(): Element | undefined {
@@ -233,15 +303,22 @@ export class ElementInspector extends HTMLElement {
       }
     };
     const id = this.querySelector('.inspector-id')!;
+    for (const hint of this.querySelectorAll<HTMLElement>('.facts-hint')) {
+      hint.textContent = this.factsHint;
+      hint.hidden = !this.factsHint;
+    }
     if (this.#element) {
       id.textContent = this.#element.id;
       put('element', FIELDS, fieldsOf(this.#element));
+      this.#panel('element').querySelector<StyleEditor>('dd-style-editor')?.showPortKeys(this.port);
       const shared = this.#field('element', 'sharedStyles');
       if (all || !typingIn(shared)) shared.value = this.sharedStyles;
       grow(shared as HTMLTextAreaElement);
     } else if (this.#relationship) {
       id.textContent = relationshipTitle(this.#relationship);
-      put('relationship', RELATIONSHIP_FIELDS, relationshipFieldsOf(this.#relationship));
+      const fields = relationshipFieldsOf(this.#relationship);
+      put('relationship', RELATIONSHIP_FIELDS, fields);
+      this.#fillMultiplicities(fields.kind);
       // Without a name, the field shows the id the core derives from the ends, greyed.
       (this.#field('relationship', 'name') as HTMLInputElement).placeholder = isName(
         this.#relationship.id,
@@ -260,11 +337,13 @@ export class ElementInspector extends HTMLElement {
   #check(): void {
     let panel: 'element' | 'relationship';
     let problems: FieldProblems = {};
+    let facts: string;
     if (this.#element) {
       panel = 'element';
       const typed = this.#typed('element', FIELDS) as unknown as ElementFields;
+      facts = typed.facts;
       problems =
-        this.checkElement?.(applyFields(this.#element, typed), {
+        this.checkElement?.(applyFields(this.#element, typed, this.isLine), {
           id: typed.id,
           sharedStyles: this.#field('element', 'sharedStyles').value,
         }) ?? {};
@@ -274,11 +353,15 @@ export class ElementInspector extends HTMLElement {
         'relationship',
         RELATIONSHIP_FIELDS,
       ) as unknown as RelationshipFields;
+      facts = typed.facts;
       const updated = applyRelationshipFields(this.#relationship, typed);
       problems = this.checkRelationship?.(updated.relationship, updated.name) ?? {};
     } else {
       return;
     }
+    // A line without a value is left out of the item, so only the field can tell.
+    const line = factsProblem(facts);
+    if (line !== undefined) problems = { ...problems, facts: line };
     for (const input of this.#panel(panel).querySelectorAll<HTMLElement>('[data-field]')) {
       const problem = problems[input.dataset.field!];
       if (problem === undefined) {
@@ -296,7 +379,7 @@ export class ElementInspector extends HTMLElement {
     const element = this.#element;
     if (element) {
       const typed = this.#typed('element', FIELDS) as unknown as ElementFields;
-      const updated = applyFields(element, typed);
+      const updated = applyFields(element, typed, this.isLine);
       const sharedStyles = this.#field('element', 'sharedStyles').value;
       const id = typed.id.trim();
       const rename = id === localId(element) ? undefined : id;

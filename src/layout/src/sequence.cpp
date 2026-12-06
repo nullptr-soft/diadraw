@@ -15,6 +15,8 @@ namespace {
 constexpr double kGap = 60;
 constexpr double kChar = 7;  // approximate width of a label character at 12 px
 constexpr double kActivation = 10;
+/// How far a lost message runs before its dot, and a found one from its dot.
+constexpr double kStray = 70;
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
 std::vector<std::string> split_lines(const std::string& s) {
@@ -46,7 +48,7 @@ std::vector<ElementId> participant_order(const ResolvedView& view) {
     if (visible(id) && std::find(order.begin(), order.end(), id) == order.end()) order.push_back(id);
   };
   for (const auto& s : view.view.include)
-    if (s != "*" && visible(s)) order.push_back(s);
+    if (!is_wildcard_selector(s) && visible(s)) order.push_back(s);
   std::function<void(const std::vector<SequenceItem>&)> walk = [&](const std::vector<SequenceItem>& items) {
     for (const auto& i : items) {
       if (const auto* m = std::get_if<SequenceMessage>(&i)) {
@@ -54,10 +56,13 @@ std::vector<ElementId> participant_order(const ResolvedView& view) {
         add(m->to);
       } else if (const auto* f = std::get_if<SequenceFrame>(&i)) {
         for (const auto& s : f->sections) walk(s.items);
+      } else if (const auto* c = std::get_if<SequenceCoregion>(&i)) {
+        add(c->element);
+        walk(c->items);
       }
     }
   };
-  if (view.view.sequence) walk(*view.view.sequence);
+  if (view.sequence) walk(*view.sequence);
   for (const auto& e : view.elements) add(e.id);
   return order;
 }
@@ -109,10 +114,12 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure) {
           for (std::size_t k = hi; k < xs.size(); ++k) xs[k] += need - have;
       } else if (const auto* f = std::get_if<SequenceFrame>(&item)) {
         for (const auto& s : f->sections) widen(s.items);
+      } else if (const auto* c = std::get_if<SequenceCoregion>(&item)) {
+        widen(c->items);
       }
     }
   };
-  if (view.view.sequence) widen(*view.view.sequence);
+  if (view.sequence) widen(*view.sequence);
 
   Geometry g;
   for (std::size_t i = 0; i < order.size(); ++i) {
@@ -140,6 +147,13 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure) {
   right += 20;
   int number = 0;
   double y = head_height + 30;
+  // Where each created participant's head is (its middle) and each destroyed one's lifeline ends.
+  std::map<ElementId, double, std::less<>> created, destroyed;
+  // Each named message's points, and the constraints that name messages, placed after them.
+  std::map<std::string, std::size_t, std::less<>> named;  // name → index in seq.messages
+  std::vector<const SequenceTime*> times;
+  std::vector<const SequenceDuration*> durations;
+  std::vector<const SequenceOrder*> orders;
   const bool autonumber = view.view.autonumber.value_or(false);
 
   std::function<IdSet(const std::vector<SequenceItem>&, int)> run = [&](const std::vector<SequenceItem>& items,
@@ -147,32 +161,99 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure) {
     IdSet involved;
     for (const auto& item : items) {
       if (const auto* m = std::get_if<SequenceMessage>(&item)) {
-        if (!index.count(m->from) || !index.count(m->to)) continue;
-        involved.add(m->from);
-        involved.add(m->to);
+        const bool from_line = m->from_end == MessageEnd::Lifeline;
+        const bool to_line = m->to_end == MessageEnd::Lifeline;
+        if ((from_line && !index.count(m->from)) || (to_line && !index.count(m->to)) || (!from_line && !to_line))
+          continue;
+        if (from_line) involved.add(m->from);
+        if (to_line) involved.add(m->to);
         std::optional<std::string> text = m->label;
         if (autonumber) text = std::string(trim(std::to_string(++number) + " " + m->label.value_or("")));
         bool has_text = text && !text->empty();
         std::optional<Size> size;
         if (has_text) size = text_size(*text);
         y += size ? size->height - 6 : 12;
-        double x1 = x_of(m->from);
-        double x2 = x_of(m->to);
+        const bool self = from_line && to_line && m->from == m->to;
+        // A participant a message creates has its head here, not at the top.
+        const bool creates = m->create && to_line && !self && !created.count(m->to);
+        double head = 0;
+        if (creates) {
+          head = heads[index.at(m->to)].height;
+          y += head / 2;
+          created.emplace(m->to, y);
+        }
+        // An end off the lifelines: a gate on the diagram's edge, or the dot of a lost or found
+        // message beside the lifeline it leaves or reaches.
+        double x1 = from_line ? x_of(m->from) : 0;
+        double x2 = to_line ? x_of(m->to) : 0;
+        if (!from_line) x1 = m->from_end == MessageEnd::Gate ? left : x2 - kStray;
+        if (!to_line) x2 = m->to_end == MessageEnd::Gate ? right : x1 + kStray;
         std::vector<Point> points;
-        if (m->from == m->to) {
+        if (self) {
           double x = x1 + (depth(m->from) * kActivation) / 2;
           points = {{x, y}, {x + 40, y}, {x + 40, y + 18}, {x, y + 18}};
         } else {
           double dir = x2 > x1 ? 1 : x2 < x1 ? -1 : 0;
-          points = {{x1 + (dir * depth(m->from) * kActivation) / 2, y},
-                    {x2 - (dir * depth(m->to) * kActivation) / 2, y}};
+          const double from_x = from_line ? x1 + (dir * depth(m->from) * kActivation) / 2 : x1;
+          double to_x = to_line ? x2 - (dir * depth(m->to) * kActivation) / 2 : x2;
+          if (creates) to_x = x2 - dir * heads[index.at(m->to)].width / 2;
+          points = {{from_x, y}, {to_x, y}};
         }
-        double label_x = m->from == m->to ? x1 + 46 : std::min(x1, x2) + 8;
-        SequenceMessageGeometry mg{m->from, m->to, m->style, std::move(points), std::nullopt, std::nullopt};
+        double label_x = self ? x1 + 46 : std::min(x1, x2) + 8;
+        SequenceMessageGeometry mg{.from = m->from, .to = m->to, .style = m->style, .points = std::move(points)};
+        mg.from_end = m->from_end;
+        mg.to_end = m->to_end;
+        mg.create = creates;
         if (has_text) mg.text = text;
         if (size) mg.label = Box{label_x, y - size->height + 2, size->width, size->height - 6};
+        if (m->name) named.emplace(*m->name, seq.messages.size());
         seq.messages.push_back(std::move(mg));
-        y += m->from == m->to ? 30 : 14;
+        y += self ? 30 : 14;
+        y += head / 2;
+      } else if (const auto* gone = std::get_if<SequenceDestroy>(&item)) {
+        if (!index.count(gone->element) || destroyed.count(gone->element)) continue;
+        involved.add(gone->element);
+        y += 10;
+        destroyed.emplace(gone->element, y);
+        seq.destroys.push_back({x_of(gone->element), y});
+        y += 16;
+      } else if (const auto* co = std::get_if<SequenceCoregion>(&item)) {
+        if (!index.count(co->element)) continue;
+        involved.add(co->element);
+        y += 4;
+        const double top = y;
+        for (const auto& id : run(co->items, nesting).items) involved.add(id);
+        y += 4;
+        seq.coregions.push_back({x_of(co->element), top, y});
+        y += 6;
+      } else if (const auto* c = std::get_if<SequenceContinuation>(&item)) {
+        std::vector<ElementId> ids;
+        for (const auto& id : c->over)
+          if (index.count(id)) ids.push_back(id);
+        if (ids.empty()) continue;
+        double lo = kInf, hi = -kInf;
+        for (const auto& id : ids) {
+          involved.add(id);
+          lo = std::min(lo, x_of(id));
+          hi = std::max(hi, x_of(id));
+        }
+        const double width = std::max(hi - lo + 60, text_size(c->label).width + 20);
+        y += 6;
+        seq.continuations.push_back({Box{(lo + hi) / 2 - width / 2, y, width, 30}, c->label});
+        y += 40;
+      } else if (const auto* inv = std::get_if<SequenceInvariant>(&item)) {
+        if (!index.count(inv->element)) continue;
+        involved.add(inv->element);
+        const Size size = text_size(inv->text, 60);
+        y += 6;
+        seq.invariants.push_back({Box{x_of(inv->element) - size.width / 2, y, size.width, size.height}, inv->text});
+        y += size.height + 10;
+      } else if (const auto* time = std::get_if<SequenceTime>(&item)) {
+        times.push_back(time);  // placed by the message it names, once every message is placed
+      } else if (const auto* duration = std::get_if<SequenceDuration>(&item)) {
+        durations.push_back(duration);
+      } else if (const auto* ordering = std::get_if<SequenceOrder>(&item)) {
+        orders.push_back(ordering);
       } else if (const auto* a = std::get_if<SequenceActivation>(&item)) {
         if (a->activate) {
           if (!index.count(a->element)) continue;
@@ -277,7 +358,7 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure) {
     }
     return involved;
   };
-  if (view.view.sequence) run(*view.view.sequence, 0);
+  if (view.sequence) run(*view.sequence, 0);
 
   // Close activations that were never deactivated.
   for (const auto& [element, stack] : open) {
@@ -287,14 +368,55 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure) {
                                               start, kActivation, std::max(10.0, y - start)}});
     }
   }
+  // Time constraints beside the start of their message, duration constraints as a bracket left
+  // of both, general orderings from the end of one to the start of the other.
+  auto points_of = [&](std::size_t i) -> const std::vector<Point>& { return seq.messages[i].points; };
+  for (const SequenceTime* t : times) {
+    auto it = named.find(t->message);
+    if (it == named.end()) continue;
+    const Point p = points_of(it->second).front();
+    const Size size = text_size(t->text);
+    seq.times.push_back({{{p.x - 4, p.y}, {p.x - 14, p.y}}, Box{p.x - 16 - size.width, p.y - size.height / 2, size.width, size.height}, t->text});
+  }
+  for (const SequenceDuration* d : durations) {
+    auto a = named.find(d->from);
+    auto b = named.find(d->to);
+    if (a == named.end() || b == named.end()) continue;
+    const Point p = points_of(a->second).front(), q = points_of(b->second).front();
+    const double x = std::min({p.x, q.x, points_of(a->second).back().x, points_of(b->second).back().x}) - 24;
+    const Size size = text_size(d->text);
+    seq.durations.push_back({{{x + 8, p.y}, {x, p.y}, {x, q.y}, {x + 8, q.y}},
+                             Box{x - 4 - size.width, (p.y + q.y) / 2 - size.height / 2, size.width, size.height}, d->text});
+  }
+  for (const SequenceOrder* o : orders) {
+    auto a = named.find(o->before);
+    auto b = named.find(o->after);
+    if (a == named.end() || b == named.end()) continue;
+    seq.orderings.push_back({points_of(a->second).back(), points_of(b->second).front()});
+  }
+
   double bottom = y + 20;
-  for (const auto& id : order) seq.lifelines.set(id, Lifeline{x_of(id), head_height, bottom});
+  for (const auto& id : order) {
+    double top = head_height;
+    if (auto c = created.find(id); c != created.end()) {
+      // A created participant's head moves down to its create message.
+      const Size& h = heads[index.at(id)];
+      g.nodes.set(id, Box{x_of(id) - h.width / 2, c->second - h.height / 2, h.width, h.height});
+      top = c->second + h.height / 2;
+    }
+    auto d = destroyed.find(id);
+    seq.lifelines.set(id, Lifeline{x_of(id), top, d == destroyed.end() ? bottom : d->second});
+  }
 
   std::vector<Box> all;
   for (const auto& b : g.nodes) all.push_back(b);
   for (const auto& f : seq.frames) all.push_back(f.box);
   for (const auto& n : seq.notes) all.push_back(n.first);
   for (const auto& r : seq.refs) all.push_back(r.first);
+  for (const auto& c : seq.continuations) all.push_back(c.first);
+  for (const auto& i : seq.invariants) all.push_back(i.first);
+  for (const auto& t : seq.times) all.push_back(t.label);
+  for (const auto& d : seq.durations) all.push_back(d.label);
   for (const auto& m : seq.messages)
     if (m.label) all.push_back(*m.label);
   double width = right;

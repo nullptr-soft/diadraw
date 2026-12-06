@@ -72,7 +72,10 @@ int dd_document_can_redo(const dd_document* doc);
 
 /* The model as JSON. */
 char* dd_document_model_json(const dd_document* doc);
-/* The elements, relationships and groups a view shows, as JSON; NULL on error. */
+/* The elements, relationships and groups a view shows, as JSON; NULL on error. An element of a
+ * kind the document declares has the kind it comes down to as `kind` and the declared kinds as
+ * `declaredKinds`. Lines the view draws as connectors are under `connectors` instead, each as
+ * `relationship`, `label`, and `source` and `target`: whether that end has a connector. */
 char* dd_document_resolve_view_json(const dd_document* doc, const char* view_id, char** error);
 
 /* ── ABI 2: the DSL, layout, rendering and import (library `diadraw_capi`) ────────────────────

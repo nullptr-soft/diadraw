@@ -1,4 +1,5 @@
-// A window on one .draw file: the text on the left, the canvas on the right, a status line below.
+// A window on one .draw file: the text on the left, the canvas in the middle, the properties of
+// the selected element or relationship on the right, a status line below.
 // The text is the source of truth. Typing updates the shared document (dd::host::Document);
 // canvas gestures come back from it as text edits. The window keeps one undo history of text
 // states for both panes (RichEdit's own undo would also record the syntax colouring).
@@ -15,8 +16,10 @@
 #include <vector>
 
 #include "canvas_view.hpp"
+#include "steps_panel.hpp"
 #include "cloud_window.hpp"
 #include "diadraw/dsl/format.hpp"
+#include "inspector.hpp"
 #include "text_folds.hpp"
 #include "host/document.hpp"
 
@@ -58,10 +61,19 @@ class DocumentWindow {
   void redo();
   void export_as(const std::string& extension);
   void add_element(const std::string& kind);
+  /// Add Port: a port on `owner`, selected; false when none was added. ask_add_port adds one to
+  /// the element named at the text cursor or selected on the canvas.
+  bool add_port(const std::string& owner);
+  void ask_add_port();
   /// Adds view `id` and shows it; renames or removes the view on the canvas.
   void new_view(const std::string& id);
   void rename_view(const std::string& id);
   void remove_view();
+  /// Draws the current view with the notation `ref` (`alias.name`), or the libraries' own way
+  /// for an empty one.
+  void set_notation(const std::string& ref);
+  /// Open Inside: shows the view of `element`, adding one when there is none.
+  void open_inside(const std::string& element);
   /// Clear Canvas: makes the diagram empty as one undo step. ask_clear_canvas asks first when
   /// there are unsaved changes.
   winrt::fire_and_forget ask_clear_canvas();
@@ -85,6 +97,8 @@ class DocumentWindow {
   void load(const std::string& text);
   void sync_from_text();
   void refresh();
+  /// Shows the selected item's properties in the side panel, or a note when there are none.
+  void inspect();
   void restyle();
   void show_caret_diagnostic();
   void apply(const Result<std::optional<dd::host::Change>>& result, const std::string& before);
@@ -92,9 +106,17 @@ class DocumentWindow {
   void update_title();
   void ask_new_view();
   void ask_rename_view();
+  /// The element Rename Element and Open Inside act on (see Document::element_to_rename).
+  [[nodiscard]] std::optional<std::string> element_to_rename();
   /// Rename Element… (F2): asks for a new name for the element named at the text cursor (when
   /// the text has the focus) or the one selected on the canvas.
   void ask_rename_element();
+  /// Draw as Connectors…: asks for the label of the selected line's connectors, starting from the
+  /// one it has or a free one. set_connector draws a line as connectors, or with nullopt as a line.
+  void ask_connector_label();
+  /// By value: the id may come from the canvas's selection, which the text's sync replaces.
+  void set_connector(std::string relationship, std::optional<std::string> label);
+  void ask_open_inside();
   /// The text cursor in UTF-8 bytes into the synced text.
   [[nodiscard]] std::size_t caret_byte();
   /// Asks for a name in a dialog, starting from `initial`; `done` gets what was typed.
@@ -127,7 +149,21 @@ class DocumentWindow {
                      restyle();
                    }};
   CanvasView canvas_;
+  /// The side panel right of the canvas, always there so selecting never moves the canvas: a
+  /// scrolling column of panels, the inspector first. Other panels are appended to `panels_`.
+  winrt::Microsoft::UI::Xaml::Controls::ScrollViewer side_;
+  winrt::Microsoft::UI::Xaml::Controls::StackPanel panels_;
+  Inspector inspector_;
+  /// In place of the inspector: why there is nothing to edit (nothing or several items selected).
+  winrt::Microsoft::UI::Xaml::Controls::TextBlock panel_note_;
+  /// The steps of the scenario a sequence view draws, in the side panel below the inspector.
+  StepsPanel steps_;
   winrt::Microsoft::UI::Xaml::Controls::ComboBox views_;
+  /// The current view's notation: the libraries' own drawing first, then each notation the
+  /// document's libraries declare (`notation_refs_`, in the same order after that first entry).
+  /// Shown only when there is one to pick or to take off.
+  winrt::Microsoft::UI::Xaml::Controls::ComboBox notations_;
+  std::vector<std::string> notation_refs_;
   winrt::Microsoft::UI::Xaml::Controls::ToggleMenuFlyoutItem grid_item_;  ///< View › Show Grid
   /// Edit › Indent Size: one item per size in host::kIndentSizes, and the size chosen.
   std::vector<winrt::Microsoft::UI::Xaml::Controls::RadioMenuFlyoutItem> indent_items_;

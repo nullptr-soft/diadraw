@@ -1,0 +1,29 @@
+ok   add er:entity
+ok   add er:entity
+ok   connect entity1 entity2
+ok   select entity1->entity2
+ok   set source-multiplicity 1
+ok   set target-multiplicity 0..*
+ok   set target-multiplicity 2..5
+--- text
+use "er@^1"
+
+// a comment that must survive
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  db = database "Orders"
+  user -> shop "browses"
+  entity1 = er.entity "New entity"
+  entity2 = er.entity "New entity"
+  entity1 -[er.relates]-> entity2
+    source multiplicity "1"
+    target multiplicity "2..5"
+}
+
+view main {
+  include *
+  layout layered direction down
+}
+--- status
+

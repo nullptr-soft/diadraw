@@ -39,8 +39,8 @@
     <pre><code class="language-diadraw">model {
   customer = person "Customer"
   shop = system "Shop" {
-    web = container "Web app" tech "React"
-    db = container "Orders DB" tech "Postgres" shape cylinder
+    web = container "Web app" classifier "React"
+    db = database "Orders DB" classifier "Postgres"
   }
   customer -&gt; shop.web "places order"
   shop.web -&gt; shop.db "writes"

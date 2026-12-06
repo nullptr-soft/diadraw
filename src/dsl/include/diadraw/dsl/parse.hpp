@@ -7,15 +7,23 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "diadraw/base/json.hpp"
 #include "diadraw/dsl/syntax.hpp"
 #include "diadraw/model/operations.hpp"
+
+namespace dd::library {
+struct FactProblem;
+struct UnknownReference;
+}  // namespace dd::library
 
 namespace dd::dsl {
 
@@ -36,15 +44,23 @@ struct Diagnostic {
   int column = 1;
 };
 
-/// One `tech`, `shape`, `tag`, `description`, `style` or `prop` clause of a declaration.
+/// One `classifier`, `shape`, `tag`, `description`, `style` or `prop` clause of a declaration.
 /// (Relationships ignore `shape` and `description`, with a warning, but their clauses are kept.)
 struct ClauseSource {
-  enum class Kind { Technology, Shape, Tag, Description, Style, Prop };
-  Kind kind = Kind::Technology;
+  /// `Multiplicity` is the old `multiplicity "…" "…"` (an error); `SourceEnd` and `TargetEnd` are
+  /// the `source …` and `target …` clauses.
+  enum class Kind {
+    Classifier, Shape, Tag, Description, Style, Prop, Member, Multiplicity, On, In, SourceEnd, TargetEnd, Fact
+  };
+  Kind kind = Kind::Classifier;
   /// The whole clause, keyword included.
   Span span;
-  /// The tag (`tag "x"`) or the property key (`prop "k" "v"`); empty for the others.
+  /// The tag (`tag "x"`), the classifier, a compartment's line, the property key (`prop "k" "v"`)
+  /// or the fact's name (`trigger timer`); for the old `multiplicity`, how many values it has;
+  /// empty for the others.
   std::string key;
+  /// A compartment's line's word, which names its compartment (`attribute`); empty for the others.
+  std::string compartment{};
 };
 
 struct ElementSource {
@@ -90,6 +106,27 @@ struct SelectorSource {
   Span statement;
 };
 
+struct ScenarioSource {
+  Span decl;
+  /// The scenario's name before `=`.
+  Span name;
+  /// The `{ … }` of steps, when it has one.
+  std::optional<Span> body;
+};
+
+/// What names the line of a `route` hint, as written.
+struct RouteSource {
+  /// The quoted id, the name, or `a -> b #2` whole.
+  Span ref;
+  /// For a route by its ends: the ends (`a -> b`), and the `#2` after them when written.
+  std::optional<Span> ends;
+  std::optional<Span> number;
+  /// The number written after `#` (1 when none).
+  int written_number = 1;
+  /// Whether the ends are written from the line's target: a two-way line found from its far end.
+  bool reversed = false;
+};
+
 struct ViewSource {
   Span decl;
   /// The view's id after `view`.
@@ -98,14 +135,21 @@ struct ViewSource {
   std::optional<Span> layout;
   /// One span per hint, in the order of `view.hints`.
   std::vector<Span> hints;
+  /// For each `route` hint, by its index in `hints`: what names the relationship, as written.
+  std::map<std::size_t, RouteSource> routes;
   /// One span per decoration, in the order of `view.decorations`.
   std::vector<Span> decorations;
+  /// The `{ … }` look of each decoration that has one, braces included, in order. Not aligned
+  /// with `decorations`: a decoration without a look, or one the lowering drops, has no entry.
+  std::vector<Span> decoration_looks;
   std::vector<SelectorSource> selectors;
   /// The view's `theme …` statement.
   std::optional<Span> theme;
+  /// The view's `notation …` statement.
+  std::optional<Span> notation;
 };
 
-/// One `key value` line of a `style` block, a theme or a theme's `node` block.
+/// One `key value` line of a `style` block or a theme.
 struct EntrySource {
   std::string key;
   /// The whole entry, key and value.
@@ -120,14 +164,8 @@ struct StyleSource {
   Span body;
   /// Its entries in source order (complete ones only).
   std::vector<EntrySource> entries;
-};
-
-/// A `node kind { … }` block of a theme declaration.
-struct ThemeNodeSource {
-  std::string kind;
-  Span decl;
-  Span body;
-  std::vector<EntrySource> entries;
+  /// The kind or id in the selector (`shop.db`), when it has one.
+  std::optional<Span> kind;
 };
 
 /// A `theme name { … }` declaration, in the order of `model.themes`.
@@ -139,12 +177,27 @@ struct ThemeSource {
   Span body;
   /// The theme-wide `key value` entries.
   std::vector<EntrySource> entries;
-  /// Its `node kind { … }` blocks in source order (several may name one kind).
-  std::vector<ThemeNodeSource> nodes;
+  /// Its `style` rules, in the order of `ThemeDef::rules`.
+  std::vector<StyleSource> rules;
 };
 
-/// A reference to an element (or one of its ports) as the text writes it and the lowering resolved
+/// A `kind name = base { … }` declaration, in the order of `model.kinds`.
+struct KindSource {
+  Span decl;
+  Span name;
+  /// The base after `=`, when written.
+  std::optional<Span> base;
+  Span body;
+  /// The name its `shape` gives, when written (the last one, when written twice); for
+  /// `shape "ellipse"`, the text inside the quotes, which is the name: the lowering refuses a
+  /// quoted shape with escapes or anything but a name in it.
+  std::optional<Span> shape;
+};
+
+/// A reference to an element (a port is one too) as the text writes it and the lowering resolved
 /// it: a relationship's end, a view's `of`, a selector, a hint, a sequence step or a decoration.
+/// A view's `of` can name a scenario: the target is then the scenario's id, whose parts before the
+/// last name the elements it is declared in.
 struct ReferenceSource {
   /// Its parts, one span per dotted part in order (`shop` and `web` in `shop.web`), are
   /// SourceMap::reference_parts[first, first + count).
@@ -153,10 +206,9 @@ struct ReferenceSource {
   /// What it names.
   Endpoint target;
 
-  /// How many parts the target's whole path has: the element's dotted parts, and its port.
+  /// How many parts the target's whole path has: the element's dotted parts.
   [[nodiscard]] std::size_t path_length() const {
-    return static_cast<std::size_t>(std::count(target.element.begin(), target.element.end(), '.')) + 1 +
-           (target.port ? 1 : 0);
+    return static_cast<std::size_t>(std::count(target.element.begin(), target.element.end(), '.')) + 1;
   }
   /// Where written part `j` sits in the target's whole path: a reference writes the path's tail,
   /// so part j is path part j + (path_length - count). Callers check count <= path_length().
@@ -171,15 +223,17 @@ struct SourceMap {
   std::map<RelationshipId, RelationshipSource, std::less<>> relationships;
   std::map<GroupId, GroupSource, std::less<>> groups;
   std::map<ViewId, ViewSource, std::less<>> views;
+  std::map<ElementId, ScenarioSource, std::less<>> scenarios;
   /// `use` statements by alias.
   std::map<std::string, Span, std::less<>> libraries;
   /// The `theme …` statement that sets `model.theme` (the last one).
   std::optional<Span> theme;
-  /// Every top-level `use`, `theme`, `style`, `model` and `view` statement, in source order: where
+  /// Every top-level `use`, `theme`, `kind`, `style`, `model` and `view` statement, in source order: where
   /// new top-level statements go.
   std::vector<Span> statements;
   std::vector<StyleSource> styles;
   std::vector<ThemeSource> themes;
+  std::vector<KindSource> kinds;
   /// Every reference that resolved, in the order the lowering resolved them (not source order).
   std::vector<ReferenceSource> references;
   /// The parts of every reference, one after another (kept flat: one allocation for them all).
@@ -189,6 +243,22 @@ struct SourceMap {
   [[nodiscard]] std::span<const Span> parts(const ReferenceSource& ref) const {
     return std::span<const Span>(reference_parts).subspan(ref.first, ref.count);
   }
+  /// The `style` block at `rule` of `model.styles`, or with `in_theme`, of that theme's rules.
+  [[nodiscard]] const StyleSource* style(std::optional<std::size_t> in_theme, std::size_t rule) const {
+    if (in_theme && *in_theme >= themes.size()) return nullptr;
+    const auto& blocks = in_theme ? themes[*in_theme].rules : styles;
+    return rule < blocks.size() ? &blocks[rule] : nullptr;
+  }
+};
+
+/// What lowering knows besides the source.
+struct ParseOptions {
+  /// The manifests of libraries the document uses that are not built in, by alias. Lowering
+  /// resolves and checks the facts of their kinds as it does the built-in libraries' (a host that
+  /// passes them here need not report library::fact_problems for them).
+  std::function<const Json*(std::string_view alias)> libraries;
+  /// What their kinds are built on, for the facts a kind inherits.
+  KindBaseResolver kind_bases;
 };
 
 struct ParseResult {
@@ -199,10 +269,41 @@ struct ParseResult {
   /// The operations that build `model` from an empty model, in order.
   std::vector<Operation> operations;
   Tree tree;
+  /// What it was parsed with: dsl::update_source parses its patches the same way.
+  ParseOptions options;
 };
+
 
 /// Parses DiaDraw source into a model. Never fails: problems become diagnostics.
 ParseResult parse(std::string_view source);
+ParseResult parse(std::string_view source, const ParseOptions& options);
+
+/// What a host parses with for the libraries a text uses: given its `use` lines as lowering reads
+/// them (never empty), the options for those libraries, or nullopt when lowering knows them all.
+using OptionsForUses = std::function<std::optional<ParseOptions>(const std::vector<LibraryUse>& uses)>;
+/// Parses with the options `options_for` gives for the text's `use` lines, asked once they are
+/// read: one parse however the libraries turn out.
+ParseResult parse(std::string_view source, const OptionsForUses& options_for);
+
+/// Where the fact at index `fact` of an element's (or with `relationship`, a relationship's)
+/// `facts` is written: the clause of its value at index `value`, or its first clause. For
+/// placing a library::FactProblem.
+std::optional<Span> fact_clause_span(const ParseResult& parsed, std::string_view owner, bool relationship,
+                                     std::size_t fact, std::optional<std::size_t> value = std::nullopt);
+/// Where a library::UnknownReference is written: a style block's selector (or its `shape` entry),
+/// a relationship's arrow, a `kind` declaration's base or shape, or an element's kind or `shape`
+/// clause. Nullopt when the source map has no such place.
+std::optional<Span> reference_span(const ParseResult& parsed, const library::UnknownReference& u);
+
+/// A library::FactProblem as a diagnostic at its clause `at` says it: a fact its kind does not
+/// declare, with no declared fact close to it, on a line of its own, may be a statement written
+/// wrong, which the message then says, and when its value is a kind (`b person`, `b flow.task`)
+/// it is a declaration missing its `=`, an error (missing_equals_message). Lowering checks the
+/// kinds whose facts it knows, hosts those of libraries on disk. `in_use` is the model's
+/// kinds_in_use, for a caller with many problems.
+std::pair<Severity, std::string> fact_problem_message(std::string_view source, const Model& model, Span at,
+                                                      const library::FactProblem& problem,
+                                                      const NameSet* in_use = nullptr);
 
 // ── Text helpers shared with print and patch ─────────────────────────────────────────────────
 
@@ -217,11 +318,18 @@ std::string quote(std::string_view text);
 /// `quote(text)` instead: text in which every line starts with blanks (they would read back as
 /// indentation), a line of only blanks, `"""` or a carriage return.
 std::string quote_lines(std::string_view text, std::string_view indent);
-/// Parses `key=value;key=value` (draw.io style); empty values are kept.
+/// Parses `key=value;key=value` (draw.io style); empty values are kept, and `true` and `false`
+/// are read as `1` and `0`, as draw.io writes them.
 Style parse_style_text(std::string_view text);
 std::string print_style_text(const Style& style);
 /// A `style` block value as written: bare when it is a number or a word, quoted otherwise.
 std::string print_style_value(std::string_view value);
+/// One `key value` entry of a block: an on-off key's `1` and `0` as `true` and `false`, any other
+/// value as print_style_value writes it.
+std::string print_style_entry(std::string_view key, std::string_view value);
+/// A look as the entries of a block write it on one line, `fontSize 18 bold true`, without the
+/// braces (print_style_entry for each).
+std::string print_style_entries(const Style& style);
 /// The id a relationship gets from its endpoints; `index` disambiguates parallel edges.
 std::string relationship_id(const Endpoint& source, const Endpoint& target, int index = 1);
 

@@ -16,7 +16,7 @@ namespace dd::lsp {
 struct Symbol {
   std::string name;
   std::string detail;
-  std::string kind;  ///< `element`, `view`, `group` or `model`
+  std::string kind;  ///< `element`, `scenario`, `view`, `group` or `model`
   dsl::Span range;
   dsl::Span selection;
   std::vector<Symbol> children;

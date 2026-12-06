@@ -1,26 +1,35 @@
 #include "diadraw/dsl/syntax.hpp"
 
+#include "diadraw/model/model.hpp"
+
 #include <algorithm>
 #include <array>
 #include <unordered_map>
+#include <utility>
+
+#include "diadraw/model/model.hpp"
 
 namespace dd::dsl {
 
 std::string_view node_name(NodeType type) {
-  static constexpr std::array<std::string_view, static_cast<std::size_t>(NodeType::Rotate) + 1> kNames{
+  static constexpr std::array<std::string_view, static_cast<std::size_t>(NodeType::NotationDecl) + 1> kNames{
       "Identifier", "String",        "Number",      "Keyword",     "Punct",        "⚠",
       "Document",   "UseDecl",       "ModelBlock",  "ModelBody",   "ElementDecl",  "Relationship",
-      "Arrow",      "Group",         "Port",        "PortSide",    "Technology",   "Shape",
+      "Arrow",      "Group",         "Port",        "PortSide",    "Classifier",   "Shape",
       "Tag",        "Description",   "StyleProp",   "Prop",        "Name",         "ElementKind",
       "Label",      "QualifiedName", "ViewBlock",   "ViewBody",    "Include",      "Exclude",
       "Wildcard",   "LayoutStmt",    "Algorithm",   "DirectionOption", "Direction", "SpacingOption",
       "Pin",        "Size",          "Coord",       "Route",       "Exit",         "Entry",
-      "Placement",  "Align",         "Axis",        "Order",       "Sequence",     "SeqBody",
+      "Placement",  "Align",         "Axis",        "Order",       "Scenario",     "SeqBody",
       "Message",    "MessageArrow",  "Activate",    "Deactivate",  "SeqNote",      "NoteOver",
       "NoteSide",   "Divider",       "Delay",       "Ref",         "Autonumber",   "Frame",
       "Else",       "FrameKind",     "ThemeDecl",   "StyleBlock",  "StyleSelector", "StyleBody",
       "StyleDecl",  "ThemeDef",      "ThemeBase",   "ThemeBody",   "ThemeNode",
       "ViewNote",   "ViewText",      "ViewBox",     "Around",       "Resize",       "Rotate",
+      "RouteIndex", "ViewSelector",  "KindDef",     "KindBase",    "KindBody",
+      "Member",     "Compartment",   "Multiplicity", "On",          "End",          "EndFact",
+      "In",         "Gate",          "Destroy",     "Coregion",    "Continuation", "Invariant",
+      "TimeConstraint", "DurationConstraint", "GeneralOrder", "Connector", "Fact", "NotationDecl",
   };
   return kNames[static_cast<std::size_t>(type)];
 }
@@ -165,7 +174,7 @@ void lex(std::string_view s, std::vector<Token>& tokens, std::vector<Comment>& c
       continue;
     }
     bool matched = false;
-    for (std::string_view p : {"-->", "->>", "<->", "->", "{", "}", "=", ".", ",", "*"}) {
+    for (std::string_view p : {"<-[", "]->", "-[", "-->", "->>", "<->", "->", "{", "}", "=", ".", ",", "**", "*", "#", "[", "]"}) {
       if (s.compare(i, p.size(), p) == 0) {
         i += p.size();
         push(Tok::Punct, start, i);
@@ -201,6 +210,8 @@ class Parser {
         statement(doc, {theme_defines() ? &Parser::theme_def : &Parser::theme_decl});
       } else if (at_kw("style")) {
         statement(doc, {&Parser::style_block});
+      } else if (at_kw("kind") && at_ident(1)) {
+        statement(doc, {&Parser::kind_def});
       } else {
         // A stray `}` stops error skipping (it closes blocks elsewhere), so take it on its own.
         std::size_t before = pos_;
@@ -229,6 +240,16 @@ class Parser {
   [[nodiscard]] bool at_number(std::size_t ahead = 0) const { return tok(ahead).kind == Tok::Number; }
   [[nodiscard]] bool at_kw(std::string_view word, std::size_t ahead = 0) const {
     return at_ident(ahead) && text(tok(ahead)) == word;
+  }
+  /// Whether a line break comes between two tokens, `a` before `b`.
+  [[nodiscard]] bool break_between(const Token& a, const Token& b) const {
+    return s_.substr(a.to, b.from - a.to).find('\n') != std::string_view::npos;
+  }
+  /// Whether no line break comes between the current token and the one `ahead` of it.
+  [[nodiscard]] bool same_line(std::size_t ahead) const {
+    for (std::size_t k = 1; k <= ahead; ++k)
+      if (break_between(tok(k - 1), tok(k))) return false;
+    return true;
   }
   [[nodiscard]] bool at_punct(std::string_view p, std::size_t ahead = 0) const {
     return tok(ahead).kind == Tok::Punct && text(tok(ahead)) == p;
@@ -355,15 +376,16 @@ class Parser {
     parent.children.push_back(std::move(e));
   }
 
-  /// Skips input up to the end of the block, or the next line that starts a statement here.
-  void skip_error(Node& parent, StartTest starts) {
+  /// Skips input up to the end of the block, or the next line that starts a statement here (or,
+  /// in the body of a `block`, a top-level statement: see top_level_interrupts).
+  void skip_error(Node& parent, StartTest starts, std::optional<NodeType> block = std::nullopt) {
     Node e = open(NodeType::Error);
     std::size_t line_of_prev = 0;
     bool first = true;
     while (!at_end() && !at_punct("}")) {
       if (!first) {
         bool new_line = s_.find('\n', line_of_prev) < tok().from;
-        if (new_line && (this->*starts)()) break;
+        if (new_line && ((this->*starts)() || (block && top_level_interrupts(*block)))) break;
       }
       first = false;
       line_of_prev = tok().to;
@@ -375,12 +397,50 @@ class Parser {
 
   // ── Top level ──
 
+  /// Whether a line break separates the current token from the one before it.
+  [[nodiscard]] bool at_line_start() const {
+    if (pos_ == 0) return true;
+    return break_between(toks_[pos_ - 1], tok());
+  }
+  [[nodiscard]] bool at_top_level_keyword() const {
+    return at_any_kw({"use", "model", "view", "theme", "style", "kind"});
+  }
+
+  /// In the body of a `block`: whether the current line starts a top-level statement, which means
+  /// a `}` is missing above it. The block then ends there, so the statement still parses. A view's
+  /// own `theme x` is the one such line a block takes; no block holds a key or a name that starts
+  /// a top-level statement.
+  bool top_level_interrupts(NodeType block) {
+    // A view's `theme name` and a theme's indented `style` rules are statements of the block; a
+    // `style` at the start of its line is the document's, after a theme left open.
+    return at_line_start() && at_top_level_keyword() &&
+           !(block == NodeType::ViewBody && at_kw("theme") && !theme_defines()) &&
+           !(block == NodeType::ThemeBody && at_kw("style") && !at_column_zero()) && starts_top_level();
+  }
+
+  /// Whether the current token starts its line, with no indentation before it.
+  [[nodiscard]] bool at_column_zero() const {
+    const std::size_t from = tok().from;
+    return from == 0 || s_[from - 1] == '\n';
+  }
+
+  /// Memoised per token: a speculative parse of one unclosed block runs into the next block and
+  /// asks again there, so without the memo a run of unclosed blocks takes quadratic time.
   bool starts_top_level() {
+    auto it = top_level_memo_.find(pos_);
+    if (it != top_level_memo_.end()) return it->second;
+    bool ok = starts_top_level_uncached();
+    top_level_memo_.emplace(pos_, ok);
+    return ok;
+  }
+
+  bool starts_top_level_uncached() {
     if (at_kw("use")) return would_parse(&Parser::use_decl);
     if (at_kw("model")) return would_parse(&Parser::model_block);
     if (at_kw("view")) return would_parse(&Parser::view_block);
     if (at_kw("theme")) return would_parse(theme_defines() ? &Parser::theme_def : &Parser::theme_decl);
     if (at_kw("style")) return would_parse(&Parser::style_block);
+    if (at_kw("kind") && at_ident(1)) return would_parse(&Parser::kind_def);
     return false;
   }
 
@@ -423,6 +483,13 @@ class Parser {
     return ok;
   }
 
+  bool notation_decl(Node& parent) {
+    Node n = open(NodeType::NotationDecl);
+    bool ok = keyword(n, "notation") && qualified_name(n);
+    close(parent, std::move(n));
+    return ok;
+  }
+
   /// At `theme`: whether a declaration (`theme name {` or `theme name extends …`) follows.
   [[nodiscard]] bool theme_defines() const {
     if (!at_kw("theme") || !at_ident(1)) return false;
@@ -445,13 +512,54 @@ class Parser {
     return ok;
   }
 
-  bool starts_theme_item() { return starts_style_decl() || (at_kw("node") && at_ident(1)); }
+  bool starts_theme_item() { return at_kw("style") || starts_style_decl() || (at_kw("node") && at_ident(1)); }
 
+  /// A theme-wide `key value`, or a `style` rule. `node kind { … }` is the old spelling of a rule,
+  /// read so the lowering can say what to write.
   bool theme_item(Node& parent) {
+    if (at_kw("style") && !at_string(1) && !at_number(1)) return style_block(parent);
     if (at_kw("node") && at_ident(1) && !at_string(2) && !at_number(2) && !at_ident(2)) {
       Node n = open(NodeType::ThemeNode);
       leaf(n, NodeType::Keyword);
       bool ok = name(n) && body(n, NodeType::StyleBody, &Parser::style_decl, &Parser::starts_style_decl);
+      close(parent, std::move(n));
+      return ok;
+    }
+    return style_decl(parent);
+  }
+
+  // ── Kinds ──
+
+  /// `kind name (= base)? { item* }`, the base built in, a library's or another declared kind.
+  bool kind_def(Node& parent) {
+    Node n = open(NodeType::KindDef);
+    bool ok = keyword(n, "kind") && name(n);
+    if (ok && at_punct("=")) {
+      Node base = open(NodeType::KindBase);
+      punct(base, "=");
+      ok = at_ident() ? element_kind(base) : missing(base);
+      close(n, std::move(base));
+    }
+    ok = ok && body(n, NodeType::KindBody, &Parser::kind_item, &Parser::starts_kind_item);
+    close(parent, std::move(n));
+    return ok;
+  }
+
+  bool starts_kind_item() { return (at_kw("shape") && at_ident(1)) || starts_style_decl(); }
+
+  /// `shape name` (a base shape or `alias.shape`), `compartment name`, or a style's `key value`.
+  bool kind_item(Node& parent) {
+    if (at_kw("compartment") && at_ident(1) && !at_punct(".", 2)) {
+      Node n = open(NodeType::Compartment);
+      leaf(n, NodeType::Keyword);
+      bool ok = name(n);
+      close(parent, std::move(n));
+      return ok;
+    }
+    if (at_kw("shape") && at_ident(1)) {
+      Node n = open(NodeType::Shape);
+      leaf(n, NodeType::Keyword);
+      bool ok = qualified_name(n);
       close(parent, std::move(n));
       return ok;
     }
@@ -466,20 +574,27 @@ class Parser {
     return ok;
   }
 
-  /// `*`, `relationship` or an element kind, then an optional `tag "…"`; or just `tag "…"`.
+  /// `*`, `relationship` with an optional relationship kind, or an element kind, then an
+  /// optional `tag "…"`; or just `tag "…"`.
   bool style_selector(Node& parent) {
     Node n = open(NodeType::StyleSelector);
     bool ok = true;
-    bool tag_only = at_kw("tag") && at_string(1);
+    // `tag` is a keyword here, its string written or not yet.
+    bool tag_only = at_kw("tag");
     if (!tag_only) {
-      if (at_punct("*"))
+      if (at_punct("*")) {
         wrapped(n, NodeType::Wildcard, NodeType::Punct);
-      else if (at_kw("relationship"))
+      } else if (at_kw("relationship")) {
         leaf(n, NodeType::Keyword);
-      else if (at_ident())
-        wrapped(n, NodeType::ElementKind, NodeType::Identifier);
-      else
+        // A kind, unless the tag comes next or the next line starts a statement (`style
+        // relationship` being typed).
+        if (at_ident() && !at_kw("tag") && !(at_line_start() && at_top_level_keyword()))
+          ok = qualified_name(n, NodeType::ElementKind);
+      } else if (at_ident()) {
+        ok = qualified_name(n, NodeType::ElementKind);
+      } else {
         ok = missing(n);
+      }
     }
     if (ok && at_kw("tag")) {
       Node tag = open(NodeType::Tag);
@@ -493,7 +608,7 @@ class Parser {
 
   bool starts_style_decl() { return at_ident() && (at_ident(1) || at_string(1) || at_number(1)); }
 
-  /// `key value`, the value a string, a number or a word.
+  /// `key value`, the value a string, a number, a word or a dotted name (`shape acme.queue`).
   bool style_decl(Node& parent) {
     if (!at_ident()) return false;
     Node n = open(NodeType::StyleDecl);
@@ -503,6 +618,8 @@ class Parser {
       leaf(n, NodeType::String);
     else if (at_number())
       leaf(n, NodeType::Number);
+    else if (at_ident() && at_punct(".", 1))
+      ok = qualified_name(n);  // `shape c4.database`
     else if (at_ident())
       leaf(n, NodeType::Identifier);
     else
@@ -519,9 +636,17 @@ class Parser {
     return true;
   }
 
-  bool qualified_name(Node& parent) {
+  /// A name on the same line as what comes before it: a step that ends in a name does not take
+  /// its name from the next line.
+  bool name_on_line(Node& parent) { return at_line_start() ? missing(parent) : name(parent); }
+  /// The same for a qualified name (`activate web`, `destroy shop.session`).
+  bool qualified_name_on_line(Node& parent) { return at_line_start() ? missing(parent) : qualified_name(parent); }
+
+  /// `name` or `a.b.c`, as a node of `type`: a QualifiedName, or the ElementKind a style
+  /// selector names a kind or an element's id with (told apart once the model is known).
+  bool qualified_name(Node& parent, NodeType type = NodeType::QualifiedName) {
     if (!at_ident()) return missing(parent);
-    Node n = open(NodeType::QualifiedName);
+    Node n = open(type);
     leaf(n, NodeType::Identifier);
     bool ok = true;
     while (at_punct(".")) {
@@ -562,13 +687,15 @@ class Parser {
     }
     bool ok = true;
     while (!at_end() && !at_punct("}")) {
+      // A line that starts a top-level statement ends the block (see top_level_interrupts).
+      if (top_level_interrupts(type)) break;
       std::size_t before = pos_;
       if (!(this->*item)(n)) {
         if (speculative_ > 0) {
           ok = false;
           break;
         }
-        if (pos_ == before) skip_error(n, starts);
+        if (pos_ == before) skip_error(n, starts, type);
       }
     }
     ok = ok && punct(n, "}");
@@ -597,6 +724,9 @@ class Parser {
     if (at_named_relationship()) return statement(parent, {&Parser::relationship});
     if (at_kw("group")) return statement(parent, {&Parser::group, &Parser::element_decl, &Parser::relationship});
     if (at_kw("port")) return statement(parent, {&Parser::port, &Parser::element_decl, &Parser::relationship});
+    // `login = scenario "…" { … }`: steps, not children, in the braces (`scenario.x` is a library's kind).
+    if (at_punct("=", 1) && at_ident(2) && text(tok(2)) == "scenario" && !at_punct(".", 3))
+      return statement(parent, {&Parser::scenario});
     if (at_punct("=", 1)) return statement(parent, {&Parser::element_decl, &Parser::relationship});
     return statement(parent, {&Parser::relationship, &Parser::element_decl});
   }
@@ -640,7 +770,28 @@ class Parser {
     if (!at_ident() || !at_punct("=", 1) || !at_ident(2)) return false;
     std::size_t i = 3;
     while (at_punct(".", i) && at_ident(i + 1)) i += 2;
-    return at_punct("->", i) || at_punct("-->", i) || at_punct("<->", i);
+    return at_arrow(i);
+  }
+
+  /// A relationship's arrow at token `ahead`: `->`, `->>`, `<->`, `-[kind]->`, `<-[kind]->`, or
+  /// `-->`, which lowering reports (it is a sequence's reply).
+  [[nodiscard]] bool at_arrow(std::size_t ahead = 0) const {
+    return at_punct("->", ahead) || at_punct("->>", ahead) || at_punct("-->", ahead) || at_punct("<->", ahead) ||
+           at_punct("-[", ahead) || at_punct("<-[", ahead);
+  }
+
+  /// The arrow at_arrow found, as an Arrow node: its puncts and, between `-[` and `]->`, the
+  /// kind's name.
+  bool arrow(Node& parent) {
+    if (!at_punct("-[") && !at_punct("<-[")) {
+      wrapped(parent, NodeType::Arrow, NodeType::Punct);
+      return true;
+    }
+    Node n = open(NodeType::Arrow);
+    leaf(n, NodeType::Punct);
+    bool ok = qualified_name(n) && punct(n, "]->");
+    close(parent, std::move(n));
+    return ok;
   }
 
   /// `(Name "=")? QName Arrow QName Label? Property*`
@@ -650,8 +801,8 @@ class Parser {
     if (at_ident() && at_punct("=", 1)) ok = name(n) && punct(n, "=");
     ok = ok && qualified_name(n);
     if (ok) {
-      if (at_punct("->") || at_punct("-->") || at_punct("<->"))
-        wrapped(n, NodeType::Arrow, NodeType::Punct);
+      if (at_arrow())
+        ok = arrow(n);
       else
         ok = missing(n);
     }
@@ -665,29 +816,177 @@ class Parser {
   }
 
   void properties(Node& n) {
-    while (at_any_kw({"tech", "shape", "tag", "description", "style", "prop"})) {
-      if (!attempt(n, &Parser::property)) break;
+    for (;;) {
+      const bool end = at_end_clause() || at_stray_fact();
+      if (end || at_any_kw({"classifier", "shape", "tag", "description", "style", "prop"}) || at_clause_keyword() ||
+          at_member()) {
+        if (!attempt(n, end ? &Parser::end_clause : &Parser::property)) break;
+      } else if (at_fact_clause() || at_bare_fact()) {
+        // A compartment's line whose word the kind declares as a fact is made one by lowering.
+        if (!attempt(n, &Parser::fact)) break;
+      } else {
+        break;
+      }
     }
+  }
+
+  /// An end's fact written without its end (`a -> b composite`): read as an end, so lowering can
+  /// show the `source …` or `target …` to write.
+  [[nodiscard]] bool at_stray_fact() const {
+    if (!at_any_kw({"navigable", "not", "composite", "shared", "owned", "qualifier"})) return false;
+    // On a line of its own it may be a name that starts the next statement (`shared = …`,
+    // `owned <- a`): a fact there is followed by the line's end, more facts or a text.
+    if (!at_line_start()) return true;
+    return !same_line(1) || tok(1).kind == Tok::End || at_punct("}", 1) || at_ident(1) || at_string(1);
+  }
+
+  /// `source` or `target` as a clause. Each is a name elsewhere, so on a line of its own followed
+  /// by `=`, `.` or an arrow it starts the next statement instead (`source = queue`, `target -> db`).
+  [[nodiscard]] bool at_end_clause() const {
+    if (!at_any_kw({"source", "target"})) return false;
+    if (!at_line_start()) return true;
+    return !at_punct("=", 1) && !at_punct(".", 1) && !at_arrow(1);
+  }
+
+  /// `("source" | "target") String? EndFact*`: an end's role and its facts, all on the line of
+  /// the keyword, so the next line always starts a clause or a statement of its own.
+  /// Whatever else is on the line goes in as a fact too, a word or a text, for lowering to say
+  /// what it should be (a misspelt fact, a role after the facts); the words that start another
+  /// clause end the end. A stray fact's End has no `source` or `target` keyword.
+  bool end_clause(Node& parent) {
+    Node n = open(NodeType::End);
+    // A stray fact may stand on a line of its own: its first word is read wherever it is.
+    bool first = !at_any_kw({"source", "target"});
+    if (!first) leaf(n, NodeType::Keyword);
+    if (!first && at_string() && !at_line_start()) leaf(n, NodeType::String);
+    while (!at_end() && (first || !at_line_start()) && (at_string() || (at_ident() && !at_clause_word()))) {
+      first = false;
+      Node fact = open(NodeType::EndFact);
+      if (at_string()) {
+        leaf(fact, NodeType::String);
+      } else {
+        const bool known = at_any_kw({"multiplicity", "navigable", "not", "composite", "shared", "owned", "qualifier"});
+        // A misspelt fact keeps the text written with it (`multiplicty "1"`).
+        const bool with_text = at_any_kw({"multiplicity", "qualifier"}) || !known;
+        const bool negated = at_kw("not");
+        leaf(fact, NodeType::Keyword);
+        if (negated && !at_line_start() && at_kw("navigable")) leaf(fact, NodeType::Keyword);
+        if (with_text && !at_line_start() && at_string()) leaf(fact, NodeType::String);
+      }
+      close(n, std::move(fact));
+    }
+    close(parent, std::move(n));
+    return true;
+  }
+
+  /// A fact clause: a name, then its one value on the same line (`trigger timer`, `condition
+  /// "approved"`, `initiator shop.buyer`). Which names a kind has is the library's to say, so any
+  /// name is one here. At the start of a line it is one when the line goes on with clauses or
+  /// ends (`party a party b`, `loop standard tag "x"`), and not when it reads as a statement: one
+  /// of the model body's own (`port p`, `group "…"`) or a top-level one, or a name and a kind
+  /// followed by a label, `=`, an arrow or a body (`b person "B"` is a declaration missing its
+  /// `=`, reported as one).
+  [[nodiscard]] bool at_fact_clause() const {
+    if (!at_ident() || !(at_ident(1) || at_string(1))) return false;
+    if (break_between(tok(), tok(1))) return false;  // a value on the next line: a statement starts there
+    if (!at_line_start()) return true;
+    if (at_top_level_keyword() || at_any_kw({"port", "group"})) return false;
+    std::size_t end = 2;  // past the value, a qualified name whole
+    if (at_ident(1))
+      while (at_punct(".", end) && at_ident(end + 1) && same_line(end + 1)) end += 2;
+    return line_ends_before(end) || at_ident(end);  // the end of the line, or the next clause
+  }
+
+  /// A fact's name with its value missing: a name after the declaration's head, on its line, that
+  /// ends the line (`task = flow.task "T" loop`). Lowering says what it takes. On a line of its
+  /// own a word is a declaration being typed, so it is not one there.
+  [[nodiscard]] bool at_bare_fact() const { return at_ident() && !at_line_start() && line_ends_before(1); }
+
+  /// Whether the line ends before the token `ahead`: a line break, a `}` or the end comes there.
+  [[nodiscard]] bool line_ends_before(std::size_t ahead) const {
+    return tok(ahead).kind == Tok::End || at_punct("}", ahead) || break_between(tok(ahead - 1), tok(ahead));
+  }
+
+  bool fact(Node& parent) {
+    const bool bare = at_bare_fact();
+    Node n = open(NodeType::Fact);
+    wrapped(n, NodeType::Name, NodeType::Identifier);
+    bool ok = true;
+    if (at_string())
+      leaf(n, NodeType::String);
+    else if (!bare)  // a bare one's missing value lowering reports
+      ok = qualified_name(n);
+    close(parent, std::move(n));
+    return ok;
+  }
+
+  /// A word that starts a clause of its own, which ends an end's facts. A compartment's word is
+  /// not one: a line has no compartments, so on an end's line it reads as a fact the end does not
+  /// say, whichever compartment it names.
+  [[nodiscard]] bool at_clause_word() const {
+    return at_any_kw({"classifier", "shape", "tag", "description", "style", "prop", "on", "in", "source", "target"});
+  }
+
+  /// `multiplicity`, `on` or `in` as a clause. Each is a name elsewhere, so on a line of its own
+  /// followed by `=`, `.` or an arrow it starts the next statement instead (`on = process`,
+  /// `on -> db`).
+  [[nodiscard]] bool at_clause_keyword() const {
+    if (!at_any_kw({"multiplicity", "on", "in"})) return false;
+    if (!at_line_start()) return true;
+    return !at_punct("=", 1) && !at_punct(".", 1) && !at_arrow(1);
+  }
+
+  /// A line of a compartment: its word and a string (`attribute "id: UUID"`, `literal "RED"`).
+  /// `group "…" {` starts a statement instead, and the clauses above have words of their own.
+  /// No compartment is named after a statement's word (`use "…"` after a block left open ends
+  /// it) or a style key (a look written on the declaration, reported with the rest of the line).
+  [[nodiscard]] bool at_member() const {
+    return at_ident() && at_string(1) && is_compartment_name(text(tok()));
   }
 
   bool property(Node& parent) {
     auto word = text(tok());
-    NodeType type = word == "tech"          ? NodeType::Technology
-                    : word == "shape"       ? NodeType::Shape
-                    : word == "tag"         ? NodeType::Tag
-                    : word == "description" ? NodeType::Description
-                    : word == "style"       ? NodeType::StyleProp
-                                            : NodeType::Prop;
+    NodeType type = word == "classifier"     ? NodeType::Classifier
+                    : word == "shape"        ? NodeType::Shape
+                    : word == "tag"          ? NodeType::Tag
+                    : word == "description"  ? NodeType::Description
+                    : word == "style"        ? NodeType::StyleProp
+                    : word == "prop"         ? NodeType::Prop
+                    : word == "multiplicity" ? NodeType::Multiplicity
+                    : word == "on"           ? NodeType::On
+                    : word == "in"           ? NodeType::In
+                                             : NodeType::Member;
     Node n = open(type);
     leaf(n, NodeType::Keyword);
     bool ok;
-    if (type == NodeType::Shape)
+    if ((type == NodeType::On || type == NodeType::In) && (at_end() || at_line_start()))
+      ok = true;  // its names end with its line, as a list's do: lowering says what is missing
+    else if (type == NodeType::In)
+      ok = group_names(n);
+    else if (type == NodeType::Shape || type == NodeType::On)
       ok = qualified_name(n);
-    else if (type == NodeType::Prop)
+    else if (type == NodeType::Multiplicity) {
+      // The old spelling, with any of its values: lowering shows the ends to write.
+      for (int i = 0; i < 2 && !at_line_start() && at_string(); ++i) leaf(n, NodeType::String);
+      ok = true;
+    } else if (type == NodeType::Prop)
       ok = string_leaf(n) && string_leaf(n);
     else
       ok = string_leaf(n);
     close(parent, std::move(n));
+    return ok;
+  }
+
+  /// The names after `in`: one at least, then more on the same line until a clause starts
+  /// (`in finance europe tag "x"`).
+  bool group_names(Node& n) {
+    bool ok = qualified_name(n);
+    // A clause's word or an end's fact ends the list (the printer writes a top-level such group
+    // first, a nested one by a longer path), unless a `.` follows: no clause goes on with one, so
+    // `source.x` is a group's full id.
+    while (ok && at_ident() && !at_line_start() && !(ends_a_group_list(text(tok())) && !at_punct(".", 1)) &&
+           !at_member())
+      ok = qualified_name(n);
     return ok;
   }
 
@@ -703,7 +1002,7 @@ class Parser {
     bool ok = keyword(n, "port") && name(n);
     // `port p north`, unless `north` starts the next statement (`north = …`, `north -> …`).
     if (ok && at_any_kw({"north", "south", "east", "west"}) && !at_punct("=", 1) &&
-        !at_punct(".", 1) && !at_punct("->", 1) && !at_punct("-->", 1) && !at_punct("<->", 1)) {
+        !at_punct(".", 1) && !at_arrow(1)) {
       wrapped(n, NodeType::PortSide, NodeType::Keyword);
     }
     close(parent, std::move(n));
@@ -718,8 +1017,8 @@ class Parser {
 
   static bool is_view_keyword(std::string_view w) {
     return w == "include" || w == "exclude" || w == "layout" || w == "pin" || w == "align" ||
-           w == "order" || w == "route" || w == "sequence" || w == "theme" || w == "note" ||
-           w == "text" || w == "box" || w == "size" || w == "rotate";
+           w == "order" || w == "route" || w == "autonumber" || w == "theme" || w == "notation" || w == "note" ||
+           w == "text" || w == "box" || w == "size" || w == "rotate" || w == "connector";
   }
 
   bool starts_view_item() {
@@ -735,24 +1034,47 @@ class Parser {
                    : w == "align"                   ? &Parser::align
                    : w == "order"                   ? &Parser::order
                    : w == "route"                   ? &Parser::route
+                   : w == "connector"               ? &Parser::connector
                    : w == "size"                    ? &Parser::resize
                    : w == "rotate"                  ? &Parser::rotate
-                   : w == "sequence"                ? &Parser::sequence
+                   : w == "autonumber"              ? &Parser::autonumber
                    : w == "theme"                   ? &Parser::theme_decl
+                   : w == "notation"                ? &Parser::notation_decl
                    : w == "note" || w == "text" || w == "box" ? &Parser::decoration
                                                     : nullptr;
     if (!p) return false;
     return statement(parent, {p});
   }
 
-  /// A name in a list ends where a view statement starts: the keyword reading wins.
-  bool list_continues(std::initializer_list<std::string_view> stop_words = {}) {
+  /// A list of names ends with its line, so a mistyped statement on the next line (`pinn a below
+  /// b`) is not read as more names, even after a bare `include`. On its line, a name ends the list
+  /// where a view statement starts (the keyword reading wins), except the list's `first` name,
+  /// which is always a name (`include layout web` lists two elements).
+  bool list_continues(std::initializer_list<std::string_view> stop_words = {}, bool first = false) {
     if (!at_ident()) return false;
+    // A list ends with its line, from its first name on.
+    if (at_line_start()) return false;
     auto w = text(tok());
     for (auto s : stop_words)
       if (w == s) return false;
+    if (first) return true;
+    // In a list, `route x` is the element `route` unless a route follows: `include api route db`
+    // lists three names, as it did before routes took names.
+    if (w == "route" && at_ident(1) && !route_ahead()) return true;
+    // `connector x` likewise, unless its label in quotes follows: `include a connector b`.
+    if (w == "connector" && !at_string(1)) return true;
     if (is_view_keyword(w) && view_item_here()) return false;
     return true;
+  }
+
+  /// After `route`: a qualified name, then an arrow (`route a.b -> c`) or the bend points, exit or
+  /// entry (`route pay via 1, 2`), which a list of names never has.
+  [[nodiscard]] bool route_ahead() const {
+    std::size_t i = 1;
+    while (at_ident(i) && at_punct(".", i + 1)) i += 2;
+    if (!at_ident(i)) return false;
+    if (at_arrow(i + 1)) return true;
+    return (at_kw("via", i + 1) || at_kw("from", i + 1) || at_kw("to", i + 1)) && at_number(i + 2);
   }
 
   /// Whether a view statement parses at the current token. Memoised: lists check it at every
@@ -765,6 +1087,8 @@ class Parser {
     return ok;
   }
 
+  /// `include` or `exclude`, then selectors: `*`, `**` (with the scope's neighbours), an element or a kind (`container`), a kind and
+  /// a tag (`container tag "x"`), or a tag (`tag "x"`), as style blocks select.
   bool selection(Node& parent) {
     bool include = at_kw("include");
     Node n = open(include ? NodeType::Include : NodeType::Exclude);
@@ -772,12 +1096,48 @@ class Parser {
     int count = 0;
     bool ok = true;
     while (true) {
-      if (at_punct("*")) {
+      if (at_line_start()) break;  // a list ends with its line, the first name's too
+      if (at_punct("*") || at_punct("**")) {
         wrapped(n, NodeType::Wildcard, NodeType::Punct);
-      } else if (list_continues()) {
-        if (!qualified_name(n)) {
+      } else if (at_kw("tag")) {
+        // `tag` is a keyword here as in a style rule: nothing can be called `tag`.
+        Node sel = open(NodeType::ViewSelector);
+        bool tagged = selector_tag(sel);
+        close(n, std::move(sel));
+        if (!tagged) {
           ok = false;
           break;
+        }
+      } else if (list_continues({}, count == 0)) {
+        // A `tag` on the next line starts a statement: the list ends with its line.
+        if (!(at_kw("tag", 1) && same_line(1)) && !at_punct(".", 1)) {
+          if (!qualified_name(n)) {
+            ok = false;
+            break;
+          }
+        } else {
+          // A name followed by `tag "…"` is a kind; a dotted one (`c4.container tag "x"`) too.
+          std::size_t i = 1;
+          while (at_punct(".", i) && at_ident(i + 1)) i += 2;
+          if (!(at_kw("tag", i) && same_line(i))) {
+            if (!qualified_name(n)) {
+              ok = false;
+              break;
+            }
+          } else {
+            Node sel = open(NodeType::ViewSelector);
+            if (!qualified_name(sel)) {
+              close(n, std::move(sel));
+              ok = false;
+              break;
+            }
+            bool tagged = selector_tag(sel);
+            close(n, std::move(sel));
+            if (!tagged) {
+              ok = false;
+              break;
+            }
+          }
         }
       } else {
         break;
@@ -786,6 +1146,15 @@ class Parser {
     }
     if (ok && count == 0) ok = missing(n);
     close(parent, std::move(n));
+    return ok;
+  }
+
+  /// `tag "…"` into a selector, at `tag`; false when the text in quotes is missing.
+  bool selector_tag(Node& sel) {
+    Node tag = open(NodeType::Tag);
+    leaf(tag, NodeType::Keyword);
+    bool ok = string_leaf(tag);
+    close(sel, std::move(tag));
     return ok;
   }
 
@@ -867,10 +1236,13 @@ class Parser {
     return ok;
   }
 
+  /// `route pay …` (a named relationship) or `route a -> b #2 …` (the second line from a to b),
+  /// then the bend points, exit and entry. `route "id"`, the old spelling, parses so that the
+  /// lowering can say what to write.
   bool route(Node& parent) {
     Node n = open(NodeType::Route);
     leaf(n, NodeType::Keyword);
-    bool ok = string_leaf(n);
+    bool ok = at_string() ? string_leaf(n) : line_ref(n);
     if (ok && at_kw("via") && at_number(1)) {
       leaf(n, NodeType::Keyword);
       ok = coord(n);
@@ -892,9 +1264,35 @@ class Parser {
     return ok;
   }
 
+  /// The line a `route` or a `connector` names: its name, or its ends and an optional `#n`
+  /// (`a -> b #2`, the second line from a to b).
+  bool line_ref(Node& n) {
+    if (!at_ident()) return missing(n);
+    bool ok = qualified_name(n);
+    if (ok && at_arrow()) {
+      ok = arrow(n) && qualified_name(n);
+      if (ok && at_punct("#") && at_number(1)) {
+        Node index = open(NodeType::RouteIndex);
+        leaf(index, NodeType::Punct);
+        leaf(index, NodeType::Number);
+        close(n, std::move(index));
+      }
+    }
+    return ok;
+  }
+
+  /// `connector "A" pay` or `connector "A" a -> b #2`: the line drawn as connectors labelled A.
+  bool connector(Node& parent) {
+    Node n = open(NodeType::Connector);
+    leaf(n, NodeType::Keyword);
+    bool ok = string_leaf(n) && line_ref(n);
+    close(parent, std::move(n));
+    return ok;
+  }
+
   /// `align a b c [horizontally|vertically]` and `order a b c`: two names or more.
   bool name_list(Node& n, std::initializer_list<std::string_view> stop_words) {
-    bool ok = qualified_name(n);
+    bool ok = at_line_start() ? missing(n) : qualified_name(n);  // a list ends with its line
     int count = ok ? 1 : 0;
     while (ok && list_continues(stop_words)) {
       ok = qualified_name(n);
@@ -922,9 +1320,10 @@ class Parser {
     return ok;
   }
 
-  /// `note [name] "text" [anchor] [style "…"]`, `text …` the same, and
-  /// `box [name] ["label"] (around a b … | at x, y size w, h) [style "…"]`, where an anchor is
-  /// `below|above|left of|right of <element>` or `at x, y [size w, h]`.
+  /// `note [name] "text" [anchor] [{ look }]`, `text …` the same, and
+  /// `box [name] ["label"] (around a b … | at x, y size w, h) [{ look }]`, where an anchor is
+  /// `below|above|left of|right of <element>` or `at x, y [size w, h]` and the look is a style
+  /// block's `key value` entries.
   bool decoration(Node& parent) {
     auto w = text(tok());
     bool is_box = w == "box";
@@ -943,7 +1342,7 @@ class Parser {
     if (ok && is_box && at_kw("around")) {
       Node a = open(NodeType::Around);
       leaf(a, NodeType::Keyword);
-      ok = qualified_name(a);
+      ok = at_line_start() ? missing(a) : qualified_name(a);  // a list ends with its line
       while (ok && list_continues({"style"})) ok = qualified_name(a);
       close(n, std::move(a));
       anchored = true;
@@ -974,20 +1373,31 @@ class Parser {
       anchored = true;
     }
     if (ok && is_box && !anchored) ok = missing(n);
+    // `style "…"` is read only so that the lowering can show the block to write instead.
     if (ok && at_kw("style") && at_string(1)) {
       Node st = open(NodeType::StyleProp);
       leaf(st, NodeType::Keyword);
       string_leaf(st);
       close(n, std::move(st));
     }
+    // Once the decoration itself has parsed, a broken look does not make it another statement:
+    // the block is read for real, so its errors land inside it and the decoration stands.
+    if (ok && at_punct("{")) {
+      const int saved = std::exchange(speculative_, 0);
+      body(n, NodeType::StyleBody, &Parser::style_decl, &Parser::starts_style_decl);
+      speculative_ = saved;
+    }
     close(parent, std::move(n));
     return ok;
   }
 
-  bool sequence(Node& parent) {
-    Node n = open(NodeType::Sequence);
-    leaf(n, NodeType::Keyword);
-    bool ok = seq_body(n);
+  bool scenario(Node& parent) {
+    Node n = open(NodeType::Scenario);
+    bool ok = name(n) && punct(n, "=") && keyword(n, "scenario");
+    if (ok) {
+      label_opt(n);
+      if (at_punct("{")) ok = seq_body(n);
+    }
     close(parent, std::move(n));
     return ok;
   }
@@ -1008,36 +1418,119 @@ class Parser {
     return ok;
   }
 
-  static bool is_frame_kind(std::string_view w) {
-    return w == "alt" || w == "opt" || w == "loop" || w == "par" || w == "critical" ||
-           w == "break" || w == "group";
-  }
+  static bool is_frame_kind(std::string_view w) { return is_frame_kind_name(w); }
 
   bool seq_item(Node& parent) {
+    // `[ -> web "call"`: a message through the scenario's frame. A `]` that starts one is read as
+    // one too, so that lowering can say which side it belongs on.
+    if (at_punct("[") || at_punct("]")) return statement(parent, {&Parser::message});
     if (!at_ident()) return false;
+    // `sent = user -> web "Log in"`: a named message.
+    if (at_punct("=", 1)) return statement(parent, {&Parser::message});
     auto w = text(tok());
+    // `autonumber` belongs to the scenario's view; as a step it is unexpected (with a hint), not
+    // a message from an element of that name.
+    if (w == "autonumber" && !at_punct("->", 1) && !at_punct("->>", 1) && !at_punct("-->", 1) && !at_punct(".", 1) &&
+        !at_punct("<->", 1) && !at_punct("-[", 1) && !at_punct("<-[", 1))
+      return false;
     Production p = is_frame_kind(w)                         ? &Parser::frame
                    : w == "activate" || w == "deactivate"   ? &Parser::activation
+                   : w == "destroy"                         ? &Parser::destroy
                    : w == "note"                            ? &Parser::seq_note
                    : w == "divider" || w == "delay"         ? &Parser::marker
                    : w == "ref"                             ? &Parser::ref
-                   : w == "autonumber"                      ? &Parser::autonumber
+                   : w == "coregion"                        ? &Parser::coregion
+                   : w == "continuation" || w == "invariant" ? &Parser::over_label
+                   : w == "time"                            ? &Parser::time_constraint
+                   : w == "duration"                        ? &Parser::duration_constraint
                                                             : nullptr;
+    // A step's word alone on its line is that step with its name missing, not a message from an
+    // element of that name.
+    if (p && !same_line(1)) return statement(parent, {p});
     if (p) return statement(parent, {p, &Parser::message});
+    // `sent before got`: a general ordering of two named messages. A step's own word comes first,
+    // so `destroy before` destroys a participant named before.
+    if (at_kw("before", 1)) return statement(parent, {&Parser::general_order});
     return statement(parent, {&Parser::message});
   }
 
   bool message(Node& parent) {
     Node n = open(NodeType::Message);
-    bool ok = qualified_name(n);
+    bool ok = true;
+    if (at_ident() && at_punct("=", 1)) ok = name(n) && punct(n, "=");
+    ok = ok && message_end(n);
     if (ok) {
       if (at_punct("->") || at_punct("->>") || at_punct("-->"))
         wrapped(n, NodeType::MessageArrow, NodeType::Punct);
       else
         ok = missing(n);
     }
-    ok = ok && qualified_name(n);
+    // `-> new session`: the message creates its target (`-> new` alone sends to an element `new`).
+    if (ok && at_kw("new") && at_ident(1) && !break_between(tok(), tok(1))) leaf(n, NodeType::Keyword);
+    ok = ok && message_end(n);
     if (ok) label_opt(n);
+    close(parent, std::move(n));
+    return ok;
+  }
+
+  /// A message's end: a participant, or `[` or `]` for the scenario's frame.
+  bool message_end(Node& n) {
+    if (at_punct("[") || at_punct("]")) {
+      leaf(n, NodeType::Gate);
+      return true;
+    }
+    return qualified_name(n);
+  }
+
+  bool destroy(Node& parent) {
+    Node n = open(NodeType::Destroy);
+    leaf(n, NodeType::Keyword);
+    bool ok = qualified_name_on_line(n);
+    close(parent, std::move(n));
+    return ok;
+  }
+
+  /// `coregion over web { … }`
+  bool coregion(Node& parent) {
+    Node n = open(NodeType::Coregion);
+    leaf(n, NodeType::Keyword);
+    bool ok = keyword(n, "over") && qualified_name(n) && seq_body(n);
+    close(parent, std::move(n));
+    return ok;
+  }
+
+  /// `continuation "Logged in" over user web`, `invariant "{balance >= 0}" over web`: the text
+  /// first, as a note's and a ref's.
+  bool over_label(Node& parent) {
+    Node n = open(at_kw("continuation") ? NodeType::Continuation : NodeType::Invariant);
+    leaf(n, NodeType::Keyword);
+    bool ok = string_leaf(n, NodeType::Label) && keyword(n, "over") && participants(n);
+    close(parent, std::move(n));
+    return ok;
+  }
+
+  /// `time "{t..t+3}" at sent`
+  bool time_constraint(Node& parent) {
+    Node n = open(NodeType::TimeConstraint);
+    leaf(n, NodeType::Keyword);
+    bool ok = string_leaf(n, NodeType::Label) && keyword(n, "at") && name_on_line(n);
+    close(parent, std::move(n));
+    return ok;
+  }
+
+  /// `duration "{0..13}" from sent to got`
+  bool duration_constraint(Node& parent) {
+    Node n = open(NodeType::DurationConstraint);
+    leaf(n, NodeType::Keyword);
+    bool ok = string_leaf(n, NodeType::Label) && keyword(n, "from") && name_on_line(n) && keyword(n, "to") && name_on_line(n);
+    close(parent, std::move(n));
+    return ok;
+  }
+
+  /// `sent before got`
+  bool general_order(Node& parent) {
+    Node n = open(NodeType::GeneralOrder);
+    bool ok = name(n) && keyword(n, "before") && name_on_line(n);
     close(parent, std::move(n));
     return ok;
   }
@@ -1045,27 +1538,38 @@ class Parser {
   bool activation(Node& parent) {
     Node n = open(at_kw("activate") ? NodeType::Activate : NodeType::Deactivate);
     leaf(n, NodeType::Keyword);
-    bool ok = qualified_name(n);
+    bool ok = qualified_name_on_line(n);
     close(parent, std::move(n));
     return ok;
   }
 
+  /// `note "text" over a b`, `note "text" left of a`: the text first, as in a view.
   bool seq_note(Node& parent) {
     Node n = open(NodeType::SeqNote);
     leaf(n, NodeType::Keyword);
-    bool ok = true;
-    if (at_kw("over")) {
+    // The old order, `note over a b "text"`, is read whole, so that the lowering reports it once
+    // with the step to write.
+    const bool old_order = !at_string() && (at_kw("over") || at_kw("left") || at_kw("right"));
+    bool ok = old_order || string_leaf(n, NodeType::Label);
+    if (ok && at_kw("over")) {
       wrapped(n, NodeType::NoteOver, NodeType::Keyword);
-      ok = qualified_name(n);
-      while (ok && at_ident()) ok = qualified_name(n);
-    } else if (at_kw("left") || at_kw("right")) {
+      ok = participants(n);
+    } else if (ok && (at_kw("left") || at_kw("right"))) {
       wrapped(n, NodeType::NoteSide, NodeType::Keyword);
       ok = keyword(n, "of") && qualified_name(n);
-    } else {
+    } else if (ok) {
       ok = missing(n);
     }
-    ok = ok && string_leaf(n, NodeType::Label);
+    if (ok && old_order) ok = string_leaf(n, NodeType::Label);
     close(parent, std::move(n));
+    return ok;
+  }
+
+  /// The names after `over`: one at least, and more on the same line, since the next step can
+  /// start with a name too.
+  bool participants(Node& n) {
+    bool ok = qualified_name(n);
+    while (ok && at_ident() && !at_line_start()) ok = qualified_name(n);
     return ok;
   }
 
@@ -1080,9 +1584,12 @@ class Parser {
   bool ref(Node& parent) {
     Node n = open(NodeType::Ref);
     leaf(n, NodeType::Keyword);
-    bool ok = keyword(n, "over") && qualified_name(n);
-    while (ok && at_ident()) ok = qualified_name(n);
-    ok = ok && string_leaf(n, NodeType::Label);
+    // The old order, `ref over a b "label"`, is read whole, as a note's is.
+    bool ok;
+    if (!at_string() && at_kw("over"))
+      ok = keyword(n, "over") && participants(n) && string_leaf(n, NodeType::Label);
+    else
+      ok = string_leaf(n, NodeType::Label) && keyword(n, "over") && participants(n);
     close(parent, std::move(n));
     return ok;
   }
@@ -1114,6 +1621,7 @@ class Parser {
   std::size_t pos_ = 0;
   int speculative_ = 0;
   std::unordered_map<std::size_t, bool> view_item_memo_;
+  std::unordered_map<std::size_t, bool> top_level_memo_;
 };
 
 }  // namespace

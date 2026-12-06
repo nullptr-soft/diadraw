@@ -427,6 +427,56 @@ dd-canvas {
   display: none;
 }
 
+/* The steps of a scenario's view: one line of the language per row, indented in frames. */
+.steps-tools {
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+}
+
+.steps-tools select {
+  flex: 1;
+}
+
+.steps-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+/* After .inspector input's font: inherit, so the rows keep the text pane's look. */
+.steps-panel .steps-list input {
+  width: 100%;
+  font-variant-ligatures: none;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+}
+
+.steps-list li[data-kind='frame'] input,
+.steps-list li[data-kind='section'] input,
+.steps-list li[data-kind='coregion'] input {
+  font-weight: 600;
+}
+
+.steps-list li.selected input {
+  outline: 2px solid var(--accent, #3b82f6);
+  outline-offset: -1px;
+}
+
+.steps-empty,
+.steps-error {
+  margin: 0;
+  color: var(--muted);
+}
+
+.steps-error {
+  color: var(--error);
+}
+
 /* The theme and styles panel: block lists are code, so they keep their columns. */
 .style-panel textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -462,6 +512,15 @@ dd-canvas {
   color: var(--fg, inherit);
   min-width: 0;
   resize: vertical;
+}
+
+/* Under the Facts field: what the item's kind declares. */
+.inspector .facts-hint {
+  font-size: 0.85em;
+}
+
+.inspector .facts-hint[hidden] {
+  display: none;
 }
 
 /* A field the edit as typed would refuse (its tooltip says why): outlined red, focused or not. */
@@ -549,6 +608,15 @@ dd-canvas {
 .dd-style-grid .dd-key {
   color: var(--muted);
   text-align: right;
+}
+
+/* A port-only key's control is a grid cell of its own; hidden with its caption off a port. */
+.dd-style-grid .dd-port-control {
+  display: contents;
+}
+
+.dd-style-grid [data-port-only][hidden] {
+  display: none;
 }
 
 .dd-style-grid input[type='number'] {
@@ -798,17 +866,15 @@ dd-canvas {
   min-width: 1.6rem;
 }
 
-/* The theme and styles panel's lists: style blocks and a theme's node colours. */
-.dd-blocks,
-.dd-theme-nodes {
+/* The theme and styles panel's lists: style blocks and a theme's rules. */
+.dd-blocks {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
   color: var(--fg, inherit);
 }
 
-.dd-block-list,
-.dd-node-list {
+.dd-block-list {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
@@ -827,8 +893,7 @@ dd-canvas {
 }
 
 .dd-toggle,
-.dd-blocks .dd-remove,
-.dd-theme-nodes .dd-remove {
+.dd-blocks .dd-remove {
   border: none;
   background: none;
   color: var(--muted);
@@ -860,41 +925,6 @@ dd-canvas {
   align-self: flex-start;
   font: inherit;
   font-size: 0.75rem;
-}
-
-/* A kind's row: its name and a remove button, then Fill, Line and Text wells. */
-.dd-node {
-  display: grid;
-  grid-template-columns: repeat(3, auto minmax(0, 1fr));
-  gap: 0.15rem 0.3rem;
-  align-items: center;
-}
-
-.dd-node .dd-node-kind {
-  grid-row: 1;
-  grid-column: 1 / 6;
-  font-weight: 600;
-}
-
-.dd-node .dd-remove {
-  grid-row: 1;
-  grid-column: 6;
-  justify-self: end;
-}
-
-.dd-node .dd-key,
-.dd-node dd-color {
-  grid-row: 2;
-}
-
-.dd-node .dd-key {
-  color: var(--muted);
-}
-
-.dd-node-add {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.2rem;
 }
 
 @media (max-width: 760px) {

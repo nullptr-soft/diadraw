@@ -77,6 +77,7 @@ int symbol_kind(const std::string& kind) {
   if (kind == "element") return 5;  // Class
   if (kind == "view") return 3;     // Namespace
   if (kind == "group") return 4;    // Package
+  if (kind == "scenario") return 12;  // Function: steps that happen in order
   return 2;                         // Module
 }
 
@@ -93,7 +94,7 @@ Json symbol_json(const std::string& text, const lsp::Symbol& s) {
 
 int completion_kind(const std::string& kind) {
   if (kind == "keyword") return 14;
-  if (kind == "element") return 18;  // Reference
+  if (kind == "element" || kind == "line") return 18;  // Reference
   if (kind == "kind") return 7;      // Class
   if (kind == "value") return 12;
   if (kind == "property") return 10;
@@ -149,14 +150,31 @@ void Server::notify(const std::string& method, Json params) {
 
 /// Libraries resolve per set of `use` statements.
 void Server::update_libraries(Document& doc, const std::string& uri) {
-  const auto uses = doc.parsed.model.libraries.value_or(std::vector<LibraryUse>{});
-  std::string key;
-  for (const auto& u : uses) key += library_spec(u) + " " + u.alias + "|";
+  update_libraries(doc, uri, doc.parsed.model.libraries);
+}
+
+void Server::update_libraries(Document& doc, const std::string& uri, const std::optional<std::vector<LibraryUse>>& used) {
+  const auto uses = used.value_or(std::vector<LibraryUse>{});
+  std::string key = library_uses_key(used);
   if (doc.libraries && key == doc.library_key) return;
   auto resolved = libraries_(uses, path_of_uri(uri));
   doc.library_key = key;
   doc.libraries = LibraryContext{std::move(resolved.resolution.set), std::move(resolved.available)};
   doc.unresolved = std::move(resolved.resolution.unresolved);
+  doc.options = library::parse_options(std::make_shared<const library::LibrarySet>(doc.libraries->set));
+}
+
+void Server::parse(Document& doc, const std::string& uri) {
+  ++parses_;
+  // The libraries are resolved (or reused, when the `use` lines are the ones last seen) while
+  // the text is parsed, once those lines are read: one parse per edit.
+  bool asked = false;
+  doc.parsed = dsl::parse(doc.text, [&](const std::vector<LibraryUse>& uses) {
+    asked = true;
+    update_libraries(doc, uri, uses);
+    return doc.options;
+  });
+  if (!asked) update_libraries(doc, uri, std::nullopt);
 }
 
 void Server::publish(const std::string& uri, Document& doc) {
@@ -180,22 +198,32 @@ void Server::publish(const std::string& uri, Document& doc) {
       }
   }
   for (const auto& u : library::unknown_references(result.model, doc.libraries->set)) {
-    auto src = result.source_map.elements.find(u.element);
-    if (src == result.source_map.elements.end()) continue;
-    diagnostic(u.kind ? src->second.kind : src->second.decl, 2, u.message());
+    // At the selector, the arrow, the kind or the `shape` written: as the host places its errors.
+    if (auto at = dsl::reference_span(result, u)) diagnostic(*at, u.error ? 1 : 2, u.message());
+  }
+  // Facts of the kinds of libraries on disk, when the text was not read with them (lowering
+  // checks the built-in libraries' itself, and those it was given).
+  const auto fact_problems =
+      doc.options ? std::vector<library::FactProblem>{} : library::fact_problems(result.model, doc.libraries->set);
+  const NameSet in_use = fact_problems.empty() ? NameSet{} : kinds_in_use(result.model);
+  for (const auto& problem : fact_problems) {
+    if (auto at = dsl::fact_clause_span(result, problem.owner, problem.relationship, problem.fact, problem.value)) {
+      auto [severity, message] = dsl::fact_problem_message(doc.text, result.model, *at, problem, &in_use);
+      diagnostic(*at, severity == dsl::Severity::Error ? 1 : 2, message);
+    }
   }
   // Library themes the document picks or extends.
   auto check_theme = [&](const std::optional<std::string>& ref, const std::optional<dsl::Span>& at) {
     if (!ref || !at) return;
-    auto dot = ref->find('.');
-    if (dot == std::string::npos || !doc.libraries->set.library(ref->substr(0, dot)) || doc.libraries->set.theme(*ref))
-      return;
-    diagnostic(*at, 2, "No theme \"" + *ref + "\" in its library");
+    if (auto problem = doc.libraries->set.theme_problem(*ref)) diagnostic(*at, 2, *problem);
   };
   check_theme(result.model.theme, result.source_map.theme);
   for (const auto& v : result.model.views) {
     auto src = result.source_map.views.find(v.id);
-    if (src != result.source_map.views.end()) check_theme(v.theme, src->second.theme);
+    if (src == result.source_map.views.end()) continue;
+    check_theme(v.theme, src->second.theme);
+    if (v.notation && src->second.notation)
+      if (auto problem = doc.libraries->set.notation_problem(*v.notation)) diagnostic(*src->second.notation, 2, *problem);
   }
   for (std::size_t i = 0; i < result.model.themes.size() && i < result.source_map.themes.size(); ++i)
     check_theme(result.model.themes[i].base, result.source_map.themes[i].name);
@@ -239,7 +267,7 @@ void Server::handle(const Json& msg) {
     Document doc;
     doc.text = text_of(td->get("text"));
     doc.version = td->get("version") ? static_cast<int>(td->get("version")->as_number()) : 0;
-    doc.parsed = dsl::parse(doc.text);
+    parse(doc, uri);
     publish(uri, documents_[uri] = std::move(doc));
   } else if (method == "textDocument/didChange") {
     auto [uri, doc] = doc_of(params);
@@ -256,7 +284,7 @@ void Server::handle(const Json& msg) {
         }
       }
     if (const Json* v = params->get("textDocument")->get("version")) doc->version = static_cast<int>(v->as_number());
-    doc->parsed = dsl::parse(doc->text);
+    parse(*doc, uri);
     publish(uri, *doc);
   } else if (method == "textDocument/didClose") {
     auto [uri, doc] = doc_of(params);
@@ -294,7 +322,7 @@ void Server::handle(const Json& msg) {
     std::optional<editor::RenameTarget> target;
     if (doc) target = editor::rename_target(doc->parsed, offset_at(doc->text, params->get("position")));
     if (!target) {
-      respond_error(*id, -32803, "Only an element's name can be renamed");
+      respond_error(*id, -32803, "Only an element's or a named line's name can be renamed");
       return;
     }
     respond(*id, Json(Json::Object{
@@ -305,18 +333,28 @@ void Server::handle(const Json& msg) {
     std::optional<editor::RenameTarget> target;
     if (doc) target = editor::rename_target(doc->parsed, offset_at(doc->text, params->get("position")));
     if (!target) {
-      respond_error(*id, -32803, "Only an element's name can be renamed");
+      respond_error(*id, -32803, "Only an element's or a named line's name can be renamed");
       return;
     }
-    auto renamed = editor::rename_element(doc->text, doc->parsed, target->element, text_of(params->get("newName")));
-    if (!renamed) {
-      respond_error(*id, -32803, renamed.error().message);
-      return;
+    std::vector<dsl::TextEdit> changes;
+    if (target->relationship) {
+      auto renamed = editor::rename_line(doc->text, doc->parsed, *target->relationship, text_of(params->get("newName")));
+      if (!renamed) {
+        respond_error(*id, -32803, renamed.error().message);
+        return;
+      }
+      if (*renamed) changes = std::move((*renamed)->edits);
+    } else {
+      auto renamed = editor::rename_element(doc->text, doc->parsed, target->element, text_of(params->get("newName")));
+      if (!renamed) {
+        respond_error(*id, -32803, renamed.error().message);
+        return;
+      }
+      if (*renamed) changes = std::move((*renamed)->update.edits);
     }
     Json::Array edits;
-    if (*renamed)
-      for (const auto& e : (*renamed)->update.edits)
-        edits.emplace_back(Json::Object{{"range", range_of(doc->text, {e.from, e.to})}, {"newText", Json(e.insert)}});
+    for (const auto& e : changes)
+      edits.emplace_back(Json::Object{{"range", range_of(doc->text, {e.from, e.to})}, {"newText", Json(e.insert)}});
     respond(*id, Json(Json::Object{{"changes", Json(Json::Object{{uri, Json(std::move(edits))}})}}));
   } else if (method == "textDocument/formatting") {
     // Format Document with the editor's indentation (its tab size), as one edit over the whole

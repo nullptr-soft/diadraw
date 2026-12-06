@@ -83,6 +83,9 @@ struct Ctx {
 std::string unquote(std::string_view s);
 /// PlantUML text escapes and creole markup to plain text.
 std::string plain_label(std::string_view text);
+/// Makes an element the uml library's kind `id` (`uml.class`), with the library's `use`; the
+/// kind draws it, so its shape goes.
+void make_uml_element(ModelBuilder& b, ElementInit& init, std::string_view id);
 /// The shape for an icon-library macro (`Lambda(…)`).
 std::string icon_shape(Ctx& ctx, std::string_view icon);
 /// Strips `'` line comments and `/' … '/` block comments.

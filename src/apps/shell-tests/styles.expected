@@ -10,11 +10,11 @@ ok   set theme night
 FAIL set theme-keys background=#000000
 ok   set view-theme
 ok   set theme-keys background=#101418
-ok   set theme-nodes person: fill=#08427b
+ok   set theme-rules person: fill=#08427b
 --- text
 theme night extends dark {
   background "#101418"
-  node person {
+  style person {
     fill "#08427b"
   }
 }

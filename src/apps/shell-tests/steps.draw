@@ -1,0 +1,16 @@
+model {
+  user = person "User"
+  web = container "Web"
+  api = container "API"
+  login = scenario "Log in" {
+    user -> web "Log in"
+    alt "ok" {
+      web -> api "check"
+    } else "bad" {
+      web --> user "error"
+    }
+  }
+}
+
+view login of login {
+}

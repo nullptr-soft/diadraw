@@ -1,6 +1,6 @@
 # Zakończenia i style linii
 
-Strzałka relacji (`->`, `-->`, `<->`) określa jej podstawowy wygląd: linię ciągłą lub kreskowaną z wypełnionym grotem. Jeśli diagram korzysta z określonej notacji, np. UML, diagramu związków encji lub diagramu przepływu danych, zarówno zakończenia, jak i sama linia mają znaczenie. Możesz je dobrać za pomocą stylu relacji — dla pojedynczej linii lub dla wszystkich linii z danym tagiem.
+Strzałka relacji (`->`, `->>`, `<->`) określa jej podstawowy wygląd: linię ciągłą lub kreskowaną z wypełnionym grotem. Jeśli diagram korzysta z określonej notacji, np. UML, diagramu związków encji lub diagramu przepływu danych, zarówno zakończenia, jak i sama linia mają znaczenie. Rodzaj relacji wnosi swoją notację (`book -[uml.inherits]-> item`, zob. [Rodzaje relacji](../dsl.md#rodzaje-relacji)); w pozostałych przypadkach dobierz je stylem relacji — dla pojedynczej linii albo dla wszystkich linii danego rodzaju lub z danym tagiem.
 
 ## Wybór w aplikacji
 
@@ -19,18 +19,22 @@ Każda kontrolka zapisuje jeden klucz we właściwości `style "…"` relacji i 
 Te same klucze możesz podać w `style "key=value;…"` po zapisie relacji:
 
 ```
+style places { startArrow ERmandOne endArrow ERzeroToMany }
+style notifies { dashed true dashPattern "1 3" endArrow open curved true }
+
 model {
   customer = process "Customer"
   order = process "Order"
-  customer -> order "places" style "startArrow=ERmandOne;endArrow=ERzeroToMany"
-  order -> customer "notifies" style "dashed=1;dashPattern=1 3;endArrow=open;curved=1"
+  places = customer -> order "places"
+  notifies = order -> customer "notifies"
 }
 ```
 
 Aby nadać styl wszystkim liniom z danym tagiem, użyj bloku stylu (zobacz [Style i motywy](styles-and-themes.md)):
 
 ```
-style relationship tag "async" { dashed true dashPattern "1 3" endArrow open }
+style relationship async { dashPattern "1 3" endArrow open }
+style relationship tag "legacy" { stroke "#999999" }
 ```
 
 ### Zakończenia
@@ -60,7 +64,7 @@ Bez `startArrow` początek linii nie ma oznaczenia, chyba że linię zapisano za
 
 | Klucz | Efekt |
 | --- | --- |
-| `dashed=1` | kreskowanie linii (tak jak przy `-->`) |
+| `dashed=1` | kreskowanie linii (tak jak przy `->>`) |
 | `dashPattern=…` | wzór kreskowania: `1 3` — kropki, `3 3` — krótkie kreski, `12 6` — długie kreski, `8 3 1 3` — kreska i kropka |
 | `double=1` | dwie linie z prześwitem w kolorze tła |
 | `strokeWidth=…` | szerokość, domyślnie 1,25 |

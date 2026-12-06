@@ -33,12 +33,12 @@ draw.
 
 ## 2. More about relationships
 
-Elements and relationships take extra details: a `description`, a `tech`nology, and `tag`s you
-can style by later.
+Elements and relationships take extra details: a `description`, a `classifier` (what it is or
+is built with, drawn as `[React]`), and `tag`s you can style by later.
 
 <TryIt code={step2} name="02-relationships" views={['context']} />
 
-- `->` is a solid line and `-->` a dashed one; `<->` points both ways.
+- `->` is a solid line and `->>` an asynchronous, dashed one; `<->` points both ways.
 - `layout layered direction right` lays the diagram out from left to right. Without a `layout`
   line, a view uses `layered` from top to bottom.
 
@@ -50,8 +50,9 @@ shows them.
 <TryIt code={step3} name="03-inside" views={['context', 'containers']} />
 
 - Elements nest. Inside `shop { … }` the web app is simply `web`; outside it is `shop.web`.
-- `view containers of shop` is scoped to the shop: `include *` takes the shop's children, and
-  `customer` and `payments` are added by name.
+- `view containers of shop` is scoped to the shop: `include **` takes the shop's children, draws
+  the shop as an outline round them, and adds its neighbours, `customer` and `payments`, which
+  have lines into it. `include *` would take the children alone.
 - The `context` view still shows the shop as one box. Its lines to `shop.web` and `shop.api` are
   lifted to the shop itself, so the high-level picture stays right as you add detail.
 
@@ -92,16 +93,17 @@ view without adding anything to the model.
 
 ## 6. Tell a story with a sequence diagram
 
-A view with `layout sequence` draws its elements as lifelines and the messages of its `sequence`
-block from top to bottom.
+A scenario in the model holds the steps of one interaction, and a view `of` it draws them as a
+sequence diagram: the participants as lifelines and the messages from top to bottom.
 
 <TryIt code={step6} name="06-sequence" views={['checkout']} />
 
 - `->` is a call, `->>` an asynchronous message and `-->` a reply.
 - `activate` and `deactivate` draw an activation bar; `alt`, `opt`, `loop`, `par` and the other
   frames group messages.
-- Messages live in the view, not in the model, so the same participants can appear in many
-  sequence views.
+- A scenario is not a relationship: the same participants can take part in many scenarios, and
+  the relationships stay a summary of who talks to whom.
+- The view sets the order of the lifelines (`include`) and numbers the messages (`autonumber`).
 
 ## What next
 

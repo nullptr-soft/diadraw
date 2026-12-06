@@ -10,7 +10,7 @@ model {
   shop = system "Shop" {
     web = container "Web app"
     db  = container "Orders DB"
-    web -> db "writes" tech "SQL"
+    web -> db "writes" classifier "SQL"
   }
   customer -> shop.web "places order"
 }
@@ -18,14 +18,21 @@ model {
 
 ## Arrows
 
-| Arrow | Drawn as                  | Typical use                      |
-| ----- | ------------------------- | -------------------------------- |
-| `->`  | solid line, one arrowhead | a call, a request, a dependency  |
-| `-->` | dashed line               | an asynchronous or indirect flow |
-| `<->` | arrowheads at both ends   | a two-way exchange               |
+| Arrow               | Drawn as                                 | Typical use                     |
+| ------------------- | ---------------------------------------- | ------------------------------- |
+| `->`                | solid line, one arrowhead                | a call, a request, a dependency |
+| `->>`               | dashed line (the kind `async`)           | an asynchronous flow            |
+| `<->`               | arrowheads at both ends                  | a two-way exchange              |
+| `-[uml.inherits]->` | in the notation of the relationship kind | what the line means in UML      |
 
-After the target come an optional label and any of `tech`, `tag`, `style` and `prop`, as on
-elements. The label and the technology are what the diagram shows on the line.
+The kind in `-[…]->` says what the line means and brings its notation: the uml library's
+`inherits` draws a hollow triangle, `composes` a filled diamond. `->>` is short for `-[async]->`.
+`<-[kind]->` has arrowheads at both ends. See [Relationship kinds](../dsl.md#relationship-kinds).
+In the model `-->` is an error: write `->>` for an asynchronous flow or `->` for a plain arrow.
+Inside a scenario `-->` is a reply (see [Scenarios](../dsl.md#scenarios)).
+
+After the target come an optional label and any of `classifier`, `tag`, `style` and `prop`, as
+on elements. The label and the classifiers are what the diagram shows on the line.
 
 ## Line ends and line styles
 
@@ -36,8 +43,16 @@ foot ends, a dotted or double line, or a curve, give the relationship a style. S
 ## Endpoints and ports
 
 An endpoint is an element, written as you would refer to it from where the relationship is
-declared: `web` inside `shop { … }`, `shop.web` anywhere. If the element declares a port
-(`api = container { port http north }`), `api.http` attaches the line to that port.
+declared: `web` inside `shop { … }`, `shop.web` anywhere. A port is a child of kind `port`
+(`api = container { http = port }`), so `api.http` attaches the line to that port, a small square
+on the edge of `api`. A style block puts it on a side: `style api.http { side north }` (see
+[Ports](../dsl.md#ports)).
+
+To add a port from the canvas, select the element and choose **Edit > Add Port** (in the web app,
+**Add… > port on the selected element**). The new port is written in the element's body
+(`port1 = port "New port"`) and selected, so the inspector can rename it. A port holds nothing,
+so a port cannot get one of its own. A port's style editor has a **Side**: the side of its owner
+it sits on, or **From its line** to let its first line decide (the west side when it has none).
 
 ## Reconnecting a line
 
@@ -49,16 +64,16 @@ already touches, and nothing changes.
 The text changes only where that end is written:
 
 ```
-web -> legacy "REST" tech "HTTPS"  // being migrated
+web -> legacy "REST" classifier "HTTPS"  // being migrated
 ```
 
 becomes, after dragging the arrowhead from Legacy API to API,
 
 ```
-web -> api "REST" tech "HTTPS"  // being migrated
+web -> api "REST" classifier "HTTPS"  // being migrated
 ```
 
-The label, `tech`, tags, comments and the arrow stay as they were. The new end is written the
+The label, classifiers, tags, comments and the arrow stay as they were. The new end is written the
 shortest way that reaches the element from where the line is declared: `api` inside
 `shop { … }`, `shop.api` outside it. In the rare case that no name works from there (inside
 `shop`, a top-level `db` is hidden by `shop.db`), the file is reformatted instead, and the
@@ -83,13 +98,29 @@ What happens to the line's id, and to anything that refers to it, depends on whe
 named; the next section explains ids, and [what reconnecting does to them](#what-reconnecting-does-to-ids)
 follows it.
 
+## Drawing a line as connectors
+
+A long line, or one that crosses the whole diagram, can be drawn as a pair of small labelled
+circles instead: one at the source with a short line into it, one at the target with a short
+line out of it. Select the line and choose **Edit > Draw as Connectors…** (in the web app, the
+**Connectors…** button). Type the label the two circles share, such as `A`; the dialog suggests
+one that no other connector in the view has. The view gets `connector "A" a -> b`, and any
+`route` the line had there goes, since connectors have no bend points. Choosing it again changes
+the label. **Edit > Draw as Line** (in the web app, an empty label) draws it as one line again.
+
+Connectors belong to the view: the line stays as it is in the model and in every other view. A
+sequence view draws steps, not lines, so it draws no connectors. See
+[Connectors](../dsl.md#connectors).
+
 ## Relationship ids
 
 Every relationship has an id. You never see it on the diagram, but other parts of DiaDraw use it
 to point at one particular line:
 
 - **Hand-made routing.** When you [drag a line's bend points](fixed-views.md#bending-lines) on
-  the canvas, or import a draw.io diagram, the shape of the line is saved in the view as `route "<id>" via …`.
+  the canvas, or import a draw.io diagram, the shape of the line is saved in the view as a
+  `route`, which names the line by its name (`route calls via …`) or else by its ends
+  (`route web -> db via …`), as `pin` names elements (see [Routing by name](#routing-by-name)).
 - **Canvas edits.** Selecting, relabelling and deleting a line work by its id, and so do the
   small text changes the canvas writes back into your file.
 - **Exported SVG.** Each line is drawn as `<g class="dd-edge" data-id="<id>">`, so a web page,
@@ -111,9 +142,9 @@ That is convenient, but the id follows the endpoints. It changes when you:
   `order -> billing`, deleting the first renumbers the second from `order->billing#2` to
   `order->billing`.
 
-When you change the endpoints by editing the text, anything that pointed at the old id stops
-working: a `route` that named it is reported as `Unknown relationship`, and the hand-made bend
-points are lost. Reconnecting on the canvas takes care of this for you (see below).
+A `route` names an unnamed line by its ends, not by this id, so editing the text keeps it as long
+as the ends and the order of the lines stay. What finds the line by its id from outside the file,
+such as exported SVG, sees the new one.
 
 ### Named relationships
 
@@ -125,11 +156,11 @@ model {
   api    = container "API"
   legacy = container "Legacy API"
 
-  calls = web -> legacy "REST" tech "HTTPS"
+  calls = web -> legacy "REST" classifier "HTTPS"
 }
 
 view main {
-  route "calls" via 200, 80
+  route calls via 200, 80
 }
 ```
 
@@ -140,7 +171,7 @@ inspector's Name field, which updates its routes for you (see
 
 ```
 order -> billing "charge"
-refund = order -> billing "refund" tag "async"
+refund = order ->> billing "refund"
 order -> billing "audit"
 ```
 
@@ -154,8 +185,30 @@ Rules for names:
   `shop { … }` has the id `writes`, not `shop.writes`.
 - It must be unique among relationships; a second `x = …` is an error. It may repeat an
   element's name, since elements and relationships have separate ids.
-- Words like `group`, `port` or `layout` are fine as names; the arrow tells DiaDraw that the
-  line is a relationship.
+- Words like `group` or `layout` are fine as names; the arrow tells DiaDraw that the line is a
+  relationship. A kind's name, such as `port` or `queue`, is not.
+
+### Routing by name
+
+A `route` can name its line two ways:
+
+```
+view main of shop {
+  layout fixed
+  route web -> db via 200, 80        // the line from web to db
+  route web -> db #2 via 220, 120    // the second line from web to db
+  route calls via 240, 160           // a named relationship
+}
+```
+
+The ends resolve in the view's scope, like every other hint, so `web` inside `view … of shop`
+is `shop.web`. `#2` counts the lines from `web` to `db` in the order they are declared, named
+ones included, and a `<->` line counts in both directions. Renaming an element renames its ends
+in the route too, and dragging bend points on the canvas keeps the route's head as you wrote it.
+A line the route cannot find is an error that says how many lines there are, or that the line
+goes the other way. The canvas writes a line's name when it has one, and its ends otherwise. The
+id in quotes, `route "web->db"`, was the old spelling: it is an error that shows the route to
+write.
 
 ### When to name a relationship
 
@@ -174,16 +227,17 @@ If none of these apply, leave it unnamed: the derived id is fine, and the text s
 When you reconnect a line on the canvas:
 
 - **A named line keeps its name.** `calls = web -> legacy` becomes `calls = web -> api`, and
-  `route "calls" …` still applies.
+  `route calls …` still applies.
 - **An unnamed line takes the id of its new endpoints**, `web->legacy` becomes `web->api`, and
-  every `route` that named the old id is rewritten to the new one, so the bend points stay with
+  its `route web -> legacy …` is rewritten to `route web -> api …`, so the bend points stay with
   the line.
 - **Parallel lines are renumbered, and their routes follow them.** With two unnamed
   `order -> billing` lines, reconnecting the first one to `ledger` turns the second from
-  `order->billing#2` into `order->billing`. A route written for the first line is rewritten to
-  `order->ledger` and the second line's route to `order->billing`, so neither route ends up on
-  the other line. The same happens the other way: moving a line onto a pair that already has a
-  later line between them makes that later line `#2`.
+  `order->billing#2` into `order->billing`. The first line's route is rewritten to
+  `route order -> ledger` and the second line's from `route order -> billing #2` to
+  `route order -> billing`, so neither route ends up on the other line. The same happens the
+  other way: moving a line onto a pair that already has a later line between them makes that
+  later line `#2`.
 - **The line stays selected**, under its new id.
 
 A route keeps its bend points when its line is reconnected. They were drawn for the old ends, so

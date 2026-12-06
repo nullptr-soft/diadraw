@@ -1,0 +1,9 @@
+# An ER line's ends from the inspector: each multiplicity the er library draws as a crow's foot,
+# and one it does not, written as text.
+add er:entity
+add er:entity
+connect entity1 entity2
+select entity1->entity2
+set source-multiplicity 1
+set target-multiplicity 0..*
+set target-multiplicity 2..5

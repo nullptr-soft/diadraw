@@ -1,18 +1,30 @@
 /* Flowchart: support ticket triage.
-   Several decisions and a loop back to the queue. */
+   Several decisions and a loop back to the queue, and kinds of its own: an escalation is a
+   step, and a step is a process. */
+kind step = process {}
+
+kind escalation = step {
+  fill "#fee2e2"
+  stroke "#b91c1c"
+}
+
+style step {
+  rounded true
+}
+
 model {
   opened    = start "Ticket opened"
-  queue     = process "Triage queue"
+  triage    = step "Triage queue"
   known     = decision "Known issue?"
-  link      = process "Link to KB article"
+  link      = step "Link to KB article"
   severity  = decision "Severity high?"
-  page      = process "Page on-call"
-  assign    = process "Assign to team"
+  page      = escalation "Page on-call"
+  assign    = step "Assign to team"
   fixed     = decision "Resolved?"
   closed    = end "Closed"
 
-  opened -> queue
-  queue -> known
+  opened -> triage
+  triage -> known
   known -> link "yes"
   known -> severity "no"
   severity -> page "yes"
@@ -21,7 +33,7 @@ model {
   assign -> fixed
   link -> fixed
   fixed -> closed "yes"
-  fixed -> queue "no"
+  fixed -> triage "no"
 }
 
 view triage {

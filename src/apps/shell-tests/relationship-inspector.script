@@ -1,9 +1,20 @@
 # Relationship properties from the inspector: each field becomes a part of the line, and a new
-# name keeps the line selected under its new id.
+# name keeps the line selected under its new id. An end's facts are pop-ups; one they do not offer fails.
 select user->shop
 set label buys
-set technology HTTPS
-set arrow -->
+set source-multiplicity 1
+set target-multiplicity 0..*
+set target-role orders
+set source-multiplicity
+set target-aggregation composite
+set target-navigable not navigable
+set target-qualifiers id: UUID
+set source-owned owned
+set source-owned
+set target-aggregation diamond
+set in db
+set classifiers HTTPS
+set kind async
 set tags public, web
 set props retries=3
 set name checkout

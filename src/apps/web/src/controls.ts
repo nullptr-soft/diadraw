@@ -18,7 +18,6 @@ import {
   styleValue,
   withOtherStyle,
   withStyleSetting,
-  withStyleValue,
 } from './field-editors';
 
 // The inspector's controls for fields that are more than a line of text. Each is an element with
@@ -242,11 +241,15 @@ export class StyleEditor extends FieldControl {
     const sections: string[] = [];
     let section = '';
     for (const k of styleKeys(this.target)) {
+      // A port-only key, and a section of them (Port), is shown for a port only: showPortKeys.
+      const portOnly = k.portOnly ? ' data-port-only' : '';
       if (k.section !== section) {
         section = k.section;
-        sections.push(`<div class="dd-section">${escape(section)}</div>`);
+        sections.push(`<div class="dd-section"${portOnly}>${escape(section)}</div>`);
       }
-      sections.push(`<span class="dd-key">${escape(k.label)}</span>${keyHtml(k)}`);
+      sections.push(
+        `<span class="dd-key"${portOnly}>${escape(k.label)}</span>${k.portOnly ? `<span data-port-only class="dd-port-control">${keyHtml(k)}</span>` : keyHtml(k)}`,
+      );
     }
     this.innerHTML = `<div class="dd-style-grid">${sections.join('')}
       <span class="dd-key">Other</span><input data-key="" class="dd-other" spellcheck="false" placeholder="shadow=1;whiteSpace=wrap"></div>
@@ -275,6 +278,11 @@ export class StyleEditor extends FieldControl {
       this.render();
       (e.target as HTMLElement).blur();
     });
+  }
+
+  /** Shows or hides the keys only a port has (`side`), with their section. */
+  showPortKeys(shown: boolean): void {
+    for (const e of this.querySelectorAll<HTMLElement>('[data-port-only]')) e.hidden = !shown;
   }
 
   /** Sets one key as its control would; an empty value puts the control back to its default. */
@@ -503,12 +511,8 @@ export class PropertiesControl extends FieldControl {
 
 const ARROW_ICONS: Readonly<Record<Arrow, { title: string; svg: string }>> = {
   '->': {
-    title: 'Solid',
+    title: 'One way',
     svg: '<line x1="3" y1="8" x2="27" y2="8"/><path d="M22 4 L28 8 L22 12"/>',
-  },
-  '-->': {
-    title: 'Dashed',
-    svg: '<line x1="3" y1="8" x2="27" y2="8" stroke-dasharray="4 3"/><path d="M22 4 L28 8 L22 12"/>',
   },
   '<->': {
     title: 'Both ends',
@@ -516,7 +520,7 @@ const ARROW_ICONS: Readonly<Record<Arrow, { title: string; svg: string }>> = {
   },
 };
 
-/** `<dd-arrow>`: the arrow of a relationship as three buttons that draw it. */
+/** `<dd-arrow>`: which way a relationship points, as two buttons that draw it. */
 export class ArrowControl extends FieldControl {
   protected build(): void {
     this.classList.add('dd-arrow');
@@ -675,14 +679,12 @@ export class StyleBlocksControl extends FieldControl {
   }
 }
 
-/** The keys a declared theme takes besides its base and node colours (dd::theme_keys). */
+/** The keys a declared theme takes besides its base and rules (dd::theme_keys). */
 export const THEME_KEYS: readonly string[] = [
   'background',
   'fontFamily',
   'fontSize',
   'smallFontSize',
-  'edge',
-  'edgeText',
   'boundary',
   'boundaryText',
   'surface',
@@ -747,121 +749,3 @@ export class ThemeKeysControl extends FieldControl {
     }
   }
 }
-
-const NODE_KEYS = [
-  ['fill', 'Fill'],
-  ['stroke', 'Line'],
-  ['text', 'Text'],
-] as const;
-
-/**
- * `<dd-theme-nodes>`: a declared theme's node colours (`kind: fill=…;stroke=…;text=…` per line),
- * a row per kind with fill, line and text wells, and a kind picker to add one.
- */
-export class ThemeNodesControl extends FieldControl {
-  #rows: BlockRow[] = [];
-  #list = `dd-node-kinds-${++lists}`;
-
-  set kinds(kinds: readonly string[]) {
-    const list = this.querySelector('datalist');
-    if (list) list.innerHTML = kinds.map((k) => `<option value="${escape(k)}">`).join('');
-    this.#kinds = kinds;
-  }
-
-  #kinds: readonly string[] = [];
-
-  /** Drops kinds added but not given a colour yet, as when another theme is shown. */
-  forget(): void {
-    this.#rows = this.#rows.filter((r) => r.style);
-  }
-
-  protected build(): void {
-    this.classList.add('dd-theme-nodes');
-    this.innerHTML = `<datalist id="${this.#list}"></datalist><div class="dd-node-list"></div>
-      <div class="dd-node-add"><input list="${this.#list}" placeholder="kind" spellcheck="false" aria-label="Kind to add"><button type="button" class="dd-add-node">Add</button></div>`;
-    this.kinds = this.#kinds;
-    const kind = this.querySelector<HTMLInputElement>('.dd-node-add input')!;
-    const add = () => {
-      const name = kind.value.trim();
-      kind.value = '';
-      if (!name || this.#rows.some((r) => r.selector === name)) return;
-      this.#rows.push({ selector: name, style: '' });
-      this.#build();
-    };
-    this.addEventListener('input', (e) => this.quiet(e));
-    this.addEventListener('change', (e) => {
-      if (e.target === this) return;
-      e.stopPropagation();
-      const color = e.target as HTMLElement;
-      if (!(color instanceof ColorControl)) return;
-      const i = Number(color.closest<HTMLElement>('.dd-node')!.dataset.index);
-      const row = this.#rows[i]!;
-      this.#rows[i] = {
-        ...row,
-        style: withStyleValue(row.style, color.dataset.key!, color.value || undefined),
-      };
-      this.commit(blockText(this.#rows));
-    });
-    kind.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        e.stopPropagation();
-        add();
-      } else if (e.key === 'Escape') {
-        e.stopPropagation();
-        kind.value = '';
-        kind.blur();
-      }
-    });
-    this.addEventListener('click', (e) => {
-      const button = (e.target as HTMLElement).closest('button');
-      if (button?.classList.contains('dd-add-node')) add();
-      else if (button?.classList.contains('dd-remove')) {
-        this.#rows.splice(Number(button.closest<HTMLElement>('.dd-node')!.dataset.index), 1);
-        this.#build();
-        this.commit(blockText(this.#rows));
-      }
-    });
-  }
-
-  protected render(): void {
-    const rows = blockRows(this.text);
-    const sameShape =
-      rows.length === this.#rows.length &&
-      rows.every((r, i) => r.selector === this.#rows[i]!.selector);
-    // A kind just added has no colours yet, so the text does not have it: keep it shown.
-    const pending = this.#rows.filter(
-      (r) => !r.style && !rows.some((t) => t.selector === r.selector),
-    );
-    this.#rows = [...rows, ...pending];
-    if (!sameShape || !this.querySelector('.dd-node')) this.#build();
-    else this.#show();
-  }
-
-  #build(): void {
-    this.querySelector('.dd-node-list')!.innerHTML = this.#rows
-      .map(
-        (r, i) =>
-          `<div class="dd-node" data-index="${i}"><span class="dd-node-kind">${escape(r.selector)}</span>${NODE_KEYS.map(
-            ([key, label]) =>
-              `<span class="dd-key">${label}</span><dd-color data-key="${key}" aria-label="${escape(`${r.selector} ${label}`)}"></dd-color>`,
-          ).join(
-            '',
-          )}<button type="button" class="dd-remove" title="Remove this kind's colours" aria-label="Remove this kind's colours">−</button></div>`,
-      )
-      .join('');
-    this.#show();
-  }
-
-  #show(): void {
-    this.querySelectorAll<HTMLElement>('.dd-node').forEach((node, i) => {
-      for (const [key] of NODE_KEYS)
-        node.querySelector<ColorControl>(`[data-key="${key}"]`)!.value =
-          styleValue(this.#rows[i]!.style, key) ?? '';
-    });
-  }
-}
-
-customElements.define('dd-style-blocks', StyleBlocksControl);
-customElements.define('dd-theme-keys', ThemeKeysControl);
-customElements.define('dd-theme-nodes', ThemeNodesControl);

@@ -15,15 +15,15 @@ model {
   customer = person "Customer" description "Buys things online"
   mail = system "Mail service" tag "external"
   shop = system "Shop" {
-    web = container "Web app" tech "React"
-    api = container "API" tech "Go"
-    db  = container "Orders DB" tech "Postgres" shape cylinder
-    jobs = container "Jobs" tech "SQS" shape queue
+    web = container "Web app" classifier "React"
+    api = container "API" classifier "Go"
+    db  = database "Orders DB" classifier "Postgres"
+    jobs = queue "Jobs" classifier "SQS"
   }
   customer -> shop.web "browses"
-  shop.web -> shop.api "calls" tech "JSON/HTTPS"
+  shop.web -> shop.api "calls" classifier "JSON/HTTPS"
   shop.api -> shop.db "reads and writes"
-  shop.api --> shop.jobs "enqueues"
+  shop.api ->> shop.jobs "enqueues"
   shop.api -> mail "sends receipts"
 }
 
@@ -74,13 +74,8 @@ model {
   web  = container "Web app"
   api  = container "API"
   db   = database "DB"
-}
 
-view login {
-  include user web api db
-  layout sequence
-  sequence {
-    autonumber
+  login = scenario "Log in" {
     user -> web "Log in"
     activate web
     web -> api "POST /session"
@@ -97,27 +92,35 @@ view login {
     web ->> api "audit event"
   }
 }
+
+view login of login {
+  include user web api db
+  layout sequence
+  autonumber
+}
 ```
 
 ## UML class diagram
 
-Members go in `prop "uml.attributes"` and `prop "uml.methods"`, one per line with `\n`; the kind
-of line comes from tagged relationship styles.
+Each member is an `attribute "…"` or `method "…"` line in the class's compartments, and what a
+line says about each end is a `source …` or `target …` clause under it: a role, then facts such as
+`multiplicity "0..*"`, `navigable`, `composite`. The kind of line is the uml library's relationship
+kind (`uml.associates`, `uml.composes`, `uml.inherits`, …), which brings its drawing.
 
 ```
-style relationship tag "inherits" { endArrow block endFill 0 }
-style relationship tag "realizes" { dashed true endArrow block endFill 0 }
-style relationship tag "composes" { startArrow diamond startFill 1 endArrow none }
+use "uml@^1" as uml
 
 model {
-  shape_ = class "Shape" prop "stereotype" "interface" prop "uml.methods" "+ area(): double"
-  circle = class "Circle" prop "uml.attributes" "- r: double" prop "uml.methods" "+ area(): double"
-  square = class "Square" prop "uml.attributes" "- side: double" prop "uml.methods" "+ area(): double"
-  canvas = class "Canvas" prop "uml.methods" "+ add(s: Shape)\n+ draw()"
+  shape_ = uml.class "Shape" classifier "interface" method "+ area(): double"
+  circle = uml.class "Circle" attribute "- r: double" method "+ area(): double"
+  square = uml.class "Square" attribute "- side: double" method "+ area(): double"
+  canvas = uml.class "Canvas" method "+ add(s: Shape)" method "+ draw()"
 
-  circle -> shape_ tag "realizes"
-  square -> shape_ tag "realizes"
-  canvas -> shape_ "holds" tag "composes" prop "uml.sourceMultiplicity" "1" prop "uml.targetMultiplicity" "0..*"
+  circle -[uml.realizes]-> shape_
+  square -[uml.realizes]-> shape_
+  canvas -[uml.composes]-> shape_ "holds"
+    source multiplicity "1"
+    target "shapes" multiplicity "0..*" navigable
 }
 
 view classes {
@@ -128,15 +131,18 @@ view classes {
 
 ## UML activity and state diagrams
 
-Initial and final nodes are circles, forks and joins are bars, states are `rounded`.
+The uml library's kinds carry their drawing: `uml.initial` is a solid dot, `uml.final` a ring,
+`uml.fork` and `uml.join` solid bars, `uml.state` a rounded box.
 
 ```
+use "uml@^1" as uml
+
 model {
-  initial = start "" shape circle style "fill=#1e293b;stroke=#1e293b"
-  created = process "Created" shape rounded
-  paid    = process "Paid" shape rounded description "entry / reserve stock"
-  shipped = process "Shipped" shape rounded
-  final   = end "" shape circle style "fill=#ffffff;stroke=#1e293b;strokeWidth=4"
+  initial = uml.initial ""
+  created = uml.state "Created"
+  paid    = uml.state "Paid" description "entry / reserve stock"
+  shipped = uml.state "Shipped"
+  final   = uml.final ""
 
   initial -> created
   created -> paid "pay [amount ok] / send receipt"
@@ -148,26 +154,39 @@ model {
 view lifecycle {
   include *
   layout layered direction right
-  size initial 28, 28
-  size final 32, 32
+}
+```
+
+Partitions are groups their actions name with `in`; drawn as `swimlane` they are lanes:
+
+```
+kind partition = group { shape swimlane }
+
+model {
+  customer = partition "Customer"
+  shop = partition "Shop"
+  order = process "Place order" in customer
+  ship = process "Ship" in shop
+  order -> ship
 }
 ```
 
 ## UML use case diagram
 
 ```
+use "uml@^1" as uml
+
 style relationship { endArrow none }
-style relationship tag "dependency" { dashed true endArrow open }
-style person { fill "#ffffff" fontColor "#1e293b" }   // stick figures, named below
+style uml.actor { fill "#ffffff" fontColor "#1e293b" }   // stick figures, named below
 
 model {
-  customer = person "Customer" shape actor
+  customer = uml.actor "Customer"
   shop = system "Online shop" {
-    order = process "Place order" shape ellipse
-    pay   = process "Pay" shape ellipse
+    order = uml.usecase "Place order"
+    pay   = uml.usecase "Pay"
   }
   customer -> shop.order
-  shop.order -> shop.pay "«include»" tag "dependency"
+  shop.order -[uml.includes]-> shop.pay
 }
 
 view usecases {
@@ -179,33 +198,42 @@ view usecases {
 
 ## BPMN
 
-BPMN uses the built-in `bpmn` library. For a small process, an automatic layout is enough;
-for pools and lanes, use a `layout fixed` view with `pin … at … size` as `corpus/bpmn-01-order-process.draw` does.
+BPMN uses the built-in `bpmn` library: one kind per BPMN element, and what BPMN draws as a
+marker is a fact (`trigger timer`, `loop parallel`, `interrupting false`; see `docs/libraries.md`).
+An automatic layout with `direction right` is enough for a process, lanes included: the flow
+nodes stay in their pool and name their lane with `in`, after their facts (a lane owns only its
+child lanes). For exact positions, use a `layout fixed` view with `pin … at … size` as
+`corpus/bpmn-01-order-process.draw` does.
 
 ```
 use "bpmn@^1" as bpmn
 
-style relationship { endArrow block endFill 1 }
+style relationship { endArrow block endFill true }
 
 model {
-  received = event "Order received" shape bpmn.start_event_message
-  check    = task "Check order" shape bpmn.user_task
-  valid    = gateway "Valid?" shape bpmn.exclusive_gateway
-  ship     = task "Ship" shape bpmn.service_task
-  reject   = task "Reject" shape bpmn.send_task
-  shipped  = event "Shipped" shape bpmn.end_event
-  rejected = event "Rejected" shape bpmn.end_event
+  shop = bpmn.pool "Shop" {
+    sales = bpmn.lane "Sales"
+    warehouse = bpmn.lane "Warehouse"
 
-  received -> check
-  check -> valid
-  valid -> ship "yes"
-  valid -> reject "no"
-  ship -> shipped
-  reject -> rejected
+    received = bpmn.start "Order received" trigger message in sales
+    check    = bpmn.usertask "Check order" in sales
+    valid    = bpmn.exclusive "Valid?" in sales
+    reject   = bpmn.sendtask "Reject" in sales
+    rejected = bpmn.end "Rejected" in sales
+    ship     = bpmn.servicetask "Ship" in warehouse
+    shipped  = bpmn.end "Shipped" in warehouse
+
+    received -> check
+    check -> valid
+    valid -> ship "yes" condition "the order is valid"
+    valid -> reject "no" default true
+    ship -> shipped
+    reject -> rejected
+  }
 }
 
 view process {
-  include *
+  include **
   layout layered direction right
 }
 ```
@@ -215,9 +243,11 @@ view process {
 Only when the user wants exact positions.
 
 ```
+style a { fill "#dae8fc" }
+
 model {
   a = process "Billing"
-  b = decision "Paid?" shape rhombus
+  b = decision "Paid?"
   a -> b "check"
 }
 
@@ -226,7 +256,7 @@ view page1 {
   layout fixed
   pin a at 40, 40 size 120, 60
   pin b at 240, 30 size 100, 80
-  route "a->b" from 1, 0.5 to 0, 0.5
+  route a -> b from 1, 0.5 to 0, 0.5
 }
 ```
 
@@ -235,7 +265,7 @@ view page1 {
 ```
 view checkout of shop {
   include *
-  text "Checkout, container level" style "fontSize=18;fontStyle=1"
+  text "Checkout, container level" { fontSize 18 bold true }
   note "Owned by team Web" right of web
   box pci "PCI scope" around api db
 }

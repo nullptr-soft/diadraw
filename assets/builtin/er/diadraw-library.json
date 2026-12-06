@@ -1,0 +1,492 @@
+{
+  "name": "er",
+  "version": "1.0.0",
+  "description": "Entity-relationship kinds (entity, attribute, relationship, associative entity, category set, exclusive arc) and relationship kinds (relates, participates, subtype), with their facts. Drawn in crow's foot notation: an entity is a table of its attributes, keys marked PK, FK and AK, and each end's multiplicity is a crow's foot.",
+  "license": "MIT",
+  "author": "DiaDraw",
+  "source": {
+    "kind": "original"
+  },
+  "kinds": {
+    "entity": {
+      "label": "Entity",
+      "description": "An entity type (a table, in a physical model): its name in a header and its attributes as rows. It is weak (dependent) when it is the target of an identifying relationship.",
+      "category": "Entities and relationships",
+      "base": "table"
+    },
+    "relationship": {
+      "label": "Relationship",
+      "description": "A relationship that is a thing of its own: it has attributes, or three or more entities take part in it (er.participates). Drawn as a table, an intersection entity.",
+      "category": "Entities and relationships",
+      "base": "table",
+      "facts": {
+        "identifying": {
+          "type": "bool",
+          "default": false,
+          "description": "Identifies a weak entity taking part in it"
+        }
+      }
+    },
+    "associative": {
+      "label": "Associative entity",
+      "description": "A relationship that is also an entity: entities take part in it (er.participates), and it has attributes and relationships of its own.",
+      "category": "Entities and relationships",
+      "base": "table"
+    },
+    "attribute": {
+      "label": "Attribute",
+      "description": "An attribute of the entity or relationship it is declared in, drawn as a row of its owner. Its classifier is its type (`classifier \"uuid\"`); a composite attribute has attributes of its own.",
+      "category": "Attributes",
+      "base": "row",
+      "facts": {
+        "key": {
+          "type": "bool",
+          "default": false,
+          "description": "Part of the primary key"
+        },
+        "partial": {
+          "type": "bool",
+          "default": false,
+          "description": "Part of a weak entity's partial key"
+        },
+        "alternate": {
+          "type": "text",
+          "description": "The alternate keys it is part of: one, such as \"AK1\", or a list, such as \"AK1, AK2\""
+        },
+        "foreign": {
+          "type": "bool",
+          "default": false,
+          "description": "A foreign key, from another entity's key"
+        },
+        "multivalued": {
+          "type": "bool",
+          "default": false,
+          "description": "Holds several values"
+        },
+        "derived": {
+          "type": "bool",
+          "default": false,
+          "description": "Worked out from other attributes"
+        },
+        "optional": {
+          "type": "bool",
+          "default": false,
+          "description": "May have no value"
+        }
+      },
+      "marks": {
+        "key": {
+          "text": "PK"
+        },
+        "partial": {
+          "text": "PK"
+        },
+        "foreign": {
+          "text": "FK"
+        },
+        "alternate": {}
+      },
+      "factStyles": {
+        "key": {
+          "fontStyle": "4"
+        },
+        "partial": {
+          "fontStyle": "20"
+        },
+        "derived": {
+          "dashed": "1"
+        }
+      }
+    },
+    "category": {
+      "label": "Category set",
+      "description": "A specialization (an IDEF1X category cluster, an EER circle), drawn as a circle between the supertype and the subtype lines that are its members; or a union, whose lines share their one subtype. Its name is the discriminator, drawn beside the circle.",
+      "category": "Subtypes",
+      "base": "category",
+      "hideName": true,
+      "facts": {
+        "complete": {
+          "type": "bool",
+          "default": false,
+          "description": "Every instance of the supertype is in one of the subtypes"
+        },
+        "overlap": {
+          "values": ["disjoint", "overlapping"],
+          "default": "disjoint",
+          "description": "Whether an instance may be in several subtypes"
+        }
+      }
+    },
+    "arc": {
+      "label": "Exclusive arc",
+      "description": "Barker's exclusive arc: for each instance, exactly one of the lines that are its members holds. Drawn across those lines near the element they share.",
+      "category": "Subtypes",
+      "base": "arc",
+      "hideName": true
+    }
+  },
+  "relationships": {
+    "relates": {
+      "label": "Relates",
+      "description": "A binary relationship between two entities, or two attributes for a foreign key drawn row to row; the label is its verb phrase. Each end's multiplicity draws a crow's foot. Dashed, or solid when identifying: the target is then a weak (dependent) entity.",
+      "connects": [
+        {
+          "source": ["entity"],
+          "target": ["entity"]
+        },
+        {
+          "source": ["associative"],
+          "target": ["associative"]
+        },
+        {
+          "source": ["attribute"],
+          "target": ["attribute"]
+        }
+      ],
+      "style": {
+        "dashed": "1",
+        "endArrow": "none"
+      },
+      "facts": {
+        "identifying": {
+          "type": "bool",
+          "default": false,
+          "description": "The target is identified through the source (a weak or dependent entity)"
+        }
+      },
+      "endArrows": {
+        "1": {
+          "arrow": "ERmandOne"
+        },
+        "0..1": {
+          "arrow": "ERzeroToOne"
+        },
+        "1..*": {
+          "arrow": "ERoneToMany"
+        },
+        "0..*": {
+          "arrow": "ERzeroToMany"
+        },
+        "*": {
+          "arrow": "ERmany"
+        },
+        "N": {
+          "arrow": "ERmany"
+        },
+        "M": {
+          "arrow": "ERmany"
+        }
+      },
+      "factStyles": {
+        "identifying": {
+          "dashed": "0"
+        }
+      },
+      "targetFacts": {
+        "identifying": "weak"
+      }
+    },
+    "participates": {
+      "label": "Participates",
+      "description": "An entity's part in an er.relationship or er.associative, from the entity; each end's multiplicity draws a crow's foot.",
+      "connects": [
+        {
+          "source": ["entity", "associative"],
+          "target": ["relationship"]
+        },
+        {
+          "source": ["entity"],
+          "target": ["associative"]
+        }
+      ],
+      "style": {
+        "endArrow": "none"
+      },
+      "endArrows": {
+        "1": {
+          "arrow": "ERmandOne"
+        },
+        "0..1": {
+          "arrow": "ERzeroToOne"
+        },
+        "1..*": {
+          "arrow": "ERoneToMany"
+        },
+        "0..*": {
+          "arrow": "ERzeroToMany"
+        },
+        "*": {
+          "arrow": "ERmany"
+        },
+        "N": {
+          "arrow": "ERmany"
+        },
+        "M": {
+          "arrow": "ERmany"
+        }
+      },
+      "participationEnd": "target"
+    },
+    "subtype": {
+      "label": "Subtype",
+      "description": "The source is a subtype of the target, in the category set the line is a member of; the label is the discriminator value.",
+      "style": {
+        "endArrow": "none"
+      }
+    }
+  },
+  "notations": {
+    "chen": {
+      "label": "Chen",
+      "description": "Chen's notation, with the EER symbols: an entity is a box with its attributes in ovals round it (a key underlined, a multivalued one doubled, a derived one dashed), a binary relationship a diamond on its line with 1 or N at each end, a weak entity and its identifying relationship doubled, and an entity's part in a relationship a double line when total.",
+      "kinds": {
+        "entity": {
+          "base": "rect",
+          "factStyles": {
+            "weak": {
+              "double": "1"
+            }
+          }
+        },
+        "attribute": {
+          "base": "ellipse",
+          "attached": true,
+          "style": {
+            "fontStyle": "0"
+          },
+          "marks": {},
+          "factStyles": {
+            "key": {
+              "fontStyle": "4"
+            },
+            "partial": {
+              "fontStyle": "20"
+            },
+            "multivalued": {
+              "double": "1"
+            },
+            "derived": {
+              "dashed": "1"
+            }
+          }
+        },
+        "relationship": {
+          "base": "rhombus",
+          "factStyles": {
+            "identifying": {
+              "double": "1"
+            }
+          }
+        },
+        "associative": {
+          "base": "rect"
+        }
+      },
+      "relationships": {
+        "relates": {
+          "style": {
+            "dashed": "0"
+          },
+          "endArrows": {
+            "1": {
+              "text": "1"
+            },
+            "0..1": {
+              "text": "1"
+            },
+            "1..*": {
+              "text": "N"
+            },
+            "0..*": {
+              "text": "N"
+            },
+            "*": {
+              "text": "N"
+            }
+          },
+          "node": "relationship"
+        },
+        "participates": {
+          "endArrows": {},
+          "sourceArrows": {
+            "1": {
+              "text": "1"
+            },
+            "0..1": {
+              "text": "1"
+            },
+            "1..*": {
+              "text": "N"
+            },
+            "0..*": {
+              "text": "N"
+            },
+            "*": {
+              "text": "N"
+            }
+          },
+          "participation": true
+        }
+      }
+    },
+    "idef1x": {
+      "label": "IDEF1X",
+      "description": "IDEF1X (FIPS 184): an entity's primary key above a line in its box, a dependent entity's corners rounded, a dot at a relationship's child end with P (one or more), Z (zero or one) or its count, and a hollow diamond at an optional parent.",
+      "kinds": {
+        "entity": {
+          "keyArea": "key",
+          "factStyles": {
+            "weak": {
+              "rounded": "1"
+            }
+          }
+        },
+        "attribute": {
+          "marks": {
+            "foreign": {
+              "text": "FK"
+            },
+            "alternate": {}
+          },
+          "factStyles": {
+            "derived": {
+              "dashed": "1"
+            }
+          }
+        }
+      },
+      "relationships": {
+        "relates": {
+          "endArrows": {
+            "0..*": {
+              "arrow": "oval"
+            },
+            "*": {
+              "arrow": "oval"
+            },
+            "1..*": {
+              "arrow": "oval",
+              "text": "P"
+            },
+            "0..1": {
+              "arrow": "oval",
+              "text": "Z"
+            },
+            "1": {
+              "arrow": "oval",
+              "text": "1"
+            },
+            "N": {
+              "arrow": "oval"
+            },
+            "M": {
+              "arrow": "oval"
+            }
+          },
+          "sourceArrows": {
+            "1": {
+              "arrow": "none",
+              "text": ""
+            },
+            "0..1": {
+              "arrow": "diamond",
+              "fill": false,
+              "text": ""
+            }
+          }
+        }
+      }
+    },
+    "barker": {
+      "label": "Barker",
+      "description": "Barker's notation (CASE*Method): an entity is a rounded box, its key marked # and an optional attribute o, a relationship's many end a crow's foot with no bars or rings, and subtypes drawn inside a supertype with no attributes of its own.",
+      "kinds": {
+        "entity": {
+          "style": {
+            "rounded": "1",
+            "dashed": "0"
+          }
+        },
+        "attribute": {
+          "marks": {
+            "key": {
+              "text": "#"
+            },
+            "partial": {
+              "text": "#"
+            },
+            "optional": {
+              "text": "o"
+            }
+          },
+          "factStyles": {
+            "derived": {
+              "dashed": "1"
+            }
+          }
+        },
+        "category": {
+          "hidden": true
+        }
+      },
+      "relationships": {
+        "relates": {
+          "style": {
+            "dashed": "0"
+          },
+          "endArrows": {
+            "*": {
+              "arrow": "ERmany"
+            },
+            "0..*": {
+              "arrow": "ERmany"
+            },
+            "1..*": {
+              "arrow": "ERmany"
+            },
+            "N": {
+              "arrow": "ERmany"
+            },
+            "M": {
+              "arrow": "ERmany"
+            },
+            "1": {
+              "arrow": "none"
+            },
+            "0..1": {
+              "arrow": "none"
+            }
+          }
+        },
+        "participates": {
+          "endArrows": {
+            "*": {
+              "arrow": "ERmany"
+            },
+            "0..*": {
+              "arrow": "ERmany"
+            },
+            "1..*": {
+              "arrow": "ERmany"
+            },
+            "N": {
+              "arrow": "ERmany"
+            },
+            "M": {
+              "arrow": "ERmany"
+            },
+            "1": {
+              "arrow": "none"
+            },
+            "0..1": {
+              "arrow": "none"
+            }
+          }
+        },
+        "subtype": {
+          "nest": true
+        }
+      }
+    }
+  }
+}

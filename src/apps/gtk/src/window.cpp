@@ -109,9 +109,10 @@ void DocumentWindow::build() {
   view_menu->append("New View…", "win.new-view");
   view_menu->append("Rename View…", "win.rename-view");
   view_menu->append("Remove View", "win.remove-view");
+  view_menu->append("Open Inside", "win.open-inside");
   auto view_button = Gtk::make_managed<Gtk::MenuButton>();
   view_button->set_icon_name("view-more-symbolic");
-  view_button->set_tooltip_text("Add, rename or remove views");
+  view_button->set_tooltip_text("Add, rename or remove views, or open what an element holds");
   view_button->set_menu_model(view_menu);
   header->pack_start(*view_button);
   auto menu = Gio::Menu::create();
@@ -143,6 +144,9 @@ void DocumentWindow::build() {
   edit->append("Redo", "win.redo");
   edit->append("Clear Canvas", "win.clear-canvas");
   edit->append("Rename Element…", "win.rename-element");
+  edit->append("Add Port", "win.add-port");
+  edit->append("Draw as Connectors…", "win.draw-connectors");
+  edit->append("Draw as Line", "win.draw-line");
   edit->append("Size to Fit Content", "win.fit");
   edit->append("Zoom In", "win.zoom-in");
   edit->append("Zoom Out", "win.zoom-out");
@@ -188,9 +192,31 @@ void DocumentWindow::build() {
   help_button->set_action_name("app.help");
   help_button->set_tooltip_text("What the canvas does with the mouse and the keyboard");
   header->pack_end(*help_button);
-  // One menu button: choosing a kind adds an element of it.
+  // One menu button: choosing a kind adds an element of it. A library's kinds are in a submenu,
+  // one section per category.
   auto kinds = Gio::Menu::create();
-  for (const auto& k : dd::host::element_kinds()) kinds->append(k, "win.add::" + k);
+  Glib::RefPtr<Gio::Menu> group, section;
+  std::string group_name, section_name;
+  for (const auto& k : dd::host::add_choices()) {
+    auto entry = Gio::MenuItem::create(k.label, "");
+    entry->set_action_and_target("win.add", Glib::Variant<Glib::ustring>::create(k.value));
+    if (k.group.empty()) {
+      kinds->append_item(entry);
+      continue;
+    }
+    if (!group || k.group != group_name) {
+      group = Gio::Menu::create();
+      group_name = k.group;
+      kinds->append_submenu(k.group, group);
+      section.reset();
+    }
+    if (!section || k.section != section_name) {
+      section = Gio::Menu::create();
+      section_name = k.section;
+      group->append_section(k.section, section);
+    }
+    section->append_item(entry);
+  }
   auto add = Gtk::make_managed<Gtk::MenuButton>();
   add->set_label("Add");
   add->set_tooltip_text("Add an element of the chosen kind");
@@ -219,6 +245,22 @@ void DocumentWindow::build() {
   });
   remove_view_action_ = add_action("remove-view", sigc::mem_fun(*this, &DocumentWindow::remove_view));
   add_action("rename-element", sigc::mem_fun(*this, &DocumentWindow::ask_rename_element));
+  add_action("add-port", [this] {
+    auto element = element_to_rename();
+    if (!element) return flash("Select one element, or put the cursor on its name, to add a port to it", true);
+    add_port(*element);
+  });
+  add_action("draw-connectors", sigc::mem_fun(*this, &DocumentWindow::ask_connector_label));
+  add_action("draw-line", [this] {
+    auto line = dd::host::selected_line(canvas_.canvas().selection());
+    if (!line) return flash("Select one line to draw it as a line again", true);
+    set_connector(*line, std::nullopt);
+  });
+  add_action("open-inside", [this] {
+    auto element = element_to_rename();
+    if (!element) return flash("Select one element, or put the cursor on its name, to open what it holds", true);
+    open_inside(*element);
+  });
   add_action("zoom-in", [this] { zoom_by(1.25); });
   add_action("zoom-out", [this] { zoom_by(1 / 1.25); });
   add_action("zoom-actual", sigc::mem_fun(*this, &DocumentWindow::zoom_actual));
@@ -299,6 +341,7 @@ void DocumentWindow::build() {
   panel_note_.add_css_class("dim-label");
   panel_note_.set_visible(false);
   panels->append(panel_note_);
+  panels->append(steps_);
   inspector_scroll_.set_child(*panels);
   inspector_scroll_.set_policy(Gtk::PolicyType::NEVER, Gtk::PolicyType::AUTOMATIC);
   inspector_scroll_.set_size_request(240, -1);
@@ -313,6 +356,16 @@ void DocumentWindow::build() {
       canvas_.redraw();
       inspect();
     }
+  };
+  steps_.edit = [this](dd::editor::StepEdit edit, std::optional<std::size_t> row,
+                       const std::string& text) -> std::optional<std::string> {
+    std::string before = doc_->text();
+    std::optional<std::size_t> selected;
+    auto result = doc_->edit_steps(edit, row, text, &selected);
+    if (!result) return result.error().message;
+    apply(result, before);
+    steps_.select(selected);
+    return std::nullopt;
   };
   inspector_.check = [this](const dd::host::ElementFields& fields) {
     return doc_ ? doc_->problems(fields) : std::vector<dd::editor::FieldProblem>{};
@@ -543,7 +596,7 @@ void DocumentWindow::apply(const Result<std::optional<dd::host::Change>>& result
 
 void DocumentWindow::add_element(const std::string& kind) {
   std::string created, before = doc_->text();
-  apply(doc_->add(kind, &created), before);
+  apply(doc_->add(kind, &created, canvas_.canvas().selection()), before);
   if (!created.empty()) {
     canvas_.canvas().set_selection({{created}, {}});
     canvas_.redraw();
@@ -551,9 +604,26 @@ void DocumentWindow::add_element(const std::string& kind) {
   }
 }
 
+bool DocumentWindow::add_port(const std::string& owner) {
+  std::string created, before = doc_->text();
+  apply(doc_->add_port(owner, &created), before);
+  if (created.empty()) return false;
+  canvas_.canvas().set_selection({{created}, {}});
+  canvas_.redraw();
+  inspect();
+  return true;
+}
+
 void DocumentWindow::new_view(const std::string& id) {
   std::string before = doc_->text();
   apply(doc_->add_view(id), before);
+}
+
+void DocumentWindow::open_inside(const std::string& element) {
+  std::string before = doc_->text();
+  auto change = doc_->open_inside(element);
+  if (change && !*change) return refresh();  // a view of it was there already: show it
+  apply(change, before);
 }
 
 void DocumentWindow::rename_view(const std::string& id) {
@@ -597,6 +667,19 @@ void DocumentWindow::ask_rename_element() {
   if (!fields) return;
   ask_name("Rename Element", "New name for " + *element + " (letters, digits and _):", "Rename", fields->local_id,
            [this, id = *element](const std::string& to) { rename_element(id, to); });
+}
+
+void DocumentWindow::ask_connector_label() {
+  auto line = dd::host::selected_line(canvas_.canvas().selection());
+  if (!line) return flash("Select one line to draw it as connectors", true);
+  ask_name("Draw as Connectors", std::string(dd::host::kConnectorLabelPrompt) + ":", "Draw",
+           doc_->suggested_connector_label(*line),
+           [this, line = *line](const std::string& label) { set_connector(line, label); });
+}
+
+void DocumentWindow::set_connector(std::string relationship, std::optional<std::string> label) {
+  std::string before = doc_->text();
+  apply(doc_->set_connector(relationship, std::move(label)), before);
 }
 
 void DocumentWindow::remove_view() {
@@ -706,6 +789,9 @@ void DocumentWindow::inspect() {
     style_panel_.set_choices(doc_->choices());
   }
   style_panel_.show_fields(document);
+  // A view of a scenario shows its steps below, whatever is selected.
+  bool scenario = !doc_->scenario().empty();
+  steps_.show_steps(scenario ? std::optional(doc_->steps()) : std::nullopt, doc_->step_templates());
   bool note = !element && !relationship && !document;
   panel_note_.set_visible(note);
   if (note)
@@ -999,6 +1085,13 @@ std::string DocumentWindow::run_script(const std::string& script) {
       for (const auto& p : inspector_.invalid_fields()) log << " " << p.field;
       log << "\n";
       for (const auto& p : inspector_.invalid_fields()) log << "  " << p.field << ": " << p.message << "\n";
+    } else if (cmd == "notation") {
+      // notation [<alias.name>]: picks the current view's notation in the theme and styles panel
+      // (none: the libraries' own drawing), as the person does.
+      c.set_selection({});
+      canvas_.redraw();
+      inspect();
+      ok = style_panel_.set_field("view-notation", rest(1));
     } else if (cmd == "styles") {
       // styles: clears the selection, so the panel shows the document's theme and styles.
       c.set_selection({});
@@ -1010,9 +1103,27 @@ std::string DocumentWindow::run_script(const std::string& script) {
       grid_action_->change_state(c.grid() > 0);  // keeps Show Grid's check mark and next toggle right
       canvas_.redraw();
     } else if (cmd == "add" && w.size() > 1) {
-      const auto& kinds = dd::host::element_kinds();
-      auto it = std::find(kinds.begin(), kinds.end(), w[1]);
-      if ((ok = it != kinds.end())) add_element(w[1]);
+      // add <kind>: chooses that entry of Add (`process`, `flowchart:loop`)
+      ok = dd::host::is_add_choice(w[1]);
+      if (ok) add_element(w[1]);
+    } else if (cmd == "add-port" && w.size() > 1) {
+      // add-port <element>: Edit > Add Port on that element
+      ok = add_port(w[1]);
+    } else if (cmd == "connectors" && w.size() > 1) {
+      // connectors <relationship> [label]: Edit > Draw as Connectors… with that label, or with
+      // the one the dialog suggests
+      auto label = w.size() > 2 ? rest(2) : doc_->suggested_connector_label(w[1]);
+      std::string before = doc_->text();
+      set_connector(w[1], label);
+      ok = doc_->text() != before;
+    } else if (cmd == "draw-line" && w.size() > 1) {
+      // draw-line <relationship>: Edit > Draw as Line
+      std::string before = doc_->text();
+      set_connector(w[1], std::nullopt);
+      ok = doc_->text() != before;
+    } else if (cmd == "open-inside" && w.size() > 1) {
+      // open-inside <element>: View > Open Inside on that element
+      open_inside(w[1]);
     } else if (cmd == "new-view" && w.size() > 1) {
       new_view(w[1]);
     } else if ((cmd == "rename-at" || cmd == "rename-selected") && w.size() > 1) {
@@ -1042,6 +1153,29 @@ std::string DocumentWindow::run_script(const std::string& script) {
       log << "folds:";
       for (const auto& m : folds_->markers()) log << " " << m.line + 1 << (m.folded ? "*" : "");
       log << "\n";
+    } else if (cmd == "steps") {
+      // steps: logs the scenario's rows, indented, the selected one marked with *, and the last
+      // edit's error
+      log << "steps:\n";
+      for (std::size_t i = 0; i < steps_.rows().size(); ++i) {
+        const auto& r = steps_.rows()[i];
+        log << "  " << (steps_.selected() == i ? "*" : " ") << std::string(static_cast<std::size_t>(r.depth) * 2, ' ')
+            << r.text << "\n";
+      }
+      if (!steps_.error().empty()) log << "  error: " << steps_.error() << "\n";
+    } else if (cmd == "add-step" && w.size() > 1) {
+      // add-step <label…>: chooses that template from the steps panel's Add menu
+      ok = steps_.add(rest(1));
+    } else if (cmd == "select-step" && w.size() > 1) {
+      // select-step <n>: clicks row n (1-based)
+      std::size_t n = std::stoul(w[1]);
+      if ((ok = n >= 1 && n <= steps_.rows().size())) steps_.select(n - 1);
+    } else if (cmd == "edit-step" && w.size() > 2) {
+      // edit-step <n> <text…>: types into row n (1-based) and presses Enter
+      std::size_t n = std::stoul(w[1]);
+      ok = n >= 1 && steps_.type_row(n - 1, rest(2));
+    } else if (cmd == "step-up" || cmd == "step-down" || cmd == "remove-step") {
+      ok = steps_.press(cmd == "step-up" ? "up" : cmd == "step-down" ? "down" : "remove");
     } else if (cmd == "views") {
       // views: logs the views, the one on the canvas marked with *
       log << "views:";

@@ -41,8 +41,8 @@ summarised in [references/dsl.md](references/dsl.md). A minimal file:
 model {
   customer = person "Customer"
   shop = system "Shop" {
-    web = container "Web app" tech "React"
-    db  = container "Orders DB" tech "Postgres" shape cylinder
+    web = container "Web app" classifier "React"
+    db  = database "Orders DB" classifier "Postgres"
   }
   customer -> shop.web "places order"
   shop.web -> shop.db "writes"
@@ -137,10 +137,12 @@ that a `route` names, update the `route` too, or name the relationship.
 - A `view … of shop` shows the children of `shop`; a view without `of` shows top-level elements
   and their children.
 - Notes, text and boxes belong in a view, not the model (`note "…" below web`).
-- Sequence messages go in the view's `sequence { … }` block, not in the model.
-- Inline `style "k=v;…"` switches an element to draw.io's look (white fill, black stroke) for
-  whatever it does not set; to recolour by kind or tag keep the theme look with a
-  `style container { fill "#…" }` or `style tag "…" { … }` block instead.
+- Sequence messages go in a scenario in the model (`login = scenario "Log in" { … }`), drawn by
+  `view login of login { … }`.
+- Never write `shape …` or `style "…"` on a declaration: it is an error. Give one element or
+  line its look with a block that names it (`style db { shape cylinder }`, and for a line
+  `calls = a -> b` with `style calls { dashed true }`); recolour by kind or tag with
+  `style container { fill "#…" }` or `style tag "…" { … }`.
 
 ## More
 
