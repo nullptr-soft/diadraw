@@ -1203,7 +1203,9 @@ std::string DocumentWindow::run_script(const std::string& script) {
     log << (ok ? "ok   " : "FAIL ") << raw << "\n";
   }
   canvas_.scripted = false;
-  log << "--- text\n" << buffer_->get_text(true) << "--- status\n" << status_.get_text() << "\n";
+  // raw(): streaming a Glib::ustring converts it to the locale's charset, which throws on any
+  // non-ASCII text under the C locale (as on CI); the log is UTF-8 like the expected files.
+  log << "--- text\n" << buffer_->get_text(true).raw() << "--- status\n" << status_.get_text().raw() << "\n";
   return log.str();
 }
 

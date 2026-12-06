@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include "diadraw/dsl/patch.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/io/drawio.hpp"

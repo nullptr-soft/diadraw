@@ -34,6 +34,9 @@ jobs:
         # Unix Makefiles on Linux and macOS, Visual Studio 2022 (MSVC) on Windows.
         os: [ubuntu-24.04, macos-15, windows-2022]
     runs-on: ${{ matrix.os }}
+    env:
+      # The core needs macOS 13.3 (std::to_chars on doubles); Rust links for the same version.
+      MACOSX_DEPLOYMENT_TARGET: '13.3'
     defaults:
       run:
         working-directory: bindings/rust

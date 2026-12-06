@@ -38,14 +38,14 @@ tag "external": fill=#999999;dashed=1
 
 W każdym wierszu podaj selektor, dwukropek i klucze w takim zapisie jak w polu Styl (pary `key=value` oddzielone `;`). Zmiana w tym polu zmienia odpowiednie bloki:
 
-| Co robisz | Co zmienia się w tekście |
-| --- | --- |
-| Zmieniasz wartość | Zmienia się odpowiedni wiersz w bloku. |
-| Dodajesz klucz do wiersza | Klucz trafia na koniec bloku. |
-| Usuwasz klucz | Wiersz tego klucza znika z bloku. |
-| Dodajesz wiersz, np. `database: fill=red` | Za wyświetlonymi blokami powstaje nowy blok `style`. |
-| Usuwasz wiersz | Znika odpowiadający mu blok. |
-| Zmieniasz selektor w wierszu | Zmienia się selektor bloku, ale jego treść pozostaje bez zmian. |
+| Co robisz                                 | Co zmienia się w tekście                                        |
+| ----------------------------------------- | --------------------------------------------------------------- |
+| Zmieniasz wartość                         | Zmienia się odpowiedni wiersz w bloku.                          |
+| Dodajesz klucz do wiersza                 | Klucz trafia na koniec bloku.                                   |
+| Usuwasz klucz                             | Wiersz tego klucza znika z bloku.                               |
+| Dodajesz wiersz, np. `database: fill=red` | Za wyświetlonymi blokami powstaje nowy blok `style`.            |
+| Usuwasz wiersz                            | Znika odpowiadający mu blok.                                    |
+| Zmieniasz selektor w wierszu              | Zmienia się selektor bloku, ale jego treść pozostaje bez zmian. |
 
 Zmiana w tym polu celowo wpływa na wygląd **każdego** elementu, którego dotyczy blok, a nie tylko zaznaczonego. Aby zmienić wygląd tylko tego elementu, użyj jego pola Styl.
 

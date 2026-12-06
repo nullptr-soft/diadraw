@@ -1,5 +1,6 @@
 #include "diadraw/model/json.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <optional>

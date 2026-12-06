@@ -2,12 +2,12 @@
 
 W każdej aplikacji DiaDraw na pasku narzędzi jest zawsze widoczny przycisk **Give Feedback**. Jednym kliknięciem otworzysz formularz, w którym możesz podzielić się pomysłem, napisać, czego Ci brakuje, lub wskazać, co mogłoby być prostsze. Jeśli coś nie działa tak, jak powinno, wybierz **Report a Bug…**.
 
-| Aplikacja | Przekazywanie opinii (Give Feedback) | Zgłaszanie błędów (Report a Bug) |
-| --- | --- | --- |
-| macOS | Na prawym końcu paska narzędzi | W menu Help |
-| Linux (GTK) | Na pasku nagłówka, obok menu głównego | W menu głównym (☰) w prawym górnym rogu |
-| Windows | Na prawym końcu paska narzędzi | W menu Help |
-| Internetowa i komputerowa (Tauri) | Na prawym końcu paska narzędzi | Obok przycisku Give feedback |
+| Aplikacja                         | Przekazywanie opinii (Give Feedback)  | Zgłaszanie błędów (Report a Bug)         |
+| --------------------------------- | ------------------------------------- | ---------------------------------------- |
+| macOS                             | Na prawym końcu paska narzędzi        | W menu Help                              |
+| Linux (GTK)                       | Na pasku nagłówka, obok menu głównego | W menu głównym (☰) w prawym górnym rogu |
+| Windows                           | Na prawym końcu paska narzędzi        | W menu Help                              |
+| Internetowa i komputerowa (Tauri) | Na prawym końcu paska narzędzi        | Obok przycisku Give feedback             |
 
 W witrynie opcję Give feedback znajdziesz również u góry każdej strony.
 

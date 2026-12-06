@@ -1,0 +1,5 @@
+# LeakSanitizer suppressions for the gtkmm app's scripted tests (LSAN_OPTIONS in CMakeLists.txt).
+# fontconfig keeps the patterns Pango hands it in caches it never frees before exit, which fails
+# every test that draws text under ASan. Only for the gtk_* tests, never a global preset: it hides
+# every leak with a fontconfig frame.
+leak:libfontconfig.so

@@ -476,7 +476,8 @@ describe('events', () => {
         }),
       );
       dd.setFileSystem(nodeFileSystem({ DIADRAW_CACHE: join(dir, 'cache') }));
-      const text = 'use "acme@^1" as acme\nmodel {\n  a = component shape acme.box\n}\n';
+      const text =
+        'use "acme@^1" as acme\nmodel {\n  a = component\n}\nstyle a { shape acme.box }\n';
       const session = dd.createSession(text, { path: join(dir, 'project/a.draw') });
       expect(session.render('default').content).toContain('<rect width="10" height="10"/>');
       session.dispose();

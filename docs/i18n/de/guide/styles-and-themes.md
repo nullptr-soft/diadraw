@@ -38,14 +38,14 @@ tag "external": fill=#999999;dashed=1
 
 Jede Zeile enthält einen Selektor, einen Doppelpunkt und die Schlüssel in der Schreibweise des Style-Felds (`key=value`, getrennt durch `;`). Änderst du das Feld, bearbeitest du die Blöcke:
 
-| Deine Änderung | Wirkung im Text |
-| --- | --- |
-| Wert ändern | Die entsprechende Zeile des Blocks wird neu geschrieben. |
-| Schlüssel zu einer Zeile hinzufügen | Der Schlüssel wird am Blockende ergänzt. |
-| Schlüssel entfernen | Seine Zeile im Block wird gelöscht. |
+| Deine Änderung                              | Wirkung im Text                                           |
+| ------------------------------------------- | --------------------------------------------------------- |
+| Wert ändern                                 | Die entsprechende Zeile des Blocks wird neu geschrieben.  |
+| Schlüssel zu einer Zeile hinzufügen         | Der Schlüssel wird am Blockende ergänzt.                  |
+| Schlüssel entfernen                         | Seine Zeile im Block wird gelöscht.                       |
 | Zeile hinzufügen, etwa `database: fill=red` | Ein neuer `style`-Block folgt auf die angezeigten Blöcke. |
-| Zeile löschen | Ihr Block wird gelöscht. |
-| Selektor einer Zeile ändern | Der Selektor des Blocks ändert sich, sein Inhalt bleibt. |
+| Zeile löschen                               | Ihr Block wird gelöscht.                                  |
+| Selektor einer Zeile ändern                 | Der Selektor des Blocks ändert sich, sein Inhalt bleibt.  |
 
 Das gestaltet bewusst **jedes** Element neu, auf das der Block zutrifft, nicht nur das ausgewählte. Um nur dieses Element zu ändern, verwende stattdessen sein Style-Feld.
 

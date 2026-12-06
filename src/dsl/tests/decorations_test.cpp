@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/patch.hpp"
 #include "diadraw/dsl/print.hpp"

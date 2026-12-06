@@ -8,13 +8,13 @@
  */
 /** An Atlassian Document Format node, as much of it as the export builds. */
 export interface AdfNode {
+  readonly type: string;
+  readonly version?: number;
+  readonly content?: readonly AdfNode[];
+  readonly text?: string;
+  readonly marks?: readonly {
     readonly type: string;
-    readonly version?: number;
-    readonly content?: readonly AdfNode[];
-    readonly text?: string;
-    readonly marks?: readonly {
-        readonly type: string;
-    }[];
+  }[];
 }
 export declare function exportAdf(): AdfNode;
 /** The `adfExport` handler named in manifest.yml (`index.adfExport`). */

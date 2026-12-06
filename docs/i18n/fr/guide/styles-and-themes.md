@@ -38,14 +38,14 @@ tag "external": fill=#999999;dashed=1
 
 Chaque ligne contient un sélecteur, deux-points, puis les clés au format du champ Style (paires `key=value` séparées par `;`). Modifier ce champ modifie les blocs :
 
-| Votre action | Effet sur le texte |
-| --- | --- |
-| modifier une valeur | réécrit la ligne correspondante du bloc |
-| ajouter une clé à une ligne | ajoute la clé à la fin du bloc |
-| retirer une clé | supprime sa ligne dans le bloc |
-| ajouter une ligne comme `database: fill=red` | ajoute un bloc `style` après les blocs affichés |
-| supprimer une ligne | supprime son bloc |
-| modifier le sélecteur d’une ligne | change le sélecteur du bloc sans toucher à son corps |
+| Votre action                                 | Effet sur le texte                                   |
+| -------------------------------------------- | ---------------------------------------------------- |
+| modifier une valeur                          | réécrit la ligne correspondante du bloc              |
+| ajouter une clé à une ligne                  | ajoute la clé à la fin du bloc                       |
+| retirer une clé                              | supprime sa ligne dans le bloc                       |
+| ajouter une ligne comme `database: fill=red` | ajoute un bloc `style` après les blocs affichés      |
+| supprimer une ligne                          | supprime son bloc                                    |
+| modifier le sélecteur d’une ligne            | change le sélecteur du bloc sans toucher à son corps |
 
 Modifier ce champ change l’apparence de **tous** les éléments auxquels le bloc s’applique, pas seulement de la sélection : c’est le but. Pour ne changer que cet élément, utilisez plutôt son champ Style.
 

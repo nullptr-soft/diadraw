@@ -4,11 +4,11 @@ version = 3
 
 [[package]]
 name = "diadraw"
-version = "0.0.7"
+version = "0.0.10"
 dependencies = [
  "diadraw-sys",
 ]
 
 [[package]]
 name = "diadraw-sys"
-version = "0.0.7"
+version = "0.0.10"

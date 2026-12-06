@@ -41,37 +41,37 @@ style relationship tag "legacy" { stroke "#999999" }
 
 `startArrow` und `endArrow` akzeptieren die folgenden Werte. Es sind die Namen von draw.io, damit importierte Diagramme ihre Linienenden behalten.
 
-| Wert | Darstellung | Typische Verwendung |
-| --- | --- | --- |
-| `classic` | Pfeil | Aufruf oder Abhängigkeit (Standardende) |
-| `block` | Dreieck | UML-Vererbung (ungefüllt, `endFill=0`) |
-| `open` | offener Pfeil | UML-Abhängigkeit, Nachricht |
-| `async`, `openAsync` | Halbpfeil, offener Halbpfeil | asynchrone Nachricht |
-| `doubleBlock` | Doppeldreieck | schneller oder priorisierter Fluss |
-| `diamond` | Raute | UML-Komposition (gefüllt), Aggregation (ungefüllt) |
-| `oval` | Kreis | Verbindungspunkt |
-| `box` | Quadrat | Port oder Qualifizierer |
-| `circlePlus` | Kreis mit Plus | UML-Einschluss |
-| `halfCircle` | Buchse | benötigte Schnittstelle |
-| `baseDash`, `dash`, `cross` | Balken, Schrägstrich, Kreuz | Stopp, Unterbrechung, verbotener Fluss |
-| `ERone`, `ERmandOne`, `ERzeroToOne` | Krähenfußnotation: eins | eins, genau eins, null oder eins |
-| `ERmany`, `ERoneToMany`, `ERzeroToMany` | Krähenfußnotation: viele | viele, eins oder viele, null oder viele |
-| `none` | nichts | ungerichtete Linie |
+| Wert                                    | Darstellung                  | Typische Verwendung                                |
+| --------------------------------------- | ---------------------------- | -------------------------------------------------- |
+| `classic`                               | Pfeil                        | Aufruf oder Abhängigkeit (Standardende)            |
+| `block`                                 | Dreieck                      | UML-Vererbung (ungefüllt, `endFill=0`)             |
+| `open`                                  | offener Pfeil                | UML-Abhängigkeit, Nachricht                        |
+| `async`, `openAsync`                    | Halbpfeil, offener Halbpfeil | asynchrone Nachricht                               |
+| `doubleBlock`                           | Doppeldreieck                | schneller oder priorisierter Fluss                 |
+| `diamond`                               | Raute                        | UML-Komposition (gefüllt), Aggregation (ungefüllt) |
+| `oval`                                  | Kreis                        | Verbindungspunkt                                   |
+| `box`                                   | Quadrat                      | Port oder Qualifizierer                            |
+| `circlePlus`                            | Kreis mit Plus               | UML-Einschluss                                     |
+| `halfCircle`                            | Buchse                       | benötigte Schnittstelle                            |
+| `baseDash`, `dash`, `cross`             | Balken, Schrägstrich, Kreuz  | Stopp, Unterbrechung, verbotener Fluss             |
+| `ERone`, `ERmandOne`, `ERzeroToOne`     | Krähenfußnotation: eins      | eins, genau eins, null oder eins                   |
+| `ERmany`, `ERoneToMany`, `ERzeroToMany` | Krähenfußnotation: viele     | viele, eins oder viele, null oder viele            |
+| `none`                                  | nichts                       | ungerichtete Linie                                 |
 
 Ohne `startArrow` hat eine Linie keine Markierung am Anfang, außer sie ist mit `<->` geschrieben. Ohne `endArrow` endet sie mit einem Pfeil. `startFill=0` und `endFill=0` lassen die Formen ungefüllt.
 
 ### Die Linie
 
-| Schlüssel | Wirkung |
-| --- | --- |
-| `dashed=1` | strichelt die Linie (wie `->>`) |
-| `dashPattern=…` | Strichmuster: `1 3` gepunktet, `3 3` kurz, `12 6` lang, `8 3 1 3` Strich-Punkt |
-| `double=1` | zwei Linien mit dem Hintergrund dazwischen |
-| `strokeWidth=…` | Breite, standardmäßig 1,25 |
-| `stroke=#…` | Farbe |
-| `edgeStyle=orthogonalEdgeStyle` | rechtwinklige Linienführung |
-| `curved=1` | glatte Kurven durch die Knickpunkte |
-| `rounded=1` | abgerundete Ecken |
+| Schlüssel                       | Wirkung                                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------ |
+| `dashed=1`                      | strichelt die Linie (wie `->>`)                                                |
+| `dashPattern=…`                 | Strichmuster: `1 3` gepunktet, `3 3` kurz, `12 6` lang, `8 3 1 3` Strich-Punkt |
+| `double=1`                      | zwei Linien mit dem Hintergrund dazwischen                                     |
+| `strokeWidth=…`                 | Breite, standardmäßig 1,25                                                     |
+| `stroke=#…`                     | Farbe                                                                          |
+| `edgeStyle=orthogonalEdgeStyle` | rechtwinklige Linienführung                                                    |
+| `curved=1`                      | glatte Kurven durch die Knickpunkte                                            |
+| `rounded=1`                     | abgerundete Ecken                                                              |
 
 Ein `dashPattern` erscheint nur auf einer gestrichelten Linie. Die Einstellung „Line style“ in der App setzt beides.
 

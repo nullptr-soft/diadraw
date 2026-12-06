@@ -1685,6 +1685,18 @@ TEST(Import, DetectsFormats) {
   EXPECT_EQ(detect_format("a.txt", "\n  flowchart LR\nA-->B"), std::optional<Format>(Format::Mermaid));
   EXPECT_EQ(detect_format("a.txt", "@startuml"), std::optional<Format>(Format::PlantUml));
   EXPECT_FALSE(detect_format("a.txt", "hello").has_value());
+  // A keyword at the start of any line, after blanks, and only as a whole word.
+  EXPECT_EQ(detect_format("a.txt", "// c\r\n\tworkspace {\r\n}"), std::optional<Format>(Format::Structurizr));
+  EXPECT_EQ(detect_format("a.txt", "x\ngraph"), std::optional<Format>(Format::Mermaid));
+  EXPECT_FALSE(detect_format("a.txt", "workspaces\ngraphs\nflowchart_x\n").has_value());
+  EXPECT_FALSE(detect_format("a.txt", "a workspace\nthe graph").has_value());
+  EXPECT_FALSE(detect_format("a.txt", "").has_value());
+  EXPECT_EQ(detect_format("a.txt", "x\rgraph"), std::optional<Format>(Format::Mermaid));
+  EXPECT_EQ(detect_format("a.txt", " \t\n workspace"), std::optional<Format>(Format::Structurizr));
+  EXPECT_EQ(detect_format("a.txt", "\xEF\xBB\xBFworkspace {"), std::optional<Format>(Format::Structurizr));
+  // Linear on many blank lines, matching or not.
+  EXPECT_EQ(detect_format("a.txt", "x" + std::string(20000, '\n') + "graph"), std::optional<Format>(Format::Mermaid));
+  EXPECT_FALSE(detect_format("a.txt", "x" + std::string(20000, '\n') + "z").has_value());
 }
 
 TEST(Bpmn, ImportsAProcessWithDiagramInterchange) {
