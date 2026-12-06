@@ -513,7 +513,9 @@ TEST(BlockStrings, KeepTextOnTheirFirstAndLastLines) {
             "first\n  second");
   EXPECT_EQ(unquote("\"\"\"\r\n  a\r\n  b\r\n  \"\"\""), "a\nb");
   EXPECT_EQ(unquote(R"("""""")"), "");
-  EXPECT_EQ(unquote(R"("""a\"""b""")"), "a\"\"\"b");
+  // Not a raw string: MSVC's preprocessor reads a \ before " in a raw string in a macro argument
+  // as an escape (C2017).
+  EXPECT_EQ(unquote("\"\"\"a\\\"\"\"b\"\"\""), "a\"\"\"b");
 }
 
 TEST(BlockStrings, WorkWhereverAStringDoes) {

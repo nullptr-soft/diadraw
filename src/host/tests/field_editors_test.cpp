@@ -671,9 +671,10 @@ TEST(RelationshipFields, CommittingAnotherFieldLeavesTheQualifiersAsWritten) {
       << doc.text();
   // A qualifier typed with a quote and a backslash is written escaped and reads back as typed.
   f = *doc.relationship_fields("a->b");
-  f.source_qualifiers = R"(key: "a\b")";
+  const std::string qualifiers = R"(key: "a\b")";  // outside the macro, for MSVC (see editor_test)
+  f.source_qualifiers = qualifiers;
   ASSERT_TRUE(doc.update(f));
-  EXPECT_EQ(doc.relationship_fields("a->b")->source_qualifiers, R"(key: "a\b")") << doc.text();
+  EXPECT_EQ(doc.relationship_fields("a->b")->source_qualifiers, qualifiers) << doc.text();
 }
 
 TEST(RelationshipFields, AnEndFactLeavesTheLinesKindFactsAndGroupsAsWritten) {
