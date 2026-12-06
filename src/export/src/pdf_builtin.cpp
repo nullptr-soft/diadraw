@@ -2,6 +2,7 @@
 // drawn from the display list (render/display_list.hpp). Text uses the standard Helvetica faces
 // (WinAnsi; characters outside it become "?"), so no font is embedded.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>

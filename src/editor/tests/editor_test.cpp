@@ -1045,7 +1045,10 @@ TEST(ConnectorEdits, ALabelIsQuotedAsTheTextNeeds) {
   const std::string label = "say \"hi\" \\ there";
   ASSERT_TRUE(dd::test::ok(session.set_connector("v", "read->post", label)).has_value());
   EXPECT_EQ(connector_label(session.model(), "v", "read->post"), label);
-  EXPECT_TRUE(dd::test::contains(session.source(), R"(connector "say \"hi\" \\ there" read -> post)"));
+  // Outside the macro: MSVC's preprocessor reads a \ before " in a raw string in a macro argument
+  // as an escape (C2017).
+  const std::string printed = R"(connector "say \"hi\" \\ there" read -> post)";
+  EXPECT_TRUE(dd::test::contains(session.source(), printed));
   EXPECT_TRUE(session.parsed().diagnostics.empty());
   // Rewritten where it stands, quoted again.
   ASSERT_TRUE(dd::test::ok(session.set_connector("v", "retry", label + "!")).has_value());
