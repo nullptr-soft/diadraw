@@ -189,7 +189,7 @@ Workspace parse_json(std::string_view text, ModelBuilder& b) {
     std::optional<std::string> name = extra.name ? (extra.name->empty() ? std::nullopt : extra.name) : str(field(&e, "name"));
     auto el = std::make_shared<IrElement>();
     el->key = id;
-    if (identifier) el->local = identifier->substr(identifier->rfind('.') == std::string::npos ? 0 : identifier->rfind('.') + 1);
+    if (identifier) el->local = std::string(last_name(*identifier));
     else el->local = name ? *name : "e" + id;
     if (identifier && !identifier->empty()) el->identifier = identifier;
     el->type = type;

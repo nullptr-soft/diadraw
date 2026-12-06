@@ -12,7 +12,7 @@ namespace {
 
 enum class Kind : std::uint8_t {
   Word,          ///< an identifier or a number
-  Punct,         ///< `{ } = . , * -> --> <-> ->>`
+  Punct,         ///< `{ } = . , * -> --> <-> ->> -[ <-[ ]->`
   String,        ///< a closed string, one-line or block
   LineComment,   ///< `// …`, without the line break
   BlockComment,  ///< `/* … */`
@@ -141,6 +141,9 @@ std::string_view gap(std::string_view s, const Piece& a, const Piece& b) {
   if (b.kind == Kind::LineComment) return kOne;
   if (is_punct(s, b, ",")) return kNone;
   if (is_punct(s, a, ",")) return kOne;
+  // `a -[uml.inherits]-> b`: the kind sits tight in its arrow.
+  if (is_punct(s, a, "-[") || is_punct(s, a, "<-[") || is_punct(s, b, "]->")) return kNone;
+  if (is_punct(s, b, "-[") || is_punct(s, b, "<-[") || is_punct(s, a, "]->")) return kOne;
   if (is_operator(s, a) || is_operator(s, b)) return kOne;
   // `{}`, `}}` and `{{` stay as they are written.
   if ((is_punct(s, a, "{") || is_punct(s, a, "}")) && (is_punct(s, b, "{") || is_punct(s, b, "}")) &&

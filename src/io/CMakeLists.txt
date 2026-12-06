@@ -5,6 +5,10 @@ target_sources(diadraw PRIVATE
   src/codec.cpp
   src/xml.cpp
   src/drawio.cpp
+  src/drawio_flowchart.cpp
+  src/drawio_uml.cpp
+  src/drawio_er.cpp
+  src/drawio_bpmn.cpp
   src/drawio_stencil.cpp
   src/drawio_export.cpp
   src/bpmn_model.cpp

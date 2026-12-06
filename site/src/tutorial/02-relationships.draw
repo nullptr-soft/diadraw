@@ -4,8 +4,8 @@ model {
   payments = system "Payment provider" tag "external"
 
   customer -> shop "buys from"
-  shop -> payments "charges cards" tech "HTTPS"
-  payments --> shop "confirms payment"
+  shop -> payments "charges cards" classifier "HTTPS"
+  payments ->> shop "confirms payment"
 }
 
 view context {

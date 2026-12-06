@@ -119,3 +119,10 @@ TEST(Text, AsciiCaseAndCharacterClasses) {
   EXPECT_EQ(dd::ascii_lower('Q'), 'q');
   EXPECT_EQ(dd::ascii_lower('['), '[');
 }
+
+TEST(SplitDots, GivesEachPartOfADottedId) {
+  EXPECT_EQ(dd::split_dots("shop.web.api"), (std::vector<std::string>{"shop", "web", "api"}));
+  EXPECT_EQ(dd::split_dots("web"), (std::vector<std::string>{"web"}));
+  EXPECT_EQ(dd::split_dots(""), (std::vector<std::string>{""}));
+  EXPECT_EQ(dd::split_dots("a..b."), (std::vector<std::string>{"a", "", "b", ""}));
+}

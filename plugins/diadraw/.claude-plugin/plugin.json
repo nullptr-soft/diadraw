@@ -1,6 +1,6 @@
 {
   "name": "diadraw",
-  "version": "0.0.8",
+  "version": "0.0.10",
   "description": "Draw diagrams with DiaDraw: write the .draw DSL, check it, render it to SVG or PNG and look at the result",
   "author": {
     "name": "DiaDraw"

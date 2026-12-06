@@ -1,6 +1,6 @@
 # Element properties from the inspector: each field becomes a clause of the declaration.
 select db
-set technology Postgres 16
+set classifiers Postgres 16
 set tags orders, pii
 set shape cylinder
 set style fill=#dae8fc;stroke=#6c8ebf
@@ -9,6 +9,14 @@ set kind container
 set description Every order, ever
 set tags pii
 undo
+set kind entity
+set compartments attribute + id: UUID\nattribute + total: Money
+set compartments attribute + id: UUID\nattribute + total: Money\nmethod + place()
+set compartments attribute + id: UUID\nmethod + place()
+set on shop
+set on
+set in shop
+set in
 select user
 set name Buyer
 set props

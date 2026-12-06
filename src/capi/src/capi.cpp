@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <utility>
 
+#include "diadraw/library/builtin.hpp"
 #include "diadraw/model/json.hpp"
 #include "internal.hpp"
 
@@ -102,7 +103,9 @@ char* dd_document_resolve_view_json(const dd_document* doc, const char* view_id,
     return nullptr;
   }
   return guarded<char*>(error, nullptr, [&]() -> char* {
-    auto resolved = dd::resolve_view(doc->history.model(), view_id);
+    // A kind picks the kinds built on it; the document's built-in libraries say what theirs are.
+    const dd::Model& model = doc->history.model();
+    auto resolved = dd::resolve_view(model, view_id, dd::library::builtin_kind_bases(model.libraries));
     if (!resolved) {
       set_error(error, resolved.error().message);
       return nullptr;

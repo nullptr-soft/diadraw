@@ -1,7 +1,6 @@
 // UML component diagram: components with provided interfaces (lollipops) and the dependencies
 // that require them, inside a deployment boundary.
-style relationship tag "requires" { dashed true endArrow open }
-style relationship tag "provides" { endArrow none }
+use "uml@^1" as uml
 
 model {
   spa = component "Storefront SPA"
@@ -10,22 +9,22 @@ model {
     catalog  = component "Catalog"
     cart     = component "Cart"
     checkout = component "Checkout"
-    rest     = component "REST API" shape interface style "verticalLabelPosition=bottom;fontStyle=0"
-    catalogApi = component "ICatalog" shape interface style "verticalLabelPosition=bottom;fontStyle=0"
+    rest     = uml.interface "REST API"
+    catalogApi = uml.interface "ICatalog"
     db       = database "Shop DB"
   }
   psp = system "Payment provider" tag "external"
-  paymentApi = component "IPayment" shape interface style "verticalLabelPosition=bottom;fontStyle=0"
+  paymentApi = uml.interface "IPayment"
 
-  platform.gateway -> platform.rest tag "provides"
-  platform.catalog -> platform.catalogApi tag "provides"
-  psp -> paymentApi tag "provides"
-  spa -> platform.rest "HTTPS / JSON" tag "requires"
-  platform.gateway -> platform.catalogApi tag "requires"
+  platform.gateway -[uml.provides]-> platform.rest
+  platform.catalog -[uml.provides]-> platform.catalogApi
+  psp -[uml.provides]-> paymentApi
+  spa -[uml.requires]-> platform.rest "HTTPS / JSON"
+  platform.gateway -[uml.requires]-> platform.catalogApi
   platform.gateway -> platform.cart "routes"
   platform.gateway -> platform.checkout "routes"
   platform.checkout -> platform.cart "reads cart"
-  platform.checkout -> paymentApi tag "requires"
+  platform.checkout -[uml.requires]-> paymentApi
   platform.catalog -> platform.db "SQL"
   platform.cart -> platform.db "SQL"
 }
@@ -33,7 +32,4 @@ model {
 view components {
   include *
   layout layered direction right
-  size platform.rest 24, 24          // lollipops: small circles, named below
-  size platform.catalogApi 24, 24
-  size paymentApi 24, 24
 }

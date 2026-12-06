@@ -21,7 +21,7 @@ view checkout of shop {
 | `radial` | sur des anneaux autour de l’élément le plus connecté | droits | réseaux en étoile, système et voisinage |
 | `force` | les éléments reliés s’attirent, les autres se repoussent | droits | réseaux et cartes sans direction principale |
 | `fixed` | exactement là où les place `pin … at` | selon le tracé défini | diagrammes dessinés à la main ou importés |
-| `sequence` | en lignes de vie, avec les étapes de `sequence { … }` | messages | interactions dans le temps (voir la référence du DSL) |
+| `sequence` | en lignes de vie, avec les étapes d’un scénario | messages | interactions dans le temps (voir la référence du DSL) |
 
 En cas de doute, commencez par `layered` : il accepte tout graphe et respecte le sens des flèches. Changez d’algorithme si le dessin souhaité a une structure particulière.
 

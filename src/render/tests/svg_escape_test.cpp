@@ -27,11 +27,7 @@ const std::string kQuoted = R"dd("#f00\"/><script>alert(1)</script><g onload=\"a
 using dd::test::contains;
 using dd::test::render;
 
-Model parse_ok(const std::string& text) {
-  auto r = dsl::parse(text);
-  for (const auto& d : r.diagnostics) ADD_FAILURE() << d.message;
-  return r.model;
-}
+Model parse_ok(const std::string& text) { return dd::test::parse_clean(text).model; }
 
 /// Replaces every `$P` in a DSL template with the payload as a string literal, and every `$I` with
 /// it escaped for the inside of one (an inline `style "k=v"`).
@@ -69,12 +65,12 @@ int checked_payload_attributes(const std::string& svg) {
 TEST(SvgEscaping, InlineElementStyles) {
   // Base shapes, a person, a styled container and a sideways swimlane all draw from Paint.
   auto model = parse_ok(with_payload(R"dd(model {
-  a = system "A" style "fill=$I;stroke=$I;fontColor=$I;dashed=1;dashPattern=$I"
-  p = person "P" style "fill=$I;stroke=$I;fontColor=$I"
-  c = container "C" style "fill=$I;stroke=$I;fontColor=$I;shape=swimlane" {
-    inner = component "Inner" style "fill=$I;fontColor=$I;shape=cylinder"
+  a = system "A" style "fill=$I;stroke=$I;fontColor=$I;dashed=1;dashPattern=$I" prop "drawio.id" "d1"
+  p = person "P" style "fill=$I;stroke=$I;fontColor=$I" prop "drawio.id" "d2"
+  c = container "C" style "fill=$I;stroke=$I;fontColor=$I;shape=swimlane" prop "drawio.id" "d3" {
+    inner = component "Inner" style "fill=$I;fontColor=$I;shape=cylinder" prop "drawio.id" "d4"
   }
-  pool = process "Pool" style "shape=swimlane;horizontal=0;fill=$I;stroke=$I;fontColor=$I" {
+  pool = process "Pool" style "shape=swimlane;horizontal=0;fill=$I;stroke=$I;fontColor=$I" prop "drawio.id" "d5" {
     step = process "Step"
   }
 }
@@ -87,8 +83,8 @@ TEST(SvgEscaping, RelationshipStylesAndTheirEnds) {
   a = system "A"
   b = system "B"
   c = system "C"
-  a -> b "calls" style "stroke=$I;fontColor=$I;dashed=1;dashPattern=$I;startArrow=diamond;endArrow=oval;double=1"
-  b -> c "next" style "stroke=$I;endArrow=ERzeroToMany;startArrow=circlePlus;startFill=0"
+  a -> b "calls" style "stroke=$I;fontColor=$I;dashed=1;dashPattern=$I;startArrow=diamond;endArrow=oval;double=1" prop "drawio.id" "d6"
+  b -> c "next" style "stroke=$I;endArrow=ERzeroToMany;startArrow=circlePlus;startFill=0" prop "drawio.id" "d7"
 }
 view all { include * })dd"));
   std::string svg = render(model, "all");
@@ -125,17 +121,16 @@ TEST(SvgEscaping, DeclaredThemes) {
   auto model = parse_ok(with_payload(R"dd(theme evil {
   background $P
   fontFamily $P
-  edge $P
-  edgeText $P
   boundary $P
   boundaryText $P
   surface $P
   dividerFill $P
   labelText $P
-  node default { fill $P stroke $P text $P }
-  node person { fill $P stroke $P text $P }
-  node note { fill $P stroke $P text $P }
-  node external { fill $P }
+  style * { fill $P stroke $P fontColor $P }
+  style person { fill $P stroke $P fontColor $P }
+  style note { fill $P stroke $P fontColor $P }
+  style tag "external" { fill $P }
+  style relationship { stroke $P fontColor $P }
 }
 theme evil
 model {
@@ -145,9 +140,21 @@ model {
     api = container "API"
   }
   ext = system "Ext" tag "external"
-  user -> s.web "visits" style "endArrow=block;endFill=0"
+  user -> s.web "visits" style "endArrow=block;endFill=0" prop "drawio.id" "d8"
   s.web -> s.api "calls"
   s.api -> ext "pays"
+  login = scenario {
+    user -> s.web "Log in"
+    activate s.web
+    alt "valid" {
+      s.web --> user "Welcome"
+      note "token issued" over s.web s.api
+    }
+    deactivate s.web
+    divider "Later"
+    delay "5 minutes"
+    ref "Logout" over user s.web
+  }
 }
 view all {
   include *
@@ -155,21 +162,9 @@ view all {
   box b "A box" around s.web s.api
   text "A caption"
 }
-view seq {
+view seq of login {
   include user s.web s.api
   layout sequence
-  sequence {
-    user -> s.web "Log in"
-    activate s.web
-    alt "valid" {
-      s.web --> user "Welcome"
-      note over s.web s.api "token issued"
-    }
-    deactivate s.web
-    divider "Later"
-    delay "5 minutes"
-    ref over user s.web "Logout"
-  }
 })dd"));
   EXPECT_GE(checked_payload_attributes(render(model, "all")), 10);
   EXPECT_GE(checked_payload_attributes(render(model, "seq")), 8);
@@ -180,7 +175,8 @@ TEST(SvgEscaping, OrdinaryValuesAreEscapedOnce) {
   fontFamily "Ann & \"Bob\" Sans"
 }
 theme brand
-model { a = system "A" style "fill=#123456;stroke=#abcdef" }
+style a { fill "#123456" stroke "#abcdef" }
+model { a = system "A" }
 view all { include * })dd");
   std::string svg = render(model, "all");
   EXPECT_TRUE(contains(svg, "font-family=\"Ann &amp; &quot;Bob&quot; Sans\"")) << svg;
@@ -192,9 +188,9 @@ TEST(SvgEscaping, Decorations) {
   auto model = parse_ok(with_payload(R"dd(model { a = system "A" }
 view all {
   include *
-  note n "Note" below a style "fill=$I;stroke=$I;fontColor=$I;dashed=1;dashPattern=$I"
-  text "Text" style "fill=$I;stroke=$I;fontColor=$I"
-  box b "Box" around a style "fill=$I;stroke=$I;fontColor=$I;dashPattern=$I"
+  note n "Note" below a { fill $P stroke $P fontColor $P dashed true dashPattern $P }
+  text "Text" { fill $P stroke $P fontColor $P }
+  box b "Box" around a { fill $P stroke $P fontColor $P dashPattern $P }
 })dd"));
   EXPECT_GE(checked_payload_attributes(render(model, "all")), 8);
 }
@@ -205,7 +201,9 @@ TEST(SvgEscaping, HostThemesAndLibraryKinds) {
   theme.background = kPayload;
   theme.edge = kPayload;
   theme.font_family = kPayload;
-  theme.nodes["default"] = {kPayload, kPayload, kPayload};
+  theme.rules.push_back({StyleTarget::Elements, std::nullopt, std::nullopt,
+                         Style{{"fill", kPayload}, {"stroke", kPayload}, {"fontColor", kPayload}}});
+  finish_theme(theme);
   RenderOptions options;
   options.theme = &theme;
   options.kinds = [](const std::string& kind) -> std::optional<KindArt> {

@@ -19,4 +19,4 @@ view main {
 }
 note = process "Typed" // typed, untidy
 --- status
-1 error(s), first on line 13: Unexpected "note". The diagram shows what could be read.
+1 error(s), first on line 13: Unexpected "note"; elements and relationships go inside model { … }. The diagram shows what could be read.

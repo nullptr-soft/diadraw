@@ -15,6 +15,7 @@
 #include "diadraw/base/result.hpp"
 #include "diadraw/canvas/canvas.hpp"
 #include "diadraw/editor/editor.hpp"
+#include "diadraw/editor/steps.hpp"
 #include "host/files.hpp"
 #include "host/field_editors.hpp"
 
@@ -38,8 +39,9 @@ struct Change {
   std::optional<std::string> note;
 };
 
-/// An element's editable properties as text, one string per inspector field. Empty optional
-/// fields (`technology`, `shape`, `description`, `style`) mean "not set".
+/// An element's editable properties as text, one string per inspector field, and what the
+/// inspector needs to know to show them (`port`). Empty optional fields (`shape`,
+/// `description`, `style`) mean "not set".
 struct ElementFields {
   std::string id;  ///< which element
   /// The last part of the id, as the declaration writes it (`web` for `shop.web`); another one
@@ -47,7 +49,8 @@ struct ElementFields {
   std::string local_id;
   std::string kind;
   std::string name;
-  std::string technology;
+  /// Comma-separated, as the tags: `entity, Java`.
+  std::string classifiers;
   std::string shape;
   std::string description;
   /// Comma-separated: `external, legacy`.
@@ -56,14 +59,45 @@ struct ElementFields {
   std::string style;
   /// One `key=value` per line.
   std::string props;
+  /// The lines of its compartments, one per line, each its compartment's word and then its text
+  /// (`attribute + name: String`, `method + pay()`), in the order the text writes them.
+  std::string compartments;
+  /// The full id of the element this one is attached to (`on ship`), or the name of the line it
+  /// is on (`on enrol`); empty for none.
+  std::string on;
+  /// The facts its kind declares (`trigger message`), one `name value` clause per line, a text
+  /// in quotes; an element by its full id. A fact with several values takes a line for each.
+  std::string facts;
+  /// The facts the element's kind declares and what each takes, for the Facts field's hint:
+  /// `trigger: none, message or timer; interrupting: true or false`. Filled by Document::fields;
+  /// fields_of and apply_fields leave it alone.
+  std::string facts_hint;
+  /// The full ids of the groups this one is in (`in finance europe`), comma-separated.
+  std::string in;
   /// The `style` blocks that apply to the element, one `selector: key=value;…` per line (see
   /// host/styles.hpp). Filled by Document::fields; fields_of and apply_fields leave it alone.
   std::string shared_styles;
+  /// Whether the element is a port (its kind is `port` or built on it), so the style editor
+  /// shows the keys only a port has (StyleKey::port_only). Filled by Document::fields.
+  bool port = false;
 };
 
 /// The element with `fields` applied to it (the parts of `element` the fields do not cover stay).
-Element apply_fields(Element element, const ElementFields& fields);
+/// `model` tells whether an edited `on` names an element or a line; without it, an element.
+Element apply_fields(Element element, const ElementFields& fields, const Model* model = nullptr);
 ElementFields fields_of(const Element& element);
+/// Compartment lines as the Compartments field shows them: one per line, the word first.
+[[nodiscard]] std::string compartments_text(const std::vector<Compartment>& compartments);
+/// The compartments a Compartments field's text says: each non-blank line's first word names its
+/// compartment, and the rest of the line, trimmed, is its text.
+[[nodiscard]] std::vector<Compartment> compartments_from_text(std::string_view text);
+
+/// What Draw as Connectors… asks for, in every app.
+inline constexpr std::string_view kConnectorLabelPrompt = "The label both connectors of the line show, such as A";
+
+/// The one line selected, which Draw as Connectors… and Draw as Line draw; nullopt unless the
+/// selection is exactly one line. A copy, so it outlives a refresh of the selection.
+[[nodiscard]] std::optional<std::string> selected_line(const editor::Selection& selection);
 
 /// A relationship's editable properties as text, one string per inspector field, as for elements.
 struct RelationshipFields {
@@ -74,22 +108,53 @@ struct RelationshipFields {
   /// The explicit id in `name = a -> b`; empty for an id derived from the ends.
   std::string name;
   std::string label;
-  std::string technology;
-  /// `->`, `-->` or `<->`.
+  /// Comma-separated, as for elements.
+  std::string classifiers;
+  /// `->` or `<->`.
   std::string arrow;
+  /// The relationship's kind (`async`, `uml.inherits`); empty for none.
+  std::string kind;
   /// Comma-separated, as for elements.
   std::string tags;
   std::string style;
   /// One `key=value` per line.
   std::string props;
+  /// Each end's facts (`source "owner" multiplicity "1" composite`), as the text writes them; empty
+  /// for a fact the end does not say. A field left as it was keeps its fact as written.
+  /// The role and the multiplicity are text.
+  std::string source_role;
+  std::string source_multiplicity;
+  /// `navigable`, `not navigable` or empty (see navigable_choices in host/field_editors.hpp).
+  std::string source_navigable;
+  /// `shared`, `composite` or empty (see aggregation_choices).
+  std::string source_aggregation;
+  /// `owned` or empty (see owned_choices).
+  std::string source_owned;
+  /// One `qualifier "…"` text per line: `id: UUID`.
+  std::string source_qualifiers;
+  std::string target_role;
+  std::string target_multiplicity;
+  std::string target_navigable;
+  std::string target_aggregation;
+  std::string target_owned;
+  std::string target_qualifiers;
+  /// As for elements: `condition "paid"`, one per line, and the hint Document::relationship_fields
+  /// fills with what the line's kind declares.
+  std::string facts;
+  std::string facts_hint;
+  /// The full ids of the groups this line is in, comma-separated, as for elements.
+  std::string in;
 };
 
 /// The relationship with `fields` applied to it (its id and ends stay; `name` is applied by
-/// Document::update, since it can change other ids). An arrow other than the three is left as it was.
+/// Document::update, since it can change other ids). An arrow other than the two is left as it was.
 Relationship apply_fields(Relationship relationship, const RelationshipFields& fields);
 RelationshipFields fields_of(const Relationship& relationship);
-/// The arrow a relationship is drawn with: `->`, `-->` or `<->`.
+/// Which way a relationship points: `->`, or `<->` both ways. Its kind is apart (`kind`).
 std::string arrow_of(const Relationship& relationship);
+/// The arrow as the text writes it, the kind in it: `->`, `->>`, `-[uml.inherits]->`, `<->`, …,
+/// for an inspector's title.
+std::string written_arrow(const RelationshipFields& fields);
 
 class Document {
  public:
@@ -124,9 +189,18 @@ class Document {
   Result<std::optional<Change>> fit(const std::vector<std::string>& elements);
   /// A node turned on the canvas (`rotate … degrees`; 0 removes it).
   Result<std::optional<Change>> rotate(const std::string& element, double degrees);
-  /// Bend points dragged on the canvas of a fixed view (`route "…" via …`).
+  /// Bend points dragged on the canvas of a fixed view (`route a -> b via …`).
   Result<std::optional<Change>> reroute(const std::string& relationship, const std::vector<Point>& points);
   Result<std::optional<Change>> connect(const std::string& source, const std::string& target);
+  /// Draws a line as a pair of connectors labelled `label` in the current view, or with nullopt
+  /// as a line again (see editor::connector_operation). The label is trimmed. Drawing as a line
+  /// a line without connectors in the view is an error, so the menu item says so.
+  Result<std::optional<Change>> set_connector(const std::string& relationship, std::optional<std::string> label);
+  /// The label of the line's connectors in the current view; nullopt when it is drawn as a line.
+  [[nodiscard]] std::optional<std::string> connector_label(const std::string& relationship) const;
+  /// What Draw as Connectors… suggests: the label the line's connectors have, or one no
+  /// connector in the current view has (A, B, … then A1, …).
+  [[nodiscard]] std::string suggested_connector_label(const std::string& relationship) const;
   Result<std::optional<Change>> rename(const std::string& element, const std::string& name);
   Result<std::optional<Change>> relabel(const std::string& relationship, const std::optional<std::string>& label);
   Result<std::optional<Change>> remove(const editor::Selection& selection);
@@ -160,7 +234,7 @@ class Document {
   /// without changing anything: `id`, `kind`, `shape` and `style` (see editor::element_problems)
   /// and `shared-styles`. Empty when the edit applies, or the element no longer exists.
   [[nodiscard]] std::vector<editor::FieldProblem> problems(const ElementFields& typed) const;
-  /// The same for a relationship's: `name` and `style` (see editor::relationship_problems).
+  /// The same for a relationship's: `name`, `kind` and `style` (see editor::relationship_problems).
   [[nodiscard]] std::vector<editor::FieldProblem> problems(const RelationshipFields& typed) const;
   /// Applies an operation an inspector built (see host/styles.hpp).
   Result<std::optional<Change>> apply(const Operation& operation);
@@ -172,8 +246,24 @@ class Document {
   /// The inspector fields of a relationship, or nothing when it does not exist.
   [[nodiscard]] std::optional<RelationshipFields> relationship_fields(const std::string& relationship) const;
   /// What the inspector's pickers offer: kinds and shapes (the document's libraries' too), and
-  /// the tags and technologies the model uses (see host/field_editors.hpp).
+  /// the tags and classifiers the model uses (see host/field_editors.hpp).
   [[nodiscard]] FieldChoices choices() const;
+  /// The notations the document's libraries declare, which a view picks (choices().notations
+  /// without the rest); valid until the next edit.
+  [[nodiscard]] const std::vector<Choice>& notations() const;
+  // Scenario steps, for the steps panel a sequence view shows (see diadraw/editor/steps.hpp).
+  /// The scenario the current view draws; empty for a view of elements, where the panel hides.
+  [[nodiscard]] std::string scenario() const;
+  /// The rows of the current view's scenario, top to bottom.
+  [[nodiscard]] std::vector<editor::StepRow> steps() const;
+  /// What the panel's Add menu offers, naming the scenario's participants.
+  [[nodiscard]] std::vector<editor::StepTemplate> step_templates() const;
+  /// Makes a steps panel's edit on row `row` of the current view's scenario (see
+  /// editor::edit_scenario_steps): `text` is what Add and an edited row write. `selected` is the
+  /// row to select afterwards, or nothing.
+  Result<std::optional<Change>> edit_steps(editor::StepEdit edit, std::optional<std::size_t> row,
+                                           const std::string& text = {},
+                                           std::optional<std::size_t>* selected = nullptr);
   // Views. Each moves the canvas to the view it leaves the person in (the new one, the renamed
   // one, or the first one after a removal).
   /// A name a new view could take (`view1`, `view2`, …), to offer when asking for one.
@@ -201,8 +291,24 @@ class Document {
   static constexpr std::string_view kClearDetail =
       "Everything in this diagram is removed, including changes that are not saved. Undo brings it back.";
 
-  /// Adds an element of `kind` to the current view's scope; `created` is its id.
-  Result<std::optional<Change>> add(const std::string& kind, std::string* created = nullptr);
+  /// Adds an element of `kind` to the current view's scope; `created` is its id. `kind` is an
+  /// AddChoice's value: a kind as the text writes it (`process`, `fc.loop`), or a built-in
+  /// library's kind as `library:kind` (`flowchart:loop`), written under the alias the document
+  /// gives that library. A document that does not use it yet gets its `use` line in the same
+  /// change (`use "flowchart@^1" as fc`, or `fc2` when `fc` is taken), so one undo takes both away.
+  /// A kind drawn as a row (`er.attribute`) goes into the one element `selection` holds when that
+  /// is drawn as a table (an entity), or beside it when it is a row (editor::Session::row_parent).
+  Result<std::optional<Change>> add(const std::string& kind, std::string* created = nullptr,
+                                    const editor::Selection& selection = {});
+  /// Add Port: adds a child of kind `port` to `owner` (`port1 = port "New port"` in its body),
+  /// drawn on its edge wherever the owner is drawn; `created` is its id. A port holds nothing, so
+  /// an owner that is a port is refused.
+  Result<std::optional<Change>> add_port(const std::string& owner, std::string* created = nullptr);
+  /// Open Inside: shows what `element` holds, in a view of it (`view … of element`): the current
+  /// view when it is one, else the first; otherwise a new one named after it (`post`, or `post2`,
+  /// `post3`… when that view exists), in which Add makes children of it. `opened` is the view
+  /// shown. An existing view gives no change, so the shell refreshes to show it.
+  Result<std::optional<Change>> open_inside(const std::string& element, std::string* opened = nullptr);
 
   [[nodiscard]] std::optional<LayoutHint> preview_drop(const std::string& element, const Box& box, bool freeform);
   [[nodiscard]] std::string name_of(const std::string& element) const;
@@ -228,8 +334,15 @@ class Document {
 
   editor::Session session_;
   std::string file_;
-  /// The kinds and shapes choices() last listed, by the `use` lines they were listed for.
-  mutable std::optional<std::pair<std::string, FieldChoices>> library_choices_;
+  /// The document's libraries, and the kinds and shapes choices() lists from them, by the `use`
+  /// lines they were resolved for.
+  struct Libraries {
+    std::string key;
+    library::LibrarySet set;
+    FieldChoices choices;
+  };
+  mutable std::optional<Libraries> libraries_;
+  const Libraries& libraries() const;
   /// The Id problem problems() last found, for the text, element and Id it was found for: the
   /// check is a dry run of the rename, and an inspector asks on every keystroke in any field.
   struct IdCheck {
@@ -241,7 +354,22 @@ class Document {
   std::string view_;
 };
 
-/// The kinds the toolbar's Add offers.
-const std::vector<std::string>& element_kinds();
+/// One entry of the toolbar's Add menu.
+struct AddChoice {
+  /// What Document::add takes: `process`, or `flowchart:loop` for a built-in library's kind.
+  std::string value;
+  /// What the menu shows: `process`, `Loop`.
+  std::string label;
+  /// The submenu it is in (`Flowchart`); empty for the built-in kinds, which are at the top.
+  std::string group;
+  /// The section of the submenu (`Operations`, `Data and media`), as the library groups its kinds.
+  std::string section;
+  bool operator==(const AddChoice&) const = default;
+};
+/// What the toolbar's Add offers: the built-in kinds, then the flowchart and uml libraries' kinds,
+/// each library's by category (in the order its manifest first names them).
+[[nodiscard]] const std::vector<AddChoice>& add_choices();
+/// Whether `value` is one of add_choices()' entries (`process`, `flowchart:loop`).
+[[nodiscard]] bool is_add_choice(std::string_view value);
 
 }  // namespace dd::host

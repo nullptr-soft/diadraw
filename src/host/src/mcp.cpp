@@ -49,8 +49,8 @@ constexpr const char* kInstructions = R"(DiaDraw draws diagrams from text. A doc
 model {
   customer = person "Customer"
   shop = system "Shop" {
-    web = container "Web app" tech "React"
-    db  = container "Orders DB" tech "Postgres" shape cylinder
+    web = container "Web app" classifier "React"
+    db  = database "Orders DB" classifier "Postgres"
   }
   customer -> shop.web "places order"
   shop.web -> shop.db "writes"
@@ -406,7 +406,7 @@ class Tools {
     const Json* write = args.get("write");
     bool rewrite = write && write->is_bool() && write->as_bool();
     if (rewrite && !doc->on_disk) return text_result("`write` needs `path`", true);
-    dsl::ParseResult parsed = dsl::parse(doc->source);
+    dsl::ParseResult parsed = parse_for_file(doc->source, doc->file);
     if (std::ranges::any_of(parsed.diagnostics, [](const auto& d) { return d.severity == dsl::Severity::Error; })) {
       std::string diagnostics;
       for (const auto& d : parsed.diagnostics) diagnostics += format_diagnostic(d) + "\n";
@@ -475,9 +475,10 @@ class Tools {
     };
 
     if (const std::string* name = string_arg(args, "library")) {
-      // Resolved as `use "<name>"` would resolve it (a range is allowed), with the alias that gives.
+      // Resolved as `use "<name>"` would resolve it (a range is allowed), under the alias a new
+      // `use` of it gets (`fc` for the flowchart library, as the docs and the apps' Add write it).
       LibrarySpec spec = parse_library_spec(*name);
-      LibraryUse use{spec.name, spec.range, default_library_alias(spec.name)};
+      LibraryUse use{spec.name, spec.range, library::preferred_library_alias(spec.name)};
       library::Resolution resolution = resolve_for_file({use}, resolve("untitled.draw"));
       if (!resolution.unresolved.empty() || resolution.set.libraries().empty()) {
         std::string message = "no library \"" + *name + "\"";
@@ -488,10 +489,12 @@ class Tools {
       const Json* version = lib.bundle->get("version");
       std::string v = version && version->is_string() ? version->as_string() : "";
       std::string major = v.substr(0, v.find('.'));
-      out += "use \"" + spec.name + (major.empty() ? "" : "@^" + major) + "\"\n";
+      out += "use \"" + spec.name + (major.empty() ? "" : "@^" + major) + "\"" +
+             (lib.use.alias == default_library_alias(spec.name) ? "" : " as " + lib.use.alias) + "\n";
       if (const Json* d = lib.bundle->get("description"); d && d->is_string()) out += d->as_string() + "\n";
-      out += "Refer to its kinds as `x = " + lib.use.alias + ".<kind> \"Name\"` and its shapes as `shape " +
-             lib.use.alias + ".<shape>`.\n";
+      out += "Refer to its kinds as `x = " + lib.use.alias + ".<kind> \"Name\"`, its shapes in a style block as "
+             "`style x { shape " + lib.use.alias + ".<shape> }` and its relationship kinds as `a -[" + lib.use.alias +
+             ".<kind>]-> b`.\n";
       std::vector<std::string> kinds, shapes;
       for (const auto& item : resolution.set.palette()) {
         std::string label = item.label.empty() || item.label == item.id ? "" : " (" + item.label + ")";
@@ -502,10 +505,13 @@ class Tools {
         else if (item.type == "fragment") line("fragment " + item.ref + label, item.ref, item.label);
       }
       for (const auto& theme : resolution.set.theme_refs()) line("theme " + theme, theme);
+      for (const auto& [ref, label] : resolution.set.relationship_kinds())
+        line("relationship -[" + ref + "]->" + (label.empty() ? "" : " (" + label + ")"), ref, label);
     } else {
       std::vector<std::string> layouts(std::begin(kLayoutAlgorithms), std::end(kLayoutAlgorithms));
       words("Element kinds", builtin_kinds());
-      words("Base shapes (`shape …`)", base_shapes());
+      words("Relationship kinds (`a -[kind]-> b`; `->>` is async)", {std::string(kAsyncKind)});
+      words("Base shapes (`style x { shape … }`)", base_shapes());
       words("Themes (`theme …`)", theme_names());
       words("Layouts (`layout …`)", layouts);
       words("Directions (`layout layered direction …`)", {"right", "left", "down", "up"});
@@ -515,10 +521,15 @@ class Tools {
         if (!n || !n->is_string()) continue;
         const Json* d = b.get("description");
         std::string description = d && d->is_string() ? d->as_string() : "";
-        line("  " + n->as_string() + (description.empty() ? "" : ": " + description), n->as_string(), description);
+        // A library with an alias of its own says it (`flowchart`, written `use "flowchart@^1" as fc`).
+        const std::string alias = library::preferred_library_alias(n->as_string());
+        const std::string as = alias == default_library_alias(n->as_string()) ? "" : " (as " + alias + ")";
+        line("  " + n->as_string() + as + (description.empty() ? "" : ": " + description), n->as_string(),
+             description);
       }
       if (drawio_index())
-        out += "draw.io's stencil sets are libraries too: `use \"drawio-<set>\"` (for example drawio-aws4).\n";
+        out += "draw.io's stencil sets are libraries too: `use \"drawio-<set>\"`, under the set's name "
+               "without `drawio-` as its alias (for example `use \"drawio-aws4\" as aws4`).\n";
     }
     if (skipped > 0)
       out += "… and " + std::to_string(skipped) + " more; narrow the list with `search`\n";

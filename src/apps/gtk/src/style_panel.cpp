@@ -6,7 +6,7 @@ namespace {
 
 using Fields = dd::host::DocumentFields;
 
-enum class Kind { Theme, Blocks, Keys, Nodes };
+enum class Kind { Theme, Notation, Blocks, Keys };
 
 struct FieldSpec {
   const char* key;
@@ -20,10 +20,11 @@ struct FieldSpec {
 const FieldSpec kFields[] = {
     {"theme", "Theme", "a built-in theme such as dark or ocean, or a new name", &Fields::theme, Kind::Theme, false},
     {"view-theme", "This view's theme", "the document's", &Fields::view_theme, Kind::Theme, false},
+    {"view-notation", "This view's notation", "the libraries' own", &Fields::view_notation, Kind::Notation, false},
     {"styles", "Style blocks", "", &Fields::styles, Kind::Blocks, false},
     {"extends", "Extends", "default", &Fields::extends, Kind::Theme, true},
     {"theme-keys", "Theme keys", "", &Fields::theme_keys, Kind::Keys, true},
-    {"theme-nodes", "Node colours", "", &Fields::theme_nodes, Kind::Nodes, true},
+    {"theme-rules", "Rules", "", &Fields::theme_rules, Kind::Blocks, true},
 };
 
 Gtk::Label* caption(const char* text) {
@@ -61,7 +62,8 @@ StylePanel::StylePanel() : Gtk::Box(Gtk::Orientation::VERTICAL, 2) {
     append(*label);
     row.widgets.push_back(label);
     switch (f.kind) {
-      case Kind::Theme: {
+      case Kind::Theme:
+      case Kind::Notation: {
         auto choice = Gtk::make_managed<ChoiceEntry>();
         auto& entry = choice->entry();
         entry.set_placeholder_text(f.placeholder);
@@ -87,9 +89,6 @@ StylePanel::StylePanel() : Gtk::Box(Gtk::Orientation::VERTICAL, 2) {
       case Kind::Keys:
         row.control = Gtk::make_managed<ThemeKeys>();
         break;
-      case Kind::Nodes:
-        row.control = Gtk::make_managed<ThemeNodes>();
-        break;
     }
     row.control->changed = [this] { commit(); };
     row.control->set_margin_bottom(8);
@@ -108,10 +107,11 @@ bool StylePanel::has_focus_in(const Row& row) const { return row.control->editin
 
 void StylePanel::set_choices(const dd::host::FieldChoices& choices) {
   std::vector<std::string> selectors = dd::host::selector_choices(choices);
-  for (auto& row : rows_) {
-    if (auto* themes = dynamic_cast<ChoiceEntry*>(row.control)) themes->set_choices(choices.themes);
+  for (std::size_t i = 0; i < rows_.size(); ++i) {
+    auto& row = rows_[i];
+    if (auto* names = dynamic_cast<ChoiceEntry*>(row.control))
+      names->set_choices(kFields[i].kind == Kind::Notation ? choices.notations : choices.themes);
     if (auto* blocks = dynamic_cast<StyleBlocks*>(row.control)) blocks->set_selectors(selectors);
-    if (auto* nodes = dynamic_cast<ThemeNodes*>(row.control)) nodes->set_kinds(choices.kinds);
   }
 }
 

@@ -2,12 +2,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <memory>
 
 #include "diadraw/diadraw.h"
 #include "diadraw/library/disk.hpp"
 #include "diadraw/editor/editor.hpp"
+#include "diadraw/lsp/features.hpp"
 #include "diadraw/lsp/server.hpp"
 
 using namespace dd;
@@ -48,7 +50,7 @@ class FakeFileSystem final : public library::FileSystem {
 
 std::string bundle(const std::string& name, const std::string& version) {
   return R"({"format":"diadraw-library","formatVersion":1,"name":")" + name + R"(","version":")" + version +
-         R"(","license":"MIT","shapes":{"box":{"svg":"<rect width=\"10\" height=\"10\"/>","viewBox":"0 0 10 10"}}})";
+         R"(","license":"MIT","shapes":{"box":{"svg":"<rect width=\"10\" height=\"10\"/>","viewBox":"0 0 10 10"}},"relationships":{"flow":{"label":"Flow"}}})";
 }
 
 Json message(const std::string& text) { return *Json::parse(text); }
@@ -154,11 +156,53 @@ TEST(LanguageServer, ReadsLibrariesNextToTheDocument) {
   lsp::Server server([&](const Json& m) { sent.push_back(m); },
                      lsp::disk_resolver(std::make_shared<library::DiskLibraries>(fs)));
   server.handle(message(
-      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/a%20b.draw","version":1,"text":"use \"acme@^1\" as acme\nmodel {\n  a = component shape acme.box\n  b = component shape acme.nope\n}\n"}}})"));
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/a%20b.draw","version":1,"text":"use \"acme@^1\" as acme\nstyle a { shape acme.box }\nstyle b { shape acme.nope }\nmodel {\n  a = component\n  b = component\n}\n"}}})"));
   const auto& diagnostics = sent.back().get("params")->get("diagnostics")->as_array();
   ASSERT_EQ(diagnostics.size(), 1u);
   EXPECT_NE(diagnostics[0].get("message")->as_string().find("acme.nope"), std::string::npos);
+  // At the block's `shape` entry.
+  const Json* start = diagnostics[0].get("range")->get("start");
+  EXPECT_EQ(start->get("line")->as_number(), 2);
+  EXPECT_EQ(start->get("character")->as_number(), 10);
   EXPECT_EQ(lsp::path_of_uri("file:///w/a%20b.draw"), "/w/a b.draw");
+
+  // In a kind declaration: at the base, and at the name inside a quoted shape.
+  server.handle(message(
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/k.draw","version":1,"text":"use \"acme@^1\" as acme\nkind k = acme.nokind { shape \"acme.noshape\" }\n"}}})"));
+  const auto& in_kind = sent.back().get("params")->get("diagnostics")->as_array();
+  ASSERT_EQ(in_kind.size(), 2u);
+  auto at = [](const Json& d) {
+    const Json* start = d.get("range")->get("start");
+    return std::to_string(static_cast<int>(start->get("line")->as_number())) + ":" +
+           std::to_string(static_cast<int>(start->get("character")->as_number())) + " " + d.get("message")->as_string();
+  };
+  EXPECT_EQ(at(in_kind[0]), "1:9 No kind \"acme.nokind\" in its library");
+  EXPECT_EQ(at(in_kind[1]), "1:30 No shape \"acme.noshape\" in its library");
+
+  // A relationship's kind: at its arrow.
+  server.handle(message(
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/r.draw","version":1,"text":"use \"acme@^1\" as acme\nmodel {\n  a = component\n  b = component\n  a -[acme.nope]-> b\n}\n"}}})"));
+  const auto& in_arrow = sent.back().get("params")->get("diagnostics")->as_array();
+  ASSERT_EQ(in_arrow.size(), 1u);
+  EXPECT_EQ(at(in_arrow[0]), "4:4 No relationship kind \"acme.nope\" in its library");
+
+  // A style rule's kind: at the selector's kind; the bare spelling of a line's rule is an error.
+  server.handle(message(
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/s.draw","version":1,"text":"use \"acme@^1\" as acme\nstyle acme.flow {\n  dashed true\n}\nstyle relationship acme.box { dashed true }\n"}}})"));
+  const auto& in_rule = sent.back().get("params")->get("diagnostics")->as_array();
+  ASSERT_EQ(in_rule.size(), 2u);
+  EXPECT_EQ(at(in_rule[0]),
+            "1:6 A rule for a relationship kind starts with `relationship`: write `style relationship acme.flow { … }`");
+  EXPECT_EQ(in_rule[0].get("severity")->as_number(), 1);
+  EXPECT_EQ(at(in_rule[1]), "4:19 \"acme.box\" is an element kind, not a relationship kind");
+  EXPECT_EQ(in_rule[1].get("severity")->as_number(), 2);
+
+  // A declared theme's rule: at its selector's kind.
+  server.handle(message(
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/t.draw","version":1,"text":"use \"acme@^1\" as acme\ntheme t {\n  style acme.nope { fill \"#ffffff\" }\n}\n"}}})"));
+  const auto& in_theme = sent.back().get("params")->get("diagnostics")->as_array();
+  ASSERT_EQ(in_theme.size(), 1u);
+  EXPECT_EQ(at(in_theme[0]), "2:8 No kind \"acme.nope\" in its library");
 }
 
 TEST(LanguageServer, RenamesAnElementAndEveryReference) {
@@ -204,8 +248,8 @@ TEST(LanguageServer, RenamesAnElementAndEveryReference) {
   EXPECT_NE(sent.back().get("error"), nullptr);
 }
 
-TEST(LanguageFeatures, RenameTargetsAreElementNamesNotPorts) {
-  const std::string text = "model {\n  a = process {\n    port out\n  }\n  b = process\n  a.out -> b\n}\n";
+TEST(LanguageFeatures, RenameTargetsAreElementNamesAndPorts) {
+  const std::string text = "model {\n  a = process {\n    out = port\n  }\n  b = process\n  a.out -> b\n}\n";
   auto parsed = dsl::parse(text);
   auto at = [&](std::string_view needle, std::size_t skip = 0) { return text.find(needle) + skip; };
   auto decl = editor::rename_target(parsed, at("a = "));
@@ -214,9 +258,248 @@ TEST(LanguageFeatures, RenameTargetsAreElementNamesNotPorts) {
   auto ref = editor::rename_target(parsed, at("a.out", 1));  // the end of `a` touches it
   ASSERT_TRUE(ref.has_value());
   EXPECT_EQ(ref->element, "a");
-  EXPECT_FALSE(editor::rename_target(parsed, at("a.out", 3)).has_value());  // `out` is a port
+  auto port = editor::rename_target(parsed, at("a.out", 3));  // a port is a child like any other
+  ASSERT_TRUE(port.has_value());
+  EXPECT_EQ(port->element, "a.out");
   EXPECT_FALSE(editor::rename_target(parsed, at("process")).has_value());
   auto target = editor::rename_target(parsed, at("-> b", 3));
   ASSERT_TRUE(target.has_value());
   EXPECT_EQ(target->element, "b");
+}
+
+// `view … of shop.buy` names the element `shop` and then a scenario, which is not renamed.
+TEST(LanguageFeatures, AScenarioInAViewsPathIsNotARenameTarget) {
+  const std::string text = "model {\n  shop = system {\n    buy = scenario\n  }\n}\nview b of shop.buy {\n}\n";
+  auto parsed = dsl::parse(text);
+  auto at = [&](std::string_view needle, std::size_t skip = 0) { return text.find(needle) + skip; };
+  auto shop = editor::rename_target(parsed, at("of shop", 3));
+  ASSERT_TRUE(shop.has_value());
+  EXPECT_EQ(shop->element, "shop");
+  EXPECT_FALSE(editor::rename_target(parsed, at("shop.buy {", 6)).has_value());
+}
+
+TEST(LanguageFeatures, KnowScenarios) {
+  const std::string text =
+      "model {\n  a = person\n  shop = system {\n    b = container\n    buy = scenario \"Buy\" {\n      a -> b \"order\"\n"
+      "      \n    }\n  }\n}\nview v of shop.buy {\n}\nview w of \n";
+  auto parsed = dsl::parse(text);
+  auto at = [&](std::string_view needle, std::size_t skip = 0) { return text.find(needle) + skip; };
+  auto has = [](const std::vector<lsp::Completion>& items, std::string_view label) {
+    return std::any_of(items.begin(), items.end(), [&](const lsp::Completion& c) { return c.label == label; });
+  };
+
+  // The outline lists the scenario, and the view says what it draws.
+  auto symbols = lsp::document_symbols(parsed);
+  auto scenario = std::find_if(symbols.begin(), symbols.end(), [](const lsp::Symbol& s) { return s.kind == "scenario"; });
+  ASSERT_NE(scenario, symbols.end());
+  EXPECT_EQ(scenario->name, "scenario shop.buy");
+  auto view = std::find_if(symbols.begin(), symbols.end(), [](const lsp::Symbol& s) { return s.name == "view v"; });
+  ASSERT_NE(view, symbols.end());
+  EXPECT_EQ(view->detail, "of shop.buy");
+
+  // Go to definition and hover on the scenario's name in the view.
+  auto def = lsp::definition(text, at("shop.buy {", 6), parsed);
+  ASSERT_TRUE(def.has_value());
+  EXPECT_EQ(text.substr(def->from, def->to - def->from), "buy");
+  auto hover = lsp::hover(text, at("shop.buy {", 6), parsed);
+  ASSERT_TRUE(hover.has_value());
+  EXPECT_NE(hover->markdown.find("`scenario`"), std::string::npos) << hover->markdown;
+
+  // An element nearer than a scenario of the same name is the element; in `view x of shop.buy` the
+  // segment under the cursor is what is found.
+  const std::string shadow =
+      "model {\n  shop = system {\n    web = container\n    checkout = container\n    web -> checkout\n  }\n"
+      "  checkout = scenario\n}\nview x of shop.buy {\n}\n";
+  auto shadowed = dsl::parse(shadow);
+  auto in_shop = shadow.find("-> checkout") + 4;
+  auto el_hover = lsp::hover(shadow, in_shop, shadowed);
+  ASSERT_TRUE(el_hover.has_value());
+  EXPECT_EQ(el_hover->markdown.find("`scenario`"), std::string::npos) << el_hover->markdown;
+  auto el_def = lsp::definition(shadow, in_shop, shadowed);
+  ASSERT_TRUE(el_def.has_value());
+  EXPECT_EQ(el_def->from, shadow.find("checkout = container"));
+  auto seg_def = lsp::definition(text, at("of shop.buy", 4), parsed);
+  ASSERT_TRUE(seg_def.has_value());
+  EXPECT_EQ(seg_def->from, text.find("shop = system"));
+
+  // Completions: steps inside the scenario, scenarios after `view … of`, no scenario as a kind's base.
+  auto steps = lsp::completions(text, at("\"order\"\n      ", 14), parsed, nullptr);
+  EXPECT_TRUE(has(steps, "activate"));
+  EXPECT_TRUE(has(steps, "shop.b"));
+  auto of = lsp::completions(text, at("view w of ", 10), parsed, nullptr);
+  EXPECT_TRUE(has(of, "shop.buy"));
+  EXPECT_TRUE(has(of, "shop"));
+  const std::string kind_text = "kind k = \nmodel {\n}\n";
+  auto base = lsp::completions(kind_text, 9, dsl::parse(kind_text), nullptr);
+  EXPECT_TRUE(has(base, "container"));
+  EXPECT_FALSE(has(base, "scenario"));
+}
+
+TEST(Lsp, RouteCompletesElementsAndLineNames) {
+  const std::string text = "model {\n  a = process\n  b = process\n  pay = a -> b\n  a -> b\n}\nview v {\n  route \n}\n";
+  auto parsed = dsl::parse(text);
+  auto items = lsp::completions(text, text.find("route ") + 6, parsed, nullptr);
+  auto find = [&](std::string_view label) {
+    return std::find_if(items.begin(), items.end(), [&](const lsp::Completion& c) { return c.label == label; });
+  };
+  EXPECT_NE(find("a"), items.end());
+  auto pay = find("pay");
+  ASSERT_NE(pay, items.end());
+  EXPECT_EQ(pay->detail, "line a -> b");
+  EXPECT_EQ(find("a->b"), items.end());  // an unnamed line is routed by its ends
+}
+
+TEST(Lsp, ConnectorCompletesItsKeywordAndThenItsLine) {
+  const std::string text =
+      "model {\n  a = process\n  b = process\n  pay = a -> b\n}\nview v {\n  conn\n  connector \"A\" \n}\n";
+  auto parsed = dsl::parse(text);
+  auto has = [](const std::vector<lsp::Completion>& items, std::string_view label) {
+    return std::any_of(items.begin(), items.end(), [&](const lsp::Completion& c) { return c.label == label; });
+  };
+  EXPECT_TRUE(has(lsp::completions(text, text.find("conn\n") + 4, parsed, nullptr), "connector"));
+  auto line = lsp::completions(text, text.find("\"A\" ") + 4, parsed, nullptr);
+  EXPECT_TRUE(has(line, "pay"));
+  EXPECT_TRUE(has(line, "a"));
+}
+
+TEST(Lsp, IncludeCompletesTwoStarsAndExcludeDoesNot) {
+  const std::string text =
+      "model {\n  shop = system {\n    web = container\n  }\n}\nview v of shop {\n  include \n  exclude \n}\n";
+  auto parsed = dsl::parse(text);
+  auto has = [](const std::vector<lsp::Completion>& items, std::string_view label) {
+    return std::any_of(items.begin(), items.end(), [&](const lsp::Completion& c) { return c.label == label; });
+  };
+  auto include = lsp::completions(text, text.find("include ") + 8, parsed, nullptr);
+  EXPECT_TRUE(has(include, "**"));
+  EXPECT_TRUE(has(include, "*"));
+  auto exclude = lsp::completions(text, text.find("exclude ") + 8, parsed, nullptr);
+  EXPECT_FALSE(has(exclude, "**"));
+  EXPECT_TRUE(has(exclude, "*"));
+}
+
+TEST(Lsp, MemberClausesAndOnComplete) {
+  const std::string text = "use \"uml@^1\"\nmodel {\n  ship = task\n  late = event \n  e2 = event on \n"
+                           "  c = uml.class \"C\" \n    attribute \"x\"\n    \n  s = uml.state \n}\n";
+  auto parsed = dsl::parse(text);
+  auto has = [](const std::vector<lsp::Completion>& items, std::string_view label) {
+    return std::any_of(items.begin(), items.end(), [&](const lsp::Completion& c) { return c.label == label; });
+  };
+  auto clauses = lsp::completions(text, text.find("event \n") + 6, parsed, nullptr);
+  EXPECT_TRUE(has(clauses, "on"));
+  EXPECT_FALSE(has(clauses, "attribute"));  // an unknown kind's compartments are not known
+  // A kind's compartments, after its head and on a line under its lines.
+  auto head = lsp::completions(text, text.find("\"C\" \n") + 4, parsed, nullptr);
+  EXPECT_TRUE(has(head, "attribute"));
+  EXPECT_TRUE(has(head, "method"));
+  EXPECT_TRUE(has(head, "parameter"));
+  auto under = lsp::completions(text, text.find("    \n  s =") + 4, parsed, nullptr);
+  EXPECT_TRUE(has(under, "method"));
+  auto state = lsp::completions(text, text.find("uml.state \n") + 10, parsed, nullptr);
+  EXPECT_TRUE(has(state, "behavior"));
+  EXPECT_FALSE(has(state, "attribute"));
+  auto hosts = lsp::completions(text, text.find("on \n") + 3, parsed, nullptr);
+  EXPECT_TRUE(has(hosts, "ship"));
+  EXPECT_FALSE(has(hosts, "attribute"));
+}
+
+TEST(Lsp, AKindBodyCompletesCompartment) {
+  const std::string text = "kind k = process {\n  \n}\n";
+  auto items = lsp::completions(text, text.find("  \n") + 2, dsl::parse(text), nullptr);
+  EXPECT_TRUE(std::any_of(items.begin(), items.end(), [](const lsp::Completion& c) { return c.label == "compartment"; }));
+}
+
+TEST(Lsp, OnCompletesOnlyOnAnElementOutsideAString) {
+  const std::string text = "model {\n  ship = task\n  e = event \"turn on \n  a -> ship on \n  a -> ship \n}\n";
+  auto parsed = dsl::parse(text);
+  auto has = [](const std::vector<lsp::Completion>& items, std::string_view label) {
+    return std::any_of(items.begin(), items.end(), [&](const lsp::Completion& c) { return c.label == label; });
+  };
+  EXPECT_FALSE(has(lsp::completions(text, text.find("turn on ") + 8, parsed, nullptr), "ship"));
+  EXPECT_FALSE(has(lsp::completions(text, text.find("ship on ") + 8, parsed, nullptr), "ship"));
+  auto line = lsp::completions(text, text.find("a -> ship \n") + 10, parsed, nullptr);
+  EXPECT_TRUE(has(line, "source"));
+  EXPECT_TRUE(has(line, "target"));
+  EXPECT_FALSE(has(line, "multiplicity"));
+  EXPECT_FALSE(has(line, "attribute"));
+  EXPECT_FALSE(has(line, "on"));
+}
+
+TEST(Lsp, AnEndCompletesItsFacts) {
+  const std::string text = "model {\n  a = class\n  b = class\n  a -> b\n    source \"owner\" multiplicity \"1\" \n"
+                           "    target \n}\n";
+  auto parsed = dsl::parse(text);
+  auto has = [](const std::vector<lsp::Completion>& items, std::string_view label) {
+    return std::any_of(items.begin(), items.end(), [&](const lsp::Completion& c) { return c.label == label; });
+  };
+  auto source = lsp::completions(text, text.find("\"1\" \n") + 4, parsed, nullptr);
+  EXPECT_TRUE(has(source, "composite"));
+  EXPECT_TRUE(has(source, "not navigable"));
+  EXPECT_TRUE(has(source, "target"));
+  auto target = lsp::completions(text, text.find("target \n") + 7, parsed, nullptr);
+  EXPECT_TRUE(has(target, "multiplicity"));
+  EXPECT_TRUE(has(target, "qualifier"));
+  EXPECT_FALSE(has(target, "attribute"));
+  // After `not`, only what it negates.
+  const std::string negated = "model {\n  a = class\n  b = class\n  a -> b source not \n}\n";
+  auto after_not = lsp::completions(negated, negated.find("not ") + 4, dsl::parse(negated), nullptr);
+  ASSERT_EQ(after_not.size(), 1u);
+  EXPECT_EQ(after_not[0].label, "navigable");
+}
+
+TEST(Lsp, OnCompletesOnItsOwnLineAndAfterALabelWithAnArrow) {
+  const std::string text = "model {\n  ship = task\n  e = event \"a\"\n    on \n  f = event \"a -> b\" on \n"
+                           "  g = event \"a -> b\" \n  h = event \"say \\\"hi\\\"\" on \n}\n";
+  auto parsed = dsl::parse(text);
+  auto has = [](const std::vector<lsp::Completion>& items, std::string_view label) {
+    return std::any_of(items.begin(), items.end(), [&](const lsp::Completion& c) { return c.label == label; });
+  };
+  EXPECT_TRUE(has(lsp::completions(text, text.find("    on \n") + 7, parsed, nullptr), "ship"));
+  EXPECT_TRUE(has(lsp::completions(text, text.find("b\" on \n") + 6, parsed, nullptr), "ship"));
+  EXPECT_TRUE(has(lsp::completions(text, text.find("g = event \"a -> b\" ") + 19, parsed, nullptr), "classifier"));
+  EXPECT_TRUE(has(lsp::completions(text, text.find("\" on \n}") + 5, parsed, nullptr), "ship"));
+}
+
+TEST(Lsp, AFactIsOfferedBeforeInAndNotAfterIt) {
+  const std::string text = "use \"er@^1\"\nmodel {\n  g = container\n  e = er.entity {\n    a = er.attribute \"a\" \n"
+                           "    b = er.attribute \"b\" in g \n  }\n}\n";
+  auto parsed = dsl::parse(text);
+  auto has = [](const std::vector<lsp::Completion>& items, std::string_view label) {
+    return std::any_of(items.begin(), items.end(), [&](const lsp::Completion& c) { return c.label == label; });
+  };
+  const lsp::LibraryContext libraries{
+      library::resolve_uses(parsed.model.libraries.value_or(std::vector<LibraryUse>{}), {library::builtin_source()}).set,
+      {}};
+  EXPECT_TRUE(has(lsp::completions(text, text.find("\"a\" \n") + 4, parsed, &libraries), "key"));
+  EXPECT_FALSE(has(lsp::completions(text, text.find("in g \n") + 5, parsed, &libraries), "key"));
+}
+
+TEST(LanguageServer, ReadsTheFactsOfALibraryItWasGivenOnce) {
+  // A library the host loaded: its text facts are facts, and a fact problem is reported once,
+  // by lowering, not again by the host's check.
+  auto parsed = library::parse_bundle(
+      R"({"format":"diadraw-library","formatVersion":1,"name":"flowy","version":"1.0.0","license":"MIT",
+          "kinds":{"event":{"base":"ellipse","facts":{"note":{"type":"text"}},"compartments":["detail"]}}})");
+  ASSERT_TRUE(parsed);
+  std::vector<Json> sent;
+  lsp::Server server([&](const Json& m) { sent.push_back(m); },
+                     lsp::memory_resolver({library::memory_source({std::make_shared<const Json>(std::move(*parsed))})}));
+  auto messages = [&] {
+    std::vector<std::string> out;
+    for (const auto& d : sent.back().get("params")->get("diagnostics")->as_array())
+      out.push_back(d.get("message")->as_string());
+    return out;
+  };
+  server.handle(message(
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:f","version":1,"text":"use \"flowy@^1\"\nmodel {\n  e = flowy.event \"E\" note \"n\" detail \"d\"\n}\n"}}})"));
+  EXPECT_EQ(messages(), std::vector<std::string>{});
+  server.handle(message(
+      R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"untitled:f","version":2},"contentChanges":[{"text":"use \"flowy@^1\"\nmodel {\n  e = flowy.event \"E\" notr \"n\"\n}\n"}]}})"));
+  EXPECT_EQ(messages(), (std::vector<std::string>{"Kind flowy.event has no fact \"notr\"; did you mean note?; its facts "
+                                                  "are note; its compartments are detail"}));
+  // Once per open and per change, with the library or after its `use` line is gone.
+  EXPECT_EQ(server.parse_count(), 2U);
+  server.handle(message(
+      R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"untitled:f","version":3},"contentChanges":[{"text":"model {\n  e = person\n}\n"}]}})"));
+  EXPECT_EQ(server.parse_count(), 3U);
+  EXPECT_EQ(messages(), std::vector<std::string>{});
 }

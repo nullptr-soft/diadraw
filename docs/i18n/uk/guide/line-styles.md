@@ -1,6 +1,6 @@
 # Закінчення та стилі ліній
 
-Стрілка зв’язку (`->`, `-->`, `<->`) задає звичайний вигляд: суцільну або штрихову лінію із заповненим наконечником. Коли діаграма дотримується певної нотації, як-от UML, модель «сутність — зв’язок» або схема потоків даних, і закінчення, і сама лінія мають значення. Виберіть їх за допомогою стилю для окремого зв’язку або всіх ліній із певним тегом.
+Стрілка зв’язку (`->`, `->>`, `<->`) задає звичайний вигляд: суцільну або штрихову лінію із заповненим наконечником. Коли діаграма дотримується певної нотації, як-от UML, модель «сутність — зв’язок» або схема потоків даних, і закінчення, і сама лінія мають значення. Вид зв’язку приносить свою нотацію (`book -[uml.inherits]-> item`, див. [Види зв’язків](../dsl.md#види-звязків)); для решти виберіть їх за допомогою стилю для окремого зв’язку або всіх ліній певного виду чи з певним тегом.
 
 ## Вибір у застосунку
 
@@ -19,18 +19,22 @@
 Ті самі ключі записуються в `style "key=value;…"` після зв’язку:
 
 ```
+style places { startArrow ERmandOne endArrow ERzeroToMany }
+style notifies { dashed true dashPattern "1 3" endArrow open curved true }
+
 model {
   customer = process "Customer"
   order = process "Order"
-  customer -> order "places" style "startArrow=ERmandOne;endArrow=ERzeroToMany"
-  order -> customer "notifies" style "dashed=1;dashPattern=1 3;endArrow=open;curved=1"
+  places = customer -> order "places"
+  notifies = order -> customer "notifies"
 }
 ```
 
 Щоб оформити всі лінії з певним тегом, використовуйте блок стилю (див. [Стилі й теми](styles-and-themes.md)):
 
 ```
-style relationship tag "async" { dashed true dashPattern "1 3" endArrow open }
+style relationship async { dashPattern "1 3" endArrow open }
+style relationship tag "legacy" { stroke "#999999" }
 ```
 
 ### Закінчення
@@ -60,7 +64,7 @@ style relationship tag "async" { dashed true dashPattern "1 3" endArrow open }
 
 | Ключ | Дія |
 | --- | --- |
-| `dashed=1` | робить лінію штриховою (як `-->`) |
+| `dashed=1` | робить лінію штриховою (як `->>`) |
 | `dashPattern=…` | візерунок: `1 3` — крапки, `3 3` — короткі штрихи, `12 6` — довгі, `8 3 1 3` — штрих і крапка |
 | `double=1` | дві лінії з тлом між ними |
 | `strokeWidth=…` | товщина, типово 1,25 |

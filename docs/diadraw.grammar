@@ -4,7 +4,7 @@
 // contextual keywords (kw<…>) and @dynamicPrecedence mirror its choices. Keep the
 // two in step when the syntax changes.
 
-@top Document { (UseDecl | ThemeDef | ThemeDecl | StyleBlock | ModelBlock | ViewBlock)* }
+@top Document { (UseDecl | ThemeDef | ThemeDecl | KindDef | StyleBlock | ModelBlock | ViewBlock)* }
 
 // ---------------------------------------------------------------- libraries
 
@@ -18,17 +18,28 @@ ThemeDef [@dynamicPrecedence=2] { kw<"theme"> Name ThemeBase? ThemeBody }
 
 ThemeBase { kw<"extends"> QualifiedName }
 
-ThemeBody { "{" (StyleDecl | ThemeNode)* "}" }
+ThemeBody { "{" (StyleDecl | StyleBlock)* "}" }
 
-ThemeNode [@dynamicPrecedence=1] { kw<"node"> Name StyleBody }
+// `kind state = process { shape rounded fill "#ffffff" }`: a kind the document declares.
+KindDef { kw<"kind"> Name KindBase? KindBody }
+
+KindBase { "=" ElementKind }
+
+KindBody { "{" (Shape | Compartment | StyleDecl)* "}" }
+
+// `compartment risk`: a compartment its elements draw, whose word adds a line to it.
+Compartment [@dynamicPrecedence=1] { kw<"compartment"> Name }
 
 StyleBlock { kw<"style"> StyleSelector StyleBody }
 
-StyleSelector { (Wildcard | kw<"relationship"> | ElementKind) Tag? | Tag }
+// A kind, a library's kind or an element's id: which one is decided once the model is known.
+// After `relationship`, the name is a relationship kind (`style relationship uml.inherits`).
+// syntax.cpp builds an ElementKind node here that takes any number of parts, as QualifiedName.
+StyleSelector { (Wildcard | kw<"relationship"> QualifiedName? | QualifiedName) Tag? | Tag }
 
 StyleBody { "{" StyleDecl* "}" }
 
-StyleDecl { Name (String | Number | Identifier) }
+StyleDecl { Name (String | Number | Identifier | QualifiedName) }
 
 // ---------------------------------------------------------------- model
 
@@ -36,25 +47,30 @@ ModelBlock { kw<"model"> ModelBody }
 
 ModelBody { "{" modelItem* "}" }
 
-modelItem { ElementDecl | Relationship | Group | Port }
+modelItem { ElementDecl | Relationship | Scenario | Group | Port }
 
 ElementDecl { Name "=" ElementKind Label? property* ModelBody? }
+
+// `name = scenario` declares a scenario: the steps of an interaction, drawn by a view `of` it.
+Scenario [@dynamicPrecedence=1] { Name "=" kw<"scenario"> Label? SeqBody? }
 
 // `name = a -> b` gives the relationship an explicit id. The parser reads `name = x ->` as a
 // relationship and `name = x` without an arrow as an element.
 Relationship { (Name "=")? QualifiedName Arrow QualifiedName Label? property* }
 
-Arrow { "->" | "-->" | "<->" }
+// `-->` parses so the error can say what to write instead: it is a sequence's reply.
+Arrow { "->" | "->>" | "-->" | "<->" | ("-[" | "<-[") QualifiedName "]->" }
 
 Group [@dynamicPrecedence=1] { kw<"group"> Label ModelBody }
 
+// The old `port http north` clause is read only to report the child (`http = port`) to write.
 Port [@dynamicPrecedence=1] { kw<"port"> Name PortSide? }
 
 PortSide [@dynamicPrecedence=1] { kw<"north"> | kw<"south"> | kw<"east"> | kw<"west"> }
 
-property { Technology | Shape | Tag | Description | StyleProp | Prop }
+property { Classifier | Shape | Tag | Description | StyleProp | Prop | Member | Multiplicity | On | In | End | Fact }
 
-Technology [@dynamicPrecedence=1] { kw<"tech"> String }
+Classifier [@dynamicPrecedence=1] { kw<"classifier"> String }
 
 Shape [@dynamicPrecedence=1] { kw<"shape"> QualifiedName }
 
@@ -65,6 +81,48 @@ Description [@dynamicPrecedence=1] { kw<"description"> String }
 StyleProp [@dynamicPrecedence=1] { kw<"style"> String }
 
 Prop [@dynamicPrecedence=1] { kw<"prop"> String String }
+
+// A line of a compartment: its word, which the element's kind declares (`attribute`, `method`,
+// `slot`, `literal` …), and its text. Any name but the other clauses' words, an end's facts, the
+// words that start a statement (`group`, `use`, `model`, `view`, `theme`, `kind`), `compartment`
+// and the element style keys.
+Member { Identifier String }
+
+// The old spelling of a line's two multiplicities, which parses so the error can show the ends to
+// write instead.
+Multiplicity [@dynamicPrecedence=1] { kw<"multiplicity"> String String }
+
+// What a line says about one of its ends: its role, then its facts, all on the keyword's line.
+End [@dynamicPrecedence=1] { (kw<"source"> | kw<"target">) String? EndFact* }
+
+EndFact {
+  kw<"multiplicity"> String | kw<"navigable"> | kw<"not"> kw<"navigable"> | kw<"composite"> | kw<"shared"> |
+  kw<"owned"> | kw<"qualifier"> String
+}
+
+// The element an element sits on, such as a boundary event's task.
+On [@dynamicPrecedence=1] { kw<"on"> QualifiedName }
+
+// The groups an element or a line belongs to without being drawn inside them: an activity
+// partition, an interruptible region, a generalization set. The names end with the line, or at
+// another clause's word, an end's fact (`in g source "owner"`), or a compartment's line or a
+// text fact. A fact with a word or a name does not end them, so facts go before `in`
+// (`key true in g`); one after it is an error that says so.
+In [@dynamicPrecedence=1] { kw<"in"> QualifiedName+ }
+
+// A fact the item's library kind declares (`trigger message`, `alternate "AK1"`): any name that
+// is not one of the clauses above, then one value on the same line. An `elements` fact repeats.
+// `condition "paid"`, a name and a string, parses as a Member: the grammar knows no kinds, so
+// lowering tells Fact and Member apart by the item's kind. It is the Fact when the kind declares
+// a fact of that name, else the Member when the kind has that compartment, else the Fact when
+// the kind declares facts (a kind of a library lowering was not given keeps the Member). On a
+// line, which has no compartments, it is the Fact unless the name is a compartment's and no fact
+// of the line.
+// At the start of a line it is read when the line ends after the value or another name follows
+// (a clause), and not when the name is a top-level keyword, `port` or `group`. So `b person "B"`
+// is a declaration missing its `=`, and the check says so of `b person` too. A name that ends its line after
+// the head (`loop`) is a fact cut short, without a value, which lowering reports.
+Fact { Name (String | QualifiedName)? }
 
 Name { Identifier }
 
@@ -81,15 +139,21 @@ ViewBlock { kw<"view"> Name (kw<"of"> QualifiedName)? ViewBody }
 
 ViewBody { "{" viewItem* "}" }
 
-viewItem { Include | Exclude | LayoutStmt | Pin | Align | Order | Route | Resize | Rotate | Sequence | ThemeDecl | decoration }
+viewItem { Include | Exclude | LayoutStmt | Pin | Align | Order | Route | Connector | Resize | Rotate | Autonumber | ThemeDecl | NotationDecl | decoration }
+
+// `notation er.chen`: draws that library's kinds the way the notation says.
+NotationDecl [@dynamicPrecedence=1] { kw<"notation"> QualifiedName }
 
 Include [@dynamicPrecedence=1] { kw<"include"> selector+ }
 
 Exclude [@dynamicPrecedence=1] { kw<"exclude"> selector+ }
 
-selector { Wildcard | QualifiedName }
+// An element, or a kind (a name no element has); a kind and a tag, or a tag: as style blocks select.
+selector { Wildcard | QualifiedName | ViewSelector }
 
-Wildcard { "*" }
+ViewSelector [@dynamicPrecedence=1] { QualifiedName? Tag }
+
+Wildcard { "*" | "**" }  // `**`: with the scope's neighbours, in `include`
 
 LayoutStmt [@dynamicPrecedence=1] { kw<"layout"> Algorithm layoutOption* }
 
@@ -115,9 +179,17 @@ Resize [@dynamicPrecedence=1] { kw<"size"> QualifiedName Coord }
 
 Rotate [@dynamicPrecedence=1] { kw<"rotate"> QualifiedName Number }
 
-Route [@dynamicPrecedence=1] {
-  kw<"route"> String (kw<"via"> Coord+)? Exit? Entry?
-}
+// The line: a relationship's name, or its ends with `#n` for the n-th line between them. The id
+// in quotes was the spelling before; it is read only so that the error can show the route to write.
+Route [@dynamicPrecedence=1] { kw<"route"> (String | line) (kw<"via"> Coord+)? Exit? Entry? }
+
+// How `route` and `connector` name a line.
+line { QualifiedName (Arrow QualifiedName RouteIndex?)? }
+
+RouteIndex { "#" Number }
+
+// `connector "A" a -> b`: the line drawn as connectors labelled A, a pair or one off-page.
+Connector [@dynamicPrecedence=1] { kw<"connector"> String line }
 
 Exit [@dynamicPrecedence=1] { kw<"from"> Coord }
 
@@ -135,27 +207,53 @@ Order [@dynamicPrecedence=1] { kw<"order"> QualifiedName QualifiedName+ }
 
 decoration { ViewNote | ViewText | ViewBox }
 
-ViewNote [@dynamicPrecedence=1] { kw<"note"> Name? Label decorationAnchor? StyleProp? }
+// The StyleProp (`style "…"`) is read only to report the StyleBody to write instead.
+ViewNote [@dynamicPrecedence=1] { kw<"note"> Name? Label decorationAnchor? StyleProp? StyleBody? }
 
-ViewText [@dynamicPrecedence=1] { kw<"text"> Name? Label decorationAnchor? StyleProp? }
+ViewText [@dynamicPrecedence=1] { kw<"text"> Name? Label decorationAnchor? StyleProp? StyleBody? }
 
 ViewBox [@dynamicPrecedence=1] {
-  kw<"box"> Name? Label? (Around | kw<"at"> Coord Size) StyleProp?
+  kw<"box"> Name? Label? (Around | kw<"at"> Coord Size) StyleProp? StyleBody?
 }
 
 decorationAnchor { Placement QualifiedName | kw<"at"> Coord Size? }
 
 Around [@dynamicPrecedence=1] { kw<"around"> QualifiedName+ }
 
-// ---------------------------------------------------------------- sequences
-
-Sequence [@dynamicPrecedence=1] { kw<"sequence"> SeqBody }
+// ---------------------------------------------------------------- scenario steps
 
 SeqBody { "{" seqItem* "}" }
 
-seqItem { Message | Activate | Deactivate | SeqNote | Divider | Delay | Ref | Frame | Autonumber }
+seqItem {
+  Message | Activate | Deactivate | SeqNote | Divider | Delay | Ref | Frame | Destroy | Coregion |
+  Continuation | Invariant | TimeConstraint | DurationConstraint | GeneralOrder
+}
 
-Message { QualifiedName MessageArrow QualifiedName Label? }
+// `sent = user -> web "Log in"`: a name for the constraints to refer to. `-> new b` creates b.
+// An end is a participant, `lost` or `found`, or `[` and `]` for the scenario's frame (a gate).
+Message { (Name "=")? messageEnd MessageArrow kw<"new">? messageEnd Label? }
+
+messageEnd { QualifiedName | Gate }
+
+Gate { "[" | "]" }
+
+Destroy [@dynamicPrecedence=1] { kw<"destroy"> QualifiedName }
+
+// Steps on one lifeline that may happen in any order.
+Coregion [@dynamicPrecedence=1] { kw<"coregion"> kw<"over"> QualifiedName SeqBody }
+
+Continuation [@dynamicPrecedence=1] { kw<"continuation"> Label kw<"over"> QualifiedName+ }
+
+Invariant [@dynamicPrecedence=1] { kw<"invariant"> Label kw<"over"> QualifiedName }
+
+// Constraints on named messages: `time "{t..t+3}" at sent`, `duration "{0..13}" from sent to got`,
+// `sent before got`. Each name is on the line of the word before it (the parser checks it, as
+// for `activate`, `deactivate` and `destroy`).
+TimeConstraint [@dynamicPrecedence=1] { kw<"time"> Label kw<"at"> Name }
+
+DurationConstraint [@dynamicPrecedence=1] { kw<"duration"> Label kw<"from"> Name kw<"to"> Name }
+
+GeneralOrder [@dynamicPrecedence=1] { Name kw<"before"> Name }
 
 MessageArrow { "->" | "->>" | "-->" }
 
@@ -164,7 +262,7 @@ Activate [@dynamicPrecedence=1] { kw<"activate"> QualifiedName }
 Deactivate [@dynamicPrecedence=1] { kw<"deactivate"> QualifiedName }
 
 SeqNote [@dynamicPrecedence=1] {
-  kw<"note"> (NoteOver QualifiedName+ | NoteSide kw<"of"> QualifiedName) Label
+  kw<"note"> Label (NoteOver QualifiedName+ | NoteSide kw<"of"> QualifiedName)
 }
 
 NoteOver [@dynamicPrecedence=1] { kw<"over"> }
@@ -175,8 +273,9 @@ Divider [@dynamicPrecedence=1] { kw<"divider"> Label? }
 
 Delay [@dynamicPrecedence=1] { kw<"delay"> Label? }
 
-Ref [@dynamicPrecedence=1] { kw<"ref"> kw<"over"> QualifiedName+ Label }
+Ref [@dynamicPrecedence=1] { kw<"ref"> Label kw<"over"> QualifiedName+ }
 
+// In a scenario's view: number its messages.
 Autonumber [@dynamicPrecedence=1] { kw<"autonumber"> }
 
 Frame [@dynamicPrecedence=1] { FrameKind Label? SeqBody (Else Label? SeqBody)* }
@@ -184,7 +283,8 @@ Frame [@dynamicPrecedence=1] { FrameKind Label? SeqBody (Else Label? SeqBody)* }
 Else [@dynamicPrecedence=1] { kw<"else"> }
 
 FrameKind [@dynamicPrecedence=1] {
-  kw<"alt"> | kw<"opt"> | kw<"loop"> | kw<"par"> | kw<"critical"> | kw<"break"> | kw<"group">
+  kw<"alt"> | kw<"opt"> | kw<"loop"> | kw<"par"> | kw<"critical"> | kw<"break"> | kw<"group"> |
+  kw<"seq"> | kw<"strict"> | kw<"neg"> | kw<"assert"> | kw<"ignore"> | kw<"consider">
 }
 
 // ---------------------------------------------------------------- tokens
@@ -215,8 +315,8 @@ kw<term> { @extend[@name={term}]<Identifier, term> }
 
   Number { "-"? @digit+ ("." @digit+)? }
 
-  "->" "-->" "<->" "->>"
-  "{" "}" "=" "." "," "*"
+  "->" "-->" "<->" "->>" "-[" "<-[" "]->"
+  "{" "}" "=" "." "," "**" "*" "#" "[" "]"
 }
 
 @detectDelim

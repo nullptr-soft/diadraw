@@ -1,0 +1,232 @@
+# DSL principles
+
+The principles the DSL is designed by, from the consistency review of November 2026. Each has a
+test question, which a change to the language answers, and a standing: what happens when a change
+goes against it. The [`/dsl-review`](../.claude/commands/dsl-review.md) command checks every
+change to the DSL against this page. [decisions.md](decisions.md) records how each step of the
+review applied them.
+
+| No. | Principle                                     | Standing                            |
+| --- | --------------------------------------------- | ----------------------------------- |
+| 1   | Separate the model from its presentation      | Firm rule, before 7                 |
+| 2   | One construct for each purpose                | Firm rule                           |
+| 3   | One meaning for each word                     | Firm rule                           |
+| 4   | Nothing fails silently                        | Firm rule                           |
+| 5   | A change stays local                          | Firm rule                           |
+| 6   | The user's words, not the machinery's         | Direction                           |
+| 7   | The short form is the right form              | Direction, yields to 1              |
+| 8   | Built-ins are not special, as far as possible | Best effort, with listed exceptions |
+| 9   | The language changes, files do not break      | From version 1.0.0                  |
+
+**What the standing means.** A change that goes against a firm rule is a blocker unless the owner
+has confirmed that exception for that change, and the pull request says so. A direction is where
+the language is going: a change may stop short of it, but does not move away from it without a
+reason in the pull request. A best effort is followed where it can be done; where it cannot, the
+exception is written in the list under principle 8, and a change does not add one without a
+reason.
+
+## 1. Separate the model from its presentation
+
+The model says what exists and how it behaves. Views, styles and themes say how it is drawn.
+
+**Test:** would this line still be true if the diagram were drawn differently? If yes, it belongs
+in the model. If no, it belongs in a view, a style rule or a theme.
+
+- In: elements, relationships, their kinds, classifiers, tags, descriptions and scenarios (the
+  messages are behaviour) in the model. Participant order, numbering, layout, `pin`, `align`,
+  decorations and every look in views, style rules and themes.
+- Out: `shape` or a look on a model declaration (a look goes in a `style` block that names the
+  element), steps defined in a view, a position or a colour written in the model.
+- Imported draw.io files are the exception: they carry draw.io's own values, which the importer
+  writes as style rules.
+
+**Precedence:** principle 1 comes before principle 7. Where the shortest form would put
+presentation in the model, separation wins.
+
+## 2. One construct for each purpose
+
+Each purpose has exactly one construct, and similar constructs are merged (`tech` and the
+stereotype became one `classifier`).
+
+**Test:** is there already a way to say this? If there is, the new spelling replaces the old one,
+or is not added.
+
+- Out: a second keyword, clause, block form or value spelling for something the language can
+  already say. An old spelling kept alongside the new one is a second construct too, so until
+  version 1.0.0 a change replaces the old spelling outright (see principle 9).
+- Purposes that already have their one construct: a short classifying line beside the name
+  (`classifier`), setting a look (`style` blocks, and a theme for the whole diagram), a note (one
+  word order), saying where something goes (a view's
+  statements), on-off values (`true` and `false`).
+
+## 3. One meaning for each word
+
+A keyword or symbol means the same thing wherever it appears. This is the other half of
+principle 2.
+
+**Test:** does this word mean the same thing in every block?
+
+- Out: a word that is a kind in one block and a shape in another, a symbol that means two things
+  (`-->` was dashed or a reply), a selector word that picks differently in `include` and in
+  `style`, a name that is both a kind and an id (a kind's name cannot be an id).
+
+## 4. Nothing fails silently
+
+Every line either has an effect or gets a message.
+
+**Test:** if this line is ignored, does the user hear about it?
+
+- In: a warning for a style key one or two letters from a known one, for a selector that picks
+  nothing, for a clause written twice, for a kind nothing has; an error that shows the spelling
+  to write where an old one was removed.
+- Out: a value, clause or statement that is parsed and then dropped, or read as something else,
+  without a diagnostic.
+
+## 5. A change stays local
+
+A line does not depend on distant lines, and an edit touches only what it names.
+
+**Test:** if I delete or mistype this line, what else changes?
+
+- Out: generated ids that shift when another line changes, a line that resets properties it does
+  not name, a list that swallows the next line, several statements that must agree for one
+  diagram, a canvas edit that rewrites lines it did not change.
+
+## 6. The user's words, not the machinery's
+
+Values and names come from diagramming, not from an import format or an internal id.
+
+**Test:** would someone who has never seen draw.io guess this?
+
+- Direction: `bold true` rather than `fontStyle 1`, a line's name rather than a generated id,
+  `true` printed as `true`. Imported files may still carry draw.io's values, so a readable name
+  needs a mapping both ways before it replaces one.
+
+## 7. The short form is the right form
+
+The least text gives a correct diagram, and each extra word adds something. It yields to
+principle 1.
+
+**Test:** what is the least a user must write here?
+
+- Direction: a kind carries its notation (shape, default size, label position), so a file does
+  not repeat it; one statement where several had to agree; `include **` rather than neighbours
+  listed by hand.
+
+## 8. Built-ins are not special, as far as it can be done
+
+What a built-in does, a library or a document should be able to define the same way. This is a
+best effort. Where the core still does something by name, the exception is written down below,
+and new work does not add one without a reason.
+
+**Test:** could a library have defined this? If not, is the exception written down?
+
+Exceptions on `main`, each with where the core does it by name:
+
+- **A theme's `style note` rule** also colours the note decorations, which have no kind
+  (`finish_theme` in `src/render/src/svg.cpp`): a theme colours every note of a diagram at once.
+- **Compartments** are declared by kinds, as data: a kind names its compartments (`compartment`
+  in a DSL kind, `compartments` in a library manifest), and an element of it is drawn as a box
+  with them (`draws_compartments` in `svg.cpp`). What stays by name is the object's underlined
+  name (`uml.object`), and the importers' choice of where a classifier's operations go: in
+  `method` when the kind declares it (`builtin_member_compartments`), since a manifest does not
+  say which compartment holds operations. A compartment's title, `keepEmpty` and corner
+  placement are manifest-only for now: a DSL kind declares names, drawn untitled and only when
+  they have lines.
+- **Classifier brackets:** a classifier is drawn in square brackets, and in angle quotes for a
+  `uml` kind (`svg.cpp`).
+- **BPMN notation no part can draw** (`svg.cpp`): a `bpmn.dataobject`'s, `bpmn.datainput`'s and
+  `bpmn.dataoutput`'s `state` under its name, a `bpmn.pool`'s three bars for `multiple true`, a
+  choreography activity's bands named by its `party` facts and shaded by its `initiator`, an
+  association's arrowheads by `towards`, and a sequence flow's slash for `default true` and its
+  diamond for a `condition` leaving an activity. They read facts a library declares, but what
+  they draw is written in the core until a manifest can say "a label taken from a fact" and "a
+  line's look by a fact's value". Everything else of BPMN's notation is the library's `drawing`.
+- **A flowchart communication link's zig-zag** is drawn for the `flowchart.link` line kind
+  (`line_mark` and `zigzag_of` in `svg.cpp`): no line style key says a mark in the middle of a
+  line yet.
+- **UML notation** is drawn by the kind's notation name (`svg.cpp`, the UML notation section):
+  the marks and outlines of history states, exit points, flow finals, terminates, send and accept
+  actions, time events, call behavior actions, components, artifacts, models, expansion nodes and
+  output pins; the container drawing of packages, nodes, states, activities and regions; the
+  keyword a keyword dependency writes on its line (`«include»`); the lightning bolt of
+  `interrupts`; and the solid fill of an initial node, a fork, a join and a junction (also in the
+  draw.io export, `src/io/src/drawio_export.cpp`), and the background fill of a final node and the
+  other ring-like pseudostates. The line keywords are one table, `uml_line_keyword` in
+  `src/library/src/builtin.cpp`, since a manifest's relationship has no keyword field yet. A library manifest has
+  no way to say a mark yet, and these are UML's own notation.
+- **A keyword as a classifier warns** in lowering (`src/dsl/src/lower.cpp`), for the `uml`
+  library only: a classifier on a uml element that is a uml kind's `stereotype` (`uml.node …
+classifier "device"`), or on a uml line that is a keyword dependency's keyword, names the kind
+  to write, or says that it repeats its own kind's keyword.
+- **A kind's `stereotype` is drawn by library:** a `uml` kind draws it as its keyword, «device»
+  over the name of a leaf or a container (`svg.cpp`); another library's kind draws it only on a
+  container, as `Name [stereotype]`. UML's keyword is part of the element's notation, where the
+  other libraries' stereotype says what a boundary holds.
+- **A library's preferred alias:** a new `use` of the flowchart library is written
+  `use "flowchart@^1" as fc`, the alias the docs write, and a draw.io stencil set's under its name
+  without `drawio-` (`use "drawio-aws4@^…" as aws4`), as its importer has always written it (`fc2`,
+  `fc3`… when the document has the name). The unknown-kind hint, the apps' Add (the web's too), the
+  web palette, the draw.io importer and MCP's `reference` write them (`preferred_library_alias` and
+  `new_library_use` in `src/library/src/builtin.cpp`): no manifest key gives a library's preferred
+  alias yet.
+- **Add's flowchart, uml and er kinds:** the apps' Add offers the flowchart, uml and er libraries'
+  kinds (`kAddLibraries` in `src/host/src/document.cpp`, `ADD_LIBRARIES` in
+  `src/apps/web/src/add-menu.ts`): no manifest key says that Add offers a library's kinds yet.
+- **The thirteen built-in kinds** and the base shapes are defined in the core (the kind table in
+  [dsl.md](dsl.md)), not in a library.
+- **A library kind's `owns`** is checked for the built-in libraries only (`check_owned_kinds` in
+  `src/dsl/src/lower.cpp`): the language reads their manifests, while a library on disk is known
+  only to the host.
+- **Ports:** an element of kind `port`, or of a kind built on it, is drawn on its owner's edge
+  rather than inside it, and a line to it ends there (`place_ports` in
+  `src/layout/src/layout.cpp`). In a view (`view_members` and `idle_selectors` in
+  `src/model/src/views.cpp`): a view that draws the owner draws its ports too, so `include api`
+  picks `api.http`; a port the view names, or reaches as a neighbour, brings its owner; `*` in a
+  view of the owner does not pick its ports, nor do they count as what it holds for the "shows
+  nothing" warning (`src/dsl/src/lower.cpp`); and a sequence has a lifeline only for a port a step
+  names. Ports do not make their owner a container (`svg.cpp`, `canvas.cpp`, the editor's drop
+  targets, move and fit, and the draw.io export). `side` in a block for an element or kind not
+  built on `port` is a warning (`lower.cpp`). The model's operations refuse a port without an
+  owner or with children (`src/model/src/operations.cpp`). A port is neither a group nor in one
+  (`in`): lowering (`groups_in`, `resolve_in`) and the operations (`membership_problem`,
+  `port_problem`) refuse both, and the layout and the renderer ignore such a membership in a
+  model from elsewhere (`to_layout_graph`, `svg.cpp`).
+- **A category set's marks** (the `category` base shape): the circle shows `o` when the facts its
+  kind declares say `overlap overlapping`, and its stem is double when they say `complete true`,
+  written or the kind's defaults (`category_look` in `svg.cpp`); a kind that declares neither draws
+  `d` and a single stem. A manifest's `marks` and `factStyles` cannot say this: a mark is text for a
+  fact that holds, not a symbol for each of a fact's values (`o` for `overlapping`, `d` for
+  `disjoint`), and no style key draws a double stem. The ER library's notations draw these two facts
+  the same way: `er.chen` and `er.idef1x` keep the core's circle (IDEF1X's own complete and
+  incomplete category symbols are not drawn), and `er.barker` leaves the set out (`hidden`) when
+  its subtypes go inside their supertype, and draws it otherwise. A notation that draws IDEF1X's
+  symbols needs the marks in its data rather than in the core.
+- **The `bpmn` library's BPMN keys:** lowering checks the `prop "bpmn.…"` keys of elements and
+  lines, in any document, against the BPMN type the export gives the item
+  (`resolve_bpmn_props` in `src/dsl/src/lower.cpp`): its kind of the library named `bpmn`, or
+  for an element of a kind from no library the type its built-in kind reads as (`start`,
+  `group`…, or the one a declared kind is built on). A retired key shows the fact the kind
+  has; a kept `bpmn.attr.<name>` may not restate a fact of a bpmn kind, an attribute the export
+  writes itself on that type (an `id`, a line's ends, a call activity's `calledElement`), or an
+  attribute of the BPMN schema the export writes back from `bpmn.<name>`; an unprefixed
+  `bpmn.<name>` the export writes from the item (`bpmn.name`, a line's `bpmn.sourceRef`, a
+  group's `bpmn.categoryValueRef`) or reads for something else on that type (a task's
+  `bpmn.isExecutable`, an event's `bpmn.messageRef` without a message trigger) is an error;
+  and a `bpmn.element` the kind cannot be warns. The BPMN import and export are the core's, and
+  the tables and rules they share with lowering (types and kinds, `bpmn_fact_attribute`,
+  `bpmn_written_type`, `bpmn_type_for_generic_kind`, `bpmn_export_writes`,
+  `bpmn_ref_is_attribute`, `bpmn_standard_attribute`, `bpmn_written_back`) live with the
+  built-in libraries (`src/library/include/diadraw/library/builtin.hpp`); how an event's
+  triggers combine is read by lowering as the export reads it.
+
+## 9. The language changes, files do not break
+
+Old spellings are read with a warning, and tools write only the current one.
+
+**Test:** does every existing file still open, and does the printer write one form?
+
+- Applies from version 1.0.0. Until that release DiaDraw has a handful of users who know the
+  language may change, so a change replaces the old spelling outright: the parser stops reading
+  it (an error or a warning shows the new spelling), and the samples, the reference, its
+  translations and the tutorial change in the same pull request.

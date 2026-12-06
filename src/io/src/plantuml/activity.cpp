@@ -23,6 +23,12 @@ void add_link(ModelBuilder& b, const std::string& from, const std::string& to, c
   b.add_relationship(from, to, std::move(init));
 }
 
+/// UML's activity nodes (initial, final, fork, join) as the uml library's kinds.
+void uml_node(ModelBuilder& b, ElementInit& init) {
+  if (init.kind == "initial" || init.kind == "final" || init.kind == "fork" || init.kind == "join")
+    make_uml_element(b, init, init.kind);
+}
+
 }  // namespace
 
 void parse_activity(Ctx& ctx) {
@@ -49,8 +55,9 @@ void parse_activity(Ctx& ctx) {
     ElementInit init;
     init.kind = kind;
     init.name = name;
-    init.local = kind == "decision" ? "decision" : kind == "start" ? "start" : kind == "end" ? "stop" : !name.empty() ? name : shape;
+    init.local = kind == "decision" ? "decision" : kind == "initial" ? "start" : kind == "final" ? "stop" : !name.empty() ? name : shape;
     init.shape = shape;
+    uml_node(b, init);
     init.group = g;
     b.add_element(key, std::move(init));
     ctx.include.push_back(key);
@@ -119,13 +126,13 @@ void parse_activity(Ctx& ctx) {
     std::string t = trim(lines[i].text);
 
     if (kStart.test(t)) {
-      std::string key = node("start", "", "circle");
+      std::string key = node("initial", "", "circle");
       frontier = {{key, std::nullopt}};
       last = key;
       continue;
     }
     if (kStop.test(t)) {
-      step("end", "", "circle");
+      step("final", "", "circle");
       frontier.clear();
       continue;
     }
@@ -229,7 +236,7 @@ void parse_activity(Ctx& ctx) {
       continue;
     }
     if (kFork.test(t)) {
-      std::string bar = step("process", "", "bar");
+      std::string bar = step("fork", "", "bar");
       frames.push_back({"fork", bar, {}, false});
       continue;
     }
@@ -246,7 +253,7 @@ void parse_activity(Ctx& ctx) {
       frames.pop_back();
       std::vector<End> ends = f.ends;
       ends.insert(ends.end(), frontier.begin(), frontier.end());
-      std::string join_node = node("process", "", "bar");
+      std::string join_node = node("join", "", "bar");
       link(join_node, ends);
       frontier = {{join_node, std::nullopt}};
       continue;
@@ -301,7 +308,6 @@ void parse_activity(Ctx& ctx) {
       std::string key = node("note", plain_label(*body), "note");
       if (last) {
         RelationshipInit init;
-        init.line = LineStyle::Dashed;
         init.style = Style{{"endArrow", "none"}, {"dashed", "1"}};
         b.add_relationship(key, *last, std::move(init));
       }
@@ -340,10 +346,11 @@ void parse_legacy_activity(Ctx& ctx) {
       if (!names.count(id)) {
         std::string key = ctx.key(id);
         ElementInit init;
-        init.kind = source ? "start" : "end";
+        init.kind = source ? "initial" : "final";
         init.name = "";
         init.local = source ? "start" : "stop";
         init.shape = "circle";
+        uml_node(b, init);
         b.add_element(key, std::move(init));
         names[id] = key;
         ctx.include.push_back(key);
@@ -357,10 +364,12 @@ void parse_legacy_activity(Ctx& ctx) {
     if (!names.count(name)) {
       std::string key = ctx.key("a" + std::to_string(++count));
       ElementInit init;
-      init.kind = "process";
+      // A synchronisation bar both forks and joins; it draws as UML's fork.
+      init.kind = bar ? "fork" : "process";
       init.name = label;
       init.local = label.empty() ? "bar" : label;
       init.shape = bar ? "bar" : "rounded";
+      uml_node(b, init);
       if (!groups.empty()) init.group = groups.back();
       b.add_element(key, std::move(init));
       names[name] = key;

@@ -28,14 +28,15 @@ struct EnumNames {
   }
 };
 
-constexpr EnumNames<PortSide, 4> kPortSide{{"north", "south", "east", "west"}};
-constexpr EnumNames<LineStyle, 2> kLineStyle{{"solid", "dashed"}};
 constexpr EnumNames<Direction, 4> kDirection{{"right", "left", "down", "up"}};
 constexpr EnumNames<Placement, 4> kPlacement{{"below", "above", "left-of", "right-of"}};
 constexpr EnumNames<Axis, 2> kAxis{{"horizontal", "vertical"}};
+constexpr EnumNames<FactValueKind, 3> kFactValueKind{{"word", "text", "element"}};
+constexpr EnumNames<Aggregation, 3> kAggregation{{"none", "shared", "composite"}};
 constexpr EnumNames<MessageStyle, 3> kMessageStyle{{"sync", "async", "reply"}};
-constexpr EnumNames<FrameKind, 7> kFrameKind{
-    {"alt", "opt", "loop", "par", "critical", "break", "group"}};
+constexpr EnumNames<FrameKind, 13> kFrameKind{{"alt", "opt", "loop", "par", "critical", "break", "group", "seq",
+                                                "strict", "neg", "assert", "ignore", "consider"}};
+constexpr EnumNames<MessageEnd, 4> kMessageEnd{{"lifeline", "lost", "found", "gate"}};
 constexpr EnumNames<NotePosition, 3> kNotePosition{{"over", "left", "right"}};
 constexpr EnumNames<DecorationKind, 3> kDecorationKind{{"note", "text", "box"}};
 
@@ -61,8 +62,8 @@ void set_opt(Json& j, const char* key, const std::optional<std::string>& v) {
 
 Json endpoint(const Endpoint& e) {
   Json j = Json::object();
-  j.set("element", e.element);
-  set_opt(j, "port", e.port);
+  j.set("element", e.element);  // empty for an end that is a line
+  if (e.relationship) j.set("relationship", *e.relationship);
   return j;
 }
 
@@ -241,12 +242,88 @@ Endpoint read_endpoint(Reader& r, const Json* j, const char* what) {
     return {};
   }
   Reader e(*j, what);
-  Endpoint out{e.str("element"), e.opt_str("port")};
+  if (auto line = e.opt_str("relationship")) {
+    Endpoint out;
+    out.relationship = std::move(line);
+    if (!e.ok()) r.nested(e.error());
+    return out;
+  }
+  Endpoint out{e.str("element")};
   if (!e.ok()) r.nested(e.error());
   return out;
 }
 
+RelationshipEnd read_end_fields(Reader& e) {
+  RelationshipEnd out;
+  out.role = e.opt_str("role");
+  out.multiplicity = e.opt_str("multiplicity");
+  out.navigable = e.opt_bool("navigable");
+  out.aggregation = e.enumeration("aggregation", kAggregation, Aggregation::None);
+  out.owned = e.opt_bool("owned").value_or(false);
+  out.qualifiers = e.strings("qualifiers");
+  return out;
+}
+
+RelationshipEnd read_end(Reader& r, const Json* j, const char* what) {
+  if (!j) return {};
+  Reader e(*j, what);
+  RelationshipEnd out = read_end_fields(e);
+  if (!e.ok()) r.nested(e.error());
+  return out;
+}
+
+/// `[{"name": "trigger", "values": ["timer"]}, {"name": "condition", "values": ["ok"], "kind": "text"}]`:
+/// a word fact leaves out its kind.
+Json facts_json(const Facts& facts) {
+  Json out = Json::array();
+  for (const auto& f : facts) {
+    Json fj = Json::object();
+    fj.set("name", f.name);
+    fj.set("values", strings(f.values));
+    if (f.value_kind != FactValueKind::Word) fj.set("valueKind", kFactValueKind.name(f.value_kind));
+    out.push(std::move(fj));
+  }
+  return out;
+}
+
+Facts read_facts(Reader& r) {
+  Facts out;
+  const Json* facts = r.array("facts");
+  if (!facts) return out;
+  for (const auto& fj : facts->as_array()) {
+    Reader f(fj, "fact");
+    Fact fact{f.str("name"), f.strings("values"), f.opt_enum("valueKind", kFactValueKind).value_or(FactValueKind::Word)};
+    if (f.ok() && !is_name(fact.name)) f.problem("\"name\" is not a name: \"" + fact.name + "\"");
+    if (f.ok() && is_clause_keyword(fact.name)) f.problem("\"" + fact.name + "\" is a clause of the language, not a fact");
+    if (f.ok() && find_fact(out, fact.name)) f.problem("fact \"" + fact.name + "\" is listed twice");
+    if (!f.ok()) {
+      r.nested(f.error());
+      continue;
+    }
+    out.push_back(std::move(fact));
+  }
+  return out;
+}
+
 }  // namespace
+
+Json to_json(const RelationshipEnd& end) {
+  Json j = Json::object();
+  set_opt(j, "role", end.role);
+  set_opt(j, "multiplicity", end.multiplicity);
+  if (end.navigable) j.set("navigable", *end.navigable);
+  if (end.aggregation != Aggregation::None) j.set("aggregation", std::string(kAggregation.name(end.aggregation)));
+  if (end.owned) j.set("owned", true);
+  if (!end.qualifiers.empty()) j.set("qualifiers", strings(end.qualifiers));
+  return j;
+}
+
+Result<RelationshipEnd> relationship_end_from_json(const Json& j) {
+  Reader r(j, "end");
+  RelationshipEnd end = read_end_fields(r);
+  if (!r.ok()) return r.error();
+  return end;
+}
 
 // ── Model items ────────────────────────────────────────────────────────────────────────────────
 
@@ -257,20 +334,27 @@ Json to_json(const Element& e) {
   j.set("name", e.name);
   set_opt(j, "parent", e.parent);
   set_opt(j, "group", e.group);
-  set_opt(j, "technology", e.technology);
+  if (!e.classifiers.empty()) j.set("classifiers", strings(e.classifiers));
   set_opt(j, "description", e.description);
   set_opt(j, "shape", e.shape);
   j.set("tags", strings(e.tags));
-  Json ports = Json::array();
-  for (const auto& p : e.ports) {
-    Json pj = Json::object();
-    pj.set("id", p.id);
-    if (p.side) pj.set("side", kPortSide.name(*p.side));
-    ports.push(std::move(pj));
+  if (!e.compartments.empty()) {
+    Json compartments = Json::array();
+    for (const auto& c : e.compartments) {
+      Json cj = Json::object();
+      cj.set("name", c.name);
+      cj.set("lines", strings(c.lines));
+      compartments.push(std::move(cj));
+    }
+    j.set("compartments", std::move(compartments));
   }
-  j.set("ports", std::move(ports));
+  set_opt(j, "on", e.on);
+  if (!e.member_of.empty()) j.set("in", strings(e.member_of));
+  set_opt(j, "onRelationship", e.on_relationship);
+  if (!e.facts.empty()) j.set("facts", facts_json(e.facts));
   j.set("properties", string_map(e.properties));
   if (e.style) j.set("style", string_map(*e.style));
+  if (!e.declared_kinds.empty()) j.set("declaredKinds", strings(e.declared_kinds));
   return j;
 }
 
@@ -282,18 +366,25 @@ Result<Element> element_from_json(const Json& j) {
   e.name = r.opt_str("name").value_or(e.id);
   e.parent = r.opt_str("parent");
   e.group = r.opt_str("group");
-  e.technology = r.opt_str("technology");
+  e.classifiers = r.strings("classifiers");
   e.description = r.opt_str("description");
   e.shape = r.opt_str("shape");
   e.tags = r.strings("tags");
-  if (const Json* ports = r.array("ports")) {
-    for (const auto& pj : ports->as_array()) {
-      Reader p(pj, "port");
-      Port port{p.str("id"), p.opt_enum("side", kPortSide)};
-      if (!p.ok()) r.nested(p.error());
-      e.ports.push_back(std::move(port));
+  if (const Json* compartments = r.array("compartments")) {
+    for (const auto& cj : compartments->as_array()) {
+      Reader c(cj, "compartment");
+      Compartment compartment{c.str("name"), c.strings("lines")};
+      if (c.ok() && !is_compartment_name(compartment.name))
+        c.problem("\"name\" is not a compartment's name: \"" + compartment.name + "\"");
+      if (!c.ok()) r.nested(c.error());
+      // Each compartment once, so a model read from JSON is one the DSL can write.
+      for (auto& line : compartment.lines) add_compartment_line(e, compartment.name, std::move(line));
     }
   }
+  e.on = r.opt_str("on");
+  e.member_of = r.strings("in");
+  e.on_relationship = r.opt_str("onRelationship");
+  e.facts = read_facts(r);
   e.properties = r.opt_map("properties").value_or(StringMap{});
   e.style = r.opt_map("style");
   if (!r.ok()) return r.error();
@@ -306,10 +397,14 @@ Json to_json(const Relationship& rel) {
   j.set("source", endpoint(rel.source));
   j.set("target", endpoint(rel.target));
   set_opt(j, "label", rel.label);
-  set_opt(j, "technology", rel.technology);
-  j.set("line", kLineStyle.name(rel.line));
+  if (!rel.classifiers.empty()) j.set("classifiers", strings(rel.classifiers));
+  set_opt(j, "kind", rel.kind);
   j.set("bidirectional", rel.bidirectional);
   j.set("tags", strings(rel.tags));
+  if (!rel.source_end.empty()) j.set("sourceEnd", to_json(rel.source_end));
+  if (!rel.target_end.empty()) j.set("targetEnd", to_json(rel.target_end));
+  if (!rel.member_of.empty()) j.set("in", strings(rel.member_of));
+  if (!rel.facts.empty()) j.set("facts", facts_json(rel.facts));
   j.set("properties", string_map(rel.properties));
   if (rel.style) j.set("style", string_map(*rel.style));
   if (rel.implied) j.set("implied", true);
@@ -323,10 +418,16 @@ Result<Relationship> relationship_from_json(const Json& j) {
   rel.source = read_endpoint(r, r.object("source"), "source");
   rel.target = read_endpoint(r, r.object("target"), "target");
   rel.label = r.opt_str("label");
-  rel.technology = r.opt_str("technology");
-  rel.line = r.enumeration("line", kLineStyle, LineStyle::Solid);
+  rel.classifiers = r.strings("classifiers");
+  rel.kind = r.opt_str("kind");
+  if (rel.kind && rel.kind->empty()) rel.kind.reset();
+  if (rel.kind && !is_dotted_name(*rel.kind)) r.problem("\"kind\" is not a name: \"" + *rel.kind + "\"");
   rel.bidirectional = r.opt_bool("bidirectional").value_or(false);
   rel.tags = r.strings("tags");
+  rel.source_end = read_end(r, r.object("sourceEnd"), "sourceEnd");
+  rel.target_end = read_end(r, r.object("targetEnd"), "targetEnd");
+  rel.member_of = r.strings("in");
+  rel.facts = read_facts(r);
   rel.properties = r.opt_map("properties").value_or(StringMap{});
   rel.style = r.opt_map("style");
   rel.implied = r.opt_bool("implied").value_or(false);
@@ -389,6 +490,9 @@ Json to_json(const LayoutHint& hint) {
           [](const RotateHint& h) {
             return Json(Json::Object{{"kind", "rotate"}, {"element", h.element}, {"degrees", h.degrees}});
           },
+          [](const ConnectorHint& h) {
+            return Json(Json::Object{{"kind", "connector"}, {"relationship", h.relationship}, {"label", h.label}});
+          },
       },
       hint);
 }
@@ -419,6 +523,8 @@ Result<LayoutHint> hint_from_json(const Json& j) {
     hint = SizeHint{r.str("element"), r.num("width"), r.num("height")};
   } else if (kind == "rotate") {
     hint = RotateHint{r.str("element"), r.num("degrees")};
+  } else if (kind == "connector") {
+    hint = ConnectorHint{r.str("relationship"), r.str("label")};
   } else if (r.ok()) {
     r.problem("has unknown kind \"" + kind + "\"");
   }
@@ -433,7 +539,32 @@ Json to_json(const SequenceItem& item) {
             Json j(Json::Object{{"kind", "message"}, {"from", m.from}, {"to", m.to}});
             set_opt(j, "label", m.label);
             j.set("style", kMessageStyle.name(m.style));
+            if (m.from_end != MessageEnd::Lifeline) j.set("fromEnd", kMessageEnd.name(m.from_end));
+            if (m.to_end != MessageEnd::Lifeline) j.set("toEnd", kMessageEnd.name(m.to_end));
+            if (m.create) j.set("create", true);
+            set_opt(j, "name", m.name);
             return j;
+          },
+          [](const SequenceDestroy& d) { return Json(Json::Object{{"kind", "destroy"}, {"element", d.element}}); },
+          [](const SequenceCoregion& c) {
+            Json items = Json::array();
+            for (const auto& i : c.items) items.push(to_json(i));
+            return Json(Json::Object{{"kind", "coregion"}, {"element", c.element}, {"items", std::move(items)}});
+          },
+          [](const SequenceContinuation& c) {
+            return Json(Json::Object{{"kind", "continuation"}, {"over", strings(c.over)}, {"label", c.label}});
+          },
+          [](const SequenceInvariant& i) {
+            return Json(Json::Object{{"kind", "invariant"}, {"element", i.element}, {"text", i.text}});
+          },
+          [](const SequenceTime& t) {
+            return Json(Json::Object{{"kind", "time"}, {"text", t.text}, {"at", t.message}});
+          },
+          [](const SequenceDuration& d) {
+            return Json(Json::Object{{"kind", "duration"}, {"text", d.text}, {"from", d.from}, {"to", d.to}});
+          },
+          [](const SequenceOrder& o) {
+            return Json(Json::Object{{"kind", "order"}, {"before", o.before}, {"after", o.after}});
           },
           [](const SequenceActivation& a) {
             return Json(Json::Object{{"kind", a.activate ? "activate" : "deactivate"},
@@ -481,8 +612,39 @@ Result<SequenceItem> sequence_item_from_json(const Json& j) {
   std::string kind = r.str("kind");
   std::optional<SequenceItem> item;
   if (kind == "message") {
-    item = SequenceMessage{r.str("from"), r.str("to"), r.opt_str("label"),
-                           r.enumeration("style", kMessageStyle, MessageStyle::Sync)};
+    SequenceMessage m{.from = r.str("from"),
+                      .to = r.str("to"),
+                      .label = r.opt_str("label"),
+                      .style = r.enumeration("style", kMessageStyle, MessageStyle::Sync)};
+    m.from_end = r.enumeration("fromEnd", kMessageEnd, MessageEnd::Lifeline);
+    m.to_end = r.enumeration("toEnd", kMessageEnd, MessageEnd::Lifeline);
+    m.create = r.opt_bool("create").value_or(false);
+    m.name = r.opt_str("name");
+    item = std::move(m);
+  } else if (kind == "destroy") {
+    item = SequenceDestroy{r.str("element")};
+  } else if (kind == "coregion") {
+    SequenceCoregion c{r.str("element"), {}};
+    if (const Json* items = r.array("items"))
+      for (const auto& ij : items->as_array()) {
+        auto child = sequence_item_from_json(ij);
+        if (!child) {
+          r.nested(child.error());
+          break;
+        }
+        c.items.push_back(std::move(*child));
+      }
+    item = std::move(c);
+  } else if (kind == "continuation") {
+    item = SequenceContinuation{r.strings("over"), r.str("label")};
+  } else if (kind == "invariant") {
+    item = SequenceInvariant{r.str("element"), r.str("text")};
+  } else if (kind == "time") {
+    item = SequenceTime{r.str("text"), r.str("at")};
+  } else if (kind == "duration") {
+    item = SequenceDuration{r.str("text"), r.str("from"), r.str("to")};
+  } else if (kind == "order") {
+    item = SequenceOrder{r.str("before"), r.str("after")};
   } else if (kind == "activate" || kind == "deactivate") {
     item = SequenceActivation{kind == "activate", r.str("element")};
   } else if (kind == "note") {
@@ -568,13 +730,10 @@ Json to_json(const View& v) {
   Json hints = Json::array();
   for (const auto& h : v.hints) hints.push(to_json(h));
   j.set("hints", std::move(hints));
-  if (v.sequence) {
-    Json seq = Json::array();
-    for (const auto& i : *v.sequence) seq.push(to_json(i));
-    j.set("sequence", std::move(seq));
-  }
+  set_opt(j, "scenario", v.scenario);
   if (v.autonumber) j.set("autonumber", *v.autonumber);
   set_opt(j, "theme", v.theme);
+  set_opt(j, "notation", v.notation);
   if (!v.decorations.empty()) {
     Json decorations = Json::array();
     for (const auto& d : v.decorations) decorations.push(to_json(d));
@@ -605,16 +764,13 @@ Result<View> view_from_json(const Json& j) {
       v.hints.push_back(std::move(*h));
     }
   }
-  if (const Json* seq = r.array("sequence")) {
-    v.sequence.emplace();
-    for (const auto& ij : seq->as_array()) {
-      auto item = sequence_item_from_json(ij);
-      if (!item) return item.error();
-      v.sequence->push_back(std::move(*item));
-    }
-  }
+  // A view's steps moved into a scenario in the model; dropping them silently would lose them.
+  if (j.is_object() && j.get("sequence"))
+    r.problem("has \"sequence\": steps live in a scenario in the model, which the view names in \"scenario\"");
+  v.scenario = r.opt_str("scenario");
   v.autonumber = r.opt_bool("autonumber");
   v.theme = r.opt_str("theme");
+  v.notation = r.opt_str("notation");
   if (const Json* decorations = r.array("decorations")) {
     for (const auto& dj : decorations->as_array()) {
       auto d = decoration_from_json(dj);
@@ -652,12 +808,41 @@ Json to_json(const ThemeDef& t) {
   j.set("name", t.name);
   set_opt(j, "extends", t.base);
   for (const auto& [k, v] : t.values) j.set(k, v);
-  if (!t.nodes.empty()) {
-    Json nodes = Json::object();
-    for (const auto& [kind, look] : t.nodes) nodes.set(kind, string_map(look));
-    j.set("nodes", std::move(nodes));
+  if (!t.rules.empty()) {
+    Json rules = Json::array();
+    for (const auto& rule : t.rules) rules.push(to_json(rule));
+    j.set("rules", std::move(rules));
   }
   return j;
+}
+
+Json to_json(const KindDef& k) {
+  Json j = Json::object();
+  j.set("name", k.name);
+  set_opt(j, "base", k.base);
+  set_opt(j, "shape", k.shape);
+  if (!k.style.empty()) j.set("style", string_map(k.style));
+  if (!k.compartments.empty()) j.set("compartments", strings(k.compartments));
+  return j;
+}
+
+Result<KindDef> kind_from_json(const Json& j) {
+  Reader r(j, "kind");
+  KindDef k;
+  k.name = r.str("name");
+  k.base = r.opt_str("base");
+  k.shape = r.opt_str("shape");
+  k.style = r.opt_map("style").value_or(Style{});
+  // Names the DSL can write back as `compartment name`, each once.
+  for (auto& name : r.strings("compartments")) {
+    if (!is_compartment_name(name)) {
+      r.problem("\"compartments\" holds a name no compartment can have: \"" + name + "\"");
+    } else if (std::find(k.compartments.begin(), k.compartments.end(), name) == k.compartments.end()) {
+      k.compartments.push_back(std::move(name));
+    }
+  }
+  if (!r.ok()) return r.error();
+  return k;
 }
 
 Result<ThemeDef> theme_from_json(const Json& j) {
@@ -668,16 +853,11 @@ Result<ThemeDef> theme_from_json(const Json& j) {
       t.name = v.as_string();
     } else if (k == "extends" && v.is_string()) {
       t.base = v.as_string();
-    } else if (k == "nodes" && v.is_object()) {
-      for (const auto& [kind, look] : v.as_object()) {
-        Style style;
-        if (look.is_object()) {
-          for (const auto& [sk, sv] : look.as_object()) {
-            if (sv.is_string()) style.set(sk, sv.as_string());
-            else if (sv.is_number()) style.set(sk, format_number(sv.as_number()));
-          }
-        }
-        t.nodes.emplace_back(kind, std::move(style));
+    } else if (k == "rules" && v.is_array()) {
+      for (const auto& r : v.as_array()) {
+        auto rule = style_rule_from_json(r);
+        if (!rule.ok()) return rule.error();
+        t.rules.push_back(std::move(*rule));
       }
     } else if (v.is_string()) {
       t.values.set(k, v.as_string());
@@ -687,6 +867,29 @@ Result<ThemeDef> theme_from_json(const Json& j) {
   }
   if (t.name.empty()) return fail("theme has no name");
   return t;
+}
+
+Json to_json(const Scenario& s) {
+  Json steps = Json::array();
+  for (const auto& i : s.steps) steps.push(to_json(i));
+  return Json(Json::Object{{"id", s.id}, {"name", s.name}, {"steps", std::move(steps)}});
+}
+
+Result<Scenario> scenario_from_json(const Json& j) {
+  Reader r(j, "scenario");
+  Scenario s;
+  s.id = r.str("id");
+  // Like a declaration without a label: the name is the last part of the id.
+  s.name = r.opt_str("name").value_or(s.id.substr(s.id.rfind('.') + 1));
+  if (const Json* steps = r.array("steps")) {
+    for (const auto& ij : steps->as_array()) {
+      auto item = sequence_item_from_json(ij);
+      if (!item) return item.error();
+      s.steps.push_back(std::move(*item));
+    }
+  }
+  if (!r.ok()) return r.error();
+  return s;
 }
 
 Json to_json(const Model& m) {
@@ -706,6 +909,11 @@ Json to_json(const Model& m) {
     for (const auto& u : *m.libraries) libs.push(library_use(u));
     j.set("libraries", std::move(libs));
   }
+  if (!m.scenarios.empty()) {
+    Json scenarios = Json::array();
+    for (const auto& s : m.scenarios) scenarios.push(to_json(s));
+    j.set("scenarios", std::move(scenarios));
+  }
   set_opt(j, "theme", m.theme);
   if (!m.styles.empty()) {
     Json styles = Json::array();
@@ -716,6 +924,11 @@ Json to_json(const Model& m) {
     Json themes = Json::array();
     for (const auto& t : m.themes) themes.push(to_json(t));
     j.set("themes", std::move(themes));
+  }
+  if (!m.kinds.empty()) {
+    Json kinds = Json::array();
+    for (const auto& k : m.kinds) kinds.push(to_json(k));
+    j.set("kinds", std::move(kinds));
   }
   return j;
 }
@@ -762,6 +975,14 @@ Result<Model> model_from_json(const Json& j) {
       return std::nullopt;
     });
   if (err) return *err;
+  if (const Json* scenarios = r.array("scenarios")) {
+    for (const auto& sj : scenarios->as_array()) {
+      auto s = scenario_from_json(sj);
+      if (!s) return s.error();
+      std::string id = s->id;  // before the move: argument order is unspecified
+      m.scenarios.set(std::move(id), std::move(*s));
+    }
+  }
   if (const Json* libs = r.array("libraries")) {
     m.libraries.emplace();
     for (const auto& lj : libs->as_array()) {
@@ -783,6 +1004,13 @@ Result<Model> model_from_json(const Json& j) {
       auto t = theme_from_json(tj);
       if (!t) return t.error();
       m.themes.push_back(std::move(*t));
+    }
+  }
+  if (const Json* kinds = r.array("kinds")) {
+    for (const auto& kj : kinds->as_array()) {
+      auto k = kind_from_json(kj);
+      if (!k) return k.error();
+      m.kinds.push_back(std::move(*k));
     }
   }
   if (!r.ok()) return r.error();
@@ -908,6 +1136,11 @@ Json to_json(const Operation& operation) {
             set_opt(j, "theme", o.theme);
             return j;
           },
+          [](const op::SetNotation& o) {
+            Json j(Json::Object{{"type", "setNotation"}, {"view", o.view}});
+            set_opt(j, "notation", o.notation);
+            return j;
+          },
           [](const op::AddTheme& o) {
             Json j(Json::Object{{"type", "addTheme"}, {"theme", to_json(o.theme)}});
             if (o.index) j.set("index", *o.index);
@@ -918,6 +1151,15 @@ Json to_json(const Operation& operation) {
           },
           [](const op::UpdateTheme& o) {
             return Json(Json::Object{{"type", "updateTheme"}, {"theme", to_json(o.theme)}});
+          },
+          [](const op::AddScenario& o) {
+            return Json(Json::Object{{"type", "addScenario"}, {"scenario", to_json(o.scenario)}});
+          },
+          [](const op::RemoveScenario& o) {
+            return Json(Json::Object{{"type", "removeScenario"}, {"id", o.id}});
+          },
+          [](const op::ReplaceScenario& o) {
+            return Json(Json::Object{{"type", "replaceScenario"}, {"scenario", to_json(o.scenario)}});
           },
           [](const op::Batch& o) {
             Json ops = Json::array();
@@ -1118,6 +1360,11 @@ Result<Operation> operation_from_json(const Json& j) {
     if (!r.ok()) return r.error();
     return Operation{std::move(o)};
   }
+  if (type == "setNotation") {
+    op::SetNotation o{r.str("view"), r.opt_str("notation")};
+    if (!r.ok()) return r.error();
+    return Operation{std::move(o)};
+  }
   if (type == "addTheme" || type == "updateTheme") {
     auto t = nested("theme", theme_from_json);
     if (!t) return t.error();
@@ -1125,6 +1372,17 @@ Result<Operation> operation_from_json(const Json& j) {
     op::AddTheme o{std::move(*t), r.opt_index("index")};
     if (!r.ok()) return r.error();
     return Operation{std::move(o)};
+  }
+  if (type == "addScenario" || type == "replaceScenario") {
+    auto s = nested("scenario", scenario_from_json);
+    if (!s) return s.error();
+    if (type == "addScenario") return Operation{op::AddScenario{std::move(*s)}};
+    return Operation{op::ReplaceScenario{std::move(*s)}};
+  }
+  if (type == "removeScenario") {
+    auto id = r.str("id");
+    if (!r.ok()) return r.error();
+    return Operation{op::RemoveScenario{std::move(id)}};
   }
   if (type == "removeTheme") {
     auto name = r.str("name");
@@ -1151,10 +1409,34 @@ Json to_json(const ResolvedView& rv) {
   for (const auto& e : rv.elements) elements.push(to_json(e));
   for (const auto& r : rv.relationships) relationships.push(to_json(r));
   for (const auto& g : rv.groups) groups.push(to_json(g));
-  return Json(Json::Object{{"view", to_json(rv.view)},
-                           {"elements", elements},
-                           {"relationships", relationships},
-                           {"groups", groups}});
+  Json j(Json::Object{{"view", to_json(rv.view)},
+                      {"elements", elements},
+                      {"relationships", relationships},
+                      {"groups", groups}});
+  if (rv.sequence) {
+    Json steps = Json::array();
+    for (const auto& i : *rv.sequence) steps.push(to_json(i));
+    j.set("sequence", std::move(steps));
+  }
+  // The elements drawn on their owner's edge, in the order of `elements`.
+  if (!rv.ports.empty()) {
+    Json ports = Json::array();
+    for (const auto& e : rv.elements)
+      if (rv.is_port(e.id)) ports.push(Json(e.id));
+    j.set("ports", std::move(ports));
+  }
+  // Lines drawn as connectors are not in `relationships`: each comes with its label and the ends
+  // the view draws a connector at (both for a pair, one for an off-page connector).
+  if (!rv.connectors.empty()) {
+    Json connectors = Json::array();
+    for (const auto& c : rv.connectors)
+      connectors.push(Json(Json::Object{{"relationship", to_json(c.relationship)},
+                                        {"label", c.label},
+                                        {"source", c.source},
+                                        {"target", c.target}}));
+    j.set("connectors", std::move(connectors));
+  }
+  return j;
 }
 
 }  // namespace dd

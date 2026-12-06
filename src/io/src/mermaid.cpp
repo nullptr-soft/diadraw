@@ -30,7 +30,8 @@ struct NodeRef {
 };
 
 struct Link {
-  LineStyle line = LineStyle::Solid;
+  /// A dotted link (`-.->`), read as an asynchronous flow.
+  bool dotted = false;
   bool arrow = false;
   bool both = false;
   std::optional<std::string> label;
@@ -83,14 +84,14 @@ std::optional<std::pair<Link, std::string>> read_link(const std::string& text) {
   std::string rest;
   if (std::regex_search(t, m, inline_re)) {
     std::string op = m[2].str() + m[4].str();
-    link.line = op.find('.') != std::string::npos ? LineStyle::Dashed : LineStyle::Solid;
+    link.dotted = op.find('.') != std::string::npos;
     link.arrow = arrowish(m[4].str());
     link.both = m[1].str() == "<";
     link.label = plain_text(m[3].str());
     rest = t.substr(static_cast<std::size_t>(m[0].length()));
   } else if (std::regex_search(t, m, plain_re)) {
     std::string op = m[2].str();
-    link.line = op.find('.') != std::string::npos ? LineStyle::Dashed : LineStyle::Solid;
+    link.dotted = op.find('.') != std::string::npos;
     link.arrow = arrowish(op);
     link.both = m[1].str() == "<";
     rest = t.substr(static_cast<std::size_t>(m[0].length()));
@@ -265,7 +266,7 @@ ImportResult import_mermaid(std::string_view source) {
   for (const auto& l : links) {
     if (!l.link.arrow) undirected = true;
     RelationshipInit init;
-    init.line = l.link.line;
+    if (l.link.dotted) init.kind = std::string(kAsyncKind);
     init.bidirectional = l.link.both;
     if (l.link.label && !l.link.label->empty()) init.label = l.link.label;
     b.add_relationship(l.from, l.to, std::move(init), l.line);

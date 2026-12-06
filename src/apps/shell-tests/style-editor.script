@@ -1,5 +1,6 @@
-# The visual style editor: each control writes one key of the inline style and leaves the rest;
-# a control set back to its default removes its key.
+# The visual style editor: each control writes one key of the element's or the line's own style
+# block and leaves the rest; a control set back to its default removes its key. The line is named,
+# as a line needs a name to have a style block of its own.
 select db
 set style.fill #DAE8FC
 set style.stroke #6c8ebf
@@ -9,7 +10,7 @@ set style.align left
 set style.other shadow=1
 set style.lineStyle
 set style.fill
-select user->shop
+select browses
 set style.endArrow open
 set style.endFill 0
 set style.strokeWidth 2

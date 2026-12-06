@@ -1,4 +1,4 @@
-import type { Model, PaletteItem } from '@diadraw/wasm';
+import type { Model, PaletteItem, RelationshipKindItem } from '@diadraw/wasm';
 import { BUILT_IN_THEMES } from './style-fields';
 
 // What the inspector's controls need beyond the fields themselves: the choices its pickers offer
@@ -19,47 +19,67 @@ export interface Choice {
 }
 
 export interface FieldChoices {
-  /** The built-in kinds, then the libraries' (`alias.kind`), then kinds only the model uses. */
+  /** The built-in kinds, the libraries' (`alias.kind`), the declared ones, then kinds only the model uses. */
   readonly kinds: readonly Choice[];
   /** The base shapes, then the libraries' (`alias.shape`). */
   readonly shapes: readonly Choice[];
   /** Every tag used on an element or a relationship, sorted, without repeats. */
   readonly tags: readonly string[];
-  /** Every `tech` used on an element or a relationship, sorted, without repeats. */
-  readonly technologies: readonly string[];
+  /** Every classifier used on an element or a relationship, sorted, without repeats. */
+  readonly classifiers: readonly string[];
   /** The built-in themes, then the ones the document declares (group `Declared`). */
   readonly themes: readonly Choice[];
+  /**
+   * The kinds a relationship can have: `async`, the libraries' (`alias.kind`), the document's
+   * relationship kinds (group `Declared`), then others relationships use (group `Used`).
+   */
+  readonly relationshipKinds: readonly Choice[];
+  /**
+   * The multiplicities a line's ends offer, by its kind: those its library draws in their own way
+   * (`endArrows`: er.relates' crow's feet), for a library's kind and a declared kind standing for
+   * one. Other kinds offer none.
+   */
+  readonly endMultiplicities: Readonly<Record<string, readonly Choice[]>>;
 }
 
-/** The built-in element kinds, in the order a picker lists them. */
+/** What an end of a line of `kind` offers as its multiplicity; empty for none. */
+export function multiplicityChoices(choices: FieldChoices, kind: string): readonly Choice[] {
+  return Object.hasOwn(choices.endMultiplicities, kind) ? choices.endMultiplicities[kind]! : [];
+}
+
+/** Whether a declared kind is a relationship kind: its bases come down to `relationship` or `async`. */
+function isRelationshipKind(model: Model | undefined, name: string): boolean {
+  const kinds = model?.kinds ?? [];
+  for (let n = 0; n <= kinds.length; n++) {
+    if (name === 'async') return true;
+    const def = kinds.find((k) => k.name === name);
+    if (!def?.base) return false;
+    if (def.base === 'relationship') return true;
+    name = def.base;
+  }
+  return false;
+}
+
+/** The built-in element kinds, in the order a picker lists them. UML's and BPMN's are their libraries'. */
 export const BUILTIN_KINDS: readonly string[] = [
   'person',
   'system',
   'container',
   'component',
   'database',
+  'queue',
   'process',
   'decision',
   'start',
   'end',
   'note',
-  'class',
-  'object',
-  'event',
-  'task',
-  'subprocess',
-  'gateway',
-  'data',
-  'annotation',
   'group',
-  'pool',
-  'lane',
-  'conversation',
+  'port',
 ];
 
 /** The base shapes `shape` takes (docs/dsl.md). */
 export const BASE_SHAPES: readonly string[] =
-  'rect rounded ellipse circle rhombus triangle hexagon octagon cylinder parallelogram trapezoid document cloud actor person note card step arrow process stadium cube swimlane folder queue interface text image invisible frame module lifeline'.split(
+  'rect rounded ellipse circle rhombus triangle hexagon octagon cylinder parallelogram trapezoid document cloud actor person note card step arrow process stadium cube swimlane folder queue interface text image invisible bar frame module lifeline port delay display stored internal tape drum documents papertape manualinput manual merge extract collate sort offline parallel bracket cardfile looplimit table row category arc'.split(
     ' ',
   );
 
@@ -70,20 +90,58 @@ const plain = (values: readonly string[]): Choice[] =>
 export function fieldChoices(
   model: Model | undefined,
   palette: readonly PaletteItem[] = [],
+  relationshipKindItems: readonly RelationshipKindItem[] = [],
 ): FieldChoices {
   const kinds = plain(BUILTIN_KINDS);
   const shapes = plain(BASE_SHAPES);
+  const libraryKinds = new Set(palette.filter((p) => p.type === 'kind').map((p) => p.ref));
   for (const item of palette) {
     const choice = { value: item.ref, label: item.label || item.id, group: item.alias };
+    // A shape that says which kind it draws is a kind too (`c4.database "Orders"`), once when a
+    // kind has its name.
+    if (item.type === 'shape' && item.kind && !libraryKinds.has(item.ref)) kinds.push(choice);
     if (item.type === 'kind') kinds.push(choice);
     else if (item.type === 'shape' || item.type === 'composite') shapes.push(choice);
   }
   const tags = new Set<string>();
-  const technologies = new Set<string>();
+  const classifiers = new Set<string>();
   const known = new Set(kinds.map((k) => k.value));
+  const relationshipKinds: Choice[] = [{ value: 'async', label: 'Asynchronous', group: '' }];
+  const endMultiplicities: Record<string, readonly Choice[]> = {};
+  for (const k of relationshipKindItems) {
+    relationshipKinds.push({ value: k.ref, label: k.label, group: k.alias });
+    if (k.multiplicities?.length)
+      endMultiplicities[k.ref] = k.multiplicities.map((m) => ({ ...m, group: '' }));
+  }
+  // A declared kind standing for a library's (`kind fk = er.relates`) offers its multiplicities.
+  const declared = model?.kinds ?? [];
+  for (const k of declared) {
+    let base: string | undefined = k.base;
+    for (let n = 0; base && n <= declared.length; n++) {
+      if (Object.hasOwn(endMultiplicities, base)) {
+        endMultiplicities[k.name] ??= endMultiplicities[base]!;
+        break;
+      }
+      base = declared.find((d) => d.name === base)?.base;
+    }
+  }
+  const knownLines = new Set(relationshipKinds.map((k) => k.value));
+  // The kinds the document declares (`kind state = process { … }`), a relationship kind's
+  // (`kind weak = relationship { … }`) apart.
+  for (const k of model?.kinds ?? []) {
+    const relationship = isRelationshipKind(model, k.name);
+    const seen = relationship ? knownLines : known;
+    if (seen.has(k.name)) continue;
+    seen.add(k.name);
+    (relationship ? relationshipKinds : kinds).push({
+      value: k.name,
+      label: k.name,
+      group: 'Declared',
+    });
+  }
   for (const e of Object.values(model?.elements ?? {})) {
     for (const t of e.tags) tags.add(t);
-    if (e.technology) technologies.add(e.technology);
+    for (const c of e.classifiers ?? []) classifiers.add(c);
     // A kind no entry has (a typo, or a library not loaded), so the picker still shows it.
     if (e.kind && !known.has(e.kind)) {
       known.add(e.kind);
@@ -91,15 +149,27 @@ export function fieldChoices(
     }
   }
   for (const r of Object.values(model?.relationships ?? {})) {
+    if (r.kind && !knownLines.has(r.kind)) {
+      knownLines.add(r.kind);
+      relationshipKinds.push({ value: r.kind, label: r.kind, group: 'Used' });
+    }
     for (const t of r.tags) tags.add(t);
-    if (r.technology) technologies.add(r.technology);
+    for (const c of r.classifiers ?? []) classifiers.add(c);
   }
   const themes = plain(BUILT_IN_THEMES);
   for (const t of model?.themes ?? [])
     if (!themes.some((c) => c.value === t.name))
       themes.push({ value: t.name, label: t.name, group: 'Declared' });
   const sorted = (set: Set<string>) => [...set].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  return { kinds, shapes, tags: sorted(tags), technologies: sorted(technologies), themes };
+  return {
+    kinds,
+    shapes,
+    tags: sorted(tags),
+    classifiers: sorted(classifiers),
+    themes,
+    relationshipKinds,
+    endMultiplicities,
+  };
 }
 
 /** A Tags field (`external, legacy`) as a list, trimmed, without empty entries or repeats. */
@@ -159,8 +229,8 @@ export function propertyText(rows: readonly Row[]): string {
 // ── Style blocks and themes ──────────────────────────────────────────────────────────────────
 
 /**
- * One line of the Style blocks field (`container: fill=#438dd5`) or of a theme's Node colours
- * (`person: fill=#08427b;text=#ffffff`): what comes before the first colon outside quotes, and
+ * One line of the Style blocks field (`container: fill=#438dd5`) or of a theme's Rules
+ * (`person: fill=#08427b;fontColor=#ffffff`): what comes before the first colon outside quotes, and
  * the `key=value;…` after it, both trimmed.
  */
 export interface BlockRow {
@@ -203,13 +273,17 @@ export type StyleTarget = 'elements' | 'relationships';
 export const selectorTarget = (selector: string): StyleTarget =>
   /^relationship(?:[ \t]|$)/.test(selector.trim()) ? 'relationships' : 'elements';
 
-/** The selectors a block picker offers: `*`, `relationship`, every kind, and tag selectors. */
+/**
+ * The selectors a block picker offers: `*`, `relationship`, every kind, every relationship kind
+ * after `relationship`, and tag selectors; as host/field_editors.cpp.
+ */
 export function selectorChoices(choices: FieldChoices): string[] {
   const quoted = (tag: string) => `"${tag.replace(/["\\]/g, '\\$&')}"`;
   return [
     '*',
     'relationship',
     ...choices.kinds.map((k) => k.value),
+    ...choices.relationshipKinds.map((k) => `relationship ${k.value}`),
     ...choices.tags.map((t) => `tag ${quoted(t)}`),
     ...choices.tags.map((t) => `relationship tag ${quoted(t)}`),
   ];
@@ -242,6 +316,8 @@ export interface StyleKey {
   readonly fallback?: string;
   /** The section the editor shows it under. */
   readonly section: string;
+  /** Shown only for a port (`side`): on any other element the key does nothing but warn. */
+  readonly portOnly?: boolean;
 }
 
 /**
@@ -371,6 +447,23 @@ const ELEMENT_KEYS: readonly StyleKey[] = [
     control: 'choice',
     choices: pick(['', 'Inside'], ['top', 'Above'], ['bottom', 'Below']),
     section: 'Text',
+  },
+  // A port's side of its owner (`style api.ops { side north }`), shown for ports only: on
+  // anything else the key is a warning. Without it a port sits where its first line meets its
+  // owner, or on the west side without a line.
+  {
+    key: 'side',
+    label: 'Side',
+    control: 'choice',
+    choices: pick(
+      ['', 'From its line (west without one)'],
+      ['north', 'North (top)'],
+      ['south', 'South (bottom)'],
+      ['east', 'East (right)'],
+      ['west', 'West (left)'],
+    ),
+    section: 'Port',
+    portOnly: true,
   },
 ];
 

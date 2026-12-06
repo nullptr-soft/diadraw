@@ -15,7 +15,7 @@ namespace {
 
 const std::string kSource = R"(theme brand extends dark {
   background "#101418"
-  node person { fill "#08427b" }
+  style person { fill "#08427b" }
 }
 
 theme brand
@@ -74,7 +74,12 @@ TEST(StyleFields, ReadSelectorsAsTheyAreWritten) {
   EXPECT_EQ((*rules)[2].target, StyleTarget::Relationships);
   EXPECT_EQ((*rules)[2].tag, "async");
   EXPECT_FALSE(parse_style_lines("container fill=red").ok());
-  EXPECT_FALSE(parse_style_lines("relationship container: fill=red").ok());
+  EXPECT_FALSE(parse_style_lines("relationship async container: fill=red").ok());
+  auto kind = parse_style_lines("relationship uml.inherits tag \"hot\": stroke=red");
+  ASSERT_TRUE(kind.ok()) << kind.error().message;
+  EXPECT_EQ((*kind)[0].target, StyleTarget::Relationships);
+  EXPECT_EQ((*kind)[0].kind, "uml.inherits");
+  EXPECT_EQ((*kind)[0].tag, "hot");
   // What adding the block would refuse, with its line.
   auto key = parse_style_lines("container: fill=red\ncontainer: fill colour=red");
   ASSERT_FALSE(key.ok());
@@ -138,7 +143,7 @@ TEST(DocumentFields, ShowThemesStylesAndTheDeclaredTheme) {
   EXPECT_EQ(f.declared, "brand");
   EXPECT_EQ(f.extends, "dark");
   EXPECT_EQ(f.theme_keys, "background=#101418");
-  EXPECT_EQ(f.theme_nodes, "person: fill=#08427b");
+  EXPECT_EQ(f.theme_rules, "person: fill=#08427b");
   EXPECT_FALSE(document_operation(model, "checkout", f)->has_value());
 }
 
@@ -159,29 +164,35 @@ TEST(DocumentFields, AnUnknownNameStartsANewThemeFromTheOldOne) {
   DocumentFields f = document_fields(model, "checkout");
   f.theme = "night";
   auto text = commit(kSource, document_operation(model, "checkout", f));
-  EXPECT_NE(text.find("theme brand extends dark {\n  background \"#101418\"\n  node person { fill \"#08427b\" }\n}\n\n"
+  EXPECT_NE(text.find("theme brand extends dark {\n  background \"#101418\"\n  style person { fill \"#08427b\" }\n}\n\n"
                       "theme night extends brand {}\n\ntheme night\n"),
             std::string::npos)
       << text;
 }
 
-TEST(DocumentFields, EditTheDeclaredThemesKeysAndNodes) {
+TEST(DocumentFields, EditTheDeclaredThemesKeysAndRules) {
   Model model = dsl::parse(kSource).model;
   DocumentFields f = document_fields(model, "checkout");
   f.extends = "mono";
-  f.theme_keys = "background=#000000\nedge=#9aa5b1";
-  f.theme_nodes = "person: fill=#08427b;text=#ffffff\ncontainer: fill=#1168bd";
+  f.theme_keys = "background=#000000\nfontSize=14";
+  f.theme_rules = "person: fontColor=#ffffff;fill=#08427b\nrelationship: stroke=#9aa5b1";
   auto text = commit(kSource, document_operation(model, "checkout", f));
+  // A rule that keeps its selector keeps its key order.
   EXPECT_NE(text.find(R"(theme brand extends mono {
   background "#000000"
-  node person { fill "#08427b" text "#ffffff" }
-  edge "#9aa5b1"
-  node container {
-    fill "#1168bd"
+  style person { fill "#08427b" fontColor "#ffffff" }
+  fontSize 14
+  style relationship {
+    stroke "#9aa5b1"
   }
 })"),
             std::string::npos)
       << text;
+  // A rule's mistake says which line.
+  f.theme_rules = "person: fill=#08427b\nnope";
+  auto bad = document_operation(model, "checkout", f);
+  ASSERT_FALSE(bad.ok());
+  EXPECT_EQ(bad.error().message.rfind("Rules, line 2: ", 0), 0u) << bad.error().message;
 }
 
 TEST(DocumentFields, EditAllStyleBlocksIncludingRelationshipOnes) {
@@ -190,4 +201,24 @@ TEST(DocumentFields, EditAllStyleBlocksIncludingRelationshipOnes) {
   f.styles = "container: fill=#438dd5\ntag \"external\": fill=#999999;dashed=1\nrelationship: dashed=1;endArrow=open";
   auto text = commit(kSource, document_operation(model, "checkout", f));
   EXPECT_NE(text.find("style relationship { dashed true endArrow open }"), std::string::npos) << text;
+}
+
+TEST(DocumentFields, PickOrClearTheViewsNotation) {
+  Model model = dsl::parse(kSource).model;
+  DocumentFields f = document_fields(model, "checkout");
+  EXPECT_EQ(f.view_notation, "");
+  f.view_notation = " er.chen ";
+  auto text = commit(kSource, document_operation(model, "checkout", f));
+  EXPECT_NE(text.find("view checkout of shop {\n  include *\n  notation er.chen\n}"), std::string::npos) << text;
+  Model drawn = dsl::parse(text).model;
+  f = document_fields(drawn, "checkout");
+  EXPECT_EQ(f.view_notation, "er.chen");
+  EXPECT_FALSE(document_operation(drawn, "checkout", f)->has_value());
+  f.view_notation = "";
+  EXPECT_EQ(commit(text, document_operation(drawn, "checkout", f)), kSource);
+  // Not a library's notation: the operation says what to write.
+  f.view_notation = "chen";
+  auto refused = document_operation(drawn, "checkout", f);
+  ASSERT_FALSE(refused.ok());
+  EXPECT_EQ(refused.error().message, "A notation is a library's: write alias.name, such as er.chen");
 }

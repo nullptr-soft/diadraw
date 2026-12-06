@@ -1,6 +1,6 @@
 {
   "name": "@diadraw/node",
-  "version": "0.0.8",
+  "version": "0.0.10",
   "description": "The C++ core (src/) as a native Node.js addon: parse, check, format, patch, render to SVG, PNG and PDF, import and export.",
   "type": "module",
   "private": true,

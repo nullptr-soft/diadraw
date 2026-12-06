@@ -1,0 +1,306 @@
+// Ports: children of kind `port`, drawn on their owner's edge, through views, layout, render,
+// editing and the draw.io export.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <regex>
+#include <string>
+#include <vector>
+
+#include "diadraw/dsl/parse.hpp"
+#include "diadraw/editor/editor.hpp"
+#include "diadraw/io/drawio.hpp"
+#include "diadraw/layout/layout.hpp"
+#include "diadraw/lsp/features.hpp"
+#include "diadraw/model/json.hpp"
+#include "diadraw/model/operations.hpp"
+#include "diadraw/model/views.hpp"
+#include "diadraw/render/svg.hpp"
+#include "helpers.hpp"
+
+using namespace dd;
+
+namespace {
+
+using test::parse_clean;
+
+std::vector<std::string> ids(const ResolvedView& v) { return test::element_ids(v); }
+
+using Ids = std::vector<std::string>;
+
+constexpr const char* kModel = R"(model {
+  user = person
+  api = container { http = port
+    admin = port }
+  shop = system { web = container }
+  shop.web -> api.http
+  user -> api.admin
+}
+)";
+
+}  // namespace
+
+TEST(Ports, AnExcludeByKindTakesThem) {
+  auto r = parse_clean(std::string(kModel) + "view v { include user api\n exclude port }\n");
+  auto v = test::ok(resolve_view(r.model, "v"));
+  EXPECT_EQ(ids(v), (Ids{"user", "api"}));
+  EXPECT_TRUE(v.ports.empty());
+  EXPECT_TRUE(view_members(r.model, *r.model.views.find("v")).idle.empty());
+  EXPECT_TRUE(idle_selectors(r.model, *r.model.views.find("v")).empty());
+}
+
+TEST(Ports, ANeighbourPortStandsForItsOwner) {
+  auto r = parse_clean(std::string(kModel) + "view v of shop { include * ** }\n");
+  auto v = test::ok(resolve_view(r.model, "v"));
+  // The owner is the neighbour, drawn whole with its ports, and the line ends at the port.
+  EXPECT_TRUE(std::find(v.elements.begin(), v.elements.end(), *r.model.elements.find("api")) != v.elements.end());
+  EXPECT_TRUE(v.is_port("api.http"));
+  // The resolved view's JSON says which they are.
+  EXPECT_TRUE(test::contains(to_json(v).dump(), R"("ports":["api.http","api.admin"])")) << to_json(v).dump();
+  ASSERT_EQ(v.relationships.size(), 1u);
+  EXPECT_EQ(v.relationships[0].target.element, "api.http");
+}
+
+TEST(Ports, AreNotWhatAViewOfTheirOwnerShows) {
+  auto r = dsl::parse(std::string(kModel) + "view v of api { include * }\n");
+  auto v = test::ok(resolve_view(r.model, "v"));
+  EXPECT_TRUE(v.elements.empty());
+  // The view of an element with only ports can show nothing, and says so.
+  EXPECT_TRUE(std::any_of(r.diagnostics.begin(), r.diagnostics.end(),
+                          [](const auto& d) { return test::contains(d.message, "nothing inside it"); }));
+}
+
+TEST(Ports, NamedAloneBringTheirOwner) {
+  auto r = parse_clean(std::string(kModel) + "view v { include user api.admin }\nview k { include port }\n" +
+                       "view o of api { include api.http }\n");
+  for (const char* id : {"v", "k", "o"}) {
+    auto v = test::ok(resolve_view(r.model, id));
+    EXPECT_TRUE(v.is_port("api.admin") && v.is_port("api.http")) << id;
+    EXPECT_TRUE(std::find(v.elements.begin(), v.elements.end(), *r.model.elements.find("api")) != v.elements.end())
+        << id;
+  }
+}
+
+TEST(Ports, AreLeftOutWithAnOwnerTheViewExcludes) {
+  auto r = parse_clean(std::string(kModel) + "view v { include user api.admin\n exclude api }\n");
+  EXPECT_EQ(ids(test::ok(resolve_view(r.model, "v"))), (Ids{"user"}));
+}
+
+TEST(Ports, AnExcludeByKindTakesANeighboursPorts) {
+  auto r = parse_clean(std::string(kModel) + "view v of shop { include * **\n exclude port }\n");
+  auto v = test::ok(resolve_view(r.model, "v"));
+  EXPECT_TRUE(v.ports.empty());
+  EXPECT_TRUE(idle_selectors(r.model, *r.model.views.find("v")).empty());
+}
+
+TEST(Ports, AnExcludeByKindThatTakesNoneSaysSo) {
+  auto r = dsl::parse("model { a = container }\nview v { include *\n exclude port }\n");
+  EXPECT_TRUE(std::any_of(r.diagnostics.begin(), r.diagnostics.end(),
+                          [](const auto& d) { return test::contains(d.message, "removes nothing"); }));
+}
+
+TEST(Ports, AreNoLifelinesInASequence) {
+  auto r = parse_clean(std::string(kModel) + R"(model {
+  login = scenario {
+    user -> api "sign in"
+  }
+}
+view s of login { include *
+  layout sequence }
+)");
+  auto v = test::ok(resolve_view(r.model, "s"));
+  EXPECT_TRUE(std::none_of(v.elements.begin(), v.elements.end(), [](const Element& e) { return e.kind == "port"; }));
+  // A port the view names stands for its owner's lifeline.
+  auto named = parse_clean(std::string(kModel) + R"(model {
+  login = scenario {
+    user -> api "sign in"
+  }
+}
+view s of login { include user api.admin
+  layout sequence }
+)");
+  EXPECT_EQ(ids(test::ok(resolve_view(named.model, "s"))), (Ids{"user", "api"}));
+  Geometry g = test::ok(layout(v, create_measure()));
+  EXPECT_FALSE(test::contains(render_svg(v, g), "data-id=\"api.http\""));
+}
+
+TEST(Ports, LinesReachAPortOnItsSideWithoutCrossingItsOwner) {
+  // The line comes from the west, and the port is on the east: it goes round.
+  auto r = parse_clean(R"(model {
+  a = container
+  b = container { in = port }
+  a -> b.in
+}
+style b.in { side east }
+view v { include *
+  layout layered direction right }
+)");
+  auto v = test::ok(resolve_view(r.model, "v"));
+  Geometry g = test::ok(layout(v, create_measure()));
+  const Box& b = *g.nodes.find("b");
+  const Box& in = *g.nodes.find("b.in");
+  EXPECT_DOUBLE_EQ(in.x + in.width / 2, b.x + b.width);
+  const auto& pts = g.edges.find("a->b.in")->points;
+  ASSERT_GE(pts.size(), 2u);
+  EXPECT_DOUBLE_EQ(pts.back().x, in.x + in.width);  // the port's outer edge
+  for (std::size_t i = 1; i < pts.size(); ++i) {
+    const Point &p = pts[i - 1], &q = pts[i];
+    EXPECT_TRUE(p.x == q.x || p.y == q.y) << "not orthogonal at " << i;
+    // No segment runs through the owner's inside.
+    const double lo_x = std::min(p.x, q.x), hi_x = std::max(p.x, q.x), lo_y = std::min(p.y, q.y),
+                 hi_y = std::max(p.y, q.y);
+    EXPECT_FALSE(hi_x > b.x + 1 && lo_x < b.x + b.width - 1 && hi_y > b.y + 1 && lo_y < b.y + b.height - 1)
+        << "segment " << i << " crosses b";
+  }
+}
+
+TEST(Ports, TheirNamesAreInsideTheDrawing) {
+  auto r = parse_clean(R"(model {
+  a = container
+  b = container { out = port "A rather long endpoint name" }
+  a -> b
+}
+style b.out { side east }
+view v { include *
+  layout layered direction right }
+)");
+  auto v = test::ok(resolve_view(r.model, "v"));
+  Geometry g = test::ok(layout(v, create_measure()));
+  const std::string svg = render_svg(v, g);
+  std::smatch m;
+  ASSERT_TRUE(std::regex_search(svg, m, std::regex(R"re(viewBox="(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)")re"))) << svg;
+  const double right = std::stod(m[1]) + std::stod(m[3]);
+  const Box& out = *g.nodes.find("b.out");
+  // The name starts at the port and is about 27 characters wide.
+  EXPECT_GT(right, out.x + out.width + 150);
+}
+
+TEST(Ports, DoNotMakeTheirOwnerAContainerToFitOrExport) {
+  auto r = parse_clean(R"(model {
+  b = container { in = port }
+}
+view v { include *
+  layout fixed
+  pin b at 10, 20 size 300, 200 }
+)");
+  // Fitting the owner keeps its place and drops only its size.
+  auto op = test::ok(editor::fit_operation(r.model, "v", {"b"}));
+  ASSERT_TRUE(op.has_value());
+  Model fitted = test::ok(apply_operation(r.model, *op)).model;
+  const auto& hints = fitted.views.find("v")->hints;
+  ASSERT_EQ(hints.size(), 1u);
+  const auto* pin = std::get_if<PinAtHint>(&hints[0]);
+  ASSERT_NE(pin, nullptr);
+  EXPECT_EQ(pin->x, 10);
+  EXPECT_FALSE(pin->width.has_value());
+  // draw.io gets a plain shape with a port on it, not a container.
+  auto v = test::ok(resolve_view(r.model, "v"));
+  Geometry g = test::ok(layout(v, create_measure()));
+  const std::string drawio = io::export_drawio(r.model, {io::DrawioPage{"v", g.nodes, g.edges}});
+  EXPECT_FALSE(test::contains(drawio, "container=1")) << drawio;
+}
+
+TEST(Ports, StayPutWhenTheirOwnerIsMovedInAFixedView) {
+  auto r = parse_clean(R"(model {
+  b = container { in = port }
+}
+view v { include *
+  layout fixed }
+)");
+  auto v = test::ok(resolve_view(r.model, "v"));
+  Geometry g = test::ok(layout(v, create_measure()));
+  // The owner is a leaf: its pin says where, not how big.
+  auto op = test::ok(editor::move_operation(r.model, "v", g, {"b"}, {10, 0}));
+  ASSERT_TRUE(op.has_value());
+  Model moved = test::ok(apply_operation(r.model, *op)).model;
+  const auto& hints = moved.views.find("v")->hints;
+  ASSERT_EQ(hints.size(), 1u);
+  const auto* pin = std::get_if<PinAtHint>(&hints[0]);
+  ASSERT_NE(pin, nullptr);
+  EXPECT_EQ(pin->element, "b");
+  EXPECT_FALSE(pin->width.has_value());
+}
+
+TEST(Ports, AStraightLineInAFixedViewGoesRoundThePortsOwner) {
+  auto r = parse_clean(R"(model {
+  a = container
+  b = container { in = port }
+  c = container { out = port }
+  a -> b.in
+  a -> c.out
+}
+style b.in { side east }
+style c.out { side west }
+view v { include *
+  layout fixed
+  pin a at 0, 0 size 100, 60
+  pin b at 300, 0 size 100, 60
+  pin c at 300, 200 size 100, 60 }
+)");
+  auto v = test::ok(resolve_view(r.model, "v"));
+  Geometry g = test::ok(layout(v, create_measure()));
+  // Facing the line, a port takes it straight.
+  EXPECT_EQ(g.edges.find("a->c.out")->points.size(), 2u);
+  // On the far side, the line goes round, never through the owner.
+  const Box& b = *g.nodes.find("b");
+  const auto& pts = g.edges.find("a->b.in")->points;
+  ASSERT_GT(pts.size(), 2u);
+  EXPECT_DOUBLE_EQ(pts.back().x, b.x + b.width + 7);
+  for (std::size_t i = 1; i < pts.size(); ++i) {
+    const Point &p = pts[i - 1], &q = pts[i];
+    EXPECT_FALSE(std::max(p.x, q.x) > b.x + 1 && std::min(p.x, q.x) < b.x + b.width - 1 &&
+                 std::max(p.y, q.y) > b.y + 1 && std::min(p.y, q.y) < b.y + b.height - 1)
+        << "segment " << i << " crosses b";
+  }
+}
+
+TEST(Ports, AreNoNeighboursOfWhatTheirOwnerHolds) {
+  auto r = parse_clean(R"(model {
+  api = container {
+    http = port
+    inner = component { x = process }
+  }
+  api.inner.x -> api.http
+}
+view v of api.inner { include * ** }
+)");
+  auto v = test::ok(resolve_view(r.model, "v"));
+  EXPECT_EQ(ids(v), (Ids{"api.inner", "api.inner.x"}));
+}
+
+TEST(Ports, AnExcludeByKindTakesTheScopesOwnPorts) {
+  auto r = parse_clean(std::string(kModel) + "view v of api { include * **\n exclude port }\n");
+  EXPECT_TRUE(test::ok(resolve_view(r.model, "v")).ports.empty());
+  EXPECT_TRUE(idle_selectors(r.model, *r.model.views.find("v")).empty());
+}
+
+TEST(Ports, AKindIsAPortThroughDeclaredKindsAndLibraries) {
+  std::vector<KindDef> kinds{{"socket", std::string("lib.jack"), {}, {}},
+                             {"loop1", std::string("loop2"), {}, {}},
+                             {"loop2", std::string("loop1"), {}, {}}};
+  KindBaseResolver library = [](const std::string& kind) -> std::optional<std::string> {
+    if (kind == "lib.jack") return "lib.plug";
+    if (kind == "lib.plug") return "port";
+    if (kind == "lib.a") return "lib.b";
+    if (kind == "lib.b") return "lib.a";
+    return std::nullopt;
+  };
+  EXPECT_TRUE(is_port_kind(kinds, "socket", library));
+  EXPECT_TRUE(is_port_kind(kinds, "lib.jack", library));
+  EXPECT_FALSE(is_port_kind(kinds, "lib.jack"));
+  EXPECT_FALSE(is_port_kind(kinds, "loop1", library));
+  EXPECT_FALSE(is_port_kind(kinds, "lib.a", library));
+  EXPECT_FALSE(is_port_kind(kinds, "container", library));
+}
+
+TEST(Ports, CompletionOffersTheirSides) {
+  const std::string text = "model { a = container { p = port } }\nstyle a.p {\n  side \n}\n";
+  auto parsed = dsl::parse(text);
+  std::vector<std::string> keys, values;
+  for (const auto& c : lsp::completions(text, text.find("  side") + 2, parsed)) keys.push_back(c.label);
+  for (const auto& c : lsp::completions(text, text.find("side \n") + 5, parsed)) values.push_back(c.label);
+  EXPECT_TRUE(std::find(keys.begin(), keys.end(), "side") != keys.end());
+  for (const char* side : {"north", "south", "east", "west"})
+    EXPECT_TRUE(std::find(values.begin(), values.end(), side) != values.end()) << side;
+}

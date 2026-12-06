@@ -21,7 +21,7 @@ Parametry `direction` (kierunek: `down`, `right`, `up`, `left`) i `spacing` (ods
 | `radial` | Na pierścieniach wokół elementu o największej liczbie połączeń | Proste | Układy z węzłem centralnym, system i jego sąsiedzi |
 | `force` | Połączone elementy się przyciągają, pozostałe odpychają | Proste | Sieci i mapy bez głównego kierunku |
 | `fixed` | Dokładnie tam, gdzie wskazuje `pin … at` | Według podanej trasy | Diagramy rysowane ręcznie i importowane |
-| `sequence` | Na liniach życia, z krokami z bloku `sequence { … }` | Komunikaty | Interakcje w czasie (zobacz dokumentację DSL) |
+| `sequence` | Na liniach życia, z krokami scenariusza | Komunikaty | Interakcje w czasie (zobacz dokumentację DSL) |
 
 Jeśli nie wiesz, który układ wybrać, zacznij od `layered`: działa z dowolnym grafem i uwzględnia kierunek strzałek. Zmień go, gdy chcesz nadać diagramowi określony kształt.
 

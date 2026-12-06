@@ -24,14 +24,6 @@ export interface Point2 {
   readonly y: number;
 }
 
-export type PortSide = 'north' | 'south' | 'east' | 'west';
-
-/** A named connection point on an element. Relationships may attach to a port. */
-export interface Port {
-  readonly id: string;
-  readonly side?: PortSide;
-}
-
 /**
  * Element kinds are open-ended so diagram-type plugins can add their own. These are the kinds the
  * first milestone renders (flowchart and C4/component).
@@ -42,26 +34,27 @@ export type BuiltinElementKind =
   | 'container'
   | 'component'
   | 'database'
+  | 'queue'
   | 'process'
   | 'decision'
   | 'start'
   | 'end'
   | 'note'
-  | 'class'
-  | 'object'
-  // BPMN, drawn with the shapes of the built-in `bpmn` library.
-  | 'event'
-  | 'task'
-  | 'subprocess'
-  | 'gateway'
-  | 'data'
-  | 'annotation'
   | 'group'
-  | 'pool'
-  | 'lane'
-  | 'conversation';
+  | 'port';
 
 export type ElementKind = BuiltinElementKind | (string & {});
+
+/**
+ * A clause its library kind declares (`trigger message`, `condition "paid"`), as the item writes
+ * it: one entry per name, its values in order. `valueKind` is absent for words.
+ */
+export interface Fact {
+  readonly name: string;
+  readonly values: readonly string[];
+  /** `text` for a value in quotes; `element` for elements, as their full ids. */
+  readonly valueKind?: 'text' | 'element';
+}
 
 export interface Element {
   readonly id: ElementId;
@@ -72,20 +65,65 @@ export interface Element {
   readonly parent?: ElementId;
   /** Visual group the element belongs to (a boundary that is not itself an element). */
   readonly group?: GroupId;
-  readonly technology?: string;
+  /**
+   * Short classifying lines beside the name (`entity`, `Postgres`), in the order written; absent
+   * when there are none. The kind's notation draws them.
+   */
+  readonly classifiers?: readonly string[];
   readonly description?: string;
   readonly shape?: string;
+  /**
+   * In a resolved view, the declared kinds an element of a declared kind comes from (the kind it
+   * was written with first); `kind` is then the kind that chain comes down to.
+   */
+  readonly declaredKinds?: readonly string[];
   readonly tags: readonly string[];
-  readonly ports: readonly Port[];
+  /**
+   * The lines of its compartments (`attribute "…"`, `slot "…"`), each compartment once, in the order
+   * first written; absent when it has none. Its kind declares the compartments it draws.
+   */
+  readonly compartments?: readonly Compartment[];
+  /** The element this one is attached to (`on …`), such as a boundary event's task. */
+  readonly on?: ElementId;
+  /** The groups the element belongs to without being owned by them (`in …`); absent when none. */
+  readonly in?: readonly ElementId[];
+  /** The named line this one is on instead (`on enrol`), such as a UML association class's. */
+  readonly onRelationship?: RelationshipId;
+  /** The facts its kind declares, as written; absent when none. */
+  readonly facts?: readonly Fact[];
   readonly properties: Properties;
   readonly style?: Style;
 }
 
-export type LineStyle = 'solid' | 'dashed';
+/** One compartment's lines: `name` is the word that adds a line to it (`attribute`). */
+export interface Compartment {
+  readonly name: string;
+  readonly lines: readonly string[];
+}
 
+/**
+ * A relationship's end: an element, which may be a port (a child of kind `port`), or a named line
+ * (a dependency on an association, `audit -> enrol`), with `element` then empty.
+ */
 export interface Endpoint {
   readonly element: ElementId;
-  readonly port?: string;
+  readonly relationship?: RelationshipId;
+}
+
+/** The facts a relationship says about one end, each left out when unsaid (a UML association end). */
+export interface RelationshipEnd {
+  /** The role the end's element plays (`source "order"`). */
+  readonly role?: string;
+  /** `multiplicity "1..*"`. */
+  readonly multiplicity?: string;
+  /** `navigable` (true) or `not navigable` (false). */
+  readonly navigable?: boolean;
+  /** `composite` or `shared`: the diamond at the whole's end. */
+  readonly aggregation?: 'shared' | 'composite';
+  /** `owned`: the ownership dot. */
+  readonly owned?: boolean;
+  /** `qualifier "id: UUID"`, in the order written. */
+  readonly qualifiers?: readonly string[];
 }
 
 export interface Relationship {
@@ -93,10 +131,18 @@ export interface Relationship {
   readonly source: Endpoint;
   readonly target: Endpoint;
   readonly label?: string;
-  readonly technology?: string;
-  readonly line: LineStyle;
+  readonly classifiers?: readonly string[];
+  /** `async` (`->>`), a declared kind or a library's (`uml.inherits`): it brings the notation. */
+  readonly kind?: string;
   readonly bidirectional: boolean;
   readonly tags: readonly string[];
+  /** What the line says about its source and target ends (`source "order" multiplicity "1"`). */
+  readonly sourceEnd?: RelationshipEnd;
+  readonly targetEnd?: RelationshipEnd;
+  /** The groups the line belongs to (`in …`), such as a generalization set; absent when none. */
+  readonly in?: readonly ElementId[];
+  /** The facts its kind (or a plain line's library) declares, as written; absent when none. */
+  readonly facts?: readonly Fact[];
   readonly properties: Properties;
   readonly style?: Style;
   /** Set on relationships a view lifted from hidden descendants; never stored in a model. */
@@ -166,20 +212,59 @@ export type LayoutHint =
       readonly height: number;
     }
   /** `rotate a D`: the element turned D degrees clockwise about its centre. */
-  | { readonly kind: 'rotate'; readonly element: ElementId; readonly degrees: number };
+  | { readonly kind: 'rotate'; readonly element: ElementId; readonly degrees: number }
+  /**
+   * `connector "A" a -> b`: the line drawn as a pair of connectors labelled A, or as an off-page
+   * connector when one end is left out of the view.
+   */
+  | { readonly kind: 'connector'; readonly relationship: RelationshipId; readonly label: string };
 
 export type MessageStyle = 'sync' | 'async' | 'reply';
-export type FrameKind = 'alt' | 'opt' | 'loop' | 'par' | 'critical' | 'break' | 'group';
+export type FrameKind =
+  | 'alt'
+  | 'opt'
+  | 'loop'
+  | 'par'
+  | 'critical'
+  | 'break'
+  | 'group'
+  | 'seq'
+  | 'strict'
+  | 'neg'
+  | 'assert'
+  | 'ignore'
+  | 'consider';
+/** What a message's end is when it is not a lifeline: `lost`, `found`, or `[`/`]` (a gate). */
+export type MessageEnd = 'lifeline' | 'lost' | 'found' | 'gate';
 
-/** One step of a sequence view, in order from top to bottom. */
+/** One step of a scenario, in order from top to bottom. */
 export type SequenceItem =
   | {
       readonly kind: 'message';
+      /** Empty when the end is not a lifeline (`fromEnd`/`toEnd`). */
       readonly from: ElementId;
       readonly to: ElementId;
       readonly label?: string;
       readonly style: MessageStyle;
+      /** Absent for a lifeline. */
+      readonly fromEnd?: MessageEnd;
+      readonly toEnd?: MessageEnd;
+      /** `a -> new b`: the message creates `b`. */
+      readonly create?: boolean;
+      /** `sent = a -> b`: what time, duration and order constraints name. */
+      readonly name?: string;
     }
+  | { readonly kind: 'destroy'; readonly element: ElementId }
+  | {
+      readonly kind: 'coregion';
+      readonly element: ElementId;
+      readonly items: readonly SequenceItem[];
+    }
+  | { readonly kind: 'continuation'; readonly over: readonly ElementId[]; readonly label: string }
+  | { readonly kind: 'invariant'; readonly element: ElementId; readonly text: string }
+  | { readonly kind: 'time'; readonly text: string; readonly at: string }
+  | { readonly kind: 'duration'; readonly text: string; readonly from: string; readonly to: string }
+  | { readonly kind: 'order'; readonly before: string; readonly after: string }
   | { readonly kind: 'activate' | 'deactivate'; readonly element: ElementId }
   | {
       readonly kind: 'note';
@@ -220,8 +305,12 @@ export interface Decoration {
   readonly style?: Style;
 }
 
-/** `*` selects every element in the view's scope; otherwise an element id. */
-export type Selector = '*' | ElementId;
+/**
+ * `*` selects every element in the view's scope. `kind:K`, `tag:T` and `kind:K tag:T` select the
+ * elements of that scope with the kind, the tag or both (`include container tag "legacy"`).
+ * Anything else is an element id: ids never hold `:`.
+ */
+export type Selector = '*' | `kind:${string}` | `tag:${string}` | ElementId;
 
 export interface View {
   readonly id: ViewId;
@@ -233,14 +322,29 @@ export interface View {
   readonly exclude: readonly Selector[];
   readonly layout: LayoutOptions;
   readonly hints: readonly LayoutHint[];
-  /** Steps of a sequence view (`layout sequence`); participants are the included elements. */
-  readonly sequence?: readonly SequenceItem[];
-  /** Number the messages of a sequence view. */
+  /** `view … of login`: the scenario the view draws. Its participants are shown with the included elements. */
+  readonly scenario?: ScenarioId;
+  /** Number the messages of a scenario's view. */
   readonly autonumber?: boolean;
   /** `theme dark` in the view: overrides the document's theme. */
   readonly theme?: string;
+  /** `notation er.chen` in the view: draws that library's kinds the way the notation says. */
+  readonly notation?: string;
   /** Notes, text and boxes of this view, in source order; omitted when there are none. */
   readonly decorations?: readonly Decoration[];
+}
+
+/** A scenario's id: its name, after the id of the element it is declared in (`shop.checkout`). */
+export type ScenarioId = string;
+
+/**
+ * `login = scenario "Log in" { … }`: the steps of an interaction, in the model beside the
+ * elements. A view `of` it draws them as a sequence diagram.
+ */
+export interface Scenario {
+  readonly id: ScenarioId;
+  readonly name: string;
+  readonly steps: readonly SequenceItem[];
 }
 
 /**
@@ -250,7 +354,10 @@ export interface View {
  */
 export interface StyleRule {
   readonly target: 'elements' | 'relationships';
-  /** Element kind; omitted for `*` and for relationships. */
+  /**
+   * For elements, a kind or an element's id (or a line's name); for relationships, a relationship
+   * kind (`style relationship async`). Omitted for `*` and for `relationship` alone.
+   */
   readonly kind?: string;
   /** Only items with this tag. */
   readonly tag?: string;
@@ -275,25 +382,45 @@ export interface Model {
   readonly views: Readonly<Record<ViewId, View>>;
   /** Libraries in `use` order; absent when the document uses none. */
   readonly libraries?: readonly LibraryUse[];
+  /** Scenarios in source order; absent when there are none. */
+  readonly scenarios?: readonly Scenario[];
   /** `theme dark`: the built-in theme views are drawn with; the default theme when absent. */
   readonly theme?: string;
   /** `style` blocks in document order; absent when there are none. */
   readonly styles?: readonly StyleRule[];
   /** Themes the document declares (`theme brand extends dark { … }`); absent when none. */
   readonly themes?: readonly ThemeDef[];
+  /** Element kinds the document declares (`kind state = process { … }`); absent when none. */
+  readonly kinds?: readonly KindDef[];
+}
+
+/** `kind state = process { shape rounded fill "#fff" }`: an element kind a document declares. */
+export interface KindDef {
+  readonly name: string;
+  /** The kind it is a kind of: built in, `alias.kind` or another declared kind. */
+  readonly base?: string;
+  /** What its elements draw as when they set no shape. */
+  readonly shape?: string;
+  /** Style keys, drawn over the theme and under the style blocks. */
+  readonly style?: Style;
+  /** The compartments its elements draw (`compartment risk`), after its base's. */
+  readonly compartments?: readonly string[];
 }
 
 /**
- * A theme a document declares or a library ships: theme keys (`background`, `edge`,
- * `fontFamily`, …) as strings, and per-kind node colours.
+ * A theme a document declares or a library ships: theme keys (`background`,
+ * `fontFamily`, …) as strings, and its style rules.
  */
 export interface ThemeDef {
   readonly name: string;
   /** A built-in, another declared theme or `alias.name`; `default` when absent. */
   readonly extends?: string;
-  readonly nodes?: Readonly<
-    Record<string, { readonly fill?: string; readonly stroke?: string; readonly text?: string }>
-  >;
+  /**
+   * Its style rules (`style person { … }` in the theme), the lowest layer of a drawing's look:
+   * under a declared kind's look and the document's own rules. They name kinds and tags, never an
+   * element or a line, and set no `shape`.
+   */
+  readonly rules?: readonly StyleRule[];
   readonly [key: string]: unknown;
 }
 
@@ -323,8 +450,8 @@ export type Operation =
       readonly name?: string;
     }
   /**
-   * Sets an element's kind, name, technology, shape, tags, description, style and properties
-   * to `element`'s (an inspector's edit). Its id, parent, group and ports must stay as they are.
+   * Sets an element's kind, name, classifiers, shape, tags, description, style and properties
+   * to `element`'s (an inspector's edit). Its id, parent and group must stay as they are.
    */
   | { readonly type: 'updateElement'; readonly element: Element }
   | { readonly type: 'addRelationship'; readonly relationship: Relationship }
@@ -347,7 +474,7 @@ export type Operation =
       readonly label: string | undefined;
     }
   /**
-   * Sets a relationship's label, technology, arrow (line and direction), tags, style and
+   * Sets a relationship's label, classifiers, arrow (line and direction), tags, style and
    * properties to `relationship`'s (an inspector's edit). Its id and ends must stay as they are.
    */
   | { readonly type: 'updateRelationship'; readonly relationship: Relationship }
@@ -364,6 +491,11 @@ export type Operation =
   | { readonly type: 'renameView'; readonly id: ViewId; readonly to: ViewId }
   /** Replaces a view wholesale; mostly the inverse of edits that touch several parts of it. */
   | { readonly type: 'replaceView'; readonly view: View }
+  | { readonly type: 'addScenario'; readonly scenario: Scenario }
+  /** Removes a scenario and the views that draw it. */
+  | { readonly type: 'removeScenario'; readonly id: ScenarioId }
+  /** Replaces a scenario's name and steps; its id stays. */
+  | { readonly type: 'replaceScenario'; readonly scenario: Scenario }
   | { readonly type: 'setLayout'; readonly view: ViewId; readonly layout: LayoutOptions }
   | {
       readonly type: 'addHint';
@@ -393,10 +525,12 @@ export type Operation =
    * statement is removed.
    */
   | { readonly type: 'setTheme'; readonly view?: ViewId; readonly theme?: string }
+  /** `notation alias.name` in a view; without `notation` the statement is removed. */
+  | { readonly type: 'setNotation'; readonly view: ViewId; readonly notation?: string }
   /** Declares a theme at `index` in `model.themes` (appends when omitted); the name must be free. */
   | { readonly type: 'addTheme'; readonly theme: ThemeDef; readonly index?: number }
   | { readonly type: 'removeTheme'; readonly name: string }
-  /** Replaces a declared theme's `extends`, keys and node colours; its name stays. */
+  /** Replaces a declared theme's `extends`, keys and rules; its name stays. */
   | { readonly type: 'updateTheme'; readonly theme: ThemeDef }
   | { readonly type: 'batch'; readonly operations: readonly Operation[] };
 

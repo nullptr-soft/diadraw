@@ -5,23 +5,23 @@ model {
 
   diadraw = system "DiaDraw" {
     group "Apps and integrations" {
-      web = container "Web app" tech "Web Components, CodeMirror 6"
-      desktop = container "Desktop app" tech "Tauri 2"
-      vscode = container "VS Code extension" tech "LSP client, webview"
-      native = container "Native shells" tech "AppKit, gtkmm, WinUI"
-      cli = container "CLI" tech "C++"
+      web = container "Web app" classifier "Web Components, CodeMirror 6"
+      desktop = container "Desktop app" classifier "Tauri 2"
+      vscode = container "VS Code extension" classifier "LSP client, webview"
+      native = container "Native shells" classifier "AppKit, gtkmm, WinUI"
+      cli = container "CLI" classifier "C++"
     }
     group "Engine" {
-      wasm = container "WebAssembly module" tech "@diadraw/wasm" description "the core for JavaScript hosts"
-      dsl = container "DSL" tech "C++, hand-written parser" description "parse, print, text patches"
+      wasm = container "WebAssembly module" classifier "@diadraw/wasm" description "the core for JavaScript hosts"
+      dsl = container "DSL" classifier "C++, hand-written parser" description "parse, print, text patches"
       editor = container "Editor logic" description "gestures to operations"
       core = container "Core model" description "elements, views, typed operations"
-      layout = container "Layout" tech "C++, layered engine"
-      render = container "Renderer" tech "SVG"
+      layout = container "Layout" classifier "C++, layered engine"
+      render = container "Renderer" classifier "SVG"
     }
-    lsp = container "Language server" tech "C++, dd::lsp"
+    lsp = container "Language server" classifier "C++, dd::lsp"
     importers = container "Importers" description "Mermaid, PlantUML, Structurizr, draw.io, BPMN"
-    export = container "Export" tech "lunasvg, PDF writer"
+    export = container "Export" classifier "lunasvg, PDF writer"
   }
 
   author -> diadraw.web "edits text and canvas"
@@ -47,7 +47,7 @@ model {
 }
 
 view containers of diadraw {
-  include * author
+  include **
   layout layered direction down
 }
 

@@ -5,8 +5,11 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -28,14 +31,17 @@ struct Theme {
   std::string font_family;
   double font_size = 13;
   double small_font_size = 11;
-  std::string edge;
-  std::string edge_text;
   std::string boundary;
   std::string boundary_text;
-  /// Style per element kind; `default` is the fallback.
-  std::map<std::string, NodeStyle, std::less<>> nodes;
-  /// Style for elements tagged `external`.
-  NodeStyle external;
+  /// Its style rules, the lowest layer of a drawing's look, in order: `style *`, `style person`,
+  /// `style tag "external"`, `style relationship`, `style note` (the note decorations), ….
+  std::vector<StyleRule> rules;
+  /// Worked out from `rules` by finish_theme: the look of an element no rule but `*` reaches, of
+  /// a note, and the line and label colour of a relationship no rule but `relationship` reaches.
+  NodeStyle base;
+  NodeStyle note;
+  std::string edge;
+  std::string edge_text;
   /// Fill of hollow arrowheads and sequence activations.
   std::string surface = "#ffffff";
   /// Fill behind a sequence divider's label.
@@ -49,10 +55,11 @@ const Theme& default_theme();
 const Theme* find_theme(std::string_view name);
 /// The built-in themes' names, `default` first.
 std::vector<std::string> theme_names();
-/// Keys a theme declaration sets (`background`, `edge`, `fontFamily`, …), and keys of its
-/// `node kind { … }` blocks (`fill`, `stroke`, `text`).
+/// Keys a theme declaration sets besides its style rules (`background`, `fontFamily`, `boundary`, …).
 const std::vector<std::string>& theme_keys();
-const std::vector<std::string>& theme_node_keys();
+/// Works out `base`, `note`, `edge` and `edge_text` from `t.rules`; resolve_theme and the built-in
+/// themes do it already, and a host that changes a theme's rules calls it again.
+void finish_theme(Theme& t);
 
 /// Library themes by `alias.name`; hosts resolve them through the libraries a document uses.
 using ThemeResolver = std::function<std::optional<ThemeDef>(const std::string&)>;
@@ -82,6 +89,64 @@ struct ShapeArt {
 
 using ShapeResolver = std::function<std::optional<ShapeArt>(const std::string&)>;
 
+/// One layer of a kind's drawing (see KindDrawing): a part of the library, drawn when the
+/// element's facts say so.
+struct DrawingLayer {
+  /// The part's drawing, by fact value when its name has a `{fact}` in it (`marker_{trigger}`):
+  /// `timer` → the `marker_timer` part. A value with no part draws nothing (`trigger none`).
+  /// For a name without a fact, the one entry has an empty key.
+  std::vector<std::pair<std::string, std::string>> bodies;
+  /// The fact its name takes a value from; empty when it takes none.
+  std::string fact;
+  /// Facts that must have these values for the layer to be drawn (all of them), as written in
+  /// the manifest's `if`: `interrupting` → `false`.
+  std::vector<std::pair<std::string, std::vector<std::string>>> when;
+  /// Style keys that leave the layer out when the element's style has these values (`marker 0`
+  /// leaves out an exclusive gateway's X).
+  std::vector<std::pair<std::string, std::string>> unless_style;
+  /// Placed in the drawing's row of markers, centred on (0, 0) in its view box.
+  bool row = false;
+};
+
+/// A kind's notation composed from its library's parts by its elements' facts: an event's ring by
+/// its kind and `interrupting`, its marker by `trigger`, an activity's markers by `loop` and
+/// `compensation`. The layers share one view box, `0 0 width height`.
+struct KindDrawing {
+  double width = 48;
+  double height = 48;
+  bool label_inside = false;
+  /// Where the row's layers go, left to right, centred on (row_x, row_y), `row_step` apart.
+  double row_x = 0;
+  double row_y = 0;
+  double row_step = 16;
+  std::vector<DrawingLayer> layers;
+  /// The default of each fact the kind declares or is built on, for an element that does not say.
+  std::vector<std::pair<std::string, std::string>> defaults;
+};
+
+/// A fact's value as an element states it (`trigger timer` → `timer`), or nullopt.
+using FactLookup = std::function<std::optional<std::string>(std::string_view)>;
+/// A kind's drawing for one element: the layers its facts (`fact`, else the drawing's defaults)
+/// and its style select, in one view box, with the row of markers centred. The art a library
+/// shape would give, for library_node to draw.
+ShapeArt draw_kind(const KindDrawing& drawing, const FactLookup& fact, const Style& style);
+/// A kind's drawing as layout sizes it: its box, label position and a placeholder body, without
+/// composing its parts (draw_kind).
+ShapeArt drawing_frame(const KindDrawing& drawing);
+
+/// One compartment a library kind declares (its manifest's `compartments`).
+struct KindCompartment {
+  /// The word that adds a line to it: `attribute`.
+  std::string name;
+  /// A heading drawn at its top, such as a use case's `extension points`.
+  std::optional<std::string> title;
+  /// Drawn even with no lines, as a UML class's attribute compartment is.
+  bool keep_empty = false;
+  /// Drawn as a dashed box over the top right corner, as a UML template's parameters are.
+  bool corner = false;
+  bool operator==(const KindCompartment&) const = default;
+};
+
 /// An element kind a library adds (`x = alias.kind`): how its elements look unless they say
 /// otherwise. Hosts resolve kinds through the libraries a document uses, like shapes.
 struct KindArt {
@@ -94,21 +159,141 @@ struct KindArt {
   std::optional<std::string> text;
   /// Shown in brackets on the boundary of an element that has children, as C4 kinds are.
   std::optional<std::string> stereotype;
+  /// The kind its elements are built on, when the art is a library shape that names one
+  /// (`bpmn.user_task` is a `task`) or a kind whose manifest names one (`fc.tape` is built on
+  /// `fc.data`): they take the theme's colours and the stereotype of that kind.
+  std::optional<std::string> base;
   std::string label;
+  /// Style keys its elements draw with under their style blocks (`fontStyle 0` on a UML
+  /// interface's name, `strokeWidth 4` on a final node's ring).
+  Style style;
+  /// The kind as its library names it, whatever alias the document gives the library: `uml.class`
+  /// after `use "uml@^1" as u`. The renderer and the exporters draw a notation by this name.
+  std::string notation;
+  /// The base shape layout clips edges to and exporters draw, when `shape` is a library shape
+  /// only the renderer draws: a BPMN task's `rounded`, an event's `ellipse`.
+  std::optional<std::string> outline;
+  /// The size its elements are drawn at when the view sets none: a UML lollipop's 24 × 24.
+  std::optional<double> width;
+  std::optional<double> height;
+  /// Its elements draw no name unless one is written: a UML initial node's dot, a fork's bar.
+  bool hide_name = false;
+  /// Its children are its definition (`closed: true`), drawn only in a view of the element: a
+  /// flowchart's predefined process. Elsewhere it is drawn closed, as its own shape.
+  bool closed = false;
+  /// The compartments its elements draw under their name, in order (a UML class's attributes,
+  /// then its operations).
+  std::vector<KindCompartment> compartments;
+  /// What a row of this kind (base shape `row`, an ER attribute) shows in its marks column for a
+  /// fact it states: `PK` for `key true`; a fact written with a text (`alternate "AK1"`), or a
+  /// mark without a text, shows the fact's value.
+  struct Mark {
+    std::string fact;
+    std::string text;
+    bool operator==(const Mark&) const = default;
+  };
+  std::vector<Mark> marks;
+  /// Element style keys a fact adds to the kind's look when an element states it and it is not
+  /// `false`, under the style blocks: `key` underlines an attribute's name.
+  std::vector<std::pair<std::string, Style>> fact_styles;
+  /// Its elements are drawn outside their parent, joined to it by a line (`attached`): Chen's
+  /// attribute ovals round their entity.
+  bool attached = false;
+  /// Its elements are not drawn (`hidden`): Barker's category sets, whose subtypes nest instead.
+  bool hidden = false;
+  /// A table kind's key area (`keyArea`): the rows stating this fact come first, above a line,
+  /// as IDEF1X draws an entity's primary key.
+  std::optional<std::string> key_area;
+  /// Only built on, never declared: `bpmn.event`, which `bpmn.start` and the other events are
+  /// built on, so `style bpmn.event { … }` reaches them all.
+  bool abstract = false;
+  /// Its elements sit on the edge of another element (`on review`): `bpmn.boundary`.
+  bool sits_on = false;
+  /// Its notation, drawn from the library's parts by its elements' facts (draw_kind); unset for a
+  /// kind drawn by `shape`.
+  /// Shared: a KindArt is copied for every element that looks its kind up.
+  std::shared_ptr<const KindDrawing> drawing;
 };
 
 using KindResolver = std::function<std::optional<KindArt>(const std::string&)>;
+/// The facts a library kind declares, its own and those of the kinds it is built on, nearest
+/// first (LibrarySet::kind_facts); empty for a kind that declares none.
+using KindFactsResolver = std::function<std::vector<FactSpec>(const std::string&)>;
 
-/// What a document's libraries give the renderer: shapes, element kinds and themes.
+/// What a row's marks column shows for `facts`: each of `marks` whose fact holds, as its text
+/// (`PK` for `key true`) or, for a fact written with a text or a mark without one, the fact's
+/// value (`AK1`), each once and joined by commas (`PK,FK`). The SVG's tables and the draw.io
+/// export's key column both write this.
+[[nodiscard]] std::string marks_text(const Facts& facts, std::span<const KindArt::Mark> marks);
+
+/// A library's notation (`notation er.chen` in a view): how it draws the library's kinds. Its
+/// resolvers answer for every library kind, the library's own drawing where the notation has none.
+struct NotationArt {
+  KindResolver kinds;
+  RelationshipKindResolver relationships;
+  /// What a relationship kind draws from its ends and facts (an ER line's crow's feet); the ends
+  /// it presets are the relationship kind's own, whatever the notation.
+  LineNotationResolver line_notations;
+  /// Whether its drawing changes which elements and lines a view draws, or where, or gives them
+  /// facts (`attached`, `hidden`, `keyArea`, `node`, `nest`, or a look for a fact a relationship
+  /// kind's `targetFacts` gives): see draw_in_notation.
+  bool redraws = false;
+};
+
+using NotationResolver = std::function<std::optional<NotationArt>(const std::string&)>;
+
+/// What a document's libraries give the renderer: shapes, element kinds, themes and relationship
+/// kinds.
 struct LibraryArt {
   LibraryArt() = default;
   LibraryArt(ShapeResolver shapes_in, KindResolver kinds_in = {},  // NOLINT: a shape resolver alone converts
-             ThemeResolver themes_in = {})
-      : shapes(std::move(shapes_in)), kinds(std::move(kinds_in)), themes(std::move(themes_in)) {}
+             ThemeResolver themes_in = {}, RelationshipKindResolver relationships_in = {},
+             RelationshipEndsResolver relationship_ends_in = {}, LineNotationResolver line_notations_in = {})
+      : shapes(std::move(shapes_in)),
+        kinds(std::move(kinds_in)),
+        themes(std::move(themes_in)),
+        relationships(std::move(relationships_in)),
+        relationship_ends(std::move(relationship_ends_in)),
+        line_notations(std::move(line_notations_in)) {}
   ShapeResolver shapes;
   KindResolver kinds;
   ThemeResolver themes;
+  RelationshipKindResolver relationships;
+  /// The libraries' notations, by `alias.name`.
+  NotationResolver notations;
+  /// The ends a library's relationship kinds preset (`uml.composes`'s composite source).
+  RelationshipEndsResolver relationship_ends;
+  /// What a library's relationship kinds draw from ends and facts (`er.relates`'s crow's feet).
+  LineNotationResolver line_notations;
+  /// The facts a library's kinds declare, with their defaults (a category set's `overlap`).
+  KindFactsResolver kind_facts;
+  /// The line kinds a line drawn on the canvas between kinds of elements becomes (`connects`).
+  std::vector<LineConnection> line_connections;
 };
+
+/// The art a view draws with: `art` with its kinds drawn the way the view's `notation` says, when
+/// it names a notation `art` has; else `art` as it is.
+[[nodiscard]] LibraryArt notation_art(const LibraryArt& art, const std::optional<std::string>& notation);
+
+/// What the view's notation changes about the elements and lines it draws, from `art` (its
+/// notation_art): a line kind drawn as a node between its ends (`node`, Chen's diamond), an element
+/// kind drawn outside its parent and joined to it by a line (`attached`, Chen's attribute ovals),
+/// a line's source drawn inside its target and the line not drawn (`nest`, Barker's subtypes), a
+/// kind left out (`hidden`), the rows of a table's key area first (`keyArea`), and a fact a line
+/// gives its target (`targetFacts`: an identifying line's weak entity). What it adds has ids and
+/// kinds for which drawn_only() holds. Nothing changes for a view without a notation, or with one
+/// that does not draw in these ways (notation_redraws). Hosts call it after resolving the view,
+/// before layout and rendering.
+void draw_in_notation(ResolvedView& view, const LibraryArt& art);
+
+/// Whether `id` names an element or line draw_in_notation added (it starts with `~`, which no
+/// document can write): the canvas cannot move, edit or select it as part of the model.
+[[nodiscard]] bool drawn_only(std::string_view id);
+
+/// Whether the view's notation (`notation` in `art`) draws in draw_in_notation's ways (NotationArt::
+/// redraws). The draw.io export, which writes the model's elements and lines, then writes the
+/// library's own drawing.
+[[nodiscard]] bool notation_redraws(const LibraryArt& art, const std::optional<std::string>& notation);
 
 struct RenderOptions {
   const Theme* theme = nullptr;  ///< theme_for(view) when null
@@ -120,6 +305,14 @@ struct RenderOptions {
   KindResolver kinds;
   /// Library themes (`theme alias.name`).
   ThemeResolver themes;
+  /// Library relationship kinds (`-[alias.kind]->`); kinds it does not resolve draw plain lines.
+  RelationshipKindResolver relationships;
+  /// The ends library relationship kinds preset; without it, a line's ends are what it says.
+  RelationshipEndsResolver relationship_ends;
+  /// What library relationship kinds draw from ends and facts; without it, multiplicities are text.
+  LineNotationResolver line_notations;
+  /// The facts library kinds declare; without it, a category set draws no marks its facts give.
+  KindFactsResolver kind_facts;
 };
 
 /// A relationship line drawn with `style` straight across a `width` × `height` box, ends and
@@ -127,8 +320,63 @@ struct RenderOptions {
 /// from 4 to `width` − 4, so the box should be wider than 8.
 std::string line_sample_svg(const Style& style, double width, double height, const Theme& theme = default_theme());
 
+/// The kind a relationship's kind comes down to (through the declared `kinds`), as its library
+/// names it whatever the alias `libraries` give it: `uml.imports`. Empty without a kind.
+std::string relationship_notation(const Relationship& r, const std::vector<KindDef>& kinds,
+                                  const std::optional<std::vector<LibraryUse>>& libraries);
+
+/// A relationship's classifiers on one line, as they are drawn on its line, under its label or in
+/// its place: in angle quotes when its kind is a UML one (`notation`, from relationship_notation),
+/// after the kind's keyword if it has one (`«deploy, secure»` on a `uml.deploys`), and `[HTTPS]`
+/// otherwise. Nullopt when there is nothing to write.
+std::optional<std::string> relationship_classifier_line(const Relationship& r, std::string_view notation);
+std::optional<std::string> relationship_classifier_line(const Relationship& r, const std::vector<KindDef>& kinds,
+                                                        const std::optional<std::vector<LibraryUse>>& libraries);
+
 /// The base shape drawn for a `shape` value and element kind.
 std::string base_shape(const std::optional<std::string>& shape, const std::string& kind);
+/// The look an element's kind gives it, under its style blocks: its library kind's style (a UML
+/// interface's plain name), then the style of each declared kind it comes from (an element from a
+/// resolved view, see apply_declared_kind), the kind's own over its base's.
+Style kind_style(const std::vector<KindDef>& kinds, const Element& element, const KindResolver& library = {});
+/// The same, with the element's library kind already looked up (library_kind).
+Style kind_style(const std::vector<KindDef>& kinds, const Element& element, const std::optional<KindArt>& library);
+/// The library kind an element is (`uml.class`, `b.task`), or nothing for other kinds. Callers
+/// look it up once and pass it to with_kind, notation_of and outline_of.
+std::optional<KindArt> library_kind(const Element& element, const KindResolver& library);
+/// Whether an element's name is drawn: not when its library kind hides names (a UML initial
+/// node, a fork) and the element was given no name, which leaves the last part of its id.
+bool shows_name(const Element& element, const KindArt* kind);
+/// What each library kind is built on (its KindArt::base), for kind_lineage: `bpmn.task` for
+/// `bpmn.user_task`. Empty without a resolver.
+KindBaseResolver kind_bases(const KindResolver& library);
+/// The kind an element's notation is drawn by: its library kind as the library names it
+/// (`uml.class`, see KindArt::notation), else the kind as written.
+const std::string& notation_of(const Element& element, const std::optional<KindArt>& kind);
+const std::string& notation_of(const Element&, std::optional<KindArt>&&) = delete;  // would dangle
+std::string notation_of(const Element& element, const KindResolver& library);
+/// The base shape an element's outline is, for edge clipping and exporters: its base shape, or for
+/// a library shape the outline of the kind it draws (`bpmn.start_event` is an `ellipse`).
+/// `element` is as written; `kind` is its library_kind, or nothing when the caller has not looked
+/// it up (it then is, only if the element's own library shape names no kind).
+std::string outline_of(const Element& element, const std::optional<KindArt>& kind, const KindResolver& library);
+/// The built-in element kinds (`person`, `system`, `container`, …), in the reference's order.
+const std::vector<std::string>& builtin_kinds();
+/// The base shape a built-in kind draws when it sets no `shape`; nullopt for any other kind.
+std::optional<std::string> kind_shape(std::string_view kind);
+/// Whether `name` is a base shape (`rect`, `cylinder`, …).
+bool is_base_shape(std::string_view name);
+/// The base shapes, in the reference's order.
+const std::vector<std::string>& base_shapes();
+/// The style keys DiaDraw reads on relationships (an element's are `element_style_keys`, in the
+/// model). Other keys are kept, so draw.io styles pass through.
+const std::vector<std::string>& relationship_style_keys();
+/// The keys a note's, a text's or a box's look takes: what decoration_paint and decoration_text read.
+const std::vector<std::string>& decoration_style_keys();
+/// Whether a style key takes a number (or, for an on/off key, `1`/`0`).
+bool numeric_style_key(std::string_view key);
+/// Whether a style key is on or off (`dashed`, `rounded`, `endFill`, …).
+bool boolean_style_key(std::string_view key);
 /// The style keys that change a base shape's outline (draw.io's names and defaults). Unset, each
 /// shape keeps DiaDraw's own look.
 struct ShapeParams {
@@ -139,7 +387,8 @@ struct ShapeParams {
   /// as DiaDraw's own cube, which without a size too is 15% of the box deep.
   std::string direction;
   /// A folder's square tab (`tabWidth`, `tabHeight`, `tabPosition` left or right); without
-  /// either size the folder has DiaDraw's slanted tab.
+  /// either size the folder has DiaDraw's slanted tab. A frame's name tab takes the same two
+  /// sizes (draw.io's `width` and `height` of a umlFrame); without them it fits the name.
   std::optional<double> tab_width, tab_height;
   std::string tab_position;
   /// A module's two jetties on its left edge (`jettyWidth`, `jettyHeight`).
@@ -148,6 +397,9 @@ struct ShapeParams {
   /// box. `lifelineDashed=0` draws its line solid.
   std::string participant;
   bool lifeline_dashed = true;
+  /// A frame's `bodyFill` (draw.io's swimlaneFillColor): the colour of its body, behind the tab,
+  /// as an SVG attribute value. Empty or `none`: the body is unfilled.
+  std::string body_fill;
 };
 
 /// The shape parameters an inline style (or style block) sets.
@@ -159,6 +411,14 @@ std::string shape_svg(const std::string& shape, const Box& b, const std::string&
 
 /// Approximate text width without a font: average glyph widths of a proportional sans font.
 double text_width(std::string_view text, double font_size);
+
+/// The limits a flowchart loop drawn on `box` has round its body: the begin limit at its top and
+/// the end limit at its bottom, centred, each as wide as `name` needs at `font_size` and no wider
+/// than the loop.
+struct LoopLimits {
+  Box begin, end;
+};
+LoopLimits loop_limits(const Box& box, std::string_view name, double font_size);
 /// Splits text into lines that fit `width`; explicit newlines always break.
 std::vector<std::string> wrap_text(std::string_view content, double width, double font_size);
 
@@ -166,6 +426,7 @@ std::vector<std::string> wrap_text(std::string_view content, double width, doubl
 Measure create_measure(const Theme& theme = default_theme(), ShapeResolver shapes = {}, KindResolver kinds = {});
 
 /// An element as a library kind draws it: the kind's shape when the element has none.
+Element with_kind(const Element& element, const std::optional<KindArt>& kind);
 Element with_kind(const Element& element, const KindResolver& kinds);
 
 /// The pieces of a rendered diagram, for hosts that wrap it in their own `<svg>`.

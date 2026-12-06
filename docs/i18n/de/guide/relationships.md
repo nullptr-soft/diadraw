@@ -8,7 +8,7 @@ model {
   shop = system "Shop" {
     web = container "Web app"
     db  = container "Orders DB"
-    web -> db "writes" tech "SQL"
+    web -> db "writes" classifier "SQL"
   }
   customer -> shop.web "places order"
 }
@@ -16,13 +16,16 @@ model {
 
 ## Pfeile
 
-| Pfeil | Darstellung | Typische Verwendung |
-| --- | --- | --- |
-| `->` | durchgezogene Linie mit einer Pfeilspitze | Aufruf, Anfrage, Abhängigkeit |
-| `-->` | gestrichelte Linie | asynchroner oder indirekter Fluss |
-| `<->` | Pfeilspitzen an beiden Enden | wechselseitiger Austausch |
+| Pfeil               | Darstellung                               | Typische Verwendung           |
+| ------------------- | ----------------------------------------- | ----------------------------- |
+| `->`                | durchgezogene Linie mit einer Pfeilspitze | Aufruf, Anfrage, Abhängigkeit |
+| `->>`               | gestrichelte Linie (die Art `async`)      | asynchroner Fluss             |
+| `<->`               | Pfeilspitzen an beiden Enden              | wechselseitiger Austausch     |
+| `-[uml.inherits]->` | in der Notation der Beziehungsart         | was die Linie in UML bedeutet |
 
-Nach dem Ziel können eine Beschriftung und wie bei Elementen `tech`, `tag`, `style` und `prop` folgen. Auf der Linie zeigt das Diagramm die Beschriftung und die Technologie an.
+Die Art in `-[…]->` sagt, was die Linie bedeutet, und bringt ihre Notation mit: `inherits` der uml-Bibliothek zeichnet ein hohles Dreieck, `composes` eine gefüllte Raute. `->>` ist kurz für `-[async]->`, `<-[art]->` hat Pfeilspitzen an beiden Enden. Siehe [Beziehungsarten](../dsl.md#beziehungsarten). Im Modell ist `-->` ein Fehler: schreibe `->>` für einen asynchronen Fluss oder `->` für einen einfachen Pfeil. In einem Szenario ist `-->` eine Antwort (siehe [Szenarien](../dsl.md#szenarien)).
+
+Nach dem Ziel können eine Beschriftung und wie bei Elementen `classifier`, `tag`, `style` und `prop` folgen. Auf der Linie zeigt das Diagramm die Beschriftung und die Klassifikatoren an.
 
 ## Linienenden und Linienstile
 
@@ -30,7 +33,9 @@ Der Pfeil bestimmt das übliche Aussehen einer Linie. Für andere Darstellungen 
 
 ## Endpunkte und Ports
 
-Ein Endpunkt ist ein Element. Schreibe es so, wie du es vom Deklarationsort der Beziehung aus ansprichst: `web` innerhalb von `shop { … }`, `shop.web` überall. Deklariert das Element einen Port (`api = container { port http north }`), schließt `api.http` die Linie an diesen Port an.
+Ein Endpunkt ist ein Element. Schreibe es so, wie du es vom Deklarationsort der Beziehung aus ansprichst: `web` innerhalb von `shop { … }`, `shop.web` überall. Ein Port ist ein Kind der Art `port` (`api = container { http = port }`), also schließt `api.http` die Linie an diesen Port an, ein kleines Quadrat auf dem Rand von `api`. Ein Stilblock setzt ihn auf eine Seite: `style api.http { side north }` (siehe [Ports](../dsl.md#ports)).
+
+Um einen Port auf der Zeichenfläche hinzuzufügen, wähle das Element aus und dann **Bearbeiten > Port hinzufügen** (in der Web-App **Hinzufügen… > Port am ausgewählten Element**). Der neue Port wird in den Rumpf des Elements geschrieben (`port1 = port "New port"`) und ausgewählt, sodass du ihn im Inspektor umbenennen kannst. Ein Port enthält nichts, also bekommt ein Port keinen eigenen. Der Stileditor eines Ports hat eine **Seite**: die Seite seines Besitzers, auf der er sitzt, oder **Von seiner Linie**, damit seine erste Linie entscheidet (ohne Linie die Westseite).
 
 ## Eine Linie neu verbinden
 
@@ -39,16 +44,16 @@ Um eine Linie auf ein anderes Element zeigen zu lassen, wähle sie per Klick aus
 Der Text ändert sich nur an der Stelle, an der dieses Ende steht:
 
 ```
-web -> legacy "REST" tech "HTTPS"  // being migrated
+web -> legacy "REST" classifier "HTTPS"  // being migrated
 ```
 
 wird nach dem Ziehen der Pfeilspitze von Legacy API auf API zu
 
 ```
-web -> api "REST" tech "HTTPS"  // being migrated
+web -> api "REST" classifier "HTTPS"  // being migrated
 ```
 
-Beschriftung, `tech`, Tags, Kommentare und Pfeil bleiben unverändert. Das neue Ende erhält den kürzesten Namen, der das Element vom Deklarationsort der Linie aus erreicht: `api` innerhalb von `shop { … }`, `shop.api` außerhalb. Ist es ausnahmsweise von dort aus unter keinem Namen erreichbar (etwa weil innerhalb von `shop` das Element `shop.db` ein übergeordnetes `db` auf oberster Ebene verdeckt), wird die Datei stattdessen neu formatiert. Die Statuszeile weist darauf hin.
+Beschriftung, `classifier`, Tags, Kommentare und Pfeil bleiben unverändert. Das neue Ende erhält den kürzesten Namen, der das Element vom Deklarationsort der Linie aus erreicht: `api` innerhalb von `shop { … }`, `shop.api` außerhalb. Ist es ausnahmsweise von dort aus unter keinem Namen erreichbar (etwa weil innerhalb von `shop` das Element `shop.db` ein übergeordnetes `db` auf oberster Ebene verdeckt), wird die Datei stattdessen neu formatiert. Die Statuszeile weist darauf hin.
 
 Gut zu wissen:
 
@@ -60,11 +65,17 @@ Gut zu wissen:
 
 Was mit der ID der Linie und den Verweisen darauf passiert, hängt davon ab, ob sie einen Namen hat. Der nächste Abschnitt erklärt die IDs, danach folgt, [wie sich das Neuverbinden auf IDs auswirkt](#wie-sich-das-neuverbinden-auf-ids-auswirkt).
 
+## Eine Linie als Konnektoren zeichnen
+
+Eine lange Linie, oder eine, die das ganze Diagramm durchquert, kann stattdessen als Paar kleiner beschrifteter Kreise gezeichnet werden: einer an der Quelle mit einer kurzen Linie hinein, einer am Ziel mit einer kurzen Linie heraus. Wähle die Linie aus und dann **Bearbeiten > Als Konnektoren zeichnen…** (in der Web-App die Schaltfläche **Konnektoren…**). Gib die Beschriftung ein, die beide Kreise teilen, etwa `A`; der Dialog schlägt eine vor, die kein anderer Konnektor der Ansicht hat. Die Ansicht erhält `connector "A" a -> b`, und eine `route` der Linie dort entfällt, da Konnektoren keine Knickpunkte haben. Wählst du den Befehl erneut, änderst du die Beschriftung. **Bearbeiten > Als Linie zeichnen** (in der Web-App eine leere Beschriftung) zeichnet sie wieder als eine Linie.
+
+Konnektoren gehören zur Ansicht: Die Linie bleibt im Modell und in jeder anderen Ansicht, wie sie ist. Eine Sequenzansicht zeichnet Schritte, keine Linien, also auch keine Konnektoren. Siehe [Konnektoren](../dsl.md#konnektoren).
+
 ## Beziehungs-IDs
 
 Jede Beziehung hat eine ID. Sie erscheint nicht im Diagramm, aber andere Teile von DiaDraw verwenden sie, um eine bestimmte Linie anzusprechen:
 
-- **Manuelle Linienführung.** Wenn du [Knickpunkte einer Linie ziehst](fixed-views.md#linien-knicken) oder ein draw.io-Diagramm importierst, wird die Linienform in der Ansicht als `route "<id>" via …` gespeichert.
+- **Manuelle Linienführung.** Wenn du [Knickpunkte einer Linie ziehst](fixed-views.md#linien-knicken) oder ein draw.io-Diagramm importierst, wird die Linienform in der Ansicht als `route` gespeichert. Sie nennt die Linie über ihren Namen (`route calls via …`) oder sonst über ihre Enden (`route web -> db via …`), so wie `pin` Elemente angibt (siehe [Routen über Namen](#routen-über-namen)).
 - **Änderungen auf der Zeichenfläche.** Auswahl, Umbeschriften und Löschen einer Linie erfolgen über ihre ID. Dasselbe gilt für die kleinen Textänderungen, die die Zeichenfläche in deine Datei zurückschreibt.
 - **Exportiertes SVG.** Jede Linie wird als `<g class="dd-edge" data-id="<id>">` gezeichnet. So kann eine Webseite, ein Test oder ein Stylesheet sie finden, etwa um `[data-id="checkout"]` hervorzuheben.
 - **Reviews.** Mit stabiler ID zeigt ein Diff „diese Linie führt jetzt woandershin“, statt eine entfernte und eine hinzugefügte Linie zu zeigen.
@@ -78,7 +89,7 @@ Das ist praktisch, aber die ID folgt den Endpunkten. Sie ändert sich, wenn du:
 - **die Linie neu verbindest**: Aus `web -> legacy` wird `web -> api`, also ändert sich die ID von `web->legacy` in `web->api`;
 - **eine frühere parallele Linie löschst**: Bei `order -> billing` und einem zweiten `order -> billing` wird nach dem Löschen der ersten Linie die zweite von `order->billing#2` in `order->billing` umnummeriert.
 
-Änderst du die Endpunkte im Text, funktionieren Verweise auf die alte ID nicht mehr. Eine `route`, die sie nennt, wird als `Unknown relationship` gemeldet, und die von Hand gesetzten Knickpunkte gehen verloren. Beim Neuverbinden auf der Zeichenfläche erledigt DiaDraw die Anpassung für dich (siehe unten).
+Eine `route` nennt eine unbenannte Linie über ihre Enden, nicht über diese ID. Bearbeitest du den Text, bleibt sie also gültig, solange die Enden und die Reihenfolge der Linien gleich bleiben. Was die Linie von außerhalb der Datei über ihre ID findet, etwa im exportierten SVG, sieht die neue ID.
 
 ### Benannte Beziehungen
 
@@ -90,11 +101,11 @@ model {
   api    = container "API"
   legacy = container "Legacy API"
 
-  calls = web -> legacy "REST" tech "HTTPS"
+  calls = web -> legacy "REST" classifier "HTTPS"
 }
 
 view main {
-  route "calls" via 200, 80
+  route calls via 200, 80
 }
 ```
 
@@ -102,7 +113,7 @@ Jetzt lautet die ID dauerhaft `calls`. Änderst du die Linie zu `calls = web -> 
 
 ```
 order -> billing "charge"
-refund = order -> billing "refund" tag "async"
+refund = order ->> billing "refund"
 order -> billing "audit"
 ```
 
@@ -113,7 +124,22 @@ Regeln für Namen:
 - Ein Name ist ein Bezeichner (Buchstaben, Ziffern und `_`, aber keine Ziffer am Anfang).
 - Er gilt genau wie geschrieben, auch innerhalb eines Elements. `writes = web -> db` in `shop { … }` hat die ID `writes`, nicht `shop.writes`.
 - Er muss unter den Beziehungen eindeutig sein; ein zweites `x = …` ist ein Fehler. Er darf mit dem Namen eines Elements übereinstimmen, da Elemente und Beziehungen getrennte IDs haben.
-- Auch Wörter wie `group`, `port` oder `layout` sind gültige Namen. Am Pfeil erkennt DiaDraw, dass die Zeile eine Beziehung ist.
+- Auch Wörter wie `group` oder `layout` sind gültige Namen. Am Pfeil erkennt DiaDraw, dass die Zeile eine Beziehung ist. Der Name einer Art, etwa `port` oder `queue`, ist es nicht.
+
+### Routen über Namen
+
+Eine `route` kann ihre Linie auf zwei Arten angeben:
+
+```
+view main of shop {
+  layout fixed
+  route web -> db via 200, 80        // the line from web to db
+  route web -> db #2 via 220, 120    // the second line from web to db
+  route calls via 240, 160           // a named relationship
+}
+```
+
+Die Enden werden wie bei jedem anderen Hinweis im Geltungsbereich der Ansicht aufgelöst; `web` in `view … of shop` ist also `shop.web`. `#2` zählt die Linien von `web` nach `db` in Deklarationsreihenfolge, benannte eingeschlossen, und eine `<->`-Linie zählt in beiden Richtungen. Benennst du ein Element um, werden auch die Enden in der Route umbenannt, und beim Ziehen von Knickpunkten auf der Zeichenfläche bleibt der Kopf der Route so, wie du ihn geschrieben hast. Findet die Route keine Linie, ist das ein Fehler, der sagt, wie viele Linien es gibt oder dass die Linie in die andere Richtung verläuft. Die Zeichenfläche schreibt den Namen einer Linie, wenn sie einen hat, sonst ihre Enden. Die ID in Anführungszeichen, `route "web->db"`, war die alte Schreibweise: Sie ist ein Fehler, der die zu schreibende Route zeigt.
 
 ### Wann sich ein Name lohnt
 
@@ -130,9 +156,9 @@ Trifft nichts davon zu, lass sie unbenannt: Die abgeleitete ID genügt und der T
 
 Wenn du eine Linie auf der Zeichenfläche neu verbindest:
 
-- **Eine benannte Linie behält ihren Namen.** Aus `calls = web -> legacy` wird `calls = web -> api`, und `route "calls" …` gilt weiterhin.
-- **Eine unbenannte Linie erhält die ID ihrer neuen Endpunkte.** Aus `web->legacy` wird `web->api`. Jede `route` mit der alten ID wird auf die neue umgeschrieben, sodass die Knickpunkte bei der Linie bleiben.
-- **Parallele Linien werden umnummeriert und ihre Routen angepasst.** Gibt es zwei unbenannte `order -> billing`-Linien und du verbindest die erste neu mit `ledger`, wird die zweite von `order->billing#2` zu `order->billing`. Die Route der ersten Linie wird auf `order->ledger` umgeschrieben, die der zweiten auf `order->billing`. Keine Route landet auf der jeweils anderen Linie. Umgekehrt gilt dasselbe: Verschiebst du eine Linie auf ein Elementpaar, das schon durch eine später deklarierte Linie verbunden ist, erhält diese spätere Linie `#2`.
+- **Eine benannte Linie behält ihren Namen.** Aus `calls = web -> legacy` wird `calls = web -> api`, und `route calls …` gilt weiterhin.
+- **Eine unbenannte Linie erhält die ID ihrer neuen Endpunkte.** Aus `web->legacy` wird `web->api`. Ihre `route web -> legacy …` wird zu `route web -> api …` umgeschrieben, sodass die Knickpunkte bei der Linie bleiben.
+- **Parallele Linien werden umnummeriert und ihre Routen angepasst.** Gibt es zwei unbenannte `order -> billing`-Linien und du verbindest die erste neu mit `ledger`, wird die zweite von `order->billing#2` zu `order->billing`. Die Route der ersten Linie wird zu `route order -> ledger` umgeschrieben, die der zweiten von `route order -> billing #2` zu `route order -> billing`. Keine Route landet auf der jeweils anderen Linie. Umgekehrt gilt dasselbe: Verschiebst du eine Linie auf ein Elementpaar, das schon durch eine später deklarierte Linie verbunden ist, erhält diese spätere Linie `#2`.
 - **Die Linie bleibt ausgewählt**, jetzt unter ihrer neuen ID.
 
 Beim Neuverbinden behält eine Route ihre Knickpunkte. Weil sie für die alten Enden gezeichnet wurden, kann die Linie jetzt einen Umweg machen. Verschiebe die Knickpunkte erneut oder lösche die `route`-Zeile aus der Ansicht, damit das Layout die Linie führt.

@@ -1,0 +1,22 @@
+ok   connectors user->shop
+ok   connectors user->shop P1
+ok   draw-line user->shop
+FAIL draw-line user->shop
+FAIL connectors nowhere
+ok   undo
+--- text
+// a comment that must survive
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  db = database "Orders"
+  user -> shop "browses"
+}
+
+view main {
+  include *
+  layout layered direction down
+  connector "P1" user -> shop
+}
+--- status
+

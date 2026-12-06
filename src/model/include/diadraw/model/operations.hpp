@@ -48,7 +48,7 @@ struct ChangeElementId {
   std::optional<std::string> name;
   bool operator==(const ChangeElementId&) const = default;
 };
-/// Sets what an element says about itself, as a canvas inspector edits it: kind, name, `tech`,
+/// Sets what an element says about itself, as a canvas inspector edits it: kind, name, `classifier`s,
 /// `shape`, `tag`s, `description`, `style` and `prop`s, all taken from `element`. Its id, parent,
 /// group and ports are where it sits in the model and must match the existing element's.
 struct UpdateElement {
@@ -79,7 +79,7 @@ struct SetRelationshipLabel {
   std::optional<std::string> label;
   bool operator==(const SetRelationshipLabel&) const = default;
 };
-/// Sets what a relationship says about itself, as a canvas inspector edits it: label, `tech`,
+/// Sets what a relationship says about itself, as a canvas inspector edits it: label, `classifier`s,
 /// arrow (line and direction), `tag`s, `style` and `prop`s, all taken from `relationship`. Its id
 /// and endpoints must match the existing relationship's.
 struct UpdateRelationship {
@@ -181,6 +181,12 @@ struct SetTheme {
   std::optional<std::string> theme;
   bool operator==(const SetTheme&) const = default;
 };
+/// Sets or clears a view's `notation` (`alias.name`).
+struct SetNotation {
+  ViewId view;
+  std::optional<std::string> notation;
+  bool operator==(const SetNotation&) const = default;
+};
 /// Declares a theme (`theme brand extends dark { … }`) at `index` in `model.themes`; appends when
 /// absent. The name must be free and not a built-in theme's.
 struct AddTheme {
@@ -192,10 +198,25 @@ struct RemoveTheme {
   std::string name;
   bool operator==(const RemoveTheme&) const = default;
 };
-/// Replaces a declared theme's `extends`, keys and node colours; its name stays.
+/// Replaces a declared theme's `extends`, keys and rules; its name stays.
 struct UpdateTheme {
   ThemeDef theme;
   bool operator==(const UpdateTheme&) const = default;
+};
+/// Adds a scenario. Its id is free among elements and scenarios, and its steps name elements.
+struct AddScenario {
+  Scenario scenario;
+  bool operator==(const AddScenario&) const = default;
+};
+/// Removes a scenario and the views that draw it.
+struct RemoveScenario {
+  ElementId id;
+  bool operator==(const RemoveScenario&) const = default;
+};
+/// Replaces a scenario's name and steps; its id stays.
+struct ReplaceScenario {
+  Scenario scenario;
+  bool operator==(const ReplaceScenario&) const = default;
 };
 /// Applied atomically: all steps or none.
 struct Batch {
@@ -211,8 +232,9 @@ struct Operation
                    op::UpdateRelationship, op::RenameRelationships, op::AddGroup, op::RemoveGroup,
                    op::AddView, op::RemoveView, op::RenameView, op::ReplaceView, op::SetLayout, op::AddHint,
                    op::RemoveHint, op::ReplaceHint, op::UseLibrary, op::UnuseLibrary, op::AddStyleRule,
-                   op::RemoveStyleRule, op::UpdateStyleRule, op::SetTheme, op::AddTheme,
-                   op::RemoveTheme, op::UpdateTheme, op::Batch> {
+                   op::RemoveStyleRule, op::UpdateStyleRule, op::SetTheme, op::SetNotation, op::AddTheme,
+                   op::RemoveTheme, op::UpdateTheme, op::AddScenario, op::RemoveScenario,
+                   op::ReplaceScenario, op::Batch> {
   using variant::variant;
   bool operator==(const Operation& o) const {
     return static_cast<const variant&>(*this) == static_cast<const variant&>(o);
@@ -228,6 +250,11 @@ struct ApplyResult {
 
 /// `name` or `alias.name`, each `[A-Za-z_][A-Za-z0-9_]*`: how kinds and shapes are written.
 bool is_qualified_name(std::string_view s);
+/// Whether `s` names something of a library: `alias.name`, exactly two names (a notation).
+[[nodiscard]] bool is_library_ref(std::string_view s);
+/// A name a line is declared with (`enrol = a -> b`), which an end or an `on` can name: one
+/// `[A-Za-z_][A-Za-z0-9_]*`, unlike a derived id such as `a->b`.
+bool is_line_name(std::string_view s);
 
 /// Why a style cannot be written inline (`style "k=v;k"`), as updating an element or a
 /// relationship requires (a key empty or holding `=` or `;`, a value holding `;`), or nothing.
@@ -237,10 +264,34 @@ std::optional<std::string> inline_style_problem(const Style& style);
 /// key that is not a name, an empty tag), or nothing; adding or updating one checks this.
 std::optional<Error> style_rule_problem(const StyleRule& rule);
 
+/// Why `element` cannot be attached to what its `on` names in `model`: itself or what it
+/// contains, an element that does not exist, or one attached to `element` already. Nothing when
+/// it can, or when it has no `on`. Adding and updating an element refuse with this message.
+std::optional<std::string> attachment_problem(const Model& model, const Element& element);
+/// Why `element`'s compartments cannot be stored: one whose name is not a compartment's, one with
+/// no lines, or one named twice. Adding and updating an element refuse with this message.
+[[nodiscard]] std::optional<std::string> compartments_problem(const Element& element);
+
+/// What `membership_problem` checks the groups of: an element or a relationship.
+enum class Member { Element, Line };
+
+/// Why `member_of` cannot be the groups of the element or line `id` (`in finance europe`): a
+/// group that is not an element of `model`, the element itself or what it contains (when `member`
+/// is Member::Element), a port (which holds nothing), a group named twice, or two top-level groups
+/// named like clauses (`source`, `tag`), of which only one can be written. Nothing when every group
+/// is fine. Adding and updating an element or a relationship refuse with this message.
+[[nodiscard]] std::optional<std::string> membership_problem(const Model& model, std::string_view id,
+                                                            const std::vector<ElementId>& member_of, Member member);
+
 /// Applies an operation to a copy of the model. The input is never changed.
 Result<ApplyResult> apply_operation(const Model& model, const Operation& operation);
 
+/// Whether the caller keeps the inverse. One that throws it away (the lowering, which applies an
+/// operation per declaration) gets one that is only good enough to remove what was added, which
+/// spares a scan of every style block per add.
+enum class Inverse { Exact, Discarded };
+
 /// Applies an operation in place and returns its inverse. On error the model is unchanged.
-Result<Operation> apply_in_place(Model& model, const Operation& operation);
+Result<Operation> apply_in_place(Model& model, const Operation& operation, Inverse inverse = Inverse::Exact);
 
 }  // namespace dd

@@ -19,17 +19,17 @@ const std::string kSource = R"(model {
   shop = system "Shop" {
     web = container "Web app"
     db  = container "Orders DB"
-    web -> db "writes" tag "sql" tech "JDBC" prop "pool" "8"  // hot path
+    web -> db "writes" tag "sql" classifier "JDBC" prop "pool" "8"  // hot path
   }
   customer -> shop.web
-  calls = customer -> shop.web "browses" style "stroke=#f00"
+  calls = customer -> shop.web "browses" style "stroke=#f00" prop "drawio.id" "7"
   customer -> shop.web "pays"
 }
 
 view main {
   include *
-  route "customer->shop.web#2" via 10, 20
-  route "calls" via 30, 40
+  route customer -> shop.web #3 via 10, 20
+  route calls via 30, 40
 }
 )";
 
@@ -70,24 +70,28 @@ SourceUpdate inspect(const Relationship& after, const std::optional<std::string>
 
 TEST(UpdateRelationship, ChangesOnlyTheClausesThatChanged) {
   Relationship r = relationship(kSource, "shop.web->shop.db");
-  r.technology = "R2DBC";
+  r.classifiers = {"R2DBC"};
   auto u = update(op::UpdateRelationship{r});
   EXPECT_TRUE(u.minimal);
   ASSERT_EQ(u.edits.size(), 1u);
-  EXPECT_EQ(u.edits[0].insert, "tech \"R2DBC\"");
+  EXPECT_EQ(u.edits[0].insert, "classifier \"R2DBC\"");
   EXPECT_EQ(line_of(u.source, "web -> db"),
-            R"(    web -> db "writes" tag "sql" tech "R2DBC" prop "pool" "8"  // hot path)");
+            R"(    web -> db "writes" tag "sql" classifier "R2DBC" prop "pool" "8"  // hot path)");
   EXPECT_EQ(*u.result.model.relationships.find(r.id), r);
 }
 
 TEST(UpdateRelationship, ChangesTheArrowWhereItIsWritten) {
   Relationship r = relationship(kSource, "shop.web->shop.db");
-  r.line = LineStyle::Dashed;
+  r.kind = "async";
   auto u = update(op::UpdateRelationship{r});
   EXPECT_TRUE(u.minimal);
-  EXPECT_EQ(line_of(u.source, "web --> db"),
-            R"(    web --> db "writes" tag "sql" tech "JDBC" prop "pool" "8"  // hot path)");
-  r.line = LineStyle::Solid;
+  EXPECT_EQ(line_of(u.source, "web ->> db"),
+            R"(    web ->> db "writes" tag "sql" classifier "JDBC" prop "pool" "8"  // hot path)");
+  r.kind = "store";
+  u = update(op::UpdateRelationship{r});
+  EXPECT_TRUE(u.minimal);
+  EXPECT_NE(u.source.find("    web -[store]-> db \"writes\""), std::string::npos);
+  r.kind.reset();
   r.bidirectional = true;
   u = update(op::UpdateRelationship{r});
   EXPECT_TRUE(u.minimal);
@@ -97,24 +101,24 @@ TEST(UpdateRelationship, ChangesTheArrowWhereItIsWritten) {
 TEST(UpdateRelationship, AddsALabelAfterTheTargetAndNewClausesAtTheEnd) {
   Relationship r = relationship(kSource, "customer->shop.web");
   r.label = "visits";
-  r.technology = "HTTPS";
+  r.classifiers = {"HTTPS"};
   r.tags = {"public"};
   auto u = update(op::UpdateRelationship{r});
   EXPECT_TRUE(u.minimal);
   EXPECT_EQ(line_of(u.source, "  customer -> shop.web"),
-            R"(  customer -> shop.web "visits" tech "HTTPS" tag "public")");
+            R"(  customer -> shop.web "visits" classifier "HTTPS" tag "public")");
 
   // With clauses already there, the label still goes right after the target.
   Relationship db = relationship(kSource, "shop.web->shop.db");
   db.label.reset();
   u = update(op::UpdateRelationship{db});
   EXPECT_TRUE(u.minimal);
-  EXPECT_EQ(line_of(u.source, "web -> db"), R"(    web -> db tag "sql" tech "JDBC" prop "pool" "8"  // hot path)");
+  EXPECT_EQ(line_of(u.source, "web -> db"), R"(    web -> db tag "sql" classifier "JDBC" prop "pool" "8"  // hot path)");
   db.label = "reads";
   u = update(op::UpdateRelationship{db}, u.source);
   EXPECT_TRUE(u.minimal);
   EXPECT_EQ(line_of(u.source, "web -> db"),
-            R"(    web -> db "reads" tag "sql" tech "JDBC" prop "pool" "8"  // hot path)");
+            R"(    web -> db "reads" tag "sql" classifier "JDBC" prop "pool" "8"  // hot path)");
 }
 
 TEST(UpdateRelationship, RemovesClausesAndRewritesStyleAndProps) {
@@ -123,16 +127,18 @@ TEST(UpdateRelationship, RemovesClausesAndRewritesStyleAndProps) {
   r.properties.set("retries", "3");
   auto u = update(op::UpdateRelationship{r});
   EXPECT_TRUE(u.minimal);
-  EXPECT_EQ(line_of(u.source, "calls ="), R"(  calls = customer -> shop.web "browses" prop "retries" "3")");
+  EXPECT_EQ(line_of(u.source, "calls ="),
+            R"(  calls = customer -> shop.web "browses" prop "drawio.id" "7" prop "retries" "3")");
 
   Relationship db = relationship(kSource, "shop.web->shop.db");
   db.tags.clear();
   db.properties.set("pool", "16");
+  db.properties.set("drawio.id", "6");
   db.style = Style{{"dashed", "1"}};
   u = update(op::UpdateRelationship{db});
   EXPECT_TRUE(u.minimal);
   EXPECT_EQ(line_of(u.source, "web -> db"),
-            R"(    web -> db "writes" tech "JDBC" prop "pool" "16" style "dashed=1"  // hot path)");
+            R"(    web -> db "writes" classifier "JDBC" prop "pool" "16" style "dashed=1" prop "drawio.id" "6"  // hot path)");
 }
 
 TEST(UpdateRelationship, UndoesWithItsInverseAndRefusesToReconnect) {
@@ -147,7 +153,7 @@ TEST(UpdateRelationship, UndoesWithItsInverseAndRefusesToReconnect) {
   EXPECT_EQ(undone->model, model);
 
   Relationship moved = *model.relationships.find("calls");
-  moved.target = {"shop.db", std::nullopt};
+  moved.target = {"shop.db"};
   EXPECT_FALSE(apply_operation(model, op::UpdateRelationship{moved}).ok());
   Relationship bad = *model.relationships.find("calls");
   bad.tags = {""};
@@ -198,7 +204,7 @@ TEST(InspectRelationship, NamesALineAndItsRouteFollows) {
   EXPECT_EQ(renamed, "pays");
   EXPECT_TRUE(u.minimal);
   EXPECT_EQ(line_of(u.source, "\"pays\""), R"(  pays = customer -> shop.web "pays")");
-  EXPECT_EQ(line_of(u.source, "via 10"), R"(  route "pays" via 10, 20)");
+  EXPECT_EQ(line_of(u.source, "via 10"), R"(  route pays via 10, 20)");
   EXPECT_TRUE(u.result.model.relationships.contains("customer->shop.web"));
 }
 
@@ -208,7 +214,7 @@ TEST(InspectRelationship, NamingTheFirstOfParallelLinesRenumbersTheRest) {
   EXPECT_TRUE(u.minimal);
   EXPECT_EQ(line_of(u.source, "visits"), R"(  visits = customer -> shop.web)");
   // "pays" is now the first unnamed line between them, and its route says so.
-  EXPECT_EQ(line_of(u.source, "via 10"), R"(  route "customer->shop.web" via 10, 20)");
+  EXPECT_EQ(line_of(u.source, "via 10"), R"(  route customer -> shop.web #3 via 10, 20)");
   EXPECT_EQ(u.result.model.relationships.find("customer->shop.web")->label, "pays");
   EXPECT_TRUE(u.result.diagnostics.empty());
 }
@@ -216,10 +222,10 @@ TEST(InspectRelationship, NamingTheFirstOfParallelLinesRenumbersTheRest) {
 TEST(InspectRelationship, ClearingANameDerivesTheIdAgain) {
   auto u = inspect(relationship(kSource, "calls"), std::nullopt);
   EXPECT_TRUE(u.minimal);
-  EXPECT_EQ(line_of(u.source, "browses"), R"(  customer -> shop.web "browses" style "stroke=#f00")");
+  EXPECT_EQ(line_of(u.source, "browses"), R"(  customer -> shop.web "browses" style "stroke=#f00" prop "drawio.id" "7")");
   // It becomes `#2`, which pushes "pays" to `#3`; both routes follow.
-  EXPECT_EQ(line_of(u.source, "via 30"), R"(  route "customer->shop.web#2" via 30, 40)");
-  EXPECT_EQ(line_of(u.source, "via 10"), R"(  route "customer->shop.web#3" via 10, 20)");
+  EXPECT_EQ(line_of(u.source, "via 30"), R"(  route customer -> shop.web #2 via 30, 40)");
+  EXPECT_EQ(line_of(u.source, "via 10"), R"(  route customer -> shop.web #3 via 10, 20)");
   EXPECT_EQ(u.result.model.relationships.find("customer->shop.web#3")->label, "pays");
   EXPECT_TRUE(u.result.diagnostics.empty());
 }
@@ -227,13 +233,13 @@ TEST(InspectRelationship, ClearingANameDerivesTheIdAgain) {
 TEST(InspectRelationship, RenamesAndEditsInOneGo) {
   Relationship r = relationship(kSource, "calls");
   r.label = "shops";
-  r.line = LineStyle::Dashed;
+  r.kind = "async";
   RelationshipId renamed;
   auto u = inspect(r, "shopping", kSource, &renamed);
   EXPECT_EQ(renamed, "shopping");
   EXPECT_TRUE(u.minimal);
-  EXPECT_EQ(line_of(u.source, "shopping ="), R"(  shopping = customer --> shop.web "shops" style "stroke=#f00")");
-  EXPECT_EQ(line_of(u.source, "via 30"), R"(  route "shopping" via 30, 40)");
+  EXPECT_EQ(line_of(u.source, "shopping ="), R"(  shopping = customer ->> shop.web "shops" style "stroke=#f00" prop "drawio.id" "7")");
+  EXPECT_EQ(line_of(u.source, "via 30"), R"(  route shopping via 30, 40)");
 }
 
 TEST(InspectRelationship, RefusesBadOrTakenNamesAndSkipsNoChange) {

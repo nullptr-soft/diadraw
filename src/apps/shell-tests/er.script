@@ -1,0 +1,11 @@
+# ER kinds from Add: the er library's `use` comes with the first, an attribute goes into the
+# selected entity (and beside the selected attribute), and a line drawn on the canvas takes the
+# line kind the library draws between the two kinds (`connects`).
+add er:entity
+add er:attribute
+add er:attribute
+add er:entity
+add er:entity
+connect entity2 entity3
+add er:relationship
+connect relationship1 entity2

@@ -8,11 +8,11 @@ view checkout {
   layout fixed
   pin web at 40, 40 size 160, 70
   pin db at 320, 200
-  route "writes" via 380, 90
+  route writes via 380, 90
 }
 ```
 
-`pin … at X, Y` place le coin supérieur gauche d’un bloc à un point précis. `size W, H` lui donne une largeur et une hauteur (sinon le bloc garde la taille nécessaire à son libellé). `route "id" via X, Y …` énumère les points où une ligne change de direction, en désignant la ligne par [l’identifiant de la relation](relationships.md#identifiants-des-relations). Les éléments sans `pin` s’alignent en rangée sous les éléments épinglés.
+`pin … at X, Y` place le coin supérieur gauche d’un bloc à un point précis. `size W, H` lui donne une largeur et une hauteur (sinon le bloc garde la taille nécessaire à son libellé). `route writes via X, Y …` énumère les points où une ligne change de direction ; la ligne est désignée par son nom, ou par ses extrémités, `route web -> db` (voir [Router par nom](relationships.md#router-par-nom)). Les éléments sans `pin` s’alignent en rangée sous les éléments épinglés.
 
 Vous pouvez tout écrire dans le texte, ou simplement dessiner sur le canevas.
 
@@ -47,12 +47,12 @@ Sélectionnez une seule ligne pour afficher ses poignées :
 Au relâchement, la `route` de la ligne énumère tous ses points de passage dans l’ordre :
 
 ```
-  route "writes" via 380, 90 380, 150
+  route writes via 380, 90 380, 150
 ```
 
 Tout `from` ou `to` déjà présent sur la route (les points où la ligne quitte un bloc et entre dans l’autre) est conservé. Une route sans point de passage, ni `from`, ni `to` est supprimée, et la ligne redevient droite.
 
-Le tracé d’une relation sans nom utilise son identifiant dérivé, par exemple `route "web->db"`. Cet identifiant change si vous modifiez les extrémités de la relation ou supprimez une relation parallèle. La route cesse alors de s’appliquer : [nommez la relation](relationships.md#quand-nommer-une-relation) si vous tracez sa ligne à la main : `writes = web -> db`.
+Le tracé d’une relation sans nom la désigne par ses extrémités, par exemple `route web -> db`, avec `#2` pour la seconde de deux lignes entre elles. Reconnecter ou supprimer une ligne sur le canevas, ou la rendre unidirectionnelle ou bidirectionnelle, réécrit les routes dont le numéro change, mais si vous changez les extrémités à la main ou réordonnez des lignes parallèles, la route peut cesser de s’appliquer ou passer sur une autre ligne : [nommez la relation](relationships.md#quand-nommer-une-relation) si vous tracez sa ligne à la main : `writes = web -> db`.
 
 ## Effet sur le texte
 

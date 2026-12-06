@@ -1,0 +1,28 @@
+ok   add uml:class
+ok   undo
+ok   add uml:state
+ok   add uml:initial
+ok   connect initial1 state1
+ok   add uml:acceptevent
+FAIL add uml:nosuchkind
+--- text
+use "uml@^1"
+
+// a comment that must survive
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  db = database "Orders"
+  user -> shop "browses"
+  state1 = uml.state "New state"
+  initial1 = uml.initial
+  initial1 -> state1
+  acceptevent1 = uml.acceptevent "New accept event action"
+}
+
+view main {
+  include *
+  layout layered direction down
+}
+--- status
+

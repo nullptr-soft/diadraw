@@ -12,6 +12,7 @@
 #include "diadraw/lsp/features.hpp"
 #include "diadraw/render/svg.hpp"
 #include "host/document.hpp"
+#include "host/styles.hpp"
 
 using namespace dd;
 using namespace dd::host;
@@ -20,11 +21,11 @@ namespace {
 
 const std::string kSource = R"(model {
   shop = system "Shop" tag "internal" {
-    web = container "Web app" tech "React" tag "external" tag "legacy"
-    db = database "Orders" tech "Postgres" shape cylinder
+    web = container "Web app" classifier "React" tag "external" tag "legacy"
+    db = database "Orders" classifier "Postgres" shape cylinder
     odd = gadget "Odd one"
   }
-  shop.web -> shop.db "reads" tech "SQL" tag "async"
+  shop.web -> shop.db "reads" classifier "SQL" tag "async"
 }
 )";
 
@@ -46,7 +47,73 @@ TEST(FieldChoices, OffersBuiltInsAndWhatTheModelUses) {
   EXPECT_TRUE(has(c.shapes, "cylinder"));
   EXPECT_EQ(c.shapes.size(), base_shapes().size());
   EXPECT_EQ(c.tags, (std::vector<std::string>{"async", "external", "internal", "legacy"}));
-  EXPECT_EQ(c.technologies, (std::vector<std::string>{"Postgres", "React", "SQL"}));
+  EXPECT_EQ(c.classifiers, (std::vector<std::string>{"Postgres", "React", "SQL"}));
+}
+
+TEST(FieldChoices, ALibrarysKindsAreKindsButNotTheOnesOnlyBuiltOn) {
+  Document doc("use \"bpmn@^1\" as bpmn\nmodel {\n}\n", "/nonexistent/x.draw");
+  FieldChoices c = doc.choices();
+  EXPECT_TRUE(has(c.kinds, "bpmn.usertask"));
+  EXPECT_TRUE(has(c.kinds, "bpmn.boundary"));
+  EXPECT_FALSE(has(c.kinds, "bpmn.event"));
+}
+
+TEST(FieldChoices, RelationshipKindsComeFromTheLibrariesAndTheDocument) {
+  Document doc(R"(use "uml@^1" as uml
+kind weak = relationship { dashed true }
+kind part = uml.composes {}
+kind box2 = process {}
+model {
+  a = class
+  b = class
+  a -[odd]-> b
+}
+)",
+               "/nonexistent/x.draw");
+  FieldChoices c = doc.choices();
+  auto group_of = [&](const std::string& value) {
+    auto it = std::find_if(c.relationship_kinds.begin(), c.relationship_kinds.end(),
+                           [&](const Choice& k) { return k.value == value; });
+    return it == c.relationship_kinds.end() ? std::string("missing") : it->group;
+  };
+  ASSERT_FALSE(c.relationship_kinds.empty());
+  EXPECT_EQ(c.relationship_kinds.front().value, "async");
+  EXPECT_EQ(group_of("uml.inherits"), "uml");
+  EXPECT_EQ(group_of("weak"), "Declared");
+  // A declared kind of a library's relationship kind is a relationship kind, not an element kind.
+  EXPECT_EQ(group_of("part"), "Declared");
+  EXPECT_FALSE(has(c.kinds, "part"));
+  EXPECT_EQ(group_of("box2"), "missing");
+  EXPECT_TRUE(has(c.kinds, "box2"));
+  EXPECT_EQ(group_of("odd"), "Used");
+}
+
+TEST(RelationshipFields, TheKindIsAFieldOfItsOwnAndPartOfTheArrow) {
+  Relationship r;
+  r.id = "a->b";
+  r.source = Endpoint{"a"};
+  r.target = Endpoint{"b"};
+  r.kind = "uml.inherits";
+  RelationshipFields f = fields_of(r);
+  EXPECT_EQ(f.arrow, "->");
+  EXPECT_EQ(f.kind, "uml.inherits");
+  EXPECT_EQ(written_arrow(f), "-[uml.inherits]->");
+  f.kind = "async";
+  EXPECT_EQ(written_arrow(f), "->>");
+  f.arrow = "<->";
+  EXPECT_EQ(written_arrow(f), "<-[async]->");
+  f.kind = "  ";
+  EXPECT_EQ(written_arrow(f), "<->");
+  Relationship back = apply_fields(r, f);
+  EXPECT_FALSE(back.kind);
+  EXPECT_TRUE(back.bidirectional);
+
+  Document doc("model {\n  a = process\n  b = process\n  a -> b\n}\n", "/nonexistent/x.draw");
+  doc.refresh();
+  RelationshipFields edit = *doc.relationship_fields("a->b");
+  edit.kind = "async";
+  ASSERT_TRUE(doc.update(edit));
+  EXPECT_NE(doc.text().find("a ->> b"), std::string::npos) << doc.text();
 }
 
 TEST(FieldChoices, SplitsAndJoinsTags) {
@@ -85,6 +152,34 @@ TEST(StyleEditor, ControlsBackAtTheirDefaultRemoveTheKey) {
   auto end_fill = *std::find_if(edge.begin(), edge.end(), [](const StyleKey& k) { return k.key == "endFill"; });
   EXPECT_EQ(style_setting(end_fill, "1"), std::nullopt);  // filled is the default
   EXPECT_EQ(style_setting(end_fill, "0"), std::optional<std::string>("0"));
+}
+
+TEST(StyleEditor, APortsSideIsAPopUpOfItsOwn) {
+  const auto& keys = style_keys(StyleTarget::Elements);
+  auto side = std::find_if(keys.begin(), keys.end(), [](const StyleKey& k) { return k.key == "side"; });
+  ASSERT_NE(side, keys.end());
+  EXPECT_EQ(side->section, "Port");
+  // Shown for ports only: on another element `side` only warns.
+  EXPECT_TRUE(side->port_only);
+  EXPECT_EQ(std::count_if(keys.begin(), keys.end(), [](const StyleKey& k) { return k.port_only; }), 1);
+  // The editors hide a section with its port keys, so a section is all port keys or none.
+  for (const auto& k : keys)
+    for (const auto& other : keys)
+      if (k.section == other.section) EXPECT_EQ(k.port_only, other.port_only) << k.key << " and " << other.key;
+  std::vector<std::string> values;
+  for (const auto& c : side->choices) values.push_back(c.value);
+  EXPECT_EQ(values, (std::vector<std::string>{"", "north", "south", "east", "west"}));
+  EXPECT_EQ(style_setting(*side, ""), std::nullopt);  // from its line: no key
+  // The editor writes it into the port's own style block, as the text spells it.
+  Document doc("model {\n  api = component \"API\" {\n    http = port \"HTTP\"\n  }\n}\n", "/nonexistent/x.draw");
+  doc.refresh();
+  ElementFields f = *doc.fields("api.http");
+  EXPECT_TRUE(f.port);
+  EXPECT_FALSE(doc.fields("api")->port);
+  f.style = with_style_setting(f.style, *side, "north");
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_NE(doc.text().find("style api.http {\n  side north\n}"), std::string::npos) << doc.text();
+  EXPECT_EQ(other_style(doc.fields("api.http")->style, StyleTarget::Elements), "");
 }
 
 TEST(StyleEditor, OnePopUpPicksTheLineStyle) {
@@ -292,9 +387,11 @@ TEST(StyleBlocks, KnowWhatTheyStyle) {
   EXPECT_EQ(selector_target("*"), StyleTarget::Elements);
   FieldChoices c;
   c.kinds = {{"container", "container", ""}};
+  c.relationship_kinds = {{"async", "Asynchronous", ""}};
   c.tags = {"a\"b"};
-  EXPECT_EQ(selector_choices(c), (std::vector<std::string>{"*", "relationship", "container", "tag \"a\\\"b\"",
-                                                           "relationship tag \"a\\\"b\""}));
+  EXPECT_EQ(selector_choices(c), (std::vector<std::string>{"*", "relationship", "container", "relationship async",
+                                                           "tag \"a\\\"b\"", "relationship tag \"a\\\"b\""}));
+  EXPECT_EQ(selector_target("relationship async"), StyleTarget::Relationships);
 }
 
 TEST(FieldChoices, OfferBuiltInAndDeclaredThemes) {
@@ -310,11 +407,13 @@ TEST(FieldChoices, OfferBuiltInAndDeclaredThemes) {
 }
 
 TEST(StyleEditor, NewLineStylesGoToDrawIo) {
-  Document doc(R"(model {
-  a = process "A" style "dashed=1;dashPattern=8 3 1 3"
+  Document doc(R"(style a { dashed true dashPattern "8 3 1 3" }
+style ab { dashed true dashPattern "1 3" curved true rounded true }
+model {
+  a = process "A"
   b = process "B"
   c = process "C"
-  a -> b style "dashed=1;dashPattern=1 3;curved=1;rounded=1"
+  ab = a -> b
   a -> c
 }
 view v { include * }
@@ -327,4 +426,383 @@ view v { include * }
   EXPECT_NE(out.find("dashed=1;dashPattern=8 3 1 3;"), std::string::npos) << out;
   // A line without them is exported as before.
   EXPECT_NE(out.find("edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;"), std::string::npos) << out;
+}
+
+TEST(OwnLooks, TheInspectorEditsTheBlockThatNamesTheElement) {
+  Document doc("style container { fill \"#eee\" }\nmodel {\n  db = container \"DB\"\n}\n", "/nonexistent/t.draw");
+  (void)doc.refresh();
+  ElementFields f = *doc.fields("db");
+  EXPECT_EQ(f.shape, "");
+  // The kind's block is a shared style.
+  EXPECT_EQ(f.shared_styles, "container: fill=#eee");
+
+  f.shape = "cylinder";
+  f.style = "fill=#fff";
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_NE(doc.text().find("style db {"), std::string::npos) << doc.text();
+  EXPECT_EQ(doc.text().find("shape cylinder style"), std::string::npos) << doc.text();
+  f = *doc.fields("db");
+  EXPECT_EQ(f.shape, "cylinder");
+  EXPECT_EQ(f.style, "fill=#fff");
+  // Its own block is the Shape and Style fields, not a shared style.
+  EXPECT_EQ(f.shared_styles, "container: fill=#eee");
+
+  f.shape.clear();
+  f.style.clear();
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_EQ(doc.text().find("style db"), std::string::npos) << doc.text();
+}
+
+TEST(OwnLooks, ALineGetsAStyleOnceItHasAName) {
+  Document doc("model {\n  a = process\n  b = process\n  a -> b\n}\n", "/nonexistent/t.draw");
+  (void)doc.refresh();
+  RelationshipFields f = *doc.relationship_fields("a->b");
+  f.style = "dashed=1";
+  auto refused = doc.update(f);
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message, "Name the line to give it a style: its look is a style block that names it");
+
+  f.name = "calls";
+  std::string renamed;
+  ASSERT_TRUE(doc.update(f, &renamed)) << doc.text();
+  EXPECT_NE(doc.text().find("style calls {"), std::string::npos) << doc.text();
+  EXPECT_NE(doc.text().find("calls = a -> b"), std::string::npos) << doc.text();
+  EXPECT_EQ(doc.relationship_fields("calls")->style, "dashed=1");
+}
+
+TEST(OwnLooks, ADrawIoImportKeepsItsLookOnTheLine) {
+  Document doc("model {\n  db = container \"DB\" prop \"drawio.id\" \"2\"\n}\n", "/nonexistent/t.draw");
+  (void)doc.refresh();
+  ElementFields f = *doc.fields("db");
+  f.style = "fill=#fff";
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_NE(doc.text().find("style \"fill=#fff\""), std::string::npos) << doc.text();
+  EXPECT_EQ(doc.text().find("style db"), std::string::npos) << doc.text();
+}
+
+TEST(OwnLooks, ALineLosesItsNameOnlyWithItsStyle) {
+  Document doc("style ab { dashed true }\nmodel {\n  a = process\n  b = process\n  ab = a -> b\n}\n", "/nonexistent/t.draw");
+  (void)doc.refresh();
+  RelationshipFields f = *doc.relationship_fields("ab");
+  f.name.clear();
+  auto refused = doc.update(f);
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message, "A style block names \"ab\": the line keeps a name while it has a style");
+  EXPECT_NE(doc.text().find("ab = a -> b"), std::string::npos) << doc.text();
+  // Clearing both is one edit: the block goes, then the name.
+  f.style.clear();
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_EQ(doc.text(), "model {\n  a = process\n  b = process\n  a -> b\n}\n");
+}
+
+TEST(OwnLooks, AnIdThatIsAKindHasNoLookOfItsOwn) {
+  Document doc("model {\n  database = container\n  x = database\n}\n", "/nonexistent/t.draw");
+  (void)doc.refresh();
+  ElementFields f = *doc.fields("database");
+  f.shape = "cylinder";
+  auto refused = doc.update(f);
+  ASSERT_FALSE(refused);
+  EXPECT_NE(refused.error().message.find("is also a kind"), std::string::npos) << refused.error().message;
+  EXPECT_EQ(doc.text().find("style database"), std::string::npos) << doc.text();
+}
+
+TEST(OwnLooks, AnInspectorEditIsAppliedWholeOrNotAtAll) {
+  Document doc("model {\n  a = process\n}\n", "/nonexistent/t.draw");
+  (void)doc.refresh();
+  ElementFields f = *doc.fields("a");
+  f.kind = "container";
+  f.shape = "not a shape";
+  ASSERT_FALSE(doc.update(f));
+  EXPECT_EQ(doc.text(), "model {\n  a = process\n}\n");
+}
+
+// A kind's block applies to the kinds built on it, so Shared styles lists it and accepts it.
+TEST(SharedStyles, AKindsBlockAppliesToTheKindsBuiltOnIt) {
+  auto parsed = dsl::parse(R"(use "bpmn@^1" as bpmn
+kind store = container { }
+style container { fill "#ff0000" }
+style bpmn.task { stroke "#00ff00" }
+model {
+  db = store
+  check = bpmn.usertask "Check"
+}
+)");
+  const Model& model = parsed.model;
+  EXPECT_EQ(styles_for(model, *model.elements.find("db")), (std::vector<std::size_t>{0}));
+  EXPECT_EQ(styles_for(model, *model.elements.find("check")), (std::vector<std::size_t>{1}));
+  EXPECT_TRUE(shared_styles_operation(model, *model.elements.find("db"), "container: fill=#0000ff").ok());
+}
+
+TEST(ElementFields, MembersAndOnAreFieldsAndClausesInTheText) {
+  Document doc("use \"uml@^1\"\nmodel {\n  ship = process\n  t = bpmn.timer\n  Order = uml.class\n    attribute \"+ id: Int\"\n}\n",
+               "/nonexistent/x.draw");
+  doc.refresh();
+  ElementFields order = *doc.fields("Order");
+  EXPECT_EQ(order.compartments, "attribute + id: Int");
+  order.compartments = "attribute + id: Int\n\n  attribute   + total: Money  \nmethod + pay()";
+  EXPECT_TRUE(doc.problems(order).empty());
+  ASSERT_TRUE(doc.update(order));
+  EXPECT_NE(doc.text().find("attribute \"+ total: Money\""), std::string::npos) << doc.text();
+  EXPECT_NE(doc.text().find("method \"+ pay()\""), std::string::npos) << doc.text();
+  EXPECT_EQ(doc.fields("Order")->compartments, "attribute + id: Int\nattribute + total: Money\nmethod + pay()");
+  // A compartment the kind lacks is outlined, with the ones it has.
+  order = *doc.fields("Order");
+  order.compartments += "\nliteral RED";
+  auto problems = doc.problems(order);
+  ASSERT_EQ(problems.size(), 1u);
+  EXPECT_EQ(problems[0].field, "compartments");
+  EXPECT_EQ(problems[0].message, "\"uml.class\" has no compartment \"literal\"; its compartments are parameter, attribute, method");
+  // A style key is a look, not a compartment.
+  order = *doc.fields("Order");
+  order.compartments += "\nfill #f00";
+  problems = doc.problems(order);
+  ASSERT_EQ(problems.size(), 1u);
+  EXPECT_EQ(problems[0].message, "\"fill\" is a style key: an element's look goes in its Style field");
+
+  ElementFields t = *doc.fields("t");
+  EXPECT_EQ(t.on, "");
+  t.on = "ship";
+  ASSERT_TRUE(doc.update(t));
+  EXPECT_NE(doc.text().find("t = bpmn.timer on ship"), std::string::npos) << doc.text();
+  EXPECT_EQ(doc.fields("t")->on, "ship");
+  t.on = "";
+  ASSERT_TRUE(doc.update(t));
+  EXPECT_EQ(doc.text().find(" on ship"), std::string::npos) << doc.text();
+}
+
+TEST(RelationshipFields, TheRolesAndMultiplicitiesAreFieldsAndEndsInTheText) {
+  Document doc("model {\n  a = uml.class\n  b = uml.class\n  a -> b\n}\n", "/nonexistent/x.draw");
+  doc.refresh();
+  RelationshipFields f = *doc.relationship_fields("a->b");
+  EXPECT_EQ(f.source_multiplicity, "");
+  EXPECT_EQ(f.source_role, "");
+  f.source_multiplicity = " 1 ";
+  f.target_multiplicity = "*";
+  f.target_role = "items";
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_NE(doc.text().find("  a -> b\n    source multiplicity \"1\"\n    target \"items\" multiplicity \"*\"\n"),
+            std::string::npos)
+      << doc.text();
+  f = *doc.relationship_fields("a->b");
+  EXPECT_EQ(f.source_multiplicity, "1");
+  EXPECT_EQ(f.target_multiplicity, "*");
+  EXPECT_EQ(f.target_role, "items");
+  f.source_multiplicity = "";
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_EQ(doc.text().find("source"), std::string::npos) << doc.text();
+  f.target_multiplicity = "";
+  f.target_role = "";
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_EQ(doc.text().find("target"), std::string::npos) << doc.text();
+}
+
+TEST(RelationshipFields, TheEndsOtherFactsStayAsWritten) {
+  Document doc("model {\n  a = uml.class\n  b = uml.class\n  a -> b\n    source composite owned\n}\n",
+               "/nonexistent/x.draw");
+  doc.refresh();
+  RelationshipFields f = *doc.relationship_fields("a->b");
+  f.source_role = "whole";
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_NE(doc.text().find("    source \"whole\" composite owned\n"), std::string::npos) << doc.text();
+}
+
+TEST(RelationshipFields, EveryEndFactIsAField) {
+  Document doc("model {\n  a = uml.class\n  b = uml.class\n  a -[uml.associates]-> b\n}\n", "/nonexistent/x.draw");
+  doc.refresh();
+  RelationshipFields f = *doc.relationship_fields("a->b");
+  EXPECT_EQ(f.source_navigable, "");
+  EXPECT_EQ(f.source_aggregation, "");
+  EXPECT_EQ(f.source_owned, "");
+  EXPECT_EQ(f.source_qualifiers, "");
+  f.source_aggregation = "composite";
+  f.source_qualifiers = "id: UUID\n\n  kind: Text ";
+  f.target_navigable = "navigable";
+  f.target_owned = "owned";
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_NE(doc.text().find("    source composite qualifier \"id: UUID\" qualifier \"kind: Text\"\n"), std::string::npos)
+      << doc.text();
+  EXPECT_NE(doc.text().find("    target navigable owned\n"), std::string::npos) << doc.text();
+  f = *doc.relationship_fields("a->b");
+  EXPECT_EQ(f.source_aggregation, "composite");
+  EXPECT_EQ(f.source_qualifiers, "id: UUID\nkind: Text");
+  EXPECT_EQ(f.target_navigable, "navigable");
+  EXPECT_EQ(f.target_owned, "owned");
+
+  f.source_aggregation = "shared";
+  f.target_navigable = "not navigable";
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_NE(doc.text().find("    source shared qualifier"), std::string::npos) << doc.text();
+  EXPECT_NE(doc.text().find("    target not navigable owned\n"), std::string::npos) << doc.text();
+
+  // Back to unsaid: the ends go once they say nothing.
+  f = *doc.relationship_fields("a->b");
+  f.source_aggregation = "";
+  f.source_qualifiers = "";
+  f.target_navigable = "";
+  f.target_owned = "";
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_EQ(doc.text(), "model {\n  a = uml.class\n  b = uml.class\n  a -[uml.associates]-> b\n}\n");
+}
+
+TEST(RelationshipFields, AChoiceTheFieldDoesNotOfferLeavesTheFactAsWritten) {
+  Document doc("model {\n  a = uml.class\n  b = uml.class\n  a -> b\n    source navigable shared\n}\n",
+               "/nonexistent/x.draw");
+  doc.refresh();
+  RelationshipFields f = *doc.relationship_fields("a->b");
+  f.source_navigable = "sometimes";
+  f.source_aggregation = "diamond";
+  f.source_owned = "yes";
+  f.label = "has";
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_NE(doc.text().find("  a -> b \"has\"\n    source navigable shared\n"), std::string::npos) << doc.text();
+}
+
+TEST(RelationshipFields, CommittingAnotherFieldLeavesTheQualifiersAsWritten) {
+  const std::string text =
+      "model {\n  a = uml.class\n  b = uml.class\n  a -> b\n"
+      "    source qualifier \"  id\" qualifier \"\" qualifier \"x\\ny\"\n}\n";
+  Document doc(text, "/nonexistent/x.draw");
+  doc.refresh();
+  RelationshipFields f = *doc.relationship_fields("a->b");
+  f.label = "has";
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_NE(doc.text().find("  a -> b \"has\"\n    source qualifier \"  id\" qualifier \"\" qualifier \"x\\ny\"\n"),
+            std::string::npos)
+      << doc.text();
+  // A qualifier typed with a quote and a backslash is written escaped and reads back as typed.
+  f = *doc.relationship_fields("a->b");
+  f.source_qualifiers = R"(key: "a\b")";
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_EQ(doc.relationship_fields("a->b")->source_qualifiers, R"(key: "a\b")") << doc.text();
+}
+
+TEST(RelationshipFields, AnEndFactLeavesTheLinesKindFactsAndGroupsAsWritten) {
+  Document doc(
+      "model {\n  g = group\n  a = er.entity\n  b = er.entity\n  a -[er.relates]-> b identifying true in g\n"
+      "    source multiplicity \"1\"\n}\n",
+      "/nonexistent/x.draw");
+  doc.refresh();
+  RelationshipFields f = *doc.relationship_fields("a->b");
+  EXPECT_EQ(f.facts, "identifying true");
+  EXPECT_EQ(f.in, "g");
+  f.source_aggregation = "composite";
+  f.target_owned = "owned";
+  f.target_qualifiers = "id";
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_NE(doc.text().find("  a -[er.relates]-> b identifying true in g\n"), std::string::npos) << doc.text();
+  EXPECT_NE(doc.text().find("    source multiplicity \"1\" composite\n"), std::string::npos) << doc.text();
+  EXPECT_NE(doc.text().find("    target owned qualifier \"id\"\n"), std::string::npos) << doc.text();
+  f = *doc.relationship_fields("a->b");
+  EXPECT_EQ(f.facts, "identifying true");
+  EXPECT_EQ(f.in, "g");
+  EXPECT_EQ(f.source_aggregation, "composite");
+  EXPECT_EQ(f.target_owned, "owned");
+}
+
+TEST(RelationshipFields, TheEndChoicesStartWithTheUnsaidValue) {
+  for (const auto* choices : {&navigable_choices(), &aggregation_choices(), &owned_choices()}) {
+    ASSERT_FALSE(choices->empty());
+    EXPECT_EQ(choices->front().value, "");
+  }
+  EXPECT_EQ(navigable_choices().size(), 3U);
+  EXPECT_EQ(aggregation_choices()[2].value, "composite");
+  EXPECT_EQ(owned_choices()[1].value, "owned");
+}
+
+TEST(RelationshipFields, AChoiceListSplitsIntoValuesAndLabelsInOrder) {
+  const auto& choices = navigable_choices();
+  const auto values = choice_values(choices), labels = choice_labels(choices);
+  ASSERT_EQ(values.size(), choices.size());
+  ASSERT_EQ(labels.size(), choices.size());
+  for (std::size_t i = 0; i < choices.size(); ++i) {
+    EXPECT_EQ(values[i], choices[i].value);
+    EXPECT_EQ(labels[i], choices[i].label);
+  }
+  EXPECT_TRUE(choice_values({}).empty());
+}
+
+TEST(ElementFields, TheGroupsAreAFieldAndAClauseInTheText) {
+  Document doc("model {\n  lane = group \"Lane\"\n  zone = group \"Zone\"\n  a = process\n  b = process\n  a -> b\n}\n",
+               "/nonexistent/x.draw");
+  doc.refresh();
+  ElementFields a = *doc.fields("a");
+  EXPECT_EQ(a.in, "");
+  a.in = " lane , zone";
+  ASSERT_TRUE(doc.update(a));
+  EXPECT_NE(doc.text().find("a = process in lane zone"), std::string::npos) << doc.text();
+  EXPECT_EQ(doc.fields("a")->in, "lane, zone");
+  a.in = "nowhere";
+  EXPECT_FALSE(doc.update(a));
+  a.in = "";
+  ASSERT_TRUE(doc.update(a));
+  EXPECT_EQ(doc.text().find(" in lane"), std::string::npos) << doc.text();
+
+  RelationshipFields line = *doc.relationship_fields("a->b");
+  EXPECT_EQ(line.in, "");
+  line.in = "zone";
+  ASSERT_TRUE(doc.update(line));
+  EXPECT_NE(doc.text().find("a -> b in zone"), std::string::npos) << doc.text();
+  EXPECT_EQ(doc.relationship_fields("a->b")->in, "zone");
+}
+
+TEST(ElementFields, CommittingAnotherFieldLeavesTheMembersAndMultiplicitiesAsWritten) {
+  const std::string text =
+      "model {\n  a = uml.class\n    attribute \"\"\n    attribute \"  padded\"\n    attribute \"x\\ny\"\n"
+      "  b = uml.class\n  a -> b\n    source multiplicity \" 1\"\n}\n";
+  Document doc(text, "/nonexistent/x.draw");
+  doc.refresh();
+  ElementFields a = *doc.fields("a");
+  a.name = "A";
+  ASSERT_TRUE(doc.update(a));
+  EXPECT_EQ(doc.text(), "model {\n  a = uml.class \"A\"\n    attribute \"\"\n    attribute \"  padded\"\n"
+                        "    attribute \"x\\ny\"\n  b = uml.class\n  a -> b\n    source multiplicity \" 1\"\n}\n");
+  RelationshipFields r = *doc.relationship_fields("a->b");
+  r.label = "has";
+  ASSERT_TRUE(doc.update(r));
+  EXPECT_NE(doc.text().find("a -> b \"has\"\n    source multiplicity \" 1\"\n"), std::string::npos) << doc.text();
+}
+
+TEST(Fields, TheOnFieldTakesANamedLine) {
+  const Model model = dsl::parse(
+                          "model {\n  a = class\n  b = class\n  enrol = a -> b\n  c = class on enrol\n"
+                          "  d = class\n}\n")
+                          .model;
+  const Element& c = *model.elements.find("c");
+  ElementFields f = fields_of(c);
+  EXPECT_EQ(f.on, "enrol");
+  EXPECT_EQ(apply_fields(c, f, &model), c);  // left as it was, it stays
+  f.on = "d";
+  Element on_d = apply_fields(c, f, &model);
+  EXPECT_EQ(on_d.on, std::optional<std::string>("d"));
+  EXPECT_FALSE(on_d.on_relationship);
+  const Element& d = *model.elements.find("d");
+  ElementFields g = fields_of(d);
+  g.on = "enrol";
+  EXPECT_EQ(apply_fields(d, g, &model).on_relationship, std::optional<std::string>("enrol"));
+  // Without the model, and for a derived id, the text is an element's.
+  EXPECT_EQ(apply_fields(d, g).on, std::optional<std::string>("enrol"));
+  g.on = "a->b";
+  EXPECT_EQ(apply_fields(d, g, &model).on, std::optional<std::string>("a->b"));
+}
+
+TEST(FieldChoices, NotationsComeFromTheLibraries) {
+  auto bundle = std::make_shared<const Json>(*library::parse_bundle(
+      R"({"format":"diadraw-library","formatVersion":1,"name":"acme","version":"1.0.0","license":"MIT",
+          "kinds":{"thing":{"base":"rect"}},"notations":{"chen":{"label":"Chen"},"idef1x":{}}})"));
+  auto set = library::resolve_uses({{"acme", "^1", "a"}}, {library::memory_source({bundle})}).set;
+  FieldChoices c = library_choices(set);
+  ASSERT_EQ(c.notations.size(), 2u);
+  EXPECT_EQ(c.notations[0].value, "a.chen");
+  EXPECT_EQ(c.notations[0].label, "Chen");
+  EXPECT_EQ(c.notations[0].group, "a");
+  EXPECT_EQ(c.notations[1].label, "Idef1x");
+  EXPECT_TRUE(library_choices(library::LibrarySet{}).notations.empty());
+}
+
+TEST(FieldChoices, TheDocumentListsTheNotationsItsChoicesHave) {
+  // No built-in library declares notations yet; the list is the choices' own, kept between calls.
+  Document doc("use \"bpmn@^1\" as bpmn\nmodel {\n}\n", "/nonexistent/x.draw");
+  const auto& notations = doc.notations();
+  EXPECT_EQ(notations, doc.choices().notations);
+  EXPECT_EQ(&notations, &doc.notations());
 }

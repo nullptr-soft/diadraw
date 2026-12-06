@@ -3,7 +3,13 @@
 // Layout entry points: a port of packages/layout/src (graph.ts, hints.ts, route.ts, fixed.ts and
 // sequence.ts, constraints.ts), plus the in-house layered engine that replaces ELK.
 
+#include <functional>
 #include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_set>
+#include <utility>
 
 #include "diadraw/base/result.hpp"
 #include "diadraw/layout/types.hpp"
@@ -19,8 +25,39 @@ Measure default_measure();
 /// Layout node id of a group, kept apart from element ids.
 std::string group_node_id(std::string_view group_id);
 
+/// The layout id of a connector (`connector "A" a -> b`) at one end of a line: both its node and
+/// the short line between it and that end's element have it.
+[[nodiscard]] std::string connector_id(std::string_view relationship, ConnectorEnd end);
+/// The line a connector's layout id stands for, and the end it is at; nullopt for other ids.
+[[nodiscard]] std::optional<std::pair<std::string_view, ConnectorEnd>> connector_of(std::string_view layout_id);
+
 /// The engine-neutral graph for a resolved view; visible parents and groups become compound nodes.
+/// A line drawn as connectors becomes a node for each connector and a line between it and its end.
 LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure);
+
+/// The side a port's `side` style key names (`north`, `south`, `east`, `west`); nothing for another word.
+[[nodiscard]] std::optional<PortSide> port_side_of(std::string_view side);
+/// The side of `b` nearest to `p`, west first, then east, north and south on a tie: where a port
+/// at `p` sits on `b`.
+[[nodiscard]] PortSide nearest_side(const Box& b, Point p);
+/// Puts each node's ports across its edge in a finished layout, and ends the edges to a port at
+/// it: where the layout ended its first edge, else on its side (west when it names none), or at
+/// the point of the edge nearest to its `pin … at` (a drawing's or a canvas drag's). Ports on one
+/// side are kept apart. `layout` does this already.
+void place_ports(Geometry& geometry, const LayoutGraph& graph, const std::vector<LayoutHint>& hints);
+/// A row a table places: its table and how deep under it (0 for the table's own rows).
+struct TableRow {
+  std::string table;
+  int depth = 0;
+};
+/// The elements their tables place as rows: drawn as a `row`, under a `table` (through rows) that
+/// holds rows only. A table, or a row, with any other child is an ordinary container, and so is
+/// the table above it. A port (one of `ports`) sits on its owner's edge, so it is neither a row
+/// nor another child. The layout goes by this, and records what it placed in
+/// Geometry::row_tables for the renderer and the canvas.
+[[nodiscard]] std::map<std::string, TableRow, std::less<>> table_rows(const std::vector<Element>& elements,
+                                                        const std::vector<KindDef>& kinds, const Measure& measure,
+                                                        const NameSet& ports = {});
 
 /// An element's anchor on its parent, from its style: `anchor=X,Y` (fractions of the parent's box)
 /// and `anchorOffset=DX,DY` (pixels, 0,0 when missing). Nothing without a parent or a valid anchor.
@@ -35,6 +72,36 @@ Box anchored_box(const Anchor& anchor, const Box& parent, Size size);
 /// The label box for `anchor` on the route through `points`.
 [[nodiscard]] Box label_at(const std::vector<Point>& points, Size size, const LabelAnchor& anchor);
 
+/// The box of a group drawn around its members (Grouping::Around): round their boxes, with room
+/// for the group's name above them, down their left side for a ContainerHeader::Side (a swimlane
+/// with `horizontal 0`), or for a loop's limits above and below them (ContainerHeader::Limits).
+/// `members` must not be empty.
+[[nodiscard]] Box around_members(const std::vector<Box>& members, ContainerHeader header = ContainerHeader::Top);
+/// Places the groups of a graph (Grouping) round their members' boxes in `geometry`, innermost
+/// first, and grows the containers they are declared in round them, except those in `keep`.
+/// Every lane is boxed too, unless `boxed_lanes` (by node index) says which: the layered engine
+/// lays the others out as lanes itself. With `only`, just the groups it names are placed.
+void place_groups(Geometry& geometry, const LayoutGraph& graph, const std::vector<bool>* boxed_lanes = nullptr,
+                  const std::unordered_set<std::string_view>* keep = nullptr,
+                  const std::unordered_set<std::string_view>* only = nullptr);
+/// How layout_around_groups draws what an engine left out.
+struct GroupOptions {
+  /// Groups and containers the engine places itself (pinned ones), by id.
+  const std::unordered_set<std::string_view>* keep = nullptr;
+  /// Lines to groups drawn straight, as radial and force draw lines, unless orthogonal or on ports.
+  bool straight = false;
+  /// When set, the engine run again with every box as placed, on a graph of every node but only
+  /// the lines to groups (an engine that routes each line on its own, as fixed does); those lines
+  /// are taken from it, so a line keeps its `route`.
+  std::function<Geometry(const LayoutGraph&, const Geometry&)> reroute;
+};
+/// Runs `engine` on the graph without its groups and the lines to them (an engine other than
+/// layered places a group as any node), then places each group round its members and draws the
+/// lines to it.
+[[nodiscard]] Geometry layout_around_groups(const LayoutGraph& graph,
+                                            const std::function<Geometry(const LayoutGraph&)>& engine,
+                                            const GroupOptions& options = {});
+
 /// Whether a hint holds in a finished layout. Hints naming nodes not in the layout count as unmet.
 bool hint_satisfied(const LayoutHint& hint, const OrderedMap<Box>& nodes, Direction direction);
 
@@ -47,6 +114,13 @@ std::vector<Point> route_edge(const Box& source, const Box& target, const std::v
 /// The same, leaving and entering on the given sides where they are set (ports with a side).
 std::vector<Point> route_edge(const Box& source, const Box& target, const std::vector<Box>& obstacles,
                               std::optional<PortSide> source_side, std::optional<PortSide> target_side);
+/// The route of the line `e` between its ends' boxes, round the obstacles, leaving and entering on
+/// the given sides where they are set. A line on a loop's limit (is_loop_port) leaves the end limit
+/// downwards or enters the begin limit from above, and goes round its own ends too, so it never
+/// crosses the loop. Every engine routes a line it does not route itself through this.
+std::vector<Point> route_line(const LayoutEdge& e, const Box& source, const Box& target, const std::vector<Box>& obstacles,
+                              std::optional<PortSide> source_side = std::nullopt,
+                              std::optional<PortSide> target_side = std::nullopt);
 /// A label box on the longest route segment that keeps it clear of the obstacles.
 Box label_on_route(const std::vector<Point>& points, Size size, const std::vector<Box>& obstacles = {});
 /// Where the line from the box centre towards `toward` leaves the box.

@@ -191,16 +191,17 @@ TEST(SvgSanitize, IsIdempotent) {
 
 TEST(SvgSanitize, LeavesBuiltinDrawingsAlone) {
   int drawings = 0;
-  for (const auto& bundle : builtin_bundles().as_array()) {
-    const Json* shapes = bundle.get("shapes");
-    if (!shapes || !shapes->is_object()) continue;
-    for (const auto& [id, shape] : shapes->as_object()) {
-      const Json* svg = shape.get("svg");
-      if (!svg || !svg->is_string()) continue;
-      ++drawings;
-      EXPECT_EQ(clean(svg->as_string()), svg->as_string()) << id;
+  for (const auto& bundle : builtin_bundles().as_array())
+    for (const char* member : {"shapes", "parts"}) {
+      const Json* drawn = bundle.get(member);
+      if (!drawn || !drawn->is_object()) continue;
+      for (const auto& [id, shape] : drawn->as_object()) {
+        const Json* svg = shape.get("svg");
+        if (!svg || !svg->is_string()) continue;
+        ++drawings;
+        EXPECT_EQ(clean(svg->as_string()), svg->as_string()) << id;
+      }
     }
-  }
   EXPECT_GT(drawings, 50);
 }
 

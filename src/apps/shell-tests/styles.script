@@ -11,4 +11,4 @@ set theme night
 set theme-keys background=#000000
 set view-theme
 set theme-keys background=#101418
-set theme-nodes person: fill=#08427b
+set theme-rules person: fill=#08427b

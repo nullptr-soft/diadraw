@@ -9,18 +9,21 @@
 
 #include "diadraw/base/text.hpp"
 #include "diadraw/dsl/parse.hpp"
+#include "diadraw/dsl/print.hpp"
 #include "diadraw/model/json.hpp"
+#include "diadraw/model/views.hpp"
 
 namespace dd::io {
 
 namespace {
 
 const std::unordered_set<std::string_view> kKeywords{
-    "model", "view", "of", "group", "port", "tech", "shape", "tag", "description", "include", "exclude", "layout",
+    "model", "view", "of", "group", "port", "classifier", "shape", "tag", "description", "include", "exclude", "layout",
     "direction", "spacing", "pin", "at", "below", "above", "left", "right", "up", "down", "align", "horizontally",
     "vertically", "order", "north", "south", "east", "west", "style", "prop", "size", "route", "via", "from", "to",
-    "sequence", "activate", "deactivate", "over", "divider", "delay", "ref", "autonumber", "alt", "opt", "loop",
-    "par", "critical", "break", "else"};
+    "scenario", "activate", "deactivate", "over", "divider", "delay", "ref", "autonumber", "alt", "opt", "loop",
+    "par", "critical", "break", "else", "in", "new", "lost", "found", "destroy", "coregion", "continuation",
+    "invariant", "time", "duration", "before", "seq", "strict", "neg", "assert", "ignore", "consider"};
 
 struct Decomposition {
   std::uint32_t cp;
@@ -228,7 +231,7 @@ Json to_json(const ImportResult& result) {
 
 void ModelBuilder::apply(const Operation& op) {
   // Importers only issue operations they have checked; a refusal is a bug in the importer.
-  auto r = apply_in_place(model_, op);
+  auto r = apply_in_place(model_, op, Inverse::Discarded);
   if (!r) drop("Internal: " + r.error().message);
 }
 
@@ -244,8 +247,21 @@ std::string ModelBuilder::use_library(const std::string& name, const std::string
   if (model_.libraries)
     for (const auto& u : *model_.libraries)
       if (u.name == name) return u.alias;
-  apply(op::UseLibrary{{name, range, alias}, std::nullopt});
-  return alias;
+  // An alias names the library where an element or scenario name could stand (`fc.data`), so it
+  // takes none of theirs, nor another library's: `fc` taken, the library is `fc2`.
+  // The last name of an element at any depth counts, as lowering reads it (`pool.fc`).
+  auto taken = [&](const std::string& a) {
+    auto named = [&](const auto& item) { return last_name(item.id) == a; };
+    if (std::any_of(model_.elements.begin(), model_.elements.end(), named) ||
+        std::any_of(model_.scenarios.begin(), model_.scenarios.end(), named))
+      return true;
+    return model_.libraries && std::any_of(model_.libraries->begin(), model_.libraries->end(),
+                                           [&](const auto& u) { return u.alias == a; });
+  };
+  std::string candidate = alias;
+  for (int n = 2; taken(candidate); ++n) candidate = alias + std::to_string(n);
+  apply(op::UseLibrary{{name, range, candidate}, std::nullopt});
+  return candidate;
 }
 
 std::optional<ElementId> ModelBuilder::id(std::string_view source_id) const {
@@ -267,17 +283,30 @@ ElementId ModelBuilder::add_element(const std::string& source_id, ElementInit in
   std::optional<ElementId> parent = init.parent ? id(*init.parent) : std::nullopt;
   std::string local = to_identifier(init.local ? *init.local : source_id);
   std::string prefix = parent ? *parent + "." : "";
-  std::string element_id = prefix + local;
-  for (int n = 2; model_.elements.contains(element_id); ++n) element_id = prefix + local + std::to_string(n);
+  // A kind's name is not an id, so `queue` imported as a queue becomes queue1 (or the source's
+  // id with a number, whatever kind it is); a taken id gets the next number, from 2.
+  kinds_in_use_.insert(init.kind);
+  const bool numbered = is_kind_name(model_, local, kinds_in_use_);
+  // A line keeps its name, which the text would give the element instead.
+  // A nested one does not take a line's name either: in its block, `on` the line would name it.
+  auto taken = [&](const std::string& id) {
+    return model_.elements.contains(id) || model_.scenarios.contains(id) || model_.relationships.contains(id) ||
+           (!prefix.empty() && model_.relationships.contains(std::string_view(id).substr(prefix.size())));
+  };
+  std::string element_id = numbered ? prefix + local + "1" : prefix + local;
+  for (int n = 2; taken(element_id); ++n) element_id = prefix + local + std::to_string(n);
   Element e = make_element(element_id, init.kind, init.name, parent);
   e.group = init.group;
-  e.technology = init.technology;
+  std::erase(init.classifiers, std::string());  // init is ours: move the list over
+  e.classifiers = std::move(init.classifiers);
   e.description = init.description;
   e.shape = init.shape;
   if (init.tags) e.tags = *init.tags;
   e.style = init.style;
   if (init.properties) e.properties = *init.properties;
+  e.facts = std::move(init.facts);
   apply(op::AddElement{std::move(e)});
+  if (!prefix.empty()) nested_names_.insert(element_id.substr(prefix.size()));
   ids_[source_id] = element_id;
   keys_[element_id] = source_id;
   return element_id;
@@ -287,11 +316,16 @@ void ModelBuilder::set_property(std::string_view source_id, const std::string& k
   patch(source_id, [&](Element& e) { e.properties.set(key, value); });
 }
 
-void ModelBuilder::add_port(std::string_view source_id, const std::string& port) {
-  patch(source_id, [&](Element& e) {
-    if (std::none_of(e.ports.begin(), e.ports.end(), [&](const Port& p) { return p.id == port; }))
-      e.ports.push_back({port, std::nullopt});
-  });
+std::string ModelBuilder::add_port(std::string_view source_id, const std::string& port) {
+  // A separator no source id has, so the key cannot clash with an element's.
+  std::string key = std::string(source_id) + '\x1f' + port;
+  ElementInit init;
+  init.kind = std::string(kPortKind);
+  init.name = port;
+  init.parent = std::string(source_id);
+  init.local = port;
+  add_element(key, std::move(init));
+  return key;
 }
 
 void ModelBuilder::set_view_spacing(std::string_view view_id, double spacing) {
@@ -319,19 +353,122 @@ std::optional<RelationshipId> ModelBuilder::add_relationship(const std::string& 
     drop("Relationship " + from + " \xE2\x86\x92 " + to + ": unknown " + (source ? to : from), line);
     return std::nullopt;
   }
-  Endpoint s{*source, std::nullopt}, t{*target, std::nullopt};
+  return add_relationship(Endpoint{*source}, Endpoint{*target}, std::move(init), line);
+}
+
+namespace {
+
+/// The last name of an end, for a name made from the ends: an element's, or a line's own.
+std::string_view end_name(const Endpoint& e) {
+  return e.relationship ? std::string_view(*e.relationship) : last_name(e.element);
+}
+
+/// A line name from `text` that no line, element or kind in use has.
+std::string unique_line_name(const Model& model, const NameSet& kinds, const NameSet& nested, std::string_view text) {
+  const std::string base = to_identifier(text, "line");
+  std::string name = base;
+  // Nor the last name of a nested element (`nested`): in its block, `on name` would name it.
+  for (int n = 2; model.relationships.contains(name) || model.elements.contains(name) || nested.contains(name) ||
+                  is_kind_name(model, name, kinds);
+       ++n)
+    name = base + std::to_string(n);
+  return name;
+}
+
+}  // namespace
+
+void ModelBuilder::attach_to_line(std::string_view source_id, const RelationshipId& line) {
+  patch(source_id, [&](Element& e) {
+    e.on.reset();
+    e.on_relationship = line;
+  });
+}
+
+std::optional<RelationshipId> ModelBuilder::add_relationship(Endpoint s, Endpoint t, RelationshipInit init,
+                                                             std::optional<int> /*line: its ends are resolved, so nothing is dropped*/) {
   int index = 1;
   while (model_.relationships.contains(dsl::relationship_id(s, t, index))) ++index;
   std::string rid = dsl::relationship_id(s, t, index);
+  if (init.named) {
+    rid = unique_line_name(model_, kinds_in_use_, nested_names_, init.label && !init.label->empty() ? *init.label
+                                   : std::string(end_name(s)) + "_" + std::string(end_name(t)));
+  } else if (init.style && !init.style->empty() && !(init.properties && keeps_inline_look(*init.properties))) {
+    std::string base = std::string(end_name(s)) + "_" + std::string(end_name(t));
+    rid = base;
+    // An element's name is not a line's (and no element added later takes the line's); kinds
+    // that take the name, now or later, are seen to in result().
+    for (int n = 2; model_.relationships.contains(rid) || model_.elements.contains(rid) || nested_names_.contains(rid);
+         ++n)
+      rid = base + std::to_string(n);
+  }
   Relationship r = make_relationship(rid, s, t);
   if (init.label && !init.label->empty()) r.label = init.label;
-  if (init.technology && !init.technology->empty()) r.technology = init.technology;
-  if (init.line) r.line = *init.line;
+  std::erase(init.classifiers, std::string());
+  r.classifiers = std::move(init.classifiers);
+  r.kind = std::move(init.kind);
+  if (r.kind) kinds_in_use_.insert(*r.kind);
   r.bidirectional = init.bidirectional;
   r.style = init.style;
   if (init.properties) r.properties = *init.properties;
+  for (RelationshipEnd* end : {&init.source_end, &init.target_end}) {
+    if (end->role && end->role->empty()) end->role.reset();
+    if (end->multiplicity && end->multiplicity->empty()) end->multiplicity.reset();
+  }
+  r.source_end = std::move(init.source_end);
+  r.target_end = std::move(init.target_end);
+  r.facts = std::move(init.facts);
   apply(op::AddRelationship{std::move(r)});
   return rid;
+}
+
+ImportResult ModelBuilder::result() const {
+  Model model = model_;
+  std::vector<std::string> notes = notes_;
+  const NameSet& kinds = kinds_in_use_;
+  for (const Element& e : model_.elements) {
+    if ((!e.shape && !e.style) || keeps_inline_look(e.properties)) continue;
+    Element bare = e;
+    bare.shape.reset();
+    bare.style.reset();
+    model.elements.set(e.id, std::move(bare));
+    // add_element gave no element a kind's name, so the block names the element alone.
+    StyleRule rule{StyleTarget::Elements, e.id, std::nullopt, {}};
+    if (e.shape) rule.style.set("shape", *e.shape);
+    if (e.style)
+      for (const auto& [k, v] : *e.style) rule.style.set(k, v);
+    model.styles.push_back(std::move(rule));
+  }
+  for (const Relationship& r : model_.relationships) {
+    if (!r.style || keeps_inline_look(r.properties)) continue;
+    // add_relationship named the line; a kind added after it may have taken the name since (no
+    // element does), and a block of that name would style it too.
+    std::string name = r.id;
+    auto strip = [&](const std::string& id) {
+      Relationship bare = *model.relationships.find(id);
+      bare.style.reset();
+      model.relationships.set(id, std::move(bare));
+    };
+    // An empty look, or a line add_relationship gave none (only an empty style has no name).
+    if (r.style->empty() || !dsl::is_identifier(name)) {
+      strip(name);
+      continue;
+    }
+    if (model.elements.contains(name) || is_kind_name(model, name, kinds)) {
+      std::string base = name;
+      for (int n = 2; model.relationships.contains(name) || model.elements.contains(name) ||
+                      nested_names_.contains(name) || is_kind_name(model, name, kinds);
+           ++n)
+        name = base + std::to_string(n);
+      if (!apply_in_place(model, op::RenameRelationships{{{r.id, name}}})) {
+        notes.push_back("Relationship " + r.id + ": its name is taken, so its style was left out");
+        strip(r.id);
+        continue;
+      }
+    }
+    strip(name);
+    model.styles.push_back(StyleRule{StyleTarget::Elements, name, std::nullopt, *r.style});
+  }
+  return {std::move(model), {dropped_, std::move(notes), {}, {}, {}}};
 }
 
 ViewId ModelBuilder::add_view(const std::string& name, ViewInit init) {
@@ -339,20 +476,29 @@ ViewId ModelBuilder::add_view(const std::string& name, ViewInit init) {
   std::string view_id = base;
   for (int n = 2; model_.views.contains(view_id); ++n) view_id = base + std::to_string(n);
   View v = make_view(view_id, init.scope ? id(*init.scope) : std::nullopt);
+  if (init.sequence) {
+    // The steps go into the model as a scenario, in the elements' namespace, which this view draws.
+    std::string scenario_id = is_kind_name(model_, base, kinds_in_use_) ? base + "1" : base;
+    for (int n = 2; model_.elements.contains(scenario_id) || model_.scenarios.contains(scenario_id); ++n)
+      scenario_id = base + std::to_string(n);
+    apply(op::AddScenario{{scenario_id, name.empty() ? scenario_id : name, std::move(*init.sequence)}});
+    v.scope.reset();
+    v.scenario = scenario_id;
+    v.include.clear();
+  }
   if (init.include) {
     v.include.clear();
     for (const auto& s : *init.include) {
-      if (s == "*")
-        v.include.push_back("*");
+      if (is_wildcard_selector(s))
+        v.include.push_back(s);
       else if (auto mapped = id(s))
         v.include.push_back(*mapped);
     }
-    if (v.include.empty()) v.include = {"*"};
+    if (v.include.empty() && !v.scenario) v.include = {"*"};
   }
   v.layout.algorithm = init.algorithm.value_or("layered");
   v.layout.direction = init.direction.value_or(Direction::Down);
   v.hints = std::move(init.hints);
-  v.sequence = std::move(init.sequence);
   if (init.autonumber) v.autonumber = true;
   apply(op::AddView{std::move(v)});
   return view_id;

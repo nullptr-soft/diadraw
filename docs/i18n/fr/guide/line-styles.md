@@ -1,6 +1,6 @@
 # Extrémités et styles de trait
 
-La flèche d’une relation (`->`, `-->`, `<->`) détermine son aspect habituel : un trait continu ou en tirets avec une pointe pleine. Quand un diagramme suit une notation, comme UML, un modèle entité-association ou un flux de données, les extrémités et le trait lui-même ont un sens. Donnez un style à la relation pour les choisir, sur une ligne particulière ou pour toutes celles qui portent une étiquette.
+La flèche d’une relation (`->`, `->>`, `<->`) détermine son aspect habituel : un trait continu ou en tirets avec une pointe pleine. Quand un diagramme suit une notation, comme UML, un modèle entité-association ou un flux de données, les extrémités et le trait lui-même ont un sens. Un type de relation apporte sa notation (`book -[uml.inherits]-> item`, voir [Types de relations](../dsl.md#types-de-relations)) ; pour le reste, donnez un style à la relation pour les choisir, sur une ligne particulière ou pour toutes celles d’un type ou qui portent une étiquette.
 
 ## Les choisir dans l’application
 
@@ -12,25 +12,29 @@ Sélectionnez une ligne. La section **Style** du panneau des propriétés propos
 - **Double line** dessine deux traits fins au lieu d’un ; **Line width** épaissit le trait.
 - **Routing** trace la ligne à angle droit, **Curved** la courbe en douceur à travers les points de passage et **Rounded corners** arrondit ses angles.
 
-Chaque commande écrit une clé dans le `style "…"` de la relation sans toucher au reste du texte. Remettre un réglage à sa valeur par défaut supprime sa clé.
+Chaque commande écrit une clé dans le bloc de style qui nomme la ligne (`style places { … }`), qui doit donc avoir un nom, sans toucher au reste du texte. Remettre un réglage à sa valeur par défaut supprime sa clé.
 
 ## Les écrire dans le texte
 
-Les mêmes clés se placent dans `style "key=value;…"` après la relation :
+Les mêmes clés se placent dans un bloc de style qui nomme la ligne (une ligne importée de draw.io garde plutôt `style "key=value;…"`) :
 
 ```
+style places { startArrow ERmandOne endArrow ERzeroToMany }
+style notifies { dashed true dashPattern "1 3" endArrow open curved true }
+
 model {
   customer = process "Customer"
   order = process "Order"
-  customer -> order "places" style "startArrow=ERmandOne;endArrow=ERzeroToMany"
-  order -> customer "notifies" style "dashed=1;dashPattern=1 3;endArrow=open;curved=1"
+  places = customer -> order "places"
+  notifies = order -> customer "notifies"
 }
 ```
 
 Pour appliquer le style à toutes les lignes portant une étiquette, utilisez plutôt un bloc de style (voir [Styles et thèmes](styles-and-themes.md)) :
 
 ```
-style relationship tag "async" { dashed true dashPattern "1 3" endArrow open }
+style relationship async { dashPattern "1 3" endArrow open }
+style relationship tag "legacy" { stroke "#999999" }
 ```
 
 ### Extrémités
@@ -60,7 +64,7 @@ Sans `startArrow`, la ligne n’a pas de marque initiale, sauf si elle est écri
 
 | Clé | Effet |
 | --- | --- |
-| `dashed=1` | dessine le trait en tirets (comme `-->`) |
+| `dashed=1` | dessine le trait en tirets (comme `->>`) |
 | `dashPattern=…` | motif : `1 3` pointillé, `3 3` tirets courts, `12 6` longs, `8 3 1 3` tiret-point |
 | `double=1` | deux traits séparés par la couleur de fond |
 | `strokeWidth=…` | épaisseur, 1,25 par défaut |

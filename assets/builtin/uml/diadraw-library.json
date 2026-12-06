@@ -1,0 +1,724 @@
+{
+  "name": "uml",
+  "version": "1.1.0",
+  "description": "UML's element kinds (classifiers, packages and profiles, comments and constraints, deployment, state machines, activities and use cases) and relationship kinds (associations, connectors, generalisation and realisation, the keyword dependencies, use case extend and include, transitions and activity flows), with their notation.",
+  "license": "MIT",
+  "author": "DiaDraw",
+  "source": {
+    "kind": "original"
+  },
+  "kinds": {
+    "class": {
+      "label": "Class",
+      "category": "Classifiers",
+      "description": "A class: its name, then its attributes (`attribute \"…\"`) and operations (`method \"…\"`) in compartments, and its template parameters (`parameter \"…\"`) in a dashed box at its corner.",
+      "base": "rect",
+      "compartments": [
+        {
+          "name": "parameter",
+          "placement": "corner"
+        },
+        {
+          "name": "attribute",
+          "keepEmpty": true
+        },
+        "method"
+      ]
+    },
+    "object": {
+      "label": "Object",
+      "category": "Classifiers",
+      "description": "An instance: its name underlined, then its slots (`slot \"…\"`) in a compartment.",
+      "base": "rect",
+      "compartments": [
+        {
+          "name": "slot",
+          "keepEmpty": true
+        }
+      ]
+    },
+    "interface": {
+      "label": "Interface",
+      "category": "Classifiers",
+      "description": "A provided interface: a lollipop with its name in plain text underneath, or a box of its attributes and operations when it has any.",
+      "base": "interface",
+      "width": 24,
+      "height": 24,
+      "style": {
+        "fontStyle": "0"
+      },
+      "compartments": ["attribute", "method"]
+    },
+    "usecase": {
+      "label": "Use case",
+      "category": "Use cases",
+      "description": "Something an actor does with the system: an ellipse, or a box with its extension points (`extension \"…\"`).",
+      "base": "ellipse",
+      "compartments": [
+        {
+          "name": "extension",
+          "title": "extension points"
+        }
+      ]
+    },
+    "actor": {
+      "label": "Actor",
+      "category": "Use cases",
+      "description": "Someone or something outside the system: a stick figure with its name underneath.",
+      "base": "actor",
+      "width": 48,
+      "height": 64
+    },
+    "state": {
+      "label": "State",
+      "category": "States",
+      "description": "A state of a state machine: a rounded box, with its entry, do, exit and internal behaviour (`behavior \"…\"`) in a compartment.",
+      "base": "rounded",
+      "compartments": ["behavior"]
+    },
+    "initial": {
+      "label": "Initial node",
+      "category": "Control nodes",
+      "description": "Where a state machine or an activity starts: a solid dot.",
+      "base": "circle",
+      "hideName": true
+    },
+    "final": {
+      "label": "Final node",
+      "category": "Control nodes",
+      "description": "Where a state machine or an activity ends: a ring round a dot.",
+      "base": "circle",
+      "width": 32,
+      "height": 32,
+      "hideName": true,
+      "style": {
+        "strokeWidth": "4"
+      }
+    },
+    "fork": {
+      "label": "Fork",
+      "category": "Control nodes",
+      "description": "Splits a flow into parallel flows: a solid bar.",
+      "base": "bar",
+      "hideName": true
+    },
+    "join": {
+      "label": "Join",
+      "category": "Control nodes",
+      "description": "Joins parallel flows into one: a solid bar.",
+      "base": "bar",
+      "hideName": true
+    },
+    "datatype": {
+      "label": "Data type",
+      "category": "Classifiers",
+      "description": "A type whose values have no identity: a class box headed «dataType» and its attributes (`attribute \"…\"`) and operations (`method \"…\"`) in compartments.",
+      "base": "rect",
+      "stereotype": "dataType",
+      "compartments": [
+        {
+          "name": "attribute",
+          "keepEmpty": true
+        },
+        "method"
+      ]
+    },
+    "enumeration": {
+      "label": "Enumeration",
+      "category": "Classifiers",
+      "description": "A type with a fixed set of literals: a class box headed «enumeration», then its literals (`literal \"…\"`) in a compartment.",
+      "base": "rect",
+      "stereotype": "enumeration",
+      "compartments": [
+        {
+          "name": "literal",
+          "keepEmpty": true
+        },
+        "attribute",
+        "method"
+      ]
+    },
+    "signal": {
+      "label": "Signal",
+      "category": "Classifiers",
+      "description": "A message sent asynchronously: a class box headed «signal», then its attributes (`attribute \"…\"`).",
+      "base": "rect",
+      "stereotype": "signal",
+      "compartments": [
+        {
+          "name": "attribute",
+          "keepEmpty": true
+        }
+      ]
+    },
+    "component": {
+      "label": "Component",
+      "category": "Classifiers",
+      "description": "A replaceable part of a system: a box with the component icon in its corner.",
+      "base": "rect"
+    },
+    "part": {
+      "label": "Part",
+      "category": "Classifiers",
+      "description": "A part of a classifier's internal structure: a box inside its owner.",
+      "base": "rect"
+    },
+    "association": {
+      "label": "N-ary association",
+      "category": "Classifiers",
+      "description": "An association of three or more classifiers: a diamond with a line to each, its name underneath.",
+      "base": "rhombus",
+      "width": 32,
+      "height": 32,
+      "style": {
+        "verticalLabelPosition": "bottom"
+      }
+    },
+    "collaboration": {
+      "label": "Collaboration",
+      "category": "Classifiers",
+      "description": "Roles working together: a dashed ellipse.",
+      "base": "ellipse",
+      "style": {
+        "dashed": "1"
+      }
+    },
+    "collaborationuse": {
+      "label": "Collaboration use",
+      "category": "Classifiers",
+      "description": "A collaboration applied to particular parts: a dashed ellipse.",
+      "base": "ellipse",
+      "style": {
+        "dashed": "1"
+      }
+    },
+    "package": {
+      "label": "Package",
+      "category": "Packages",
+      "description": "A namespace for other elements: a folder, its name in the tab when it holds them.",
+      "base": "folder"
+    },
+    "model": {
+      "label": "Model",
+      "category": "Packages",
+      "description": "A package that describes a whole system: a folder with a triangle.",
+      "base": "folder"
+    },
+    "profile": {
+      "label": "Profile",
+      "category": "Packages",
+      "description": "A package of stereotypes: a folder headed «profile».",
+      "base": "folder",
+      "stereotype": "profile"
+    },
+    "stereotype": {
+      "label": "Stereotype",
+      "category": "Packages",
+      "description": "An extension of a metaclass: a class box headed «stereotype», then its tag definitions (`attribute \"…\"`).",
+      "base": "rect",
+      "stereotype": "stereotype",
+      "compartments": [
+        {
+          "name": "attribute",
+          "keepEmpty": true
+        }
+      ]
+    },
+    "comment": {
+      "label": "Comment",
+      "category": "Annotation",
+      "description": "A remark on the model: a note with a folded corner. Anchor it with `uml.annotates`.",
+      "base": "note",
+      "style": {
+        "fontStyle": "0"
+      }
+    },
+    "constraint": {
+      "label": "Constraint",
+      "category": "Annotation",
+      "description": "A condition the model must meet, such as `{ordered}`: a note. Anchor it with `uml.annotates`.",
+      "base": "note",
+      "style": {
+        "fontStyle": "0"
+      }
+    },
+    "generalizationset": {
+      "label": "Generalization set",
+      "category": "Annotation",
+      "description": "A set of generalizations, such as `{complete, disjoint}`: its name as plain text.",
+      "base": "text",
+      "style": {
+        "fontStyle": "0"
+      }
+    },
+    "node": {
+      "label": "Node",
+      "category": "Deployment",
+      "description": "A computational resource that artifacts are deployed to: a box in three dimensions.",
+      "base": "cube",
+      "style": {
+        "size": "10"
+      }
+    },
+    "device": {
+      "label": "Device",
+      "category": "Deployment",
+      "description": "A physical node: a box in three dimensions headed «device».",
+      "base": "cube",
+      "stereotype": "device",
+      "style": {
+        "size": "10"
+      }
+    },
+    "executionenvironment": {
+      "label": "Execution environment",
+      "category": "Deployment",
+      "description": "A node that hosts software, such as a runtime or a container: a box in three dimensions headed «executionEnvironment».",
+      "base": "cube",
+      "stereotype": "executionEnvironment",
+      "style": {
+        "size": "10"
+      }
+    },
+    "artifact": {
+      "label": "Artifact",
+      "category": "Deployment",
+      "description": "A file or other physical piece of information: a box headed «artifact» with a page icon.",
+      "base": "rect",
+      "stereotype": "artifact"
+    },
+    "deploymentspec": {
+      "label": "Deployment specification",
+      "category": "Deployment",
+      "description": "The parameters of a deployment: a box headed «deployment spec».",
+      "base": "rect",
+      "stereotype": "deployment spec"
+    },
+    "region": {
+      "label": "Region",
+      "category": "States",
+      "description": "A part of a state or state machine that runs alongside the others: a dashed box.",
+      "base": "rect",
+      "style": {
+        "dashed": "1"
+      }
+    },
+    "shallowhistory": {
+      "label": "Shallow history",
+      "category": "States",
+      "description": "Resumes a state's most recent substate: a circle with H.",
+      "base": "circle",
+      "width": 28,
+      "height": 28,
+      "hideName": true
+    },
+    "deephistory": {
+      "label": "Deep history",
+      "category": "States",
+      "description": "Resumes a state's most recent nested configuration: a circle with H*.",
+      "base": "circle",
+      "width": 28,
+      "height": 28,
+      "hideName": true
+    },
+    "entrypoint": {
+      "label": "Entry point",
+      "category": "States",
+      "description": "Where a transition enters a state machine: a small circle on its boundary, its name underneath.",
+      "base": "circle",
+      "width": 16,
+      "height": 16,
+      "style": {
+        "verticalLabelPosition": "bottom"
+      }
+    },
+    "exitpoint": {
+      "label": "Exit point",
+      "category": "States",
+      "description": "Where a transition leaves a state machine: a small crossed circle on its boundary, its name underneath.",
+      "base": "circle",
+      "width": 16,
+      "height": 16,
+      "style": {
+        "verticalLabelPosition": "bottom"
+      }
+    },
+    "junction": {
+      "label": "Junction",
+      "category": "States",
+      "description": "Chains transitions without a choice at run time: a small solid dot.",
+      "base": "circle",
+      "width": 14,
+      "height": 14,
+      "hideName": true
+    },
+    "decision": {
+      "label": "Decision",
+      "category": "Control nodes",
+      "description": "Where a flow or a transition takes one of several branches (a decision node or a choice pseudostate): a diamond.",
+      "base": "rhombus",
+      "width": 40,
+      "height": 40,
+      "hideName": true
+    },
+    "terminate": {
+      "label": "Terminate",
+      "category": "States",
+      "description": "Ends the state machine at once: a cross.",
+      "base": "circle",
+      "width": 24,
+      "height": 24,
+      "hideName": true
+    },
+    "activity": {
+      "label": "Activity",
+      "category": "Activities",
+      "description": "A behaviour made of actions and flows: a rounded box, its name at the top left when it holds them.",
+      "base": "rounded"
+    },
+    "action": {
+      "label": "Action",
+      "category": "Activities",
+      "description": "A single step of an activity: a rounded box.",
+      "base": "rounded"
+    },
+    "callbehavior": {
+      "label": "Call behavior action",
+      "category": "Activities",
+      "description": "An action that runs another activity: a rounded box with a rake.",
+      "base": "rounded"
+    },
+    "sendsignal": {
+      "label": "Send signal action",
+      "category": "Activities",
+      "description": "Sends a signal: a box with a point on its right.",
+      "base": "rect",
+      "style": {
+        "spacingRight": "16"
+      }
+    },
+    "acceptevent": {
+      "label": "Accept event action",
+      "category": "Activities",
+      "description": "Waits for an event: a box with a notch in its left side.",
+      "base": "rect",
+      "style": {
+        "spacingLeft": "16"
+      }
+    },
+    "accepttime": {
+      "label": "Accept time event action",
+      "category": "Activities",
+      "description": "Waits for a time: an hourglass, its name underneath.",
+      "base": "rect",
+      "width": 24,
+      "height": 32,
+      "style": {
+        "verticalLabelPosition": "bottom"
+      }
+    },
+    "objectnode": {
+      "label": "Object node",
+      "category": "Activities",
+      "description": "Objects flowing through an activity: a box.",
+      "base": "rect"
+    },
+    "parameternode": {
+      "label": "Activity parameter node",
+      "category": "Activities",
+      "description": "An activity's input or output: a box on its boundary.",
+      "base": "rect"
+    },
+    "inputpin": {
+      "label": "Input pin",
+      "category": "Activities",
+      "description": "A value an action takes: a small box on its boundary, its name underneath.",
+      "base": "rect",
+      "width": 12,
+      "height": 12,
+      "style": {
+        "verticalLabelPosition": "bottom"
+      }
+    },
+    "outputpin": {
+      "label": "Output pin",
+      "category": "Activities",
+      "description": "A value an action gives: a small box on its boundary with an arrow out, its name underneath.",
+      "base": "rect",
+      "width": 12,
+      "height": 12,
+      "style": {
+        "verticalLabelPosition": "bottom"
+      }
+    },
+    "flowfinal": {
+      "label": "Flow final",
+      "category": "Control nodes",
+      "description": "Ends one flow, not the activity: a crossed circle.",
+      "base": "circle",
+      "width": 24,
+      "height": 24,
+      "hideName": true
+    },
+    "merge": {
+      "label": "Merge",
+      "category": "Control nodes",
+      "description": "Brings alternative flows together: a diamond.",
+      "base": "rhombus",
+      "width": 40,
+      "height": 40,
+      "hideName": true
+    },
+    "partition": {
+      "label": "Activity partition",
+      "category": "Activities",
+      "description": "A swimlane: who or what carries out the actions in it.",
+      "base": "swimlane",
+      "style": {
+        "verticalAlign": "top"
+      }
+    },
+    "interruptible": {
+      "label": "Interruptible region",
+      "category": "Activities",
+      "description": "Actions that an interrupting edge stops together: a dashed rounded box.",
+      "base": "rounded",
+      "style": {
+        "dashed": "1"
+      }
+    },
+    "structured": {
+      "label": "Structured activity node",
+      "category": "Activities",
+      "description": "Actions grouped into one step: a dashed rounded box headed «structured».",
+      "base": "rounded",
+      "stereotype": "structured",
+      "style": {
+        "dashed": "1"
+      }
+    },
+    "expansionregion": {
+      "label": "Expansion region",
+      "category": "Activities",
+      "description": "Actions run once for each element of a collection: a dashed rounded box.",
+      "base": "rounded",
+      "style": {
+        "dashed": "1"
+      }
+    },
+    "expansionnode": {
+      "label": "Expansion node",
+      "category": "Activities",
+      "description": "A collection an expansion region takes or gives: a strip of boxes on its boundary.",
+      "base": "rect",
+      "width": 36,
+      "height": 12,
+      "hideName": true
+    }
+  },
+  "relationships": {
+    "inherits": {
+      "label": "Inherits",
+      "description": "Generalisation: the source is a kind of the target. A hollow triangle at the target.",
+      "style": {
+        "endArrow": "block",
+        "endFill": "0"
+      }
+    },
+    "realizes": {
+      "label": "Realizes",
+      "description": "Realisation: the source implements the target's interface. Dashed, with a hollow triangle.",
+      "style": {
+        "dashed": "1",
+        "endArrow": "block",
+        "endFill": "0"
+      }
+    },
+    "associates": {
+      "label": "Associates",
+      "description": "Association: the source and the target are linked. A plain line; each end can say its role, multiplicity, navigability, aggregation and qualifiers (`source …`, `target …`).",
+      "style": {
+        "endArrow": "none"
+      }
+    },
+    "composes": {
+      "label": "Composes",
+      "description": "Composition: an association whose source, the whole, owns the target, which does not outlive it. A filled diamond at the source.",
+      "ends": {
+        "source": {
+          "aggregation": "composite"
+        }
+      },
+      "style": {
+        "endArrow": "none"
+      }
+    },
+    "aggregates": {
+      "label": "Aggregates",
+      "description": "Aggregation: an association whose source holds the target, which lives on its own. A hollow diamond at the source.",
+      "ends": {
+        "source": {
+          "aggregation": "shared"
+        }
+      },
+      "style": {
+        "endArrow": "none"
+      }
+    },
+    "depends": {
+      "label": "Depends on",
+      "description": "Dependency: the source uses the target. Dashed, with an open arrowhead.",
+      "style": {
+        "dashed": "1",
+        "endArrow": "open"
+      }
+    },
+    "requires": {
+      "label": "Requires",
+      "description": "A component's required interface. Dashed, with an open arrowhead.",
+      "style": {
+        "dashed": "1",
+        "endArrow": "open"
+      }
+    },
+    "provides": {
+      "label": "Provides",
+      "description": "A component's provided interface, drawn as a plain line to its lollipop.",
+      "style": {
+        "endArrow": "none"
+      }
+    },
+    "connects": {
+      "label": "Connects",
+      "description": "Connector: two parts or ports work together, such as an assembly or a delegation. A plain line.",
+      "style": {
+        "endArrow": "none"
+      }
+    },
+    "substitutes": {
+      "label": "Substitutes",
+      "description": "Substitution: the source can stand in for the target. Dashed, with an open arrowhead and «substitute».",
+      "style": {
+        "dashed": "1",
+        "endArrow": "open"
+      }
+    },
+    "binds": {
+      "label": "Binds",
+      "description": "Binding: the source fills in the target template or role. Dashed, with an open arrowhead and «bind».",
+      "style": {
+        "dashed": "1",
+        "endArrow": "open"
+      }
+    },
+    "imports": {
+      "label": "Imports",
+      "description": "Import: the source's namespace takes in the target's names. Dashed, with an open arrowhead and «import».",
+      "style": {
+        "dashed": "1",
+        "endArrow": "open"
+      }
+    },
+    "merges": {
+      "label": "Merges",
+      "description": "Package merge: the source package takes in the contents of the target. Dashed, with an open arrowhead and «merge».",
+      "style": {
+        "dashed": "1",
+        "endArrow": "open"
+      }
+    },
+    "applies": {
+      "label": "Applies",
+      "description": "Profile application: the source package uses the target profile. Dashed, with an open arrowhead and «apply».",
+      "style": {
+        "dashed": "1",
+        "endArrow": "open"
+      }
+    },
+    "deploys": {
+      "label": "Deploys",
+      "description": "Deployment: the source artifact is deployed to the target node. Dashed, with an open arrowhead and «deploy».",
+      "style": {
+        "dashed": "1",
+        "endArrow": "open"
+      }
+    },
+    "manifests": {
+      "label": "Manifests",
+      "description": "Manifestation: the source artifact is the physical form of the target. Dashed, with an open arrowhead and «manifest».",
+      "style": {
+        "dashed": "1",
+        "endArrow": "open"
+      }
+    },
+    "flows": {
+      "label": "Flows",
+      "description": "Information flow: information goes from the source to the target. Dashed, with an open arrowhead and «flow».",
+      "style": {
+        "dashed": "1",
+        "endArrow": "open"
+      }
+    },
+    "extension": {
+      "label": "Extension",
+      "description": "Extension: the source stereotype extends the target metaclass. A filled triangle at the target.",
+      "style": {
+        "endArrow": "block",
+        "endFill": "1"
+      }
+    },
+    "extends": {
+      "label": "Extends",
+      "description": "Extend: the source use case adds to the target's behaviour at an extension point. Dashed, with an open arrowhead and «extend».",
+      "style": {
+        "dashed": "1",
+        "endArrow": "open"
+      }
+    },
+    "includes": {
+      "label": "Includes",
+      "description": "Include: the source use case always runs the target. Dashed, with an open arrowhead and «include».",
+      "style": {
+        "dashed": "1",
+        "endArrow": "open"
+      }
+    },
+    "annotates": {
+      "label": "Annotates",
+      "description": "A comment's or constraint's anchor to what it is about. Dashed, without arrowheads.",
+      "style": {
+        "dashed": "1",
+        "dashPattern": "4 3",
+        "endArrow": "none"
+      }
+    },
+    "transition": {
+      "label": "Transition",
+      "description": "A state machine moves from the source state to the target. An open arrowhead.",
+      "style": {
+        "endArrow": "open"
+      }
+    },
+    "controlflow": {
+      "label": "Control flow",
+      "description": "The target action starts when the source ends. An open arrowhead.",
+      "style": {
+        "endArrow": "open"
+      }
+    },
+    "objectflow": {
+      "label": "Object flow",
+      "description": "Objects pass from the source to the target. An open arrowhead.",
+      "style": {
+        "endArrow": "open"
+      }
+    },
+    "interrupts": {
+      "label": "Interrupts",
+      "description": "An interrupting edge: leaves an interruptible region and stops it. An open arrowhead with a lightning bolt.",
+      "style": {
+        "endArrow": "open"
+      }
+    }
+  }
+}

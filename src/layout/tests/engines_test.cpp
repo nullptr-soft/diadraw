@@ -10,6 +10,7 @@
 #include "helpers.hpp"
 
 using namespace dd;
+using dd::test::inside;
 
 namespace {
 
@@ -22,11 +23,6 @@ Geometry lay_out(const std::string& source, const std::string& view_id) {
 
 bool apart(const Box& a, const Box& b) {
   return a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
-}
-
-bool inside(const Box& inner, const Box& outer) {
-  return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width &&
-         inner.y + inner.height <= outer.y + outer.height;
 }
 
 Point mid(const Box& b) { return {b.x + b.width / 2, b.y + b.height / 2}; }

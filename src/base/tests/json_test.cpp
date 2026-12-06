@@ -54,13 +54,13 @@ TEST(Json, RejectsMalformedInputWithAnOffset) {
 TEST(ModelJSON, AModelSurvivesARoundTripOrderAndOptionalFieldsIncluded) {
   Model m;
   auto shop = make_element("shop", "system", "Shop");
-  shop.ports.push_back({"api", PortSide::East});
   shop.style = Style{{"fill", "#dae8fc"}, {"rounded", "1"}};
   shop.properties.set("owner", "Ann");
   m.elements.set("shop", shop);
   m.elements.set("db", make_element("db", "database", {}, "shop"));
-  auto r = make_relationship("r1", {"shop", "api"}, {"db", {}}, "writes");
-  r.line = LineStyle::Dashed;
+  m.elements.set("shop.api", make_element("shop.api", "port", {}, "shop"));
+  auto r = make_relationship("r1", {"shop.api"}, {"db"}, "writes");
+  r.kind = "uml.inherits";
   m.relationships.set("r1", r);
   m.groups.set("g", Group{"g", "Group", {}});
   View v = make_view("v", "shop");
@@ -68,17 +68,21 @@ TEST(ModelJSON, AModelSurvivesARoundTripOrderAndOptionalFieldsIncluded) {
   v.hints = {PinHint{"db", Placement::LeftOf, "shop"}, PinAtHint{"db", 1.5, 2, 100, {}},
              RouteHint{"r1", {{1, 2}, {3, 4}}, Point2{1, 0.5}, {}}, AlignHint{{"a", "b"}, Axis::Vertical},
              OrderHint{{"x"}}};
-  v.sequence = std::vector<SequenceItem>{
-      SequenceMessage{"shop", "db", "q", MessageStyle::Async},
+  m.views.set("v", v);
+  m.scenarios.set("login", Scenario{"login", "Log in", {
+      SequenceMessage{.from = "shop", .to = "db", .label = "q", .style = MessageStyle::Async},
       SequenceActivation{false, "db"},
       SequenceNote{NotePosition::Right, {"db"}, "n"},
       SequenceDivider{},
       SequenceDelay{"5 min"},
       SequenceRef{{"shop", "db"}, "Logout"},
-      SequenceFrame{FrameKind::Loop, {FrameSection{"each", {SequenceMessage{"db", "shop", {}, MessageStyle::Reply}}}}},
-  };
-  v.autonumber = true;
-  m.views.set("v", v);
+      SequenceFrame{FrameKind::Loop, {FrameSection{"each", {SequenceMessage{.from = "db", .to = "shop", .style = MessageStyle::Reply}}}}},
+  }});
+  View steps = make_view("steps");
+  steps.include.clear();
+  steps.scenario = "login";
+  steps.autonumber = true;
+  m.views.set("steps", steps);
   m.libraries = std::vector<LibraryUse>{{"aws-icons", "^1", "aws"}};
 
   auto text = to_json(m).dump();
@@ -112,15 +116,29 @@ TEST(ModelJSON, NamesTheProblemInMalformedInput) {
   EXPECT_TRUE(dd::test::contains(op.error().message, "unknown type"));
 }
 
+TEST(ModelJSON, RefusesAViewWithStepsAndNamesAScenarioByItsLastPart) {
+  // Steps moved from views into scenarios; an old view's steps are refused, not dropped.
+  auto old = Json::parse(R"({"elements":{},"relationships":{},"groups":{},
+    "views":{"v":{"id":"v","sequence":[{"type":"message","from":"a","to":"b"}]}}})");
+  ASSERT_TRUE(old.ok());
+  auto m = model_from_json(*old);
+  ASSERT_FALSE(m.ok());
+  EXPECT_TRUE(dd::test::contains(m.error().message, "steps live in a scenario")) << m.error().message;
+
+  auto s = scenario_from_json(*Json::parse(R"({"id":"shop.buy"})"));
+  ASSERT_TRUE(s.ok());
+  EXPECT_EQ(s->name, "buy");
+}
+
 TEST(ModelJSON, EveryOperationSurvivesARoundTrip) {
   std::vector<Operation> ops{
       op::AddElement{make_element("a", "process")},
       op::RemoveElement{"a"},
       op::RenameElement{"a", "A"},
-      op::AddRelationship{make_relationship("r", {"a", {}}, {"b", "p"})},
+      op::AddRelationship{make_relationship("r", {"a"}, {"b.p"})},
       op::RemoveRelationship{"r"},
-      op::ReconnectRelationship{"r", {"a", {}}, {"c", "p"}, {}},
-      op::ReconnectRelationship{"a->b", {"a", {}}, {"c", {}}, {{"a->b", "a->c"}, {"a->c", "a->c#2"}}},
+      op::ReconnectRelationship{"r", {"a"}, {"c.p"}, {}},
+      op::ReconnectRelationship{"a->b", {"a"}, {"c"}, {{"a->b", "a->c"}, {"a->c", "a->c#2"}}},
       op::SetRelationshipLabel{"r", std::nullopt},
       op::SetRelationshipLabel{"r", "x"},
       op::AddGroup{{"g", "G", "h"}},

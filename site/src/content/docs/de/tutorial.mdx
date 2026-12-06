@@ -28,11 +28,11 @@ Ein Dokument enthält ein `model`, das festlegt, was existiert, und mindestens e
 
 ## 2. Mehr über Beziehungen
 
-Elemente und Beziehungen lassen sich genauer beschreiben: mit einer Beschreibung (`description`), einer Technologie (`tech`) und Tags (`tag`), über die du später Stile zuweisen kannst.
+Elemente und Beziehungen lassen sich genauer beschreiben: mit einer Beschreibung (`description`), einem Klassifikator (`classifier`: was es ist oder womit es gebaut ist, gezeichnet als `[React]`) und Tags (`tag`), über die du später Stile zuweisen kannst.
 
 <TryIt code={step2} name="02-relationships" views={['context']} />
 
-- `->` zeichnet eine durchgezogene Linie, `-->` eine gestrichelte; `<->` zeigt in beide Richtungen.
+- `->` zeichnet eine durchgezogene Linie, `->>` eine asynchrone, gestrichelte; `<->` zeigt in beide Richtungen.
 - `layout layered direction right` ordnet das Diagramm von links nach rechts an. Ohne `layout`-Zeile verwendet die Ansicht `layered` von oben nach unten.
 
 ## 3. Ein Blick ins Innere
@@ -42,7 +42,7 @@ Der Shop besteht aus mehreren Teilen. Gib ihm einen Block mit seinen inneren Ele
 <TryIt code={step3} name="03-inside" views={['context', 'containers']} />
 
 - Elemente lassen sich verschachteln. Innerhalb von `shop { … }` heißt die Web-App einfach `web`, außerhalb `shop.web`.
-- `view containers of shop` beschränkt die Ansicht auf den Shop: `include *` nimmt dessen Kindelemente auf; `customer` und `payments` werden namentlich hinzugefügt.
+- `view containers of shop` beschränkt die Ansicht auf den Shop: `include **` nimmt dessen Kindelemente auf, zeichnet den Shop als Umriss um sie und fügt seine Nachbarn `customer` und `payments` hinzu, die Linien zu ihm haben. `include *` nähme nur die Kindelemente.
 - Die Ansicht `context` zeigt den Shop weiterhin als einen Kasten. Die Linien zu `shop.web` und `shop.api` werden zum Shop selbst geführt. So bleibt die Übersicht richtig, wenn du Details ergänzt.
 
 In der Ansichtsauswahl in der Symbolleiste der App bestimmst du, welche Ansicht gezeichnet wird.
@@ -75,13 +75,14 @@ Designs und Stilblöcke ändern das Aussehen des gesamten Dokuments. Mit Notizen
 
 ## 6. Mit einem Sequenzdiagramm einen Ablauf erzählen
 
-Eine Ansicht mit `layout sequence` zeichnet ihre Elemente als Lebenslinien und die Nachrichten ihres `sequence`-Blocks von oben nach unten.
+Ein Szenario im Modell enthält die Schritte eines Ablaufs, und eine Ansicht `of` dieses Szenario zeichnet sie als Sequenzdiagramm: die Beteiligten als Lebenslinien und die Nachrichten von oben nach unten.
 
 <TryIt code={step6} name="06-sequence" views={['checkout']} />
 
 - `->` ist ein Aufruf, `->>` eine asynchrone Nachricht und `-->` eine Antwort.
 - `activate` und `deactivate` zeichnen einen Aktivierungsbalken; `alt`, `opt`, `loop`, `par` und die übrigen Rahmen gruppieren Nachrichten.
-- Nachrichten gehören zur Ansicht, nicht zum Modell. Dieselben Beteiligten können also in vielen Sequenzansichten vorkommen.
+- Ein Szenario ist keine Beziehung: Dieselben Beteiligten können in vielen Szenarien vorkommen, und die Beziehungen fassen weiterhin zusammen, wer mit wem spricht.
+- Die Ansicht legt die Reihenfolge der Lebenslinien fest (`include`) und nummeriert die Nachrichten (`autonumber`).
 
 ## Wie geht es weiter?
 

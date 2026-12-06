@@ -1,12 +1,12 @@
 # Editing properties on the canvas
 
-An element is more than a box with a name. Its kind decides how it is drawn, `tech` and
-`description` add detail, `shape` picks an outline, tags group it for styling, `style` changes
+An element is more than a box with a name. Its kind decides how it is drawn, `classifier`
+and `description` add detail, `shape` picks an outline, tags group it for styling, `style` changes
 its look and `prop` stores anything else you want to keep with it:
 
 ```
 model {
-  db = container "Orders DB" tech "Postgres" shape cylinder tag "pii" prop "owner" "Ann"
+  db = database "Orders DB" classifier "Postgres" tag "pii" prop "owner" "Ann"
 }
 ```
 
@@ -22,33 +22,42 @@ nothing selected it shows the document's [theme and styles](styles-and-themes.md
 and with several items selected it says how many. For an element, the inspector's title is the
 element's id.
 
-| Field         | Writes                        | How to fill it in                                                                    |
-| ------------- | ----------------------------- | ------------------------------------------------------------------------------------ |
-| Id            | the identifier before `=`     | a name such as `orders`; every reference to the element follows (see below)          |
-| Kind          | the kind after `=`            | `container`, `database`, `person`, … or a library's `alias.kind`                     |
-| Name          | the label in quotes           | any text; left empty, the name is the element's identifier                           |
-| Tech          | `tech "…"`                    | any text                                                                             |
-| Shape         | `shape …`                     | a base shape such as `cylinder` or `hexagon`, or a library's shape                   |
-| Tags          | one `tag "…"` per tag         | comma-separated: `external, legacy`                                                  |
-| Description   | `description "…"`             | any text                                                                             |
-| Style         | `style "…"`                   | `key=value` pairs separated by `;`: `fill=#dae8fc;stroke=#6c8ebf`                    |
-| Properties    | one `prop "…" "…"` per key    | one `key=value` per line                                                             |
-| Shared styles | the `style` blocks that apply | one `selector: key=value;…` per line (see [styles and themes](styles-and-themes.md)) |
+| Field         | Writes                         | How to fill it in                                                                    |
+| ------------- | ------------------------------ | ------------------------------------------------------------------------------------ |
+| Id            | the identifier before `=`      | a name such as `orders`; every reference to the element follows (see below)          |
+| Kind          | the kind after `=`             | `container`, `database`, `person`, … or a library's `alias.kind`                     |
+| Name          | the label in quotes            | any text; left empty, the label is the element's identifier                          |
+| Classifiers   | one `classifier "…"` per entry | comma-separated: `entity, Java`                                                      |
+| Shape         | `shape …` in `style ID { … }`  | a base shape such as `cylinder` or `hexagon`, or a library's shape                   |
+| Tags          | one `tag "…"` per tag          | comma-separated: `external, legacy`                                                  |
+| Description   | `description "…"`              | any text                                                                             |
+| Compartments  | one line under the head each   | one per line, its compartment's word first: `attribute + id: UUID`, `method + pay()` |
+| Attached to   | `on …`                         | the full id of the element this one is attached to, such as a boundary event's task  |
+| In groups     | `in …`                         | the full ids of the groups it belongs to, comma-separated: `finance, europe`         |
+| Facts         | one `name value` clause each   | one per line, the facts its kind declares, such as `key true`; the hint lists them   |
+| Style         | the keys of `style ID { … }`   | `key=value` pairs separated by `;`: `fill=#dae8fc;stroke=#6c8ebf`                    |
+| Properties    | one `prop "…" "…"` per key     | one `key=value` per line                                                             |
+| Shared styles | the `style` blocks that apply  | one `selector: key=value;…` per line (see [styles and themes](styles-and-themes.md)) |
 
-In the web app, Kind and Shape suggest the built-in names as you type. Style takes the same keys as inline
-`style "…"` in the text; the [DSL reference](../dsl.md#freeform-diagrams) lists them.
+In the web app, Kind and Shape suggest the built-in names as you type. Shape and Style edit the
+element's own style block, the one that names it (`style orders { shape cylinder fill "#fff" }`):
+the first change writes the block above the model, and clearing both removes it. Shared styles
+lists the other blocks that apply. Style takes the keys the
+[DSL reference](../dsl.md#freeform-diagrams) lists. An element imported from draw.io (it has
+`prop "drawio.id"`) keeps its shape and style on its declaration instead, as draw.io wrote them.
 
 ### Controls in the macOS, web and Linux apps
 
 The apps edit most fields with controls instead of text; each control writes the same text the
 field above describes.
 
-- **Kind, Shape and Tech** are lists to pick from that still take a new value typed in. Kind lists
-  the built-in kinds and the kinds of the document's libraries, Shape the base shapes and the
-  libraries' shapes (empty means the kind's shape), Tech the technologies the document already uses.
-- **Tags** is a token field: type a tag and a comma, and it suggests the tags the document already
-  uses.
-- **Description** grows with its text; Return starts a new line, and leaving it applies it.
+- **Kind and Shape** are lists to pick from that still take a new value typed in. Kind lists the
+  built-in kinds and the kinds of the document's libraries, Shape the base shapes and the
+  libraries' shapes (empty means the kind's shape).
+- **Classifiers and Tags** are token fields: type an entry and a comma, and each suggests the
+  classifiers or tags the document already uses.
+- **Description** and **Compartments** grow with their text; Return starts a new
+  line, and leaving the field applies it.
 - **Style** is a visual editor. Elements get colour buttons for the fill, line and text, line width,
   line style (solid, dashed, dotted, …), rounded corners, opacity, font size, bold, italic and underline, and the label's alignment
   and position. Relationships get the line's colour, width, line style (solid, dashed, dotted,
@@ -71,33 +80,33 @@ triangle beside its title, showing the style text instead, each property row has
 relationship's Arrow is three buttons that draw the line. A relationship's Name field shows the
 id DiaDraw derives from its ends, greyed, until you type a name.
 
-The Linux (GTK) app has the same controls, with a few differences in how they look: Kind, Shape
-and Tech are entries with a ▾ button that lists the choices, grouped by library. Tags are chips
-with × to remove one, and an entry below them that adds a tag on Enter or a comma (its ▾ lists the
-document's tags). Each property row has its own −. **Custom…** in a colour button's palette opens
+The Linux (GTK) app has the same controls, with a few differences in how they look: Kind and
+Shape are entries with a ▾ button that lists the choices, grouped by library. Classifiers and Tags
+are chips with × to remove one, and an entry below them that adds one on Enter or a comma (its ▾
+lists the document's classifiers or tags). Each property row has its own −. **Custom…** in a colour button's palette opens
 GNOME's colour chooser.
 
 ### Applying a change
 
 A field is applied when you press Enter or move to another field after changing it. Escape puts
-the field back as it was. Clearing Tech, Shape, Description or Style removes that property;
-clearing Tags or Properties removes them all.
+the field back as it was. Clearing Shape, Description, Attached to or Style removes that
+property; clearing Classifiers, Tags, Compartments or Properties removes them all.
 
 In the description field, Enter starts a new line: leave the field to apply it (or press ⌘Enter /
 Ctrl+Enter in the web app). In the properties table, Enter applies the cell.
 
-The canvas draws the description under the name and technology, in smaller type, and makes the
+The canvas draws the description under the label and classifiers, in smaller type, and makes the
 box taller to fit it (and wider for long lines, up to 240 px; a diamond or an ellipse up to 320 px). Longer lines wrap; line breaks
 and blank lines are kept. Circles, labels drawn outside the shape (actors, `labelPosition`,
-`verticalLabelPosition`), drawings with their label inside or a `style` of their own, and
-elements drawn as boundaries around their children show the name only.
+`verticalLabelPosition`), drawings with their label inside, draw.io imports with a `style` of their own, and
+elements drawn as boundaries around their children show the label only.
 
 A description that spans lines is written back as a block string, one line of text per line,
 indented under the element:
 
 ```
 model {
-  db = container "Orders DB" tech "Postgres" description """
+  db = container "Orders DB" classifier "Postgres" description """
     Orders and their lines.
 
     Archived after two years.
@@ -115,26 +124,42 @@ Each change is one undo step, shared with the text editor: ⌘Z on either side t
 A relationship's inspector is titled with its line as you would write it, such as
 `web -> db` or `checkout = web -> db`, and has these fields:
 
-| Field      | Writes                     | How to fill it in                                               |
-| ---------- | -------------------------- | --------------------------------------------------------------- |
-| Label      | the label in quotes        | any text; left empty, the line has no label                     |
-| Tech       | `tech "…"`                 | any text                                                        |
-| Arrow      | `->`, `-->` or `<->`       | pick one: solid, dashed, or arrowheads at both ends             |
-| Name       | `name =` before the line   | an identifier such as `checkout`; left empty, the id is derived |
-| Tags       | one `tag "…"` per tag      | comma-separated: `async, legacy`                                |
-| Style      | `style "…"`                | `key=value` pairs separated by `;`: `stroke=#c00;dashed=1`      |
-| Properties | one `prop "…" "…"` per key | one `key=value` per line                                        |
+| Field                                            | Writes                         | How to fill it in                                                                                 |
+| ------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------- |
+| Label                                            | the label in quotes            | any text; left empty, the line has no label                                                       |
+| Source role                                      | `source "…"`                   | the role the source plays, such as `owner`; left empty, it has none                               |
+| Source multiplicity                              | `source multiplicity "…"`      | the text at the source's end, such as `1`; left empty, that end is bare                           |
+| Source navigable                                 | `navigable` or `not navigable` | pick one: an open arrowhead, a cross, or unspecified                                              |
+| Source aggregation                               | `shared` or `composite`        | pick one: a hollow or filled diamond at this end, or unspecified (the kind's preset, if any)      |
+| Source owned                                     | `owned`                        | owned draws the ownership dot; unspecified writes nothing (the kind's preset may still own it)    |
+| Source qualifiers                                | one `qualifier "…"` per line   | one per line, such as `id: UUID`                                                                  |
+| Target role                                      | `target "…"`                   | the role the target plays, such as `lines`                                                        |
+| Target multiplicity                              | `target multiplicity "…"`      | the text at the target's end, such as `0..*`                                                      |
+| Target navigable, aggregation, owned, qualifiers | the same on `target`           | as for the source                                                                                 |
+| In groups                                        | `in …`                         | the full ids of the groups the line belongs to, comma-separated                                   |
+| Classifiers                                      | one `classifier "…"` per entry | comma-separated: `HTTPS, JSON`                                                                    |
+| Arrow                                            | `->` or `<->`                  | pick one: one arrowhead, or arrowheads at both ends                                               |
+| Kind                                             | the kind in the arrow          | `async`, `uml.inherits`, …; left empty, the line has no kind                                      |
+| Name                                             | `name =` before the line       | an identifier such as `checkout`; left empty, the id is derived                                   |
+| Tags                                             | one `tag "…"` per tag          | comma-separated: `async, legacy`                                                                  |
+| Style                                            | the keys of `style NAME { … }` | `key=value` pairs separated by `;`: `stroke=#c00;dashed=1`                                        |
+| Properties                                       | one `prop "…" "…"` per key     | one `key=value` per line                                                                          |
+| Facts                                            | one `name value` clause each   | one per line, the facts the line's kind declares, such as `identifying true`; the hint lists them |
 
-Picking an arrow applies it at once; the other fields apply as for elements. The ends of a line are
-not in the inspector: to reconnect it, edit the text.
+Picking an arrow or an end's navigability, aggregation or ownership applies it at once; the other
+fields apply as for elements. The elements at the ends of a line are not in the inspector: to
+reconnect it, edit the text. An end that a line's kind presets (`uml.composes` presets a composite
+source) is not shown in its pop-ups, which show only what the line itself writes. A line's style is
+the style block that names it, so a line needs a Name before it can have one; a style on a line
+without a name is refused and the status line says so.
 
 ### Naming a relationship from the inspector
 
 The Name field is the relationship's id when you gave it one (see
 [Named relationships](relationships.md#named-relationships)), and empty when the id is derived from
 the ends. Typing a name writes `name = ` in front of the line; clearing it deletes that again. The
-line stays selected under its new id, and every `route "…"` that pointed at the old id is changed to
-point at the new one, so hand-made bend points are kept. Naming the line in
+line stays selected under its new id, and its `route` takes the new name (or, when you clear the
+name, the line's ends), so hand-made bend points are kept. Naming the line in
 
 ```
 model {
@@ -143,7 +168,7 @@ model {
 }
 
 view main {
-  route "web->db" via 200, 80
+  route web -> db via 200, 80
 }
 ```
 
@@ -152,37 +177,39 @@ view main {
 ```
   calls = web -> db "writes"
   …
-  route "calls" via 200, 80
+  route calls via 200, 80
 ```
 
 Naming or unnaming a line can change the derived ids of other lines between the same two elements,
-since `#2`, `#3` count the unnamed lines before them. Their routes are updated too, so nothing that
-was routed by hand loses its route. A name that is not an identifier, or that another relationship
-already has, is refused and the status line says why.
+since their `#2`, `#3` count the unnamed lines before them. Their routes name them by their ends,
+where `#2` counts every line, named or not, so nothing that was routed by hand loses its route. A
+name that is not an identifier, or that another relationship already has, is refused and the
+status line says why.
 
 ## What happens to your text
 
 The text stays the source of truth, so every change in the inspector becomes a change in the
 file, and the inspector writes as little as it can:
 
-- a changed value is replaced where you wrote it, so `shape rect tech "React"` stays in that
-  order when you change the technology, and a new arrow replaces just the arrow;
+- a changed value is replaced where you wrote it, so `classifier "React" tag "edge"` stays in that
+  order when you change the classifier, and a new arrow replaces just the arrow;
 - a cleared property is deleted together with the space before it;
 - a new property is added after the last one on the line, before any `{ … }` body or comment (a
   relationship's new label goes right after its target, where labels are written);
-- tags you keep stay where they are, and new tags go at the end.
+- tags you keep stay where they are, and new tags go at the end; classifiers too, except that
+  changing one of them rewrites it where it is.
 
 Comments, alignment, the element's body and everything else in the file are left alone. If you
-change a technology from the inspector:
+change a classifier from the inspector:
 
 ```
-    web = container "Web app" shape rect tech "React" tag "edge"  // storefront
+    web = container "Web app" classifier "React" tag "edge"  // storefront
 ```
 
 becomes
 
 ```
-    web = container "Web app" shape rect tech "Vue" tag "edge"  // storefront
+    web = container "Web app" classifier "Vue" tag "edge"  // storefront
 ```
 
 ## Things to know
@@ -204,8 +231,11 @@ becomes
 - **Style keys** cannot contain `=` or `;`, and values cannot contain `;`, as in the text.
 - **A value that would be refused is outlined in red** while you type it, and the field's tooltip
   says why: an Id that is not a name or is taken, a Kind or Shape that is not a name, a Style key
-  with `=` or `;`, a Shared styles line that cannot be read or does not apply to the element, and
-  a relationship's Name that is not a name or is taken. The outline goes once the value is valid.
+  with `=` or `;`, a Shared styles line that cannot be read or does not apply to the element, a
+  Compartments line whose first word is not one of the kind's compartments (a `uml.class` has
+  `parameter`, `attribute` and `method`; a `container` has none), and a relationship's Name that
+  is not a name or is taken. The outline goes once the value is valid.
+- **Renaming or deleting** an element or a line takes its own style block along.
 - **A whole kind's look** belongs in a `style` block rather than in each element's Style field:
   the inspector's Shared styles field edits the blocks that apply to the element (see
   [Styles and themes on the canvas](styles-and-themes.md)).

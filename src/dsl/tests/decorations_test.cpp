@@ -20,9 +20,9 @@ namespace {
 const char* const kSource = R"(model {
   customer = person "Customer"
   shop = system "Shop" {
-    web = container "Web app" tech "React"
+    web = container "Web app" classifier "React"
     api = container "API"
-    db  = container "Orders DB" shape cylinder
+    db  = database "Orders DB"
   }
   customer -> shop.web "places order"
   shop.web -> shop.api "calls"
@@ -32,13 +32,13 @@ const char* const kSource = R"(model {
 view checkout of shop {
   include *
   layout layered direction right
-  text "Checkout" style "fontSize=18;fontStyle=1"
+  text "Checkout" { fontSize 18 bold true }
   note consistency "Eventually consistent" below db
   note "Owned by Web" left of web
   box pci "PCI scope" around api db
   note "Remember the cache"
   note "Pinned" at 10, -90 size 120, 40
-  box at 0, 0 size 50, 50 style "dashed=0"
+  box at 0, 0 size 50, 50 { dashed false }
 }
 )";
 
@@ -141,8 +141,9 @@ view v {
 }
 
 TEST(Decorations, KeywordsStayContextual) {
-  // Elements may still be called note, text or box, and a list ends where a decoration starts.
-  auto r = parse(R"(model { text = process  box = process  note = note "memo" }
+  // Elements may still be called text or box (note is a kind), and a list ends where a
+  // decoration starts.
+  auto r = parse(R"(model { text = process  box = process  memo = note "memo" }
 view v {
   include text box
   note "about text" right of text
@@ -215,11 +216,14 @@ view v {
 }
 
 TEST(Decorations, WorkInSequenceAndFixedViews) {
-  auto r = parse(R"(model { a = process  b = process }
-view s {
+  auto r = parse(R"(model {
+  a = process
+  b = process
+  hi = scenario { a -> b "hi" }
+}
+view s of hi {
   include a b
   layout sequence
-  sequence { a -> b "hi" }
   note "about b" right of b
 }
 view f {
@@ -289,4 +293,218 @@ TEST(Decorations, Complete) {
   EXPECT_NE(std::find(box.begin(), box.end(), "around"), box.end());
   auto elements = at("  box \"x\" around ");
   EXPECT_NE(std::find(elements.begin(), elements.end(), "shop.web"), elements.end());
+}
+
+TEST(Decorations, TakeTheirLookAsABlock) {
+  auto r = parse(R"(model {
+  a = system "A"
+}
+view v {
+  include *
+  note legacy "Legacy: remove in Q3" below a {
+    fill "#fee2e2"
+    stroke "#dc2626"
+  }
+  text draft "Draft" at 40, 200 size 160, 40 { fontSize 24 italic true fontColor "#94a3b8" }
+  box frame around a { dashed false strokeWidth 2 }
+  note "Plain"
+}
+)");
+  EXPECT_TRUE(r.diagnostics.empty()) << ::testing::PrintToString(messages(r));
+  const auto& d = r.model.views.find("v")->decorations;
+  ASSERT_EQ(d.size(), 4u);
+  EXPECT_EQ(*d[0].style->find("fill"), "#fee2e2");
+  EXPECT_EQ(*d[1].style->find("italic"), "1");
+  EXPECT_EQ(*d[2].style->find("dashed"), "0");
+  EXPECT_FALSE(d[3].style);
+  // The printer writes the block on the decoration's line, and the text reads back the same.
+  std::string printed = print(r.model);
+  EXPECT_TRUE(has(printed, "note legacy \"Legacy: remove in Q3\" below a { fill \"#fee2e2\" stroke \"#dc2626\" }\n"))
+      << printed;
+  EXPECT_TRUE(has(printed, "{ fontSize 24 italic true fontColor \"#94a3b8\" }\n")) << printed;
+  EXPECT_TRUE(has(printed, "box frame around a { dashed false strokeWidth 2 }\n")) << printed;
+  EXPECT_TRUE(has(printed, "  note \"Plain\"\n")) << printed;
+  auto again = parse(printed);
+  EXPECT_TRUE(again.diagnostics.empty()) << ::testing::PrintToString(messages(again));
+  EXPECT_EQ(again.model.views.find("v")->decorations, d);
+}
+
+TEST(Decorations, AStyleStringIsAnErrorThatShowsTheBlock) {
+  auto r = parse(R"(model {
+  a = system "A"
+}
+view v {
+  include *
+  text "Checkout" style "fontSize=18;fontStyle=3;fontColor=#94a3b8"
+  box around a style "dashed=0"
+}
+)");
+  EXPECT_EQ(messages(r), (std::vector<std::string>{
+                             "A decoration's look is a block of style keys: write `{ fontSize 18 bold true italic true "
+                             "fontColor \"#94a3b8\" }`",
+                             "A decoration's look is a block of style keys: write `{ dashed false }`"}));
+  for (const auto& d : r.diagnostics) EXPECT_EQ(d.severity, Severity::Error);
+  // A fontStyle too large to read is shown as written.
+  auto big = parse("model {\n  a = system\n}\nview v {\n  text \"T\" style \"fontStyle=99999999999999999999999\"\n}\n");
+  ASSERT_EQ(messages(big).size(), 1u);
+  EXPECT_NE(messages(big)[0].find("fontStyle 99999999999999999999999"), std::string::npos) << messages(big)[0];
+}
+
+TEST(Decorations, ABlockKeyIsCheckedAsAStyleBlocksIs) {
+  auto r =
+      parse("model {\n  a = system\n}\nview v {\n  include *\n  note \"N\" below a { fil \"#fff\" dashed maybe }\n}\n");
+  auto m = messages(r);
+  ASSERT_EQ(m.size(), 2u) << ::testing::PrintToString(m);
+  EXPECT_NE(m[0].find("fill"), std::string::npos) << m[0];
+  EXPECT_NE(m[1].find("true"), std::string::npos) << m[1];
+}
+
+TEST(Decorations, CompleteTheKeysAndValuesOfALook) {
+  auto at = [](const std::string& head, const std::string& tail) {
+    std::string src = "model {\n  a = system\n}\nview v {\n  include *\n  " + head + tail + "\n}\n";
+    auto parsed = parse(src);
+    std::vector<std::string> labels;
+    auto offset = src.find(head) + head.size();
+    for (const auto& c : lsp::completions(src, offset, parsed)) labels.push_back(c.label);
+    return labels;
+  };
+  auto contains = [](const std::vector<std::string>& v, std::string_view s) {
+    return std::find(v.begin(), v.end(), s) != v.end();
+  };
+  auto keys = at("note \"N\" below a { fill \"#fff\" b", " }");
+  EXPECT_TRUE(contains(keys, "bold")) << ::testing::PrintToString(keys);
+  EXPECT_TRUE(contains(keys, "fontSize"));
+  EXPECT_FALSE(contains(keys, "shape"));
+  EXPECT_FALSE(contains(keys, "a"));  // not the view's selectors
+  auto values = at("note \"N\" below a { fill \"#f f\" bold ", " }");
+  EXPECT_TRUE(contains(values, "true")) << ::testing::PrintToString(values);
+  auto commented = at("box around a {\n    // the outline\n    dashed true /* on */\n    ", "\n  }");
+  EXPECT_TRUE(contains(commented, "strokeWidth")) << ::testing::PrintToString(commented);
+  auto dotted = at("note \"N\" below a { fill acme.blue b", " }");
+  EXPECT_TRUE(contains(dotted, "bold")) << ::testing::PrintToString(dotted);
+  auto after_dotted = at("note \"N\" below a { fill acme.blue bold ", " }");
+  EXPECT_TRUE(contains(after_dotted, "true")) << ::testing::PrintToString(after_dotted);
+  auto in_dotted = at("note \"N\" below a { fill acme.bl", " }");
+  EXPECT_FALSE(contains(in_dotted, "bold")) << ::testing::PrintToString(in_dotted);
+  auto spaced = at("note \"N\" below a { fill acme . blue bold ", " }");
+  EXPECT_TRUE(contains(spaced, "true")) << ::testing::PrintToString(spaced);
+  auto at_dot = at("note \"N\" below a { fill acme.", " }");
+  EXPECT_FALSE(contains(at_dot, "bold")) << ::testing::PrintToString(at_dot);
+  auto block_string = at("note \"N\" below a { fill \"\"\"x\"\"\" bold ", " }");
+  EXPECT_TRUE(contains(block_string, "true")) << ::testing::PrintToString(block_string);
+  auto next_line = at("box around a {\n    dashed true\n    ", "\n  }");
+  EXPECT_TRUE(contains(next_line, "strokeWidth")) << ::testing::PrintToString(next_line);
+}
+
+TEST(Decorations, ABrokenLookStaysInsideTheDecoration) {
+  auto r = parse(
+      "model {\n  a = system\n}\nview v {\n  include *\n  note \"N\" below a { fill: \"#fff\" }\n  layout grid\n}\n");
+  auto m = messages(r);
+  EXPECT_EQ(m.size(), 1u) << ::testing::PrintToString(m);
+  const auto& view = *r.model.views.find("v");
+  ASSERT_EQ(view.decorations.size(), 1u);
+  EXPECT_EQ(view.layout.algorithm, "grid");
+}
+
+TEST(Decorations, AnEmptyLookIsNoLook) {
+  auto r = parse("model {\n  a = system\n}\nview v {\n  include *\n  note \"N\" below a { }\n}\n");
+  EXPECT_TRUE(r.diagnostics.empty()) << ::testing::PrintToString(messages(r));
+  EXPECT_FALSE(r.model.views.find("v")->decorations[0].style);
+  EXPECT_TRUE(has(print(r.model), "  note \"N\" below a\n")) << print(r.model);
+}
+
+TEST(Decorations, ALongLookIsWrittenOneKeyToALine) {
+  auto r = parse(
+      "model {\n  a = system\n}\nview v {\n  include *\n  note \"A note with a rather long text\" below a { fill "
+      "\"#fee2e2\" stroke \"#dc2626\" fontColor \"#7f1d1d\" fontSize 14 bold true }\n}\n");
+  ASSERT_TRUE(r.diagnostics.empty()) << ::testing::PrintToString(messages(r));
+  std::string printed = print(r.model);
+  EXPECT_TRUE(has(printed, "below a {\n    fill \"#fee2e2\"\n")) << printed;
+  EXPECT_TRUE(has(printed, "    bold true\n  }\n")) << printed;
+  auto again = parse(printed);
+  EXPECT_TRUE(again.diagnostics.empty());
+  EXPECT_EQ(again.model.views.find("v")->decorations, r.model.views.find("v")->decorations);
+}
+
+TEST(Decorations, ALookKeyADecorationDoesNotDrawWarnsAndIsLeftOut) {
+  auto r = parse(
+      "model {\n  a = system\n}\nview v {\n  include *\n  note \"N\" below a { shape cylinder fil \"#fff\" "
+      "fontStyle 1 fontColor \"#111111\" }\n}\n");
+  auto m = messages(r);
+  ASSERT_EQ(m.size(), 3u) << ::testing::PrintToString(m);
+  EXPECT_EQ(m[0].rfind("A note, text or box does not draw \"shape\"; its look takes fill, stroke", 0), 0u) << m[0];
+  EXPECT_EQ(m[1], "A note, text or box does not draw \"fil\"; did you mean fill?");
+  EXPECT_EQ(m[2], "On a decoration, bold and italic are keys of their own: write bold true");
+  const auto& look = *r.model.views.find("v")->decorations[0].style;
+  EXPECT_EQ(look.find("shape"), nullptr);
+  EXPECT_EQ(*look.find("bold"), "1");
+  EXPECT_EQ(look.find("fontStyle"), nullptr);
+  // The bits left over stay as fontStyle; a synonym gets the key to write.
+  auto rest = parse(
+      "model {\n  a = system\n}\nview v {\n  include *\n  note \"N\" below a { fontStyle 5 color \"#fff\" }\n}\n");
+  EXPECT_EQ(messages(rest), (std::vector<std::string>{
+                                "On a decoration, bold and italic are keys of their own: write bold true fontStyle 4",
+                                "A note, text or box does not draw \"color\": the key is fontColor (text) or fill"}));
+  EXPECT_EQ(*rest.model.views.find("v")->decorations[0].style->find("fontStyle"), "4");
+  EXPECT_EQ(*look.find("fontColor"), "#111111");
+  // weight, in any case, is bold.
+  auto weight = parse("model {\n  a = system\n}\nview v {\n  include *\n  note \"N\" below a { Weight 1 }\n}\n");
+  EXPECT_EQ(messages(weight), (std::vector<std::string>{"A note, text or box does not draw \"Weight\": the key is bold"}));
+  // The block an old string should become holds only what a decoration draws.
+  auto old = parse(
+      "model {\n  a = system\n}\nview v {\n  text \"T\" style \"fontSize=18;html=1;whiteSpace=wrap\"\n}\n");
+  EXPECT_EQ(messages(old), (std::vector<std::string>{"A decoration's look is a block of style keys: write `{ fontSize 18 }`"}));
+  // With the block already there, the string is only to be deleted.
+  auto both = parse("model {\n  a = system\n}\nview v {\n  text \"T\" style \"fontSize=18\" { fontSize 20 }\n}\n");
+  EXPECT_EQ(messages(both), (std::vector<std::string>{"A decoration's look is its block: delete the style string"}));
+  EXPECT_EQ(*both.model.views.find("v")->decorations[0].style->find("fontSize"), "20");
+}
+
+TEST(Decorations, AnOnOffKeyWrittenAsANumberShowsTrueOrFalse) {
+  auto r = parse(
+      "style relationship { endFill 1 startFill \"0\" curved 2 }\nkind k = process { rounded 0 }\nmodel {\n  a = "
+      "system\n}\nview v {\n  include *\n  box around a { dashed 0 }\n}\n");
+  EXPECT_EQ(messages(r), (std::vector<std::string>{"\"endFill\" is on or off: write true, not 1",
+                                                   "\"startFill\" is on or off: write false, not \"0\"",
+                                                   "\"curved\" is on or off: write true or false, not 2",
+                                                   "\"rounded\" is on or off: write false, not 0",
+                                                   "\"dashed\" is on or off: write false, not 0"}));
+}
+
+TEST(Decorations, ALookInAnElementsBodyPointsToAStyleRule) {
+  auto r = parse("model {\n  shop = system {\n    db = process \"A\" { fill \"#f00\" }\n  }\n}\n");
+  auto m = messages(r);
+  ASSERT_FALSE(m.empty());
+  EXPECT_EQ(m[0], "An element's look goes in a style rule that names it: write style shop.db { fill \"#f00\" }")
+      << ::testing::PrintToString(m);
+  auto top = parse("model {\n  fill \"#f00\"\n  a = system\n}\n");
+  ASSERT_FALSE(messages(top).empty());
+  EXPECT_EQ(messages(top)[0].rfind("A look goes in a style rule, not in the model: write style * { fill \"#f00\" }", 0), 0u)
+      << messages(top)[0];
+  // The entry is the tokens: a comment stays out, a `}` in a string stays in.
+  auto commented = parse("model {\n  a = process { fontColor \"}\" // red\n  }\n}\n");
+  ASSERT_FALSE(messages(commented).empty());
+  EXPECT_EQ(messages(commented)[0],
+            "An element's look goes in a style rule that names it: write style a { fontColor \"}\" }");
+  // A look after a declaration on its line is that element's; in a group's body it is no element's.
+  auto after = parse("model {\n  shop = system {\n    db = process \"A\" fill \"#f00\"\n  }\n  c = process fill \"#0f0\"\n}\n");
+  EXPECT_EQ(messages(after), (std::vector<std::string>{
+                                 "An element's look goes in a style rule that names it: write style shop.db { fill \"#f00\" }",
+                                 "An element's look goes in a style rule that names it: write style c { fill \"#0f0\" }"}));
+  auto group = parse("model {\n  a = system {\n    group \"g\" { fill \"#f00\" }\n  }\n}\n");
+  ASSERT_FALSE(messages(group).empty());
+  EXPECT_EQ(messages(group)[0].find("style a"), std::string::npos) << messages(group)[0];
+  // A group adds no level to an id, and a look after a declaration in a group is still its own.
+  auto in_group = parse(
+      "model {\n  a = system {\n    group \"g\" {\n      b = container {\n        fill \"#f00\"\n      }\n      c = "
+      "process \"C\" fill \"#0f0\" -> b\n    }\n  }\n}\n");
+  // The look is read as a clause of `c` (as a fact would be), so the arrow after it is reported too.
+  EXPECT_EQ(messages(in_group), (std::vector<std::string>{
+                                    "An element's look goes in a style rule that names it: write style a.b { fill \"#f00\" }",
+                                    "An element's look goes in a style rule that names it: write style a.c { fill \"#0f0\" }",
+                                    "Unexpected \"->\"; one relationship per statement: write each arrow on its own line"}));
+  // A word on its own line is a declaration being typed, not a look.
+  auto typing = parse("model {\n  anchor\n  b = system\n}\n");
+  ASSERT_FALSE(messages(typing).empty());
+  EXPECT_EQ(messages(typing)[0].find("style"), std::string::npos) << messages(typing)[0];
 }

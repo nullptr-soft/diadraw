@@ -15,8 +15,8 @@ SHOP = """\
 model {
   customer = person "Customer"
   shop = system "Shop" {
-    web = container "Web app" tech "React"
-    db  = container "Orders DB" tech "Postgres" shape cylinder
+    web = container "Web app" classifier "React"
+    db  = container "Orders DB" classifier "Postgres" shape cylinder
   }
   customer -> shop.web "places order"
   shop.web -> shop.db "writes"
@@ -43,7 +43,7 @@ def test_parse_returns_the_model_and_no_diagnostics():
     model, diagnostics = diadraw.parse(SHOP)
     assert diagnostics == []
     assert list(model["elements"]) == ["customer", "shop", "shop.web", "shop.db"]
-    assert model["elements"]["shop.db"]["technology"] == "Postgres"
+    assert model["elements"]["shop.db"]["classifiers"] == ["Postgres"]
     assert list(model["views"]) == ["checkout", "context"]
 
 

@@ -2,13 +2,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <filesystem>
+#include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "diadraw/base/json.hpp"
+#include "diadraw/base/text.hpp"
 #include "diadraw/export/export.hpp"
 #include "diadraw/io/bpmn.hpp"
 #include "diadraw/io/drawio.hpp"
@@ -19,9 +24,12 @@
 #include "host/files.hpp"
 #include "host/libraries.hpp"
 
+#include "ascii.hpp"
+
 namespace dd::host {
 
 namespace fs = std::filesystem;
+using detail::lower_first;
 
 namespace {
 
@@ -97,26 +105,45 @@ Result<io::ImportResult> import_text(std::string_view data, io::Format format, c
   return io::import_diagram(data, format, options);
 }
 
-std::vector<std::string> library_warnings(const Model& model, const library::Resolution& libraries) {
+namespace {
+std::vector<std::string> library_warnings(const Model& model, const library::Resolution& libraries,
+                                          const std::vector<library::UnknownReference>& unknown,
+                                          bool with_errors) {
   std::vector<std::string> out;
   for (const auto& u : libraries.unresolved) out.push_back(u.message);
-  for (const auto& u : library::unknown_references(model, libraries.set))
-    out.push_back(u.element + ": no " + (u.kind ? "kind" : "shape") + " \"" + u.ref + "\" in its library");
+  for (const auto& u : unknown) {
+    if (u.error && !with_errors) continue;  // a diagnostic of the document (analyze)
+    out.push_back(u.owner() + ": " + lower_first(u.message()));
+  }
+  // A model without its source (loaded from JSON) has its facts checked here; `analyze` makes
+  // them diagnostics of the document.
+  if (with_errors) {
+    const auto lookup = libraries.set.lookup();
+    const auto bases = libraries.set.kind_bases();
+    for (const auto& problem : library::fact_problems(model, lookup, bases))
+      out.push_back(problem.owner + ": " + lower_first(problem.message));
+  }
   // Library themes the document picks or extends.
-  const auto aliases = libraries.set.aliases();
   std::vector<std::string> refs;
   if (model.theme) refs.push_back(*model.theme);
   for (const auto& v : model.views)
     if (v.theme) refs.push_back(*v.theme);
   for (const auto& t : model.themes)
     if (t.base) refs.push_back(*t.base);
-  for (const auto& ref : refs) {
-    auto dot = ref.find('.');
-    if (dot == std::string::npos) continue;
-    bool known = std::ranges::find(aliases, ref.substr(0, dot)) != aliases.end();
-    if (known && !libraries.set.theme(ref)) out.push_back("no theme \"" + ref + "\" in its library");
-  }
+  for (const auto& ref : refs)
+    if (auto problem = libraries.set.theme_problem(ref)) out.push_back(lower_first(*problem));
+  // Library notations the views pick.
+  for (const auto& v : model.views)
+    if (v.notation)
+      if (auto problem = libraries.set.notation_problem(*v.notation))
+        out.push_back("view " + v.id + ": " + lower_first(*problem));
   return out;
+}
+}  // namespace
+
+std::vector<std::string> library_warnings(const Model& model, const library::Resolution& libraries,
+                                          bool with_errors) {
+  return library_warnings(model, libraries, library::unknown_references(model, libraries.set), with_errors);
 }
 
 std::string hint_warning(std::string_view hint) {
@@ -125,30 +152,119 @@ std::string hint_warning(std::string_view hint) {
 
 namespace {
 
+/// Places diagnostics in `source` as the core places its own (the column counts UTF-16 code
+/// units), its line starts found once.
+class Placer {
+ public:
+  explicit Placer(std::string_view source) : source_(source) {
+    starts_.push_back(0);
+    for (std::size_t i = 0; i < source.size(); ++i)
+      if (source[i] == '\n') starts_.push_back(i + 1);
+  }
+
+  dsl::Diagnostic operator()(dsl::Diagnostic d) const {
+    const std::size_t at = std::min<std::size_t>(d.span.from, source_.size());
+    const auto line = std::ranges::upper_bound(starts_, at) - starts_.begin();  // 1-based
+    const std::size_t start = starts_[static_cast<std::size_t>(line) - 1];
+    d.line = static_cast<int>(line);
+    d.column = static_cast<int>(utf16_length(source_.substr(start, at - start))) + 1;
+    return d;
+  }
+
+ private:
+  std::string_view source_;
+  std::vector<std::size_t> starts_;
+};
+
 /// `source` parsed, with its libraries from `resolution` and what they could not supply.
-Analysis analyze_with(dsl::ParseResult parsed, library::Resolution resolution) {
-  Analysis out{std::move(parsed), std::move(resolution), {}, 0};
+using Resolve = std::function<library::Resolution(const std::vector<LibraryUse>&)>;
+
+/// `source` parsed with the libraries `resolve` finds for its `use` lines, asked while it is
+/// parsed (once): `options` says whether lowering got any beyond the built-in ones.
+dsl::ParseResult parse_resolving(std::string_view source, const Resolve& resolve,
+                                 std::optional<library::Resolution>& resolution, bool& options) {
+  options = false;
+  dsl::ParseResult parsed = dsl::parse(source, [&](const std::vector<LibraryUse>& uses) {
+    resolution = resolve(uses);
+    auto given = library::parse_options(std::make_shared<const library::LibrarySet>(resolution->set));
+    options = given.has_value();
+    return given;
+  });
+  if (!resolution) resolution = resolve({});  // no `use` lines
+  return parsed;
+}
+
+Analysis analyze_with(std::string_view source, const Resolve& resolve) {
+  // Read with its libraries on disk, so lowering resolves and checks their facts as it does the
+  // built-in libraries'.
+  std::optional<library::Resolution> resolution;
+  bool options = false;
+  dsl::ParseResult parsed = parse_resolving(source, resolve, resolution, options);
+  Analysis out{std::move(parsed), std::move(*resolution), {}, 0};
+  std::optional<Placer> place;
+  std::vector<dsl::Diagnostic> added;
+  auto add = [&](dsl::Span span, dsl::Severity severity, std::string message) {
+    if (!place) place.emplace(source);
+    added.push_back((*place)(dsl::Diagnostic{span, severity, std::move(message)}));
+  };
+  // A mistake the core would report as an error had the library been built in, where it is written.
+  const auto unknown = library::unknown_references(out.parse.model, out.libraries.set);
+  for (const auto& u : unknown) {
+    if (!u.error) continue;
+    // An error is never dropped: one that cannot be placed goes at the start of the document.
+    add(dsl::reference_span(out.parse, u).value_or(dsl::Span{}), dsl::Severity::Error, u.message());
+  }
+  // Facts of the kinds of libraries on disk, at their clauses, when lowering did not know those
+  // libraries (it checks the built-in libraries' facts itself).
+  const auto fact_problems =
+      options ? std::vector<library::FactProblem>{} : library::fact_problems(out.parse.model, out.libraries.set);
+  const NameSet in_use = fact_problems.empty() ? NameSet{} : kinds_in_use(out.parse.model);
+  for (const auto& problem : fact_problems)
+    if (auto at = dsl::fact_clause_span(out.parse, problem.owner, problem.relationship, problem.fact, problem.value)) {
+      auto [severity, message] = dsl::fact_problem_message(source, out.parse.model, *at, problem, &in_use);
+      add(*at, severity, std::move(message));
+    }
+  // Into the diagnostics, which are sorted by position: once, however many there are.
+  if (!added.empty()) {
+    auto by_position = [](const dsl::Diagnostic& a, const dsl::Diagnostic& b) { return a.span.from < b.span.from; };
+    std::ranges::stable_sort(added, by_position);
+    auto& all = out.parse.diagnostics;
+    const auto middle = static_cast<std::ptrdiff_t>(all.size());
+    all.insert(all.end(), std::make_move_iterator(added.begin()), std::make_move_iterator(added.end()));
+    std::inplace_merge(all.begin(), all.begin() + middle, all.end(), by_position);
+  }
   out.errors = static_cast<int>(std::ranges::count(out.parse.diagnostics, dsl::Severity::Error,
                                                    &dsl::Diagnostic::severity));
-  out.library_warnings = library_warnings(out.parse.model, out.libraries);
+  out.library_warnings = library_warnings(out.parse.model, out.libraries, unknown, /*with_errors=*/false);
   return out;
 }
 
 }  // namespace
 
 Analysis analyze(std::string_view source, const std::string& file) {
-  dsl::ParseResult parsed = dsl::parse(source);
-  auto uses = parsed.model.libraries.value_or(std::vector<LibraryUse>{});
-  return analyze_with(std::move(parsed), resolve_for_file(uses, file));
+  return analyze_with(source, [&](const std::vector<LibraryUse>& uses) { return resolve_for_file(uses, file); });
+}
+
+dsl::ParseResult parse_for_file(std::string_view source, const std::string& file) {
+  std::optional<library::Resolution> resolution;
+  bool options = false;
+  return parse_resolving(source, [&](const std::vector<LibraryUse>& uses) { return resolve_for_file(uses, file); },
+                         resolution, options);
 }
 
 Analysis analyze(std::string_view source) {
-  dsl::ParseResult parsed = dsl::parse(source);
-  auto uses = parsed.model.libraries.value_or(std::vector<LibraryUse>{});
-  return analyze_with(std::move(parsed), library::resolve_uses(uses, {builtin_source()}));
+  return analyze_with(source, [](const std::vector<LibraryUse>& uses) {
+    return library::resolve_uses(uses, {builtin_source()});
+  });
 }
 
 namespace {
+
+/// Why a view's page is written in its library's own drawing (Exported::notes).
+std::string own_drawing_note(const View& view) {
+  return "view \"" + view.id + "\" is exported as its library draws it without `notation " + *view.notation +
+         "`: draw.io's cells are the model's elements, lines and facts, which that notation draws otherwise";
+}
 
 /// `no view "id" (views: a, b)`.
 std::string no_view_message(const Model& model, std::string_view id) {
@@ -159,24 +275,33 @@ std::string no_view_message(const Model& model, std::string_view id) {
 
 }  // namespace
 
-Result<LaidOut> layout_view(const Model& model, std::string_view view_id, const LibraryArt& art) {
+Result<LaidOut> layout_view(const Model& model, std::string_view view_id, const LibraryArt& library_art,
+                            bool in_notation) {
   if (!model.views.contains(view_id)) return Error{no_view_message(model, view_id)};
-  auto view = resolve_view(model, view_id);
+  auto view = resolve_view(model, view_id, kind_bases(library_art.kinds));
   if (!view) return view.error();
+  if (!in_notation) view->view.notation.reset();
+  LibraryArt art = notation_art(library_art, view->view.notation);
+  draw_in_notation(*view, art);
   Theme theme = theme_for(*view, art.themes);
   auto geometry = layout(*view, create_measure(theme, art.shapes, art.kinds));
   if (!geometry) return geometry.error();
   return LaidOut{std::move(*view), std::move(theme), std::move(*geometry)};
 }
 
-Result<RenderedView> render_view(const Model& model, std::string_view view_id, const LibraryArt& art) {
-  auto laid = layout_view(model, view_id, art);
+Result<RenderedView> render_view(const Model& model, std::string_view view_id, const LibraryArt& library_art) {
+  auto laid = layout_view(model, view_id, library_art);
   if (!laid) return laid.error();
+  LibraryArt art = notation_art(library_art, laid->view.view.notation);
   RenderedView out;
   for (const auto& hint : laid->geometry.ignored_hints) out.ignored_hints.push_back(to_json(hint).dump());
   RenderOptions options;
   options.shapes = art.shapes;
   options.kinds = art.kinds;
+  options.relationships = art.relationships;
+  options.line_notations = art.line_notations;
+  options.kind_facts = art.kind_facts;
+  options.relationship_ends = art.relationship_ends;
   options.theme = &laid->theme;
   out.svg = render_svg(laid->view, laid->geometry, options);
   return out;
@@ -190,13 +315,22 @@ std::variant<Exported, ExportError> export_diagram(const Model& model, ExportFor
 
   if (format == ExportFormat::Drawio || format == ExportFormat::Bpmn) {
     std::vector<io::DrawioPage> pages;
+    std::vector<std::string> notes;
     std::vector<std::string> ids = options.view ? std::vector<std::string>{*options.view} : model.views.keys();
     for (const auto& id : ids) {
-      auto laid = layout_view(model, id, art);
+      // The export writes the model's elements and lines: a notation that draws others (Chen's
+      // diamonds) is written in the library's own drawing, and the export says so.
+      const View* view = model.views.find(id);
+      const bool own_drawing = view && notation_redraws(art, view->notation);
+      if (own_drawing) notes.push_back(own_drawing_note(*view));
+      auto laid = layout_view(model, id, art, !own_drawing);
       if (!laid) return ExportError{Kind::Failed, laid.error().message};
-      pages.push_back({id, std::move(laid->geometry.nodes), std::move(laid->geometry.edges)});
+      pages.push_back({id, std::move(laid->geometry.nodes), std::move(laid->geometry.edges),
+                       std::move(laid->geometry.lanes), own_drawing});
     }
-    return Exported{format == ExportFormat::Bpmn ? io::export_bpmn(model, pages) : io::export_drawio(model, pages), {}};
+    return Exported{format == ExportFormat::Bpmn ? io::export_bpmn(model, pages)
+                                                 : io::export_drawio(model, pages, art),
+                    {}, std::move(notes)};
   }
 
   std::unique_ptr<exporting::Rasterizer> rasterizer;
@@ -214,7 +348,7 @@ std::variant<Exported, ExportError> export_diagram(const Model& model, ExportFor
   const std::string id = options.view ? *options.view : model.views.keys().front();
   auto rendered = render_view(model, id, art);
   if (!rendered) return ExportError{Kind::Failed, rendered.error().message};
-  Exported out{std::move(rendered->svg), std::move(rendered->ignored_hints)};
+  Exported out{std::move(rendered->svg), std::move(rendered->ignored_hints), {}};
   if (format == ExportFormat::Svg) return out;
   Result<std::string> bytes = rasterizer ? rasterizer->png(out.bytes, {options.scale, options.background})
                                          : pdf_writer->pdf(out.bytes);

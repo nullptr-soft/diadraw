@@ -1,6 +1,7 @@
 // Port of packages/import/src/plantuml/sequence.ts.
 
 #include <map>
+#include <set>
 
 #include "diadraw/base/text.hpp"
 #include "plantuml.hpp"
@@ -16,7 +17,7 @@ const KeywordSpec& participant_spec(std::string_view keyword) {
       {"participant", {"component", "rect"}}, {"actor", {"person", "actor"}},
       {"boundary", {"component", "circle"}},  {"control", {"component", "circle"}},
       {"entity", {"component", "circle"}},    {"database", {"database", std::nullopt}},
-      {"collections", {"component", "rect"}}, {"queue", {"container", "queue"}}};
+      {"collections", {"component", "rect"}}, {"queue", {"queue", std::nullopt}}};
   auto it = kParticipants.find(keyword);
   return it == kParticipants.end() ? kParticipants.at("participant") : it->second;
 }
@@ -61,6 +62,26 @@ void parse_sequence(Ctx& ctx) {
     return id;
   };
   auto resolve_name = [&](std::string_view raw) { return participant(raw); };
+  std::set<ElementId, std::less<>> created;  // declared with `create`, not yet sent a message
+  // In step order, as the language reads them: who took part, and who is destroyed. A step on a
+  // destroyed participant is dropped, since the language would refuse it.
+  std::set<ElementId, std::less<>> seen, destroyed;
+  // A `create` the language cannot write (the participant takes part before the message to it,
+  // or creates itself) is left off, with a warning, wherever the participant first takes part.
+  auto alive = [&](int line, const std::vector<ElementId>& ids, const std::string& construct, std::string_view t,
+                   const ElementId* creates = nullptr) {
+    for (const auto& id : ids)
+      if (destroyed.contains(id)) {
+        ctx.drop(line, construct + " after destroy", std::string(t));
+        return false;
+      }
+    for (const auto& id : ids) {
+      seen.insert(id);
+      if (created.erase(id) && !(creates && *creates == id))
+        ctx.drop(line, "create " + id + " (it takes part before it is created)", std::string(t));
+    }
+    return true;
+  };
 
   static const Regex kAmp("^&\\s*");
   static const Regex kHideFootbox("^hide\\s+footbox$", "i");
@@ -161,12 +182,20 @@ void parse_sequence(Ctx& ctx) {
       continue;
     }
     if (auto m = kCreate.exec(t)) {
-      participant(trim(m->view(2)), m->has(1) ? js::to_lower(m->view(1)) : "participant");
+      // The next message to it creates it (`-> new c`).
+      created.insert(participant(trim(m->view(2)), m->has(1) ? js::to_lower(m->view(1)) : "participant"));
       continue;
     }
     if (auto m = kActivate.exec(t)) {
       ElementId id = resolve_name(m->view(2));
-      items().push_back(SequenceActivation{js::to_lower(m->view(1)) == "activate", id});
+      std::string word = js::to_lower(m->view(1));
+      if (!alive(line, {id}, word, t)) continue;
+      if (word == "destroy") {
+        destroyed.insert(id);
+        items().push_back(SequenceDestroy{id});
+      } else {
+        items().push_back(SequenceActivation{word == "activate", id});
+      }
       continue;
     }
     if (kAutonumber.test(t)) {
@@ -183,8 +212,9 @@ void parse_sequence(Ctx& ctx) {
         to = callers.back();
         callers.pop_back();
       }
+      if (from && to && !alive(line, {*from, *to}, "return", t)) continue;
       if (from && to) {
-        SequenceMessage msg{*from, *to, std::nullopt, MessageStyle::Reply};
+        SequenceMessage msg{.from = *from, .to = *to, .style = MessageStyle::Reply};
         if (!m->view(1).empty()) msg.label = plain_label(m->view(1));
         items().push_back(msg);
         items().push_back(SequenceActivation{false, *from});
@@ -247,7 +277,7 @@ void parse_sequence(Ctx& ctx) {
       if (targets.empty() && !name_order.empty()) targets.push_back(name_order.front());
       std::vector<ElementId> over;
       for (const auto& x : targets) over.push_back(resolve_name(x));
-      if (over.empty()) continue;
+      if (over.empty() || !alive(line, over, "note", t)) continue;
       std::string side = js::to_lower(m->view(1));
       NotePosition position = side == "left" ? NotePosition::Left : side == "right" ? NotePosition::Right : NotePosition::Over;
       items().push_back(SequenceNote{position, over, plain_label(*body)});
@@ -262,6 +292,7 @@ void parse_sequence(Ctx& ctx) {
       }
       std::vector<ElementId> over;
       for (const auto& x : split(m->view(1), ',')) over.push_back(resolve_name(trim(x)));
+      if (!alive(line, over, "ref", t)) continue;
       items().push_back(SequenceRef{over, plain_label(*body)});
       continue;
     }
@@ -300,7 +331,26 @@ void parse_sequence(Ctx& ctx) {
           continue;
         }
         ElementId id = resolve_name(*p);
-        items().push_back(SequenceMessage{id, id, label(), MessageStyle::Async});
+        if (!alive(line, {id}, "message", t)) continue;
+        // `[-> a` comes in through the diagram's left side and `a ->]` goes out through its right
+        // side (gates); `-> a` has no known sender (found) and `a ->` no receiver (lost). An arrow
+        // drawn the other way (`[<- a`, `a <-]`, `<- a`) turns that round; the language draws a
+        // gate a message comes in through on the left and one it goes out through on the right.
+        const bool leftward = arrow.front() == '<' && !kEndsGt.test(kTrailingOx.replace(arrow, "", false));
+        const bool incoming = (p == right_raw) != leftward;
+        const std::optional<std::string>& other = p == right_raw ? left_raw : right_raw;
+        // A `[` or `]` in the arrow itself, not in its options (`-[#red]>`), is a gate.
+        const bool gate = (other && (*other == "[" || *other == "]")) ||
+                          kOptions.replace(arrow, "", false).find_first_of("[]") != std::string::npos;
+        SequenceMessage msg{.from = {}, .to = {}, .label = label(), .style = MessageStyle::Async};
+        if (incoming) {
+          msg.to = id;
+          msg.from_end = gate ? MessageEnd::Gate : MessageEnd::Found;
+        } else {
+          msg.from = id;
+          msg.to_end = gate ? MessageEnd::Gate : MessageEnd::Lost;
+        }
+        items().push_back(std::move(msg));
         continue;
       }
       bool reversed = arrow.front() == '<' && !kEndsGt.test(kTrailingOx.replace(arrow, "", false));
@@ -311,7 +361,9 @@ void parse_sequence(Ctx& ctx) {
       bool dotted = kDotted.test(kOptions.replace(arrow, "", false));
       bool async_head = kAsync.test(arrow) || kAsyncLeft.test(arrow);
       MessageStyle style = dotted ? MessageStyle::Reply : async_head ? MessageStyle::Async : MessageStyle::Sync;
-      items().push_back(SequenceMessage{from, to, label(), style});
+      const bool creates = created.contains(to) && !seen.contains(to) && from != to;
+      if (!alive(line, {from, to}, "message", t, creates ? &to : nullptr)) continue;
+      items().push_back(SequenceMessage{.from = from, .to = to, .label = label(), .style = style, .create = creates});
       std::string activation = m->str(4);
       if (activation == "++") {
         items().push_back(SequenceActivation{true, to});

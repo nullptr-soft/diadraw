@@ -22,6 +22,33 @@ ok   enter kind system
 ok   enter shape
 invalid:
 ok   invalid
+ok   enter on nowhere
+invalid: on
+  on: Element "nowhere" that "shop" is attached to not found
+ok   invalid
+ok   enter on shop
+invalid: on
+  on: Element "shop" cannot be attached to itself or to what it contains
+ok   invalid
+ok   enter on
+ok   enter compartments attribute + id: Int
+invalid: compartments
+  compartments: Unknown clause "attribute": "system" has no compartments; a class of the uml library has attribute lines
+ok   invalid
+ok   enter compartments tag x
+invalid: compartments
+  compartments: Element "shop" has a compartment named "tag", which is not a compartment's name
+ok   invalid
+ok   enter compartments
+ok   enter facts level high
+invalid: facts
+  facts: Kind system has no fact "level": it declares none
+ok   invalid
+ok   enter facts level
+invalid: facts
+  facts: Give "level" a value: level value
+ok   invalid
+ok   enter facts
 ok   set id 2bad
 invalid: id
   id: "2bad" is not a name: use letters, digits and _, not starting with a digit
@@ -52,6 +79,11 @@ ok   invalid
 ok   enter name buys
 invalid:
 ok   invalid
+ok   enter facts condition "paid"
+invalid: facts
+  facts: A plain line from person has no fact "condition": it declares none; a plain line takes the facts of its source's library
+ok   invalid
+ok   enter facts
 ok   enter name 2nd
 ok   styles
 invalid:

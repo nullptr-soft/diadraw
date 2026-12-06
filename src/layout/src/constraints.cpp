@@ -17,7 +17,6 @@ namespace dd {
 namespace {
 
 constexpr double kGap = 40;  // between a pinned node and its reference, and pushed-apart nodes
-constexpr double kPadTop = 32, kPadLeft = 16, kPadBottom = 16, kPadRight = 16;
 
 Point center(const Box& b) { return {b.x + b.width / 2, b.y + b.height / 2}; }
 
@@ -51,7 +50,9 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
   std::map<std::string, std::vector<std::string>, std::less<>> children;
   std::vector<std::string> parent_order;
   std::map<std::string, std::string, std::less<>> parent_of;
+  std::map<std::string, ContainerHeader, std::less<>> headers;
   for (const auto& n : graph.nodes) {
+    if (n.header != ContainerHeader::Top) headers.emplace(n.id, n.header);
     if (!n.parent) continue;
     parent_of[n.id] = *n.parent;
     if (!children.count(*n.parent)) parent_order.push_back(*n.parent);
@@ -190,10 +191,12 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
       x1 = std::max(x1, k.x + k.width);
       y1 = std::max(y1, k.y + k.height);
     }
-    x0 -= kPadLeft;
-    y0 -= kPadTop;
-    x1 += kPadRight;
-    y1 += kPadBottom;
+    const auto header = headers.find(id);
+    const ContainerPadding pad = container_padding(header == headers.end() ? ContainerHeader::Top : header->second);
+    x0 -= pad.left;
+    y0 -= pad.top;
+    x1 += pad.right;
+    y1 += pad.bottom;
     nodes.set(id, Box{x0, y0, x1 - x0, y1 - y0});
     moved.insert(id);
   }
@@ -211,7 +214,7 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
     for (const auto& id : leaves)
       if (!skip.count(id)) obstacles.push_back(*nodes.find(id));
     EdgeRoute route;
-    route.points = route_edge(*s, *t, obstacles);
+    route.points = route_line(e, *s, *t, obstacles);
     const EdgeRoute* old = geometry.edges.find(e.id);
     if (old && old->label) {
       auto around = obstacles;

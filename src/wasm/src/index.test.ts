@@ -16,6 +16,13 @@ beforeAll(async () => {
 });
 
 describe('@diadraw/wasm', () => {
+  it('runs under a CSP without unsafe-eval: the generated glue never evaluates strings', () => {
+    // The web app's policy allows 'wasm-unsafe-eval' only (apps/web/src/csp.ts). Embind generates
+    // its call wrappers with `new Function` unless linked with -sDYNAMIC_EXECUTION=0.
+    const glue = readFileSync(new URL('core/diadraw.mjs', import.meta.url), 'utf8');
+    expect(glue).not.toMatch(/\bnew Function\b|(?<![.\w])eval\(/);
+  });
+
   it('parses, and prints text that parses back to the same model', () => {
     const source = corpus('c4-02-banking.draw');
     const parsed = dd.parse(source);
@@ -128,7 +135,7 @@ describe('Session', () => {
     expect(s.fit('v', ['a'])).toBeUndefined();
     s.resize('v', 'a', { x: 0, y: 0, width: 140, height: 60 });
     s.reroute('v', 'pay', [{ x: 100, y: 120 }]);
-    expect(s.source).toContain('route "pay" via 100, 120\n}');
+    expect(s.source).toContain('route pay via 100, 120\n}');
     expect(s.render('v').edges.pay!.points[1]).toEqual({ x: 100, y: 120 });
     s.reroute('v', 'pay', []);
     expect(s.source).not.toContain('route');
@@ -155,25 +162,25 @@ describe('Session', () => {
   });
 
   it('edits a relationship from an inspector, renaming it with its routes', () => {
-    const s = dd.createSession(SOURCE + 'view w {\n  include *\n  route "b->c" via 1, 2\n}\n');
+    const s = dd.createSession(SOURCE + 'view w {\n  include *\n  route b -> c via 1, 2\n}\n');
     const r = s.state().model.relationships['b->c']!;
-    const named = s.updateRelationship({ ...r, label: 'next', line: 'dashed' }, 'step');
+    const named = s.updateRelationship({ ...r, label: 'next', kind: 'async' }, 'step');
     expect(named.id).toBe('step');
-    expect(named.update?.source).toContain('  step = b --> c "next"\n');
-    expect(named.update?.source).toContain('route "step" via 1, 2');
+    expect(named.update?.source).toContain('  step = b ->> c "next"\n');
+    expect(named.update?.source).toContain('route step via 1, 2');
     expect(named.update?.source).toContain('// start');
     const step = s.state().model.relationships.step!;
     expect(s.updateRelationship(step, 'step')).toEqual({ id: 'step', update: undefined });
     expect(() => s.updateRelationship(step, 'not a name')).toThrow(DiaDrawError);
     const unnamed = s.updateRelationship(step);
     expect(unnamed.id).toBe('b->c');
-    expect(unnamed.update?.source).toContain('  b --> c "next"\n');
+    expect(unnamed.update?.source).toContain('  b ->> c "next"\n');
     s.dispose();
   });
 
   it('renames an element and every reference to it', () => {
     const text =
-      'model {\n  shop = system {\n    web = container\n    db = container "Orders"\n    web -> db\n  }\n  me = person "Ä"\n  me -> shop.web // buys\n}\n\nview v {\n  include *\n  layout fixed\n  route "shop.web->shop.db" via 1, 2\n}\n';
+      'model {\n  shop = system {\n    web = container\n    db = container "Orders"\n    web -> db\n  }\n  me = person "Ä"\n  me -> shop.web // buys\n}\n\nview v {\n  include *\n  layout fixed\n  route shop.web -> shop.db via 1, 2\n}\n';
     const s = dd.createSession(text);
     // Offsets count UTF-16 units, as the text editor does; `Ä` before it does not shift them.
     expect(s.elementAt(text.indexOf('shop.web //') + 6)).toBe('shop.web');
@@ -185,7 +192,7 @@ describe('Session', () => {
     expect(renamed.update?.source).toContain('    store = container\n');
     expect(renamed.update?.source).toContain('    store -> db\n');
     expect(renamed.update?.source).toContain('  me -> shop.store // buys\n');
-    expect(renamed.update?.source).toContain('route "shop.store->shop.db" via 1, 2');
+    expect(renamed.update?.source).toContain('route shop.store -> shop.db via 1, 2');
     // Without a label, the name follows the id.
     expect(s.state().model.elements['shop.store']?.name).toBe('store');
     expect(s.renameElement('shop.store', 'store')).toEqual({ id: 'shop.store', update: undefined });
@@ -223,6 +230,13 @@ describe('Session', () => {
   it('adds, renames and removes views through the text', () => {
     const s = dd.createSession('model {\n  a = process\n}\n');
     expect(s.freshViewId()).toBe('view1');
+    expect(s.newLibraryAlias('flowchart')).toBe('fc');
+    expect(s.newLibraryAlias('uml')).toBe('uml');
+    expect(s.newLibraryAlias('drawio-aws4')).toBe('aws4'); // as the draw.io importer names it
+    // The live document's names: an element called `fc` takes the alias.
+    const taken = dd.createSession('model {\n  fc = process\n}\n');
+    expect(taken.newLibraryAlias('flowchart')).toBe('fc2');
+    taken.dispose();
     // The implied default view is written out before the new one.
     const added = s.addView(' second ');
     expect(added.source).toContain(
@@ -236,6 +250,32 @@ describe('Session', () => {
     expect(s.state().views.map((v) => v.id)).toEqual(['main', 'second']);
     expect(s.removeView('second').source).not.toContain('view second');
     expect(() => s.removeView('main')).toThrow(DiaDrawError);
+    s.dispose();
+  });
+
+  it("lists and edits a scenario's steps", () => {
+    const s = dd.createSession(
+      'model {\n  a = person\n  b = person\n  login = scenario "Log in" {\n    a -> b "hi"\n  }\n}\n',
+    );
+    const panel = s.scenarioSteps('login');
+    expect(panel.rows).toEqual([
+      { kind: 'step', depth: 0, text: 'a -> b "hi"', canMoveUp: false, canMoveDown: false },
+    ]);
+    expect(panel.templates[0]).toEqual({ label: 'Message', text: 'a -> b "message"' });
+    const added = s.editSteps('login', 'insert', 0, 'loop "again"');
+    expect(added.row).toBe(1);
+    expect(added.update?.source).toContain('    loop "again" {\n    }\n');
+    const moved = s.editSteps('login', 'moveDown', 0);
+    expect(moved.row).toBe(1);
+    expect(s.scenarioSteps('login').rows.map((r) => [r.depth, r.text])).toEqual([
+      [0, 'loop "again"'],
+      [1, 'a -> b "hi"'],
+    ]);
+    expect(s.editSteps('login', 'replace', 1, 'a -> b "hi"').update).toBeUndefined();
+    expect(() => s.editSteps('login', 'replace', 1, 'a -> nobody')).toThrow(DiaDrawError);
+    expect(s.editSteps('login', 'remove', 0).row).toBeUndefined();
+    expect(s.scenarioSteps('login').rows).toEqual([]);
+    expect(s.scenarioSteps('nope')).toEqual({ rows: [], templates: [] });
     s.dispose();
   });
 
@@ -258,7 +298,7 @@ describe('Session', () => {
 
   it('reconnects a line and reports its new id', () => {
     const s = dd.createSession(
-      'model {\n  a = process\n  b = process\n  c = process\n  a -> b "go"\n}\n\nview v {\n  include *\n  route "a->b" via 10, 10\n}\n',
+      'model {\n  a = process\n  b = process\n  c = process\n  a -> b "go"\n}\n\nview v {\n  include *\n  route a -> b via 10, 10\n}\n',
     );
     expect(s.render('v').ends['a->b']).toEqual({ source: 'a', target: 'b' });
     expect(s.reconnect('a->b', 'target', 'b')).toBeUndefined();
@@ -266,7 +306,7 @@ describe('Session', () => {
     expect(moved?.id).toBe('a->c');
     expect(moved?.update.minimal).toBe(true);
     expect(s.source).toContain('  a -> c "go"\n');
-    expect(s.source).toContain('route "a->c" via 10, 10');
+    expect(s.source).toContain('route a -> c via 10, 10');
     expect(() => s.reconnect('nope', 'target', 'c')).toThrow(DiaDrawError);
     s.dispose();
   });
@@ -305,16 +345,38 @@ describe('import, export and libraries', () => {
   });
 
   it('offers the palette of the libraries a model uses and draws their shapes', () => {
-    const { model } = dd.parse(
-      'use "bpmn@^1" as bpmn\nmodel {\n  t = task shape bpmn.user_task\n}\n',
-    );
+    const { model } = dd.parse('use "bpmn@^1" as bpmn\nmodel {\n  t = bpmn.usertask\n}\n');
     const palette = dd.palette(model);
     expect(palette.unresolved).toEqual([]);
-    const task = palette.items.find((i) => i.ref === 'bpmn.user_task');
+    const task = palette.items.find((i) => i.ref === 'bpmn.usertask');
     expect(task?.art?.body).toBeTruthy();
     expect(dd.renderSvg(model, 'default')).toBeTruthy();
     const missing = dd.palette(dd.parse('use "nope@^1" as n\nmodel {\n}\n').model);
     expect(missing.unresolved[0]?.message).toMatch(/not installed/);
+  });
+
+  it('offers the multiplicities a line kind draws, and puts a new attribute in its entity', () => {
+    const text = 'use "er@^1"\nmodel {\n  customer = er.entity "Customer"\n  note = process\n}\n';
+    const relates = dd
+      .palette(dd.parse(text).model)
+      .relationshipKinds.find((k) => k.ref === 'er.relates');
+    expect(relates?.multiplicities?.map((m) => m.value)).toEqual([
+      '1',
+      '0..1',
+      '1..*',
+      '0..*',
+      '*',
+      'N',
+      'M',
+    ]);
+    expect(relates?.multiplicities?.[2]?.label).toBe('1..*  one or more');
+    const s = dd.createSession(text);
+    expect(s.rowParent('default', 'er.attribute', 'customer')).toBe('customer');
+    expect(s.rowParent('default', 'er.attribute', 'note')).toBeUndefined();
+    expect(s.rowParent('default', 'process', 'customer')).toBeUndefined();
+    expect(s.rowParent('default', 'er.attribute')).toBeUndefined();
+    expect(s.rowParent('nope', 'er.attribute', 'customer')).toBeUndefined();
+    s.dispose();
   });
 
   it('builds libraries and makes added ones available', () => {

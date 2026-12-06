@@ -1,0 +1,22 @@
+ok   notation er.chen
+ok   undo
+ok   redo
+ok   notation chen
+ok   notation
+ok   notation er.idef1x
+--- text
+// a comment that must survive
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  db = database "Orders"
+  user -> shop "browses"
+}
+
+view main {
+  include *
+  layout layered direction down
+  notation er.idef1x
+}
+--- status
+

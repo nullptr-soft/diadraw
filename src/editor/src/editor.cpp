@@ -13,7 +13,10 @@
 #include <variant>
 
 #include "diadraw/base/json.hpp"
+#include "diadraw/base/text.hpp"
 #include "diadraw/dsl/print.hpp"
+#include "diadraw/library/builtin.hpp"
+#include "diadraw/library/library.hpp"
 #include "diadraw/model/views.hpp"
 
 namespace dd::editor {
@@ -166,10 +169,14 @@ Result<std::optional<Operation>> move_operation(const Model& model, std::string_
   bool fixed = view->layout.algorithm == "fixed";
   std::map<std::string_view, std::vector<std::string_view>, std::less<>> children;
   // Adornments ride on their parents and do not count: they neither make nor size a container.
-  if (fixed)
+  // Nor do ports, which sit on their owner's edge and follow it.
+  if (fixed) {
+    const KindBaseResolver library = library::builtin_kind_bases(model.libraries);
     for (const auto& e : model.elements)
-      if (e.parent && !anchor_of(e) && geometry.nodes.contains(e.id) && geometry.nodes.contains(*e.parent))
+      if (e.parent && !anchor_of(e) && geometry.nodes.contains(e.id) && geometry.nodes.contains(*e.parent) &&
+          !is_port_kind(model.kinds, e.kind, library))
         children[*e.parent].push_back(e.id);
+  }
   std::set<std::string_view, std::less<>> done;
   for (const auto& id : ids) {
     if (!moving.count(id) || !done.insert(id).second) continue;
@@ -277,7 +284,7 @@ Result<std::optional<Operation>> size_operation(const Model& model, std::string_
 }
 
 Result<std::optional<Operation>> fit_operation(const Model& model, std::string_view view_id,
-                                               const std::vector<ElementId>& ids) {
+                                               const std::vector<ElementId>& ids, const KindBaseResolver& library) {
   const View* view = model.views.find(view_id);
   if (!view) return fail("View \"", view_id, "\" not found");
   for (const auto& id : ids)
@@ -286,11 +293,12 @@ Result<std::optional<Operation>> fit_operation(const Model& model, std::string_v
   // In a fixed view a container without a pin wraps its children; with one it keeps its box.
   std::set<std::string, std::less<>> containers;
   if (view->layout.algorithm == "fixed") {
-    auto resolved = resolve_view(model, view_id);
+    auto resolved = resolve_view(model, view_id, library ? library : library::builtin_kind_bases(model.libraries));
     if (!resolved) return resolved.error();
-    // An adornment does not make its parent a container.
+    // An adornment or a port does not make its parent a container.
     for (const auto& e : resolved->elements)
-      if (e.parent && !anchor_of(e) && fitted.contains(*e.parent)) containers.insert(*e.parent);
+      if (e.parent && !anchor_of(e) && !resolved->is_port(e.id) && fitted.contains(*e.parent))
+        containers.insert(*e.parent);
   }
   op::Batch batch;
   // Last first, so the indices hold.
@@ -312,6 +320,73 @@ Result<std::optional<Operation>> fit_operation(const Model& model, std::string_v
   return std::optional<Operation>{Operation{std::move(batch)}};
 }
 
+Result<std::optional<Operation>> connector_operation(const Model& model, std::string_view view_id,
+                                                     const RelationshipId& relationship,
+                                                     const std::optional<std::string>& label) {
+  const View* view = model.views.find(view_id);
+  if (!view) return fail("View \"", view_id, "\" not found");
+  if (!model.relationships.contains(relationship)) return fail("Relationship \"", relationship, "\" not found");
+  if (label && label->empty()) return fail("A line's connectors are matched by their label; write one, such as \"A\"");
+  if (label && view->layout.algorithm == "sequence")
+    return fail("A sequence view draws steps, not lines, so it draws no connectors");
+  std::vector<std::size_t> connectors, routes;
+  for (std::size_t i = 0; i < view->hints.size(); ++i) {
+    if (const auto* c = std::get_if<ConnectorHint>(&view->hints[i]); c && c->relationship == relationship)
+      connectors.push_back(i);
+    else if (const auto* r = std::get_if<RouteHint>(&view->hints[i]); r && r->relationship == relationship)
+      routes.push_back(i);
+  }
+  op::Batch batch;
+  // The hints that go, last first so that the indices before them hold.
+  std::vector<std::size_t> removed;
+  if (label) {
+    ConnectorHint hint{relationship, *label};
+    if (connectors.empty()) {
+      removed = routes;
+    } else {
+      // The last connector wins; the earlier ones and every route go.
+      if (std::get<ConnectorHint>(view->hints[connectors.back()]) != hint)
+        batch.operations.emplace_back(op::ReplaceHint{std::string(view_id), connectors.back(), hint});
+      removed.assign(connectors.begin(), connectors.end() - 1);
+      removed.insert(removed.end(), routes.begin(), routes.end());
+    }
+    std::sort(removed.begin(), removed.end());
+    for (std::size_t i = removed.size(); i-- > 0;)
+      batch.operations.emplace_back(op::RemoveHint{std::string(view_id), removed[i]});
+    if (connectors.empty())
+      batch.operations.emplace_back(op::AddHint{std::string(view_id), std::move(hint), std::nullopt});
+  } else {
+    for (std::size_t i = connectors.size(); i-- > 0;)
+      batch.operations.emplace_back(op::RemoveHint{std::string(view_id), connectors[i]});
+  }
+  if (batch.operations.empty()) return std::optional<Operation>{};
+  if (batch.operations.size() == 1) return std::optional<Operation>{std::move(batch.operations.front())};
+  return std::optional<Operation>{Operation{std::move(batch)}};
+}
+
+std::optional<std::string> connector_label(const Model& model, std::string_view view_id,
+                                           const RelationshipId& relationship) {
+  const View* view = model.views.find(view_id);
+  if (!view) return std::nullopt;
+  // The last connector for the line wins, as it does when the view is drawn.
+  for (auto it = view->hints.rbegin(); it != view->hints.rend(); ++it)
+    if (const auto* c = std::get_if<ConnectorHint>(&*it); c && c->relationship == relationship) return c->label;
+  return std::nullopt;
+}
+
+std::string free_connector_label(const Model& model, std::string_view view_id) {
+  std::set<std::string_view, std::less<>> taken;
+  if (const View* view = model.views.find(view_id))
+    for (const auto& h : view->hints)
+      if (const auto* c = std::get_if<ConnectorHint>(&h)) taken.insert(c->label);
+  for (int round = 0;; ++round)
+    for (char letter = 'A'; letter <= 'Z'; ++letter) {
+      std::string label(1, letter);
+      if (round > 0) label += std::to_string(round);
+      if (!taken.contains(label)) return label;
+    }
+}
+
 Result<std::optional<Operation>> rotate_operation(const Model& model, std::string_view view_id, const ElementId& id,
                                                   double degrees) {
   double d = std::fmod(degrees, 360);
@@ -330,28 +405,86 @@ ElementId fresh_element_id(const Model& model, std::string_view base, const std:
     if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') local.push_back(c);
   if (local.empty()) local = "node";
   std::string prefix = parent ? *parent + "." : "";
+  // Not a line's name, a kind or a style block's name either: a block of the new id would
+  // start naming the element (or style both it and the line or the kind).
+  auto named = [&](const std::string& id) {
+    return std::any_of(model.styles.begin(), model.styles.end(), [&](const StyleRule& r) { return r.kind == id; });
+  };
   for (int n = 1;; ++n) {
     std::string id = prefix + local + std::to_string(n);
-    if (!model.elements.contains(id)) return id;
+    if (!model.elements.contains(id) && !model.scenarios.contains(id) && !model.relationships.contains(id) &&
+        !named(id) && !kind_in_use(model, id))
+      return id;
   }
+}
+
+std::string new_element_name(const ElementId& id, std::string_view kind_label, bool hide_name) {
+  if (hide_name) return std::string(last_name(id));
+  std::string label(kind_label.empty() ? std::string_view(last_name(id)) : kind_label);
+  // "Accept event action" reads "accept event action" in a sentence; "UML…" keeps its capitals.
+  // (The labels are English, as "New" is.)
+  auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
+  if (!label.empty() && upper(label[0]) && (label.size() == 1 || !upper(label[1]))) label[0] = ascii_lower(label[0]);
+  return "New " + label;
 }
 
 Created create_operation(const Model& model, const std::string& kind, const std::optional<ElementId>& parent,
                          const std::optional<std::string>& name, const std::optional<std::string>& shape) {
   // A library kind (`alias.kind`) names its elements after the kind, not the alias.
-  std::string base = kind.substr(kind.rfind('.') == std::string::npos ? 0 : kind.rfind('.') + 1);
+  std::string base(last_name(kind));
   ElementId id = fresh_element_id(model, base, parent);
   Element e = make_element(id, kind, name.value_or("New " + base), parent);
-  e.shape = shape;
-  return {id, op::AddElement{std::move(e)}};
+  if (!shape) return {id, op::AddElement{std::move(e)}};
+  // A shape is a look: the element's own style block draws it.
+  StyleRule rule{StyleTarget::Elements, id, std::nullopt, {}};
+  rule.style.set("shape", *shape);
+  return {id, op::Batch{{op::AddElement{std::move(e)}, op::AddStyleRule{std::move(rule), std::nullopt}}}};
 }
 
+namespace {
+
+/// Whether an element of `lineage` (its kind and those it is built on) is of a kind on `side` of a
+/// connection; an empty side takes any element.
+bool takes(const std::vector<std::string>& lineage, const std::vector<std::string>& side) {
+  return side.empty() || std::ranges::find_first_of(lineage, side) != lineage.end();
+}
+
+}  // namespace
+
 Operation connect_operation(const Model& model, const ElementId& source, const ElementId& target,
-                            const std::optional<std::string>& label) {
-  Endpoint from{source, std::nullopt}, to{target, std::nullopt};
+                            const std::optional<std::string>& label, const std::vector<LineConnection>& connections,
+                            const KindBaseResolver& bases) {
+  Endpoint from{source}, to{target};
+  // The line kind its library draws between the two ends' kinds (`connects`): the first that takes
+  // them as drawn, else the first that takes them the other way round, and the line then runs from
+  // the target (from the comment a line attaches, from the entity that takes part).
+  std::optional<std::string> kind;
+  if (!connections.empty()) {
+    KindBaseResolver fallback;
+    const KindBaseResolver& resolve_bases = bases ? bases : (fallback = library::builtin_kind_bases(model.libraries));
+    auto lineage = [&](const ElementId& id) {
+      const Element* e = model.elements.find(id);
+      return e ? kind_lineage(model.kinds, e->kind, resolve_bases) : std::vector<std::string>{};
+    };
+    const std::vector<std::string> sources = lineage(source), targets = lineage(target);
+    for (const auto& c : connections)
+      if (takes(sources, c.source) && takes(targets, c.target)) {
+        kind = c.kind;
+        break;
+      }
+    if (!kind)
+      for (const auto& c : connections)
+        if (takes(targets, c.source) && takes(sources, c.target)) {
+          kind = c.kind;
+          std::swap(from, to);
+          break;
+        }
+  }
   int index = 1;
   while (model.relationships.contains(dsl::relationship_id(from, to, index))) ++index;
-  return op::AddRelationship{make_relationship(dsl::relationship_id(from, to, index), from, to, label)};
+  Relationship r = make_relationship(dsl::relationship_id(from, to, index), from, to, label);
+  r.kind = std::move(kind);
+  return op::AddRelationship{std::move(r)};
 }
 
 namespace {
@@ -362,17 +495,27 @@ std::optional<std::string> name_of(const Relationship& relationship) {
   return std::nullopt;
 }
 
+
+}  // namespace
+
 /// Why relationship `existing` cannot be given `name` (nothing: derive its id from the ends).
-std::optional<Error> name_problem(const Model& model, const Relationship& existing,
-                                  const std::optional<std::string>& name) {
+std::optional<Error> relationship_name_problem(const Model& model, const Relationship& existing,
+                                               const std::optional<std::string>& name) {
+  // A line that a line ends on, or that an element is on, is written there by its name.
+  if (!name && name_of(existing))
+    if (auto by = named_by(model, existing.id))
+      return Error{"\"" + *by + "\" names this line, so it keeps a name"};
   if (!name || name == name_of(existing)) return std::nullopt;
   if (!dsl::is_identifier(*name))
     return Error{"\"" + *name + "\" is not a name: use letters, digits and _, not starting with a digit"};
   if (model.relationships.contains(*name)) return Error{"Another relationship is already named \"" + *name + "\""};
+  // A style block names an element by its id and a line by its name, so the two differ.
+  if (model.elements.contains(*name)) return Error{"An element is already named \"" + *name + "\""};
+  // A kind's name picks the kind.
+  if (*name == kTagKeyword) return Error{"\"tag\" starts a tag in a selector: name the line otherwise"};
+  if (is_kind_name(model, *name)) return Error{"\"" + *name + "\" is a kind's name: name the line otherwise"};
   return std::nullopt;
 }
-
-}  // namespace
 
 Result<std::optional<Operation>> update_relationship_operation(const Model& model, const Relationship& relationship,
                                                                const std::optional<std::string>& name,
@@ -380,12 +523,14 @@ Result<std::optional<Operation>> update_relationship_operation(const Model& mode
   const Relationship* existing = model.relationships.find(relationship.id);
   if (!existing) return fail("Relationship \"", relationship.id, "\" not found");
   if (renamed) *renamed = relationship.id;
+  if (relationship.kind && relationship.kind != existing->kind)
+    if (auto clash = kind_name_problem(model, *relationship.kind)) return Error{std::move(*clash)};
   std::optional<std::string> was = name_of(*existing);
 
   op::RenameRelationships rename;
   RelationshipId id = relationship.id;
   if (name != was) {
-    if (auto problem = name_problem(model, *existing, name)) return *problem;
+    if (auto problem = relationship_name_problem(model, *existing, name)) return *problem;
     // Ids as reading the text back gives them: names stay, derived ids count the lines between
     // the same ends declared before them.
     std::set<std::string, std::less<>> assigned;
@@ -428,8 +573,22 @@ std::optional<std::string> element_id_problem(std::string_view source, const dsl
   return std::move(rename.error().message);
 }
 
+std::optional<std::string> kind_name_problem(const Model& model, std::string_view kind) {
+  if (kind.find('.') != std::string_view::npos) return std::nullopt;  // a library's kind
+  auto problem = [&](std::string_view what) {
+    return "\"" + std::string(kind) + "\" is " + std::string(what) + "'s name, and a kind's name is not an id";
+  };
+  for (const auto& e : model.elements)
+    if (last_name(e.id) == kind) return problem("an element");
+  for (const auto& s : model.scenarios)
+    if (last_name(s.id) == kind) return problem("a scenario");
+  if (model.relationships.contains(kind)) return problem("a line");
+  return std::nullopt;
+}
+
 std::vector<FieldProblem> element_problems(std::string_view source, const dsl::ParseResult& parsed,
-                                           const Element& edited, std::string_view local_id) {
+                                           const Element& edited, std::string_view local_id,
+                                           const KindResolver& kinds) {
   std::vector<FieldProblem> out;
   if (!parsed.model.elements.contains(edited.id)) return out;
   if (auto problem = element_id_problem(source, parsed, edited.id, local_id)) out.push_back({"id", std::move(*problem)});
@@ -441,9 +600,32 @@ std::vector<FieldProblem> element_problems(std::string_view source, const dsl::P
     out.push_back({"kind", "Every element has a kind: container, person, or one from a library"});
   else if (!is_qualified_name(edited.kind))
     out.push_back({"kind", name_problem("kind", edited.kind)});
+  else if (const Element* was = parsed.model.elements.find(edited.id); was && was->kind != edited.kind)
+    if (auto clash = kind_name_problem(parsed.model, edited.kind)) out.push_back({"kind", std::move(*clash)});
   if (edited.shape && !is_qualified_name(*edited.shape)) out.push_back({"shape", name_problem("shape", *edited.shape)});
   if (edited.style)
     if (auto why = inline_style_problem(*edited.style)) out.push_back({"style", std::move(*why)});
+  if (auto why = attachment_problem(parsed.model, edited)) out.push_back({"on", std::move(*why)});
+  const auto styled = std::find_if(edited.compartments.begin(), edited.compartments.end(),
+                                   [](const Compartment& c) { return is_element_style_key(c.name); });
+  if (styled != edited.compartments.end()) {
+    out.push_back({"compartments", "\"" + styled->name + "\" is a style key: an element's look goes in its Style field"});
+  } else if (auto why = compartments_problem(edited)) {
+    out.push_back({"compartments", std::move(*why)});
+  } else if (const Element* was = parsed.model.elements.find(edited.id);
+             was && (was->compartments != edited.compartments || was->kind != edited.kind)) {
+    // A line in a compartment the kind lacks: the text would refuse it.
+    if (auto names = library::kind_compartments(parsed.model.kinds, edited.kind, kinds)) {
+      const std::string_view drawn = library::table_drawn(parsed.model.kinds, edited.kind, kinds);
+      for (const auto& c : edited.compartments)
+        if (!drawn.empty() || std::find(names->begin(), names->end(), c.name) == names->end()) {
+          out.push_back({"compartments", no_compartment_message(edited.kind, c.name, *names, drawn)});
+          break;
+        }
+    }
+  }
+  if (auto why = membership_problem(parsed.model, edited.id, edited.member_of, Member::Element))
+    out.push_back({"in", std::move(*why)});
   return out;
 }
 
@@ -452,9 +634,15 @@ std::vector<FieldProblem> relationship_problems(const Model& model, const Relati
   std::vector<FieldProblem> out;
   const Relationship* existing = model.relationships.find(edited.id);
   if (!existing) return out;
-  if (auto problem = name_problem(model, *existing, name)) out.push_back({"name", std::move(problem->message)});
+  if (auto problem = relationship_name_problem(model, *existing, name)) out.push_back({"name", std::move(problem->message)});
+  if (edited.kind && !is_dotted_name(*edited.kind))
+    out.push_back({"kind", "A kind is a name, such as async or uml.inherits"});
+  else if (edited.kind && edited.kind != existing->kind)
+    if (auto clash = kind_name_problem(model, *edited.kind)) out.push_back({"kind", std::move(*clash)});
   if (edited.style)
     if (auto why = inline_style_problem(*edited.style)) out.push_back({"style", std::move(*why)});
+  if (auto why = membership_problem(model, edited.id, edited.member_of, Member::Line))
+    out.push_back({"in", std::move(*why)});
   return out;
 }
 
@@ -507,16 +695,27 @@ std::optional<Operation> delete_operation(const Model& model, const Selection& s
       roots.push_back(id);
       seen.insert(id);
     }
+  // A root that an earlier root removes (it is attached to that one) is not removed again.
   std::set<std::string, std::less<>> doomed;
-  for (const auto& root : roots)
-    for (const auto& id : descendants_of(model, root)) doomed.insert(id);
+  std::vector<ElementId> removed_roots;
+  for (const auto& root : roots) {
+    if (doomed.count(root)) continue;
+    removed_roots.push_back(root);
+    for (auto& id : removed_with(model, root)) doomed.insert(std::move(id));
+  }
   op::Batch batch;
+  // A line on another selected line goes with that one, so it is not removed again.
+  auto taken = [&](const Relationship& r) {
+    if (!r.source.relationship && !r.target.relationship) return false;
+    return std::any_of(selection.relationships.begin(), selection.relationships.end(),
+                       [&](const RelationshipId& other) { return other != r.id && ends_on(model, r.id, other); });
+  };
   for (const auto& rid : selection.relationships) {
     const Relationship* r = model.relationships.find(rid);
-    if (r && !doomed.count(r->source.element) && !doomed.count(r->target.element))
+    if (r && !taken(*r) && !doomed.count(r->source.element) && !doomed.count(r->target.element))
       batch.operations.emplace_back(op::RemoveRelationship{rid});
   }
-  for (const auto& id : roots) batch.operations.emplace_back(op::RemoveElement{id});
+  for (const auto& id : removed_roots) batch.operations.emplace_back(op::RemoveElement{id});
   if (batch.operations.empty()) return std::nullopt;
   if (batch.operations.size() == 1) return batch.operations.front();
   return Operation{std::move(batch)};
@@ -537,6 +736,19 @@ std::optional<Error> bad_view_id(const Model& model, std::string_view id) {
     return fail("\"", id, "\" is not a view name: use letters, digits and _, not starting with a digit");
   if (model.views.contains(id)) return fail("View \"", id, "\" already exists");
   return std::nullopt;
+}
+
+/// The views to write into the text before `id` can change, when `id` is drawn but not written:
+/// the implied `default` view of a document without views, or the view of a scenario no view
+/// draws. Writing a view into a document without any also writes `default`, so it stays drawn.
+std::vector<Operation> write_out(const Model& declared, const Model& drawn, std::string_view id) {
+  std::vector<Operation> out;
+  const View* implied = declared.views.contains(id) ? nullptr : drawn.views.find(id);
+  if (!implied) return out;
+  out.emplace_back(op::AddView{*implied});
+  if (declared.views.empty() && id != kDefaultViewId)
+    if (const View* fallback = drawn.views.find(kDefaultViewId)) out.emplace_back(op::AddView{*fallback});
+  return out;
 }
 
 }  // namespace
@@ -561,20 +773,21 @@ Result<std::optional<Operation>> rename_view_operation(const Model& declared, co
   if (!drawn.views.contains(id)) return fail("View \"", id, "\" not found");
   if (to == id) return std::optional<Operation>{};
   if (auto bad = bad_view_id(drawn, to)) return *bad;
-  // The implied view is written out and then renamed, so the session moves its layout along.
-  if (declared.views.empty())
-    return std::optional<Operation>{op::Batch{
-        {op::AddView{make_view(std::string(kDefaultViewId))}, op::RenameView{std::string(kDefaultViewId), to}}}};
-  return std::optional<Operation>{op::RenameView{id, to}};
+  // An implied view is written out and then renamed, so the session moves its layout along.
+  auto ops = write_out(declared, drawn, id);
+  if (ops.empty()) return std::optional<Operation>{op::RenameView{id, to}};
+  ops.emplace_back(op::RenameView{id, to});
+  return std::optional<Operation>{op::Batch{std::move(ops)}};
 }
 
-std::vector<ElementId> drop_candidates(const Model& model, const std::vector<ElementId>& visible) {
+std::vector<ElementId> drop_candidates(const Model& model, const std::vector<ElementId>& visible,
+                                       const NameSet& ports) {
   std::set<std::string, std::less<>> parents;
   for (const auto& id : visible)
-    if (const Element* e = model.elements.find(id); e && e->parent) parents.insert(*e->parent);
+    if (const Element* e = model.elements.find(id); e && e->parent && !ports.contains(id)) parents.insert(*e->parent);
   std::vector<ElementId> out;
   for (const auto& id : visible)
-    if (!parents.count(id)) out.push_back(id);
+    if (!parents.count(id) && !ports.contains(id)) out.push_back(id);
   return out;
 }
 
@@ -594,13 +807,61 @@ void Session::update_shapes(bool force) {
   measure_ = create_measure(default_theme(), art_.shapes, art_.kinds);
 }
 
+bool Session::placed_row(std::string_view view_id, const ElementId& id) {
+  auto last = last_geometry(view_id);
+  return last && (*last)->row_tables.count(id) > 0;
+}
+
+void Session::set_parse_options(ParseOptionsProvider provider) {
+  options_provider_ = std::move(provider);
+  options_.reset();
+  // The text is already parsed: asked with its model, and parsed again when it gets options or
+  // was parsed with others. Without a provider it is read plainly.
+  const bool had = parsed_.options.libraries != nullptr;
+  if (!options_provider_) {
+    if (had) reparse();
+    return;
+  }
+  if (ask_parse_options(parsed_.model) || had) reparse();
+}
+
+bool Session::ask_parse_options(const Model& model) {
+  const bool had = options_ && options_->second;
+  options_.emplace(library_uses_key(model.libraries), options_provider_(model));
+  return had || options_->second;
+}
+
+dsl::ParseResult Session::parse_with_options() {
+  ++parses_;
+  if (!options_provider_) return dsl::parse(source_);
+  // Asked while the text is parsed, once its `use` lines are read: the options of the lines last
+  // seen, which an edit seldom changes, else the provider's for these. One parse either way.
+  bool asked = false;
+  dsl::ParseResult parsed = dsl::parse(source_, [&](const std::vector<LibraryUse>& uses) {
+    asked = true;
+    Model with;
+    with.libraries = uses;
+    if (std::string key = library_uses_key(with.libraries); !options_ || options_->first != key)
+      options_.emplace(std::move(key), options_provider_(with));
+    return options_->second;
+  });
+  // No `use` lines: no options, and an edit that adds some asks (adopt).
+  if (!asked) options_.emplace(library_uses_key(parsed.model.libraries), std::nullopt);
+  return parsed;
+}
+
 void Session::refresh_libraries() {
+  // The host has more libraries: ask again, and read the text with them when there are any.
+  if (options_provider_ && ask_parse_options(parsed_.model)) {
+    parsed_ = parse_with_options();
+    model_ = with_default_view(parsed_.model);
+  }
   update_shapes(true);
   if (listener_) listener_(SessionEvent{SessionEvent::Kind::Libraries, {}, nullptr});
 }
 
 void Session::reparse() {
-  parsed_ = dsl::parse(source_);
+  parsed_ = parse_with_options();
   model_ = with_default_view(parsed_.model);
   update_shapes();
 }
@@ -611,22 +872,34 @@ void Session::set_source(std::string source) {
   if (listener_) listener_(SessionEvent{SessionEvent::Kind::Source, before, nullptr});
 }
 
-Result<ViewRender> Session::render(std::string_view view_id) {
-  auto view = resolve_view(model_, view_id);
+Result<ViewRender> Session::render(std::string_view view_id, bool in_notation) {
+  auto view = resolve_view(model_, view_id, kind_bases(art_.kinds));
   if (!view) return view.error();
+  if (!in_notation) view->view.notation.reset();
+  // A notation draws the library's kinds its own way, sizes too: such a view gets its own art.
+  std::optional<LibraryArt> drawn;
+  if (const auto& n = view->view.notation; n && art_.notations && art_.notations(*n)) drawn = notation_art(art_, n);
+  const LibraryArt& art = drawn ? *drawn : art_;
+  draw_in_notation(*view, art);
   // Labels are measured in the theme's font sizes.
-  Theme theme = theme_for(*view, art_.themes);
+  Theme theme = theme_for(*view, art.themes);
   const Theme& base = default_theme();
-  bool own_fonts = theme.font_size != base.font_size || theme.small_font_size != base.small_font_size;
-  Measure themed = own_fonts ? create_measure(theme, art_.shapes, art_.kinds) : Measure{};
-  const Measure& measure = own_fonts ? themed : measure_;
+  bool own_measure =
+      drawn.has_value() || theme.font_size != base.font_size || theme.small_font_size != base.small_font_size;
+  Measure themed = own_measure ? create_measure(theme, art.shapes, art.kinds) : Measure{};
+  const Measure& measure = own_measure ? themed : measure_;
   auto last = last_.find(view_id);
   Geometry geometry = layout_nodes(*view, measure, last == last_.end() ? nullptr : &last->second);
   place_decorations(geometry, *view, measure_);
-  last_.insert_or_assign(std::string(view_id), geometry);
+  // The view as the canvas draws it is the next layout's start, not a drawing for an export.
+  if (in_notation) last_.insert_or_assign(std::string(view_id), geometry);
   RenderOptions options;
-  options.shapes = art_.shapes;
-  options.kinds = art_.kinds;
+  options.shapes = art.shapes;
+  options.kinds = art.kinds;
+  options.relationships = art.relationships;
+  options.line_notations = art.line_notations;
+  options.kind_facts = art.kind_facts;
+  options.relationship_ends = art.relationship_ends;
   options.theme = &theme;
   SvgScene scene = render_scene(*view, geometry, options);
   return ViewRender{std::move(*view), std::move(geometry), std::move(scene)};
@@ -666,13 +939,22 @@ void view_renames(const Operation& op, std::vector<std::pair<ViewId, ViewId>>& o
 }  // namespace
 
 Result<dsl::SourceUpdate> Session::apply(const Operation& requested) {
-  // A document without views is drawn in an implied `view default`, which is not in the text. A
-  // change to that view (a drag, a resize) writes the view into the text first, so it has
-  // somewhere to go.
+  // A document without views is drawn in an implied `view default`, and a scenario no view draws
+  // in a view of its own; neither is in the text. A change to such a view (a drag, a resize)
+  // writes the view into the text first, so it has somewhere to go.
   Operation op = requested;
-  if (parsed_.model.views.empty() && touches_view(requested, kDefaultViewId)) {
-    op::Batch batch;
-    batch.operations.push_back(op::AddView{make_view(std::string(kDefaultViewId))});
+  std::vector<Operation> first;
+  const bool any_implied = parsed_.model.views.empty() || !parsed_.model.scenarios.empty();
+  if (any_implied) {
+    Model drawn = with_default_view(parsed_.model);
+    for (const auto& v : drawn.views)
+      if (!parsed_.model.views.contains(v.id) && touches_view(requested, v.id)) {
+        first = write_out(parsed_.model, drawn, v.id);
+        break;
+      }
+  }
+  if (!first.empty()) {
+    op::Batch batch{std::move(first)};
     if (const auto* inner = std::get_if<op::Batch>(&requested))
       batch.operations.insert(batch.operations.end(), inner->operations.begin(), inner->operations.end());
     else
@@ -684,9 +966,24 @@ Result<dsl::SourceUpdate> Session::apply(const Operation& requested) {
   return adopt(op, std::move(*update));
 }
 
+Result<std::optional<StepChange>> Session::edit_steps(std::string_view id, StepEdit edit,
+                                                     std::optional<std::size_t> row, std::string_view text) {
+  auto change = edit_scenario_steps(source_, parsed_, id, edit, row, text);
+  if (!change || !*change) return change;
+  // No operation made it, so no view is renamed: an empty batch says so.
+  (*change)->update = adopt(op::Batch{}, std::move((*change)->update));
+  return change;
+}
+
 dsl::SourceUpdate Session::adopt(const Operation& op, dsl::SourceUpdate update) {
   std::string before = std::exchange(source_, update.source);
   parsed_ = update.result;
+  // An edit of the `use` lines may change the libraries the text is read with.
+  if (options_provider_ && (!options_ || options_->first != library_uses_key(parsed_.model.libraries)) &&
+      ask_parse_options(parsed_.model)) {
+    parsed_ = parse_with_options();
+    update.result = parsed_;
+  }
   // A renamed view keeps its last layout, so it is drawn as it was and no later view of the old
   // name starts from it.
   std::vector<std::pair<ViewId, ViewId>> renames;
@@ -718,9 +1015,13 @@ Result<const Geometry*> Session::last_geometry(std::string_view view_id) {
 
 Result<std::optional<LayoutHint>> Session::drop_hint(std::string_view view_id, const ElementId& id,
                                                      const Box& dropped, bool freeform) {
+  // What only a notation draws (a Chen diamond) is not the model's: no hint moves it.
+  if (drawn_only(id) || !model_.elements.contains(id)) return std::optional<LayoutHint>{};
   auto last = last_geometry(view_id);
   if (!last) return last.error();
-  auto view = resolve_view(model_, view_id);
+  // A row stays where its table puts it.
+  if ((*last)->row_tables.count(id)) return std::optional<LayoutHint>{};
+  auto view = resolve_view(model_, view_id, kind_bases(art_.kinds));
   if (!view) return view.error();
   // A fixed layout ignores relative hints, so a node goes exactly where it is dropped; an
   // adornment gets no hint at all, it keeps riding on its parent.
@@ -728,23 +1029,34 @@ Result<std::optional<LayoutHint>> Session::drop_hint(std::string_view view_id, c
     if (adornment_move(model_, **last, id, {dropped.x, dropped.y}).adornment) return std::optional<LayoutHint>{};
     freeform = true;
   }
+  // A port goes where it is dropped, on its owner's edge (place_ports).
+  if (view->is_port(id)) freeform = true;
   std::vector<ElementId> visible;
-  for (const auto& e : view->elements) visible.push_back(e.id);
-  return hint_for_drop(**last, id, dropped, drop_candidates(model_, visible), freeform);
+  for (const auto& e : view->elements)
+    if (!(*last)->row_tables.count(e.id)) visible.push_back(e.id);
+  return hint_for_drop(**last, id, dropped, drop_candidates(model_, visible, view->ports), freeform);
 }
 
 Result<std::string> Session::export_svg(std::string_view view_id) {
   auto r = render(view_id);
   if (!r) return r.error();
+  std::optional<LibraryArt> drawn;
+  if (const auto& n = r->view.view.notation; n && art_.notations && art_.notations(*n)) drawn = notation_art(art_, n);
+  const LibraryArt& art = drawn ? *drawn : art_;
   RenderOptions options;
-  options.shapes = art_.shapes;
-  options.kinds = art_.kinds;
-  options.themes = art_.themes;
+  options.shapes = art.shapes;
+  options.kinds = art.kinds;
+  options.relationships = art.relationships;
+  options.line_notations = art.line_notations;
+  options.kind_facts = art.kind_facts;
+  options.relationship_ends = art.relationship_ends;
+  options.themes = art.themes;
   return render_svg(r->view, r->geometry, options);
 }
 
 Result<std::optional<dsl::SourceUpdate>> Session::drop(std::string_view view_id, const ElementId& id,
                                                        const Box& dropped, bool freeform) {
+  if (drawn_only(id) || !model_.elements.contains(id)) return std::optional<dsl::SourceUpdate>{};
   if (const View* view = model_.views.find(view_id); view && view->layout.algorithm == "fixed") {
     auto last = last_geometry(view_id);
     if (!last) return last.error();
@@ -767,14 +1079,61 @@ Result<std::optional<dsl::SourceUpdate>> Session::drop(std::string_view view_id,
 
 Result<dsl::SourceUpdate> Session::connect(const ElementId& source, const ElementId& target,
                                            const std::optional<std::string>& label) {
-  return apply(connect_operation(model_, source, target, label));
+  if (drawn_only(source) || drawn_only(target)) {
+    // `~employs` is the line `employs` drawn as a node: a line to the line is written `x -> employs`.
+    const std::string& drawn = drawn_only(source) ? source : target;
+    const auto colon = drawn.find(':');
+    const std::string line = drawn.substr(1, colon == std::string::npos ? std::string::npos : colon - 1);
+    if (line.find("->") != std::string::npos)  // an unnamed line's derived id
+      return Error{"This box is a line drawn by the view's notation: to draw a line to it, name the line "
+                   "(`name = …`) and write `x -> name`"};
+    return Error{"This box is the line \"" + line + "\" drawn by the view's notation: a line to it is written `x -> " +
+                 line + "`"};
+  }
+  return apply(connect_operation(model_, source, target, label, art_.line_connections, kind_bases(art_.kinds)));
+}
+
+std::optional<ElementId> Session::row_parent(std::string_view view_id, const std::string& kind,
+                                             const std::optional<ElementId>& selected,
+                                             std::optional<bool> row) const {
+  if (!selected || !measure_.outline) return std::nullopt;
+  if (!row) {
+    Element added;
+    added.kind = kind;
+    apply_declared_kind(model_.kinds, added);
+    row = measure_.outline(added) == "row";
+  }
+  if (!*row) return std::nullopt;
+  // The selected element as the view draws it: with its declared kind's and its style rules' shape.
+  auto view = resolve_view(model_, view_id, kind_bases(art_.kinds));
+  if (!view) return std::nullopt;
+  auto into = std::ranges::find(view->elements, *selected, &Element::id);
+  if (into == view->elements.end()) return std::nullopt;
+  const std::string table =
+      measure_.container ? measure_.container(*into, view->kinds).shape : measure_.outline(*into);
+  if (table == "table") return *selected;
+  // Beside a selected row, so Add, Add makes an entity's attributes one after another.
+  if (measure_.outline(*into) == "row") return into->parent;
+  return std::nullopt;
+}
+
+bool Session::is_port(const ElementId& id) const {
+  const Element* e = model_.elements.find(id);
+  return e && is_port_kind(model_.kinds, e->kind, kind_bases(art_.kinds));
 }
 
 Result<std::pair<ElementId, dsl::SourceUpdate>> Session::create(const std::string& kind,
                                                                 const std::optional<ElementId>& parent,
                                                                 const std::optional<std::string>& name,
                                                                 const std::optional<std::string>& shape) {
-  Created c = create_operation(model_, kind, parent, name, shape);
+  // A port holds nothing (the language reports anything in one), so nothing is added to one.
+  if (parent && is_port(*parent)) return Error{"A port holds nothing, and \"" + *parent + "\" is a port"};
+  // A library kind's element is named after the kind's label, or not at all when it hides it.
+  std::optional<std::string> named = name;
+  if (!named && art_.kinds && kind.find('.') != std::string::npos)
+    if (auto art = art_.kinds(kind))
+      named = new_element_name(fresh_element_id(model_, last_name(kind), parent), art->label, art->hide_name);
+  Created c = create_operation(model_, kind, parent, named, shape);
   auto update = apply(c.operation);
   if (!update) return update.error();
   return std::pair{c.id, std::move(*update)};
@@ -784,7 +1143,12 @@ Result<std::optional<dsl::SourceUpdate>> Session::move(std::string_view view_id,
                                                        Point offset) {
   auto last = last_geometry(view_id);
   if (!last) return last.error();
-  auto op = move_operation(model_, view_id, **last, ids, offset);
+  // Rows go with their tables.
+  std::vector<ElementId> moved;
+  for (const auto& id : ids)
+    if (!(*last)->row_tables.count(id)) moved.push_back(id);
+  if (moved.empty()) return std::optional<dsl::SourceUpdate>{};
+  auto op = move_operation(model_, view_id, **last, moved, offset);
   if (!op) return op.error();
   if (!*op) return std::optional<dsl::SourceUpdate>{};
   auto update = apply(**op);
@@ -814,9 +1178,11 @@ Result<const View*> fixed_view(const Model& model, std::string_view view_id, std
 
 Result<std::optional<dsl::SourceUpdate>> Session::resize(std::string_view view_id, const ElementId& id,
                                                          const Box& box) {
+  if (drawn_only(id)) return std::optional<dsl::SourceUpdate>{};  // the notation sizes it
   const View* found = model_.views.find(view_id);
   if (!found) return Error{"View \"" + std::string(view_id) + "\" not found"};
   if (!model_.elements.contains(id)) return Error{"Element \"" + id + "\" not found"};
+  if (placed_row(view_id, id)) return std::optional<dsl::SourceUpdate>{};  // its table sizes it
   if (found->layout.algorithm != "fixed") {
     auto op = size_operation(model_, view_id, id, Size{box.width, box.height});
     if (!op) return op.error();
@@ -860,7 +1226,11 @@ Result<std::optional<dsl::SourceUpdate>> Session::resize(std::string_view view_i
 }
 
 Result<std::optional<dsl::SourceUpdate>> Session::fit(std::string_view view_id, const std::vector<ElementId>& ids) {
-  auto op = fit_operation(model_, view_id, ids);
+  std::vector<ElementId> written;
+  for (const auto& id : ids)
+    if (!drawn_only(id)) written.push_back(id);
+  if (written.empty()) return std::optional<dsl::SourceUpdate>{};
+  auto op = fit_operation(model_, view_id, written, kind_bases(art_.kinds));
   if (!op) return op.error();
   if (!*op) return std::optional<dsl::SourceUpdate>{};
   auto update = apply(**op);
@@ -870,6 +1240,7 @@ Result<std::optional<dsl::SourceUpdate>> Session::fit(std::string_view view_id, 
 
 Result<std::optional<dsl::SourceUpdate>> Session::rotate(std::string_view view_id, const ElementId& id,
                                                          double degrees) {
+  if (drawn_only(id) || placed_row(view_id, id)) return std::optional<dsl::SourceUpdate>{};
   auto op = rotate_operation(model_, view_id, id, degrees);
   if (!op) return op.error();
   if (!*op) return std::optional<dsl::SourceUpdate>{};
@@ -880,8 +1251,14 @@ Result<std::optional<dsl::SourceUpdate>> Session::rotate(std::string_view view_i
 
 Result<std::optional<dsl::SourceUpdate>> Session::reroute(std::string_view view_id, const RelationshipId& relationship,
                                                           const std::vector<Point>& points) {
+  if (drawn_only(relationship)) return std::optional<dsl::SourceUpdate>{};  // a half of a line drawn as a node
   auto view = fixed_view(model_, view_id, "Moving bend points");
   if (!view) return view.error();
+  // A line from a row is drawn from the row's side, square; bend points would be ignored.
+  // Clearing a route (no points) is still allowed, so a leftover one can go.
+  if (const Relationship* r = model_.relationships.find(relationship);
+      r && !points.empty() && (placed_row(view_id, r->source.element) || placed_row(view_id, r->target.element)))
+    return std::optional<dsl::SourceUpdate>{};
   auto op = route_operation(model_, view_id, relationship, points);
   if (!op) return op.error();
   if (!*op) return std::optional<dsl::SourceUpdate>{};
@@ -890,7 +1267,20 @@ Result<std::optional<dsl::SourceUpdate>> Session::reroute(std::string_view view_
   return std::optional<dsl::SourceUpdate>{std::move(*update)};
 }
 
+Result<std::optional<dsl::SourceUpdate>> Session::set_connector(std::string_view view_id,
+                                                                const RelationshipId& relationship,
+                                                                const std::optional<std::string>& label) {
+  auto op = connector_operation(model_, view_id, relationship, label);
+  if (!op) return op.error();
+  if (!*op) return std::optional<dsl::SourceUpdate>{};
+  auto update = apply(**op);
+  if (!update) return update.error();
+  return std::optional<dsl::SourceUpdate>{std::move(*update)};
+}
+
 Result<std::optional<Session::Reconnected>> Session::reconnect(const RelationshipId& id, End end, const Endpoint& to) {
+  if (drawn_only(id) || drawn_only(to.element) || (to.relationship && drawn_only(*to.relationship)))
+    return std::optional<Reconnected>{};
   auto op = reconnect_operation(parsed_, id, end, to);
   if (!op) return op.error();
   if (!*op) return std::optional<Reconnected>{};
@@ -906,6 +1296,8 @@ Result<std::optional<dsl::SourceUpdate>> Session::update_element(const Element& 
   const Element* existing = model_.elements.find(element.id);
   if (!existing) return Error{"Element \"" + element.id + "\" not found"};
   if (*existing == element) return std::optional<dsl::SourceUpdate>{};
+  if (element.kind != existing->kind)
+    if (auto clash = kind_name_problem(model_, element.kind)) return Error{std::move(*clash)};
   auto update = apply(op::UpdateElement{element});
   if (!update) return update.error();
   return std::optional<dsl::SourceUpdate>{std::move(*update)};
@@ -925,7 +1317,15 @@ Result<std::optional<ElementRename>> Session::rename_element(const ElementId& id
     // At once: groups may renumber in a chain (`z/G` becomes `z/G#2` as `a/G` becomes `z/G`).
     geometry.nodes.rename_all(nodes);
     geometry.rotations.rename_all(nodes);
+    geometry.attachments.rename_all(nodes);
     geometry.edges.rename_all(edges);
+    std::map<std::string, std::string, std::less<>> rows;
+    auto renamed_id = [&](const std::string& old) {
+      auto it = std::find_if(nodes.begin(), nodes.end(), [&](const auto& n) { return n.first == old; });
+      return it == nodes.end() ? old : it->second;
+    };
+    for (const auto& [row, table] : geometry.row_tables) rows.emplace(renamed_id(row), renamed_id(table));
+    geometry.row_tables = std::move(rows);
   }
   (*renamed)->update = adopt(change, std::move((*renamed)->update));
   return renamed;

@@ -3,6 +3,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/message.h>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <optional>
@@ -11,6 +12,7 @@
 #import "DDCanvasView.h"
 #import "DDCloudPanel.h"
 #import "DDInspector.h"
+#import "DDStepsPanel.h"
 #import "DDStylePanel.h"
 #import "DDSyntax.h"
 #import "DDTextFolds.h"
@@ -103,6 +105,8 @@ NSString* const kDefaultText =
   DDTextFolds* _folds;
   DDCanvasView* _canvas;
   DDInspector* _inspector;
+  /// The steps of the scenario a sequence view draws, below the properties.
+  DDStepsPanel* _steps;
   DDStylePanel* _stylePanel;
   /// What the panel says while several items are selected.
   NSTextField* _panelNote;
@@ -234,7 +238,9 @@ NSString* const kDefaultText =
     [_panelNote.trailingAnchor constraintEqualToAnchor:noteBox.trailingAnchor constant:-10],
   ]];
   noteBox.hidden = YES;
-  NSStackView* panels = [NSStackView stackViewWithViews:@[ _inspector, _stylePanel, noteBox ]];
+  _steps = [[DDStepsPanel alloc] initWithFrame:NSMakeRect(0, 0, 260, 300)];
+  _steps.translatesAutoresizingMaskIntoConstraints = NO;
+  NSStackView* panels = [NSStackView stackViewWithViews:@[ _inspector, _stylePanel, noteBox, _steps ]];
   panels.orientation = NSUserInterfaceLayoutOrientationVertical;
   panels.alignment = NSLayoutAttributeLeading;
   panels.spacing = 0;
@@ -246,7 +252,20 @@ NSString* const kDefaultText =
   [_inspector.widthAnchor constraintEqualToAnchor:panels.widthAnchor].active = YES;
   [_stylePanel.widthAnchor constraintEqualToAnchor:panels.widthAnchor].active = YES;
   [noteBox.widthAnchor constraintEqualToAnchor:panels.widthAnchor].active = YES;
+  [_steps.widthAnchor constraintEqualToAnchor:panels.widthAnchor].active = YES;
   __weak DDDocument* weakSelf = self;
+  _steps.onEdit = ^std::optional<std::string>(dd::editor::StepEdit edit, std::optional<std::size_t> row,
+                                              const std::string& text) {
+    DDDocument* me = weakSelf;
+    if (!me || !me->_doc) return std::nullopt;
+    std::optional<std::size_t> selected;
+    std::string before = me->_doc->text();
+    auto result = me->_doc->edit_steps(edit, row, text, &selected);
+    if (!result) return result.error().message;
+    [me apply:result before:before];
+    [me->_steps selectRow:selected];
+    return std::nullopt;
+  };
   _inspector.onCommit = ^(const dd::host::ElementFields& fields) {
     DDDocument* me = weakSelf;
     if (!me) return;
@@ -360,12 +379,12 @@ NSString* const kDefaultText =
     actions.itemArray.firstObject.image = [NSImage imageWithSystemSymbolName:@"ellipsis.circle"
                                                     accessibilityDescription:@"View actions"];
     for (NSArray* entry in @[ @[ @"New View…", @"newView:" ], @[ @"Rename View…", @"renameView:" ],
-                              @[ @"Remove View", @"removeView:" ] ]) {
+                              @[ @"Remove View", @"removeView:" ], @[ @"Open Inside", @"openInside:" ] ]) {
       NSMenuItem* i = [[NSMenuItem alloc] initWithTitle:entry[0] action:NSSelectorFromString(entry[1]) keyEquivalent:@""];
       i.target = self;
       [actions.menu addItem:i];
     }
-    actions.toolTip = @"Add, rename or remove views";
+    actions.toolTip = @"Add, rename or remove views, or open what an element holds";
     item.view = actions;
     item.label = @"Views";
   } else if ([identifier isEqualToString:@"grid"]) {
@@ -381,10 +400,34 @@ NSString* const kDefaultText =
     // One pull-down: its title is the first item, and choosing a kind adds an element of it.
     NSPopUpButton* add = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 80, 24) pullsDown:YES];
     [add addItemWithTitle:@"Add"];
-    for (const auto& k : dd::host::element_kinds()) {
-      NSMenuItem* entry = [[NSMenuItem alloc] initWithTitle:ns(k) action:@selector(addElement:) keyEquivalent:@""];
+    // A library's kinds are in a submenu, under a header per category.
+    NSMenu* group = nil;
+    std::string groupName, sectionName;
+    for (const auto& k : dd::host::add_choices()) {
+      NSMenuItem* entry = [[NSMenuItem alloc] initWithTitle:ns(k.label) action:@selector(addElement:) keyEquivalent:@""];
       entry.target = self;
-      [add.menu addItem:entry];
+      entry.representedObject = ns(k.value);
+      if (k.group.empty()) {
+        [add.menu addItem:entry];
+        continue;
+      }
+      if (!group || k.group != groupName) {
+        group = [[NSMenu alloc] initWithTitle:ns(k.group)];
+        groupName = k.group;
+        sectionName.clear();
+        NSMenuItem* top = [[NSMenuItem alloc] initWithTitle:ns(k.group) action:nil keyEquivalent:@""];
+        top.submenu = group;
+        [add.menu addItem:top];
+      }
+      if (group.numberOfItems == 0 || k.section != sectionName) {
+        if (group.numberOfItems > 0) [group addItem:NSMenuItem.separatorItem];
+        NSMenuItem* header = [[NSMenuItem alloc] initWithTitle:ns(k.section) action:nil keyEquivalent:@""];
+        header.enabled = NO;
+        [group addItem:header];
+        sectionName = k.section;
+      }
+      entry.indentationLevel = 1;
+      [group addItem:entry];
     }
     add.toolTip = @"Add an element of the chosen kind";
     item.view = add;
@@ -492,6 +535,9 @@ NSString* const kDefaultText =
   if (selected == 0) document = dd::host::document_fields(_doc->session().model(), _doc->view());
   if (document) [_stylePanel setChoices:_doc->choices()];
   [_stylePanel showFields:document];
+  // A view of a scenario shows its steps below, whatever is selected.
+  bool scenario = !_doc->scenario().empty();
+  [_steps showSteps:scenario ? std::optional(_doc->steps()) : std::nullopt templates:_doc->step_templates()];
   bool note = !element && !relationship && !document;
   _panelNote.superview.hidden = !note;
   if (note)
@@ -565,15 +611,39 @@ NSString* const kDefaultText =
 }
 
 - (void)addElement:(NSMenuItem*)sender {
-  [self addElementOfKind:sender.title];
+  [self addElementOfKind:sender.representedObject];
 }
 
-- (void)addElementOfKind:(NSString*)title {
-  std::string kind = title.UTF8String;
+/// `value` is an Add entry's (see dd::host::AddChoice): `process`, `flowchart:loop`.
+- (void)addElementOfKind:(NSString*)value {
+  std::string kind = value.UTF8String ?: "";
   std::string created;
-  [self change:[&] { return _doc->add(kind, &created); }];
+  // A row (an ER attribute) goes into the one selected table (an entity).
+  dd::editor::Selection selection = _canvas.selection;
+  [self change:[&] { return _doc->add(kind, &created, selection); }];
   if (!created.empty()) _canvas.selection = {{created}, {}};
   [self inspect];
+}
+
+/// Edit › Add Port: a port on the element named at the text cursor or selected on the canvas.
+- (IBAction)addPort:(id)sender {
+  auto element = [self elementToRename];
+  if (!element) {
+    [self flash:@"Select one element, or put the cursor on its name, to add a port to it" sticky:NO];
+    return;
+  }
+  [self addPortTo:*element];
+}
+
+/// Adds a port to `owner` and selects it; NO when none was added.
+- (BOOL)addPortTo:(const std::string&)owner {
+  std::string created;
+  [self change:[&] { return _doc->add_port(owner, &created); }];
+  if (created.empty()) return NO;
+  _canvas.selection = {{created}, {}};
+  [_canvas setNeedsDisplay:YES];
+  [self inspect];
+  return YES;
 }
 
 // ── Views ──
@@ -623,6 +693,24 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
 
 - (IBAction)removeView:(id)sender {
   [self change:[&] { return _doc->remove_view(); }];
+}
+
+/// View › Open Inside: shows what the selected element (or the one named at the cursor) holds, in
+/// a view of it, adding one when there is none.
+- (IBAction)openInside:(id)sender {
+  auto element = [self elementToRename];
+  if (!element) {
+    [self flash:@"Select one element, or put the cursor on its name, to open what it holds" sticky:NO];
+    return;
+  }
+  [self openInsideElement:*element];
+}
+
+- (void)openInsideElement:(const std::string&)element {
+  std::string before = _doc->text();
+  auto change = _doc->open_inside(element);
+  if (change && !*change) return [self refresh];  // a view of it was there already: show it
+  [self apply:change before:before];
 }
 
 // ── Clear Canvas ──
@@ -727,6 +815,36 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
   _canvas.selection = _doc->follow_rename(std::move(selection), element, renamed);
   [_canvas setNeedsDisplay:YES];
   [self inspect];
+}
+
+/// The one line selected on the canvas, which Draw as Connectors… and Draw as Line draw.
+- (std::optional<std::string>)selectedLine {
+  return dd::host::selected_line(_canvas.selection);
+}
+
+- (IBAction)drawAsConnectors:(id)sender {
+  auto line = [self selectedLine];
+  if (!line) {
+    [self flash:@"Select one line to draw it as connectors" sticky:NO];
+    return;
+  }
+  std::string id = *line;
+  [self askName:@"Draw as Connectors"
+           info:[ns(std::string(dd::host::kConnectorLabelPrompt)) stringByAppendingString:@"."]
+           verb:@"Draw"
+        initial:_doc->suggested_connector_label(id)
+           then:^(NSString* label) {
+             [self setConnectorOf:id label:std::string(label.UTF8String ?: "")];
+           }];
+}
+
+- (IBAction)drawAsLine:(id)sender {
+  if (auto line = [self selectedLine]) [self setConnectorOf:*line label:std::nullopt];
+}
+
+/// Draws a line as connectors labelled `label`, or with nullopt as a line again.
+- (void)setConnectorOf:(const std::string&)relationship label:(const std::optional<std::string>&)label {
+  [self change:[&] { return _doc->set_connector(relationship, label); }];
 }
 
 // ── Canvas gestures ──
@@ -989,6 +1107,13 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
       for (const auto& p : invalid) [log appendFormat:@" %@", ns(p.field)];
       [log appendString:@"\n"];
       for (const auto& p : invalid) [log appendFormat:@"  %@: %@\n", ns(p.field), ns(p.message)];
+    } else if ([cmd isEqualToString:@"notation"]) {
+      // notation [<alias.name>]: picks the current view's notation in the theme and styles panel
+      // (none: the libraries' own drawing), as the person does.
+      _canvas.selection = dd::editor::Selection{};
+      [_canvas setNeedsDisplay:YES];
+      [self inspect];
+      ok = [_stylePanel setField:@"view-notation" to:(w.count > 1 ? w[1] : @"")];
     } else if ([cmd isEqualToString:@"styles"]) {
       // styles: clears the selection, so the panel shows the document's theme and styles.
       _canvas.selection = dd::editor::Selection{};
@@ -998,7 +1123,12 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
       // grid <step>: shows the grid with that step in diagram units (0 hides it)
       _canvas.grid = w[1].doubleValue;
     } else if ([cmd isEqualToString:@"add"] && w.count > 1) {
-      [self addElementOfKind:w[1]];
+      // add <kind>: chooses that entry of Add (`process`, `flowchart:loop`)
+      ok = dd::host::is_add_choice(w[1].UTF8String ?: "");
+      if (ok) [self addElementOfKind:w[1]];
+    } else if ([cmd isEqualToString:@"add-port"] && w.count > 1) {
+      // add-port <element>: Edit › Add Port on that element
+      ok = [self addPortTo:std::string(w[1].UTF8String ?: "")];
     } else if ([cmd isEqualToString:@"caret"] && w.count > 2) {
       // caret <line> <column>: 1-based, the column in UTF-16 units
       NSString* text = _textView.string;
@@ -1010,6 +1140,24 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
       at = MIN(at + w[2].integerValue - 1, text.length);
       [_canvas.window makeFirstResponder:_textView];
       _textView.selectedRange = NSMakeRange(at, 0);
+    } else if ([cmd isEqualToString:@"connectors"] && w.count > 1) {
+      // connectors <relationship> [label]: Edit > Draw as Connectors… with that label, or with
+      // the one the dialog suggests
+      std::string line = w[1].UTF8String;
+      NSString* typed = [[w subarrayWithRange:NSMakeRange(2, w.count - 2)] componentsJoinedByString:@" "];
+      std::string label = w.count > 2 ? std::string(typed.UTF8String)
+                                      : _doc->suggested_connector_label(line);
+      std::string before = _doc->text();
+      [self setConnectorOf:line label:label];
+      ok = _doc->text() != before;
+    } else if ([cmd isEqualToString:@"draw-line"] && w.count > 1) {
+      // draw-line <relationship>: Edit > Draw as Line
+      std::string before = _doc->text();
+      [self setConnectorOf:w[1].UTF8String label:std::nullopt];
+      ok = _doc->text() != before;
+    } else if ([cmd isEqualToString:@"open-inside"] && w.count > 1) {
+      // open-inside <element>: View › Open Inside on that element
+      [self openInsideElement:w[1].UTF8String];
     } else if ([cmd isEqualToString:@"new-view"] && w.count > 1) {
       [self addViewNamed:w[1]];
     } else if (([cmd isEqualToString:@"rename-at"] || [cmd isEqualToString:@"rename-selected"]) && w.count > 1) {
@@ -1039,6 +1187,33 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
       [log appendString:@"folds:"];
       for (const auto& m : [_folds foldMarkers]) [log appendFormat:@" %ld%@", (long)(m.line + 1), m.folded ? @"*" : @""];
       [log appendString:@"\n"];
+    } else if ([cmd isEqualToString:@"steps"]) {
+      // steps: logs the scenario's rows, indented, the selected one marked with *, and the last
+      // edit's error
+      [log appendString:@"steps:\n"];
+      const auto& rows = [_steps rows];
+      for (std::size_t i = 0; i < rows.size(); ++i)
+        [log appendFormat:@"  %@%@%@\n", [_steps selectedRow] == i ? @"*" : @" ",
+                          ns(std::string(static_cast<std::size_t>(rows[i].depth) * 2, ' ')), ns(rows[i].text)];
+      if (!_steps.error.empty()) [log appendFormat:@"  error: %@\n", ns(_steps.error)];
+    } else if ([cmd isEqualToString:@"add-step"] && w.count > 1) {
+      // add-step <label…>: chooses that template from the steps panel's Add menu
+      ok = [_steps addTemplate:[[w subarrayWithRange:NSMakeRange(1, w.count - 1)] componentsJoinedByString:@" "]];
+    } else if ([cmd isEqualToString:@"select-step"] && w.count > 1) {
+      // select-step <n>: clicks row n (1-based)
+      NSInteger n = w[1].integerValue;
+      if ((ok = n >= 1 && static_cast<std::size_t>(n) <= [_steps rows].size()))
+        [_steps selectRow:static_cast<std::size_t>(n - 1)];
+    } else if ([cmd isEqualToString:@"edit-step"] && w.count > 2) {
+      // edit-step <n> <text…>: types into row n (1-based) and presses Return
+      NSInteger n = w[1].integerValue;
+      ok = n >= 1 && [_steps typeRow:static_cast<std::size_t>(n - 1)
+                                text:[[w subarrayWithRange:NSMakeRange(2, w.count - 2)] componentsJoinedByString:@" "]];
+    } else if ([cmd isEqualToString:@"step-up"] || [cmd isEqualToString:@"step-down"] ||
+               [cmd isEqualToString:@"remove-step"]) {
+      ok = [_steps press:[cmd isEqualToString:@"step-up"]     ? @"up"
+                         : [cmd isEqualToString:@"step-down"] ? @"down"
+                                                              : @"remove"];
     } else if ([cmd isEqualToString:@"views"]) {
       // views: logs the views, the one on the canvas marked with *
       [log appendString:@"views:"];
@@ -1274,7 +1449,15 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
   }
   if (item.action == @selector(fitToContent:)) return !_canvas.selection.elements.empty();
   // Rename Element… stays enabled: with nothing to rename it says how to pick an element.
-  if (item.action == @selector(renameElement:)) return _doc != nullptr;
+  if (item.action == @selector(renameElement:) || item.action == @selector(addPort:) ||
+      item.action == @selector(openInside:))
+    return _doc != nullptr;
+  // Draw as Connectors… stays enabled: with no line selected it says how to pick one.
+  if (item.action == @selector(drawAsConnectors:)) return _doc != nullptr;
+  if (item.action == @selector(drawAsLine:)) {
+    auto line = _doc ? [self selectedLine] : std::nullopt;
+    return line && _doc->connector_label(*line).has_value();
+  }
   if (item.action == @selector(removeView:)) return _doc && _doc->views().size() > 1;  // a document keeps one view
   if (item.action == @selector(formatDocument:)) return _doc != nullptr;
   if (item.action == @selector(chooseIndentSize:)) {

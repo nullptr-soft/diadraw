@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "diadraw/dsl/patch.hpp"
+#include "diadraw/editor/steps.hpp"
 #include "diadraw/layout/layout.hpp"
 #include "diadraw/render/svg.hpp"
 
@@ -57,11 +58,29 @@ Result<Operation> place_operation(const Model& model, std::string_view view_id, 
 Result<std::optional<Operation>> move_operation(const Model& model, std::string_view view_id, const Geometry& geometry,
                                                 const std::vector<ElementId>& ids, Point offset);
 
-/// Sets a relationship's bend points in a view (`route "id" via …`, rounded), keeping the route's
-/// `from` and `to`; the route is rewritten where it stands. No bend points and no `from`/`to`
-/// remove the route. Nothing when the route already says so.
+/// Sets a relationship's bend points in a view (`route name via …` or `route a -> b via …`,
+/// rounded), keeping the route's `from` and `to`; the route is rewritten where it stands. No bend
+/// points and no `from`/`to` remove the route. Nothing when the route already says so.
 Result<std::optional<Operation>> route_operation(const Model& model, std::string_view view_id,
                                                  const RelationshipId& relationship, const std::vector<Point>& points);
+
+/// Draws a relationship in a view as a pair of connectors labelled `label` (`connector "A" a -> b`),
+/// or with nullopt as a line again. The line's last `connector` is rewritten where it stands and
+/// earlier ones are removed; drawing it as connectors also removes its `route`s, which the view
+/// would not use. An error for an empty label or a sequence view, which draws no lines; nothing
+/// when the view already says so. A label another line's connectors in the view already have is
+/// written as typed: lines that end at the same element share one, and the text warns about one
+/// shared by lines that carry on to different elements.
+Result<std::optional<Operation>> connector_operation(const Model& model, std::string_view view_id,
+                                                     const RelationshipId& relationship,
+                                                     const std::optional<std::string>& label);
+
+/// The label the line's connectors have in a view, or nullopt when the view draws it as a line.
+std::optional<std::string> connector_label(const Model& model, std::string_view view_id,
+                                           const RelationshipId& relationship);
+
+/// A label no connector in the view has yet: the first of A to Z, then A1, B1, …
+std::string free_connector_label(const Model& model, std::string_view view_id);
 
 /// Sets an element's size in a view that is laid out automatically (`size id W, H`, rounded), or
 /// with nullopt removes it. The last `size` for the element is rewritten where it stands and
@@ -73,9 +92,12 @@ Result<std::optional<Operation>> size_operation(const Model& model, std::string_
 /// their `pin … at` hints, so a leaf takes the size its name and shape measure and keeps its
 /// position. In a `layout fixed` view a container's pin goes altogether, sized or not, since a
 /// pinned container keeps its pinned box there and only an unpinned one wraps its children.
-/// Nothing when that is how the view reads already.
+/// Nothing when that is how the view reads already. `library` says what a library's kinds are
+/// built on (kind_bases of the session's art), for the view's kind selectors; without it, the
+/// built-in libraries'.
 Result<std::optional<Operation>> fit_operation(const Model& model, std::string_view view_id,
-                                               const std::vector<ElementId>& ids);
+                                               const std::vector<ElementId>& ids,
+                                               const KindBaseResolver& library = {});
 
 /// Turns an element in a view (`rotate id D`, D rounded to a tenth of a degree and brought into
 /// (-180, 180]); 0 removes the turn. As `size_operation`, the last one is rewritten where it stands.
@@ -85,6 +107,11 @@ Result<std::optional<Operation>> rotate_operation(const Model& model, std::strin
 /// An id for a new child of `parent` (or a top-level element) that is not taken yet.
 ElementId fresh_element_id(const Model& model, std::string_view base, const std::optional<ElementId>& parent = {});
 
+/// The name Add gives a new element `id` of a library kind: its id's last part for a kind whose
+/// elements draw no name unless one is written (`hide_name`: a UML initial node), so it draws
+/// none; otherwise "New " and the kind's label as in a sentence ("New accept event action").
+std::string new_element_name(const ElementId& id, std::string_view kind_label, bool hide_name);
+
 struct Created {
   ElementId id;
   Operation operation;
@@ -92,11 +119,17 @@ struct Created {
 Created create_operation(const Model& model, const std::string& kind, const std::optional<ElementId>& parent = {},
                          const std::optional<std::string>& name = {}, const std::optional<std::string>& shape = {});
 
-/// A relationship from `source` to `target` with the id the text will give it.
+/// A relationship from `source` to `target` with the id the text will give it, of the first of
+/// `connections` (the libraries' `connects`) that takes the two ends' kinds: `-[er.relates]->`
+/// between two entities, `-[fc.annotates]->` to or from a flowchart comment. A connection that
+/// takes them only the other way round turns the line round (it runs from the comment). `bases`
+/// gives the library kinds' bases (the built-in libraries' when empty).
 Operation connect_operation(const Model& model, const ElementId& source, const ElementId& target,
-                            const std::optional<std::string>& label = {});
+                            const std::optional<std::string>& label = {},
+                            const std::vector<LineConnection>& connections = {},
+                            const KindBaseResolver& bases = {});
 
-/// An inspector's edit of a relationship: `relationship`'s label, tech, arrow, tags, style and
+/// An inspector's edit of a relationship: `relationship`'s label, classifiers, arrow, tags, style and
 /// props (its id says which one), with `name` as its explicit id, or none for an id derived from
 /// its endpoints. Naming or unnaming a line can renumber the derived ids of the lines between the
 /// same elements after it, as reading the text back would; those move too, with their routes.
@@ -129,12 +162,15 @@ Result<std::optional<Operation>> change_element_id_operation(const dsl::ParseRes
 /// An element name a rename can start from: in the element's declaration or in a reference to it
 /// (the part of a dotted reference under the cursor, so `shop` in `shop.web` is `shop`).
 struct RenameTarget {
+  /// Empty when the name is a line's.
   ElementId element;
   /// The name as written there.
   dsl::Span span;
+  /// A named line (`enrol` in `enrol = a -> b`, `on enrol` or `n -> enrol`) instead of an element.
+  std::optional<RelationshipId> relationship{};
 };
-/// The element name at byte `offset` (touching it counts), from the parse's source map; nothing
-/// on anything else, a port included.
+/// The element name, or a line's name, at byte `offset` (touching it counts), from the parse's
+/// source map; nothing on anything else, a port included.
 std::optional<RenameTarget> rename_target(const dsl::ParseResult& parsed, std::size_t offset);
 
 /// A rename of an element written into the text.
@@ -152,23 +188,42 @@ struct ElementRename {
 Result<std::optional<ElementRename>> rename_element(std::string_view source, const dsl::ParseResult& parsed,
                                                     const ElementId& id, std::string_view to);
 
+/// Why relationship `existing` cannot be given `name`: not a name, taken by a line or an element,
+/// a kind's name or `tag`, or (with no name) a line that something names. Nothing when it can;
+/// a missing `name` derives its id from its ends.
+std::optional<Error> relationship_name_problem(const Model& model, const Relationship& existing,
+                                               const std::optional<std::string>& name);
+
+/// Renames the named line `id` to `to` in `source` (`parsed` is its parse), in its declaration and
+/// wherever an end or an `on` names it. An error when `to` is not a name, is taken, or the patched
+/// text would not read back as the renamed model; nullopt when `to` is its name already.
+Result<std::optional<dsl::SourceUpdate>> rename_line(std::string_view source, const dsl::ParseResult& parsed,
+                                                     const RelationshipId& id, std::string_view to);
+
 /// An inspector field whose value an edit would refuse, and why.
 struct FieldProblem {
-  /// The field: `id`, `kind`, `shape` or `style` of an element, `name` or `style` of a
-  /// relationship.
+  /// The field: `id`, `kind`, `shape`, `style` or `on` of an element, `name`, `kind` or `style`
+  /// of a relationship.
   std::string field;
   std::string message;
   bool operator==(const FieldProblem&) const = default;
 };
 
+/// Why `kind` cannot be an element's or a line's kind: it is the name of an element (at any level
+/// of nesting), a named line or a scenario, and a kind's name is not an id. Nothing when it can.
+std::optional<std::string> kind_name_problem(const Model& model, std::string_view kind);
+
 /// What an inspector's edit of an element would refuse, field by field, without changing
 /// anything, so a shell can mark those fields while they are typed in. `edited` is the element
 /// with the typed fields applied (its id still the one it has), `local_id` the trimmed Id field:
 /// `id` when rename_element would refuse it (not a name, a sibling's, or one the text would read
-/// differently), and `kind`, `shape` and `style` when updating the element would (see
-/// op::UpdateElement). Empty when the whole edit applies.
+/// differently), and `kind`, `shape`, `style` and `on` when updating the element would (see
+/// op::UpdateElement), and `compartments` when a line is in a compartment the kind lacks, which
+/// `kinds` (the document's library kinds) tells for a library's kind. Empty when the whole edit
+/// applies.
 std::vector<FieldProblem> element_problems(std::string_view source, const dsl::ParseResult& parsed,
-                                           const Element& edited, std::string_view local_id);
+                                           const Element& edited, std::string_view local_id,
+                                           const KindResolver& kinds = {});
 /// Why rename_element would refuse to rename element `id` to `local_id`, or nothing: the `id`
 /// problem of element_problems. A dry run of the rename (a patch and a parse of the text) when
 /// `local_id` is a free name other than the element's own, so a shell typing in the Id field may
@@ -177,7 +232,7 @@ std::optional<std::string> element_id_problem(std::string_view source, const dsl
                                               const ElementId& id, std::string_view local_id);
 
 /// The same for a relationship: `name` when update_relationship_operation would refuse it, and
-/// `style` when updating the relationship would.
+/// `kind` and `style` when updating the relationship would.
 std::vector<FieldProblem> relationship_problems(const Model& model, const Relationship& edited,
                                                 const std::optional<std::string>& name);
 
@@ -201,8 +256,10 @@ Result<Operation> remove_view_operation(const Model& declared, const ViewId& id)
 /// name or another view has it.
 Result<std::optional<Operation>> rename_view_operation(const Model& declared, const ViewId& id, const ViewId& to);
 
-/// Elements a drop can be placed against: visible leaf nodes of the view.
-std::vector<ElementId> drop_candidates(const Model& model, const std::vector<ElementId>& visible);
+/// Elements a drop can be placed against: visible leaf nodes of the view. A port is none, and does
+/// not make its owner a container (`ports`, as ResolvedView::ports has them).
+std::vector<ElementId> drop_candidates(const Model& model, const std::vector<ElementId>& visible,
+                                       const NameSet& ports = {});
 
 /// A laid-out, rendered view.
 struct ViewRender {
@@ -242,16 +299,30 @@ class Session {
   /// Re-resolves library shapes (after the host made more libraries available).
   void refresh_libraries();
 
+  /// What the text is parsed with for a model's libraries (library::parse_options of the
+  /// libraries the host resolves for it), asked again when the `use` lines change: the facts of a
+  /// library on disk are then read and checked as a built-in library's are. Asks now, and parses
+  /// again only when the text gets options or was parsed with others; an empty provider stops
+  /// asking, and the text is read without options.
+  using ParseOptionsProvider = std::function<std::optional<dsl::ParseOptions>(const Model&)>;
+  void set_parse_options(ParseOptionsProvider provider);
+
+  /// How many times the session parsed its text: once per edit, which tests guard.
+  [[nodiscard]] std::size_t parse_count() const { return parses_; }
   [[nodiscard]] const std::string& source() const { return source_; }
   [[nodiscard]] const dsl::ParseResult& parsed() const { return parsed_; }
   /// The model with an implicit view of everything when the text declares none.
   [[nodiscard]] const Model& model() const { return model_; }
+  /// What the model's libraries give the renderer, as of the last change.
+  [[nodiscard]] const LibraryArt& art() const { return art_; }
 
   /// Replaces the text (typing in the editor); layouts are kept as starting points.
   void set_source(std::string source);
 
   /// Lays out and renders a view, starting from its last layout so small edits stay put.
-  Result<ViewRender> render(std::string_view view_id);
+  /// Without `in_notation`, the view is drawn in its libraries' own drawing, whatever its
+  /// `notation` (the draw.io export of a notation that changes which elements and lines there are).
+  Result<ViewRender> render(std::string_view view_id, bool in_notation = true);
 
   /// Applies an operation to the text; the session moves to the new text.
   Result<dsl::SourceUpdate> apply(const Operation& op);
@@ -267,6 +338,20 @@ class Session {
                                                 bool freeform = false);
   Result<dsl::SourceUpdate> connect(const ElementId& source, const ElementId& target,
                                     const std::optional<std::string>& label = {});
+  /// Where Add puts a new element of `kind` in view `view_id` while `selected` is the one element
+  /// selected, when the kind is drawn as a row (an ER attribute): into `selected` when the view
+  /// draws it as a table (an entity), beside it (in its parent) when it is a row; nothing
+  /// otherwise, and Add uses the view's scope. `row` says whether the new element is drawn as a
+  /// row, for a kind of a library the document does not use yet; the session's libraries say
+  /// when it is not given. Style rules on the new element's kind are not looked at.
+  [[nodiscard]] std::optional<ElementId> row_parent(std::string_view view_id, const std::string& kind,
+                                                    const std::optional<ElementId>& selected,
+                                                    std::optional<bool> row = {}) const;
+  /// Whether element `id` is a port: its kind is `port`, or built on it in the document or in a
+  /// library it uses.
+  [[nodiscard]] bool is_port(const ElementId& id) const;
+  /// A new element of `kind` (in `parent`, named `name`, drawn as `shape`). An error for a parent
+  /// that is a port, which holds nothing.
   Result<std::pair<ElementId, dsl::SourceUpdate>> create(const std::string& kind,
                                                          const std::optional<ElementId>& parent = {},
                                                          const std::optional<std::string>& name = {},
@@ -283,9 +368,13 @@ class Session {
   Result<std::optional<dsl::SourceUpdate>> fit(std::string_view view_id, const std::vector<ElementId>& ids);
   /// Turns `id` by `degrees` clockwise in any view (`rotate id D`; 0 removes it).
   Result<std::optional<dsl::SourceUpdate>> rotate(std::string_view view_id, const ElementId& id, double degrees);
-  /// Dragged bend points in a `layout fixed` view: `route "id" via …` (see `route_operation`).
+  /// Dragged bend points in a `layout fixed` view: `route name via …` or `route a -> b via …`
+  /// (see `route_operation`).
   Result<std::optional<dsl::SourceUpdate>> reroute(std::string_view view_id, const RelationshipId& relationship,
                                                    const std::vector<Point>& points);
+  /// Draws a line as connectors labelled `label`, or as a line again (see `connector_operation`).
+  Result<std::optional<dsl::SourceUpdate>> set_connector(std::string_view view_id, const RelationshipId& relationship,
+                                                         const std::optional<std::string>& label);
   struct Reconnected {
     /// The relationship's id afterwards, which differs when it was derived from its endpoints.
     RelationshipId id;
@@ -293,14 +382,18 @@ class Session {
   };
   /// Moves one end of a relationship to another element or port (see reconnect_operation).
   Result<std::optional<Reconnected>> reconnect(const RelationshipId& id, End end, const Endpoint& to);
-  /// Sets an element's kind, name, tech, shape, tags, description, style and props to
+  /// Sets an element's kind, name, classifiers, shape, tags, description, style and props to
   /// `element`'s (an inspector's edit); nullopt when they are already so.
   Result<std::optional<dsl::SourceUpdate>> update_element(const Element& element);
   /// Renames an element, every reference to it and the ids derived from it (see rename_element);
   /// on an error nothing changes. Last layouts follow the new ids, so the diagram stays as it was
   /// drawn.
   Result<std::optional<ElementRename>> rename_element(const ElementId& id, std::string_view to);
-  /// Sets a relationship's label, tech, arrow, tags, style, props and name (see
+  /// A steps panel's edit of scenario `id` (see edit_scenario_steps); nullopt when it changes
+  /// nothing.
+  Result<std::optional<StepChange>> edit_steps(std::string_view id, StepEdit edit, std::optional<std::size_t> row,
+                                               std::string_view text = {});
+  /// Sets a relationship's label, classifiers, arrow, tags, style, props and name (see
   /// update_relationship_operation); `renamed` is its id afterwards.
   Result<std::optional<dsl::SourceUpdate>> update_relationship(const Relationship& relationship,
                                                                const std::optional<std::string>& name,
@@ -308,15 +401,28 @@ class Session {
 
  private:
   void reparse();
+  /// Asks the provider for the options of `model`'s libraries; true when the text must be parsed
+  /// again (it had options before or has them now).
+  bool ask_parse_options(const Model& model);
+  /// `source_` parsed once, with the options of its `use` lines (set_parse_options): those last
+  /// asked for when the lines are the same, else the provider's. Counted in `parses_`.
+  dsl::ParseResult parse_with_options();
   /// Moves the session to an update of `op` that dsl::update_source made, and tells the listener.
   dsl::SourceUpdate adopt(const Operation& op, dsl::SourceUpdate update);
   /// The view's last layout, laying it out first if it has none yet.
   Result<const Geometry*> last_geometry(std::string_view view_id);
   /// Library shapes for the current model, resolved again when its `use` lines change.
   void update_shapes(bool force = false);
+  /// Whether the view's last layout placed `id` as a table's row (Geometry::row_tables): no
+  /// gesture moves, sizes or turns one, and a line from one takes no bend points.
+  [[nodiscard]] bool placed_row(std::string_view view_id, const ElementId& id);
 
   Listener listener_;
   ShapeProvider provider_;
+  ParseOptionsProvider options_provider_;
+  /// The options for the `use` lines they were asked for (library_uses_key).
+  std::optional<std::pair<std::string, std::optional<dsl::ParseOptions>>> options_;
+  std::size_t parses_ = 0;
   LibraryArt art_;
   std::optional<std::vector<LibraryUse>> uses_;
   bool resolved_ = false;

@@ -4,20 +4,24 @@ import type {
   Diagnostic,
   ExportPage,
   ImportReport,
+  LibraryInfo,
   Element as ModelElement,
   Relationship as ModelRelationship,
   Model,
   Operation,
   PaletteItem,
+  NotationItem,
+  RelationshipKindItem,
   Point,
   RenderedView,
   Selection,
   Session,
   SessionChange,
   SessionState,
+  StepEdit,
 } from '@diadraw/wasm';
 import { DiaDrawError } from '@diadraw/wasm';
-import { localId } from './element-fields';
+import { compartmentsProblem, localId } from './element-fields';
 import type { AboutDialog } from './about';
 import './about';
 import type { HelpDialog } from './help';
@@ -35,15 +39,22 @@ import type { FieldChoices } from './field-editors';
 import { fieldChoices, selectorChoices } from './field-editors';
 import type { ElementInspector } from './inspector';
 import './inspector';
+import type { StepsPanel } from './steps-panel';
+import './steps-panel';
 import type { StylePanel } from './style-panel';
 import './style-panel';
 import type { DocumentFields } from './style-fields';
 import {
   documentFields,
   documentOperation,
+  keepsInlineLook,
+  ownStyleOperation,
   sharedStyles,
   sharedStylesOperation,
+  wantedLook,
+  withOwnLook,
 } from './style-fields';
+import { isName } from './relationship-fields';
 import type { Draft } from './library';
 import { DiagramLibrary } from './library';
 import { browserClouds, SignInRequired } from './cloud';
@@ -52,7 +63,8 @@ import { browserLocation, cloudLocation, editorFileName, plainName } from './sto
 import type { StoragePanel } from './storage-panel';
 import './storage-panel';
 import type { InsertDetail, ShapePalette } from './palette';
-import './palette';
+import { defaultAlias, using } from './palette';
+import { ADD_LIBRARIES, addSections, insideView } from './add-menu';
 import { decodeSource, encodeSource } from './share';
 import { attachSplitter } from './splitter';
 import { GRID_SIZES, readGrid, shownStep, writeGrid } from './grid-settings';
@@ -69,8 +81,11 @@ const KINDS = [
   'container',
   'component',
   'database',
+  'queue',
   'note',
 ];
+/** The Add entry that adds a port to the selected element (no kind has this name). */
+const ADD_PORT = ':port';
 const FALLBACK = examples.find((e) => e.name.startsWith('c4-01'))?.source ?? 'model {\n}\n';
 
 const TEMPLATE = `
@@ -82,11 +97,12 @@ const TEMPLATE = `
     <button type="button" data-action="import" title="Import Mermaid, PlantUML, Structurizr, draw.io or BPMN">Import</button>
     <select aria-label="Example" data-role="examples"><option value="">Examples…</option></select>
     <select aria-label="View" data-role="views"></select>
-    <select aria-label="View actions" data-role="view-actions" title="Add, rename or remove views">
+    <select aria-label="View actions" data-role="view-actions" title="Add, rename or remove views, or open what the selected element holds">
       <option value="">⋯</option>
       <option value="new">New view…</option>
       <option value="rename">Rename view…</option>
       <option value="remove">Remove view</option>
+      <option value="open">Open inside</option>
     </select>
     <span class="divider"></span>
     <select aria-label="Add an element" data-role="add" title="Add an element of the chosen kind"><option value="">Add…</option></select>
@@ -94,6 +110,7 @@ const TEMPLATE = `
     <button type="button" data-action="grid" aria-pressed="false" title="Show the grid (⌘'); dragged elements line up with it">Grid</button>
     <select aria-label="Grid size" data-role="grid-size" title="Grid size (choosing one shows the grid)"></select>
     <button type="button" data-action="fit" title="Size the selected elements to fit their content (⌥⌘=)" disabled>Fit</button>
+    <button type="button" data-action="connectors" title="Draw the selected line as a pair of labelled connectors, or as a line again" disabled>Connectors…</button>
     <button type="button" data-action="undo" title="Undo (⌘Z)">Undo</button>
     <button type="button" data-action="redo" title="Redo (⇧⌘Z)">Redo</button>
     <button type="button" data-action="clear" title="Clear the canvas: start again from an empty diagram (Undo brings it back)">Clear</button>
@@ -128,6 +145,7 @@ const TEMPLATE = `
           <dd-inspector></dd-inspector>
           <dd-style-panel></dd-style-panel>
           <p class="properties-note" hidden></p>
+          <dd-steps hidden></dd-steps>
         </aside>
       </div>
       <dd-storage></dd-storage>
@@ -148,8 +166,13 @@ export class DiaDrawApp extends HTMLElement {
   /** The Id problem the inspector last asked about, for the model, element and Id it was for. */
   #idCheck: { model: Model; element: string; id: string; problem: string | undefined } | undefined;
   #model: Model | undefined;
+  /** The built-in libraries Add offers kinds of, by name (see add-menu.ts). */
+  #addLibraries = new Map<string, LibraryInfo>();
   /** The libraries' palette items for the inspector, and the `use` lines they are for. */
   #libraryItems: readonly PaletteItem[] = [];
+  #libraryRelationshipKinds: readonly RelationshipKindItem[] = [];
+  /** The libraries' notations, which the style panel offers for the view. */
+  #libraryNotations: readonly NotationItem[] = [];
   #paletteFor = '';
   #diagnostics: readonly Diagnostic[] = [];
   #views: readonly string[] = [];
@@ -166,6 +189,7 @@ export class DiaDrawApp extends HTMLElement {
   #palette!: ShapePalette;
   #inspector!: ElementInspector;
   #stylePanel!: StylePanel;
+  #steps!: StepsPanel;
   #report: (ImportReport & { file: string }) | undefined;
   /** Diagrams in the browser's IndexedDB; undefined where IndexedDB is unavailable. */
   #library: DiagramLibrary | undefined;
@@ -183,6 +207,8 @@ export class DiaDrawApp extends HTMLElement {
     this.#palette = this.querySelector('dd-palette')!;
     this.#inspector = this.querySelector('dd-inspector')!;
     this.#stylePanel = this.querySelector('dd-style-panel')!;
+    this.#steps = this.querySelector('dd-steps')!;
+    this.#steps.editor = (edit, row, text) => this.#editSteps(edit, row, text);
     this.#storagePanel = this.querySelector('dd-storage')!;
     attachSplitter(
       this.querySelector('[data-splitter="text"]')!,
@@ -200,6 +226,11 @@ export class DiaDrawApp extends HTMLElement {
       ...KINDS.map((k) =>
         Object.assign(document.createElement('option'), { value: k, textContent: k }),
       ),
+      // Add Port, as the native apps' Edit menu has it: a port on the selected element.
+      Object.assign(document.createElement('option'), {
+        value: ADD_PORT,
+        textContent: 'port on the selected element',
+      }),
     );
     this.#select<HTMLSelectElement>('examples').append(
       ...examples.map((e) =>
@@ -214,6 +245,29 @@ export class DiaDrawApp extends HTMLElement {
     this.dd = dd;
     this.querySelector('.app-version')!.textContent = dd.version;
     this.#palette.dd = dd;
+    // Add: the built-in kinds, then a section per library and category (Flowchart · Operations).
+    const libraries = dd
+      .libraries()
+      .filter((l) => l.builtin && ADD_LIBRARIES.some((a) => a.name === l.name));
+    this.#addLibraries = new Map(libraries.map((l) => [l.name, l]));
+    const items = dd.palette(
+      using(libraries.map((l) => ({ ...l, alias: defaultAlias(l.name) }))),
+    ).items;
+    this.#select<HTMLSelectElement>('add').append(
+      ...addSections(items).map((section) => {
+        const group = document.createElement('optgroup');
+        group.label = section.label;
+        group.append(
+          ...section.entries.map((e) =>
+            Object.assign(document.createElement('option'), {
+              value: e.value,
+              textContent: e.label,
+            }),
+          ),
+        );
+        return group;
+      }),
+    );
     this.#text.formatter = (text, indentSize) => dd.formatSource(text, { indentSize });
     this.#text.folds = (text) => dd.foldRanges(text);
     this.#text.diagnostics = (text) => {
@@ -246,6 +300,7 @@ export class DiaDrawApp extends HTMLElement {
       save: () => this.#save(),
       storage: () => this.#showStorage(),
       fit: () => this.#fit(),
+      connectors: () => this.#askConnectors(),
       undo: () => this.#text.undo(),
       redo: () => this.#text.redo(),
       clear: () => this.#clearCanvas(),
@@ -303,7 +358,9 @@ export class DiaDrawApp extends HTMLElement {
       const select = e.target as HTMLSelectElement;
       const kind = select.value;
       select.value = '';
-      if (kind) this.#addElement(kind);
+      if (kind === ADD_PORT) this.#addPort();
+      else if (kind.includes(':')) this.#addLibraryKind(kind);
+      else if (kind) this.#addElement(kind);
     });
     // One Export menu: choosing a format saves the diagram in it.
     this.#select<HTMLSelectElement>('export').addEventListener('change', (e) => {
@@ -318,6 +375,7 @@ export class DiaDrawApp extends HTMLElement {
       const action = select.value;
       select.value = '';
       if (action === 'new' || action === 'rename' || action === 'remove') this.#viewAction(action);
+      else if (action === 'open') this.#openInside();
     });
     this.#select<HTMLSelectElement>('views').addEventListener('change', (e) => {
       this.#viewId = (e.target as HTMLSelectElement).value;
@@ -348,6 +406,16 @@ export class DiaDrawApp extends HTMLElement {
       this.#reveal(selection);
       this.#inspect();
     });
+    // A name in the `on` field is a line's when no element has it and a named line does.
+    this.#inspector.isLine = (name) => {
+      const model = this.#model;
+      return (
+        !!model &&
+        /^[A-Za-z_]\w*$/.test(name) &&
+        !model.elements[name] &&
+        !!model.relationships[name]
+      );
+    };
     // While a field is typed in, the inspector outlines the ones the edit would refuse.
     this.#inspector.checkElement = (element, typed) => {
       const model = this.#model;
@@ -372,8 +440,13 @@ export class DiaDrawApp extends HTMLElement {
           }
           if (check.problem !== undefined) problems.id = check.problem;
         }
-      } catch {
-        // An element the core cannot read back is refused on commit, with the reason.
+      } catch (error) {
+        // An element the core cannot read back is refused on commit, with the reason; a
+        // compartment's name (a reserved word or a style key) is the one such field.
+        const compartments =
+          compartmentsProblem(element.compartments) ??
+          (error instanceof Error && element.compartments?.length ? error.message : undefined);
+        if (compartments !== undefined) problems.compartments = compartments;
       }
       // As #updateElement: shared styles count only when that field was edited.
       if (typed.sharedStyles !== sharedStyles(model, before)) {
@@ -427,10 +500,43 @@ export class DiaDrawApp extends HTMLElement {
       const { relationship, name } = (
         e as CustomEvent<{ relationship: ModelRelationship; name: string | undefined }>
       ).detail;
+      // Outside a draw.io import the Style field is the line's own style block, which needs a name.
+      const model = this.#model;
+      const before = model?.relationships[relationship.id];
+      let typed = relationship;
+      let look: Readonly<Record<string, string>> | undefined;
+      if (model && before && !keepsInlineLook(before)) {
+        if (
+          JSON.stringify(relationship.style ?? {}) !==
+          JSON.stringify(withOwnLook(model, before).style ?? {})
+        )
+          look = wantedLook(undefined, relationship.style);
+        if (look && Object.keys(look).length > 0 && !(name && isName(name))) {
+          this.#flash('Name the line to give it a style: its look is a style block that names it');
+          return;
+        }
+        const { style: _style, ...rest } = relationship;
+        typed = { ...rest, ...(before.style !== undefined && { style: before.style }) };
+      }
+      // Clearing the style goes first, so that the name it needed may go with it.
+      const clearing = look !== undefined && Object.keys(look).length === 0;
+      if (clearing && model) {
+        const own = ownStyleOperation(model, relationship.id, {});
+        if (own) this.#apply(own);
+      }
       let id: string | undefined;
       this.#change(() => {
-        id = this.#session!.updateRelationship(relationship, name).id;
+        id = this.#session!.updateRelationship(typed, name).id;
       });
+      const now = this.#model;
+      if (look && !clearing && id !== undefined && now?.relationships[id]) {
+        try {
+          const own = ownStyleOperation(now, id, look);
+          if (own) this.#apply(own);
+        } catch (error) {
+          this.#flash((error as Error).message);
+        }
+      }
       // A new name is a new id: keep the line selected under it.
       if (id !== undefined && id !== relationship.id) {
         this.#canvas.selection = { elements: [], relationships: [id] };
@@ -588,6 +694,8 @@ export class DiaDrawApp extends HTMLElement {
   #inspect(): void {
     const { elements, relationships } = this.#canvas.selection;
     this.querySelector<HTMLButtonElement>('[data-action="fit"]')!.disabled = elements.length === 0;
+    this.querySelector<HTMLButtonElement>('[data-action="connectors"]')!.disabled =
+      relationships.length !== 1 || elements.length !== 0;
     const model = this.#model;
     const [line] = relationships;
     const relationship =
@@ -595,27 +703,62 @@ export class DiaDrawApp extends HTMLElement {
         ? model?.relationships[line]
         : undefined;
     if (relationship) {
-      this.#inspector.relationship = relationship;
+      this.#inspector.factsHint = this.#session?.relationshipFactsHint(relationship.id) ?? '';
+      this.#inspector.relationship = model ? withOwnLook(model, relationship) : relationship;
     } else {
       const id = elements.length === 1 && relationships.length === 0 ? elements[0] : undefined;
       const element = id === undefined ? undefined : model?.elements[id];
       this.#inspector.sharedStyles = model && element ? sharedStyles(model, element) : '';
-      this.#inspector.element = element;
+      this.#inspector.factsHint = element
+        ? (this.#session?.elementFactsHint(element.id) ?? '')
+        : '';
+      this.#inspector.port = element !== undefined && (this.#session?.isPort(element.id) ?? false);
+      this.#inspector.element = model && element ? withOwnLook(model, element) : element;
     }
     const selected = elements.length + relationships.length;
     const choices = this.#choices();
     this.#inspector.choices = choices;
     this.#stylePanel.themes = (model?.themes ?? []).map((t) => t.name);
+    this.#stylePanel.notations = this.#libraryNotations;
     this.#stylePanel.selectors = selectorChoices(choices);
-    this.#stylePanel.kinds = choices.kinds.map((k) => k.value);
     this.#stylePanel.fields =
       model && selected === 0 ? documentFields(model, this.#viewId) : undefined;
+    // A view of a scenario shows its steps below, whatever is selected.
+    const scenario = this.#scenario();
+    if (scenario !== undefined && this.#session) {
+      const panel = this.#session.scenarioSteps(scenario);
+      this.#steps.templates = panel.templates;
+      this.#steps.rows = panel.rows;
+    } else {
+      this.#steps.rows = undefined;
+    }
     const note = this.querySelector<HTMLElement>('.properties-note')!;
-    note.hidden = !this.#inspector.hidden || !this.#stylePanel.hidden;
+    note.hidden =
+      !this.#inspector.hidden ||
+      !this.#stylePanel.hidden ||
+      (selected === 0 && !this.#steps.hidden);
     note.textContent =
       selected > 1
         ? `${selected} items selected. Select one element or relationship to edit its properties.`
         : 'Nothing to edit here.';
+  }
+
+  /** The scenario the current view draws, if it draws one. */
+  #scenario(): string | undefined {
+    return this.#viewId === undefined ? undefined : this.#model?.views[this.#viewId]?.scenario;
+  }
+
+  /** A steps panel edit, as one undo step: the error to show, or undefined when it applied. */
+  #editSteps(edit: StepEdit, row: number | undefined, text: string): string | undefined {
+    const scenario = this.#scenario();
+    if (!this.#session || scenario === undefined) return 'This view draws no scenario';
+    try {
+      const result = this.#session.editSteps(scenario, edit, row, text);
+      this.#steps.selected = result.row;
+      return undefined;
+    } catch (error) {
+      return (error as Error).message;
+    }
   }
 
   /** What the inspector's pickers offer; the libraries' items are asked for when they change. */
@@ -625,19 +768,42 @@ export class DiaDrawApp extends HTMLElement {
     if (this.dd && model && libraries !== this.#paletteFor) {
       this.#paletteFor = libraries;
       try {
-        this.#libraryItems = this.dd.palette(model).items;
+        const palette = this.dd.palette(model);
+        this.#libraryItems = palette.items;
+        this.#libraryRelationshipKinds = palette.relationshipKinds;
+        this.#libraryNotations = palette.notations ?? [];
       } catch {
         this.#libraryItems = [];
+        this.#libraryRelationshipKinds = [];
+        this.#libraryNotations = [];
       }
     }
-    return fieldChoices(model, this.#libraryItems);
+    return fieldChoices(model, this.#libraryItems, this.#libraryRelationshipKinds);
   }
 
   /** An inspector edit: the element's own properties and the style blocks that apply to it, as one undo step. */
-  #updateElement(element: ModelElement, typedStyles: string): void {
+  #updateElement(typedElement: ModelElement, typedStyles: string): void {
     const model = this.#model;
-    const before = model?.elements[element.id];
+    const before = model?.elements[typedElement.id];
     if (!model || !before) return;
+    // Outside a draw.io import the Shape and Style fields are the element's own style block,
+    // written after the rest, and only when one of them was edited.
+    let element = typedElement;
+    let look: Readonly<Record<string, string>> | undefined;
+    if (!keepsInlineLook(before)) {
+      const shown = withOwnLook(model, before);
+      if (
+        element.shape !== shown.shape ||
+        JSON.stringify(element.style ?? {}) !== JSON.stringify(shown.style ?? {})
+      )
+        look = wantedLook(element.shape, element.style);
+      const { shape: _shape, style: _style, ...rest } = element;
+      element = {
+        ...rest,
+        ...(before.shape !== undefined && { shape: before.shape }),
+        ...(before.style !== undefined && { style: before.style }),
+      };
+    }
     const operations: Operation[] = [];
     if (JSON.stringify(element) !== JSON.stringify(before))
       operations.push({ type: 'updateElement', element });
@@ -651,8 +817,28 @@ export class DiaDrawApp extends HTMLElement {
         return;
       }
     }
-    if (operations.length === 0) return;
-    this.#apply(operations.length === 1 ? operations[0]! : { type: 'batch', operations });
+    const sharedEdited = operations.some((o) => o.type !== 'updateElement');
+    let own: Operation | undefined;
+    try {
+      // The element's own edit leaves the blocks as they are, so its block's index holds; after
+      // a Shared styles edit it is computed against the blocks that edit left, below.
+      if (look && !sharedEdited) own = ownStyleOperation(model, element.id, look);
+    } catch (error) {
+      this.#flash((error as Error).message);
+      return;
+    }
+    if (own) operations.push(own);
+    if (operations.length > 0)
+      this.#apply(operations.length === 1 ? operations[0]! : { type: 'batch', operations });
+    const now = this.#model;
+    if (look && sharedEdited && now && now.elements[element.id]) {
+      try {
+        const after = ownStyleOperation(now, element.id, look);
+        if (after) this.#apply(after);
+      } catch (error) {
+        this.#flash((error as Error).message);
+      }
+    }
   }
 
   /** draw.io stencil sets the document uses are fetched, then the canvas draws them. */
@@ -674,6 +860,37 @@ export class DiaDrawApp extends HTMLElement {
     this.#change(() => this.#session!.fit(this.#viewId!, [...ids]));
   }
 
+  /**
+   * Draw as Connectors: asks for the label of the selected line's connectors, starting from the one
+   * it has or a free one; an empty label draws it as a line again (the native apps' Draw as Line).
+   */
+  #askConnectors(): void {
+    const { elements, relationships } = this.#canvas.selection;
+    const [line] = relationships;
+    const session = this.#session;
+    const view = this.#viewId;
+    if (
+      !session ||
+      view === undefined ||
+      line === undefined ||
+      relationships.length !== 1 ||
+      elements.length !== 0
+    ) {
+      this.#flash('Select one line to draw it as connectors');
+      return;
+    }
+    const label = prompt(
+      "Label of the line's connectors, such as A (empty draws it as a line again):",
+      session.connectorLabel(view, line) ?? session.freeConnectorLabel(view),
+    );
+    if (label === null) return;
+    this.#change(() =>
+      label.trim() === ''
+        ? session.drawAsLine(view, line)
+        : session.drawAsConnectors(view, line, label.trim()),
+    );
+  }
+
   #change(run: () => void): void {
     try {
       run();
@@ -689,15 +906,88 @@ export class DiaDrawApp extends HTMLElement {
 
   #addElement(kind: string): void {
     const view = this.#viewId === undefined ? undefined : this.#model?.views[this.#viewId];
+    // A row (an ER attribute) goes into the one selected table or row (an entity); anything else
+    // into the view's scope.
+    const { elements } = this.#canvas.selection;
+    const parent =
+      (elements.length === 1 && this.#viewId !== undefined
+        ? this.#session!.rowParent(this.#viewId, kind, elements[0])
+        : undefined) ?? view?.scope;
     let created: string | undefined;
     this.#change(() => {
-      created = this.#session!.create(
-        kind,
-        view?.scope === undefined ? {} : { parent: view.scope },
-      ).id;
+      created = this.#session!.create(kind, parent === undefined ? {} : { parent }).id;
     });
     if (created) this.#canvas.selection = { elements: [created], relationships: [] };
     this.#inspect();
+  }
+
+  /** Add Port: a port on the one selected element, selected in its place. */
+  #addPort(): void {
+    const { elements } = this.#canvas.selection;
+    const owner = elements.length === 1 ? elements[0] : undefined;
+    if (owner === undefined) {
+      this.#flash('Select one element to add a port to it');
+      return;
+    }
+    let created: string | undefined;
+    this.#change(() => {
+      created = this.#session!.create('port', { parent: owner }).id;
+    });
+    if (created) this.#canvas.selection = { elements: [created], relationships: [] };
+    this.#inspect();
+  }
+
+  /**
+   * Adds an element of a built-in library's kind (`flowchart:loop`) under the alias the document
+   * uses for the library, adding its `use` line first when it has none (`use "flowchart@^1" as fc`).
+   */
+  #addLibraryKind(value: string): void {
+    const [name = '', id = ''] = value.split(':');
+    const library = ADD_LIBRARIES.find((l) => l.name === name);
+    const info = this.#addLibraries.get(name);
+    if (!library || !info || !this.#session) return;
+    let alias = this.#model?.libraries?.find((u) => u.name === name)?.alias;
+    if (!alias) {
+      const free = this.#session.newLibraryAlias(name);
+      this.#apply({
+        type: 'useLibrary',
+        use: { name, range: `^${info.version.split('.')[0]}`, alias: free },
+      });
+      if (!this.#model?.libraries?.some((u) => u.alias === free)) return; // refused
+      alias = free;
+      // Two steps here (the WASM session has no create operation to batch with the use line):
+      // the use goes away again when the element is refused.
+      const before = Object.keys(this.#model?.elements ?? {}).length;
+      this.#addElement(`${alias}.${id}`);
+      if (Object.keys(this.#model?.elements ?? {}).length === before)
+        this.#apply({ type: 'unuseLibrary', alias: free });
+      return;
+    }
+    this.#addElement(`${alias}.${id}`);
+  }
+
+  /**
+   * Open Inside: shows what the one selected element holds in a view of it, adding one when there
+   * is none, in which Add then makes children of it.
+   */
+  #openInside(): void {
+    const session = this.#session;
+    const { elements } = this.#canvas.selection;
+    const element = elements.length === 1 ? elements[0] : undefined;
+    if (!session) return;
+    if (element === undefined) {
+      this.#flash('Select one element to open what it holds');
+      return;
+    }
+    const { view, exists } = insideView(this.#model, element);
+    let opened = exists;
+    if (!exists)
+      this.#change(() => {
+        session.addView(view, element);
+        opened = true;
+      });
+    if (opened) this.#viewId = view;
+    this.#render();
   }
 
   /**
@@ -965,9 +1255,9 @@ export class DiaDrawApp extends HTMLElement {
     let model = this.#model;
     let alias = model?.libraries?.find((u) => u.name === library.name)?.alias;
     if (!alias) {
-      alias = item.alias;
-      for (let i = 2; model?.libraries?.some((u) => u.alias === alias); i++)
-        alias = `${item.alias}${i}`;
+      // The alias Add gives the library (`fc` for the flowchart), else its default, numbered
+      // when a name in the document has it.
+      alias = session.newLibraryAlias(library.name);
       const use = { name: library.name, range: `^${library.version.split('.')[0]}`, alias };
       this.#apply({ type: 'useLibrary', use });
       model = this.#model;
@@ -1006,9 +1296,10 @@ export class DiaDrawApp extends HTMLElement {
           : item.kind;
     let created: string | undefined;
     this.#change(() => {
+      // A kind's element is named by the session, as Add names it ("New accept event action",
+      // or nothing for a kind whose elements draw no name); a shape's after the shape.
       created = session.create(kind ?? 'component', {
-        name: item.label,
-        ...(item.type !== 'kind' && { shape: `${alias}.${item.id}` }),
+        ...(item.type !== 'kind' && { name: item.label, shape: `${alias}.${item.id}` }),
         ...(scope !== undefined && { parent: scope }),
       }).id;
     });
@@ -1025,8 +1316,7 @@ export class DiaDrawApp extends HTMLElement {
     const pages: ExportPage[] = [];
     for (const id of this.#views) {
       try {
-        const r = session.render(id);
-        pages.push({ view: id, nodes: r.nodes, edges: r.edges });
+        pages.push(session.exportPage(id));
       } catch {
         // A view that does not lay out is left out.
       }

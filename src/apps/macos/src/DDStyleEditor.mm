@@ -96,6 +96,8 @@ NSTextField* smallLabel(NSString* text) {
   NSTextField* _other;
   NSButton* _reset;
   BOOL _filling;
+  /// The grid rows of the port-only keys and their section's heading.
+  NSMutableArray<NSGridRow*>* _portRows;
 }
 
 - (const std::vector<StyleKey>&)keys {
@@ -107,6 +109,7 @@ NSTextField* smallLabel(NSString* text) {
   _target = target;
   _controls = [NSMutableArray array];
   _steppers = [NSMutableDictionary dictionary];
+  _portRows = [NSMutableArray array];
   self.translatesAutoresizingMaskIntoConstraints = NO;
 
   NSGridView* grid = [NSGridView gridViewWithNumberOfColumns:2 rows:0];
@@ -128,6 +131,7 @@ NSTextField* smallLabel(NSString* text) {
       [row mergeCellsInRange:NSMakeRange(0, 2)];
       [row cellAtIndex:0].xPlacement = NSGridCellPlacementLeading;
       if (grid.numberOfRows > 1) row.topPadding = 6;
+      if (k.port_only) [_portRows addObject:row];  // a section of port keys only (Port)
     }
     NSView* label = smallLabel(ns(k.label));
     NSView* cell;
@@ -226,7 +230,8 @@ NSTextField* smallLabel(NSString* text) {
       }
     }
     control.toolTip = ns(k.key);
-    [grid addRowWithViews:@[ label, cell ]];
+    NSGridRow* row = [grid addRowWithViews:@[ label, cell ]];
+    if (k.port_only) [_portRows addObject:row];
     [_controls addObject:control];
   }
 
@@ -434,6 +439,10 @@ NSTextField* smallLabel(NSString* text) {
     return YES;
   }
   return NO;
+}
+
+- (void)showPortKeys:(BOOL)shown {
+  for (NSGridRow* row in _portRows) row.hidden = !shown;
 }
 
 @end

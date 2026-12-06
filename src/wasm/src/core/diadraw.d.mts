@@ -29,11 +29,16 @@ export interface RawSession {
   /** `idsJson`: `["id", …]`. */
   fit(viewId: string, idsJson: string): string;
   rotate(viewId: string, id: string, degrees: number): string;
+  drawAsConnectors(viewId: string, id: string, label: string): string;
+  drawAsLine(viewId: string, id: string): string;
+  connectorLabel(viewId: string, id: string): string;
+  freeConnectorLabel(viewId: string): string;
   /** `idsJson`: `["id", …]`. */
   move(viewId: string, idsJson: string, dx: number, dy: number): string;
   /** `pointsJson`: `[{ "x": …, "y": … }, …]`. */
   reroute(viewId: string, id: string, pointsJson: string): string;
   exportSvg(viewId: string): string;
+  exportPage(viewId: string): string;
   connect(source: string, target: string, label: string): string;
   reconnect(id: string, end: string, element: string): string;
   create(kind: string, parent: string, name: string, shape: string): string;
@@ -42,11 +47,18 @@ export interface RawSession {
   renameElement(id: string, to: string): string;
   elementProblems(elementJson: string, localId: string): string;
   relationshipProblems(relationshipJson: string, name: string): string;
+  elementFactsHint(id: string): string;
+  relationshipFactsHint(id: string): string;
   elementAt(offset: number): string;
   freshViewId(): string;
+  isPort(id: string): boolean;
+  newLibraryAlias(name: string): string;
+  rowParent(view: string, kind: string, selected: string): string;
   addView(id: string, scope: string): string;
   removeView(id: string): string;
   renameView(id: string, to: string): string;
+  scenarioSteps(id: string): string;
+  editSteps(id: string, edit: string, row: number, text: string): string;
   refreshLibraries(): void;
   delete(): void;
 }

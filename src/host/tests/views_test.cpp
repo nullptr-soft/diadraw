@@ -3,11 +3,12 @@
 
 #include <gtest/gtest.h>
 
-#include "diadraw/dsl/patch.hpp"
+#include "document_helpers.hpp"
 #include "host/document.hpp"
 
 using namespace dd;
 using namespace dd::host;
+using dd::host::test::applied;
 
 namespace {
 
@@ -24,18 +25,6 @@ view orders of shop {
   pin db below web   // dragged
 }
 )";
-
-/// Applies a change as a shell applies it to its text view, and hands the text back to the
-/// document as typing would, to check the change and the session agree.
-std::string applied(Document& doc, const std::string& before, const Result<std::optional<Change>>& change) {
-  EXPECT_TRUE(change.ok()) << (change.ok() ? "" : change.error().message);
-  if (!change.ok() || !*change) return before;
-  std::string after = dsl::apply_edits(before, (*change)->edits);
-  EXPECT_EQ(after, doc.text());
-  doc.set_text(after);
-  doc.refresh();
-  return after;
-}
 
 }  // namespace
 
@@ -88,4 +77,46 @@ TEST(DocumentViews, ADocumentWithoutViewsKeepsTheOneItWasDrawnIn) {
   EXPECT_NE(text.find("view default {\n  include *\n}\n\nview second {\n  include *\n}\n"), std::string::npos);
   EXPECT_EQ(doc.views(), (std::vector<std::string>{"default", "second"}));
   EXPECT_EQ(doc.view(), "second");
+}
+
+// The steps panel of a scenario's view, as every shell shows it.
+TEST(DocumentSteps, EditsTheScenarioTheViewDraws) {
+  const std::string source = R"(model {
+  user = person "User"
+  web = container "Web"
+  login = scenario "Log in" {
+    user -> web "Log in"
+  }
+}
+
+view login of login {
+}
+)";
+  Document doc(source, "test.draw");
+  doc.refresh();
+  ASSERT_EQ(doc.scenario(), "login");
+  ASSERT_EQ(doc.steps().size(), 1U);
+  EXPECT_EQ(doc.steps()[0].text, "user -> web \"Log in\"");
+  EXPECT_FALSE(doc.step_templates().empty());
+
+  std::optional<std::size_t> selected;
+  std::string text = applied(doc, source, doc.edit_steps(editor::StepEdit::Insert, 0, "web --> user \"ok\"", &selected));
+  EXPECT_EQ(selected, 1U);
+  EXPECT_NE(text.find("    user -> web \"Log in\"\n    web --> user \"ok\"\n"), std::string::npos) << text;
+  text = applied(doc, text, doc.edit_steps(editor::StepEdit::MoveUp, 1, "", &selected));
+  EXPECT_EQ(selected, 0U);
+  EXPECT_EQ(doc.steps()[0].text, "web --> user \"ok\"");
+  auto refused = doc.edit_steps(editor::StepEdit::Replace, 0, "web --> nobody", &selected);
+  ASSERT_FALSE(refused.ok());
+  EXPECT_EQ(refused.error().message, "Unknown element \"nobody\"");
+  EXPECT_EQ(doc.text(), text);
+}
+
+TEST(DocumentSteps, AViewOfElementsHasNoSteps) {
+  Document doc(kSource, "test.draw");
+  doc.refresh();
+  EXPECT_EQ(doc.scenario(), "");
+  EXPECT_TRUE(doc.steps().empty());
+  EXPECT_TRUE(doc.step_templates().empty());
+  EXPECT_FALSE(doc.edit_steps(editor::StepEdit::Insert, std::nullopt, "a -> b").ok());
 }

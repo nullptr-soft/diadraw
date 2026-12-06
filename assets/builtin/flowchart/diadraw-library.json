@@ -1,0 +1,265 @@
+{
+  "name": "flowchart",
+  "version": "1.0.0",
+  "description": "Flowchart symbols (Ecma-4, ISO 5807 and draw.io's palette) as element kinds built on the built-in process or on the library's data kind, and the flowchart's line kinds, with their notation. process, decision, start and end stay built in.",
+  "license": "MIT",
+  "author": "DiaDraw",
+  "source": {
+    "kind": "original"
+  },
+  "kinds": {
+    "predefined": {
+      "label": "Predefined process",
+      "category": "Operations",
+      "description": "A named section of program (a subroutine) treated as one step: a box with a bar down each side. Its children are its definition, drawn in a view of it; other views draw it closed.",
+      "kind": "process",
+      "base": "process",
+      "closed": true
+    },
+    "preparation": {
+      "label": "Preparation",
+      "category": "Operations",
+      "description": "Prepares a later branch: sets a switch, initialises a routine. A hexagon.",
+      "kind": "process",
+      "base": "hexagon"
+    },
+    "manual": {
+      "label": "Manual operation",
+      "category": "Operations",
+      "description": "An offline step done at the speed of a person: a trapezoid, wide side up.",
+      "kind": "process",
+      "base": "manual"
+    },
+    "auxiliary": {
+      "label": "Auxiliary operation",
+      "category": "Operations",
+      "description": "An offline step on equipment the central processor does not control: a square.",
+      "kind": "process",
+      "base": "rect",
+      "width": 80,
+      "height": 80
+    },
+    "merge": {
+      "label": "Merge",
+      "category": "Operations",
+      "description": "Forms one ordered set from two or more by a common key: a triangle, point down.",
+      "kind": "process",
+      "base": "merge",
+      "width": 96,
+      "height": 72
+    },
+    "extract": {
+      "label": "Extract",
+      "category": "Operations",
+      "description": "Selects from one set the subsets that meet some criteria: a triangle, point up.",
+      "kind": "process",
+      "base": "extract",
+      "width": 96,
+      "height": 72
+    },
+    "collate": {
+      "label": "Collate",
+      "category": "Operations",
+      "description": "Merges and extracts at once, several sets in and several out: two triangles point to point.",
+      "kind": "process",
+      "base": "collate",
+      "width": 72,
+      "height": 96
+    },
+    "sort": {
+      "label": "Sort",
+      "category": "Operations",
+      "description": "Arranges a set in sequence by a key: a diamond cut across the middle.",
+      "kind": "process",
+      "base": "sort",
+      "width": 96,
+      "height": 80
+    },
+    "delay": {
+      "label": "Delay",
+      "category": "Operations",
+      "description": "A wait before the flow goes on: a box with a rounded right side.",
+      "kind": "process",
+      "base": "delay"
+    },
+    "data": {
+      "label": "Data",
+      "category": "Data and media",
+      "description": "Data on any medium, or an input or output step: a parallelogram. Every medium is built on it.",
+      "base": "parallelogram"
+    },
+    "document": {
+      "label": "Document",
+      "category": "Data and media",
+      "description": "Data on a printed document: a sheet with a wavy bottom edge.",
+      "kind": "data",
+      "base": "document"
+    },
+    "documents": {
+      "label": "Documents",
+      "category": "Data and media",
+      "description": "Several printed documents: sheets stacked one behind the other.",
+      "kind": "data",
+      "base": "documents"
+    },
+    "manualinput": {
+      "label": "Manual input",
+      "category": "Data and media",
+      "description": "Data entered by hand while the process runs, from a keyboard or a console: a box with a sloping top.",
+      "kind": "data",
+      "base": "manualinput"
+    },
+    "card": {
+      "label": "Punched card",
+      "category": "Data and media",
+      "description": "Data on punched cards: a card with its top left corner cut. An interpreted or reproduced card is a card with that classifier.",
+      "kind": "data",
+      "base": "card"
+    },
+    "carddeck": {
+      "label": "Card deck",
+      "category": "Data and media",
+      "description": "A deck of punched cards: a box in perspective. Its children are the files in it, in order.",
+      "kind": "data",
+      "base": "cube"
+    },
+    "cardfile": {
+      "label": "File of cards",
+      "category": "Data and media",
+      "description": "A file of punched cards: a card with a corner mark behind it.",
+      "kind": "data",
+      "base": "cardfile"
+    },
+    "papertape": {
+      "label": "Punched tape",
+      "category": "Data and media",
+      "description": "Data on punched paper tape: a strip with wavy top and bottom edges.",
+      "kind": "data",
+      "base": "papertape"
+    },
+    "tape": {
+      "label": "Magnetic tape",
+      "category": "Data and media",
+      "description": "Data on magnetic tape, read in sequence: a reel, a circle with a tail.",
+      "kind": "data",
+      "base": "tape",
+      "width": 72,
+      "height": 72
+    },
+    "drum": {
+      "label": "Magnetic drum",
+      "category": "Data and media",
+      "description": "Direct access storage on a drum: a cylinder lying on its side.",
+      "kind": "data",
+      "base": "drum"
+    },
+    "disk": {
+      "label": "Magnetic disk",
+      "category": "Data and media",
+      "description": "Direct access storage on a disk: an upright cylinder.",
+      "kind": "data",
+      "base": "cylinder"
+    },
+    "internal": {
+      "label": "Internal storage",
+      "category": "Data and media",
+      "description": "Data held in internal (core) storage: a box with a line inside its top and left edges.",
+      "kind": "data",
+      "base": "internal"
+    },
+    "stored": {
+      "label": "Stored data",
+      "category": "Data and media",
+      "description": "Data stored in a form fit for processing, online: a box with a rounded left side and a hollow right side.",
+      "kind": "data",
+      "base": "stored"
+    },
+    "offline": {
+      "label": "Offline storage",
+      "category": "Data and media",
+      "description": "Data stored offline: a triangle, point down, with a bar near the point.",
+      "kind": "data",
+      "base": "offline",
+      "width": 96,
+      "height": 72
+    },
+    "display": {
+      "label": "Display",
+      "category": "Data and media",
+      "description": "Data shown on a display unit: a box with a pointed left side and a rounded right side.",
+      "kind": "data",
+      "base": "display"
+    },
+    "parallel": {
+      "label": "Parallel mode",
+      "category": "Flow control",
+      "description": "Two or more paths that run at once: two parallel bars. With several lines out it forks, with several in it joins.",
+      "base": "parallel",
+      "width": 160,
+      "height": 12,
+      "hideName": true
+    },
+    "loop": {
+      "label": "Loop",
+      "category": "Flow control",
+      "description": "A loop: its children are its body, drawn between the begin limit above and the end limit below, both carrying its name.",
+      "base": "looplimit"
+    },
+    "comment": {
+      "label": "Comment",
+      "category": "Annotation",
+      "description": "More about a step or a line, as text beside an open bracket. Attach it with fc.annotates.",
+      "base": "bracket",
+      "style": {
+        "align": "left",
+        "spacingLeft": "12"
+      }
+    }
+  },
+  "relationships": {
+    "transport": {
+      "label": "Transport",
+      "description": "A data medium is carried by hand or by vehicle: a double arrowhead.",
+      "style": {
+        "endArrow": "doubleBlock"
+      }
+    },
+    "link": {
+      "label": "Communication link",
+      "description": "Data sent over a telecommunication link: a zig-zag in the middle of the line.",
+      "style": {
+        "endArrow": "classic"
+      }
+    },
+    "deferred": {
+      "label": "Deferred flow",
+      "description": "A flow beyond the chart's time scale (the next day): dotted.",
+      "style": {
+        "dashed": "1",
+        "dashPattern": "2 3"
+      }
+    },
+    "jump": {
+      "label": "Control transfer",
+      "description": "An immediate jump of control past the normal flow: an arrow with a bar across its start.",
+      "style": {
+        "startArrow": "baseDash",
+        "endArrow": "classic"
+      }
+    },
+    "annotates": {
+      "label": "Annotates",
+      "description": "A comment's attachment to a step or a line: dashed, without arrowheads.",
+      "connects": [
+        {
+          "source": ["comment"]
+        }
+      ],
+      "style": {
+        "dashed": "1",
+        "dashPattern": "4 3",
+        "endArrow": "none"
+      }
+    }
+  }
+}

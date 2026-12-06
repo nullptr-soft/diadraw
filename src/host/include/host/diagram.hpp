@@ -43,6 +43,10 @@ struct Analysis {
 /// ones and draw.io's stencil sets only (no lockfile, no cache).
 [[nodiscard]] Analysis analyze(std::string_view source);
 
+/// `source` parsed as `analyze` reads it: with the libraries it uses resolved offline for `file`,
+/// so the facts of a library on disk are read as facts.
+[[nodiscard]] dsl::ParseResult parse_for_file(std::string_view source, const std::string& file);
+
 /// One view resolved and laid out with the theme it draws in.
 struct LaidOut {
   ResolvedView view;
@@ -51,8 +55,11 @@ struct LaidOut {
 };
 
 /// Resolves and lays out view `view_id` of `model` with the libraries' measure and theme. An
-/// unknown view's error lists the views there are.
-[[nodiscard]] Result<LaidOut> layout_view(const Model& model, std::string_view view_id, const LibraryArt& art);
+/// unknown view's error lists the views there are. Without `in_notation`, the view is drawn in
+/// its libraries' own drawing, whatever its `notation` (the draw.io export of a notation that
+/// changes which elements and lines there are).
+[[nodiscard]] Result<LaidOut> layout_view(const Model& model, std::string_view view_id, const LibraryArt& art,
+                                          bool in_notation = true);
 
 /// One view laid out and drawn as SVG.
 struct RenderedView {
@@ -85,6 +92,9 @@ struct ExportOptions {
 struct Exported {
   std::string bytes;
   std::vector<std::string> ignored_hints;
+  /// What the export wrote otherwise than the view draws: a draw.io page in the library's own
+  /// drawing, as its notation draws other elements and lines than the model's.
+  std::vector<std::string> notes;
 };
 
 struct ExportError {
@@ -112,8 +122,11 @@ struct ExportError {
 [[nodiscard]] library::Resolution resolve_for_model(const Model& model, const std::string& file);
 
 /// What `libraries` could not supply for `model`: unresolved `use`s, unknown library kinds, shapes
-/// and themes (`Analysis::library_warnings` of a source).
-[[nodiscard]] std::vector<std::string> library_warnings(const Model& model, const library::Resolution& libraries);
+/// and themes. With `with_errors`, for a model without its source (loaded from JSON), it also
+/// lists the mistakes a source reports as errors; `analyze` passes false, having made them
+/// diagnostics.
+[[nodiscard]] std::vector<std::string> library_warnings(const Model& model, const library::Resolution& libraries,
+                                                        bool with_errors = true);
 
 /// The warning for a layout hint the layout could not honour (`Exported::ignored_hints`), worded
 /// the same in every host.

@@ -1,0 +1,22 @@
+ok   add-port shop
+ok   add-port shop
+FAIL add-port shop.port1
+FAIL add-port nowhere
+ok   undo
+--- text
+// a comment that must survive
+model {
+  user = person "Customer"
+  shop = system "Shop" {
+    port1 = port "New port"
+  }
+  db = database "Orders"
+  user -> shop "browses"
+}
+
+view main {
+  include *
+  layout layered direction down
+}
+--- status
+

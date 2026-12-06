@@ -1,6 +1,7 @@
 #include "inspector.hpp"
 
 #include <algorithm>
+#include <string_view>
 
 namespace dd::gtk {
 
@@ -13,16 +14,19 @@ struct Inspector::Spec {
   const char* placeholder;
   bool multiline = false;
   std::vector<std::string> choices = {};
-  /// A control instead of an entry: `kinds`, `shapes` or `technologies` (a ChoiceEntry), `tags`,
-  /// `props`, or `style`/`relationship-style`.
+  /// A control instead of an entry: `kinds`, `shapes`, `relationship-kinds` or `multiplicities`
+  /// (a ChoiceEntry; the multiplicities the shown line's kind offers),
+  /// `tags` or `classifiers` (a TagsField), `props`, or `style`/`relationship-style`.
   const char* control = nullptr;
+  /// What the pop-up shows for each of `choices`; the choices themselves when empty.
+  std::vector<std::string> labels = {};
 };
 
 namespace {
 
-const std::vector<std::string> kArrows{"->", "-->", "<->"};
+const std::vector<std::string> kArrows{"->", "<->"};
 /// What the arrow picker shows: the arrow and what it draws (a font may join `->` into one glyph).
-const std::vector<std::string> kArrowLabels{"->   solid", "-->  dashed", "<->  both ends"};
+const std::vector<std::string> kArrowLabels{"->   one way", "<->  both ends"};
 
 /// The outline of a field the edit would refuse; the style sheet goes to the display once.
 void install_invalid_style() {
@@ -59,25 +63,61 @@ Inspector::Inspector() : Gtk::Box(Gtk::Orientation::VERTICAL, 2) {
                                      {{"id", "Id", ""}, &ElementFields::local_id},
                                      {{"kind", "Kind", "container", false, {}, "kinds"}, &ElementFields::kind},
                                      {{"name", "Name", ""}, &ElementFields::name},
-                                     {{"technology", "Tech", "", false, {}, "technologies"},
-                                      &ElementFields::technology},
+                                     {{"classifiers", "Classifiers", "", false, {}, "classifiers"},
+                                      &ElementFields::classifiers},
                                      {{"shape", "Shape", "from the kind", false, {}, "shapes"}, &ElementFields::shape},
                                      {{"tags", "Tags", "", false, {}, "tags"}, &ElementFields::tags},
                                      {{"description", "Description", "", true}, &ElementFields::description},
+                                     {{"compartments", "Compartments (one line each, its word first)", "", true},
+                                      &ElementFields::compartments},
+                                     {{"on", "Attached to", "none (an element id or a line name)"}, &ElementFields::on},
+                                     {{"in", "In groups", "none (element ids, comma-separated)"}, &ElementFields::in},
+                                     {{"facts", "Facts (one per line: name value)", "", true}, &ElementFields::facts},
                                      {{"style", "Style", "", false, {}, "style"}, &ElementFields::style},
                                      {{"props", "Properties", "", false, {}, "props"}, &ElementFields::props},
                                      {{"shared-styles", "Shared styles (selector: key=value;… per line)", "", true},
                                       &ElementFields::shared_styles},
                                  });
+  // An end's pop-up of one of host/field_editors.hpp's lists (Navigable, Aggregation, Owned).
+  auto end_choice = [](const char* key, const char* label, const std::vector<dd::host::Choice>& choices,
+                       std::string RelationshipFields::*member) {
+    return std::pair<Spec, std::string RelationshipFields::*>{
+        {key, label, "", false, dd::host::choice_values(choices), nullptr, dd::host::choice_labels(choices)}, member};
+  };
   build<RelationshipFields>(
       relationship_, {
                          {{"label", "Label", ""}, &RelationshipFields::label},
-                         {{"technology", "Tech", "", false, {}, "technologies"}, &RelationshipFields::technology},
-                         {{"arrow", "Arrow", "", false, kArrows}, &RelationshipFields::arrow},
+                         {{"source-role", "Source role", "none"}, &RelationshipFields::source_role},
+                         {{"source-multiplicity", "Source multiplicity", "none", false, {}, "multiplicities"},
+                          &RelationshipFields::source_multiplicity},
+                         end_choice("source-navigable", "Source navigable", dd::host::navigable_choices(),
+                                    &RelationshipFields::source_navigable),
+                         end_choice("source-aggregation", "Source aggregation", dd::host::aggregation_choices(),
+                                    &RelationshipFields::source_aggregation),
+                         end_choice("source-owned", "Source owned", dd::host::owned_choices(),
+                                    &RelationshipFields::source_owned),
+                         {{"source-qualifiers", "Source qualifiers (one per line)", "", true},
+                          &RelationshipFields::source_qualifiers},
+                         {{"target-role", "Target role", "none"}, &RelationshipFields::target_role},
+                         {{"target-multiplicity", "Target multiplicity", "none", false, {}, "multiplicities"},
+                          &RelationshipFields::target_multiplicity},
+                         end_choice("target-navigable", "Target navigable", dd::host::navigable_choices(),
+                                    &RelationshipFields::target_navigable),
+                         end_choice("target-aggregation", "Target aggregation", dd::host::aggregation_choices(),
+                                    &RelationshipFields::target_aggregation),
+                         end_choice("target-owned", "Target owned", dd::host::owned_choices(),
+                                    &RelationshipFields::target_owned),
+                         {{"target-qualifiers", "Target qualifiers (one per line)", "", true},
+                          &RelationshipFields::target_qualifiers},
+                         {{"in", "In groups", "none (element ids, comma-separated)"}, &RelationshipFields::in},
+                         {{"classifiers", "Classifiers", "", false, {}, "classifiers"}, &RelationshipFields::classifiers},
+                         {{"arrow", "Arrow", "", false, kArrows, nullptr, kArrowLabels}, &RelationshipFields::arrow},
+                         {{"kind", "Kind", "none", false, {}, "relationship-kinds"}, &RelationshipFields::kind},
                          {{"name", "Name (optional id)", "derived from the ends"}, &RelationshipFields::name},
                          {{"tags", "Tags", "", false, {}, "tags"}, &RelationshipFields::tags},
                          {{"style", "Style", "", false, {}, "relationship-style"}, &RelationshipFields::style},
                          {{"props", "Properties", "", false, {}, "props"}, &RelationshipFields::props},
+                         {{"facts", "Facts (one per line: name value)", "", true}, &RelationshipFields::facts},
                      });
   set_visible(false);
 }
@@ -94,7 +134,7 @@ void Inspector::build(Panel<Fields>& panel, const std::vector<std::pair<Spec, st
     panel.box->append(*label);
     Field field{spec.key};
     std::string control = spec.control ? spec.control : "";
-    if (control == "kinds" || control == "shapes" || control == "technologies") {
+    if (control == "kinds" || control == "shapes" || control == "relationship-kinds" || control == "multiplicities") {
       auto choice = Gtk::make_managed<ChoiceEntry>();
       field.control = choice;
       field.list = control;
@@ -104,7 +144,7 @@ void Inspector::build(Panel<Fields>& panel, const std::vector<std::pair<Spec, st
       choice->set_margin_bottom(6);
       panel.box->append(*choice);
     } else if (!control.empty()) {
-      if (control == "tags")
+      if (control == "tags" || control == "classifiers")
         field.control = Gtk::make_managed<TagsField>();
       else if (control == "props")
         field.control = Gtk::make_managed<PropertiesTable>();
@@ -118,11 +158,11 @@ void Inspector::build(Panel<Fields>& panel, const std::vector<std::pair<Spec, st
       continue;
     } else if (!spec.choices.empty()) {
       field.choices = spec.choices;
-      const auto& shown = spec.choices == kArrows ? kArrowLabels : spec.choices;
+      const auto& shown = spec.labels.empty() ? spec.choices : spec.labels;
       std::vector<Glib::ustring> names(shown.begin(), shown.end());
       field.choice = Gtk::make_managed<Gtk::DropDown>(Gtk::StringList::create(names));
       field.choice->set_margin_bottom(6);
-      // Picking an arrow applies it at once.
+      // Picking an entry (an arrow, an end's fact) applies it at once.
       field.choice->property_selected().signal_changed().connect([this] { commit_shown(); });
       panel.box->append(*field.choice);
     } else if (spec.multiline) {
@@ -144,6 +184,16 @@ void Inspector::build(Panel<Fields>& panel, const std::vector<std::pair<Spec, st
       frame->set_child(*field.view);
       frame->set_margin_bottom(6);
       panel.box->append(*frame);
+      if (std::string_view(spec.key) == "facts") {
+        field.hint = Gtk::make_managed<Gtk::Label>();
+        field.hint->set_xalign(0);
+        field.hint->set_wrap(true);
+        field.hint->add_css_class("caption");
+        field.hint->add_css_class("dim-label");
+        field.hint->set_margin_bottom(6);
+        frame->set_margin_bottom(2);
+        panel.box->append(*field.hint);
+      }
     } else {
       field.entry = Gtk::make_managed<Gtk::Entry>();
       field.entry->set_placeholder_text(spec.placeholder);
@@ -220,6 +270,10 @@ void Inspector::show(Panel<Fields>& panel, const std::optional<Fields>& fields, 
   filling_ = true;
   title_.set_text(title);
   for (auto& [field, member] : panel.fields) {
+    if (field.hint) {
+      field.hint->set_text(fields->facts_hint);
+      field.hint->set_visible(!fields->facts_hint.empty());
+    }
     if (same && has_focus_in(field)) {
       // A control keeps what is being typed, and shows the rest.
       if (field.control && !field.entry) field.control->show_text((*fields).*member, true);
@@ -232,14 +286,21 @@ void Inspector::show(Panel<Fields>& panel, const std::optional<Fields>& fields, 
 }
 
 void Inspector::set_choices(const dd::host::FieldChoices& choices) {
-  std::vector<dd::host::Choice> technologies;
-  for (const auto& t : choices.technologies) technologies.push_back({t, t, ""});
+  choices_.end_multiplicities = choices.end_multiplicities;  // all show_fields needs
   auto fill = [&](auto& panel) {
     for (auto& [field, member] : panel.fields) {
-      if (auto* tags = dynamic_cast<TagsField*>(field.control)) tags->set_suggestions(choices.tags);
+      if (auto* tags = dynamic_cast<TagsField*>(field.control))
+        tags->set_suggestions(field.key == "classifiers" ? choices.classifiers : choices.tags);
       auto* choice = dynamic_cast<ChoiceEntry*>(field.control);
       if (!choice) continue;
-      choice->set_choices(field.list == "kinds" ? choices.kinds : field.list == "shapes" ? choices.shapes : technologies);
+      if (field.list == "multiplicities") {
+        const auto& shown = relationship_.shown;
+        choice->set_choices(dd::host::multiplicity_choices(choices, shown ? shown->kind : std::string()));
+        continue;
+      }
+      choice->set_choices(field.list == "kinds"                ? choices.kinds
+                          : field.list == "relationship-kinds" ? choices.relationship_kinds
+                                                               : choices.shapes);
     }
   };
   fill(element_);
@@ -250,6 +311,10 @@ void Inspector::show_fields(const std::optional<ElementFields>& fields) {
   // One panel at a time: showing an element or nothing hides a relationship, and the other way round.
   show<RelationshipFields>(relationship_, std::nullopt, "");
   show(element_, fields, fields ? fields->id : "");
+  // A port's style editor offers its side; another element's does not.
+  if (fields)
+    for (auto& [field, member] : element_.fields)
+      if (auto* editor = dynamic_cast<StyleEditor*>(field.control)) editor->show_port_keys(fields->port);
   set_visible(fields.has_value());
 }
 
@@ -257,13 +322,18 @@ void Inspector::show_fields(const std::optional<RelationshipFields>& fields) {
   show<ElementFields>(element_, std::nullopt, "");
   std::string title;
   if (fields) {
-    title = fields->source + " " + fields->arrow + " " + fields->target;
+    title = fields->source + " " + dd::host::written_arrow(*fields) + " " + fields->target;
     if (!fields->name.empty()) title = fields->name + " = " + title;
   }
   show(relationship_, fields, title);
-  // Without a name, the field shows the id derived from the ends, greyed.
-  for (auto& [field, member] : relationship_.fields)
+  for (auto& [field, member] : relationship_.fields) {
+    // Without a name, the field shows the id derived from the ends, greyed.
     if (field.key == "name" && fields) field.entry->set_placeholder_text(fields->name.empty() ? fields->id : "");
+    // An end offers the multiplicities its line's kind draws (er.relates' crow's feet).
+    if (field.list == "multiplicities" && fields)
+      if (auto* choice = dynamic_cast<ChoiceEntry*>(field.control))
+        choice->set_choices(dd::host::multiplicity_choices(choices_, fields->kind));
+  }
   set_visible(fields.has_value());
 }
 

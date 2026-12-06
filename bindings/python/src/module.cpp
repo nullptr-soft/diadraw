@@ -34,6 +34,7 @@
 
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
+#include "diadraw/library/builtin.hpp"
 #include "diadraw/diadraw.h"
 #include "diadraw/dsl/highlight.hpp"
 #include "diadraw/dsl/parse.hpp"
@@ -283,7 +284,9 @@ class Document {
   }
   [[nodiscard]] nb::str source() const { return py_str(dd::dsl::print(history_.model())); }
   [[nodiscard]] nb::object resolve_view(const std::string& view_id) const {
-    auto resolved = dd::resolve_view(history_.model(), view_id);
+    // A kind picks the kinds built on it; the document's built-in libraries say what theirs are.
+    auto resolved =
+        dd::resolve_view(history_.model(), view_id, dd::library::builtin_kind_bases(history_.model().libraries));
     if (!resolved) throw Error(resolved.error().message);
     return to_python(dd::to_json(*resolved));
   }
@@ -389,6 +392,7 @@ nb::object render(nb::handle document, std::optional<std::string> view, const st
   if (const auto* failure = std::get_if<dd::host::ExportError>(&exported)) throw Error(failure->message);
   const auto& done = std::get<dd::host::Exported>(exported);
   for (const auto& hint : done.ignored_hints) warn(dd::host::hint_warning(hint));
+  for (const auto& note : done.notes) warn(note);
   if (chosen == Format::Png || chosen == Format::Pdf) return nb::bytes(done.bytes.data(), done.bytes.size());
   return py_str(done.bytes);
 }

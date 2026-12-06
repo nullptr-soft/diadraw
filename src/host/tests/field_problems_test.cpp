@@ -41,6 +41,21 @@ TEST(FieldProblems, NoneForTheFieldsAsShown) {
   EXPECT_TRUE(doc.problems(*doc.relationship_fields("user->shop.web")).empty());
 }
 
+TEST(FieldProblems, ARelationshipKindThatIsNotAName) {
+  Document doc(kSource, "test.draw");
+  doc.refresh();
+  RelationshipFields f = *doc.relationship_fields("orders");
+  for (std::string bad : {"two words", "-x", "uml."}) {
+    f.kind = bad;
+    auto problems = doc.problems(f);
+    ASSERT_EQ(fields_of(problems), Fields{"kind"}) << bad;
+  }
+  for (std::string good : {"", "async", "uml.inherits"}) {
+    f.kind = good;
+    EXPECT_TRUE(doc.problems(f).empty()) << good;
+  }
+}
+
 TEST(FieldProblems, AnIdTheRenameWouldRefuse) {
   Document doc(kSource, "test.draw");
   doc.refresh();
@@ -109,7 +124,7 @@ TEST(FieldProblems, AKindAShapeOrAStyleTheUpdateWouldRefuse) {
   EXPECT_TRUE(doc.problems(f).empty());
   // Every other field takes any text.
   f.name = "\"quoted\" ; = name";
-  f.technology = "C++ / Qt";
+  f.classifiers = "C++ / Qt";
   f.description = "line one\nline \"two\"";
   f.tags = "a, , b";
   f.props = "key with spaces=value\n=no key";
@@ -162,4 +177,56 @@ TEST(FieldProblems, NoneForAnItemThatIsGone) {
   r.id = "gone";
   r.name = "2bad";
   EXPECT_TRUE(doc.problems(r).empty());
+}
+
+TEST(FieldProblems, AnOnTheUpdateWouldRefuse) {
+  Document doc("model {\n  ship = process\n  t = bpmn.timer on ship\n  c = container {\n    d = process\n  }\n}\n",
+               "test.draw");
+  doc.refresh();
+  ElementFields t = *doc.fields("t");
+  EXPECT_TRUE(doc.problems(t).empty());
+  t.on = "nowhere";
+  EXPECT_EQ(fields_of(doc.problems(t)), Fields{"on"});
+  t.on = "t";
+  EXPECT_EQ(fields_of(doc.problems(t)), Fields{"on"});
+  t.on = "  ";
+  EXPECT_TRUE(doc.problems(t).empty());
+  // What it contains, and a loop through what is attached to it.
+  ElementFields c = *doc.fields("c");
+  c.on = "c.d";
+  EXPECT_EQ(fields_of(doc.problems(c)), Fields{"on"});
+  ElementFields ship = *doc.fields("ship");
+  ship.on = "t";
+  EXPECT_EQ(fields_of(doc.problems(ship)), Fields{"on"});
+  ship.on = "c.d";
+  EXPECT_TRUE(doc.problems(ship).empty());
+}
+
+TEST(FieldProblems, AnOnThatClosesALongerLoop) {
+  Document doc("model {\n  p = process on q\n  q = process on r\n  r = process\n}\n", "test.draw");
+  doc.refresh();
+  ElementFields r = *doc.fields("r");
+  r.on = "p";
+  EXPECT_EQ(fields_of(doc.problems(r)), Fields{"on"});
+  r.on = "";
+  EXPECT_TRUE(doc.problems(r).empty());
+}
+
+TEST(FieldProblems, AGroupTheUpdateWouldRefuse) {
+  Document doc("model {\n  lane = group \"L\"\n  c = container {\n    d = process\n  }\n  a = process\n  a -> c\n}\n",
+               "test.draw");
+  doc.refresh();
+  ElementFields a = *doc.fields("a");
+  a.in = "lane";
+  EXPECT_TRUE(doc.problems(a).empty());
+  a.in = "nowhere";
+  EXPECT_EQ(fields_of(doc.problems(a)), Fields{"in"});
+  ElementFields c = *doc.fields("c");
+  c.in = "c.d";  // what it contains
+  EXPECT_EQ(fields_of(doc.problems(c)), Fields{"in"});
+  RelationshipFields line = *doc.relationship_fields("a->c");
+  line.in = "lane";
+  EXPECT_TRUE(doc.problems(line).empty());
+  line.in = "nowhere";
+  EXPECT_EQ(fields_of(doc.problems(line)), Fields{"in"});
 }

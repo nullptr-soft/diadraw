@@ -40,8 +40,9 @@ std::string apply_edits(std::string_view source, std::vector<TextEdit> edits);
 std::vector<TextEdit> diff_edit(std::string_view before, std::string_view after);
 
 /// Applies an operation to source text. Fails when the operation is invalid for the source's
-/// model. `parsed` may pass in an existing parse of `source` to save reparsing it.
+/// model. `parsed` may pass in an existing parse of `source` to save reparsing it; `options` are
+/// what the source is parsed with (and `parsed` was).
 Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
-                                   const ParseResult* parsed = nullptr);
+                                   const ParseResult* parsed = nullptr, const ParseOptions& options = {});
 
 }  // namespace dd::dsl

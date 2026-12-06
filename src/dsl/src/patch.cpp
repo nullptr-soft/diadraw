@@ -4,14 +4,18 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
 #include <tuple>
+#include <type_traits>
 #include <utility>
+#include <variant>
 
 #include "diadraw/base/text.hpp"
 #include "diadraw/dsl/print.hpp"
+#include "diadraw/model/views.hpp"
 
 namespace dd::dsl {
 
@@ -41,27 +45,6 @@ std::string indent_of(std::string_view src, std::size_t pos) {
   std::size_t end = start;
   while (end < src.size() && (src[end] == ' ' || src[end] == '\t')) ++end;
   return std::string(src.substr(start, end - start));
-}
-
-std::vector<std::string> split_lines(std::string_view s) {
-  std::vector<std::string> out;
-  std::size_t start = 0;
-  while (true) {
-    auto nl = s.find('\n', start);
-    out.emplace_back(s.substr(start, nl == std::string_view::npos ? std::string_view::npos : nl - start));
-    if (nl == std::string_view::npos) break;
-    start = nl + 1;
-  }
-  return out;
-}
-
-std::string join(const std::vector<std::string>& parts, std::string_view sep) {
-  std::string out;
-  for (std::size_t i = 0; i < parts.size(); ++i) {
-    if (i) out += sep;
-    out += parts[i];
-  }
-  return out;
 }
 
 /// /^\s*(\/\/.*)?$/
@@ -129,24 +112,9 @@ TextEdit insert_into_body(std::string_view src, Span body, const std::string& st
   return {u32(close), u32(close), pad + statement + " "};
 }
 
-std::string_view side_name(PortSide s) {
-  switch (s) {
-    case PortSide::North: return "north";
-    case PortSide::South: return "south";
-    case PortSide::East: return "east";
-    default: return "west";
-  }
-}
-
-/// The declaration of a new element, with its ports as a body.
-std::string element_text(const Element& element) {
-  std::string head = print_element_head(element);
-  if (element.ports.empty()) return head;
-  std::vector<std::string> ports;
-  for (const auto& p : element.ports)
-    ports.push_back(std::string(kIndent) + "port " + p.id +
-                    (p.side ? " " + std::string(side_name(*p.side)) : ""));
-  return head + " {\n" + join(ports, "\n") + "\n}";
+/// The declaration of a new element.
+std::string element_text(const Element& element, const Model& model) {
+  return print_element_head(element, {}, &model);
 }
 
 /// Where top-level model statements go: the first model block, created when there is none.
@@ -162,7 +130,7 @@ Plan plan_add_element(std::string_view src, const ParseResult& parsed, const Ele
   const auto& map = parsed.source_map;
   if (element.parent && element.id != *element.parent + "." + local_name(element)) return std::nullopt;
   if (!element.parent && element.id.find('.') != std::string::npos) return std::nullopt;
-  std::string text = element_text(element);
+  std::string text = element_text(element, parsed.model);
   if (element.group) {
     auto g = map.groups.find(*element.group);
     if (g == map.groups.end()) return std::nullopt;
@@ -196,16 +164,142 @@ bool hint_names_any(const LayoutHint& hint, const std::vector<ElementId>& ids) {
   return false;
 }
 
+/// The `style` blocks that name one of these elements or relationships by id (not a kind in use,
+/// which the block styles instead), as RemoveElement and RemoveRelationship drop them.
+std::vector<Span> rules_naming(const ParseResult& parsed, const std::vector<std::string>& ids) {
+  std::vector<Span> out;
+  const auto& rules = parsed.model.styles;
+  for (std::size_t i = 0; i < rules.size() && i < parsed.source_map.styles.size(); ++i) {
+    const auto& kind = rules[i].kind;
+    if (names_by_id(rules[i]) && std::find(ids.begin(), ids.end(), *kind) != ids.end() &&
+        !kind_in_use(parsed.model, *kind))
+      out.push_back(parsed.source_map.styles[i].decl);
+  }
+  return out;
+}
+
+/// Whether a line ends on one of the lines `ids`, or an element is attached to one.
+bool touches_lines_on(const Model& model, const std::set<std::string, std::less<>>& ids) {
+  return named_by(model, [&](std::string_view id) { return ids.contains(id); }).has_value();
+}
+
+/// Whether `op` ends a line on a line or puts an element on one, in a batch too.
+bool puts_on_a_line(const Operation& op) {
+  return std::visit(
+      [](const auto& o) {
+        using T = std::decay_t<decltype(o)>;
+        auto on_line = [](const Relationship& r) { return r.source.relationship || r.target.relationship; };
+        if constexpr (std::is_same_v<T, op::Batch>)
+          return std::any_of(o.operations.begin(), o.operations.end(), puts_on_a_line);
+        else if constexpr (std::is_same_v<T, op::AddRelationship>)
+          return on_line(o.relationship);
+        else if constexpr (std::is_same_v<T, op::UpdateRelationship>)
+          return on_line(o.relationship);
+        else if constexpr (std::is_same_v<T, op::ReconnectRelationship>)
+          return o.source.relationship.has_value() || o.target.relationship.has_value();
+        else if constexpr (std::is_same_v<T, op::AddElement> || std::is_same_v<T, op::UpdateElement>)
+          return o.element.on_relationship.has_value();
+        else
+          return false;
+      },
+      static_cast<const Operation::variant&>(op));
+}
+
+/// Whether every element is on the same element or line in `a` as in `b`.
+bool same_attachments(const Model& a, const Model& b) {
+  if (a.elements.size() != b.elements.size()) return false;
+  for (const auto& e : b.elements) {
+    const Element* other = a.elements.find(e.id);
+    if (!other || other->on != e.on || other->on_relationship != e.on_relationship) return false;
+  }
+  return true;
+}
+
+/// Why an element of `b` is not on the same element or line in `a`, which read `b`'s text back: the
+/// name its `on` is written by can read as another element there. Nothing when all are.
+std::optional<std::string> other_attachments(const Model& a, const Model& b) {
+  for (const auto& e : b.elements) {
+    const Element* other = a.elements.find(e.id);
+    if (other && other->on == e.on && other->on_relationship == e.on_relationship) continue;
+    if (other && e.on && other->on)
+      return quote(*e.on) + " in the `on` of " + quote(e.id) + " would read as " + quote(*other->on) +
+             " where it is written, so rename it or what takes its name";
+    return "what " + quote(e.id) + " is on would read back differently";
+  }
+  return std::nullopt;
+}
+
+/// Why an element of `b` is not in the same groups in `a`, which read `b`'s text back: a group's
+/// printed name can read as another element in the scope it is written from. Nothing when all are.
+std::optional<std::string> other_memberships(const Model& a, const Model& b) {
+  for (const auto& e : b.elements) {
+    const Element* other = a.elements.find(e.id);
+    if (other && other->member_of == e.member_of) continue;
+    if (other && other->member_of.size() == e.member_of.size()) {
+      const auto [want, got] = std::ranges::mismatch(e.member_of, other->member_of);
+      return quote(*want) + " in the `in` of " + quote(e.id) + " would read as " + quote(*got) + " where it is written";
+    }
+    return "the groups of " + quote(e.id) + " would read back differently";
+  }
+  return std::nullopt;
+}
+
+/// A removal that takes lines on lines with it, in steps the patcher writes one at a time: each
+/// element on a removed line is taken off it, the lines on removed lines are removed, the lines
+/// on them first, then the removal itself. Nothing when the removal takes no line on a line.
+std::optional<std::vector<Operation>> cascade_steps(const Model& model, const Operation& op) {
+  if (!std::holds_alternative<op::RemoveRelationship>(op) && !std::holds_alternative<op::RemoveElement>(op))
+    return std::nullopt;
+  // Most models have no line on a line and nothing on one: one pass, no allocation.
+  if (!named_by(model, [](std::string_view) { return true; })) return std::nullopt;
+  std::set<std::string, std::less<>> lines;  // the lines the removal takes
+  std::set<std::string, std::less<>> removed;  // the elements it takes
+  if (const auto* o = std::get_if<op::RemoveRelationship>(&op)) {
+    lines.insert(o->id);
+  } else if (const auto* e = std::get_if<op::RemoveElement>(&op)) {
+    for (auto& id : removed_with(model, e->id)) removed.insert(std::move(id));
+    for (const auto& r : model.relationships)
+      if (removed.contains(r.source.element) || removed.contains(r.target.element)) lines.insert(r.id);
+  } else {
+    return std::nullopt;
+  }
+  if (lines.empty() || !touches_lines_on(model, lines)) return std::nullopt;
+  std::vector<RelationshipId> on = lines_on(model, lines);
+  lines.insert(on.begin(), on.end());
+  std::vector<Operation> steps;
+  for (const auto& e : model.elements)
+    if (e.on_relationship && lines.contains(*e.on_relationship) && !removed.contains(e.id)) {
+      Element bare = e;
+      bare.on_relationship.reset();
+      steps.emplace_back(op::UpdateElement{std::move(bare)});
+    }
+  // The lines on lines, each before the lines it ends on.
+  const std::set<std::string, std::less<>> on_set(on.begin(), on.end());
+  const auto order = ends_first(model, [&](std::string_view id) { return on_set.contains(id); });
+  for (auto it = order.rbegin(); it != order.rend(); ++it) steps.emplace_back(op::RemoveRelationship{(*it)->id});
+  steps.push_back(op);
+  return steps;
+}
+
 Plan plan_remove_element(std::string_view src, const ParseResult& parsed, const ElementId& id) {
   const auto& model = parsed.model;
   const auto& map = parsed.source_map;
-  auto ids = descendants_of(model, id);
-  auto has = [&](const std::string& x) { return std::find(ids.begin(), ids.end(), x) != ids.end(); };
+  auto ids = removed_with(model, id);
+  const std::set<std::string_view, std::less<>> removed(ids.begin(), ids.end());
+  auto has = [&](std::string_view x) { return removed.contains(x); };
   std::vector<Span> spans;
   std::vector<std::string> gone;
   auto decl = map.elements.find(id);
   if (decl == map.elements.end()) return std::nullopt;
   spans.push_back(decl->second.decl);
+  // An element attached to a removed one (`on`) goes too, with its body, where it is declared.
+  for (const auto& other : ids) {
+    const Element* e = model.elements.find(other);
+    if (other == id || !e || (e->parent && has(*e->parent))) continue;
+    auto other_decl = map.elements.find(other);
+    if (other_decl == map.elements.end()) return std::nullopt;
+    spans.push_back(other_decl->second.decl);
+  }
   for (const auto& r : model.relationships) {
     if (has(r.source.element) || has(r.target.element)) {
       auto source = map.relationships.find(r.id);
@@ -214,20 +308,41 @@ Plan plan_remove_element(std::string_view src, const ParseResult& parsed, const 
       gone.push_back(r.id);
     }
   }
+  // What is `in` a removed element and stays is not patched: the whole document is printed again.
+  auto in_removed = [&](const std::vector<ElementId>& groups) {
+    return std::any_of(groups.begin(), groups.end(), [&](const auto& g) { return has(g); });
+  };
+  for (const auto& e : model.elements)
+    if (!has(e.id) && in_removed(e.member_of)) return std::nullopt;
+  for (const auto& r : model.relationships)
+    if (!has(r.source.element) && !has(r.target.element) && in_removed(r.member_of)) return std::nullopt;
+  // A line on a removed line goes too, and what hangs from one stays, unattached: the whole
+  // document is printed again.
+  if (!gone.empty() && touches_lines_on(model, {gone.begin(), gone.end()})) return std::nullopt;
+  // A scenario declared in a removed element goes with its declaration. Steps in the others that
+  // name a removed element are not patched: the whole document is printed again.
+  auto declared_in_removed = [&](const ElementId& s) {
+    auto dot = s.rfind('.');
+    return dot != std::string::npos && has(s.substr(0, dot));
+  };
+  for (const auto& s : model.scenarios) {
+    if (declared_in_removed(s.id)) continue;
+    for (const auto& p : sequence_participants(s.steps))
+      if (has(p)) return std::nullopt;
+  }
   std::vector<TextEdit> edits;
   for (const auto& view : model.views) {
     auto vs_it = map.views.find(view.id);
     if (vs_it == map.views.end()) return std::nullopt;
     const auto& vs = vs_it->second;
-    if (view.scope && has(*view.scope)) {
+    if ((view.scope && has(*view.scope)) || (view.scenario && declared_in_removed(*view.scenario))) {
       spans.push_back(vs.decl);
       continue;
     }
     for (std::size_t i = 0; i < view.hints.size() && i < vs.hints.size(); ++i) {
       const auto& hint = view.hints[i];
-      if (const auto* route = std::get_if<RouteHint>(&hint)) {
-        if (std::find(gone.begin(), gone.end(), route->relationship) != gone.end())
-          spans.push_back(vs.hints[i]);
+      if (const RelationshipId* line = hint_line(hint)) {
+        if (std::find(gone.begin(), gone.end(), *line) != gone.end()) spans.push_back(vs.hints[i]);
         continue;
       }
       if (hint_names_any(hint, ids)) spans.push_back(vs.hints[i]);
@@ -263,40 +378,159 @@ Plan plan_remove_element(std::string_view src, const ParseResult& parsed, const 
       }
     }
   }
+  // Style blocks that name a removed element or line go with it, as the operation removes them.
+  std::vector<std::string> named = ids;
+  // A line's name that an element left in place has too names that element: its block stays.
+  for (const auto& rid : gone)
+    if (!model.elements.contains(rid) || has(rid)) named.push_back(rid);
+  for (const Span& block : rules_naming(parsed, named)) spans.push_back(block);
   std::vector<TextEdit> all;
   for (const auto& s : spans) all.push_back(deletion(src, s));
   for (auto& e : edits) all.push_back(std::move(e));
   return merge_edits(std::move(all));
 }
 
+/// Where the line break before `line_start` begins: its `\r\n` or `\n`.
+std::size_t break_before(std::string_view src, std::size_t line_start) {
+  std::size_t at = line_start - 1;
+  return at > 0 && src[at - 1] == '\r' ? at - 1 : at;
+}
+
+/// The line comment that runs up to `line_break`, the end of its line, or null (comments are
+/// the parse's, in source order).
+const Comment* comment_ending_line(const std::vector<Comment>& comments, std::size_t line_break) {
+  auto it = std::lower_bound(comments.begin(), comments.end(), line_break,
+                             [](const Comment& c, std::size_t at) { return c.to < at; });
+  return it != comments.end() && !it->block && it->from < line_break ? &*it : nullptr;
+}
+
+/// Whether `e` is a brace move: it joins a body's `{` to the line above (see clause_deletion).
+bool is_brace_move(std::string_view src, const TextEdit& e) {
+  return e.insert == " " && e.to < src.size() && src[e.to] == '{' && (src[e.from] == '\n' || src[e.from] == '\r');
+}
+
+/// Whether a clause span lies in one of `edits`' deletions or brace moves: the clause goes.
+bool removed_by(std::string_view src, const std::vector<TextEdit>& edits, Span s) {
+  return std::any_of(edits.begin(), edits.end(), [&](const TextEdit& e) {
+    return (e.insert.empty() || is_brace_move(src, e)) && e.from <= s.from && s.to <= e.to;
+  });
+}
+
 /// A deletion of one clause of a declaration and the blanks before it (or after it, when it
-/// starts a line).
+/// starts a line). A clause alone on its line goes with its line; when a body's `{` follows it,
+/// the `{` moves up to the end of the line before (a brace move; settle_edits keeps it on its own
+/// line when a comment ends that line).
 TextEdit clause_deletion(std::string_view src, Span span) {
   std::size_t from = span.from;
   while (from > 0 && (src[from - 1] == ' ' || src[from - 1] == '\t')) --from;
   if (from > 0 && src[from - 1] != '\n') return {u32(from), span.to, ""};
   std::size_t to = span.to;
-  while (to < src.size() && (src[to] == ' ' || src[to] == '\t')) ++to;
+  while (to < src.size() && (src[to] == ' ' || src[to] == '\t' || src[to] == '\r')) ++to;
+  if (to == src.size() || src[to] == '\n') return {u32(from), u32(std::min(to + 1, src.size())), ""};
+  if (src[to] == '{' && from > 0) return {u32(break_before(src, from)), u32(to), " "};
   return {span.from, u32(to), ""};
+}
+
+/// Removing every member line above a body's `{` joins the `{` to the line above them all: a
+/// deletion of a whole member line and a later edit that moves the `{` up into that line become
+/// one edit from the newline before the deleted line.
+void join_brace_moves(std::string_view src, std::vector<TextEdit>& edits) {
+  for (bool changed = true; changed;) {
+    changed = false;
+    for (auto& brace : edits) {
+      if (!is_brace_move(src, brace)) continue;
+      for (auto& line : edits) {
+        if (&line == &brace || !line.insert.empty() || line.from == 0 || line.from == line.to) continue;
+        if (!(line.from <= brace.from && brace.from < line.to) || src[line.from - 1] != '\n') continue;
+        brace.from = u32(break_before(src, line.from));
+        line = {line.from, line.from, ""};  // emptied, and dropped below
+        changed = true;
+      }
+    }
+  }
+  std::erase_if(edits, [](const TextEdit& e) { return e.from == e.to && e.insert.empty(); });
+}
+
+/// Makes a declaration's edits disjoint, as an editor transaction needs them: brace moves take
+/// the member lines deleted above them, and an insertion where an edit starts goes into it,
+/// before its text. A `{` that would move onto a line a comment ends stays on a line of its own,
+/// at `indent` (the declaration's).
+void settle_edits(std::string_view src, const std::vector<Comment>& comments, std::string_view indent,
+                  std::vector<TextEdit>& edits) {
+  join_brace_moves(src, edits);
+  for (auto& e : edits) {
+    if (!is_brace_move(src, e) || !comment_ending_line(comments, e.from)) continue;
+    std::size_t next_line = src.find('\n', e.from) + 1;  // a brace move starts at a line break
+    e = {u32(next_line), e.to, std::string(indent)};
+  }
+  for (auto& ins : edits) {
+    if (ins.from != ins.to || ins.insert.empty()) continue;
+    for (auto& e : edits) {
+      if (&e == &ins || e.from == e.to || e.from != ins.from) continue;
+      e.insert = ins.insert + e.insert;
+      ins.insert.clear();
+      break;
+    }
+  }
+  std::erase_if(edits, [](const TextEdit& e) { return e.from == e.to && e.insert.empty(); });
 }
 
 /// What a declaration's clauses say: the parts of an element or a relationship the clause edits
 /// below work on. Relationships have no shape or description.
 struct ClauseValues {
-  std::optional<std::string> technology;
+  std::vector<std::string> classifiers;
   std::optional<std::string> shape;
   std::optional<std::string> description;
   std::optional<Style> style;
   std::vector<std::string> tags;
   Properties properties;
+  std::vector<Compartment> compartments;
+  /// The id of the element an element is attached to (or `\1` and a line's name), and how its
+  /// clause is written.
+  std::optional<std::string> on;
+  std::string on_text;
+  /// The whole `in a b` clause of an element or a relationship.
+  std::optional<std::string> in;
+  /// The facts, and where element values are written from (print_fact).
+  Facts facts;
+  const Model* model = nullptr;
+  std::string scope;
 };
 
-ClauseValues clause_values(const Element& e) {
-  return {e.technology, e.shape, e.description, e.style, e.tags, e.properties};
+ClauseValues clause_values(const Element& e, const Model& model) {
+  return {.classifiers = e.classifiers,
+          .shape = e.shape,
+          .description = e.description,
+          .style = e.style,
+          .tags = e.tags,
+          .properties = e.properties,
+          .compartments = e.compartments,
+          // A line's name is marked apart from an element's id, so moving from one to the other
+          // rewrites the clause.
+          .on = e.on ? e.on : e.on_relationship ? std::optional<std::string>('\1' + *e.on_relationship) : std::nullopt,
+          .on_text = e.on ? "on " + name_in_scope(model, scope_prefixes(e.parent.value_or("")), *e.on, NameUse::Reference)
+                     : e.on_relationship ? "on " + *e.on_relationship
+                                         : std::string(),
+          .in = print_in(e.member_of, &model, e.parent ? std::string_view(*e.parent) : std::string_view()),
+          .facts = e.facts,
+          .model = &model,
+          .scope = e.parent.value_or("")};
 }
 
 ClauseValues clause_values(const Relationship& r) {
-  return {r.technology, std::nullopt, std::nullopt, r.style, r.tags, r.properties};
+  return {.classifiers = r.classifiers,
+          .shape = std::nullopt,
+          .description = std::nullopt,
+          .style = r.style,
+          .tags = r.tags,
+          .properties = r.properties,
+          .compartments = {},
+          .on = std::nullopt,
+          .on_text = {},
+          .in = print_in(r.member_of),
+          .facts = r.facts,
+          .model = nullptr,
+          .scope = {}};
 }
 
 /// Edits that turn a declaration's clauses from `before`'s into `after`'s: changed clauses are
@@ -306,12 +540,13 @@ ClauseValues clause_values(const Relationship& r) {
 /// lines.
 void clause_edits(std::string_view src, const std::vector<ClauseSource>& clauses, const ClauseValues& before,
                   const ClauseValues& after, std::vector<TextEdit>& edits, std::string& appended,
-                  std::string_view indent) {
+                  std::string_view indent, std::string* appended_members = nullptr) {
   using K = ClauseSource::Kind;
-  auto clauses_of = [&](K kind) {
+  // A compartment's lines are the Member clauses with its word.
+  auto clauses_of = [&](K kind, std::string_view compartment = {}) {
     std::vector<const ClauseSource*> out;
     for (const auto& c : clauses)
-      if (c.kind == kind) out.push_back(&c);
+      if (c.kind == kind && c.compartment == compartment) out.push_back(&c);
     return out;
   };
 
@@ -328,8 +563,35 @@ void clause_edits(std::string_view src, const std::vector<ClauseSource>& clauses
       appended += " " + clause;
     }
   };
-  single(K::Technology, before.technology, after.technology,
-         after.technology ? "tech " + quote(*after.technology) : "");
+  // Lists keep their order: entries still there in the same order stay, the rest are deleted, and
+  // the new ones go at the end. With `in_place`, a list of the same length has its changed entries
+  // rewritten where they are, as a single-valued clause would be.
+  auto list = [&](K kind, const std::vector<std::string>& was, const std::vector<std::string>& now,
+                  std::string_view keyword, bool in_place, std::string_view before_new = " ") {
+    if (was == now) return;
+    auto existing = clauses_of(kind, kind == K::Member ? keyword : std::string_view{});
+    if (in_place && existing.size() == now.size()) {
+      for (std::size_t i = 0; i < now.size(); ++i)
+        if (existing[i]->key != now[i])
+          edits.push_back({existing[i]->span.from, existing[i]->span.to, std::string(keyword) + " " + quote(now[i])});
+      return;
+    }
+    std::size_t next = 0;
+    for (const auto* c : existing) {
+      if (next < now.size() && c->key == now[next])
+        ++next;
+      else
+        edits.push_back(clause_deletion(src, c->span));
+    }
+    for (; next < now.size(); ++next) {
+      appended += before_new;
+      appended += keyword;
+      appended += ' ';
+      appended += quote(now[next]);
+    }
+  };
+  list(K::Classifier, before.classifiers, after.classifiers, "classifier", true);
+
   single(K::Shape, before.shape, after.shape, after.shape ? "shape " + *after.shape : "");
   single(K::Description, before.description, after.description,
          after.description ? "description " + quote_lines(*after.description, indent) : "");
@@ -339,18 +601,8 @@ void clause_edits(std::string_view src, const std::vector<ClauseSource>& clauses
     single(K::Style, was, now, now ? "style " + quote(*now) : "");
   }
 
-  // Tags keep their order: those still there in the same order stay, the rest are deleted, and the
-  // new ones go at the end.
-  if (before.tags != after.tags) {
-    std::size_t next = 0;
-    for (const auto* c : clauses_of(K::Tag)) {
-      if (next < after.tags.size() && c->key == after.tags[next])
-        ++next;
-      else
-        edits.push_back(clause_deletion(src, c->span));
-    }
-    for (; next < after.tags.size(); ++next) appended += " tag " + quote(after.tags[next]);
-  }
+  list(K::Tag, before.tags, after.tags, "tag", false);
+  single(K::On, before.on, after.on, after.on_text);
 
   // Properties by key.
   if (!(before.properties == after.properties)) {
@@ -364,6 +616,84 @@ void clause_edits(std::string_view src, const std::vector<ClauseSource>& clauses
     for (const auto& [k, v] : after.properties)
       if (!before.properties.find(k)) appended += " prop " + quote(k) + " " + quote(v);
   }
+
+  // Facts by name: a changed fact's clauses are rewritten where they are, one for each value,
+  // the clauses it no longer needs deleted and the values it gains added at the end, or before an
+  // `in` already written: its list of groups would go on to them.
+  std::string fact_appended;
+  if (before.facts != after.facts) {
+    std::vector<std::string_view> names;
+    for (const auto* facts : {&before.facts, &after.facts})
+      for (const auto& f : *facts)
+        if (std::find(names.begin(), names.end(), f.name) == names.end()) names.push_back(f.name);
+    for (std::string_view name : names) {
+      const Fact* was = find_fact(before.facts, name);
+      const Fact* now = find_fact(after.facts, name);
+      if (was && now && *was == *now) continue;
+      std::vector<const ClauseSource*> existing;
+      for (const auto& c : clauses)
+        if (c.kind == K::Fact && c.key == name) existing.push_back(&c);
+      std::vector<std::string> texts;
+      if (now)
+        for (const auto& v : now->values) {
+          Fact one{now->name, {v}, now->value_kind};
+          texts.push_back(print_fact(one, after.model, after.scope).substr(1));
+        }
+      std::size_t i = 0;
+      for (; i < existing.size() && i < texts.size(); ++i) {
+        const Span& at = existing[i]->span;
+        if (src.substr(at.from, at.to - at.from) != texts[i]) edits.push_back({at.from, at.to, texts[i]});
+      }
+      for (std::size_t j = i; j < existing.size(); ++j) edits.push_back(clause_deletion(src, existing[j]->span));
+      for (; i < texts.size(); ++i) fact_appended += " " + texts[i];
+    }
+  }
+
+  bool in_written = false;
+  if (!fact_appended.empty()) {
+    const auto existing_in = clauses_of(K::In);
+    // An `in` written on an end's line ends that end's facts: a line's fact goes on the head.
+    const bool after_an_end = std::ranges::any_of(clauses, [&](const ClauseSource& c) {
+      return (c.kind == K::SourceEnd || c.kind == K::TargetEnd) && !existing_in.empty() &&
+             c.span.from < existing_in.front()->span.from;
+    });
+    if (!existing_in.empty() && after.in && !after_an_end) {
+      // The new facts go where the first `in` starts, which stays; one `in` that changes is
+      // rewritten in the same edit.
+      const Span& at = existing_in.front()->span;
+      std::string facts = fact_appended.substr(1) + " ";
+      if (before.in != after.in && existing_in.size() == 1) {
+        edits.push_back({at.from, at.to, facts + *after.in});
+        in_written = true;
+      } else {
+        edits.push_back({at.from, at.from, std::move(facts)});
+      }
+    } else {
+      appended += fact_appended;
+    }
+  }
+  if (!in_written) single(K::In, before.in, after.in, after.in.value_or(""));
+
+  // New compartment lines go one to a line under the head, as the printer writes them.
+  if (before.compartments == after.compartments) return;
+  std::string member_line = "\n" + std::string(indent) + std::string(kIndent);
+  // They go after the last member, where the caller puts `appended_members`.
+  std::string head_clauses = std::exchange(appended, std::string());
+  static const std::vector<std::string> kNoLines;
+  auto lines_in = [](const ClauseValues& v, std::string_view name) -> const std::vector<std::string>& {
+    for (const auto& c : v.compartments)
+      if (c.name == name) return c.lines;
+    return kNoLines;
+  };
+  // The compartments as they were, then the new ones, in the order `after` has them.
+  std::vector<std::string_view> names;
+  for (const auto* v : {&before, &after})
+    for (const auto& c : v->compartments)
+      if (std::find(names.begin(), names.end(), c.name) == names.end()) names.push_back(c.name);
+  for (std::string_view name : names)
+    list(K::Member, lines_in(before, name), lines_in(after, name), name, true, member_line);
+  if (appended_members) *appended_members += std::exchange(appended, std::string());
+  appended = head_clauses + appended;
 }
 
 /// Edits that turn an element's declaration into `after`'s, clause by clause (see clause_edits).
@@ -388,14 +718,34 @@ Plan plan_update_element(std::string_view src, const ParseResult& parsed, const 
     if (kind_text != written) edits.push_back({es.kind.from, es.kind.to, kind_text});
   }
 
-  clause_edits(src, es.clauses, clause_values(*before), clause_values(after), edits, appended,
-               indent_of(src, es.kind.from));
+  std::string appended_members;
+  clause_edits(src, es.clauses, clause_values(*before, parsed.model), clause_values(after, parsed.model), edits,
+               appended, indent_of(src, es.kind.from), &appended_members);
 
-  if (!appended.empty()) {
-    std::uint32_t end = es.label ? std::max(es.kind.to, es.label->to) : es.kind.to;
-    for (const auto& c : es.clauses) end = std::max(end, c.span.to);
-    edits.push_back({end, end, appended});
+  // New clauses go after the head's last clause, and new members after the last member that
+  // stays, as the printer writes them: members one to a line under the head.
+  std::uint32_t head_end = es.label ? std::max(es.kind.to, es.label->to) : es.kind.to;
+  std::uint32_t members_end = head_end;
+  for (const auto& c : es.clauses) {
+    bool member = c.kind == ClauseSource::Kind::Member;
+    if (removed_by(src, edits, c.span)) continue;
+    (member ? members_end : head_end) = std::max(member ? members_end : head_end, c.span.to);
   }
+  members_end = std::max(members_end, head_end);
+  // A comment that ends the line, right after the last member, stays on it: a new member line
+  // goes after it.
+  std::size_t le = line_end(src, members_end);
+  if (le > members_end && src[le - 1] == '\r') --le;
+  if (const Comment* c = comment_ending_line(parsed.tree.comments, le);
+      c && c->from >= members_end && trim(src.substr(members_end, c->from - members_end)).empty())
+    members_end = u32(le);
+  if (members_end == head_end) {
+    appended += appended_members;
+    appended_members.clear();
+  }
+  if (!appended.empty()) edits.push_back({head_end, head_end, appended});
+  if (!appended_members.empty()) edits.push_back({members_end, members_end, appended_members});
+  settle_edits(src, parsed.tree.comments, indent_of(src, es.kind.from), edits);
   return merge_edits(std::move(edits));
 }
 
@@ -419,10 +769,10 @@ TextEdit statement_deletion(std::string_view src, Span span) {
 }
 
 /// What a top-level statement is: `use`, `theme` (a theme statement), `themedef` (a declaration),
-/// `style`, `model` or `view`.
+/// `kind`, `style`, `model` or `view`.
 std::string_view statement_kind(std::string_view src, Span span) {
   auto text = src.substr(span.from, span.to - span.from);
-  for (std::string_view kw : {"use", "style", "model", "view"})
+  for (std::string_view kw : {"use", "kind", "style", "model", "view"})
     if (text.substr(0, kw.size()) == kw) return kw;
   if (text.substr(0, 5) == "theme") return !text.empty() && text.back() == '}' ? "themedef" : "theme";
   return "";
@@ -506,11 +856,11 @@ void patch_entries(std::string_view src, const std::vector<EntrySource>& entries
     bool last = std::none_of(entries.begin() + static_cast<std::ptrdiff_t>(i) + 1, entries.end(),
                              [&](const EntrySource& e) { return e.key == entry.key; });
     const std::string* was = before.find(entry.key);
-    if (last && (!was || *was != *now)) edits.push_back({entry.span.from, entry.span.to, entry.key + " " + print_style_value(*now)});
+    if (last && (!was || *was != *now)) edits.push_back({entry.span.from, entry.span.to, print_style_entry(entry.key, *now)});
   }
   for (const auto& [k, v] : after)
     if (std::none_of(entries.begin(), entries.end(), [&](const EntrySource& e) { return e.key == k; }))
-      added.push_back(k + " " + print_style_value(v));
+      added.push_back(print_style_entry(k, v));
 }
 
 std::vector<Span> decls(const std::vector<StyleSource>& styles) {
@@ -538,7 +888,10 @@ Plan plan_add_style(std::string_view src, const ParseResult& parsed, const Style
   if (map.styles.size() != parsed.model.styles.size()) return std::nullopt;
   std::string text = print_style_rule(rule);
   if (auto run = insert_in_run(src, decls(map.styles), index.value_or(map.styles.size()), text)) return *run;
-  std::optional<Span> after = map.theme;
+  // Styles come after the kinds they may name, as the printer writes them.
+  std::optional<Span> after;
+  if (!map.kinds.empty()) after = map.kinds.back().decl;
+  if (!after) after = map.theme;
   if (!after && !map.themes.empty()) after = map.themes.back().decl;
   if (!after) after = last_use(map);
   return std::vector<TextEdit>{insert_statement(src, map, text, after, {"model", "view"})};
@@ -576,11 +929,23 @@ Plan plan_set_theme(std::string_view src, const ParseResult& parsed, const op::S
       std::optional<Span> after;
       if (!map.themes.empty()) after = map.themes.back().decl;
       if (!after) after = last_use(map);
-      return std::vector<TextEdit>{insert_statement(src, map, "theme " + *o.theme, after, {"style", "model", "view"})};
+      return std::vector<TextEdit>{insert_statement(src, map, "theme " + *o.theme, after, {"kind", "style", "model", "view"})};
     }
   }
   if (!o.theme) return std::vector<TextEdit>{o.view ? deletion(src, *written) : statement_deletion(src, *written)};
   return std::vector<TextEdit>{{written->from, written->to, "theme " + *o.theme}};
+}
+
+Plan plan_set_notation(std::string_view src, const ParseResult& parsed, const op::SetNotation& o) {
+  auto v = parsed.source_map.views.find(o.view);
+  if (v == parsed.source_map.views.end()) return std::nullopt;
+  const std::optional<Span>& written = v->second.notation;
+  if (!written) {
+    if (!o.notation) return std::vector<TextEdit>{};
+    return std::vector<TextEdit>{insert_into_body(src, v->second.body, "notation " + *o.notation)};
+  }
+  if (!o.notation) return std::vector<TextEdit>{deletion(src, *written)};
+  return std::vector<TextEdit>{{written->from, written->to, "notation " + *o.notation}};
 }
 
 std::optional<std::size_t> theme_index(const ParseResult& parsed, std::string_view name) {
@@ -596,7 +961,7 @@ Plan plan_add_theme(std::string_view src, const ParseResult& parsed, const Theme
   if (map.themes.size() != parsed.model.themes.size()) return std::nullopt;
   std::string text = print_theme_def(theme);
   if (auto run = insert_in_run(src, decls(map.themes), index.value_or(map.themes.size()), text)) return *run;
-  return std::vector<TextEdit>{insert_statement(src, map, text, last_use(map), {"theme", "style", "model", "view"})};
+  return std::vector<TextEdit>{insert_statement(src, map, text, last_use(map), {"theme", "kind", "style", "model", "view"})};
 }
 
 Plan plan_update_theme(std::string_view src, const ParseResult& parsed, const ThemeDef& after) {
@@ -616,46 +981,92 @@ Plan plan_update_theme(std::string_view src, const ParseResult& parsed, const Th
   std::vector<std::string> added;
   patch_entries(src, ts.entries, before.values, after.values, edits, added);
 
-  auto look_of = [](const ThemeDef& t, std::string_view kind) -> const Style* {
-    for (const auto& [k, look] : t.nodes)
-      if (k == kind) return &look;
-    return nullptr;
+  // Its rules: a rule whose selector is in both lists, in the same order, stays where it is and
+  // has its entries patched, so editing or removing one rule leaves the others as written. Between
+  // two such rules, the old ones left over are rewritten in place (a changed selector) or deleted,
+  // and new ones are written before the next rule that stays, or at the end.
+  if (ts.rules.size() != before.rules.size()) return std::nullopt;
+  auto same_selector = [](const StyleRule& a, const StyleRule& b) {
+    return a.target == b.target && a.kind == b.kind && a.tag == b.tag;
   };
-  for (const auto& [kind, was] : before.nodes) {
-    std::vector<const ThemeNodeSource*> blocks;
-    for (const auto& n : ts.nodes)
-      if (n.kind == kind) blocks.push_back(&n);
-    const Style* now = look_of(after, kind);
-    if (!now) {
-      for (const auto* b : blocks) edits.push_back(deletion(src, b->decl));
+  auto patch_rule = [&](std::size_t i, const StyleRule& now) {
+    const StyleRule& was = before.rules[i];
+    const StyleSource& block = ts.rules[i];
+    if (!same_selector(was, now)) edits.push_back({block.selector.from, block.selector.to, print_style_selector(now)});
+    std::vector<std::string> rule_added;
+    patch_entries(src, block.entries, was.style, now.style, edits, rule_added);
+    if (!rule_added.empty()) edits.push_back(append_entries(src, block.body, rule_added));
+  };
+  std::size_t next_before = 0;  // the first old rule not yet kept, rewritten or deleted
+  std::vector<const StyleRule*> pending;  // new rules since the last kept one
+  // Settles the old rules before `stop` and the new ones pending: pairs rewritten in place, the
+  // rest deleted or inserted before the rule at `stop` (appended when it is the end).
+  auto settle = [&](std::size_t stop) -> bool {
+    std::size_t k = 0;
+    for (; next_before < stop && k < pending.size(); ++next_before, ++k) patch_rule(next_before, *pending[k]);
+    for (; next_before < stop; ++next_before) edits.push_back(deletion(src, ts.rules[next_before].decl));
+    if (k == pending.size()) {
+      pending.clear();
+      return true;
+    }
+    std::vector<std::string> rest;
+    for (; k < pending.size(); ++k) rest.push_back(print_style_rule(*pending[k]));
+    pending.clear();
+    if (stop == before.rules.size()) {
+      added.insert(added.end(), rest.begin(), rest.end());
+      return true;
+    }
+    const Span& next = ts.rules[stop].decl;
+    std::size_t ls = line_start(src, next.from);
+    if (!trim(src.substr(ls, next.from - ls)).empty()) return false;  // a one-line body
+    std::string indent = indent_of(src, next.from);
+    std::string text;
+    for (const auto& rule : rest)
+      for (const auto& line : split_lines(rule)) text += (line.empty() ? "" : indent) + line + "\n";
+    edits.push_back({u32(ls), u32(ls), std::move(text)});
+    return true;
+  };
+  for (const StyleRule& now : after.rules) {
+    std::size_t i = next_before;
+    while (i < before.rules.size() && !same_selector(before.rules[i], now)) ++i;
+    if (i == before.rules.size()) {
+      pending.push_back(&now);
       continue;
     }
-    if (*now == was) continue;
-    if (blocks.size() != 1) return std::nullopt;  // spread over several blocks: reprint
-    std::vector<std::string> node_added;
-    patch_entries(src, blocks[0]->entries, was, *now, edits, node_added);
-    if (!node_added.empty()) edits.push_back(append_entries(src, blocks[0]->body, node_added));
+    if (!settle(i)) return std::nullopt;
+    patch_rule(i, now);
+    next_before = i + 1;
   }
-  for (const auto& [kind, look] : after.nodes) {
-    if (look_of(before, kind)) continue;
-    ThemeDef only;
-    only.nodes.emplace_back(kind, look);
-    // `theme x {\n  node kind {…}\n}` → the node block, unindented by one level.
-    auto printed = print_theme_def(only);
-    auto lines = split_lines(printed);
-    std::vector<std::string> body(lines.begin() + 1, lines.end() - 1);
-    for (auto& l : body) l = l.substr(std::min(l.size(), kIndent.size()));
-    added.push_back(join(body, "\n"));
-  }
+  if (!settle(before.rules.size())) return std::nullopt;
   if (!added.empty()) edits.push_back(append_entries(src, ts.body, added));
   return merge_edits(std::move(edits));
 }
 
 /// The text of a hint that replaces `before`, written as `src[span]`. When both pin or route the
-/// same thing, the head is kept as written (`pin db` in a scoped view, an escaped route id) and only
-/// the coordinates after it are new.
-std::string replacement_hint(std::string_view src, Span span, const LayoutHint& before, const LayoutHint& after) {
-  std::string text = print_hint(after);
+/// same thing, the head is kept as written (`pin db` in a scoped view, a route by name or by its
+/// ends, which `route_ref` spans) and only the coordinates after it are new.
+std::string replacement_hint(std::string_view src, Span span, const LayoutHint& before, const LayoutHint& after,
+                             const Model& model, std::optional<Span> route_ref = std::nullopt) {
+  const auto* route_before = std::get_if<RouteHint>(&before);
+  const auto* route_after = std::get_if<RouteHint>(&after);
+  if (route_before && route_after && route_before->relationship == route_after->relationship) {
+    // The coordinates after the line's name, printed for a stand-in name: no line is looked up.
+    RouteHint coordinates = *route_after;
+    coordinates.relationship = "x";
+    const std::string tail = print_hint(coordinates, model).substr(std::string_view("route x").size());
+    if (route_ref && route_ref->from >= span.from && route_ref->to <= span.to)
+      return std::string(src.substr(span.from, route_ref->to - span.from)) + tail;
+    return "route " + route_reference(model, route_after->relationship) + tail;
+  }
+  // A connector for the same line keeps the line as written; only its label is new.
+  const auto* cut_before = std::get_if<ConnectorHint>(&before);
+  const auto* cut_after = std::get_if<ConnectorHint>(&after);
+  if (cut_before && cut_after && cut_before->relationship == cut_after->relationship && route_ref &&
+      route_ref->from >= span.from && route_ref->to <= span.to)
+    return "connector " + quote(cut_after->label) + " " +
+           std::string(src.substr(route_ref->from, route_ref->to - route_ref->from)) +
+           std::string(src.substr(route_ref->to, span.to - route_ref->to));
+  std::string text = print_hint(after, model);
   std::string_view written = src.substr(span.from, span.to - span.from);
   // The element a `pin … at`, `size` or `rotate` is about, and its keyword.
   auto subject = [](const LayoutHint& h) -> std::optional<std::pair<std::string_view, std::string_view>> {
@@ -667,32 +1078,18 @@ std::string replacement_hint(std::string_view src, Span span, const LayoutHint& 
   };
   auto subject_before = subject(before);
   auto subject_after = subject(after);
-  const auto* route_before = std::get_if<RouteHint>(&before);
-  const auto* route_after = std::get_if<RouteHint>(&after);
-  bool route = route_before && route_after && route_before->relationship == route_after->relationship;
-  if (!route && !(subject_before && subject_after && *subject_before == *subject_after)) return text;
-  std::size_t printed_head =
-      route ? std::string_view("route ").size() + quote(route_after->relationship).size()
-            : subject_after->first.size() + 1 + subject_after->second.size();
-  // The written head: the keyword, blanks, then the subject (a quoted string or a name).
+  if (!(subject_before && subject_after && *subject_before == *subject_after)) return text;
+  std::size_t printed_head = subject_after->first.size() + 1 + subject_after->second.size();
+  // The written head: the keyword, blanks, then the subject's name.
   std::size_t i = written.find_first_of(" \t");
   if (i == std::string_view::npos) return text;
   while (i < written.size() && (written[i] == ' ' || written[i] == '\t')) ++i;
-  if (route) {
-    if (i >= written.size() || written[i] != '"') return text;
-    for (++i; i < written.size() && written[i] != '"'; ++i)
-      if (written[i] == '\\') ++i;
-    if (i >= written.size()) return text;
-    ++i;
-  } else {
-    while (i < written.size() && written[i] != ' ' && written[i] != '\t' && written[i] != '\n') ++i;
-  }
+  while (i < written.size() && written[i] != ' ' && written[i] != '\t' && written[i] != '\n') ++i;
   return std::string(written.substr(0, i)) + text.substr(printed_head);
 }
 
-std::string_view arrow_text(const Relationship& r) {
-  return r.bidirectional ? "<->" : r.line == LineStyle::Dashed ? "-->" : "->";
-}
+bool renumber_routes_by_ends(const ParseResult& parsed, const Relationship* changed, std::string_view removed,
+                             std::vector<TextEdit>& edits);
 
 /// Edits that turn a relationship's declaration into `after`'s: the arrow and the label where
 /// they are written, the clauses as for elements (see clause_edits).
@@ -704,8 +1101,8 @@ Plan plan_update_relationship(std::string_view src, const ParseResult& parsed, c
   std::vector<TextEdit> edits;
   std::string appended;
 
-  if (arrow_text(after) != arrow_text(*before))
-    edits.push_back({rs.arrow.from, rs.arrow.to, std::string(arrow_text(after))});
+  if (after.kind != before->kind || after.bidirectional != before->bidirectional)
+    edits.push_back({rs.arrow.from, rs.arrow.to, print_arrow(after)});
 
   // A new label goes right after the target, before the clauses.
   std::string new_label;
@@ -721,57 +1118,144 @@ Plan plan_update_relationship(std::string_view src, const ParseResult& parsed, c
   clause_edits(src, rs.clauses, clause_values(*before), clause_values(after), edits, appended,
                {});  // relationships have no description
 
-  std::uint32_t end = rs.label ? rs.label->to : rs.target.to;
-  for (const auto& c : rs.clauses) end = std::max(end, c.span.to);
+  // The ends: a changed one is rewritten where it is written, a new one goes on a line of its
+  // own under the head, as the printer writes them, a source before a target. The old
+  // `multiplicity "…" "…"` goes once an end changes, so both ends are written then: an unchanged
+  // one may be said only by that clause.
+  using K = ClauseSource::Kind;
+  std::string new_ends;
+  const std::string indent = indent_of(src, rs.decl.from);
+  const std::string end_indent = indent + std::string(kIndent);
+  // The old clause with both ends' values; one with fewer is the reader's to fix (its error asks
+  // which end), so it stays.
+  const bool old_spelling =
+      std::ranges::any_of(rs.clauses, [](const ClauseSource& c) { return c.kind == K::Multiplicity && c.key == "2"; });
+  const bool ends_changed = before->source_end != after.source_end || before->target_end != after.target_end;
+  const ClauseSource* target_clause = nullptr;
+  std::optional<std::string> new_source;
+  for (const auto& c : rs.clauses)
+    if (c.kind == K::TargetEnd) target_clause = &c;
+  for (const auto& [kind, word, was_end, now_end] :
+       {std::tuple{K::SourceEnd, "source", &before->source_end, &after.source_end},
+        std::tuple{K::TargetEnd, "target", &before->target_end, &after.target_end}}) {
+    if (*was_end == *now_end && !(old_spelling && ends_changed)) continue;
+    auto now = print_end(word, *now_end);
+    std::vector<const ClauseSource*> existing;
+    for (const auto& c : rs.clauses)
+      if (c.kind == kind) existing.push_back(&c);
+    for (std::size_t i = 0; i < existing.size(); ++i) {
+      if (now && i + 1 == existing.size())
+        edits.push_back({existing[i]->span.from, existing[i]->span.to, *now});
+      else
+        edits.push_back(clause_deletion(src, existing[i]->span));
+    }
+    if (!now || !existing.empty()) continue;
+    if (kind == K::SourceEnd)
+      new_source = *now;  // placed once the target's own edits are known
+    else
+      new_ends += "\n" + end_indent + *now;
+  }
+  // A new source goes above a target that stays and starts its line, else before a new target.
+  if (new_source) {
+    if (target_clause && !removed_by(src, edits, target_clause->span) &&
+        trim(src.substr(line_start(src, target_clause->span.from),
+                        target_clause->span.from - line_start(src, target_clause->span.from)))
+            .empty())
+      edits.push_back({target_clause->span.from, target_clause->span.from, *new_source + "\n" + end_indent});
+    else
+      new_ends = "\n" + end_indent + *new_source + new_ends;
+  }
+  if (ends_changed && old_spelling)
+    for (const auto& c : rs.clauses)
+      if (c.kind == K::Multiplicity && c.key == "2") edits.push_back(clause_deletion(src, c.span));
+
+  // New clauses go after the last clause that stays, except an end's: an end's facts run to the
+  // end of its line, so a new clause there would read as part of the end's line. New ends go
+  // after every clause that stays.
+  // A clause written after an end (an `in` on the end's line) is not the head's: new clauses go
+  // on the head, before the first end.
+  const std::uint32_t head = rs.label ? rs.label->to : rs.target.to;
+  std::uint32_t end = head;
+  std::uint32_t ends_at = head;
+  std::uint32_t first_end = std::numeric_limits<std::uint32_t>::max();
+  for (const auto& c : rs.clauses)
+    if (c.kind == K::SourceEnd || c.kind == K::TargetEnd) first_end = std::min(first_end, c.span.from);
+  for (const auto& c : rs.clauses) {
+    if (removed_by(src, edits, c.span)) continue;
+    ends_at = std::max(ends_at, c.span.to);
+    if (c.kind != K::SourceEnd && c.kind != K::TargetEnd && c.span.from < first_end) end = std::max(end, c.span.to);
+  }
   if (!new_label.empty() && end == rs.target.to) {
     appended = new_label + appended;
   } else if (!new_label.empty()) {
     edits.push_back({rs.target.to, rs.target.to, new_label});
   }
+  // A comment that ends the line stays on it: a new end line goes after it.
+  if (!new_ends.empty()) {
+    std::size_t le = line_end(src, ends_at);
+    if (le > ends_at && src[le - 1] == '\r') --le;
+    if (const Comment* c = comment_ending_line(parsed.tree.comments, le);
+        c && c->from >= ends_at && trim(src.substr(ends_at, c->from - ends_at)).empty())
+      ends_at = u32(le);
+  }
+  if (ends_at == end) {
+    appended += new_ends;
+    new_ends.clear();
+  }
   if (!appended.empty()) edits.push_back({end, end, appended});
+  if (!new_ends.empty()) edits.push_back({ends_at, ends_at, new_ends});
+  // A line made two-way or one-way counts for routes from its target, or no longer does.
+  // An update cannot reconnect a line (the operation refuses new ends), so only the direction counts.
+  if (after.bidirectional != before->bidirectional) {
+    Relationship turned = *before;
+    turned.bidirectional = after.bidirectional;
+    if (!renumber_routes_by_ends(parsed, &turned, {}, edits)) return std::nullopt;
+  }
+  settle_edits(src, parsed.tree.comments, indent_of(src, rs.decl.from), edits);
   return merge_edits(std::move(edits));
 }
 
-/// The span of the string literal that names the relationship in a `route` statement.
-std::optional<Span> route_id_span(std::string_view src, Span hint) {
-  std::size_t open = src.find('"', hint.from);
-  if (open == std::string_view::npos || open >= hint.to) return std::nullopt;
-  for (std::size_t i = open + 1; i < hint.to; ++i) {
-    if (src[i] == '\\') {
-      ++i;
-    } else if (src[i] == '"') {
-      return Span{u32(open), u32(i + 1)};
-    }
-  }
-  return std::nullopt;
-}
+/// What became of the ends of the lines a `rewrite_routes` renames.
+enum class RouteEnds {
+  Kept,    ///< the same ends, in the same order: a route by its ends still names its line
+  Follow,  ///< the caller rewrites the ends where they are written, routes' included
+};
 
-/// Appends an edit for every `route "…"` hint that names a relationship `renamed` gives a new id;
-/// false when a hint's id cannot be found where it is written.
+/// Appends an edit for every `route` or `connector` that names a relationship `renamed` gives a new id. A
+/// new id that is a name is written as the route's name. A route by its ends (`a -> b #2`) keeps
+/// its ends while they still name the line; a route by a name that goes, its line's ends (when
+/// they are kept). False when a route cannot be rewritten here, so the caller prints the document.
 template <class Renames>
-bool rewrite_routes(std::string_view src, const ParseResult& parsed, const Renames& renamed,
-                    std::vector<TextEdit>& edits) {
+bool rewrite_routes(const ParseResult& parsed, const Renames& renamed,
+                    std::vector<TextEdit>& edits, RouteEnds ends) {
   if (renamed.empty()) return true;
   for (const auto& [view_id, vs] : parsed.source_map.views) {
     const View* view = parsed.model.views.find(view_id);
     if (!view) continue;
     for (std::size_t i = 0; i < view->hints.size() && i < vs.hints.size(); ++i) {
-      const auto* route = std::get_if<RouteHint>(&view->hints[i]);
-      if (!route) continue;
-      auto it = renamed.find(route->relationship);
-      if (it == renamed.end() || it->second == route->relationship) continue;
-      auto literal = route_id_span(src, vs.hints[i]);
-      if (!literal) return false;
-      edits.push_back({literal->from, literal->to, quote(it->second)});
+      const RelationshipId* line = hint_line(view->hints[i]);
+      if (!line) continue;
+      auto it = renamed.find(*line);
+      if (it == renamed.end() || it->second == *line) continue;
+      auto ref = vs.routes.find(i);
+      if (ref == vs.routes.end()) return false;
+      const Span& written = ref->second.ref;
+      const bool by_ends = ref->second.ends.has_value();
+      if (is_identifier(it->second)) {
+        if (!(by_ends && ends == RouteEnds::Follow)) edits.push_back({written.from, written.to, it->second});
+      } else if (!by_ends) {
+        const Relationship* named = parsed.model.relationships.find(*line);
+        if (ends != RouteEnds::Kept || !named) return false;
+        edits.push_back({written.from, written.to, route_ends(parsed.model, *named)});
+      }
     }
   }
   return true;
 }
 
 /// Edits that give relationships new ids: the `name =` in front of each line (written, rewritten
-/// or deleted; a derived id that only renumbers needs none) and the `route "…"` hints that name
-/// them.
-Plan plan_rename_relationships(std::string_view src, const ParseResult& parsed, const op::RenameRelationships& o) {
+/// or deleted; a derived id that only renumbers needs none) and the `route` hints that name them.
+Plan plan_rename_relationships(const ParseResult& parsed, const op::RenameRelationships& o) {
   const auto& map = parsed.source_map;
   std::map<std::string, std::string, std::less<>> renamed;
   std::vector<TextEdit> edits;
@@ -789,43 +1273,48 @@ Plan plan_rename_relationships(std::string_view src, const ParseResult& parsed, 
       edits.push_back({rs.source.from, rs.source.from, r.to + " = "});
     }
   }
-  if (!rewrite_routes(src, parsed, renamed, edits)) return std::nullopt;
+  if (!rewrite_routes(parsed, renamed, edits, RouteEnds::Kept)) return std::nullopt;
+  // An end or an `on` that names a renamed line names it by its new name, which it can only
+  // while the line has one.
+  for (const auto& ref : map.references) {
+    if (!ref.target.relationship) continue;
+    auto it = renamed.find(*ref.target.relationship);
+    if (it == renamed.end()) continue;
+    if (!is_identifier(it->second) || ref.count != 1) return std::nullopt;
+    const Span& part = map.parts(ref)[0];
+    edits.push_back({part.from, part.to, it->second});
+  }
+  // A style block that names a renamed relationship follows it.
+  const auto& rules = parsed.model.styles;
+  for (std::size_t i = 0; i < rules.size() && i < map.styles.size(); ++i) {
+    const auto& kind = rules[i].kind;
+    if (!names_by_id(rules[i])) continue;
+    auto it = renamed.find(*kind);
+    if (it == renamed.end() || parsed.model.elements.contains(*kind) || kind_in_use(parsed.model, *kind)) continue;
+    if (!map.styles[i].kind || !is_identifier(it->second)) return std::nullopt;
+    edits.push_back({map.styles[i].kind->from, map.styles[i].kind->to, it->second});
+  }
   return merge_edits(std::move(edits));
 }
 
 /// What a dotted reference written in `scope` names, resolved as the lowering does: from the
-/// innermost scope outwards, an element or else a port of the element before the last part.
+/// innermost scope outwards.
 std::optional<Endpoint> resolve_reference(const Model& model, const std::vector<std::string>& path,
                                           const std::vector<std::string>& scope) {
   for (std::size_t i = scope.size() + 1; i-- > 0;) {
     std::vector<std::string> full(scope.begin(), scope.begin() + static_cast<std::ptrdiff_t>(i));
     full.insert(full.end(), path.begin(), path.end());
     std::string id = join(full, ".");
-    if (model.elements.contains(id)) return Endpoint{id, std::nullopt};
-    if (full.size() > 1) {
-      std::vector<std::string> owner_path(full.begin(), full.end() - 1);
-      const Element* owner = model.elements.find(join(owner_path, "."));
-      if (owner && std::any_of(owner->ports.begin(), owner->ports.end(),
-                               [&](const Port& p) { return p.id == full.back(); }))
-        return Endpoint{owner->id, full.back()};
-    }
+    if (model.elements.contains(id)) return Endpoint{std::move(id)};
   }
   return std::nullopt;
 }
 
-/// How a declaration in `scope` refers to `end`: the shortest tail of its dotted id (and port)
+/// How a declaration in `scope` refers to `end`: the shortest tail of its dotted id
 /// that resolves to it from there, so `api` inside `shop { … }` and `shop.api` outside it.
 std::optional<std::string> reference_to(const Model& model, const std::vector<std::string>& scope,
                                         const Endpoint& end) {
-  std::vector<std::string> parts;
-  std::size_t start = 0;
-  while (true) {
-    auto dot = end.element.find('.', start);
-    parts.push_back(end.element.substr(start, dot == std::string::npos ? std::string::npos : dot - start));
-    if (dot == std::string::npos) break;
-    start = dot + 1;
-  }
-  if (end.port) parts.push_back(*end.port);
+  std::vector<std::string> parts = split_dots(end.element);
   for (std::size_t k = 1; k <= parts.size(); ++k) {
     std::vector<std::string> path(parts.end() - static_cast<std::ptrdiff_t>(k), parts.end());
     if (resolve_reference(model, path, scope) == end) return join(path, ".");
@@ -833,10 +1322,69 @@ std::optional<std::string> reference_to(const Model& model, const std::vector<st
   return std::nullopt;
 }
 
+/// Rewrites every route written by its ends (`route a -> b #2`) whose `#n` or ends change when
+/// the model's lines change: `changed` takes the place of the line with its id (reconnected, or
+/// made one-way or two-way), and the line `removed` goes. Either shifts the number of the lines
+/// between the same ends, named or not. Ends that still find the line are kept as written, short
+/// in a scoped view and in the order written; others are written by the line's name, or from its
+/// source as the view's scope reaches them. The routes of `removed` are the caller's. False when
+/// a route cannot be rewritten here.
+bool renumber_routes_by_ends(const ParseResult& parsed, const Relationship* changed, std::string_view removed,
+                             std::vector<TextEdit>& edits) {
+  RouteNumbers numbers;
+  for (const auto& line : parsed.model.relationships) {
+    if (line.id == removed) continue;
+    numbers.add(changed && line.id == changed->id ? *changed : line);
+  }
+  for (const auto& [view_id, vs] : parsed.source_map.views) {
+    const View* view = parsed.model.views.find(view_id);
+    if (!view) continue;
+    std::optional<std::vector<std::string>> scope;  // the view's, at the first moved route
+    for (std::size_t i = 0; i < view->hints.size() && i < vs.hints.size(); ++i) {
+      const RelationshipId* line = hint_line(view->hints[i]);
+      if (!line || *line == removed) continue;
+      auto ref = vs.routes.find(i);
+      if (ref == vs.routes.end()) return false;
+      const RouteSource& rs = ref->second;
+      if (!rs.ends) continue;  // by its name
+      const Relationship* before = parsed.model.relationships.find(*line);
+      if (!before) continue;
+      const Relationship& now = changed && changed->id == before->id ? *changed : *before;
+      // The written ends still find the line when they are its ends, or its far end first on a
+      // line that is still two-way.
+      const bool kept = now.source == before->source && now.target == before->target &&
+                        (!rs.reversed || (now.bidirectional && !(now.source == now.target)));
+      if (kept) {
+        const int n = rs.reversed ? numbers.back(now.id) : numbers.of(now.id);
+        if (n == rs.written_number) continue;
+        if (n == 1)
+          edits.push_back({rs.ends->to, rs.number ? rs.number->to : rs.ends->to, ""});  // the `#n` goes
+        else if (rs.number)
+          edits.push_back({rs.number->from, rs.number->to, "#" + std::to_string(n)});
+        else
+          edits.push_back({rs.ends->to, rs.ends->to, " #" + std::to_string(n)});
+        continue;
+      }
+      if (is_identifier(now.id)) {  // a named line: by its name, as print writes it
+        edits.push_back({rs.ref.from, rs.ref.to, now.id});
+        continue;
+      }
+      if (!scope) scope = view->scope ? split_dots(*view->scope) : std::vector<std::string>{};
+      auto from = reference_to(parsed.model, *scope, now.source);
+      auto to = reference_to(parsed.model, *scope, now.target);
+      if (!from || !to) return false;
+      std::string text = *from + " -> " + *to;
+      if (int n = numbers.of(now.id); n > 1) text += " #" + std::to_string(n);
+      edits.push_back({rs.ref.from, rs.ref.to, std::move(text)});
+    }
+  }
+  return true;
+}
+
 /// Rewrites the ends that moved, where they are written, and the ids that change: a name in
 /// `name = a -> b` in place, and every `route` naming a renamed relationship. Ids derived from
 /// endpoints are not written anywhere but in routes; reading the text back derives them anew.
-Plan plan_reconnect(std::string_view src, const ParseResult& parsed, const op::ReconnectRelationship& o) {
+Plan plan_reconnect(const ParseResult& parsed, const op::ReconnectRelationship& o) {
   const auto& map = parsed.source_map;
   auto found = map.relationships.find(o.id);
   const Relationship* before = parsed.model.relationships.find(o.id);
@@ -859,7 +1407,12 @@ Plan plan_reconnect(std::string_view src, const ParseResult& parsed, const op::R
       edits.push_back({r->second.id->from, r->second.id->to, to});
     }
   }
-  if (!rewrite_routes(src, parsed, o.renames, edits)) return std::nullopt;
+  // The routes by their ends: the moved line's, and those whose number the move shifts. A route
+  // by a name stays, since reconnecting keeps a name.
+  Relationship moved = *before;
+  moved.source = o.source;
+  moved.target = o.target;
+  if (!renumber_routes_by_ends(parsed, &moved, {}, edits)) return std::nullopt;
   return merge_edits(std::move(edits));
 }
 
@@ -878,15 +1431,41 @@ Plan plan_change_element_id(std::string_view src, const ParseResult& parsed, con
   auto depth = static_cast<std::size_t>(std::count(o.id.begin(), o.id.end(), '.'));
   std::vector<TextEdit> edits{{decl->second.name.from, decl->second.name.to, local}};
   std::set<std::uint32_t> seen{decl->second.name.from};
+  // Renamed to a clause's word, a group written by that name alone after the first group of an
+  // `in` would end the list there: it is written by its full id instead, a path with a `.` as
+  // print_in writes one (which writes the shortest that reads back).
+  std::vector<Span> in_clauses;
+  if (ends_a_group_list(local)) {
+    auto collect = [&](const std::vector<ClauseSource>& clauses) {
+      for (const auto& c : clauses)
+        if (c.kind == ClauseSource::Kind::In) in_clauses.push_back(c.span);
+    };
+    for (const auto& [id, e] : map.elements) collect(e.clauses);
+    for (const auto& [id, r] : map.relationships) collect(r.clauses);
+  }
+  auto after_the_first_group = [&](const Span& part) {
+    for (const auto& c : in_clauses)
+      if (c.from < part.from && part.to <= c.to) {
+        // The clause's span starts at its keyword `in`; the first group follows it and its blanks:
+        // anything written before this part is a group, resolved or not. (A hidden full id is
+        // caught by update_source's check.)
+        constexpr std::uint32_t kInLength = 2;
+        const auto next = src.find_first_not_of(" \t", c.from + kInLength);
+        return next != std::string_view::npos && next < part.from;
+      }
+    return false;
+  };
   for (const auto& ref : map.references) {
     if (!is_within(ref.target.element, o.id)) continue;
     if (ref.count > ref.path_length()) return std::nullopt;
     // The renamed part is path part `depth`; written from inside the element, it is not written.
     if (ref.path_index(0) > depth) continue;
     const Span& part = map.parts(ref)[depth - ref.path_index(0)];
-    if (seen.insert(part.from).second) edits.push_back({part.from, part.to, local});
+    const bool alone = ref.count == 1 && ref.target.element == o.id;
+    if (seen.insert(part.from).second)
+      edits.push_back({part.from, part.to, alone && after_the_first_group(part) ? o.to : local});
   }
-  if (!rewrite_routes(src, parsed, o.relationships, edits)) return std::nullopt;
+  if (!rewrite_routes(parsed, o.relationships, edits, RouteEnds::Follow)) return std::nullopt;
   return merge_edits(std::move(edits));
 }
 
@@ -913,23 +1492,30 @@ Plan plan(std::string_view src, const ParseResult& parsed, const Operation& oper
           [&](const op::ChangeElementId& o) -> Plan { return plan_change_element_id(src, parsed, o); },
           [&](const op::UpdateElement& o) -> Plan { return plan_update_element(src, parsed, o.element); },
           [&](const op::AddRelationship& o) -> Plan {
-            return Edits{insert_top_level(src, parsed, print_relationship(o.relationship))};
+            return Edits{insert_top_level(src, parsed, print_relationship(o.relationship))};  // re-indented there
           },
           [&](const op::RemoveRelationship& o) -> Plan {
             auto r = map.relationships.find(o.id);
             if (r == map.relationships.end()) return std::nullopt;
+            // The lines on it go too, and what hangs from it stays: printed again.
+            if (named_by(parsed.model, o.id)) return std::nullopt;
             std::vector<TextEdit> edits{deletion(src, r->second.decl)};
+            // A block of a name an element has too stays with the element.
+            if (!map.elements.count(o.id))
+              for (const Span& block : rules_naming(parsed, {o.id})) edits.push_back(deletion(src, block));
             for (const auto& [view_id, vs] : map.views) {
               const View* view = parsed.model.views.find(view_id);
               if (!view) continue;
               for (std::size_t i = 0; i < view->hints.size() && i < vs.hints.size(); ++i) {
-                const auto* route = std::get_if<RouteHint>(&view->hints[i]);
-                if (route && route->relationship == o.id) edits.push_back(deletion(src, vs.hints[i]));
+                const RelationshipId* line = hint_line(view->hints[i]);
+                if (line && *line == o.id) edits.push_back(deletion(src, vs.hints[i]));
               }
             }
+            // The lines after it between the same ends move up a number.
+            if (!renumber_routes_by_ends(parsed, nullptr, o.id, edits)) return std::nullopt;
             return merge_edits(std::move(edits));
           },
-          [&](const op::ReconnectRelationship& o) -> Plan { return plan_reconnect(src, parsed, o); },
+          [&](const op::ReconnectRelationship& o) -> Plan { return plan_reconnect(parsed, o); },
           [&](const op::SetRelationshipLabel& o) -> Plan {
             auto r = map.relationships.find(o.id);
             if (r == map.relationships.end()) return std::nullopt;
@@ -944,10 +1530,10 @@ Plan plan(std::string_view src, const ParseResult& parsed, const Operation& oper
           [&](const op::UpdateRelationship& o) -> Plan {
             return plan_update_relationship(src, parsed, o.relationship);
           },
-          [&](const op::RenameRelationships& o) -> Plan { return plan_rename_relationships(src, parsed, o); },
+          [&](const op::RenameRelationships& o) -> Plan { return plan_rename_relationships(parsed, o); },
           [&](const op::AddView& o) -> Plan {
             auto trimmed = trim_end(src);
-            return Edits{{u32(trimmed.size()), u32(src.size()), "\n\n" + print_view(o.view) + "\n"}};
+            return Edits{{u32(trimmed.size()), u32(src.size()), "\n\n" + print_view(o.view, parsed.model) + "\n"}};
           },
           [&](const op::RemoveView& o) -> Plan {
             auto v = map.views.find(o.id);
@@ -962,7 +1548,36 @@ Plan plan(std::string_view src, const ParseResult& parsed, const Operation& oper
           [&](const op::ReplaceView& o) -> Plan {
             auto v = map.views.find(o.view.id);
             if (v == map.views.end()) return std::nullopt;
-            return Edits{{v->second.decl.from, v->second.decl.to, print_view(o.view)}};
+            return Edits{{v->second.decl.from, v->second.decl.to, print_view(o.view, parsed.model)}};
+          },
+          [&](const op::AddScenario& o) -> Plan {
+            // A top-level one goes at the end of the model block; one in an element is reprinted.
+            auto dot = o.scenario.id.rfind('.');
+            if (dot != std::string::npos) return std::nullopt;
+            if (!map.model) return std::nullopt;
+            return Edits{insert_into_body(src, *map.model, print_scenario(o.scenario, 0))};
+          },
+          [&](const op::RemoveScenario& o) -> Plan {
+            auto s = map.scenarios.find(o.id);
+            if (s == map.scenarios.end()) return std::nullopt;
+            std::vector<TextEdit> edits{deletion(src, s->second.decl)};
+            for (const auto& v : parsed.model.views)
+              if (v.scenario && *v.scenario == o.id) {
+                auto vs = map.views.find(v.id);
+                if (vs == map.views.end()) return std::nullopt;
+                edits.push_back(deletion(src, vs->second.decl));
+              }
+            return merge_edits(std::move(edits));
+          },
+          [&](const op::ReplaceScenario& o) -> Plan {
+            auto s = map.scenarios.find(o.scenario.id);
+            if (s == map.scenarios.end()) return std::nullopt;
+            // Printed flush left, then each further line at the declaration's own indent.
+            std::string indent = indent_of(src, s->second.decl.from);
+            auto lines = split_lines(print_scenario(o.scenario, 0, &parsed.model));
+            for (std::size_t i = 1; i < lines.size(); ++i)
+              if (!lines[i].empty()) lines[i] = indent + lines[i];
+            return Edits{{s->second.decl.from, s->second.decl.to, join(lines, "\n")}};
           },
           [&](const op::SetLayout& o) -> Plan {
             auto v = map.views.find(o.view);
@@ -978,7 +1593,7 @@ Plan plan(std::string_view src, const ParseResult& parsed, const Operation& oper
             auto v = map.views.find(o.view);
             if (v == map.views.end()) return std::nullopt;
             const auto& vs = v->second;
-            std::string text = print_hint(o.hint);
+            std::string text = print_hint(o.hint, parsed.model);
             std::size_t index = o.index.value_or(vs.hints.size());
             if (index >= vs.hints.size()) return Edits{insert_into_body(src, vs.body, text)};
             const Span& next = vs.hints[index];
@@ -998,7 +1613,11 @@ Plan plan(std::string_view src, const ParseResult& parsed, const Operation& oper
             if (v == map.views.end() || !view || o.index >= v->second.hints.size() || o.index >= view->hints.size())
               return std::nullopt;
             const Span& span = v->second.hints[o.index];
-            return Edits{{span.from, span.to, replacement_hint(src, span, view->hints[o.index], o.hint)}};
+            auto ref = v->second.routes.find(o.index);
+            const std::optional<Span> written =
+                ref == v->second.routes.end() ? std::nullopt : std::optional<Span>(ref->second.ref);
+            return Edits{
+                {span.from, span.to, replacement_hint(src, span, view->hints[o.index], o.hint, parsed.model, written)}};
           },
           [&](const op::UseLibrary& o) -> Plan {
             // After the last `use`, or at the top of the file.
@@ -1027,6 +1646,7 @@ Plan plan(std::string_view src, const ParseResult& parsed, const Operation& oper
           },
           [&](const op::UpdateStyleRule& o) -> Plan { return plan_update_style(src, parsed, o.index, o.rule); },
           [&](const op::SetTheme& o) -> Plan { return plan_set_theme(src, parsed, o); },
+          [&](const op::SetNotation& o) -> Plan { return plan_set_notation(src, parsed, o); },
           [&](const op::AddTheme& o) -> Plan { return plan_add_theme(src, parsed, o.theme, o.index); },
           [&](const op::RemoveTheme& o) -> Plan {
             auto index = theme_index(parsed, o.name);
@@ -1110,7 +1730,15 @@ Plan plan_run(std::string_view src, const ParseResult& parsed, const std::vector
     if (v == parsed.source_map.views.end()) return std::nullopt;
     std::vector<std::string> lines;
     lines.reserve(end - i);
-    for (std::size_t s = i; s < end; ++s) lines.push_back(print_hint(std::get<op::AddHint>(steps[s]).hint));
+    // Worked out once for all the routes added, when one is by its ends.
+    bool by_ends = false;
+    for (std::size_t s = i; s < end && !by_ends; ++s) {
+      const RelationshipId* line = hint_line(std::get<op::AddHint>(steps[s]).hint);
+      by_ends = line && !is_identifier(*line);
+    }
+    const RouteNumbers numbers = by_ends ? RouteNumbers(parsed.model) : RouteNumbers();
+    for (std::size_t s = i; s < end; ++s)
+      lines.push_back(print_hint(std::get<op::AddHint>(steps[s]).hint, parsed.model, numbers));
     return std::vector<TextEdit>{insert_into_body(src, v->second.body, join(lines, "\n"))};
   }
   std::vector<TextEdit> edits;
@@ -1154,9 +1782,11 @@ std::vector<TextEdit> diff_edit(std::string_view before, std::string_view after)
 }
 
 Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
-                                   const ParseResult* parsed_in) {
+                                   const ParseResult* parsed_in, const ParseOptions& given) {
+  // Without options of its own, the edit is parsed as the text it patches was.
+  const ParseOptions& options = given.libraries || !parsed_in ? given : parsed_in->options;
   ParseResult own;
-  if (!parsed_in) own = parse(source);
+  if (!parsed_in) own = parse(source, options);
   const ParseResult& parsed = parsed_in ? *parsed_in : own;
 
   auto applied = apply_operation(parsed.model, op);
@@ -1164,8 +1794,26 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
   Model expected = std::move(applied->model);
 
   std::vector<Operation> steps;
-  if (const auto* batch = std::get_if<op::Batch>(&op))
-    steps = batch->operations;
+  if (const auto* batch = std::get_if<op::Batch>(&op)) {
+    // A removal in a batch is written in steps too, worked out against the model as it is there,
+    // after the steps before it. One scan first: when the model has no line on a line and nothing
+    // on one (most), and no step puts one there, no step has steps, and no model is kept.
+    if (!named_by(parsed.model, [](std::string_view) { return true; }) && !puts_on_a_line(op)) {
+      steps = batch->operations;
+    } else {
+      Model at = parsed.model;  // shares its values: a copy costs less than the parse each step does
+      for (const auto& step : batch->operations) {
+        auto cascade = cascade_steps(at, step);
+        // The whole batch applied above, and a batch applies step by step: so does each step here.
+        [[maybe_unused]] auto applied_step = apply_in_place(at, step, Inverse::Discarded);
+        if (cascade)
+          steps.insert(steps.end(), std::make_move_iterator(cascade->begin()), std::make_move_iterator(cascade->end()));
+        else
+          steps.push_back(step);
+      }
+    }
+  } else if (auto cascade = cascade_steps(parsed.model, op))
+    steps = std::move(*cascade);
   else
     steps.push_back(op);
 
@@ -1185,25 +1833,34 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
     }
     std::vector<TextEdit> run = std::move(*run_edits);
     current = apply_edits(current, run);
-    current_parse = parse(current);
+    current_parse = parse(current, options);
     if (steps.size() == 1) edits = std::move(run);
     i = end;
   }
   if (minimal) {
     if (steps.size() > 1) edits = diff_edit(source, current);
     const ParseResult& final_parse = current_parse ? *current_parse : parsed;
-    if (error_count(final_parse) > error_count(parsed) || print(final_parse.model) != print(expected))
+    // The printer writes an `on` relative to its block, so its text cannot tell a line from an
+    // element of that name: what each element is on is compared too.
+    if (error_count(final_parse) > error_count(parsed) || print(final_parse.model) != print(expected) ||
+        !same_attachments(final_parse.model, expected) || other_memberships(final_parse.model, expected))
       minimal = false;
   }
   if (!minimal) {
     current = print(expected);
-    current_parse = parse(current);
+    current_parse = parse(current, options);
+    // An edit can make a group's name read as another element where a member writes it (a rename
+    // or an added element that hides it): the text could not say the model, so it is refused.
+    if (auto why = other_memberships(current_parse->model, expected))
+      return Error{"The text could not keep this edit: " + *why};
+    if (auto why = other_attachments(current_parse->model, expected))
+      return Error{"The text could not keep this edit: " + *why};
     edits = diff_edit(source, current);
   }
   SourceUpdate out;
   out.source = std::move(current);
   out.edits = std::move(edits);
-  out.result = current_parse ? std::move(*current_parse) : parse(out.source);
+  out.result = current_parse ? std::move(*current_parse) : parse(out.source, options);
   out.model = std::move(expected);
   out.minimal = minimal;
   return out;

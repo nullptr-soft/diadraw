@@ -1,10 +1,13 @@
 #include "diadraw/model/operations.hpp"
 
+#include "diadraw/model/views.hpp"
+
 #include <algorithm>
 #include <map>
 #include <set>
 #include <string>
 #include <unordered_set>
+#include <utility>
 
 namespace dd {
 
@@ -21,18 +24,10 @@ overloaded(F...) -> overloaded<F...>;
 
 std::string quoted(std::string_view s) { return "\"" + std::string(s) + "\""; }
 
-/// `[A-Za-z_][A-Za-z0-9_]*`: one name, as a view id is written after `view`.
-bool identifier(std::string_view s) {
-  if (s.empty()) return false;
-  auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
-  if (!letter(s[0])) return false;
-  return std::all_of(s.begin(), s.end(), [&](char c) { return letter(c) || (c >= '0' && c <= '9'); });
-}
-
 /// Keys are written as `key value`, so they must be names.
 std::optional<Error> check_keys(const Style& style, std::string_view what) {
   for (const auto& [k, v] : style)
-    if (!identifier(k)) return Error{"Key " + quoted(k) + " of " + std::string(what) + " is not a name"};
+    if (!is_name(k)) return Error{"Key " + quoted(k) + " of " + std::string(what) + " is not a name"};
   return std::nullopt;
 }
 
@@ -45,6 +40,7 @@ bool any_in(const std::vector<ElementId>& ids, const IdSet& set) {
 bool mentions(const LayoutHint& hint, const IdSet& ids, const IdSet& relationships) {
   return std::visit(overloaded{
                         [&](const RouteHint& h) { return has(relationships, h.relationship); },
+                        [&](const ConnectorHint& h) { return has(relationships, h.relationship); },
                         [&](const PinHint& h) { return has(ids, h.element) || has(ids, h.reference); },
                         [&](const PinAtHint& h) { return has(ids, h.element); },
                         [&](const AlignHint& h) { return any_in(h.elements, ids); },
@@ -60,18 +56,25 @@ bool mentions(const Decoration& d, const IdSet& ids) {
 }
 
 /// Sequence steps without those that involve any of `ids`; nullopt when none do.
-std::optional<std::vector<SequenceItem>> strip_sequence(const std::vector<SequenceItem>& items,
-                                                        const IdSet& ids) {
+std::optional<std::vector<SequenceItem>> strip_steps(const std::vector<SequenceItem>& items, const IdSet& ids) {
   bool changed = false;
   std::vector<SequenceItem> out;
   out.reserve(items.size());
   for (const auto& item : items) {
     bool involved = std::visit(
         overloaded{
-            [&](const SequenceMessage& m) { return has(ids, m.from) || has(ids, m.to); },
+            [&](const SequenceMessage& m) {
+              return (m.from_end == MessageEnd::Lifeline && has(ids, m.from)) ||
+                     (m.to_end == MessageEnd::Lifeline && has(ids, m.to));
+            },
             [&](const SequenceActivation& a) { return has(ids, a.element); },
+            [&](const SequenceDestroy& d) { return has(ids, d.element); },
+            [&](const SequenceInvariant& i) { return has(ids, i.element); },
+            [&](const SequenceCoregion& c) { return has(ids, c.element); },
             [&](const SequenceNote& n) { return any_in(n.over, ids); },
             [&](const SequenceRef& r) { return any_in(r.over, ids); },
+            [&](const SequenceContinuation& c) { return any_in(c.over, ids); },
+            // Dividers, delays and frames name no element; constraints name messages.
             [&](const auto&) { return false; },
         },
         static_cast<const SequenceItem::variant&>(item));
@@ -79,10 +82,19 @@ std::optional<std::vector<SequenceItem>> strip_sequence(const std::vector<Sequen
       changed = true;
       continue;
     }
+    if (const auto* coregion = std::get_if<SequenceCoregion>(&item)) {
+      if (auto stripped = strip_steps(coregion->items, ids)) {
+        out.emplace_back(SequenceCoregion{coregion->element, std::move(*stripped)});
+        changed = true;
+      } else {
+        out.push_back(item);
+      }
+      continue;
+    }
     if (const auto* frame = std::get_if<SequenceFrame>(&item)) {
       SequenceFrame copy = *frame;
       for (auto& section : copy.sections) {
-        if (auto stripped = strip_sequence(section.items, ids)) {
+        if (auto stripped = strip_steps(section.items, ids)) {
           section.items = std::move(*stripped);
           changed = true;
         }
@@ -93,6 +105,39 @@ std::optional<std::vector<SequenceItem>> strip_sequence(const std::vector<Sequen
     }
   }
   if (!changed) return std::nullopt;
+  return out;
+}
+
+/// Whether a message in `items` (frames and coregions included) is named `name`.
+bool has_message(const std::vector<SequenceItem>& items, std::string_view name) {
+  for (const auto& item : items) {
+    if (const auto* m = std::get_if<SequenceMessage>(&item); m && m->name == name) return true;
+    if (const auto* f = std::get_if<SequenceFrame>(&item))
+      for (const auto& section : f->sections)
+        if (has_message(section.items, name)) return true;
+    if (const auto* c = std::get_if<SequenceCoregion>(&item); c && has_message(c->items, name)) return true;
+  }
+  return false;
+}
+
+/// The names of the messages in `items`, frames and coregions included.
+void message_names(const std::vector<SequenceItem>& items, std::set<std::string, std::less<>>& out) {
+  for (const auto& item : items) {
+    if (const auto* m = std::get_if<SequenceMessage>(&item); m && m->name) out.insert(*m->name);
+    if (const auto* f = std::get_if<SequenceFrame>(&item))
+      for (const auto& section : f->sections) message_names(section.items, out);
+    if (const auto* c = std::get_if<SequenceCoregion>(&item)) message_names(c->items, out);
+  }
+}
+
+/// Sequence steps without those that involve any of `ids`, and without the constraints that
+/// named a message that went with them; nullopt when no step involves them.
+std::optional<std::vector<SequenceItem>> strip_sequence(const std::vector<SequenceItem>& items, const IdSet& ids) {
+  auto out = strip_steps(items, ids);
+  if (!out) return out;
+  std::set<std::string, std::less<>> names;
+  message_names(*out, names);
+  drop_orphan_constraints(*out, names);
   return out;
 }
 
@@ -112,14 +157,11 @@ std::optional<View> strip_references(const View& view, const IdSet& ids,
   out.decorations.erase(std::remove_if(out.decorations.begin(), out.decorations.end(),
                                        [&](const auto& d) { return mentions(d, ids); }),
                         out.decorations.end());
-  std::optional<std::vector<SequenceItem>> sequence;
-  if (view.sequence) sequence = strip_sequence(*view.sequence, ids);
-  if (!sequence && out.include.size() == view.include.size() &&
+  if (out.include.size() == view.include.size() &&
       out.exclude.size() == view.exclude.size() && out.hints.size() == view.hints.size() &&
       out.decorations.size() == view.decorations.size()) {
     return std::nullopt;
   }
-  if (sequence) out.sequence = std::move(*sequence);
   return out;
 }
 
@@ -129,10 +171,19 @@ void rename_in_sequence(std::vector<SequenceItem>& items, const Rename& element)
   for (auto& item : items) {
     std::visit(overloaded{
                    [&](SequenceMessage& m) {
-                     m.from = element(m.from);
-                     m.to = element(m.to);
+                     if (m.from_end == MessageEnd::Lifeline) m.from = element(m.from);
+                     if (m.to_end == MessageEnd::Lifeline) m.to = element(m.to);
                    },
                    [&](SequenceActivation& a) { a.element = element(a.element); },
+                   [&](SequenceDestroy& d) { d.element = element(d.element); },
+                   [&](SequenceInvariant& i) { i.element = element(i.element); },
+                   [&](SequenceContinuation& c) {
+                     for (auto& id : c.over) id = element(id);
+                   },
+                   [&](SequenceCoregion& c) {
+                     c.element = element(c.element);
+                     rename_in_sequence(c.items, element);
+                   },
                    [&](SequenceNote& n) {
                      for (auto& id : n.over) id = element(id);
                    },
@@ -157,41 +208,352 @@ const View* find_view(const Model& m, std::string_view id) { return m.views.find
 
 class Applier {
  public:
-  explicit Applier(Model& m) : m_(m) {}
+  Applier(Model& m, Inverse inverse) : m_(m), inverse_(inverse) {}
+
+  /// Why a scenario's steps cannot be added: one names an element the model does not have.
+  /// Also what the language could not write back: a message's ends, `new`, and the names
+  /// constraints refer to, as lowering checks them.
+  [[nodiscard]] std::optional<std::string> steps_problem(const Scenario& s) const {
+    for (const auto& id : sequence_participants(s.steps))
+      if (!m_.elements.contains(id))
+        return "Element " + quoted(id) + " in scenario " + quoted(s.id) + " not found";
+    std::set<std::string, std::less<>> names;
+    std::vector<const std::string*> refs;
+    std::optional<std::string> why;
+    // A message's name reads as an element's or a scenario's where a constraint names it, from
+    // the scenario's scope out, as lowering resolves it.
+    auto names_an_element = [&](const std::string& name) {
+      for (std::string_view scope = s.id;;) {
+        const auto dot = scope.rfind('.');
+        scope = dot == std::string_view::npos ? std::string_view() : scope.substr(0, dot);
+        const std::string path = scope.empty() ? name : std::string(scope) + "." + name;
+        // The scenario's own id too: it is not in the model until it is added.
+        if (m_.elements.contains(path) || m_.scenarios.contains(path) || path == s.id) return true;
+        if (scope.empty()) return false;
+      }
+    };
+    // In the order the steps are written: who has taken part, and who is destroyed.
+    std::set<ElementId, std::less<>> seen, destroyed;
+    std::optional<ElementId> coregion;
+    auto take_part = [&](const std::vector<const ElementId*>& ids) {
+      for (const ElementId* id : ids)
+        if (destroyed.contains(*id)) {
+          why = "Element " + quoted(*id) + " takes part in scenario " + quoted(s.id) + " after it is destroyed";
+          return;
+        }
+      for (const ElementId* id : ids) seen.insert(*id);
+    };
+    auto all = [](const std::vector<ElementId>& v) {
+      std::vector<const ElementId*> out;
+      for (const auto& id : v) out.push_back(&id);
+      return out;
+    };
+    auto walk = [&](auto& self, const std::vector<SequenceItem>& items) -> void {
+      for (const auto& item : items) {
+        if (why) return;
+        if (const auto* m = std::get_if<SequenceMessage>(&item)) {
+          if (m->from_end == MessageEnd::Lost || m->to_end == MessageEnd::Found)
+            why = "A lost message ends at lost, and a found one starts at found";
+          else if (m->from_end != MessageEnd::Lifeline && m->to_end != MessageEnd::Lifeline)
+            why = "A message has a participant at one end at least";
+          else if (m->create && m->to_end != MessageEnd::Lifeline)
+            why = "A message creates the participant it goes to";
+          else if ((m->from_end == MessageEnd::Lifeline && (m->from == "lost" || m->from == "found")) ||
+                   (m->to_end == MessageEnd::Lifeline && (m->to == "lost" || m->to == "found")))
+            why = "An element named lost or found reads as a message's end there: rename the element";
+          else if (m->name && !is_name(*m->name))
+            why = "A message's name is a name: " + quoted(*m->name);
+          else if (m->name && is_step_word(*m->name))
+            why = quoted(*m->name) + " starts a step, so it cannot name a message: name it " + *m->name +
+                  "_msg or another name";
+          else if (m->name && names_an_element(*m->name))
+            why = quoted(*m->name) + " is an element's or a scenario's name, so it cannot name a message: name it " +
+                  *m->name + "_msg or another name";
+          else if (m->name && !names.insert(*m->name).second)
+            why = "Another message in scenario " + quoted(s.id) + " is named " + quoted(*m->name);
+          else if (m->create && (m->from == m->to || seen.contains(m->to)))
+            why = "A message creates " + quoted(m->to) + " after it takes part in scenario " + quoted(s.id);
+          else if (coregion && m->from != *coregion && m->to != *coregion)
+            why = "A message in the coregion over " + quoted(*coregion) + " is not on its lifeline";
+          else {
+            std::vector<const ElementId*> ends;
+            if (m->from_end == MessageEnd::Lifeline) ends.push_back(&m->from);
+            if (m->to_end == MessageEnd::Lifeline) ends.push_back(&m->to);
+            take_part(ends);
+          }
+        } else if (const auto* gone = std::get_if<SequenceDestroy>(&item)) {
+          take_part({&gone->element});
+          if (!why && !destroyed.insert(gone->element).second)
+            why = "Element " + quoted(gone->element) + " is destroyed twice in scenario " + quoted(s.id);
+        } else if (const auto* a = std::get_if<SequenceActivation>(&item)) {
+          take_part({&a->element});
+        } else if (const auto* n = std::get_if<SequenceNote>(&item)) {
+          take_part(all(n->over));
+        } else if (const auto* r = std::get_if<SequenceRef>(&item)) {
+          take_part(all(r->over));
+        } else if (const auto* cont = std::get_if<SequenceContinuation>(&item)) {
+          take_part(all(cont->over));
+        } else if (const auto* i = std::get_if<SequenceInvariant>(&item)) {
+          take_part({&i->element});
+        } else if (const auto* t = std::get_if<SequenceTime>(&item)) {
+          refs.push_back(&t->message);
+        } else if (const auto* d = std::get_if<SequenceDuration>(&item)) {
+          refs.push_back(&d->from);
+          refs.push_back(&d->to);
+        } else if (const auto* o = std::get_if<SequenceOrder>(&item)) {
+          if (o->before == o->after) why = "A message cannot come before itself: " + quoted(o->before);
+          refs.push_back(&o->before);
+          refs.push_back(&o->after);
+        } else if (const auto* c = std::get_if<SequenceCoregion>(&item)) {
+          take_part({&c->element});
+          std::optional<ElementId> outer = std::exchange(coregion, c->element);
+          if (!why) self(self, c->items);
+          coregion = std::move(outer);
+        } else if (const auto* f = std::get_if<SequenceFrame>(&item)) {
+          const bool one = f->frame == FrameKind::Neg || f->frame == FrameKind::Assert ||
+                           f->frame == FrameKind::Ignore || f->frame == FrameKind::Consider;
+          if (one && f->sections.size() > 1)
+            why = "A " + std::string(f->frame == FrameKind::Neg      ? "neg"
+                                     : f->frame == FrameKind::Assert ? "assert"
+                                     : f->frame == FrameKind::Ignore ? "ignore"
+                                                                     : "consider") +
+                  " frame has one section";
+          for (const auto& section : f->sections) self(self, section.items);
+        }
+      }
+    };
+    walk(walk, s.steps);
+    if (why) return why;
+    for (const std::string* r : refs)
+      if (!names.contains(*r)) return "No message is named " + quoted(*r) + " in scenario " + quoted(s.id);
+    return std::nullopt;
+  }
+
+  /// Whether an element `id` would take the name of a message of a scenario in its scope, where a
+  /// constraint naming the message would read as the element.
+  [[nodiscard]] bool names_a_message(std::string_view id) const {
+    if (m_.scenarios.empty()) return false;
+    const auto dot = id.rfind('.');
+    const std::string_view name = dot == std::string_view::npos ? id : id.substr(dot + 1);
+    const std::string_view scope = dot == std::string_view::npos ? std::string_view() : id.substr(0, dot);
+    for (const auto& sc : m_.scenarios) {
+      if (!scope.empty() && !(sc.id.size() > scope.size() && sc.id.starts_with(scope) && sc.id[scope.size()] == '.'))
+        continue;
+      if (has_message(sc.steps, name)) return true;
+    }
+    return false;
+  }
+
+  /// A port sits on its owner's edge and holds nothing, as the language says.
+  /// Only an element already in the model can hold anything: `existing` says to look.
+  std::optional<std::string> port_problem(const Element& e, bool existing) const {
+    if (e.parent)
+      if (const Element* owner = m_.elements.find(*e.parent); owner && is_port_kind(m_.kinds, owner->kind))
+        return "Port " + quoted(owner->id) + " holds nothing, so " + quoted(e.id) + " cannot be in it";
+    if (!is_port_kind(m_.kinds, e.kind)) return std::nullopt;
+    if (!e.parent) return "Port " + quoted(e.id) + " sits on an element's edge, so it needs a parent";
+    if (!e.member_of.empty()) return "Port " + quoted(e.id) + " sits on its owner's edge, so it is in no group";
+    if (!existing) return std::nullopt;
+    for (const auto& other : m_.elements)
+      if (other.parent == e.id ||
+          std::find(other.member_of.begin(), other.member_of.end(), e.id) != other.member_of.end())
+        return "Port " + quoted(e.id) + " holds nothing, and " + quoted(other.id) + " is in it";
+    for (const auto& r : m_.relationships)
+      if (std::find(r.member_of.begin(), r.member_of.end(), e.id) != r.member_of.end())
+        return "Port " + quoted(e.id) + " holds nothing, and " + quoted(r.id) + " is in it";
+    return std::nullopt;
+  }
+
+  /// Why a list of facts is not one an item can hold: each a name, once, with a value.
+  static std::optional<std::string> facts_problem(const std::string& what, const Facts& facts) {
+    for (std::size_t i = 0; i < facts.size(); ++i) {
+      const Fact& f = facts[i];
+      if (!is_name(f.name)) return what + " has a fact that is not a name: " + quoted(f.name);
+      if (is_clause_keyword(f.name)) return what + " has a fact " + quoted(f.name) + ", which is a clause of the language";
+      if (f.values.empty()) return what + " has the fact " + quoted(f.name) + " without a value";
+      for (std::size_t j = 0; j < i; ++j)
+        if (facts[j].name == f.name) return what + " has the fact " + quoted(f.name) + " twice";
+    }
+    return std::nullopt;
+  }
 
   Result<Operation> operator()(const op::AddElement& o) {
     const auto& e = o.element;
     if (m_.elements.contains(e.id)) return fail("Element ", quoted(e.id), " already exists");
+    if (m_.scenarios.contains(e.id)) return fail(quoted(e.id), " is a scenario");
+    if (names_a_message(e.id)) return fail(quoted(e.id), " is a message's name in a scenario");
+    if (auto why = takes_a_lines_name(e.id)) return *why;
     if (e.parent && !m_.elements.contains(*e.parent))
       return fail("Parent ", quoted(*e.parent), " of ", quoted(e.id), " not found");
     if (e.group && !m_.groups.contains(*e.group))
       return fail("Group ", quoted(*e.group), " of ", quoted(e.id), " not found");
-    m_.elements.set(e.id, e);
-    return Operation{op::RemoveElement{e.id}};
+    if (auto why = attachment_problem(m_, e)) return fail(*why);
+    if (auto why = facts_problem("Element " + quoted(e.id), e.facts)) return fail(*why);
+    if (auto why = membership_problem(m_, e.id, e.member_of, Member::Element)) return fail(*why);
+    if (auto why = compartments_problem(e)) return fail(*why);
+    if (auto why = port_problem(e, false)) return fail(*why);
+    // Removing the element takes the blocks that name it, so undo puts back those that were
+    // already there.
+    Element stored = e;
+    put_clause_word_first(stored.member_of);  // where the text writes it
+    m_.elements.set(e.id, std::move(stored));
+    if (inverse_ == Inverse::Discarded) return Operation{op::RemoveElement{e.id}};
+    return with_rules(op::RemoveElement{e.id}, restoring(rules_naming_one(e.id, false)));  // what it will take
   }
 
   Result<Operation> operator()(const op::RemoveElement& o) {
     if (!m_.elements.contains(o.id)) return fail("Element ", quoted(o.id), " not found");
-    // Removing an element removes its descendants and every relationship touching them.
-    auto ids = descendants_of(m_, o.id);
+    // Removing an element removes its descendants, what sits on them, and every relationship
+    // touching them.
+    auto ids = removed_with(m_, o.id);
     IdSet id_set(ids.begin(), ids.end());
-    std::vector<OrderedMap<Relationship>::Ptr> touching;
+    // The relationships touching them go, and the lines that end on those.
+    std::set<std::string, std::less<>> touching_ids;
     for (const auto& r : m_.relationships) {
-      if (has(id_set, r.source.element) || has(id_set, r.target.element))
-        touching.push_back(m_.relationships.get(r.id));
+      if (has(id_set, r.source.element) || has(id_set, r.target.element)) touching_ids.insert(r.id);
     }
-    IdSet rel_ids;
-    for (const auto& r : touching) rel_ids.insert(r->id);
+    for (auto& id : lines_on(m_, touching_ids)) touching_ids.insert(std::move(id));
+    IdSet rel_ids(touching_ids.begin(), touching_ids.end());
+    std::vector<OrderedMap<Relationship>::Ptr> touching;
+    for (const Relationship* r : ends_first(rel_ids)) touching.push_back(m_.relationships.get(r->id));
+    // What is attached to one of those relationships and stays is no longer attached.
+    std::vector<const Element*> detached = attached_to(rel_ids, id_set);
 
-    // Restore parents before children, then relationships once their endpoints exist, then views.
+    // Restore parents before children, then relationships once their endpoints exist, then what
+    // is attached to them, then views.
     std::vector<Operation> restore;
-    for (const auto& id : ids) restore.emplace_back(op::AddElement{*m_.elements.find(id)});
+    std::vector<Operation> after_relationships;
+    bool any_on = false;
+    for (const auto& id : ids) {
+      const Element* e = m_.elements.find(id);
+      any_on = any_on || e->on.has_value() || (e->on_relationship && has(rel_ids, *e->on_relationship));
+    }
+    if (!any_on) {
+      for (const auto& id : ids) restore.emplace_back(op::AddElement{*m_.elements.find(id)});
+    } else {
+      // Back in the model's order, so undo keeps it, each after its parent (a model from JSON may
+      // list a child first). An element declared before what it is attached to comes back
+      // without its `on`, which is set once that element is back.
+      std::vector<const Element*> waiting;
+      for (const auto& e : m_.elements)
+        if (has(id_set, e.id)) waiting.push_back(&e);
+      IdSet back;
+      std::vector<Operation> ons;
+      while (!waiting.empty()) {
+        std::vector<const Element*> later;
+        for (const Element* e : waiting) {
+          if (e->parent && has(id_set, *e->parent) && !has(back, *e->parent)) {
+            later.push_back(e);
+            continue;
+          }
+          if (e->on_relationship && has(rel_ids, *e->on_relationship)) {
+            // Attached to a line that comes back after the elements.
+            Element bare = *e;
+            bare.on_relationship.reset();
+            restore.emplace_back(op::AddElement{std::move(bare)});
+            after_relationships.emplace_back(op::UpdateElement{*e});
+          } else if (e->on && has(id_set, *e->on) && !has(back, *e->on)) {
+            Element bare = *e;
+            bare.on.reset();
+            restore.emplace_back(op::AddElement{std::move(bare)});
+            ons.emplace_back(op::UpdateElement{*e});
+          } else {
+            restore.emplace_back(op::AddElement{*e});
+          }
+          back.insert(e->id);
+        }
+        if (later.size() == waiting.size()) {
+          // A parent loop, which no operation makes: these go back as they are, and undo reports it.
+          for (const Element* e : later) restore.emplace_back(op::AddElement{*e});
+          break;
+        }
+        waiting = std::move(later);
+      }
+      for (auto& update : ons) restore.push_back(std::move(update));
+    }
     for (const auto& r : touching) restore.emplace_back(op::AddRelationship{*r});
+    for (auto& update : after_relationships) restore.push_back(std::move(update));
+    for (const Element* e : detached) restore.emplace_back(op::UpdateElement{*e});
+    // What is `in` a removed element leaves it. What comes back is in it again once every removed
+    // element is back: it comes back without those groups, which are set after.
+    std::vector<Operation> memberships;
+    auto outside = [&](std::vector<ElementId> groups) {
+      std::erase_if(groups, [&](const ElementId& g) { return has(id_set, g); });
+      return groups;
+    };
+    for (auto& back : restore) {
+      if (auto* add = std::get_if<op::AddElement>(&back); add && any_in(add->element.member_of, id_set)) {
+        // The whole element: this AddElement may be the copy without its `on` (above).
+        memberships.emplace_back(op::UpdateElement{*m_.elements.find(add->element.id)});
+        add->element.member_of = outside(std::move(add->element.member_of));
+      } else if (auto* line = std::get_if<op::AddRelationship>(&back); line && any_in(line->relationship.member_of, id_set)) {
+        memberships.emplace_back(op::UpdateRelationship{line->relationship});
+        line->relationship.member_of = outside(std::move(line->relationship.member_of));
+      }
+    }
+    // An element or a line that stays leaves the removed groups, and drops a fact's values that
+    // name a removed element (the fact when none is left); undo puts them back once the elements
+    // are. One pass over each, one update each.
+    auto strip_facts = [&](const Facts& facts) -> std::optional<Facts> {
+      bool names = false;
+      for (const auto& f : facts)
+        if (f.value_kind == FactValueKind::Element)
+          for (const auto& v : f.values) names = names || has(id_set, v);
+      if (!names) return std::nullopt;
+      Facts out;
+      for (const auto& f : facts) {
+        Fact kept = f;
+        if (f.value_kind == FactValueKind::Element)
+          std::erase_if(kept.values, [&](const std::string& v) { return has(id_set, v); });
+        if (!kept.values.empty()) out.push_back(std::move(kept));
+      }
+      return out;
+    };
+    struct Left {
+      std::string id;
+      std::optional<std::vector<ElementId>> member_of;
+      std::optional<Facts> facts;
+    };
+    std::vector<Left> left_elements;
+    for (const auto& e : m_.elements) {
+      if (has(id_set, e.id)) continue;
+      const bool leaves = any_in(e.member_of, id_set);
+      auto facts = strip_facts(e.facts);
+      if (!leaves && !facts) continue;
+      memberships.emplace_back(op::UpdateElement{e});
+      left_elements.push_back(
+          {e.id, leaves ? std::optional(outside(e.member_of)) : std::nullopt, std::move(facts)});
+    }
+    std::vector<Left> left_lines;
+    for (const auto& r : m_.relationships) {
+      if (has(rel_ids, r.id)) continue;
+      const bool leaves = any_in(r.member_of, id_set);
+      auto facts = strip_facts(r.facts);
+      if (!leaves && !facts) continue;
+      memberships.emplace_back(op::UpdateRelationship{r});
+      left_lines.push_back(
+          {r.id, leaves ? std::optional(outside(r.member_of)) : std::nullopt, std::move(facts)});
+    }
+    for (auto& update : memberships) restore.push_back(std::move(update));
+
+    // A scenario declared in a removed element goes with it, and the others drop the steps that
+    // involve the removed elements.
+    std::vector<Scenario> stripped_scenarios;
+    IdSet gone_scenarios;
+    for (const auto& s : m_.scenarios) {
+      if (auto dot = s.id.rfind('.'); dot != std::string::npos && has(id_set, std::string_view(s.id).substr(0, dot))) {
+        restore.emplace_back(op::AddScenario{s});
+        gone_scenarios.insert(s.id);
+      } else if (auto steps = strip_sequence(s.steps, id_set)) {
+        restore.emplace_back(op::ReplaceScenario{s});
+        stripped_scenarios.push_back({s.id, s.name, std::move(*steps)});
+      }
+    }
 
     // Views drop every reference to the removed elements; a view scoped to one goes away.
     std::vector<std::pair<std::string, std::optional<View>>> view_changes;
     for (const auto& view : m_.views) {
-      if (view.scope && has(id_set, *view.scope)) {
+      if ((view.scope && has(id_set, *view.scope)) || (view.scenario && has(gone_scenarios, *view.scenario))) {
         restore.emplace_back(op::AddView{view});
         view_changes.emplace_back(view.id, std::nullopt);
         continue;
@@ -202,8 +564,34 @@ class Applier {
       }
     }
 
+    // A style block that names a removed element or line goes with it (a name that is a kind in
+    // use stays: the block styles the kind).
+    std::vector<std::size_t> gone_rules = rules_naming(id_set, rel_ids);
+    for (auto& add : restoring(gone_rules)) restore.push_back(std::move(add));
+
+    detach(detached);
     for (const auto& id : ids) m_.elements.erase(id);
     for (const auto& r : touching) m_.relationships.erase(r->id);
+    // Only the groups and the facts change: the element may have been detached from a removed
+    // line above.
+    for (auto& left : left_elements) {
+      Element now = *m_.elements.find(left.id);
+      if (left.member_of) now.member_of = std::move(*left.member_of);
+      if (left.facts) now.facts = std::move(*left.facts);
+      m_.elements.set(left.id, std::move(now));
+    }
+    for (auto& left : left_lines) {
+      Relationship now = *m_.relationships.find(left.id);
+      if (left.member_of) now.member_of = std::move(*left.member_of);
+      if (left.facts) now.facts = std::move(*left.facts);
+      m_.relationships.set(left.id, std::move(now));
+    }
+    erase_rules(gone_rules);
+    for (const auto& id : gone_scenarios) m_.scenarios.erase(id);
+    for (auto& s : stripped_scenarios) {
+      std::string id = s.id;  // before the move: argument order is unspecified
+      m_.scenarios.set(std::move(id), std::move(s));
+    }
     for (auto& [id, change] : view_changes) {
       if (change)
         m_.views.set(id, std::move(*change));
@@ -231,13 +619,48 @@ class Applier {
     std::string_view to(o.to);
     if (to.substr(0, head.size()) != head || to.find('.', head.size()) != std::string_view::npos)
       return fail(quoted(o.to), " must keep the place of ", quoted(o.id), " in the model");
-    if (!identifier(to.substr(head.size()))) return fail(quoted(to.substr(head.size())), " is not an element name");
+    if (!is_name(to.substr(head.size()))) return fail(quoted(to.substr(head.size())), " is not an element name");
+    if (auto why = takes_a_lines_name(o.to)) return *why;
 
     // The element and its descendants, each with its new id.
     auto moved = renamed_ids(m_, o.id, o.to);
-    for (const auto& [from, now] : moved)
+    for (const auto& [from, now] : moved) {
       if (now != from && m_.elements.contains(now) && !moved.count(now))
         return fail("Element ", quoted(now), " already exists");
+      if (now != from && m_.scenarios.contains(now)) return fail(quoted(now), " is a scenario");
+      if (now != from && names_a_message(now)) return fail(quoted(now), " is a message's name in a scenario");
+    }
+    // A scenario declared in a moved element moves with it, as a child would.
+    auto scenario_id = [&](const ElementId& id) -> ElementId {
+      auto last_dot = id.rfind('.');
+      if (last_dot == std::string::npos) return id;
+      auto it = moved.find(std::string_view(id).substr(0, last_dot));
+      return it == moved.end() ? id : it->second + id.substr(last_dot);
+    };
+    std::vector<ElementId> scenario_ids;  // each scenario's id after the change, in order
+    scenario_ids.reserve(m_.scenarios.size());
+    for (const auto& s : m_.scenarios) {
+      ElementId now = scenario_id(s.id);
+      if (now != s.id && (m_.elements.contains(now) || m_.scenarios.contains(now)))
+        return fail(quoted(now), " already exists");
+      scenario_ids.push_back(std::move(now));
+    }
+    // A style block follows a renamed element only between names no element uses as a kind, so
+    // that the rename back brings it back.
+    for (const auto& [from, now] : moved) {
+      if (m_.styles.empty()) break;  // no block to keep or refuse
+      if (now == from || moved.count(now)) continue;
+      const bool now_is_kind = kind_in_use(m_, now);
+      const bool from_is_kind = kind_in_use(m_, from);
+      for (const auto& rule : m_.styles) {
+        if (!names_by_id(rule)) continue;
+        // A block of the new name would start naming the element, and leave with it on the way back.
+        if (*rule.kind == now && !now_is_kind) return fail("A style block already names ", quoted(now));
+        // The element's own block would land on a kind in use and stay there on the way back.
+        if (*rule.kind == from && !from_is_kind && now_is_kind)
+          return fail("A style block names ", quoted(from), ", and ", quoted(now), " is a kind in use");
+      }
+    }
     for (const auto& [from, now] : o.relationships) {
       if (!m_.relationships.contains(from)) return fail("Relationship ", quoted(from), " not found");
       if (now.empty()) return fail("Relationship ", quoted(from), " cannot get an empty id");
@@ -256,6 +679,18 @@ class Applier {
     };
     auto elements = [&](std::vector<ElementId>& ids) {
       for (auto& id : ids) id = element(id);
+    };
+    // Facts that name an element follow it, as `on` does.
+    auto names_moved = [&](const Facts& facts) {
+      for (const auto& f : facts)
+        if (f.value_kind == FactValueKind::Element)
+          for (const auto& v : f.values)
+            if (moved.count(v)) return true;
+      return false;
+    };
+    auto fact_elements = [&](Facts& facts) {
+      for (auto& f : facts)
+        if (f.value_kind == FactValueKind::Element) elements(f.values);
     };
     auto renamed = [](const std::map<std::string, std::string>& renames, const std::string& id) -> const std::string& {
       auto it = renames.find(id);
@@ -276,11 +711,27 @@ class Applier {
       if (copy.parent) copy.parent = renamed(o.groups, *copy.parent);
       groups.set(id, std::move(copy));
     }
+    // A top-level group renamed to a clause's word (`source`) after the first group of an `in`
+    // would end the list there, and only that name can write it: the rename is refused. A nested
+    // one is written by a longer path there instead (print_in, and the patcher).
+    auto renamed_like_a_clause = [](std::string_view shown, const std::vector<ElementId>& before,
+                                    const std::vector<ElementId>& after) -> std::optional<std::string> {
+      for (std::size_t i = 1; i < after.size(); ++i)
+        if (after[i] != before[i] && ends_a_group_list(after[i]))
+          return "Renaming a group to " + quoted(after[i]) + " would make it read as a clause in the `in` of " +
+                 quoted(shown) + ", after its first group";
+      return std::nullopt;
+    };
     OrderedMap<Relationship> relationships;
     for (const auto& r : m_.relationships) {
       const RelationshipId& id = renamed(o.relationships, r.id);
       if (relationships.contains(id)) return fail("Relationship ", quoted(id), " already exists");
-      if (id == r.id && !moved.count(r.source.element) && !moved.count(r.target.element)) {
+      const bool grouped_moved =
+          std::any_of(r.member_of.begin(), r.member_of.end(), [&](const auto& g) { return moved.count(g) > 0; });
+      // An end that is a line follows the line's new id.
+      auto line_moved = [&](const Endpoint& e) { return e.relationship && o.relationships.count(*e.relationship); };
+      if (id == r.id && !moved.count(r.source.element) && !moved.count(r.target.element) && !line_moved(r.source) &&
+          !line_moved(r.target) && !grouped_moved && !names_moved(r.facts)) {
         relationships.set(id, m_.relationships.get(r.id));
         continue;
       }
@@ -288,12 +739,21 @@ class Applier {
       copy.id = id;
       copy.source.element = element(r.source.element);
       copy.target.element = element(r.target.element);
+      fact_elements(copy.facts);
+      elements(copy.member_of);
+      if (auto why = renamed_like_a_clause(copy.id, r.member_of, copy.member_of)) return fail(*why);
+      for (Endpoint* end : {&copy.source, &copy.target})
+        if (end->relationship) end->relationship = renamed(o.relationships, *end->relationship);
       relationships.set(id, std::move(copy));
     }
     OrderedMap<Element> elements_after;
     for (const auto& e : m_.elements) {
       bool regrouped = e.group && o.groups.count(*e.group);
-      if (!moved.count(e.id) && !regrouped) {
+      const bool on_moved = (e.on && moved.count(*e.on)) ||
+                            (e.on_relationship && o.relationships.count(*e.on_relationship)) || names_moved(e.facts);
+      const bool grouped_moved =
+          std::any_of(e.member_of.begin(), e.member_of.end(), [&](const auto& g) { return moved.count(g) > 0; });
+      if (!moved.count(e.id) && !regrouped && !on_moved && !grouped_moved) {
         elements_after.set(e.id, m_.elements.get(e.id));
         continue;
       }
@@ -301,6 +761,11 @@ class Applier {
       copy.id = element(e.id);
       if (e.id == o.id && o.name) copy.name = *o.name;
       element_opt(copy.parent);
+      element_opt(copy.on);
+      fact_elements(copy.facts);
+      elements(copy.member_of);
+      if (auto why = renamed_like_a_clause(copy.id, e.member_of, copy.member_of)) return fail(*why);
+      if (copy.on_relationship) copy.on_relationship = renamed(o.relationships, *copy.on_relationship);
       if (copy.group) copy.group = renamed(o.groups, *copy.group);
       std::string id = copy.id;
       elements_after.set(std::move(id), std::move(copy));
@@ -311,10 +776,11 @@ class Applier {
       element_opt(copy.scope);
       for (auto* selectors : {&copy.include, &copy.exclude})
         for (auto& s : *selectors)
-          if (s != "*") s = element(s);
+          if (!is_wildcard_selector(s)) s = element(s);
       for (auto& hint : copy.hints) {
         std::visit(overloaded{
                        [&](RouteHint& h) { h.relationship = renamed(o.relationships, h.relationship); },
+                       [&](ConnectorHint& h) { h.relationship = renamed(o.relationships, h.relationship); },
                        [&](PinHint& h) {
                          h.element = element(h.element);
                          h.reference = element(h.reference);
@@ -325,7 +791,7 @@ class Applier {
                    },
                    hint);
       }
-      if (copy.sequence) rename_in_sequence(*copy.sequence, element);
+      if (copy.scenario) copy.scenario = scenario_id(*copy.scenario);
       for (auto& d : copy.decorations) {
         element_opt(d.reference);
         elements(d.around);
@@ -336,12 +802,41 @@ class Applier {
         views.set(v.id, std::move(copy));
     }
 
+    // A style block that names a moved element names it by its new id, unless the name is also
+    // a kind in use: the block stays with the kind. Nothing fails from here on, so the rules
+    // change in place, and only when one names a moved element.
+    for (auto& rule : m_.styles)
+      if (names_by_id(rule) && moved.count(*rule.kind) && !kind_in_use(m_, *rule.kind)) rule.kind = element(*rule.kind);
+
+    OrderedMap<Scenario> scenarios;
+    std::size_t at = 0;
+    for (const auto& s : m_.scenarios) {
+      ElementId& now = scenario_ids[at++];
+      // Most scenarios name none of the moved elements: those are shared, not copied.
+      const auto names = sequence_participants(s.steps);
+      auto is_moved = [&](const ElementId& id) { return moved.count(id) > 0; };
+      if (now == s.id && std::none_of(names.begin(), names.end(), is_moved)) {
+        scenarios.set(s.id, m_.scenarios.get(s.id));
+        continue;
+      }
+      Scenario copy = s;
+      copy.id = std::move(now);
+      rename_in_sequence(copy.steps, element);
+      if (copy == s) {
+        scenarios.set(s.id, m_.scenarios.get(s.id));
+      } else {
+        std::string id = copy.id;
+        scenarios.set(std::move(id), std::move(copy));
+      }
+    }
+
     op::ChangeElementId inverse{o.to, o.id, {}, {}, {}};
     if (o.name) inverse.name = m_.elements.find(o.id)->name;
     m_.elements = std::move(elements_after);
     m_.relationships = std::move(relationships);
     m_.groups = std::move(groups);
     m_.views = std::move(views);
+    m_.scenarios = std::move(scenarios);
     for (const auto& [from, now] : o.relationships) inverse.relationships[now] = from;
     for (const auto& [from, now] : o.groups) inverse.groups[now] = from;
     return Operation{std::move(inverse)};
@@ -351,8 +846,8 @@ class Applier {
     const Element& e = o.element;
     const Element* existing = m_.elements.find(e.id);
     if (!existing) return fail("Element ", quoted(e.id), " not found");
-    if (e.parent != existing->parent || e.group != existing->group || e.ports != existing->ports)
-      return fail("Updating ", quoted(e.id), " cannot move it or change its ports");
+    if (e.parent != existing->parent || e.group != existing->group)
+      return fail("Updating ", quoted(e.id), " cannot move it");
     if (!is_qualified_name(e.kind)) return fail("Kind ", quoted(e.kind), " of ", quoted(e.id), " is not a name");
     if (e.shape && !is_qualified_name(*e.shape))
       return fail("Shape ", quoted(*e.shape), " of ", quoted(e.id), " is not a name");
@@ -360,8 +855,16 @@ class Applier {
       if (tag.empty()) return fail("Element ", quoted(e.id), " has an empty tag");
     if (e.style)
       if (auto why = inline_style_problem(*e.style)) return fail("Element ", quoted(e.id), ": ", *why);
+    if (auto why = attachment_problem(m_, e)) return fail(*why);
+    if (auto why = facts_problem("Element " + quoted(e.id), e.facts)) return fail(*why);
+    if (auto why = membership_problem(m_, e.id, e.member_of, Member::Element)) return fail(*why);
+    if (auto why = compartments_problem(e)) return fail(*why);
+    if (e.kind != existing->kind || e.member_of != existing->member_of)
+      if (auto why = port_problem(e, e.kind != existing->kind)) return fail(*why);
     Operation inverse = op::UpdateElement{*existing};
-    m_.elements.set(e.id, e);
+    Element stored = e;
+    put_clause_word_first(stored.member_of);  // where the text writes it
+    m_.elements.set(e.id, std::move(stored));
     return inverse;
   }
 
@@ -369,15 +872,24 @@ class Applier {
     const auto& r = o.relationship;
     if (m_.relationships.contains(r.id))
       return fail("Relationship ", quoted(r.id), " already exists");
-    if (auto bad = check_endpoints(r.id, r.source, r.target)) return *bad;
-    m_.relationships.set(r.id, r);
-    return Operation{op::RemoveRelationship{r.id}};
+    if (m_.elements.contains(r.id))
+      return fail(quoted(r.id), " is an element's id, so it cannot name a line: name the line otherwise");
+    if (auto bad = check_endpoints(r.id, r.source, r.target, false)) return *bad;
+    if (r.kind && !is_dotted_name(*r.kind))
+      return fail("Kind ", quoted(*r.kind), " of relationship ", quoted(r.id), " is not a name");
+    if (auto why = facts_problem("Relationship " + quoted(r.id), r.facts)) return fail(*why);
+    if (auto why = membership_problem(m_, r.id, r.member_of, Member::Line)) return fail(*why);
+    Relationship stored = r;
+    put_clause_word_first(stored.member_of);  // where the text writes it
+    m_.relationships.set(r.id, std::move(stored));
+    if (inverse_ == Inverse::Discarded) return Operation{op::RemoveRelationship{r.id}};
+    return with_rules(op::RemoveRelationship{r.id}, restoring(rules_naming_one(r.id, true)));
   }
 
   Result<Operation> operator()(const op::ReconnectRelationship& o) {
     const Relationship* existing = m_.relationships.find(o.id);
     if (!existing) return fail("Relationship ", quoted(o.id), " not found");
-    if (auto bad = check_endpoints(o.id, o.source, o.target)) return *bad;
+    if (auto bad = check_endpoints(o.id, o.source, o.target, true)) return *bad;
     auto renamed = [&](const RelationshipId& id) {
       auto it = o.renames.find(id);
       return it == o.renames.end() ? id : it->second;
@@ -408,17 +920,17 @@ class Applier {
     op::ReconnectRelationship inverse{renamed(o.id), existing->source, existing->target, {}};
     for (const auto& [from, to] : o.renames)
       if (from != to) inverse.renames[to] = from;
-    // Routes follow their relationships.
+    // Routes and connectors follow their relationships.
     std::vector<View> rerouted;
     if (!o.renames.empty()) {
       for (const auto& view : m_.views) {
         View copy = view;
         bool changed = false;
         for (auto& hint : copy.hints)
-          if (auto* route = std::get_if<RouteHint>(&hint)) {
-            RelationshipId id = renamed(route->relationship);
-            if (id != route->relationship) {
-              route->relationship = std::move(id);
+          if (RelationshipId* line = hint_line(hint)) {
+            RelationshipId id = renamed(*line);
+            if (id != *line) {
+              *line = std::move(id);
               changed = true;
             }
           }
@@ -426,6 +938,7 @@ class Applier {
       }
     }
     m_.relationships = std::move(relationships);
+    if (!o.renames.empty()) follow_line_renames(renamed);
     for (auto& v : rerouted) {
       std::string id = v.id;
       m_.views.set(std::move(id), std::move(v));
@@ -436,10 +949,19 @@ class Applier {
   Result<Operation> operator()(const op::RemoveRelationship& o) {
     auto existing = m_.relationships.get(o.id);
     if (!existing) return fail("Relationship ", quoted(o.id), " not found");
-    // Routes for the relationship go with it.
-    std::vector<Operation> restore{op::AddRelationship{*existing}};
+    // The lines that end on it go with it, and what is attached to it is no longer attached.
     IdSet none;
     IdSet rel{o.id};
+    for (auto& id : lines_on(m_, {o.id})) rel.insert(std::move(id));
+    std::vector<Operation> restore;
+    std::vector<OrderedMap<Relationship>::Ptr> gone;
+    for (const Relationship* r : ends_first(rel)) {
+      restore.emplace_back(op::AddRelationship{*r});
+      gone.push_back(m_.relationships.get(r->id));
+    }
+    std::vector<const Element*> detached = attached_to(rel, none);
+    for (const Element* e : detached) restore.emplace_back(op::UpdateElement{*e});
+    // Routes and connectors for the relationships go with them.
     std::vector<View> stripped_views;
     for (const auto& view : m_.views) {
       if (auto stripped = strip_references(view, none, rel)) {
@@ -447,7 +969,11 @@ class Applier {
         stripped_views.push_back(std::move(*stripped));
       }
     }
-    m_.relationships.erase(o.id);
+    std::vector<std::size_t> gone_rules = rules_naming(none, rel);
+    for (auto& add : restoring(gone_rules)) restore.push_back(std::move(add));
+    detach(detached);
+    for (const auto& r : gone) m_.relationships.erase(r->id);
+    erase_rules(gone_rules);
     for (auto& v : stripped_views) {
       std::string id = v.id;  // before the move: argument order is unspecified
       m_.views.set(std::move(id), std::move(v));
@@ -474,10 +1000,16 @@ class Applier {
     if (r.implied) return fail("Relationship ", quoted(r.id), " cannot be implied in a model");
     for (const auto& tag : r.tags)
       if (tag.empty()) return fail("Relationship ", quoted(r.id), " has an empty tag");
+    if (r.kind && !is_dotted_name(*r.kind))
+      return fail("Kind ", quoted(*r.kind), " of relationship ", quoted(r.id), " is not a name");
     if (r.style)
       if (auto why = inline_style_problem(*r.style)) return fail("Relationship ", quoted(r.id), ": ", *why);
+    if (auto why = facts_problem("Relationship " + quoted(r.id), r.facts)) return fail(*why);
+    if (auto why = membership_problem(m_, r.id, r.member_of, Member::Line)) return fail(*why);
     Operation inverse = op::UpdateRelationship{*existing};
-    m_.relationships.set(r.id, r);
+    Relationship stored = r;
+    put_clause_word_first(stored.member_of);  // where the text writes it
+    m_.relationships.set(r.id, std::move(stored));
     return inverse;
   }
 
@@ -488,18 +1020,61 @@ class Applier {
       if (r.to.empty()) return fail("Relationship ", quoted(r.from), " needs an id");
       if (!renamed.emplace(r.from, r.to).second) return fail("Relationship ", quoted(r.from), " is renamed twice");
     }
+    // An element's name wins over a line's, and a line that a line ends on, or that an element is
+    // on, is named there: it keeps a name.
+    for (const auto& [from, now] : renamed) {
+      if (m_.elements.contains(now))
+        return fail(quoted(now), " is an element's id, so it cannot name a line: name the line otherwise");
+      if (!is_name(now))
+        if (auto by = named_by(m_, from))
+          return fail("Relationship ", quoted(from), " is named by ", quoted(*by),
+                      ": the line keeps a name while something names it");
+    }
+    // An element on a renamed line still reaches it by the new name, in the block it is declared in.
+    for (const auto& e : m_.elements)
+      if (e.on_relationship)
+        if (auto it = renamed.find(*e.on_relationship); it != renamed.end())
+          if (auto other = element_named_instead(m_, e.id, it->second))
+            return fail("Element ", quoted(e.id), " is on ", quoted(it->first), ", and in its block ",
+                        quoted(it->second), " names ", quoted(*other), ": name the line otherwise");
     std::set<std::string, std::less<>> taken;
     for (const auto& rel : m_.relationships) {
       auto it = renamed.find(rel.id);
       const std::string& id = it == renamed.end() ? rel.id : it->second;
       if (!taken.insert(id).second) return fail("Relationship ", quoted(id), " already exists");
     }
+    // A style block follows a renamed relationship, as it follows an element (between names no
+    // item uses as a kind).
+    for (const auto& [from, now] : renamed) {
+      // A block of a name an element has too stays with the element.
+      const bool from_is_kind = kind_in_use(m_, from) || m_.elements.contains(from);
+      // A block landing on a kind in use would style that too, and stay with it on the way back.
+      // (No line takes an element's id: refused above.)
+      const bool now_is_kind = kind_in_use(m_, now);
+      for (const auto& rule : m_.styles) {
+        if (!names_by_id(rule)) continue;
+        if (*rule.kind == now && !renamed.count(now) && !now_is_kind)
+          return fail("A style block already names ", quoted(now));
+        if (*rule.kind != from || from_is_kind) continue;
+        // The line's own block follows it only to a name a block can have, and not onto an
+        // element or a kind in use.
+        if (!is_dotted_name(now))
+          return fail("A style block names ", quoted(from), ": the line keeps a name while it has a style");
+        if (now_is_kind)
+          return fail("A style block names ", quoted(from), ", and ", quoted(now), " is a kind in use");
+      }
+    }
+    for (auto& rule : m_.styles)
+      if (names_by_id(rule))
+        if (auto it = renamed.find(*rule.kind);
+            it != renamed.end() && !m_.elements.contains(*rule.kind) && !kind_in_use(m_, *rule.kind))
+          rule.kind = it->second;
     // Rebuilt in the same order: the order is the declaration order, which derived ids count on.
     OrderedMap<Relationship> relationships;
     for (const auto& rel : m_.relationships) {
       auto it = renamed.find(rel.id);
       if (it == renamed.end()) {
-        relationships.set(rel.id, rel);
+        relationships.set(rel.id, m_.relationships.get(rel.id));  // unchanged: the value is shared
         continue;
       }
       Relationship moved = rel;
@@ -507,14 +1082,18 @@ class Applier {
       relationships.set(it->second, std::move(moved));
     }
     m_.relationships = std::move(relationships);
+    follow_line_renames([&](const RelationshipId& id) -> RelationshipId {
+      auto it = renamed.find(id);
+      return it == renamed.end() ? id : it->second;
+    });
     for (const auto& view : m_.views) {
       bool changed = false;
       View updated = view;
       for (auto& hint : updated.hints) {
-        auto* route = std::get_if<RouteHint>(&hint);
-        if (!route) continue;
-        if (auto it = renamed.find(route->relationship); it != renamed.end()) {
-          route->relationship = it->second;
+        RelationshipId* line = hint_line(hint);
+        if (!line) continue;
+        if (auto it = renamed.find(*line); it != renamed.end()) {
+          *line = it->second;
           changed = true;
         }
       }
@@ -551,11 +1130,20 @@ class Applier {
     return inverse;
   }
 
+  /// What is wrong with what a view is of: a scope or a scenario that does not exist, or both.
+  [[nodiscard]] std::optional<Error> bad_view_target(const View& v) const {
+    if (v.scope && !m_.elements.contains(*v.scope))
+      return fail("Scope ", quoted(*v.scope), " of view ", quoted(v.id), " not found");
+    if (v.scenario && !m_.scenarios.contains(*v.scenario))
+      return fail("Scenario ", quoted(*v.scenario), " of view ", quoted(v.id), " not found");
+    if (v.scope && v.scenario) return fail("View ", quoted(v.id), " is of a scenario and of an element");
+    return std::nullopt;
+  }
+
   Result<Operation> operator()(const op::AddView& o) {
     const auto& v = o.view;
     if (m_.views.contains(v.id)) return fail("View ", quoted(v.id), " already exists");
-    if (v.scope && !m_.elements.contains(*v.scope))
-      return fail("Scope ", quoted(*v.scope), " of view ", quoted(v.id), " not found");
+    if (auto bad = bad_view_target(v)) return *bad;
     m_.views.set(v.id, v);
     return Operation{op::RemoveView{v.id}};
   }
@@ -571,7 +1159,7 @@ class Applier {
   Result<Operation> operator()(const op::RenameView& o) {
     if (!m_.views.contains(o.id)) return fail("View ", quoted(o.id), " not found");
     // The id is written bare after `view`, so it must read back as one name.
-    if (!identifier(o.to)) return fail(quoted(o.to), " is not a view name");
+    if (!is_name(o.to)) return fail(quoted(o.to), " is not a view name");
     if (o.to != o.id && m_.views.contains(o.to)) return fail("View ", quoted(o.to), " already exists");
     View renamed = *m_.views.find(o.id);
     renamed.id = o.to;
@@ -583,8 +1171,7 @@ class Applier {
   Result<Operation> operator()(const op::ReplaceView& o) {
     const View* existing = find_view(m_, o.view.id);
     if (!existing) return fail("View ", quoted(o.view.id), " not found");
-    if (o.view.scope && !m_.elements.contains(*o.view.scope))
-      return fail("Scope ", quoted(*o.view.scope), " of view ", quoted(o.view.id), " not found");
+    if (auto bad = bad_view_target(o.view)) return *bad;
     Operation inverse = op::ReplaceView{*existing};
     m_.views.set(o.view.id, o.view);
     return inverse;
@@ -641,6 +1228,8 @@ class Applier {
     if (std::any_of(uses.begin(), uses.end(),
                     [&](const LibraryUse& u) { return u.alias == o.use.alias; }))
       return fail("Library alias ", quoted(o.use.alias), " is already in use");
+    if (o.use.alias == kTagKeyword || o.use.alias == kRelationshipBase)
+      return fail("Library alias ", quoted(o.use.alias), " is a keyword in a selector");
     std::size_t at = std::min(o.index.value_or(uses.size()), uses.size());
     uses.insert(uses.begin() + static_cast<std::ptrdiff_t>(at), o.use);
     m_.libraries = std::move(uses);
@@ -700,6 +1289,18 @@ class Applier {
     return inverse;
   }
 
+  Result<Operation> operator()(const op::SetNotation& o) {
+    if (o.notation && !is_library_ref(*o.notation))
+      return fail("Notation ", quoted(*o.notation), " is not a library's notation (alias.name)");
+    const View* view = m_.views.find(o.view);
+    if (!view) return fail("View ", quoted(o.view), " not found");
+    Operation inverse = op::SetNotation{o.view, view->notation};
+    View updated = *view;
+    updated.notation = o.notation;
+    m_.views.set(o.view, std::move(updated));
+    return inverse;
+  }
+
   Result<Operation> operator()(const op::AddTheme& o) {
     if (auto err = check(o.theme)) return *err;
     if (find_theme(o.theme.name)) return fail("Theme ", quoted(o.theme.name), " is already declared");
@@ -723,6 +1324,44 @@ class Applier {
     if (auto err = check(o.theme)) return *err;
     Operation inverse = op::UpdateTheme{*it};
     *it = o.theme;
+    return inverse;
+  }
+
+  Result<Operation> operator()(const op::AddScenario& o) {
+    const Scenario& s = o.scenario;
+    if (!is_dotted_name(s.id)) return fail(quoted(s.id), " is not a scenario name");
+    if (m_.scenarios.contains(s.id)) return fail("Scenario ", quoted(s.id), " already exists");
+    if (m_.elements.contains(s.id)) return fail(quoted(s.id), " is an element");
+    if (names_a_message(s.id)) return fail(quoted(s.id), " is a message's name in a scenario");
+    if (auto dot = s.id.rfind('.'); dot != std::string::npos && !m_.elements.contains(s.id.substr(0, dot)))
+      return fail("Parent ", quoted(s.id.substr(0, dot)), " of scenario ", quoted(s.id), " not found");
+    if (auto why = steps_problem(s)) return fail(*why);
+    m_.scenarios.set(s.id, s);
+    return Operation{op::RemoveScenario{s.id}};
+  }
+
+  Result<Operation> operator()(const op::RemoveScenario& o) {
+    const Scenario* existing = m_.scenarios.find(o.id);
+    if (!existing) return fail("Scenario ", quoted(o.id), " not found");
+    // The views that draw it go first on the way out, and come back after it.
+    std::vector<Operation> restore{op::AddScenario{*existing}};
+    std::vector<ViewId> drawing;
+    for (const auto& v : m_.views)
+      if (v.scenario && *v.scenario == o.id) {
+        restore.emplace_back(op::AddView{v});
+        drawing.push_back(v.id);
+      }
+    for (const auto& id : drawing) m_.views.erase(id);
+    m_.scenarios.erase(o.id);
+    return one_or_batch(std::move(restore));
+  }
+
+  Result<Operation> operator()(const op::ReplaceScenario& o) {
+    const Scenario* existing = m_.scenarios.find(o.scenario.id);
+    if (!existing) return fail("Scenario ", quoted(o.scenario.id), " not found");
+    if (auto why = steps_problem(o.scenario)) return fail(*why);
+    Operation inverse = op::ReplaceScenario{*existing};
+    m_.scenarios.set(o.scenario.id, o.scenario);
     return inverse;
   }
 
@@ -754,48 +1393,196 @@ class Applier {
 
   static std::optional<Error> check(const ThemeDef& theme) {
     std::string what = "theme " + quoted(theme.name);
-    if (!identifier(theme.name))
+    if (!is_name(theme.name))
       return Error{"Theme name " + quoted(theme.name) + " is not a name"};
     if (theme.base && !is_qualified_name(*theme.base))
       return Error{"Theme " + quoted(*theme.base) + " that " + what + " extends is not a name"};
     if (theme.base && *theme.base == theme.name) return Error{"Theme " + quoted(theme.name) + " extends itself"};
     if (auto err = check_keys(theme.values, what)) return err;
-    for (const auto& [kind, look] : theme.nodes) {
-      if (!identifier(kind))
-        return Error{"Node " + quoted(kind) + " of " + what + " is not a name"};
-      if (auto err = check_keys(look, what)) return err;
+    for (const auto& rule : theme.rules) {
+      if (auto err = style_rule_problem(rule)) return err;
+      // A theme colours what a document draws; the shape is the document's.
+      if (rule.style.find("shape")) return Error{"A rule of " + what + " sets a shape"};
     }
     return std::nullopt;
   }
 
-  /// An error when an end names a missing element or port.
-  std::optional<Error> check_endpoints(const RelationshipId& id, const Endpoint& source, const Endpoint& target) {
-    for (const Endpoint* end : {&source, &target}) {
-      const Element* el = m_.elements.find(end->element);
-      if (!el) return fail("Endpoint ", quoted(end->element), " of ", quoted(id), " not found");
-      if (end->port &&
-          std::none_of(el->ports.begin(), el->ports.end(),
-                       [&](const Port& p) { return p.id == *end->port; }))
-        return fail("Port ", quoted(end->element + "." + *end->port), " not found");
+  /// Points each end that is a line, and each element attached to a line, at the line's id
+  /// after `renamed`.
+  template <typename Renamed>
+  void follow_line_renames(const Renamed& renamed) {
+    std::vector<Relationship> lines;
+    for (const auto& r : m_.relationships) {
+      if (!r.source.relationship && !r.target.relationship) continue;
+      Relationship copy = r;
+      for (Endpoint* end : {&copy.source, &copy.target})
+        if (end->relationship) end->relationship = renamed(*end->relationship);
+      if (copy != r) lines.push_back(std::move(copy));
+    }
+    for (auto& r : lines) {
+      std::string id = r.id;  // before the move: argument order is unspecified
+      m_.relationships.set(std::move(id), std::move(r));
+    }
+    std::vector<Element> attached;
+    for (const auto& e : m_.elements)
+      if (e.on_relationship) {
+        RelationshipId now = renamed(*e.on_relationship);
+        if (now == *e.on_relationship) continue;
+        attached.push_back(e);
+        attached.back().on_relationship = std::move(now);
+      }
+    for (auto& e : attached) {
+      std::string id = e.id;
+      m_.elements.set(std::move(id), std::move(e));
+    }
+  }
+
+  /// An error when an element would take a line's name: the text names one thing by a name, and
+  /// an element's name wins over a line's, in the blocks it is declared in too. (A derived id,
+  /// `a->b`, is never an element's.)
+  std::optional<Error> takes_a_lines_name(std::string_view id) const {
+    auto clash = [&](std::string_view line) {
+      return fail(quoted(line), " is a line's name, so it cannot name an element: give the element another name");
+    };
+    if (m_.relationships.contains(id)) return clash(id);
+    // `s.enrol` beside an element of `s` that is on the line `enrol`: there `on enrol` would name it.
+    if (auto dot = id.rfind('.'); dot != std::string_view::npos) {
+      std::string_view line = id.substr(dot + 1);
+      if (!m_.relationships.contains(line)) return std::nullopt;
+      const std::string_view block = id.substr(0, dot + 1);
+      for (const auto& e : m_.elements)
+        if (e.on_relationship && *e.on_relationship == line && e.id.starts_with(block))
+          return fail(quoted(id), " cannot name an element: ", quoted(e.id), " is on the line ", quoted(line),
+                      ", which `on ", line, "` would no longer name in their block");
     }
     return std::nullopt;
+  }
+
+  /// `ids` in the model's order, each after the relationships it ends on.
+  std::vector<const Relationship*> ends_first(const IdSet& ids) const {
+    return dd::ends_first(m_, [&](std::string_view id) { return has(ids, id); });
+  }
+
+  /// The elements attached to one of the relationships `ids`, other than those in `removed`.
+  std::vector<const Element*> attached_to(const IdSet& ids, const IdSet& removed) const {
+    std::vector<const Element*> out;
+    for (const auto& e : m_.elements)
+      if (e.on_relationship && has(ids, *e.on_relationship) && !has(removed, e.id)) out.push_back(&e);
+    return out;
+  }
+
+  /// Takes each of `elements` off the relationship it is attached to.
+  void detach(const std::vector<const Element*>& elements) {
+    std::vector<Element> bare;
+    bare.reserve(elements.size());
+    for (const Element* e : elements) {
+      bare.push_back(*e);
+      bare.back().on_relationship.reset();
+    }
+    for (auto& e : bare) {
+      std::string id = e.id;  // before the move: argument order is unspecified
+      m_.elements.set(std::move(id), std::move(e));
+    }
+  }
+
+  /// An error when an end names a missing element, or a relationship that is missing, is this
+  /// one, or ends on this one.
+  /// `existing`: the line is in the model already, so an end can lead back to it. A new one's
+  /// cannot: every end names a line there, and none names the new id.
+  std::optional<Error> check_endpoints(const RelationshipId& id, const Endpoint& source, const Endpoint& target,
+                                       bool existing) {
+    for (const Endpoint* end : {&source, &target}) {
+      if (end->relationship) {
+        if (!end->element.empty())
+          return fail("An end of ", quoted(id), " names a relationship and an element");
+        if (!m_.relationships.contains(*end->relationship))
+          return fail("Relationship ", quoted(*end->relationship), " at an end of ", quoted(id), " not found");
+        if (!is_line_name(*end->relationship))
+          return fail("Relationship ", quoted(*end->relationship), " at an end of ", quoted(id),
+                      " has no name; only a named line (name = a -> b) can be an end");
+        if (m_.elements.contains(*end->relationship))
+          return fail(quoted(*end->relationship), " is an element's id, so it cannot name a line at an end of ",
+                      quoted(id));
+        if (existing && ends_on(m_, *end->relationship, id))
+          return fail("Relationship ", quoted(id), " cannot end on itself or on a line that ends on it");
+        continue;
+      }
+      if (!m_.elements.contains(end->element))
+        return fail("Endpoint ", quoted(end->element), " of ", quoted(id), " not found");
+    }
+    return std::nullopt;
+  }
+
+  /// The style blocks, in order, that name one of these elements or relationships by id (and not
+  /// a kind in use, which the block styles instead).
+  std::vector<std::size_t> rules_naming(const IdSet& elements, const IdSet& relationships) const {
+    std::vector<std::size_t> out;
+    for (std::size_t i = 0; i < m_.styles.size(); ++i) {
+      const auto& kind = m_.styles[i].kind;
+      // A line's name that an element has too names the element: the block stays with it.
+      if (names_by_id(m_.styles[i]) && (has(elements, *kind) || (has(relationships, *kind) && !m_.elements.contains(*kind))) &&
+          !kind_in_use(m_, *kind))
+        out.push_back(i);
+    }
+    return out;
+  }
+  /// rules_naming for one element or line (`line`), comparing names directly: no sets to build.
+  std::vector<std::size_t> rules_naming_one(const std::string& id, bool line) const {
+    std::vector<std::size_t> out;
+    if (line && m_.elements.contains(id)) return out;
+    for (std::size_t i = 0; i < m_.styles.size(); ++i)
+      if (names_by_id(m_.styles[i]) && m_.styles[i].kind == id) out.push_back(i);
+    if (!out.empty() && kind_in_use(m_, id)) out.clear();
+    return out;
+  }
+  /// The operations that put these blocks back where they are, in order.
+  std::vector<Operation> restoring(const std::vector<std::size_t>& indices) const {
+    std::vector<Operation> out;
+    out.reserve(indices.size());
+    for (std::size_t i : indices) out.emplace_back(op::AddStyleRule{m_.styles[i], i});
+    return out;
+  }
+  /// `remove`, then the blocks it takes that were there before: the exact inverse of an add.
+  static Operation with_rules(Operation remove, std::vector<Operation> restore) {
+    if (restore.empty()) return remove;
+    restore.insert(restore.begin(), std::move(remove));
+    return op::Batch{std::move(restore)};
+  }
+  /// Erases the rules at `indices` (ascending) in one pass.
+  void erase_rules(const std::vector<std::size_t>& indices) {
+    if (indices.empty()) return;
+    std::size_t out = indices.front(), next = 0;
+    for (std::size_t i = indices.front(); i < m_.styles.size(); ++i) {
+      if (next < indices.size() && indices[next] == i) {
+        ++next;
+        continue;
+      }
+      if (out != i) m_.styles[out] = std::move(m_.styles[i]);
+      ++out;
+    }
+    m_.styles.erase(m_.styles.begin() + static_cast<std::ptrdiff_t>(out), m_.styles.end());
   }
 
   Model& m_;
+  Inverse inverse_;
 };
 
 }  // namespace
 
-Result<Operation> apply_in_place(Model& model, const Operation& operation) {
-  Applier applier(model);
+Result<Operation> apply_in_place(Model& model, const Operation& operation, Inverse inverse) {
+  Applier applier(model, inverse);
   return std::visit(applier, static_cast<const Operation::variant&>(operation));
 }
 
+bool is_line_name(std::string_view s) { return is_name(s); }
+
 bool is_qualified_name(std::string_view s) {
   auto dot = s.find('.');
-  if (dot == std::string_view::npos) return identifier(s);
-  return identifier(s.substr(0, dot)) && identifier(s.substr(dot + 1));
+  if (dot == std::string_view::npos) return is_name(s);
+  return is_name(s.substr(0, dot)) && is_name(s.substr(dot + 1));
 }
+
+bool is_library_ref(std::string_view s) { return s.find('.') != std::string_view::npos && is_qualified_name(s); }
 
 std::optional<std::string> inline_style_problem(const Style& style) {
   for (const auto& [k, v] : style) {
@@ -807,12 +1594,108 @@ std::optional<std::string> inline_style_problem(const Style& style) {
 }
 
 std::optional<Error> style_rule_problem(const StyleRule& rule) {
-  if (rule.target == StyleTarget::Relationships && rule.kind)
-    return Error{"A relationship style block cannot name a kind"};
-  if (rule.kind && (!identifier(*rule.kind) || *rule.kind == "relationship" || *rule.kind == "tag"))
+  if (rule.kind && (!is_dotted_name(*rule.kind) || *rule.kind == kRelationshipBase || *rule.kind == kTagKeyword))
     return Error{"Kind " + quoted(*rule.kind) + " of a style block is not a name"};
+  if (const std::string* shape = rule.style.find("shape"); shape && !is_dotted_name(*shape))
+    return Error{"Shape " + quoted(*shape) + " of a style block is not a name"};
   if (rule.tag && rule.tag->empty()) return Error{"A style block has an empty tag"};
   return check_keys(rule.style, "a style block");
+}
+
+namespace {
+/// A group the printer moves first (put_clause_word_first): a top-level one named like a clause.
+bool is_top_level_clause_word(const ElementId& group) { return ends_a_group_list(group); }
+}  // namespace
+
+std::optional<std::string> membership_problem(const Model& model, std::string_view id,
+                                              const std::vector<ElementId>& member_of, Member member) {
+  const bool element = member == Member::Element;
+  for (auto it = member_of.begin(); it != member_of.end(); ++it) {
+    const ElementId& group = *it;
+    if (element && is_within(id, group))
+      return "Element " + quoted(id) + " cannot be in itself or in what contains it";
+    if (element && is_within(group, id))
+      return "Element " + quoted(id) + " cannot be in what it contains";
+    const Element* g = model.elements.find(group);
+    if (!g) return "Element " + quoted(group) + " that " + quoted(id) + " is in not found";
+    if (is_port_kind(model.kinds, g->kind)) return "Port " + quoted(group) + " holds nothing, so " + quoted(id) + " cannot be in it";
+    if (std::find(member_of.begin(), it, group) != it)
+      return quoted(id) + " is in " + quoted(group) + " twice";
+    // After the first group, one written like a clause is written by a longer path (print_in): only
+    // two whose full ids are such words (top-level groups) cannot both be written.
+    if (is_top_level_clause_word(group))
+      if (auto first = std::find_if(member_of.begin(), it, is_top_level_clause_word); first != it)
+        return "Only one of " + quoted(*first) + " and " + quoted(group) + " can be written in the `in` of " +
+               quoted(id) + ": the other would read as a clause";
+    // A nested one whose every longer path an element in the member's scope takes cannot be
+    // written after the first group either (`p.source` from a block holding a `p.source` of its
+    // own). The first group is the top-level clause-word one when there is one (print_in).
+    if (element && !is_top_level_clause_word(group) && ends_a_group_list(last_name(group))) {
+      const auto member_dot = id.rfind('.');
+      const auto prefixes =
+          scope_prefixes(member_dot == std::string_view::npos ? std::string_view() : id.substr(0, member_dot));
+      // No name at all reads back to it: no order helps.
+      if (resolve_in_scope(model, prefixes, name_in_scope(model, prefixes, group, NameUse::Reference)) != group)
+        return quoted(group) + " cannot be written in the `in` of " + quoted(id) +
+               ": no name reads back to it there, so rename it or what takes its name";
+      const auto top = std::find_if(member_of.begin(), member_of.end(), is_top_level_clause_word);
+      if (it != member_of.begin() || top != member_of.end()) {
+        const auto written = name_in_scope(model, prefixes, group, NameUse::LaterGroup);
+        // The group exists, so its full id reads as some element at the latest.
+        if (auto taker = resolve_in_scope(model, prefixes, written); taker && *taker != group) {
+          const std::string why = quoted(*taker) + " takes the longer name of " + quoted(group) + " there";
+          // With a top-level one, that one goes first: only one of the two can be written.
+          if (top != member_of.end())
+            return "Only one of " + quoted(*top) + " and " + quoted(group) + " can be written in the `in` of " +
+                   quoted(id) + ": " + why + ", so rename one of them";
+          return quoted(group) + " cannot be written after the first group of the `in` of " + quoted(id) + ": " +
+                 why + ", so write it first";
+        }
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<std::string> compartments_problem(const Element& e) {
+  for (std::size_t i = 0; i < e.compartments.size(); ++i) {
+    const Compartment& c = e.compartments[i];
+    if (!is_compartment_name(c.name))
+      return "Element " + quoted(e.id) + " has a compartment named " + quoted(c.name) + ", which is not a compartment's name";
+    if (c.lines.empty()) return "Element " + quoted(e.id) + " has an empty compartment " + quoted(c.name);
+    for (std::size_t j = 0; j < i; ++j)
+      if (e.compartments[j].name == c.name)
+        return "Element " + quoted(e.id) + " has the compartment " + quoted(c.name) + " twice";
+  }
+  return std::nullopt;
+}
+
+std::optional<std::string> attachment_problem(const Model& model, const Element& e) {
+  if (e.on_relationship) {
+    if (e.on) return "Element " + quoted(e.id) + " is attached to an element and a relationship";
+    if (!model.relationships.contains(*e.on_relationship))
+      return "Relationship " + quoted(*e.on_relationship) + " that " + quoted(e.id) + " is attached to not found";
+    if (!is_line_name(*e.on_relationship))
+      return "Relationship " + quoted(*e.on_relationship) + " that " + quoted(e.id) +
+             " is attached to has no name; only a named line (name = a -> b) can be named";
+    if (model.elements.contains(*e.on_relationship))
+      return quoted(*e.on_relationship) + " is an element's id, so it cannot name the line " + quoted(e.id) +
+             " is on";
+    if (auto other = element_named_instead(model, e.id, *e.on_relationship))
+      return "Element " + quoted(e.id) + " cannot be on the line " + quoted(*e.on_relationship) + ": " +
+             quoted(*other) + " takes that name where it is declared";
+    return std::nullopt;
+  }
+  if (!e.on) return std::nullopt;
+  if (is_within(*e.on, e.id))
+    return "Element " + quoted(e.id) + " cannot be attached to itself or to what it contains";
+  if (!model.elements.contains(*e.on))
+    return "Element " + quoted(*e.on) + " that " + quoted(e.id) + " is attached to not found";
+  // At most one step per element, so a model read from JSON with a loop of its own still ends.
+  std::size_t steps = model.elements.size();
+  for (const Element* at = model.elements.find(*e.on); at && at->on && steps; at = model.elements.find(*at->on), --steps)
+    if (*at->on == e.id) return "Element " + quoted(*e.on) + " is attached to " + quoted(e.id) + " already";
+  return std::nullopt;
 }
 
 Result<ApplyResult> apply_operation(const Model& model, const Operation& operation) {

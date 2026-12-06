@@ -1,12 +1,14 @@
 #include "diadraw/base/text.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <charconv>
 #include <clocale>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <vector>
 
 #if defined(__APPLE__)
 #include <xlocale.h>
@@ -120,6 +122,38 @@ std::string_view trim_end(std::string_view s) {
     }
   }
   return s;
+}
+
+std::vector<std::string> split_lines(std::string_view s) {
+  std::vector<std::string> out;
+  std::size_t start = 0;
+  while (true) {
+    auto nl = s.find('\n', start);
+    out.emplace_back(s.substr(start, nl == std::string_view::npos ? std::string_view::npos : nl - start));
+    if (nl == std::string_view::npos) break;
+    start = nl + 1;
+  }
+  return out;
+}
+
+std::string join(const std::vector<std::string>& parts, std::string_view sep) {
+  std::string out;
+  for (std::size_t i = 0; i < parts.size(); ++i) {
+    if (i) out += sep;
+    out += parts[i];
+  }
+  return out;
+}
+
+std::vector<std::string> split_dots(std::string_view dotted) {
+  std::vector<std::string> out;
+  for (std::size_t start = 0;;) {
+    auto dot = dotted.find('.', start);
+    out.emplace_back(dotted.substr(start, dot - start));
+    if (dot == std::string_view::npos) break;
+    start = dot + 1;
+  }
+  return out;
 }
 
 std::string_view trim(std::string_view s) {
@@ -341,6 +375,35 @@ std::string escape_xml(std::string_view text) {
     }
   }
   return out;
+}
+
+// Suggestions only want distances of 2 or less, so most pairs stop at the length check or after
+// a row or two; words of up to 63 letters need no allocation.
+std::size_t edit_distance(std::string_view a, std::string_view b, std::size_t limit) {
+  std::size_t gap = a.size() > b.size() ? a.size() - b.size() : b.size() - a.size();
+  if (gap > limit) return limit + 1;
+  std::array<std::size_t, 64> small;  // filled below, up to b.size()
+  std::vector<std::size_t> large;
+  std::size_t* row = small.data();
+  if (b.size() + 1 > small.size()) {
+    large.resize(b.size() + 1);
+    row = large.data();
+  }
+  for (std::size_t j = 0; j <= b.size(); ++j) row[j] = j;
+  for (std::size_t i = 1; i <= a.size(); ++i) {
+    std::size_t diagonal = row[0];
+    row[0] = i;
+    std::size_t row_min = row[0];
+    for (std::size_t j = 1; j <= b.size(); ++j) {
+      std::size_t above = row[j];
+      row[j] = std::min({row[j] + 1, row[j - 1] + 1,
+                         diagonal + (ascii_lower(a[i - 1]) == ascii_lower(b[j - 1]) ? 0 : 1)});
+      diagonal = above;
+      row_min = std::min(row_min, row[j]);
+    }
+    if (row_min > limit) return limit + 1;
+  }
+  return std::min(row[b.size()], limit + 1);
 }
 
 }  // namespace dd

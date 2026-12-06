@@ -1,6 +1,6 @@
 {
   "name": "@diadraw/confluence",
-  "version": "0.0.8",
+  "version": "0.0.10",
   "description": "DiaDraw for Confluence Cloud: an Atlassian Forge app with a DiaDraw diagram macro, drawn in the page by the core as WebAssembly.",
   "type": "module",
   "private": true,

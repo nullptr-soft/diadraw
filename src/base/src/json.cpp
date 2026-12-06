@@ -135,6 +135,8 @@ double js_round(double x) {
   return r == 0 && x < 0 ? -0.0 : r;
 }
 
+double round2(double v) { return js_round(v * 100) / 100; }
+
 void Json::dump_to(std::string& out, bool sorted) const {
   switch (v_.index()) {
     case 0: out += "null"; break;

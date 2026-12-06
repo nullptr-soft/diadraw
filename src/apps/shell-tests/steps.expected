@@ -1,0 +1,128 @@
+ok   view login
+steps:
+   user -> web "Log in"
+   alt "ok"
+     web -> api "check"
+   else "bad"
+     web --> user "error"
+ok   steps
+ok   select-step 1
+ok   add-step Activate
+steps:
+   user -> web "Log in"
+  *activate web
+   alt "ok"
+     web -> api "check"
+   else "bad"
+     web --> user "error"
+ok   steps
+ok   step-down
+steps:
+   user -> web "Log in"
+   alt "ok"
+  *  activate web
+     web -> api "check"
+   else "bad"
+     web --> user "error"
+ok   steps
+ok   step-up
+ok   step-up
+steps:
+  *activate web
+   user -> web "Log in"
+   alt "ok"
+     web -> api "check"
+   else "bad"
+     web --> user "error"
+ok   steps
+ok   edit-step 1 activate api
+steps:
+  *activate api
+   user -> web "Log in"
+   alt "ok"
+     web -> api "check"
+   else "bad"
+     web --> user "error"
+ok   steps
+ok   edit-step 1 activate nobody
+steps:
+  *activate api
+   user -> web "Log in"
+   alt "ok"
+     web -> api "check"
+   else "bad"
+     web --> user "error"
+  error: Unknown element "nobody"
+ok   steps
+ok   select-step 3
+FAIL step-down
+steps:
+   activate api
+   user -> web "Log in"
+  *alt "ok"
+     web -> api "check"
+   else "bad"
+     web --> user "error"
+  error: Unknown element "nobody"
+ok   steps
+ok   select-step 5
+ok   add-step else section
+steps:
+   activate api
+   user -> web "Log in"
+   alt "ok"
+     web -> api "check"
+   else "bad"
+  *else "otherwise"
+     web --> user "error"
+ok   steps
+ok   select-step 4
+ok   remove-step
+steps:
+   activate api
+   user -> web "Log in"
+   alt "ok"
+  *else "bad"
+   else "otherwise"
+     web --> user "error"
+ok   steps
+ok   undo
+steps:
+   activate api
+   user -> web "Log in"
+   alt "ok"
+  *  web -> api "check"
+   else "bad"
+   else "otherwise"
+     web --> user "error"
+ok   steps
+ok   select-step 2
+ok   remove-step
+steps:
+   activate api
+  *alt "ok"
+     web -> api "check"
+   else "bad"
+   else "otherwise"
+     web --> user "error"
+ok   steps
+--- text
+model {
+  user = person "User"
+  web = container "Web"
+  api = container "API"
+  login = scenario "Log in" {
+    activate api
+    alt "ok" {
+      web -> api "check"
+    } else "bad" {
+    } else "otherwise" {
+      web --> user "error"
+    }
+  }
+}
+
+view login of login {
+}
+--- status
+

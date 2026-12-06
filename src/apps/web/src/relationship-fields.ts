@@ -1,17 +1,28 @@
-import type { Relationship } from '@diadraw/wasm';
-import { parseStyleText, printStyleText } from './element-fields';
+import type { Endpoint, Relationship, RelationshipEnd } from '@diadraw/wasm';
+import {
+  applyClassifiers,
+  applyFacts,
+  applyGroups,
+  factsText,
+  listOf,
+  parseStyleText,
+  printStyleText,
+} from './element-fields';
 
 // A relationship's properties as the inspector's text fields, and back.
 
-/** The arrows a relationship can be written with. */
-export const ARROWS = ['->', '-->', '<->'] as const;
+/** Which way a relationship points; its kind (`async`, `uml.inherits`) is a field of its own. */
+export const ARROWS = ['->', '<->'] as const;
 export type Arrow = (typeof ARROWS)[number];
 
 /** The inspector's fields, as text. */
 export interface RelationshipFields {
   readonly label: string;
-  readonly technology: string;
+  /** Comma-separated. */
+  readonly classifiers: string;
   readonly arrow: Arrow;
+  /** The relationship's kind (`async`, `uml.inherits`); empty for none. */
+  readonly kind: string;
   /** The explicit id in `name = a -> b`; empty for an id derived from the ends. */
   readonly name: string;
   /** Comma-separated. */
@@ -20,34 +31,105 @@ export interface RelationshipFields {
   readonly style: string;
   /** One `key=value` per line. */
   readonly props: string;
+  /**
+   * Each end's facts (`source "owner" multiplicity "1" composite`); empty for a fact the end does
+   * not say. A field left as it was keeps its fact as written. Navigable, Aggregation and Owned
+   * take one of END_CHOICES' values; Qualifiers are one per line.
+   */
+  readonly sourceRole: string;
+  readonly sourceMultiplicity: string;
+  readonly sourceNavigable: string;
+  readonly sourceAggregation: string;
+  readonly sourceOwned: string;
+  readonly sourceQualifiers: string;
+  readonly targetRole: string;
+  readonly targetMultiplicity: string;
+  readonly targetNavigable: string;
+  readonly targetAggregation: string;
+  readonly targetOwned: string;
+  readonly targetQualifiers: string;
+  /** The full ids of the groups this line is in, comma-separated, as for elements. */
+  readonly in: string;
+  /** As for elements: `condition "paid"`, one clause per line. */
+  readonly facts: string;
 }
+
+/**
+ * What an end's pop-ups offer, the first value meaning the end does not say it. The same lists
+ * as the native inspectors' (`navigable_choices`, `aggregation_choices` and `owned_choices` in
+ * src/host/src/field_editors.cpp).
+ */
+export const END_CHOICES = {
+  navigable: [
+    { value: '', label: 'unspecified' },
+    { value: 'navigable', label: 'navigable' },
+    { value: 'not navigable', label: 'not navigable' },
+  ],
+  aggregation: [
+    { value: '', label: 'unspecified' },
+    { value: 'shared', label: 'shared (hollow diamond)' },
+    { value: 'composite', label: 'composite (filled diamond)' },
+  ],
+  owned: [
+    { value: '', label: 'unspecified' },
+    { value: 'owned', label: 'owned (dot)' },
+  ],
+} as const;
+
+const navigableText = (end: RelationshipEnd | undefined): string =>
+  end?.navigable === undefined ? '' : end.navigable ? 'navigable' : 'not navigable';
+
+const qualifiersText = (end: RelationshipEnd | undefined): string =>
+  (end?.qualifiers ?? []).join('\n');
 
 /** `[A-Za-z_][A-Za-z0-9_]*`: an id that can be written as a name. Derived ids (`a->b`) are not. */
 export const isName = (id: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*$/.test(id);
 
-export function arrowOf(relationship: Relationship): Arrow {
-  if (relationship.bidirectional) return '<->';
-  return relationship.line === 'dashed' ? '-->' : '->';
+export const arrowOf = (relationship: Relationship): Arrow =>
+  relationship.bidirectional ? '<->' : '->';
+
+/** The arrow as the text writes it, the kind in it: `->`, `->>`, `-[uml.inherits]->`, `<->`, … */
+export function writtenArrow(relationship: Relationship): string {
+  const { kind, bidirectional } = relationship;
+  if (!kind) return bidirectional ? '<->' : '->';
+  if (kind === 'async' && !bidirectional) return '->>';
+  return `${bidirectional ? '<-[' : '-['}${kind}]->`;
 }
 
 /** How the inspector titles a relationship: `name = a -> b`, or `a -> b` without a name. */
 export function relationshipTitle(relationship: Relationship): string {
-  const end = (e: Relationship['source']) => (e.port ? `${e.element}.${e.port}` : e.element);
-  const line = `${end(relationship.source)} ${arrowOf(relationship)} ${end(relationship.target)}`;
+  const end = (e: Endpoint) => e.relationship ?? e.element; // a line on a line names the line
+  const line = `${end(relationship.source)} ${writtenArrow(relationship)} ${end(relationship.target)}`;
   return isName(relationship.id) ? `${relationship.id} = ${line}` : line;
 }
 
 export function relationshipFieldsOf(relationship: Relationship): RelationshipFields {
+  const { sourceEnd: source, targetEnd: target } = relationship;
   return {
     label: relationship.label ?? '',
-    technology: relationship.technology ?? '',
+    classifiers: (relationship.classifiers ?? []).join(', '),
     arrow: arrowOf(relationship),
+    kind: relationship.kind ?? '',
     name: isName(relationship.id) ? relationship.id : '',
     tags: relationship.tags.join(', '),
     style: relationship.style ? printStyleText(relationship.style) : '',
     props: Object.entries(relationship.properties)
       .map(([k, v]) => `${k}=${v}`)
       .join('\n'),
+    sourceRole: source?.role ?? '',
+    sourceMultiplicity: source?.multiplicity ?? '',
+    sourceNavigable: navigableText(source),
+    sourceAggregation: source?.aggregation ?? '',
+    sourceOwned: source?.owned ? 'owned' : '',
+    sourceQualifiers: qualifiersText(source),
+    targetRole: target?.role ?? '',
+    targetMultiplicity: target?.multiplicity ?? '',
+    targetNavigable: navigableText(target),
+    targetAggregation: target?.aggregation ?? '',
+    targetOwned: target?.owned ? 'owned' : '',
+    targetQualifiers: qualifiersText(target),
+    in: (relationship.in ?? []).join(', '),
+    facts: factsText(relationship.facts),
   };
 }
 
@@ -69,17 +151,55 @@ export function applyRelationshipFields(
   }
   const out: { -readonly [K in keyof Relationship]: Relationship[K] } = {
     ...relationship,
-    tags: fields.tags
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean),
+    tags: listOf(fields.tags),
     properties,
   };
-  if (ARROWS.includes(fields.arrow)) {
-    out.line = fields.arrow === '-->' ? 'dashed' : 'solid';
-    out.bidirectional = fields.arrow === '<->';
+  applyClassifiers(out, relationship.classifiers, fields.classifiers);
+  applyGroups(out, relationship.in, fields.in);
+  applyFacts(out, relationship.facts, fields.facts);
+  if (ARROWS.includes(fields.arrow)) out.bidirectional = fields.arrow === '<->';
+  for (const side of ['source', 'target'] as const) {
+    const was = relationship[`${side}End`];
+    const end: { -readonly [K in keyof RelationshipEnd]: RelationshipEnd[K] } = { ...was };
+    // A field left as it was keeps its end as written, blanks and all; a pop-up set to a value
+    // it does not offer leaves its fact as it was.
+    for (const fact of ['role', 'multiplicity'] as const) {
+      const field = fields[`${side}${fact === 'role' ? 'Role' : 'Multiplicity'}`];
+      if (field === (end[fact] ?? '')) continue;
+      const value = optional(field);
+      if (value === undefined) delete end[fact];
+      else end[fact] = value;
+    }
+    const navigable = fields[`${side}Navigable`].trim();
+    if (navigable !== navigableText(was)) {
+      if (navigable === '') delete end.navigable;
+      else if (navigable === 'navigable' || navigable === 'not navigable')
+        end.navigable = navigable === 'navigable';
+    }
+    const aggregation = fields[`${side}Aggregation`].trim();
+    if (aggregation !== (was?.aggregation ?? '')) {
+      if (aggregation === '') delete end.aggregation;
+      else if (aggregation === 'shared' || aggregation === 'composite')
+        end.aggregation = aggregation;
+    }
+    const owned = fields[`${side}Owned`].trim();
+    if (owned !== (was?.owned ? 'owned' : '')) {
+      if (owned === '') delete end.owned;
+      else if (owned === 'owned') end.owned = true;
+    }
+    const qualifiers = fields[`${side}Qualifiers`];
+    if (qualifiers !== qualifiersText(was)) {
+      const list = qualifiers
+        .split('\n')
+        .map((q) => q.trim())
+        .filter((q) => q);
+      if (list.length > 0) end.qualifiers = list;
+      else delete end.qualifiers;
+    }
+    if (Object.keys(end).length > 0) out[`${side}End`] = end;
+    else delete out[`${side}End`];
   }
-  for (const key of ['label', 'technology'] as const) {
+  for (const key of ['label', 'kind'] as const) {
     const value = optional(fields[key]);
     if (value === undefined) delete out[key];
     else out[key] = value;

@@ -1,6 +1,6 @@
 # Linienenden und Linienstile
 
-Der Pfeil einer Beziehung (`->`, `-->`, `<->`) bestimmt ihr übliches Aussehen: eine durchgezogene oder gestrichelte Linie mit gefüllter Pfeilspitze. In Notationen wie UML, einem Entity-Relationship-Modell oder einem Datenflussdiagramm haben die Enden und die Linie selbst eine Bedeutung. Mit einem Beziehungsstil wählst du sie für eine einzelne Linie oder für alle Linien mit einem bestimmten Tag.
+Der Pfeil einer Beziehung (`->`, `->>`, `<->`) bestimmt ihr übliches Aussehen: eine durchgezogene oder gestrichelte Linie mit gefüllter Pfeilspitze. In Notationen wie UML, einem Entity-Relationship-Modell oder einem Datenflussdiagramm haben die Enden und die Linie selbst eine Bedeutung. Eine Beziehungsart bringt ihre Notation mit (`book -[uml.inherits]-> item`, siehe [Beziehungsarten](../dsl.md#beziehungsarten)); für alles andere wählst du sie mit einem Beziehungsstil, für eine einzelne Linie oder für alle Linien einer Art oder mit einem bestimmten Tag.
 
 ## Auswahl in der App
 
@@ -12,25 +12,29 @@ Wähle eine Linie aus. Der Abschnitt **Style** im Eigenschaftenbereich bietet fo
 - **Double line** zeichnet zwei dünne Linien statt einer; **Line width** macht die Linie dicker.
 - **Routing** führt die Linie rechtwinklig, **Curved** zeichnet glatte Kurven durch ihre Knickpunkte, und **Rounded corners** rundet ihre Ecken ab.
 
-Jede Einstellung schreibt einen Schlüssel in `style "…"` der Beziehung. Der übrige Text bleibt unverändert. Setzt du die Einstellung auf den Standardwert zurück, entfällt der Schlüssel wieder.
+Jede Einstellung schreibt einen Schlüssel in den Stilblock, der die Linie benennt (`style places { … }`); die Linie braucht dafür einen Namen. Der übrige Text bleibt unverändert. Setzt du die Einstellung auf den Standardwert zurück, entfällt der Schlüssel wieder.
 
 ## Angabe im Text
 
-Dieselben Schlüssel stehen in `style "key=value;…"` hinter der Beziehung:
+Dieselben Schlüssel stehen in einem Stilblock, der die Linie benennt (eine aus draw.io importierte Linie behält stattdessen `style "key=value;…"`):
 
 ```
+style places { startArrow ERmandOne endArrow ERzeroToMany }
+style notifies { dashed true dashPattern "1 3" endArrow open curved true }
+
 model {
   customer = process "Customer"
   order = process "Order"
-  customer -> order "places" style "startArrow=ERmandOne;endArrow=ERzeroToMany"
-  order -> customer "notifies" style "dashed=1;dashPattern=1 3;endArrow=open;curved=1"
+  places = customer -> order "places"
+  notifies = order -> customer "notifies"
 }
 ```
 
 Für alle Linien mit einem Tag verwende stattdessen einen Stilblock (siehe [Stile und Designs](styles-and-themes.md)):
 
 ```
-style relationship tag "async" { dashed true dashPattern "1 3" endArrow open }
+style relationship async { dashPattern "1 3" endArrow open }
+style relationship tag "legacy" { stroke "#999999" }
 ```
 
 ### Enden
@@ -60,7 +64,7 @@ Ohne `startArrow` hat eine Linie keine Markierung am Anfang, außer sie ist mit 
 
 | Schlüssel | Wirkung |
 | --- | --- |
-| `dashed=1` | strichelt die Linie (wie `-->`) |
+| `dashed=1` | strichelt die Linie (wie `->>`) |
 | `dashPattern=…` | Strichmuster: `1 3` gepunktet, `3 3` kurz, `12 6` lang, `8 3 1 3` Strich-Punkt |
 | `double=1` | zwei Linien mit dem Hintergrund dazwischen |
 | `strokeWidth=…` | Breite, standardmäßig 1,25 |

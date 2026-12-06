@@ -92,5 +92,7 @@ std::string format_number(double d);
 std::string js_number_string(double d);
 /// JavaScript's `Math.round`: halves round up, towards +∞.
 double js_round(double x);
+/// Rounded to two decimals with js_round, as the TypeScript implementation rounds coordinates.
+[[nodiscard]] double round2(double v);
 
 }  // namespace dd

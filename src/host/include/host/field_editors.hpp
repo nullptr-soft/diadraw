@@ -1,7 +1,7 @@
 #pragma once
 
 // What the inspector's controls need beyond the fields themselves (see host/document.hpp): the
-// choices its pickers offer (kinds, shapes, tags, technologies) and the keys of its visual style
+// choices its pickers offer (kinds, shapes, tags, classifiers) and the keys of its visual style
 // editor. The fields stay text, so the shells only change how they are edited: a picker or the
 // style editor writes the same string a person could have typed.
 
@@ -38,20 +38,31 @@ struct FieldChoices {
   std::vector<Choice> shapes;
   /// Every tag used on an element or a relationship, sorted, without repeats.
   std::vector<std::string> tags;
-  /// Every `tech` used on an element or a relationship, sorted, without repeats.
-  std::vector<std::string> technologies;
+  /// Every classifier used on an element or a relationship, sorted, without repeats.
+  std::vector<std::string> classifiers;
   /// The themes a document can pick: the built-in ones, the libraries' (`alias.name`), then the
   /// ones the document declares (group `Declared`).
   std::vector<Choice> themes;
+  /// The kinds a relationship can have: `async`, each library's (`alias.kind`), the document's
+  /// relationship kinds (group `Declared`) and others relationships use (group `Used`).
+  std::vector<Choice> relationship_kinds;
+  /// The notations a view can pick: each library's (`alias.name`, labelled by its label).
+  std::vector<Choice> notations;
+  /// The multiplicities a line's ends offer, by its kind: those its library draws in their own way
+  /// (its manifest's `endArrows`: `1`, `0..1`, `1..*`, `0..*`, `*`, `N` and `M` for `er.relates`, each
+  /// a crow's foot), for a library's kind and a declared kind standing for one. Other kinds offer none.
+  std::vector<std::pair<std::string, std::vector<Choice>>> end_multiplicities;
 };
 
-/// The built-in element kinds, in the order a picker lists them.
-const std::vector<std::string>& builtin_kinds();
-/// The base shapes `shape` takes (docs/dsl.md).
-const std::vector<std::string>& base_shapes();
-/// The built-in kinds and shapes, and the libraries' (no tags or technologies).
+/// What an end of a line of `kind` offers as its multiplicity (FieldChoices::end_multiplicities);
+/// empty for a kind that offers none.
+[[nodiscard]] const std::vector<Choice>& multiplicity_choices(const FieldChoices& choices, std::string_view kind);
+
+// The built-in kinds and the base shapes are dd::builtin_kinds() and dd::base_shapes()
+// (diadraw/render/svg.hpp), the lists the parser and the renderer use.
+/// The built-in kinds and shapes, and the libraries' (no tags or classifiers).
 FieldChoices library_choices(const library::LibrarySet& libraries);
-/// Adds what a model uses: its tags, technologies and kinds no entry has yet.
+/// Adds what a model uses: its tags, classifiers and kinds no entry has yet.
 void add_model_choices(FieldChoices& choices, const Model& model);
 /// The choices for a document's inspector: both of the above.
 FieldChoices field_choices(const Model& model, const library::LibrarySet& libraries);
@@ -60,6 +71,21 @@ FieldChoices field_choices(const Model& model, const library::LibrarySet& librar
 std::vector<std::string> split_tags(std::string_view text);
 /// The other way: `external, legacy`.
 std::string join_tags(const std::vector<std::string>& tags);
+
+// ── Relationship ends ────────────────────────────────────────────────────────────────────────
+
+/// What an end's Navigable pop-up offers (RelationshipFields::source_navigable): the end says
+/// nothing (empty), `navigable` or `not navigable`.
+[[nodiscard]] const std::vector<Choice>& navigable_choices();
+/// What an end's Aggregation pop-up offers: unsaid (empty), `shared` or `composite`. Unsaid is
+/// the kind's preset, if any (`uml.composes`'s composite source), else none.
+[[nodiscard]] const std::vector<Choice>& aggregation_choices();
+/// What an end's Owned pop-up offers: unsaid (empty) or `owned`.
+[[nodiscard]] const std::vector<Choice>& owned_choices();
+/// A pop-up's values and what it shows for each, from one of these lists, for shells whose pop-ups
+/// take the two as parallel lists.
+[[nodiscard]] std::vector<std::string> choice_values(const std::vector<Choice>& choices);
+[[nodiscard]] std::vector<std::string> choice_labels(const std::vector<Choice>& choices);
 
 // ── Properties ───────────────────────────────────────────────────────────────────────────────
 
@@ -122,6 +148,8 @@ struct StyleKey {
   std::string fallback;
   /// The section the editor shows it under: `Fill and line`, `Text`, `Arrows`.
   std::string section;
+  /// Shown only for a port (`side`): on any other element the key does nothing but warn.
+  bool port_only = false;
 };
 
 /// The key of the Line style pop-up, which stands for two style keys: `dashed` and

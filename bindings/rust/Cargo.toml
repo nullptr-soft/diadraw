@@ -4,7 +4,7 @@ members = ["diadraw-sys", "diadraw"]
 resolver = "2"
 
 [workspace.package]
-version = "0.0.8"
+version = "0.0.10"
 edition = "2021"
 rust-version = "1.77"
 license = "MIT"

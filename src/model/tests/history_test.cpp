@@ -10,7 +10,7 @@ namespace {
 
 Element a() { return make_element("a", "process", "A"); }
 Element b() { return make_element("b", "process", "B"); }
-Relationship ab() { return make_relationship("ab", {"a", {}}, {"b", {}}); }
+Relationship ab() { return make_relationship("ab", {"a"}, {"b"}); }
 
 void apply(History& log, const Operation& op) {
   auto r = log.apply(op);

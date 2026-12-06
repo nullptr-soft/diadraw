@@ -11,14 +11,15 @@ view checkout {
   layout fixed
   pin web at 40, 40 size 160, 70
   pin db at 320, 200
-  route "writes" via 380, 90
+  route writes via 380, 90
 }
 ```
 
 `pin … at X, Y` puts a box's top-left corner at a point, and `size W, H` gives it a width and
-height (without one, the box keeps the size its label needs). `route "id" via X, Y …` lists the
-points a line bends at, by the [relationship's id](relationships.md#relationship-ids). Elements
-without a `pin` line up in a row under the pinned ones.
+height (without one, the box keeps the size its label needs). `route writes via X, Y …` lists the
+points a line bends at; the line is named by its name, or by its ends, `route web -> db`
+(see [Routing by name](relationships.md#routing-by-name)). Elements without a `pin` line up in a
+row under the pinned ones.
 
 You can write all of that in the text, but on the canvas you can also just draw.
 
@@ -56,17 +57,19 @@ Select one line and handles appear on it:
 When you let go, the line's `route` lists all of its bend points, in order:
 
 ```
-  route "writes" via 380, 90 380, 150
+  route writes via 380, 90 380, 150
 ```
 
 A `from` or `to` already on the route (where the line leaves and enters its boxes) is kept. A
 route with no bend points left and no `from` or `to` is removed, and the line is drawn straight
 again.
 
-An unnamed relationship is routed by its derived id, such as `route "web->db"`. That id changes
-when you change the relationship's endpoints or delete a parallel one, and the route then stops
-applying, so [name the relationship](relationships.md#when-to-name-a-relationship) if you shape
-its line by hand: `writes = web -> db`.
+An unnamed relationship is routed by its ends, such as `route web -> db`, with `#2` for the second
+of two lines between them. Reconnecting or deleting a line on the canvas, or making it one-way
+or two-way, rewrites the routes whose number changes, but if you change the ends by hand or
+reorder parallel lines, the route may stop applying or move to another line, so
+[name the relationship](relationships.md#when-to-name-a-relationship) if you shape its line by
+hand: `writes = web -> db`.
 
 ## What happens to your text
 

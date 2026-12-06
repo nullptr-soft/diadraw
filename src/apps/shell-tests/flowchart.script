@@ -1,0 +1,12 @@
+add flowchart:loop
+undo
+add flowchart:comment
+connect comment1 user
+add flowchart:loop
+views
+open-inside loop1
+views
+add process
+view main
+open-inside loop1
+views

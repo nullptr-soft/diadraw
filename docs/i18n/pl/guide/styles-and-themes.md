@@ -5,7 +5,7 @@ O wyglądzie diagramu decydują trzy rzeczy. **Motyw** określa kolory i czcionk
 ```
 theme brand extends dark {
   background "#101418"
-  node person { fill "#08427b" stroke "#052e56" text "#ffffff" }
+  style person { fill "#08427b" stroke "#052e56" fontColor "#ffffff" }
 }
 
 theme brand
@@ -14,7 +14,7 @@ style container {
   fill "#438dd5"
 }
 style tag "external" { fill "#999999" dashed true }
-style relationship tag "async" { dashed true }
+style relationship tag "legacy" { dashed true }
 ```
 
 Wszystkie selektory i klucze znajdziesz w [dokumentacji DSL](../dsl.md#style-i-motywy). Ten rozdział opisuje pracę na płótnie: możesz edytować wszystkie te ustawienia bez opuszczania diagramu, a każda zmiana i tak trafi do tekstu.
@@ -49,7 +49,7 @@ W każdym wierszu podaj selektor, dwukropek i klucze w takim zapisie jak w polu 
 
 Zmiana w tym polu celowo wpływa na wygląd **każdego** elementu, którego dotyczy blok, a nie tylko zaznaczonego. Aby zmienić wygląd tylko tego elementu, użyj jego pola Styl.
 
-Pole przyjmuje tylko selektory pasujące do zaznaczonego elementu: jego rodzaj, jeden z jego tagów, jego rodzaj z jednym z jego tagów lub `*`. Aplikacja odrzuci wiersz dotyczący innego rodzaju lub relacji i wyświetli komunikat na pasku stanu. Aby edytować takie bloki, usuń zaznaczenie (zobacz poniżej).
+Pole przyjmuje tylko selektory pasujące do zaznaczonego elementu: jego rodzaj, jego identyfikator, jeden z jego tagów, jego rodzaj lub identyfikator z jednym z jego tagów lub `*`. Wiersz z identyfikatorem (`shop.db: fill=#fee2e2`) zmienia tylko ten element; klucz `shape` nadaje mu kształt. Aplikacja odrzuci wiersz dotyczący innego rodzaju lub relacji i wyświetli komunikat na pasku stanu. Aby edytować takie bloki, usuń zaznaczenie (zobacz poniżej).
 
 ## Motyw i style dokumentu
 
@@ -57,7 +57,7 @@ Kliknij puste miejsce na płótnie. Gdy nic nie jest zaznaczone, panel właściw
 
 - **Motyw**: instrukcja `theme` dokumentu. Wpisz wbudowany motyw (np. `default`, `dark`, `ocean`), nazwę zadeklarowanego przez siebie motywu lub nazwę motywu z biblioteki (`acme.corporate`). Wyczyszczenie pola usuwa instrukcję.
 - **Motyw tego widoku**: instrukcja `theme` wewnątrz bieżącego widoku. Zastępuje motyw dokumentu tylko w tym widoku. Puste pole oznacza, że widok używa motywu dokumentu.
-- **Bloki stylów**: wszystkie bloki stylów w dokumencie, także te dotyczące relacji, np. `relationship tag "async": dashed=1`. Podobnie jak wyżej, każdy blok zajmuje jeden wiersz.
+- **Bloki stylów**: wszystkie bloki stylów w dokumencie, także te dotyczące relacji, np. `relationship tag "legacy": dashed=1`. Podobnie jak wyżej, każdy blok zajmuje jeden wiersz.
 
 ### Tworzenie własnego motywu
 
@@ -72,8 +72,8 @@ theme night
 Gdy widok używa motywu zadeklarowanego w dokumencie, w panelu pojawia się jego sekcja, **Motyw night**, z trzema dodatkowymi polami:
 
 - **Rozszerza**: motyw bazowy. Puste pole oznacza `default`.
-- **Klucze motywu**: jedna para `key=value` w wierszu. Dostępne klucze to `background`, `fontFamily`, `fontSize`, `edge`, `edgeText`, `boundary` i pozostałe wymienione w [dokumentacji DSL](../dsl.md#własne-motywy).
-- **Kolory węzłów**: jeden rodzaj w wierszu wraz z jego kluczami `fill`, `stroke` i `text`: `person: fill=#08427b;stroke=#052e56;text=#ffffff`. Wpis `default` obejmuje wszystkie rodzaje bez własnego wiersza, a `external` — wszystkie elementy z tagiem `external`. Klucz `text` określa kolor nazwy osoby tylko wtedy, gdy `shape` nadaje jej postać wypełnionego pola. Nazwa pod postacią złożoną z kresek jest rysowana na płótnie w kolorze `labelText`.
+- **Klucze motywu**: jedna para `key=value` w wierszu. Dostępne klucze to `background`, `fontFamily`, `fontSize`, `boundary` i pozostałe wymienione w [dokumentacji DSL](../dsl.md#własne-motywy).
+- **Reguły**: reguły `style` motywu, jako lista podobna do bloków stylu powyżej: selektor (`*`, rodzaj, tag, `relationship`, rodzaj relacji) i jego klucze w edytorze stylu. Reguła motywu wskazuje rodzaje i tagi, nie element ani linię, i nie ustawia kształtu. Klucz `fontColor` określa kolor nazwy osoby tylko wtedy, gdy `shape` nadaje jej postać wypełnionego pola. Etykieta poza swoim kształtem (pod postacią z kresek, aktorem lub ikoną) jest rysowana na płótnie w kolorze `labelText`.
 
 Motywów wbudowanych i bibliotecznych nie można edytować bezpośrednio. Aby je dostosować, utwórz własny motyw, który je rozszerza.
 
@@ -82,17 +82,17 @@ Motywów wbudowanych i bibliotecznych nie można edytować bezpośrednio. Aby je
 W aplikacjach pola te mają postać kontrolek, które zapisują ten sam tekst:
 
 - **Motyw**, **Motyw tego widoku** i **Rozszerza** to pola z listą motywów wbudowanych, motywów z używanych bibliotek i motywów zadeklarowanych w dokumencie. Nadal możesz wpisać nową nazwę.
-- **Bloki stylów** to lista z jednym wierszem na blok. Wybierz lub wpisz selektor (`*`, `relationship`, rodzaj, `tag "external"`, `relationship tag "async"`). Kliknij trójkąt przy wierszu, aby rozwinąć ten sam edytor stylu co w inspektorze elementu i zmienić klucze. Przycisk − usuwa blok, a **Dodaj blok stylu** dodaje wiersz.
-- **Klucze motywu** zawierają przycisk dla każdego klucza koloru (`background`, `edge`, `boundary`, …) oraz pola tekstowe dla `fontFamily` i rozmiarów czcionek. Przyciski kolorów otwierają tę samą paletę próbek co w inspektorze elementu. Opcja Niestandardowy… pozwala wybrać dowolny inny kolor. Przycisk × obok koloru usuwa klucz i przywraca kolor z motywu bazowego. Klucze niewymienione w panelu pozostają bez zmian.
-- **Kolory węzłów** mają po jednym wierszu na rodzaj z przyciskami kolorów wypełnienia, linii i tekstu. Aby utworzyć wiersz, wybierz rodzaj i kliknij Dodaj. Wiersz trafi do tekstu, gdy przypiszesz mu kolor.
+- **Bloki stylów** to lista z jednym wierszem na blok. Wybierz lub wpisz selektor (`*`, `relationship`, rodzaj, `relationship async`, `tag "external"`, `relationship tag "legacy"`). Kliknij trójkąt przy wierszu, aby rozwinąć ten sam edytor stylu co w inspektorze elementu i zmienić klucze. Przycisk − usuwa blok, a **Dodaj blok stylu** dodaje wiersz.
+- **Klucze motywu** zawierają przycisk dla każdego klucza koloru (`background`, `boundary`, …) oraz pola tekstowe dla `fontFamily` i rozmiarów czcionek. Przyciski kolorów otwierają tę samą paletę próbek co w inspektorze elementu. Opcja Niestandardowy… pozwala wybrać dowolny inny kolor. Przycisk × obok koloru usuwa klucz i przywraca kolor z motywu bazowego. Klucze niewymienione w panelu pozostają bez zmian.
+- **Reguły** to lista podobna do Bloków stylów, po jednym wierszu na regułę motywu: wybierz lub wpisz selektor i rozwiń wiersz, aby zmienić klucze w edytorze stylu, który pomija `shape`.
 
 W aplikacji internetowej pola motywów podpowiadają motywy wbudowane i zadeklarowane w dokumencie. Trójkąt przy bloku stylu zwija blok do jednowierszowego zestawienia jego kluczy.
 
-W aplikacji na Linux (GTK) Motyw, Motyw tego widoku i Rozszerza to pola z przyciskiem ▾ wyświetlającym listę motywów. Bloki stylów to lista, na której ▸ otwiera edytor stylu. W polach Klucze motywu i Kolory węzłów kolory wybiera się za pomocą przycisków.
+W aplikacji na Linux (GTK) Motyw, Motyw tego widoku i Rozszerza to pola z przyciskiem ▾ wyświetlającym listę motywów. Bloki stylów i Reguły to listy, na których ▸ otwiera edytor stylu. W polu Klucze motywu kolory wybiera się za pomocą przycisków.
 
 ## Zatwierdzanie zmian
 
-Pola działają tak samo jak w inspektorze elementu: po zmianie naciśnij Enter lub opuść pole, aby zatwierdzić wartość. Escape przywraca poprzednią wartość. Pola wielowierszowe (Style wspólne, Bloki stylów, Klucze motywu, Kolory węzłów) zatwierdzasz przez ich opuszczenie lub, w aplikacji internetowej, za pomocą ⌘Enter / Ctrl+Enter. W aplikacji na macOS Return zatwierdza pole Style wspólne, a ⌥Return zaczyna nowy wiersz. W obu aplikacjach wybór koloru lub opcji w kontrolkach motywu i stylów działa od razu.
+Pola działają tak samo jak w inspektorze elementu: po zmianie naciśnij Enter lub opuść pole, aby zatwierdzić wartość. Escape przywraca poprzednią wartość. Pola wielowierszowe (Style wspólne, Bloki stylów, Klucze motywu, Reguły) zatwierdzasz przez ich opuszczenie lub, w aplikacji internetowej, za pomocą ⌘Enter / Ctrl+Enter. W aplikacji na macOS Return zatwierdza pole Style wspólne, a ⌥Return zaczyna nowy wiersz. W obu aplikacjach wybór koloru lub opcji w kontrolkach motywu i stylów działa od razu.
 
 Każda zmiana to jeden krok we wspólnej historii cofania panelu i edytora tekstu: ⌘Z po dowolnej stronie cofa zmianę.
 

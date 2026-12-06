@@ -4,12 +4,19 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <set>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <tuple>
 
+#include "diadraw/base/js_regex.hpp"
 #include "diadraw/diadraw.h"
 #include "diadraw/dsl/parse.hpp"
+#include "diadraw/dsl/print.hpp"
 #include "diadraw/io/bpmn.hpp"
 #include "diadraw/io/codec.hpp"
 #include "diadraw/io/drawio.hpp"
@@ -18,19 +25,35 @@
 #include "diadraw/io/structurizr.hpp"
 #include "diadraw/io/xml.hpp"
 #include "diadraw/layout/layout.hpp"
+#include "diadraw/library/builtin.hpp"
 #include "diadraw/model/views.hpp"
 #include "diadraw/render/display_list.hpp"
 #include "diadraw/render/svg.hpp"
+#include "../src/drawio_er.hpp"
 #include "helpers.hpp"
 
 using namespace dd;
 using namespace dd::io;
+
+namespace {
+
+std::vector<std::string> lines_in(const Element& e, std::string_view name) { return test::compartment_lines_of(e, name); }
+
+/// The look an importer gave an item, as the style block that names it (`style db { … }`).
+const Style* own_rule(const Model& model, const std::string& id) {
+  for (const auto& rule : model.styles)
+    if (rule.kind == id && !rule.tag) return &rule.style;
+  return nullptr;
+}
+
+}  // namespace
 
 TEST(Identifiers, FollowTheDslRules) {
   EXPECT_EQ(to_identifier("Order service"), "Order_service");
   EXPECT_EQ(to_identifier("Café Ünïcödé"), "Cafe_Unicode");
   EXPECT_EQ(to_identifier("42 things"), "n42_things");
   EXPECT_EQ(to_identifier("layout"), "layout_");
+  EXPECT_EQ(to_identifier("tag"), "tag_");  // starts a tag in a selector
   EXPECT_EQ(to_identifier("***"), "node");
   EXPECT_EQ(to_identifier("", "main"), "main");
   EXPECT_EQ(to_identifier("ﬁle"), "file");  // a compatibility ligature
@@ -164,7 +187,8 @@ TEST(Drawio, ImportsAPlainFileWithGeometry) {
   ASSERT_EQ(r.model.relationships.size(), 1u);
   const Relationship& e = *r.model.relationships.begin();
   EXPECT_EQ(e.label, std::optional<std::string>("go"));
-  EXPECT_EQ(e.line, LineStyle::Dashed);
+  ASSERT_TRUE(e.style && e.style->find("dashed"));
+  EXPECT_EQ(*e.style->find("dashed"), "1");
   const View& v = *r.model.views.find("Main");
   EXPECT_EQ(v.layout.algorithm, "fixed");
   ASSERT_EQ(v.hints.size(), 3u);
@@ -432,10 +456,10 @@ TEST(Drawio, ImportsTextStylesWithinALine) {
 
 TEST(Drawio, DrawsFontRunsOnlyWhenTheyFitTheName) {
   auto r = dsl::parse(R"(model {
-  a = process "ab cd\nef" style "fontRuns=1:1,2:0,2:12,1:0,2:2"
-  b = process "edited" style "fontRuns=1:1,2:0"
-  c = process "bad" style "fontRuns=x:1,2:0"
-  d = process "big" style "fontRuns=1e300:1"
+  a = process "ab cd\nef" style "fontRuns=1:1,2:0,2:12,1:0,2:2" prop "drawio.id" "d1"
+  b = process "edited" style "fontRuns=1:1,2:0" prop "drawio.id" "d2"
+  c = process "bad" style "fontRuns=x:1,2:0" prop "drawio.id" "d3"
+  d = process "big" style "fontRuns=1e300:1" prop "drawio.id" "d4"
 }
 view v {
   include *
@@ -561,7 +585,7 @@ TEST(Drawio, KeepsAngleBracketsInLabelsThatAreNotHtml) {
 
 TEST(Drawio, DrawsAStruckThroughLabel) {
   auto r = dsl::parse(R"(model {
-  a = process "gone" style "fontStyle=12"
+  a = process "gone" style "fontStyle=12" prop "drawio.id" "d1"
 }
 view v {
   include *
@@ -779,7 +803,7 @@ TEST(Drawio, FillsInDrawiosDefaultsForCubesNotesAndFolders) {
   };
   EXPECT_EQ(style("cube", "direction"), "east");
   EXPECT_EQ(style("cube", "size"), "20");
-  EXPECT_EQ(style("note", "size"), "30");
+  EXPECT_EQ(style("note1", "size"), "30");  // a kind's name is not an id
   EXPECT_EQ(style("folder", "tabWidth"), "60");
   EXPECT_EQ(style("folder", "tabHeight"), "20");
   EXPECT_EQ(style("folder", "tabPosition"), "right");
@@ -799,10 +823,10 @@ TEST(Drawio, DrawsShapeKeysThatMakeNoSenseTheDefaultWay) {
   // Negative sizes and an unknown direction leave DiaDraw's own shapes; a name edited to another
   // number of lines takes the element's font style.
   auto r = dsl::parse(R"(model {
-  c = process "C" shape cube style "size=-5;direction=up"
-  f = process "F" shape folder style "tabWidth=-1;tabHeight=NaN"
-  m = process "M" shape module style "jettyWidth=-3;jettyHeight=abc"
-  n = process "one\ntwo\nthree" style "lineFontStyles=0,1"
+  c = process "C" shape cube style "size=-5;direction=up" prop "drawio.id" "d1"
+  f = process "F" shape folder style "tabWidth=-1;tabHeight=NaN" prop "drawio.id" "d2"
+  m = process "M" shape module style "jettyWidth=-3;jettyHeight=abc" prop "drawio.id" "d3"
+  n = process "one\ntwo\nthree" style "lineFontStyles=0,1" prop "drawio.id" "d4"
 }
 view v {
   include *
@@ -813,7 +837,10 @@ view v {
   pin n at 0, 200 size 100, 80
 }
 )");
-  ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
+  // The words where sizes go are reported, and drawn the default way all the same.
+  ASSERT_EQ(r.diagnostics.size(), 2u);
+  EXPECT_EQ(r.diagnostics[0].message, "\"tabHeight\" takes a number, not \"NaN\"");
+  EXPECT_EQ(r.diagnostics[1].message, "\"jettyHeight\" takes a number, not \"abc\"");
   auto view = dd::test::ok(resolve_view(r.model, "v"));
   auto geometry = dd::test::ok(layout(view, create_measure()));
   const std::string svg = render_svg(view, geometry);
@@ -827,8 +854,8 @@ view v {
 
 TEST(Drawio, ExportsModulesAndShapeKeysWrittenInTheDsl) {
   auto r = dsl::parse(R"(model {
-  m = process "M" shape module style "jettyWidth=8;jettyHeight=4"
-  c = process "C" shape cube style "direction=north;size=12;boundedLbl=1"
+  m = process "M" shape module style "jettyWidth=8;jettyHeight=4" prop "drawio.id" "d1"
+  c = process "C" shape cube style "direction=north;size=12;boundedLbl=1" prop "drawio.id" "d2"
 }
 view v {
   include *
@@ -854,6 +881,42 @@ view v {
   EXPECT_EQ(m->shape, std::optional<std::string>("module"));
 }
 
+TEST(Drawio, AQueueComesBackAsAQueue) {
+  auto r = dsl::parse(R"(model {
+  bus = queue "Events"
+  db = database "Orders"
+}
+view v {
+  include *
+  layout fixed
+  pin bus at 0, 0 size 100, 50
+  pin db at 200, 0 size 100, 50
+}
+)");
+  ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
+  auto view = dd::test::ok(resolve_view(r.model, "v"));
+  auto geometry = dd::test::ok(layout(view, create_measure()));
+  const std::string drawio = export_drawio(r.model, {DrawioPage{"v", geometry.nodes, geometry.edges}});
+  ImportResult again = import_drawio(drawio);
+  const Element* bus = again.model.elements.find("Events");
+  ASSERT_NE(bus, nullptr) << drawio;
+  EXPECT_EQ(bus->kind, "queue");
+  EXPECT_EQ(bus->shape, std::optional<std::string>("queue"));
+  const Element* db = again.model.elements.find("Orders");
+  ASSERT_NE(db, nullptr);
+  EXPECT_EQ(db->kind, "database");
+
+  // draw.io's own cylinder, stood on its end the other way, is a queue too.
+  ImportResult north = import_drawio(R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+<mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="q" value="Jobs" style="shape=cylinder;direction=north;" vertex="1" parent="1">
+<mxGeometry x="0" y="0" width="100" height="50" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>)");
+  const Element* jobs = north.model.elements.find("Jobs");
+  ASSERT_NE(jobs, nullptr);
+  EXPECT_EQ(jobs->kind, "queue");
+}
+
 TEST(Drawio, ImportsAShapesDashPatternButNotAnEdges) {
   const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
@@ -873,7 +936,8 @@ TEST(Drawio, ImportsAShapesDashPatternButNotAnEdges) {
   EXPECT_EQ(*a.style->find("dashPattern"), "1 3");
   ASSERT_EQ(r.model.relationships.size(), 1u);
   const Relationship& e = *r.model.relationships.begin();
-  EXPECT_EQ(e.line, LineStyle::Dashed);
+  ASSERT_TRUE(e.style && e.style->find("dashed"));
+  EXPECT_EQ(*e.style->find("dashed"), "1");
   EXPECT_TRUE(!e.style || !e.style->find("dashPattern"));
 }
 
@@ -914,13 +978,291 @@ TEST(Drawio, ImportsAUmlFrameWithItsNameInATab) {
   EXPECT_NE(longer.find("<path d=\"M80,400 H"), std::string::npos) << longer;
 }
 
+TEST(Drawio, ImportsAUmlFramesTabSizeAndBodyFill) {
+  // A umlFrame's `width` and `height` size its tab whatever the name; swimlaneFillColor fills its
+  // body (`default` white, `none` nothing) and fillColor the tab.
+  const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="f1" parent="1" value="one" vertex="1"
+      style="shape=umlFrame;whiteSpace=wrap;html=1;pointerEvents=0;fillColor=#FF0000;swimlaneFillColor=default;">
+      <mxGeometry height="150" width="240" x="80" y="120" as="geometry"/></mxCell>
+    <mxCell id="f2" parent="1" value="two" vertex="1"
+      style="shape=umlFrame;whiteSpace=wrap;html=1;fillColor=#FF0000;swimlaneFillColor=none;width=110;height=70;">
+      <mxGeometry height="150" width="240" x="360" y="120" as="geometry"/></mxCell>
+    <mxCell id="f3" parent="1" value="three" vertex="1"
+      style="shape=umlFrame;whiteSpace=wrap;html=1;fillColor=#00FF00;swimlaneFillColor=#FF8000;width=160;height=20;">
+      <mxGeometry height="150" width="240" x="80" y="310" as="geometry"/></mxCell>
+    <mxCell id="f4" parent="1" value="four" vertex="1"
+      style="shape=umlFrame;whiteSpace=wrap;html=1;swimlaneFillColor=none;width=130;height=30;strokeWidth=3;">
+      <mxGeometry height="150" width="240" x="360" y="310" as="geometry"/></mxCell>
+    <mxCell id="f5" parent="1" value="five" vertex="1" style="shape=umlFrame;width=2;height=4;">
+      <mxGeometry height="100" width="100" x="80" y="500" as="geometry"/></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)";
+  ImportResult r = import_drawio(xml);
+  const Element& two = *r.model.elements.find("two");
+  ASSERT_TRUE(two.style);
+  EXPECT_EQ(*two.style->find("tabWidth"), "110");
+  EXPECT_EQ(*two.style->find("tabHeight"), "70");
+  EXPECT_EQ(*two.style->find("bodyFill"), "none");
+  if (r.report.unknown_styles)
+    for (const auto& [key, n] : *r.report.unknown_styles) ADD_FAILURE() << "unknown style key " << key;
+
+  auto view = dd::test::ok(resolve_view(r.model, "Main"));
+  auto geometry = dd::test::ok(layout(view, create_measure()));
+  const std::string svg = render_svg(view, geometry);
+  auto node = [&](const std::string& id) { return dd::test::item_svg(svg, "dd-node", id); };
+  const std::string one = node("one");
+  EXPECT_NE(one.find("<rect x=\"80\" y=\"120\" width=\"240\" height=\"150\" fill=\"#ffffff\""), std::string::npos) << one;
+  EXPECT_NE(one.find("<path d=\"M80,120 H140 V135 L130,150 H80 Z\" fill=\"#FF0000\""), std::string::npos) << one;
+  const std::string second = node("two");
+  EXPECT_NE(second.find("<rect x=\"360\" y=\"120\" width=\"240\" height=\"150\" fill=\"none\""), std::string::npos)
+      << second;
+  EXPECT_NE(second.find("<path d=\"M360,120 H470 V175 L460,190 H360 Z\" fill=\"#FF0000\""), std::string::npos)
+      << second;
+  const std::string three = node("three");
+  EXPECT_NE(three.find("<rect x=\"80\" y=\"310\" width=\"240\" height=\"150\" fill=\"#FF8000\""), std::string::npos)
+      << three;
+  // A tab shallower than draw.io's default keeps its corner cut 15 deep.
+  EXPECT_NE(three.find("<path d=\"M80,310 H240 V315 L230,330 H80 Z\" fill=\"#00FF00\""), std::string::npos) << three;
+  const std::string four = node("four");
+  EXPECT_NE(four.find("<path d=\"M360,310 H490 V325 L480,340 H360 Z\" fill=\"#ffffff\" stroke=\"#000000\" "
+                      "stroke-width=\"3\""),
+            std::string::npos)
+      << four;
+  // A tab is at least draw.io's 10 × 15.
+  EXPECT_NE(node("five").find("<path d=\"M80,500 H90 V500 L80,515 H80 Z\""), std::string::npos) << node("five");
+
+  // Back in draw.io the frames keep their own style; one written in the DSL maps the keys back.
+  auto doc = dsl::parse(R"(model {
+  sd = process "sd"
+}
+view v {
+  include sd
+}
+style sd { shape frame tabWidth 120 tabHeight 24 bodyFill "#eeeeee" }
+)");
+  ASSERT_TRUE(doc.diagnostics.empty()) << doc.diagnostics.front().message;
+  auto v2 = dd::test::ok(resolve_view(doc.model, "v"));
+  auto g2 = dd::test::ok(layout(v2, create_measure()));
+  const std::string drawio = export_drawio(doc.model, {DrawioPage{"v", g2.nodes, g2.edges}});
+  EXPECT_NE(drawio.find("width=120;"), std::string::npos) << drawio;
+  EXPECT_NE(drawio.find("height=24;"), std::string::npos) << drawio;
+  EXPECT_NE(drawio.find("swimlaneFillColor=#eeeeee;"), std::string::npos) << drawio;
+  ImportResult again = import_drawio(drawio);
+  const Element* sd = again.model.elements.find("sd");
+  ASSERT_TRUE(sd && sd->style);
+  EXPECT_EQ(*sd->style->find("tabWidth"), "120");
+  EXPECT_EQ(*sd->style->find("tabHeight"), "24");
+  EXPECT_EQ(*sd->style->find("bodyFill"), "#eeeeee");
+}
+
+TEST(Drawio, ImportsAUmlFramesOddValuesSafely) {
+  // draw.io's `default` body is white; a size that is not a number, or is negative, leaves the tab
+  // fitting the name; a colour is escaped; `height` on another shape is still reported.
+  const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="f1" parent="1" value="one" vertex="1" style="shape=umlFrame;swimlaneFillColor=default;width=abc;height=-5;">
+      <mxGeometry height="150" width="240" x="0" y="0" as="geometry"/></mxCell>
+    <mxCell id="f2" parent="1" value="two" vertex="1" style="shape=umlFrame;swimlaneFillColor=a&quot;&lt;b;width=1e2;height=+20;">
+      <mxGeometry height="150" width="240" x="300" y="0" as="geometry"/></mxCell>
+    <mxCell id="r" parent="1" value="box" vertex="1" style="rounded=0;height=3;">
+      <mxGeometry height="40" width="80" x="0" y="200" as="geometry"/></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)";
+  ImportResult r = import_drawio(xml);
+  EXPECT_EQ(*r.model.elements.find("one")->style->find("bodyFill"), "#ffffff");
+  ASSERT_TRUE(r.report.unknown_styles);
+  EXPECT_EQ(r.report.unknown_styles->size(), 1u);
+  EXPECT_EQ(r.report.unknown_styles->front().first, "height");
+  EXPECT_EQ(r.report.unknown_styles->front().second, 1);
+
+  auto view = dd::test::ok(resolve_view(r.model, "Main"));
+  auto geometry = dd::test::ok(layout(view, create_measure()));
+  const std::string svg = render_svg(view, geometry);
+  EXPECT_FALSE(r.model.elements.find("one")->style->find("tabWidth"));
+  EXPECT_FALSE(r.model.elements.find("one")->style->find("tabHeight"));
+  EXPECT_FALSE(r.model.elements.find("two")->style->find("tabWidth"));
+  EXPECT_FALSE(r.model.elements.find("two")->style->find("tabHeight"));
+  const std::string one = dd::test::item_svg(svg, "dd-node", "one");
+  EXPECT_NE(one.find("<rect x=\"0\" y=\"0\" width=\"240\" height=\"150\" fill=\"#ffffff\""), std::string::npos) << one;
+  EXPECT_NE(one.find("<path d=\"M0,0 H60 V15 L50,30 H0 Z\""), std::string::npos) << one;
+  const std::string two = dd::test::item_svg(svg, "dd-node", "two");
+  EXPECT_NE(two.find("fill=\"a&quot;&lt;b\""), std::string::npos) << two;
+}
+
+TEST(Drawio, DrawsAFilledFrameUnderWhatItHolds) {
+  // A lifeline written before a frame with a filled body is not hidden by it, and neither is a
+  // smaller frame inside it; `bodyFill default` is unset, so unfilled. A container frame's tab
+  // takes its sizes.
+  // A filled frame stays over a filled container and a filled box around it.
+  auto r = dsl::parse(R"(model {
+  a = process "A"
+  inner = process "inner"
+  sd = process "sd"
+  plain = process "plain"
+  box = process "Box" {
+    x = process "X"
+  }
+  sys = system "S" {
+    f = process "f"
+  }
+}
+view v {
+  include a inner sd plain box box.x sys sys.f
+  layout fixed
+  pin a at 40, 40 size 100, 200
+  pin inner at 20, 20 size 200, 250
+  pin sd at 0, 0 size 400, 300
+  pin plain at 500, 0 size 200, 120
+  box "Zone" around sd { fill "#ffcccc" }
+  note "a note" right of inner
+}
+style a { shape lifeline }
+style inner { shape frame bodyFill "#dddddd" }
+style sd { shape frame bodyFill "#eeeeee" }
+style plain { shape frame bodyFill default }
+style box { shape frame tabWidth 150 tabHeight 20 }
+style sys { fill "#f0f0f0" }
+style sys.f { shape frame bodyFill "#ffdddd" }
+)");
+  ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
+  auto view = dd::test::ok(resolve_view(r.model, "v"));
+  auto geometry = dd::test::ok(layout(view, create_measure()));
+  const std::string svg = render_svg(view, geometry);
+  const auto sd = svg.find("data-id=\"sd\"");
+  const auto inner = svg.find("data-id=\"inner\"");
+  const auto a = svg.find("data-id=\"a\"");
+  const auto around = svg.find("dd-decoration dd-box");
+  const auto sys = svg.find("data-id=\"sys\"");
+  const auto f = svg.find("data-id=\"sys.f\"");
+  for (auto at : {sd, inner, a, around, sys, f}) ASSERT_NE(at, std::string::npos) << svg;
+  EXPECT_LT(around, sd);
+  EXPECT_LT(sd, inner);
+  EXPECT_LT(inner, a);
+  EXPECT_LT(sys, f);
+  // A note's connector is drawn over the filled frames it crosses.
+  const auto connector = svg.find("dd-note-connector");
+  ASSERT_NE(connector, std::string::npos) << svg;
+  EXPECT_LT(sd, connector);
+  EXPECT_LT(inner, connector);
+
+  // A box written before the one around the frame, around something the frame holds, does not
+  // move the frame under the outer box.
+  auto boxes = dsl::parse(R"(model {
+  a = process "A"
+  sd = process "sd"
+}
+view v {
+  include a sd
+  layout fixed
+  pin sd at 0, 0 size 400, 300
+  pin a at 40, 40 size 100, 100
+  box "Inner" around a
+  box "Outer" around sd { fill "#ffcccc" }
+}
+style sd { shape frame bodyFill "#eeeeee" }
+)");
+  ASSERT_TRUE(boxes.diagnostics.empty()) << boxes.diagnostics.front().message;
+  auto bv = dd::test::ok(resolve_view(boxes.model, "v"));
+  const std::string bsvg = render_svg(bv, dd::test::ok(layout(bv, create_measure())));
+  const auto outer = bsvg.find(">Outer<");
+  const auto inner_box = bsvg.find(">Inner<");
+  const auto frame = bsvg.find("data-id=\"sd\"");
+  for (auto at : {outer, inner_box, frame}) ASSERT_NE(at, std::string::npos) << bsvg;
+  EXPECT_LT(outer, frame);
+  EXPECT_LT(frame, inner_box);
+
+  // Nor does a group drawn after a box the frame holds: the group moves under the frame, and the
+  // box stays over it.
+  auto later = dsl::parse(R"(model {
+  group "G" {
+    sd = process "sd"
+    a = process "A"
+  }
+}
+view v {
+  include **
+  layout fixed
+  pin sd at 0, 0 size 400, 300
+  pin a at 40, 40 size 100, 100
+  box "Inner" around a
+}
+style sd { shape frame bodyFill "#eeeeee" }
+)");
+  ASSERT_TRUE(later.diagnostics.empty()) << later.diagnostics.front().message;
+  auto lv = dd::test::ok(resolve_view(later.model, "v"));
+  const std::string lsvg = render_svg(lv, dd::test::ok(layout(lv, create_measure())));
+  const auto group = lsvg.find("class=\"dd-group\"");
+  const auto sd2 = lsvg.find("data-id=\"sd\"");
+  const auto inner2 = lsvg.find(">Inner<");
+  for (auto at : {group, sd2, inner2}) ASSERT_NE(at, std::string::npos) << lsvg;
+  EXPECT_LT(group, sd2);
+  EXPECT_LT(sd2, inner2);
+
+  // A filled container written after the frame and pinned around it stays under it, and a box
+  // elsewhere in that container keeps its place whether or not the frame has a body fill.
+  auto order_of = [&](const std::string& body) {
+    auto doc = dsl::parse(R"(model {
+  sd = process "sd"
+  c = system "C" {
+    x = process "X"
+    y = process "Y"
+  }
+}
+view v {
+  include **
+  layout fixed
+  pin c at 0, 0 size 800, 500
+  pin c.x at 60, 100 size 100, 60
+  pin c.y at 500, 100 size 100, 60
+  pin sd at 20, 40 size 300, 300
+  box "Held" around c.x
+  box "Other" around c.y
+}
+style c { shape swimlane fill "#ccddff" }
+style sd { shape frame )" + body + R"( }
+)");
+    EXPECT_TRUE(doc.diagnostics.empty());
+    auto rv = dd::test::ok(resolve_view(doc.model, "v"));
+    const std::string out = render_svg(rv, dd::test::ok(layout(rv, create_measure())));
+    return std::array<std::size_t, 4>{out.find("data-id=\"c\""), out.find("data-id=\"sd\""), out.find(">Other<"),
+                                      out.find(">Held<")};
+  };
+  const auto filled = order_of("bodyFill \"#eeeeee\"");
+  const auto unfilled = order_of("");
+  for (auto at : filled) ASSERT_NE(at, std::string::npos);
+  for (auto at : unfilled) ASSERT_NE(at, std::string::npos);
+  EXPECT_LT(filled[0], filled[1]);
+  EXPECT_LT(filled[1], filled[3]);
+  EXPECT_EQ(filled[2] < filled[0], unfilled[2] < unfilled[0]);
+
+  EXPECT_NE(dd::test::item_svg(svg, "dd-node", "plain").find("height=\"120\" fill=\"none\""), std::string::npos)
+      << dd::test::item_svg(svg, "dd-node", "plain");
+  const Box* b = geometry.nodes.find("box");
+  ASSERT_NE(b, nullptr);
+  // The tab's path runs from the frame's corner to 150 right of it.
+  const std::string tab = dd::test::item_svg(svg, "dd-node", "box");
+  const auto m = tab.find("<path d=\"M");
+  ASSERT_NE(m, std::string::npos) << tab;
+  const double x0 = std::stod(tab.substr(m + 10));
+  const auto h = tab.find(" H", m);
+  ASSERT_NE(h, std::string::npos) << tab;
+  const double x1 = std::stod(tab.substr(h + 2));
+  EXPECT_DOUBLE_EQ(x0, b->x);
+  EXPECT_DOUBLE_EQ(x1 - x0, 150);
+
+  // DiaDraw's unfilled `default` body goes to draw.io as no fill, not draw.io's white.
+  const std::string drawio = export_drawio(r.model, {DrawioPage{"v", geometry.nodes, geometry.edges}});
+  EXPECT_NE(drawio.find("swimlaneFillColor=none"), std::string::npos) << drawio;
+  EXPECT_EQ(drawio.find("swimlaneFillColor=default"), std::string::npos) << drawio;
+}
+
 TEST(Drawio, DrawsFramesWrittenInTheDslAndExportsThemAsUmlFrames) {
   auto r = dsl::parse(R"(model {
-  sd = process "sd" shape frame
-  loose = process "Loose" shape frame
+  sd = process "sd" shape frame prop "drawio.id" "d1"
+  loose = process "Loose" shape frame prop "drawio.id" "d2"
   a = process "A"
   b = process "B"
-  sys = system "Billing platform\nwith a long name" shape frame {
+  sys = system "Billing platform\nwith a long name" shape frame prop "drawio.id" "d3" {
     api = container "API"
   }
   a -> b "calls"
@@ -1270,8 +1612,8 @@ TEST(Drawio, DrawsADashedLifelineWithOneDashPattern) {
   // dashed=1 dashes the head and the line through the paint; the line takes no second pattern,
   // which would make the SVG invalid.
   auto r = dsl::parse(R"(model {
-  a = process "A" shape lifeline style "dashed=1"
-  b = process "B" shape lifeline style "lifelineDashed=0"
+  a = process "A" shape lifeline style "dashed=1" prop "drawio.id" "d1"
+  b = process "B" shape lifeline style "lifelineDashed=0" prop "drawio.id" "d2"
 }
 view v {
   include *
@@ -1301,16 +1643,16 @@ TEST(Drawio, ExportsLifelinesAndMessagesBackToDrawio) {
   // DSL lifelines go out as umlLifeline; a straight message keeps its y in one waypoint and its
   // label's spot in its geometry, so draw.io draws it where it was.
   auto r = dsl::parse(R"(model {
-  a = process "A" shape lifeline style "participant=umlActor"
-  b = process "B" shape lifeline
-  a -> b "call" style "edgeStyle=sequenceEdgeStyle;verticalAlign=bottom;labelAt=0.25,3;labelOffset=1,2"
+  a = process "A" shape lifeline style "participant=umlActor" prop "drawio.id" "d1"
+  b = process "B" shape lifeline prop "drawio.id" "d2"
+  a -> b "call" style "edgeStyle=sequenceEdgeStyle;verticalAlign=bottom;labelAt=0.25,3;labelOffset=1,2" prop "drawio.id" "d3"
 }
 view v {
   include *
   layout fixed
   pin a at 0, 0 size 100, 300
   pin b at 200, 0 size 100, 300
-  route "a->b" from 0.5, 0.5 to 0.5, 0.5
+  route a -> b from 0.5, 0.5 to 0.5, 0.5
 }
 )");
   ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
@@ -1363,11 +1705,17 @@ TEST(Bpmn, ImportsAProcessWithDiagramInterchange) {
   EXPECT_TRUE(r.report.dropped.empty());
   ASSERT_EQ(r.model.elements.size(), 2u);
   const Element& s = *r.model.elements.find("s");
-  EXPECT_EQ(s.shape, std::optional<std::string>("bpmn.start_event_timer"));
+  // The BPMN element is the kind, and its event definition the trigger fact.
+  EXPECT_EQ(s.kind, "bpmn.start");
+  EXPECT_FALSE(s.shape);
+  EXPECT_EQ(s.facts, (Facts{{"trigger", {"timer"}, FactValueKind::Word}}));
+  EXPECT_FALSE(s.properties.find("bpmn.type"));
+  EXPECT_FALSE(s.properties.find("bpmn.eventDefinitions"));
+  EXPECT_EQ(*s.properties.find("bpmn.definitionIds"), "t");
   EXPECT_EQ(*s.properties.find("bpmn.timer"), "timeDuration=PT5M");
   const Element& u = *r.model.elements.find("u");
   EXPECT_EQ(u.name, "Review order");
-  EXPECT_EQ(u.shape, std::optional<std::string>("bpmn.user_task"));
+  EXPECT_EQ(u.kind, "bpmn.usertask");
   EXPECT_EQ(*u.properties.find("bpmn.attr.camunda:assignee"), "me");
   EXPECT_EQ(*u.properties.find("bpmn.xmlns.camunda"), "http://camunda.org/schema/1.0/bpmn");
   ASSERT_EQ(r.model.relationships.size(), 1u);
@@ -1412,6 +1760,517 @@ TEST(Bpmn, ExportsWhatItImportsFromFixedGeometry) {
   EXPECT_EQ(second.model.relationships.size(), 2u);
 }
 
+// A boundary event sits `on` its activity, and goes back out as its attachedToRef.
+TEST(Bpmn, ABoundaryEventIsOnItsActivity) {
+  const char* xml = R"(<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">
+  <bpmn:process id="p">
+    <bpmn:task id="ship" name="Ship"/>
+    <bpmn:boundaryEvent id="late" attachedToRef="ship"><bpmn:timerEventDefinition/></bpmn:boundaryEvent>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="D"><bpmndi:BPMNPlane bpmnElement="p">
+    <bpmndi:BPMNShape bpmnElement="ship"><dc:Bounds x="0" y="0" width="100" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="late"><dc:Bounds x="60" y="62" width="36" height="36"/></bpmndi:BPMNShape>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</bpmn:definitions>)";
+  ImportResult first = import_bpmn(xml);
+  EXPECT_TRUE(first.report.dropped.empty());
+  const Element* late = first.model.elements.find("late");
+  ASSERT_TRUE(late);
+  EXPECT_EQ(late->on, std::optional<ElementId>("ship"));
+  EXPECT_FALSE(late->properties.find("bpmn.attachedToRef"));
+  EXPECT_FALSE(late->properties.find("bpmn.attr.attachedToRef"));
+  std::string out = export_bpmn(first.model, fixed_pages(first.model));
+  EXPECT_NE(out.find("<bpmn:boundaryEvent id=\"late\" attachedToRef=\"ship\""), std::string::npos) << out;
+  auto at = out.find("attachedToRef");
+  EXPECT_EQ(out.find("attachedToRef", at + 1), std::string::npos) << out;  // once
+  ImportResult second = import_bpmn(out);
+  const Element* again = second.model.elements.find("late");
+  ASSERT_TRUE(again);
+  EXPECT_EQ(again->on, std::optional<ElementId>("ship"));
+}
+
+namespace {
+/// A property's value, or nothing.
+std::optional<std::string> prop_value(const Properties& props, std::string_view key) {
+  const std::string* v = props.find(key);
+  return v ? std::optional<std::string>(*v) : std::nullopt;
+}
+}  // namespace
+
+// What BPMN states as markers and attributes comes in as facts and goes back out the same.
+TEST(Bpmn, ReadsAndWritesFacts) {
+  const char* xml = R"(<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">
+  <bpmn:message id="msg" name="Order"/>
+  <bpmn:globalUserTask id="gut"/>
+  <bpmn:collaboration id="c">
+    <bpmn:participant id="shop" processRef="p"/>
+    <bpmn:participant id="buyer"><bpmn:participantMultiplicity minimum="2" maximum="2"/></bpmn:participant>
+    <bpmn:messageFlow id="mf" sourceRef="buyer" targetRef="start" messageRef="msg"/>
+  </bpmn:collaboration>
+  <bpmn:process id="p">
+    <bpmn:startEvent id="start" isInterrupting="false"><bpmn:messageEventDefinition id="md"/><bpmn:signalEventDefinition/></bpmn:startEvent>
+    <bpmn:userTask id="review" isForCompensation="true"><bpmn:multiInstanceLoopCharacteristics isSequential="true"/></bpmn:userTask>
+    <bpmn:callActivity id="call" calledElement="gut"/>
+    <bpmn:boundaryEvent id="late" attachedToRef="review" cancelActivity="false"><bpmn:timerEventDefinition/></bpmn:boundaryEvent>
+    <bpmn:exclusiveGateway id="ok" default="no"/>
+    <bpmn:eventBasedGateway id="wait" instantiate="true" eventGatewayType="Parallel"/>
+    <bpmn:subProcess id="sub" triggeredByEvent="true"/>
+    <bpmn:endEvent id="done"/>
+    <bpmn:dataObjectReference id="dor" dataObjectRef="do"><bpmn:dataState name="approved"/></bpmn:dataObjectReference>
+    <bpmn:dataObject id="do" isCollection="true"/>
+    <bpmn:textAnnotation id="note"><bpmn:text>Note</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="as" sourceRef="note" targetRef="review" associationDirection="One"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="review"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="review" targetRef="ok"/>
+    <bpmn:sequenceFlow id="yes" sourceRef="ok" targetRef="done"><bpmn:conditionExpression>approved</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="no" sourceRef="ok" targetRef="call"/>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="D"><bpmndi:BPMNPlane bpmnElement="c">
+    <bpmndi:BPMNShape bpmnElement="msg"><dc:Bounds x="0" y="0" width="30" height="20"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape bpmnElement="ok" isMarkerVisible="false"><dc:Bounds x="0" y="0" width="50" height="50"/></bpmndi:BPMNShape>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</bpmn:definitions>)";
+  ImportResult first = import_bpmn(xml);
+  auto word = [](std::string name, std::string value) { return Fact{std::move(name), {std::move(value)}}; };
+  // Elements by their BPMN id (the ones in the shop's pool are nested in it).
+  auto by_bpmn_id = [](const Model& m, std::string_view id) -> const Element* {
+    for (const auto& e : m.elements)
+      if (const std::string* b = e.properties.find("bpmn.id"); b && *b == id) return &e;
+    return nullptr;
+  };
+  for (const char* id : {"start", "review", "call", "late", "ok", "wait", "sub", "done", "dor", "buyer", "note"})
+    ASSERT_TRUE(by_bpmn_id(first.model, id)) << id;
+  auto element = [&](std::string_view id) -> const Element& { return *by_bpmn_id(first.model, id); };
+  EXPECT_EQ(element("start").kind, "bpmn.start");
+  EXPECT_EQ(element("start").facts, (Facts{word("trigger", "multiple"), word("interrupting", "false")}));
+  EXPECT_EQ(prop_value(element("start").properties, "bpmn.triggers"), std::optional<std::string>("message,signal"));
+  EXPECT_EQ(prop_value(element("start").properties, "bpmn.definitionIds"), std::optional<std::string>("md,"));
+  EXPECT_FALSE(element("start").properties.find("bpmn.isInterrupting"));
+  EXPECT_EQ(element("review").kind, "bpmn.usertask");
+  EXPECT_EQ(element("review").facts, (Facts{word("loop", "sequential"), word("compensation", "true")}));
+  EXPECT_FALSE(element("review").properties.find("bpmn.isForCompensation"));
+  EXPECT_EQ(element("call").facts, (Facts{word("calls", "usertask")}));
+  EXPECT_EQ(element("late").kind, "bpmn.boundary");
+  EXPECT_EQ(element("late").facts, (Facts{word("trigger", "timer"), word("interrupting", "false")}));
+  EXPECT_EQ(element("ok").kind, "bpmn.exclusive");
+  EXPECT_EQ(element("wait").facts, (Facts{word("instantiate", "true"), word("parallel", "true")}));
+  EXPECT_EQ(element("sub").kind, "bpmn.eventsubprocess");
+  EXPECT_FALSE(element("sub").properties.find("bpmn.triggeredByEvent"));
+  EXPECT_TRUE(element("done").facts.empty());
+  EXPECT_EQ(element("dor").kind, "bpmn.dataobject");
+  EXPECT_EQ(element("dor").facts,
+            (Facts{word("collection", "true"), Fact{"state", {"approved"}, FactValueKind::Text}}));
+  EXPECT_EQ(element("buyer").kind, "bpmn.pool");
+  EXPECT_EQ(element("buyer").facts, (Facts{word("multiple", "true")}));
+  EXPECT_EQ(element("note").kind, "bpmn.annotation");
+  std::map<std::string, const Relationship*, std::less<>> rels;
+  for (const auto& r : first.model.relationships)
+    if (const std::string* id = r.properties.find("bpmn.id")) rels[*id] = &r;
+  for (const char* id : {"yes", "no", "as", "mf"}) ASSERT_TRUE(rels.count(id)) << id;
+  EXPECT_EQ(rels["yes"]->kind, std::nullopt);
+  EXPECT_EQ(rels["yes"]->facts, (Facts{Fact{"condition", {"approved"}, FactValueKind::Text}}));
+  EXPECT_FALSE(rels["yes"]->properties.find("bpmn.condition"));
+  EXPECT_EQ(rels["no"]->facts, (Facts{word("default", "true")}));
+  EXPECT_FALSE(rels["no"]->properties.find("bpmn.isDefault"));
+  EXPECT_EQ(rels["as"]->kind, std::optional<std::string>("bpmn.association"));
+  EXPECT_EQ(rels["as"]->facts, (Facts{word("towards", "target")}));
+  EXPECT_EQ(rels["mf"]->kind, std::optional<std::string>("bpmn.messageflow"));
+  EXPECT_EQ(rels["mf"]->facts, (Facts{Fact{"message", {"msg"}, FactValueKind::Element}}));
+  EXPECT_FALSE(rels["mf"]->properties.find("bpmn.messageRef"));
+  EXPECT_FALSE(element("ok").properties.find("bpmn.default"));
+  // The printed document reads back with no diagnostic: no property the kinds and facts replaced,
+  // and every fact and value one the bpmn library declares.
+  {
+    const std::string printed = dsl::print(first.model);
+    auto back = dsl::parse(printed);
+    for (const auto& d : back.diagnostics) ADD_FAILURE() << d.message << "\n" << printed;
+    EXPECT_EQ(dsl::print(back.model), printed);
+  }
+
+  const std::string out = export_bpmn(first.model, fixed_pages(first.model));
+  for (const char* expected :
+       {"<bpmn:startEvent id=\"start\" isInterrupting=\"false\">",
+        "<bpmn:messageEventDefinition id=\"md\"/><bpmn:signalEventDefinition id=\"start_signalEventDefinition\"/>",
+        "<bpmn:userTask id=\"review\" isForCompensation=\"true\">",
+        "<bpmn:multiInstanceLoopCharacteristics isSequential=\"true\"/>",
+        "<bpmn:callActivity id=\"call\" calledElement=\"gut\">", "<bpmn:globalUserTask id=\"gut\"/>",
+        // DI's isMarkerVisible="false" came in as the gateway's style `gatewayMarker false`.
+        "bpmnElement=\"ok\" isMarkerVisible=\"false\"",
+        "<bpmn:boundaryEvent id=\"late\" attachedToRef=\"review\" cancelActivity=\"false\">",
+        "<bpmn:timerEventDefinition id=\"late_timerEventDefinition\"/>",
+        "<bpmn:exclusiveGateway id=\"ok\" default=\"no\">",
+        "<bpmn:eventBasedGateway id=\"wait\" instantiate=\"true\" eventGatewayType=\"Parallel\">",
+        "<bpmn:subProcess id=\"sub\" triggeredByEvent=\"true\">",
+        "<bpmn:dataObject id=\"do\" isCollection=\"true\"/>",
+        "<bpmn:dataState name=\"approved\"/>",
+        "<bpmn:association id=\"as\" sourceRef=\"note\" targetRef=\"review\" associationDirection=\"One\">",
+        "<bpmn:conditionExpression xsi:type=\"bpmn:tFormalExpression\">approved</bpmn:conditionExpression>",
+        "<bpmn:messageFlow id=\"mf\" sourceRef=\"buyer\" targetRef=\"start\" messageRef=\"msg\">",
+        "<bpmn:participantMultiplicity minimum=\"2\" maximum=\"2\"/>"})
+    EXPECT_NE(out.find(expected), std::string::npos) << expected << "\n" << out;
+
+  // Read back, the facts are the same.
+  ImportResult second = import_bpmn(out);
+  for (const auto& e : first.model.elements) {
+    const std::string* bpmn_id = e.properties.find("bpmn.id");
+    ASSERT_TRUE(bpmn_id) << e.id;
+    const Element* again = by_bpmn_id(second.model, *bpmn_id);
+    ASSERT_TRUE(again) << e.id;
+    EXPECT_EQ(again->kind, e.kind) << e.id;
+    EXPECT_EQ(again->facts, e.facts) << e.id;
+  }
+}
+
+// A diagram drawn in DiaDraw states facts without any bpmn.* property; the export reads them alone.
+TEST(Bpmn, WritesFactsOfADiagramDrawnInDiaDraw) {
+  Model m;
+  auto add = [&](std::string id, std::string kind, Facts facts = {}) {
+    Element e;
+    e.id = id;
+    e.kind = std::move(kind);
+    e.facts = std::move(facts);
+    m.elements.set(std::move(id), std::move(e));
+  };
+  add("s", "bpmn.start", {Fact{"trigger", {"parallelmultiple"}}});
+  add("c", "bpmn.callactivity", {Fact{"calls", {"scripttask"}}});
+  add("buyer", "bpmn.pool");
+  add("seller", "bpmn.pool");
+  add("ct", "bpmn.choreographytask",
+      {Fact{"party", {"buyer", "seller"}, FactValueKind::Element},
+       Fact{"initiator", {"buyer"}, FactValueKind::Element}, Fact{"loop", {"standard"}}});
+  const std::string out = export_bpmn(m, {});
+  for (const char* expected :
+       {"<bpmn:startEvent id=\"s\" parallelMultiple=\"true\">",
+        "<bpmn:messageEventDefinition id=\"s_messageEventDefinition\"/><bpmn:signalEventDefinition",
+        "<bpmn:globalScriptTask id=\"c_called\"/>", "calledElement=\"c_called\"",
+        "loopType=\"Standard\" initiatingParticipantRef=\"buyer\"",
+        "<bpmn:participantRef>buyer</bpmn:participantRef><bpmn:participantRef>seller</bpmn:participantRef>"})
+    EXPECT_NE(out.find(expected), std::string::npos) << expected << "\n" << out;
+}
+
+// What the kinds and facts cannot hold is reported or kept, never lost without a word, and an
+// attribute is written once whatever a document's properties say.
+TEST(Bpmn, KeepsOrReportsWhatFactsDoNotHold) {
+  const char* xml = R"(<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">
+  <bpmn:collaboration id="c">
+    <bpmn:participant id="buyer"><bpmn:participantMultiplicity minimum="0" maximum="10"/></bpmn:participant>
+  </bpmn:collaboration>
+  <bpmn:choreography id="ch">
+    <bpmn:choreographyTask id="ct" initiatingParticipantRef="nobody"><bpmn:participantRef>buyer</bpmn:participantRef></bpmn:choreographyTask>
+  </bpmn:choreography>
+  <bpmn:process id="p">
+    <bpmn:adHocSubProcess id="ah" triggeredByEvent="true"/>
+    <bpmn:implicitThrowEvent id="it"/>
+    <bpmn:textAnnotation id="n"><bpmn:text>Note</bpmn:text></bpmn:textAnnotation>
+    <bpmn:task id="t"/>
+    <bpmn:association id="as" sourceRef="n" targetRef="t" associationDirection="Both"/>
+  </bpmn:process>
+</bpmn:definitions>)";
+  ImportResult r = import_bpmn(xml);
+  auto dropped = [&](std::string_view construct) {
+    for (const auto& d : r.report.dropped)
+      if (d.construct == construct) return true;
+    return false;
+  };
+  EXPECT_TRUE(dropped("initiatingParticipantRef")) << testing::PrintToString(r.report.dropped.size());
+  const Element* it = nullptr;
+  const Element* buyer = nullptr;
+  for (const auto& e : r.model.elements) {
+    if (prop_value(e.properties, "bpmn.id") == std::optional<std::string>("it")) it = &e;
+    if (prop_value(e.properties, "bpmn.id") == std::optional<std::string>("buyer")) buyer = &e;
+  }
+  ASSERT_TRUE(it && buyer);
+  // The kind stands for two types; which one it was is kept for the exporter.
+  EXPECT_EQ(it->kind, "bpmn.throw");
+  EXPECT_EQ(prop_value(it->properties, "bpmn.element"), std::optional<std::string>("implicitThrowEvent"));
+  EXPECT_EQ(prop_value(buyer->properties, "bpmn.multiplicity"), std::optional<std::string>("0..10"));
+  const std::string out = export_bpmn(r.model, {});
+  for (const char* expected : {"<bpmn:implicitThrowEvent id=\"it\"", "associationDirection=\"Both\"",
+                               "<bpmn:participantMultiplicity minimum=\"0\" maximum=\"10\"/>"})
+    EXPECT_NE(out.find(expected), std::string::npos) << expected << "\n" << out;
+}
+
+// An attribute whose old key is retired, on a type no fact holds it for, is kept as written:
+// the imported document has no errors, and the export writes the attribute back once.
+TEST(Bpmn, AnImportHasNoRetiredKeys) {
+  const char* xml = R"(<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">
+  <bpmn:collaboration id="c">
+    <bpmn:participant id="shop" processRef="p"/>
+    <bpmn:participant id="buyer"><bpmn:participantMultiplicity/></bpmn:participant>
+  </bpmn:collaboration>
+  <bpmn:process id="p">
+    <bpmn:receiveTask id="rt" instantiate="true"/>
+    <bpmn:adHocSubProcess id="ah" triggeredByEvent="true"/>
+    <bpmn:transaction id="tx" triggeredByEvent="false"/>
+    <bpmn:exclusiveGateway id="g" isForCompensation="true"/>
+    <bpmn:task id="t" isForCompensation="false"/>
+    <bpmn:intermediateThrowEvent id="e" parallelMultiple="false"/>
+    <bpmn:sequenceFlow id="f" sourceRef="t" targetRef="e" isImmediate="true"/>
+    <bpmn:group id="gr" categoryValueRef="cv"/>
+    <bpmn:task id="x" isExecutable="true"/>
+    <bpmn:intermediateCatchEvent id="ce" messageRef="M1">
+      <bpmn:messageEventDefinition messageRef="M2"/>
+    </bpmn:intermediateCatchEvent>
+  </bpmn:process>
+</bpmn:definitions>)";
+  ImportResult r = import_bpmn(xml);
+  for (const auto& e : r.model.elements) {
+    for (const auto& [k, v] : e.properties) {
+      if (k.starts_with("bpmn.") && !k.starts_with("bpmn.attr.")) {
+        EXPECT_FALSE(library::is_bpmn_retired_property(std::string_view(k).substr(5))) << e.id << " " << k;
+      }
+    }
+  }
+  const std::string printed = dsl::print(r.model);
+  SCOPED_TRACE(printed);
+  auto back = dsl::parse(printed);
+  for (const auto& d : back.diagnostics) ADD_FAILURE() << d.message;
+  const Element* rt = back.model.elements.find("shop.rt");
+  ASSERT_TRUE(rt);
+  EXPECT_TRUE(find_fact(rt->facts, "instantiate"));
+  const std::string out = export_bpmn(back.model, {});
+  for (const char* expected :
+       {"<bpmn:receiveTask id=\"rt\" instantiate=\"true\"", "<bpmn:adHocSubProcess id=\"ah\" triggeredByEvent=\"true\"",
+        "<bpmn:transaction id=\"tx\" triggeredByEvent=\"false\"", "isForCompensation=\"true\"",
+        "<bpmn:participantMultiplicity/>",
+        // What the export reads for something else is kept as written: a task's isExecutable, an
+        // event's own messageRef beside its definition's.
+        "<bpmn:task id=\"x\" isExecutable=\"true\"", "<bpmn:intermediateCatchEvent id=\"ce\" messageRef=\"M1\"",
+        "<bpmn:messageEventDefinition id=\"ce_messageEventDefinition\" messageRef=\"M2\""})
+    EXPECT_NE(out.find(expected), std::string::npos) << expected << "\n" << out;
+  auto count = [&](std::string_view what) {
+    std::size_t n = 0;
+    for (auto at = out.find(what); at != std::string::npos; at = out.find(what, at + 1)) ++n;
+    return n;
+  };
+  EXPECT_EQ(count("instantiate="), 1u) << out;
+  EXPECT_EQ(count("triggeredByEvent="), 2u) << out;
+}
+
+// An attribute a type does not take for a fact is kept as written, reads back with no
+// diagnostic, and goes back out; on a kind from no library it goes back out too.
+TEST(Bpmn, KeepsAttributesNoFactOfTheTypeSays) {
+  const char* xml = R"(<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">
+  <bpmn:process id="p">
+    <bpmn:startEvent id="s" cancelActivity="false"/>
+    <bpmn:userTask id="u" loopType="Standard"/>
+    <bpmn:boundaryEvent id="b" attachedToRef="u" isInterrupting="false"/>
+    <bpmn:dataObject id="do"/>
+    <bpmn:dataObjectReference id="dor" dataObjectRef="do" isCollection="true"/>
+    <bpmn:sendTask id="st" messageRef="Msg1"/>
+    <bpmn:task id="t" calledElement="Other"/>
+  </bpmn:process>
+</bpmn:definitions>)";
+  ImportResult r = import_bpmn(xml);
+  const std::string printed = dsl::print(r.model);
+  SCOPED_TRACE(printed);
+  auto back = dsl::parse(printed);
+  for (const auto& d : back.diagnostics) ADD_FAILURE() << d.message;
+  const std::string out = export_bpmn(back.model, {});
+  for (const char* expected : {"<bpmn:startEvent id=\"s\" cancelActivity=\"false\"", "loopType=\"Standard\"",
+                               "isInterrupting=\"false\"", "isCollection=\"true\"",
+                               // A ref the export reads on other types only is the attribute here.
+                               "<bpmn:sendTask id=\"st\" messageRef=\"Msg1\"",
+                               "<bpmn:task id=\"t\" calledElement=\"Other\""})
+    EXPECT_NE(out.find(expected), std::string::npos) << expected << "\n" << out;
+
+  Model m;
+  Element plain;
+  plain.id = "t";
+  plain.kind = "process";
+  plain.properties.set("bpmn.attr.isForCompensation", "true");
+  m.elements.set("t", std::move(plain));
+  Element task;
+  task.id = "u";
+  task.kind = "bpmn.task";
+  m.elements.set("u", std::move(task));
+  Element data;
+  data.id = "d";
+  data.kind = "bpmn.dataobject";
+  m.elements.set("d", std::move(data));
+  Relationship input;
+  input.id = "in";
+  input.kind = "bpmn.dataassociation";
+  input.source.element = "d";
+  input.target.element = "u";
+  input.properties.set("bpmn.attr.vendor", "v");
+  m.relationships.set("in", std::move(input));
+  const std::string out2 = export_bpmn(m, {});
+  EXPECT_NE(out2.find("<bpmn:task id=\"t\" isForCompensation=\"true\">"), std::string::npos) << out2;
+  // A data association keeps its attributes too.
+  EXPECT_NE(out2.find("vendor=\"v\"><bpmn:sourceRef>d</bpmn:sourceRef>"), std::string::npos) << out2;
+
+  // No attribute twice, whichever keys say it; a group's categoryValueRef is the export's own.
+  Model twice;
+  Element send;
+  send.id = "s";
+  send.kind = "bpmn.sendtask";
+  send.properties.set("bpmn.messageRef", "M1");
+  send.properties.set("bpmn.attr.messageRef", "M2");
+  twice.elements.set("s", std::move(send));
+  Element group;
+  group.id = "g";
+  group.kind = "group";
+  group.properties.set("bpmn.attr.categoryValueRef", "CV1");
+  twice.elements.set("g", std::move(group));
+  const std::string out3 = export_bpmn(twice, {});
+  EXPECT_NE(out3.find("<bpmn:sendTask id=\"s\" messageRef=\"M1\">"), std::string::npos) << out3;
+  EXPECT_EQ(out3.find("CV1"), std::string::npos) << out3;
+
+  // From a model lowering did not check: of both spellings `bpmn.<name>` wins, and what the
+  // export writes from the item is never a property.
+  Model unchecked;
+  Element loose;
+  loose.id = "t";
+  loose.kind = "bpmn.task";
+  loose.properties.set("bpmn.attr.implementation", "A");
+  loose.properties.set("bpmn.implementation", "B");
+  loose.properties.set("bpmn.name", "N");
+  unchecked.elements.set("t", std::move(loose));
+  const std::string out4 = export_bpmn(unchecked, {});
+  EXPECT_NE(out4.find("<bpmn:task id=\"t\" implementation=\"B\">"), std::string::npos) << out4;
+}
+
+// The sample BPMN documents export each element as its BPMN type with what its facts say, and
+// come back from the export as the same kinds and facts.
+TEST(Bpmn, TheSampleDocumentsExportAndImportTheirKindsAndFacts) {
+  struct Sample {
+    const char* file;
+    std::vector<std::string_view> expected;
+  };
+  const Sample samples[] = {
+      {"bpmn-01-order-process.draw",
+       {"<bpmn:laneSet", "<bpmn:startEvent", "<bpmn:messageEventDefinition", "<bpmn:userTask",
+        "<bpmn:exclusiveGateway", " default=\"", "<bpmn:conditionExpression", "order is valid", "<bpmn:sendTask",
+        "<bpmn:parallelGateway", "<bpmn:manualTask", "<bpmn:serviceTask", "<bpmn:task ", "<bpmn:boundaryEvent",
+        "attachedToRef=", "<bpmn:timerEventDefinition", "<bpmn:endEvent", "<bpmn:dataOutput",
+        "<bpmn:dataOutputAssociation"}},
+      {"bpmn-02-claim-collaboration.draw",
+       {"<bpmn:collaboration", "<bpmn:participant", "<bpmn:messageFlow", "<bpmn:eventBasedGateway",
+        "<bpmn:intermediateCatchEvent", "<bpmn:timerEventDefinition", "<bpmn:escalationEventDefinition",
+        "<bpmn:businessRuleTask", "<bpmn:dataStoreReference", "<bpmn:dataInputAssociation",
+        "<bpmn:textAnnotation", "<bpmn:association", " default=\"", "the policy covers it"}},
+  };
+  // Each element's and line's kind with its facts, element facts by how many they name.
+  auto summary = [](const Model& m) {
+    std::vector<std::string> out;
+    auto facts_text = [](const Facts& written) {
+      std::string s;
+      for (const auto& f : written) {
+        s += " " + f.name + "=";
+        if (f.value_kind == FactValueKind::Element) s += std::to_string(f.values.size());
+        else
+          for (const auto& v : f.values) s += v + ";";
+      }
+      return s;
+    };
+    for (const auto& e : m.elements) out.push_back(e.kind + facts_text(e.facts));
+    for (const auto& r : m.relationships)
+      out.push_back((r.kind ? *r.kind : std::string("->")) + facts_text(r.facts));
+    std::sort(out.begin(), out.end());
+    return out;
+  };
+  for (const auto& sample : samples) {
+    SCOPED_TRACE(sample.file);
+    std::ifstream in(std::filesystem::path(DIADRAW_CORPUS_DIR) / sample.file, std::ios::binary);
+    ASSERT_TRUE(in) << sample.file;
+    std::ostringstream text;
+    text << in.rdbuf();
+    auto r = dsl::parse(text.str());
+    for (const auto& d : r.diagnostics) ADD_FAILURE() << d.message;
+    const std::string out = export_bpmn(r.model, fixed_pages(r.model));
+    for (std::string_view expected : sample.expected)
+      EXPECT_NE(out.find(expected), std::string::npos) << expected << "\n" << out;
+    ImportResult back = import_bpmn(out);
+    EXPECT_TRUE(back.report.dropped.empty()) << testing::PrintToString(back.report.dropped.size());
+    EXPECT_EQ(summary(back.model), summary(r.model)) << out;
+  }
+}
+
+TEST(Bpmn, WritesEachAttributeOnceAndEachGlobalTaskOnce) {
+  Model m;
+  auto add = [&](std::string id, std::string kind, Facts facts = {}, Properties props = {}) {
+    Element e;
+    e.id = id;
+    e.kind = std::move(kind);
+    e.facts = std::move(facts);
+    e.properties = std::move(props);
+    m.elements.set(std::move(id), std::move(e));
+  };
+  add("t", "bpmn.task", {Fact{"compensation", {"true"}}}, {{"bpmn.isForCompensation", "true"}});
+  add("b", "bpmn.boundary", {Fact{"trigger", {"timer"}}, Fact{"interrupting", {"false"}}},
+      {{"bpmn.cancelActivity", "false"}});
+  // Two call activities call the same global task; a third names an id another element has.
+  add("c1", "bpmn.callactivity", {Fact{"calls", {"usertask"}}}, {{"bpmn.calledElement", "gut"}});
+  add("c2", "bpmn.callactivity", {Fact{"calls", {"usertask"}}}, {{"bpmn.calledElement", "gut"}});
+  add("c3", "bpmn.callactivity", {Fact{"calls", {"manualtask"}}}, {{"bpmn.calledElement", "t"}});
+  const std::string out = export_bpmn(m, {});
+  auto count = [&](std::string_view what) {
+    std::size_t n = 0;
+    for (auto at = out.find(what); at != std::string::npos; at = out.find(what, at + 1)) ++n;
+    return n;
+  };
+  EXPECT_EQ(count("isForCompensation="), 1u) << out;
+  EXPECT_EQ(count("cancelActivity="), 1u) << out;
+  EXPECT_EQ(count("<bpmn:globalUserTask id=\"gut\"/>"), 1u) << out;
+  EXPECT_EQ(count("calledElement=\"gut\""), 2u) << out;
+  EXPECT_EQ(count("<bpmn:globalManualTask id=\"c3_called\"/>"), 1u) << out;
+  EXPECT_EQ(count("id=\"t\""), 1u) << out;
+}
+
+// A kept attribute goes back out once: not when a fact of the kind says it (lowering reports it)
+// or the export wrote it itself; a gateway has no loop or compensation, whatever its facts say.
+TEST(Bpmn, WritesAKeptAttributeOnceAndOnlyActivitiesFacts) {
+  Model m;
+  auto add = [&](std::string id, std::string kind, Facts facts, Properties props, std::string name = "") {
+    Element e;
+    e.id = id;
+    e.name = std::move(name);
+    e.kind = std::move(kind);
+    e.facts = std::move(facts);
+    e.properties = std::move(props);
+    m.elements.set(std::move(id), std::move(e));
+  };
+  add("u", "bpmn.usertask", {}, {{"bpmn.attr.isForCompensation", "true"}});
+  add("v", "bpmn.usertask", {Fact{"compensation", {"true"}}}, {{"bpmn.attr.isForCompensation", "false"}});
+  add("g", "bpmn.exclusive", {Fact{"compensation", {"true"}}, Fact{"loop", {"standard"}}},
+      {{"bpmn.attr.isForCompensation", "true"}, {"bpmn.attr.name", "N"}, {"bpmn.attr.id", "q"}}, "G");
+  add("a", "bpmn.adhocsubprocess", {}, {{"bpmn.attr.triggeredByEvent", "true"}});
+  Relationship r;
+  r.id = "f";
+  r.source.element = "g";
+  r.target.element = "u";
+  r.properties.set("bpmn.attr.sourceRef", "zz");
+  m.relationships.set("f", std::move(r));
+  const std::string out = export_bpmn(m, {});
+  for (const char* expected :
+       {"<bpmn:userTask id=\"u\">", "<bpmn:userTask id=\"v\" isForCompensation=\"true\">",
+        "<bpmn:exclusiveGateway id=\"g\" name=\"G\" isForCompensation=\"true\">",
+        "<bpmn:adHocSubProcess id=\"a\" triggeredByEvent=\"true\">", "sourceRef=\"g\" targetRef=\"u\">"})
+    EXPECT_NE(out.find(expected), std::string::npos) << expected << "\n" << out;
+  EXPECT_EQ(out.find("LoopCharacteristics"), std::string::npos) << out;
+  EXPECT_EQ(out.find("zz"), std::string::npos) << out;
+}
+
+// A style block that hides an exclusive gateway's X is read by the export.
+TEST(Bpmn, AGatewaysMarkerComesFromItsStyle) {
+  Model m;
+  Element g;
+  g.id = "g";
+  g.kind = "bpmn.exclusive";
+  m.elements.set("g", g);
+  StyleRule rule;
+  rule.target = StyleTarget::Elements;
+  rule.kind = "g";
+  rule.style.set("gatewayMarker", "0");
+  m.styles.push_back(rule);
+  BpmnPage page;
+  page.view = "v";
+  page.nodes.set("g", Box{0, 0, 50, 50});
+  const std::string out = export_bpmn(m, {page});
+  EXPECT_NE(out.find("bpmnElement=\"g\" isMarkerVisible=\"false\""), std::string::npos) << out;
+}
+
 TEST(Structurizr, ImportsDslWithViewsStylesAndIncludes) {
   StructurizrOptions options;
   options.resolve = [](const std::string& path, const std::optional<std::string>&)
@@ -1451,18 +2310,94 @@ TEST(Structurizr, ImportsDslWithViewsStylesAndIncludes) {
   EXPECT_TRUE(r.report.dropped.empty()) << r.report.dropped[0].message;
   ASSERT_EQ(r.model.elements.size(), 4u);
   const Element& api = *r.model.elements.find("shop.api");
-  EXPECT_EQ(api.technology, std::optional<std::string>("Java"));
+  EXPECT_EQ(api.classifiers, (std::vector<std::string>{"Java"}));
   const Element& db = *r.model.elements.find("shop.db");
-  EXPECT_EQ(db.shape, std::optional<std::string>("cylinder"));
-  EXPECT_EQ(*db.style->find("fill"), "#ff0000");
+  EXPECT_EQ(db.kind, "database");  // a cylinder is a database
+  EXPECT_FALSE(db.shape);
+  EXPECT_FALSE(db.style);
+  const Style* db_look = own_rule(r.model, "shop.db");  // the look is a style block
+  ASSERT_TRUE(db_look);
+  EXPECT_EQ(*db_look->find("fill"), "#ff0000");
   EXPECT_EQ(r.model.relationships.size(), 2u);
   const View& containers = *r.model.views.find("Containers");
   EXPECT_EQ(containers.layout.direction, Direction::Right);
   EXPECT_EQ(containers.layout.spacing, std::optional<double>(50));
   const View& flow = *r.model.views.find("Flow");
   EXPECT_EQ(flow.layout.algorithm, "sequence");
-  ASSERT_EQ(flow.sequence->size(), 2u);
-  EXPECT_TRUE(std::holds_alternative<SequenceFrame>((*flow.sequence)[1]));
+  ASSERT_TRUE(flow.scenario);
+  const auto& flow_steps = r.model.scenarios.find(*flow.scenario)->steps;
+  ASSERT_EQ(flow_steps.size(), 2u);
+  EXPECT_TRUE(std::holds_alternative<SequenceFrame>(flow_steps[1]));
+}
+
+TEST(Structurizr, APipeIsAQueueAndADeploymentNodeKeepsItsKind) {
+  const char* dsl = R"(workspace {
+  model {
+    shop = softwareSystem "Shop" {
+      bus = container "Events" "" "Kafka" "Queue"
+      db = container "Orders" "" "" "Database"
+    }
+    prod = deploymentEnvironment "Prod" {
+      dn = deploymentNode "DB server" "" "" "Database" {
+        containerInstance db
+      }
+    }
+  }
+  views {
+    styles {
+      element "Queue" {
+        shape pipe
+      }
+      element "Database" {
+        shape cylinder
+      }
+    }
+  }
+})";
+  ImportResult r = import_structurizr(dsl, {});
+  const Element* bus = r.model.elements.find("shop.bus");
+  ASSERT_TRUE(bus);
+  EXPECT_EQ(bus->kind, "queue");
+  EXPECT_FALSE(bus->shape);
+  const Element* dn = r.model.elements.find("dn");
+  ASSERT_TRUE(dn);
+  EXPECT_EQ(dn->kind, "system");  // it hosts the database: not one itself
+  EXPECT_FALSE(dn->shape);
+  ASSERT_TRUE(own_rule(r.model, "dn"));
+  EXPECT_EQ(*own_rule(r.model, "dn")->find("shape"), "cylinder");
+  const Element* instance = r.model.elements.find("dn.db");
+  ASSERT_TRUE(instance);
+  EXPECT_EQ(instance->kind, "database");
+}
+
+TEST(Structurizr, AStyledLineIsNamedSoThatItsBlockCanNameIt) {
+  const char* dsl = R"(workspace {
+  model {
+    a = softwareSystem "A"
+    b = softwareSystem "B"
+    a -> b "Calls" "" "Async"
+    a -> b "Reads"
+  }
+  views {
+    styles {
+      relationship "Async" {
+        dashed true
+      }
+    }
+  }
+})";
+  ImportResult r = import_structurizr(dsl, {});
+  const Relationship* async = r.model.relationships.find("a_b");
+  ASSERT_TRUE(async) << dsl::print(r.model);
+  EXPECT_FALSE(async->style);
+  ASSERT_TRUE(own_rule(r.model, "a_b"));
+  EXPECT_EQ(*own_rule(r.model, "a_b")->find("dashed"), "1");
+  // The plain line keeps its derived id and has no block.
+  EXPECT_EQ(r.model.styles.size(), 1u);
+  // The text it writes reads back without errors to the same model.
+  auto back = dsl::parse(dsl::print(r.model));
+  for (const auto& d : back.diagnostics) EXPECT_NE(d.severity, dsl::Severity::Error) << d.message;
+  EXPECT_EQ(dsl::print(back.model), dsl::print(r.model));
 }
 
 TEST(Structurizr, ImportsWorkspaceJsonWithPositions) {
@@ -1480,6 +2415,173 @@ TEST(Structurizr, ImportsWorkspaceJsonWithPositions) {
   EXPECT_EQ(std::get<RouteHint>(v.hints[2]).points, (std::vector<Point2>{{300, 100}}));
 }
 
+// Each stereotype is a classifier of its own, after the keyword's, and a later declaration of
+// an element adds its stereotypes at the end.
+TEST(PlantUml, EachStereotypeIsAClassifier) {
+  ImportResult r = import_plantuml(R"(@startuml
+abstract class Order <<entity>> <<JPA>>
+Customer --> Order
+class Customer <<aggregate>>
+@enduml)");
+  EXPECT_EQ(r.model.elements.find("Order")->classifiers, (std::vector<std::string>{"abstract", "entity", "JPA"}));
+  EXPECT_EQ(r.model.elements.find("Customer")->classifiers, (std::vector<std::string>{"aggregate"}));
+}
+
+// UML's keywords with a kind of their own import as that kind, which draws the keyword: a
+// declaration after a first use moves the element to it, and a `<<enumeration>>` on a class does
+// too.
+TEST(PlantUml, APlainLineBetweenClassifierBoxesIsAnAssociation) {
+  ImportResult r = import_plantuml(R"(@startuml
+class Order
+enum Status
+class Amount <<dataType>>
+signal Paid
+stereotype Audited
+Order -- Status
+Order --> Amount
+Order -- Paid
+Order -- Audited
+@enduml)");
+  auto kind_to = [&](const char* target) {
+    for (const auto& rel : r.model.relationships)
+      if (rel.target.element == target) return rel.kind.value_or("");
+    ADD_FAILURE() << "no line to " << target;
+    return std::string();
+  };
+  EXPECT_EQ(kind_to("Status"), "uml.associates");
+  EXPECT_EQ(kind_to("Amount"), "uml.associates");
+  EXPECT_EQ(kind_to("Paid"), "uml.associates");
+  EXPECT_EQ(kind_to("Audited"), "uml.associates");
+}
+
+TEST(PlantUml, MembersGoInTheCompartmentsTheKindHas) {
+  ImportResult r = import_plantuml(R"(@startuml
+object order1 {
+  id = 7
+}
+enum Colour {
+  RED
+  green()
+}
+class Dev <<device>> {
+  +cpu: int
+}
+@enduml)");
+  auto cell = [&](const char* id) { return r.model.elements.find(id); };
+  ASSERT_TRUE(cell("order1") && cell("Colour") && cell("Dev"));
+  EXPECT_EQ(lines_in(*cell("order1"), "slot"), (std::vector<std::string>{"id = 7"}));
+  EXPECT_EQ(lines_in(*cell("Colour"), "literal"), (std::vector<std::string>{"RED"}));
+  EXPECT_EQ(lines_in(*cell("Colour"), "method"), (std::vector<std::string>{"green()"}));
+  // A «device» has no compartments: its members are dropped, with a note, not written as lines
+  // the document could not read.
+  EXPECT_TRUE(cell("Dev")->compartments.empty());
+  ASSERT_EQ(r.report.dropped.size(), 1u);
+  EXPECT_NE(r.report.dropped[0].message.find("a uml.device has no compartment for them"), std::string::npos);
+  EXPECT_TRUE(dsl::parse(dsl::print(r.model)).diagnostics.empty()) << dsl::print(r.model);
+}
+
+TEST(PlantUml, KeywordsWithAKindOfTheirOwnImportAsThatKind) {
+  ImportResult r = import_plantuml(R"(@startuml
+class Order
+Order --> Colour
+enum Colour {
+  RED
+}
+stereotype Audited
+class Status <<dataType>> <<JPA>>
+Order ..> Status : <<include>>
+Order ..> Colour : uses
+@enduml)");
+  auto kind = [&](const char* id) {
+    const Element* e = r.model.elements.find(id);
+    EXPECT_TRUE(e) << id;
+    return e ? e->kind : std::string();
+  };
+  EXPECT_EQ(kind("Colour"), "uml.enumeration");
+  EXPECT_EQ(kind("Audited"), "uml.stereotype");
+  EXPECT_EQ(kind("Status"), "uml.datatype");
+  const Element* status = r.model.elements.find("Status");
+  ASSERT_NE(status, nullptr);
+  EXPECT_EQ(status->classifiers, (std::vector<std::string>{"JPA"}));
+  std::vector<std::string> lines;
+  for (const auto& rel : r.model.relationships) lines.push_back(rel.kind.value_or("") + " " + rel.label.value_or(""));
+  EXPECT_NE(std::find(lines.begin(), lines.end(), "uml.includes "), lines.end()) << ::testing::PrintToString(lines);
+  EXPECT_NE(std::find(lines.begin(), lines.end(), "uml.depends uses"), lines.end()) << ::testing::PrintToString(lines);
+  const std::string text = dsl::print(r.model);
+  EXPECT_TRUE(test::warnings(dsl::parse(text)).empty()) << text;
+}
+
+// Every keyword the uml library draws, on a class or on a dashed arrow, imports as its kind, and
+// such an import prints as text the lowering has nothing to say about. (A class with two kinds'
+// keywords keeps the second as a classifier, which the lowering points out.)
+TEST(PlantUml, EveryUmlKeywordImportsAsItsKind) {
+  const Json* uml = library::builtin_bundle("uml");
+  ASSERT_NE(uml, nullptr);
+  const Json* kinds = uml->get("kinds");
+  ASSERT_NE(kinds, nullptr);
+  for (const auto& [id, kind] : kinds->as_object()) {
+    const Json* keyword = kind.get("stereotype");
+    if (!keyword || !library::is_uml_keyword_kind(id)) continue;
+    for (const std::string prefix : {"class", "abstract class", "interface"}) {
+      ImportResult r = import_plantuml("@startuml\n" + prefix + " X <<JPA>> <<" + keyword->as_string() + ">>\n@enduml");
+      const Element* x = r.model.elements.find("X");
+      ASSERT_NE(x, nullptr) << id;
+      EXPECT_EQ(x->kind, "uml." + id) << prefix << " " << keyword->as_string();
+      const std::string text = dsl::print(r.model);
+      const auto warnings = test::warnings(dsl::parse(text));
+      EXPECT_TRUE(warnings.empty()) << text << ::testing::PrintToString(warnings);
+    }
+  }
+  // The class keyword's own word stays a classifier; English plurals map too.
+  ImportResult abstract = import_plantuml("@startuml\nabstract class M <<dataType>>\nA ..> M : <<applies>>\n@enduml");
+  const Element* m = abstract.model.elements.find("M");
+  ASSERT_NE(m, nullptr);
+  EXPECT_EQ(m->kind, "uml.datatype");
+  EXPECT_EQ(m->classifiers, (std::vector<std::string>{"abstract"}));
+  ASSERT_EQ(abstract.model.relationships.size(), 1u);
+  EXPECT_EQ(abstract.model.relationships.begin()->kind.value_or(""), "uml.applies");
+  // A keyword that repeats the declaration's own is left out.
+  ImportResult own = import_plantuml("@startuml\nenum Colour <<enumeration>>\n@enduml");
+  ASSERT_NE(own.model.elements.find("Colour"), nullptr);
+  EXPECT_TRUE(own.model.elements.find("Colour")->classifiers.empty());
+  for (const auto& id : library::builtin_relationship_kind_ids("uml")) {
+    const std::string_view keyword = library::uml_line_keyword(id);
+    if (keyword.empty()) continue;
+    for (const std::string& label : {"<<" + std::string(keyword) + ">>", "<< " + std::string(keyword) + " >>",
+                                     "<<" + std::string(keyword) + "s>>",
+                                     "<<" + js::to_upper(keyword) + "S>>"}) {
+      ImportResult r = import_plantuml("@startuml\nclass A\nclass B\nA ..> B : " + label + "\n@enduml");
+      ASSERT_EQ(r.model.relationships.size(), 1u) << label;
+      EXPECT_EQ(r.model.relationships.begin()->kind.value_or(""), "uml." + id) << label;
+      EXPECT_FALSE(r.model.relationships.begin()->label) << label;
+    }
+  }
+}
+
+TEST(PlantUml, PortsInAComponentArePortsOfIt) {
+  ImportResult r = import_plantuml(R"(@startuml
+component API {
+  port http
+  portin admin
+}
+component Client
+Client --> http
+Client --> admin
+@enduml)");
+  const Element* http = r.model.elements.find("API.http");
+  ASSERT_NE(http, nullptr);
+  EXPECT_EQ(http->kind, "port");
+  EXPECT_EQ(http->parent, std::optional<ElementId>("API"));
+  const Element* admin = r.model.elements.find("API.admin");
+  ASSERT_NE(admin, nullptr);
+  EXPECT_EQ(admin->kind, "port");
+  std::vector<std::string> ends;
+  for (const auto& rel : r.model.relationships) ends.push_back(rel.source.element + " -> " + rel.target.element);
+  EXPECT_EQ(ends, (std::vector<std::string>{"Client -> API.http", "Client -> API.admin"}));
+  // What it writes reads back without errors.
+  for (const auto& d : dsl::parse(dsl::print(r.model)).diagnostics) EXPECT_NE(d.severity, dsl::Severity::Error) << d.message;
+}
+
 TEST(PlantUml, ClassDiagramWithPreprocessor) {
   const char* src = R"(@startuml
 !define ENTITY(name) class name <<entity>>
@@ -1495,13 +2597,17 @@ Customer "1" --> "*" Order : $prefix places
   EXPECT_TRUE(r.report.dropped.empty()) << r.report.dropped[0].message;
   ASSERT_EQ(r.model.elements.size(), 2u);
   const Element& order = *r.model.elements.find("Order");
-  EXPECT_EQ(*order.properties.find("stereotype"), "entity");
+  EXPECT_EQ(order.classifiers, (std::vector<std::string>{"entity"}));
   const Element& customer = *r.model.elements.find("Customer");
-  EXPECT_EQ(*customer.properties.find("uml.methods"), "+orders(): List");
+  EXPECT_EQ(customer.compartments, (std::vector<Compartment>{{"attribute", {"+name: String"}},
+                                                             {"method", {"+orders(): List"}}}));
+  EXPECT_FALSE(customer.properties.find("uml.methods"));
   ASSERT_EQ(r.model.relationships.size(), 1u);
   const Relationship& rel = *r.model.relationships.begin();
   EXPECT_EQ(rel.label, std::optional<std::string>("Shop places"));
-  EXPECT_EQ(*rel.properties.find("uml.targetMultiplicity"), "*");
+  EXPECT_EQ(rel.source_end.multiplicity, std::optional<std::string>("1"));
+  EXPECT_EQ(rel.target_end.multiplicity, std::optional<std::string>("*"));
+  EXPECT_TRUE(rel.properties.empty());
 }
 
 TEST(PlantUml, SequenceWithFrames) {
@@ -1519,9 +2625,10 @@ return done
   ImportResult r = import_plantuml(src);
   const View& v = *r.model.views.begin();
   EXPECT_EQ(v.layout.algorithm, "sequence");
-  ASSERT_TRUE(v.sequence);
-  ASSERT_GE(v.sequence->size(), 3u);
-  const auto& frame = std::get<SequenceFrame>((*v.sequence)[2]);
+  ASSERT_TRUE(v.scenario);
+  const auto& steps = r.model.scenarios.find(*v.scenario)->steps;
+  ASSERT_GE(steps.size(), 3u);
+  const auto& frame = std::get<SequenceFrame>(steps[2]);
   EXPECT_EQ(frame.frame, FrameKind::Alt);
   ASSERT_EQ(frame.sections.size(), 2u);
   EXPECT_EQ(frame.sections[1].label, std::optional<std::string>("failed"));
@@ -1539,10 +2646,59 @@ Rel_R(user, api, "Uses")
 @enduml)";
   ImportResult r = import_plantuml(src);
   EXPECT_TRUE(r.report.dropped.empty());
-  EXPECT_EQ(r.model.elements.find("s.api")->technology, std::optional<std::string>("Go"));
+  EXPECT_EQ(r.model.elements.find("s.api")->classifiers, (std::vector<std::string>{"Go"}));
   const View& v = *r.model.views.begin();
   ASSERT_EQ(v.hints.size(), 1u);
   EXPECT_EQ(std::get<PinHint>(v.hints[0]).placement, Placement::RightOf);
+}
+
+TEST(PlantUml, C4DatabasesAndQueuesAreTheirKinds) {
+  const char* src = R"(@startuml
+!include <C4/C4_Container>
+System_Boundary(s, "Shop") {
+  ContainerDb(db, "Orders", "Postgres")
+  ContainerQueue(bus, "Events", "Kafka")
+}
+SystemDb(ledger, "Ledger")
+SystemQueue_Ext(feed, "Partner feed")
+ContainerDb_Ext(crm, "CRM")
+Container_Boundary(c, "Orders") {
+  ComponentDb(cache, "Cache")
+  ComponentQueue(jobs, "Jobs")
+}
+@enduml)";
+  ImportResult r = import_plantuml(src);
+  EXPECT_TRUE(r.report.dropped.empty());
+  for (const auto& [id, kind] : {std::pair{"s.db", "database"}, {"s.bus", "queue"}, {"ledger", "database"},
+                                 {"feed", "queue"}, {"crm", "database"}, {"c.cache", "database"},
+                                 {"c.jobs", "queue"}}) {
+    const Element* e = r.model.elements.find(id);
+    ASSERT_TRUE(e) << id;
+    EXPECT_EQ(e->kind, kind) << id;
+    EXPECT_FALSE(e->shape) << id;
+  }
+  for (const char* id : {"feed", "crm"}) {
+    const auto& tags = r.model.elements.find(id)->tags;
+    EXPECT_NE(std::find(tags.begin(), tags.end(), "external"), tags.end()) << id;
+  }
+}
+
+TEST(PlantUml, AQueueKeywordIsAQueue) {
+  ImportResult component = import_plantuml("@startuml\nqueue \"Jobs\" as jobs\ndatabase \"DB\" as db\n@enduml");
+  const Element* jobs = component.model.elements.find("jobs");
+  ASSERT_TRUE(jobs);
+  EXPECT_EQ(jobs->kind, "queue");
+  EXPECT_FALSE(jobs->shape);
+  EXPECT_EQ(component.model.elements.find("db")->kind, "database");
+  // Two participants outweigh the one component-diagram keyword, so this is a sequence diagram.
+  ImportResult sequence =
+      import_plantuml("@startuml\nparticipant A\nparticipant B\nqueue Q\nA -> Q : push\n@enduml");
+  EXPECT_TRUE(sequence.report.dropped.empty());
+  ASSERT_EQ(sequence.model.scenarios.size(), 1u);
+  const Element* q = sequence.model.elements.find("Q");
+  ASSERT_TRUE(q);
+  EXPECT_EQ(q->kind, "queue");
+  EXPECT_FALSE(q->shape);
 }
 
 TEST(Codec, HashesAndGzip) {
@@ -1589,4 +2745,2277 @@ TEST(DrawioStencil, ConvertsShapesAndSkipsTheRest) {
   ASSERT_EQ(set.skipped.size(), 2u);
   EXPECT_EQ(set.skipped[0].reason, "no size");
   EXPECT_EQ(set.skipped[1].reason, "nothing drawn");
+}
+
+TEST(ModelBuilder, AParticipantIsNotNamedAfterAMessageEnd) {
+  EXPECT_EQ(to_identifier("lost"), "lost_");
+  EXPECT_EQ(to_identifier("found"), "found_");
+  EXPECT_EQ(to_identifier("new"), "new_");
+  EXPECT_EQ(to_identifier("in"), "in_");
+}
+
+TEST(ModelBuilder, AnElementTakesAnotherNameThanAStyledLines) {
+  ModelBuilder b;
+  ElementInit plain;
+  plain.kind = "process";
+  b.add_element("a", plain);
+  b.add_element("b", plain);
+  RelationshipInit init;
+  init.style = Style{{"dashed", "1"}};
+  auto rid = b.add_relationship("a", "b", init);
+  ASSERT_TRUE(rid);
+  ElementInit later = plain;
+  later.style = Style{{"fill", "#fff"}};
+  b.add_element(*rid, later);
+  ImportResult r = b.result();
+  SCOPED_TRACE(dsl::print(r.model));
+  auto back = dsl::parse(dsl::print(r.model));
+  for (const auto& d : back.diagnostics) EXPECT_EQ(d.severity, dsl::Severity::Warning) << d.message;
+  EXPECT_EQ(dsl::print(back.model), dsl::print(r.model));
+  // The line keeps its name and its block; the element takes another, with its own.
+  ASSERT_TRUE(own_rule(r.model, *rid));
+  EXPECT_TRUE(own_rule(r.model, *rid)->find("dashed"));
+  EXPECT_TRUE(r.model.relationships.contains(*rid));
+  ASSERT_TRUE(own_rule(r.model, *rid + "2"));
+  EXPECT_TRUE(own_rule(r.model, *rid + "2")->find("fill"));
+  EXPECT_TRUE(r.model.elements.contains(*rid + "2"));
+}
+
+namespace {
+
+/// A draw.io page of `cells` (mxCell elements) on the default layer.
+std::string drawio_page(const std::string& cells) {
+  return R"(<mxfile><diagram name="Main"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>)" +
+         cells + "</root></mxGraphModel></diagram></mxfile>";
+}
+
+/// A vertex cell, `style` as draw.io writes it.
+std::string vertex(const std::string& id, const std::string& value, const std::string& style, double x,
+                   double y, double w, double h, const std::string& parent = "1") {
+  return "<mxCell id=\"" + id + "\" value=\"" + value + "\" style=\"" + style + "\" vertex=\"1\" parent=\"" +
+         parent + "\"><mxGeometry x=\"" + std::to_string(x) + "\" y=\"" + std::to_string(y) + "\" width=\"" +
+         std::to_string(w) + "\" height=\"" + std::to_string(h) + "\" as=\"geometry\"/></mxCell>";
+}
+
+std::string edge(const std::string& id, const std::string& value, const std::string& style,
+                 const std::string& source, const std::string& target) {
+  return "<mxCell id=\"" + id + "\" value=\"" + value + "\" style=\"" + style + "\" edge=\"1\" parent=\"1\" source=\"" +
+         source + "\" target=\"" + target + "\"><mxGeometry relative=\"1\" as=\"geometry\"/></mxCell>";
+}
+
+/// draw.io's class box, with its header's fontStyle (1 bold, 2 italic, 4 underlined).
+std::string class_box(int font_style = 1) {
+  return "swimlane;fontStyle=" + std::to_string(font_style) +
+         ";align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=26;"
+         "horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;";
+}
+const std::string kClassBox = class_box();
+const char* const kClassRow =
+    "text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;";
+const char* const kClassDivider = "line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;";
+
+/// The relationship drawn by the draw.io cell `id`.
+const Relationship* line(const Model& m, const std::string& id) {
+  for (const auto& r : m.relationships)
+    if (const std::string* p = r.properties.find("drawio.id"); p && *p == id) return &r;
+  return nullptr;
+}
+
+/// Every uml kind the import wrote is one the uml library has.
+void expect_uml_library_kinds(const Model& m) {
+  const auto& kinds = library::builtin_kind_ids("uml");
+  const auto& lines = library::builtin_relationship_kind_ids("uml");
+  for (const auto& e : m.elements)
+    if (e.kind.starts_with("uml.")) EXPECT_TRUE(kinds.count(e.kind.substr(4))) << e.kind;
+  for (const auto& r : m.relationships)
+    if (r.kind && r.kind->starts_with("uml.")) EXPECT_TRUE(lines.count(r.kind->substr(4))) << *r.kind;
+}
+
+/// The element drawn by the draw.io cell `id`.
+const Element* cell(const Model& m, const std::string& id) {
+  for (const auto& e : m.elements)
+    if (const std::string* p = e.properties.find("drawio.id"); p && *p == id) return &e;
+  return nullptr;
+}
+
+}  // namespace
+
+TEST(DrawioUml, ReadsAClassBoxAsAClassWithMembers) {
+  const std::string xml = drawio_page(
+      vertex("c", "Order", kClassBox, 0, 0, 160, 120) +
+      vertex("c1", "- id: UUID", kClassRow, 0, 26, 160, 26, "c") +
+      vertex("c2", "- placed: Date", kClassRow, 0, 52, 160, 26, "c") +
+      vertex("c3", "", kClassDivider, 0, 78, 160, 8, "c") + vertex("c4", "+ place(): void", kClassRow, 0, 86, 160, 26, "c") +
+      vertex("i", "«interface»&#xa;Gateway", kClassBox, 300, 0, 160, 60) +
+      vertex("i1", "+ charge(): bool", kClassRow, 0, 26, 160, 26, "i") +
+      vertex("a", "Shape", class_box(3), 0, 200, 160, 60) + vertex("a1", "+ area(): double", kClassRow, 0, 26, 160, 26, "a") +
+      vertex("o", "order1 : Order", class_box(4), 300, 200, 160, 60) + vertex("o1", "id = 7", kClassRow, 0, 26, 160, 26, "o"));
+  ImportResult r = import_drawio(xml);
+  ASSERT_EQ(r.model.elements.size(), 4u);  // the rows are members, not elements
+  const Element* order = cell(r.model, "c");
+  ASSERT_NE(order, nullptr);
+  EXPECT_EQ(order->kind, "uml.class");
+  EXPECT_EQ(order->name, "Order");
+  EXPECT_EQ(lines_in(*order, "attribute"), (std::vector<std::string>{"- id: UUID", "- placed: Date"}));
+  EXPECT_EQ(lines_in(*order, "method"), (std::vector<std::string>{"+ place(): void"}));
+  EXPECT_FALSE(order->shape);  // the kind draws it
+
+  const Element* gateway = cell(r.model, "i");
+  ASSERT_NE(gateway, nullptr);
+  EXPECT_EQ(gateway->kind, "uml.class");  // as PlantUML writes `class Gateway <<interface>>`
+  EXPECT_EQ(gateway->name, "Gateway");
+  EXPECT_EQ(gateway->classifiers, (std::vector<std::string>{"interface"}));
+  EXPECT_FALSE(gateway->shape);
+  EXPECT_EQ(lines_in(*gateway, "method"), (std::vector<std::string>{"+ charge(): bool"}));  // no divider: '(' is a method
+
+  EXPECT_EQ(cell(r.model, "a")->classifiers, (std::vector<std::string>{"abstract"}));  // an italic header
+  EXPECT_EQ(cell(r.model, "o")->kind, "uml.object");
+  ASSERT_FALSE(r.report.notes.empty());
+  EXPECT_NE(std::find(r.report.notes.begin(), r.report.notes.end(),
+                      "4 shapes and 0 lines on UML pages were read as kinds of the uml library"),
+            r.report.notes.end());
+}
+
+TEST(DrawioUml, LeavesListsPoolsAndKanbanColumnsAsTheyWere) {
+  // draw.io's List shape and a vertical pool have a class box's style; their items are no members.
+  const std::string xml = drawio_page(
+      vertex("l", "To do", kClassBox, 0, 0, 160, 80) + vertex("l1", "Write tests", kClassRow, 0, 26, 160, 26, "l") +
+      vertex("l2", "Ship it", kClassRow, 0, 52, 160, 26, "l") +
+      vertex("m", "Hall", kClassBox, 200, 0, 160, 120) + vertex("m1", "Area: 3x3m", kClassRow, 0, 26, 160, 26, "m") +
+      vertex("m2", "", kClassDivider, 0, 52, 160, 8, "m") + vertex("m3", "Topics (4)", kClassRow, 0, 60, 160, 26, "m") +
+      vertex("t", "Team", kClassBox, 400, 0, 160, 80) + vertex("t1", "- Owner: Alice", kClassRow, 0, 26, 160, 26, "t") +
+      vertex("t2", "- Due: Friday", kClassRow, 0, 52, 160, 26, "t") +
+      vertex("n", "Total: 5", "rounded=0;fontStyle=4;", 600, 0, 80, 40) + vertex("c", "Remember", "shape=note;", 700, 0, 80, 40) +
+      vertex("p", "Pool", "swimlane;horizontal=0;childLayout=stackLayout;", 0, 200, 400, 120) +
+      vertex("s", "Step", "rounded=1;whiteSpace=wrap;", 40, 20, 120, 40, "p") +
+      vertex("d", "", "rhombus;", 200, 20, 40, 40, "p") + vertex("k", "", "shape=component;", 500, 0, 80, 60) +
+      edge("e", "", "endArrow=block;endFill=0;", "s", "d"));
+  ImportResult r = import_drawio(xml);
+  for (const auto& e : r.model.elements) EXPECT_FALSE(e.kind.starts_with("uml.")) << e.id << " " << e.kind;
+  EXPECT_NE(cell(r.model, "l1"), nullptr);  // the list's items stay elements
+  EXPECT_TRUE(lines_in(*cell(r.model, "l"), "attribute").empty());
+  EXPECT_NE(cell(r.model, "m1"), nullptr);  // `name: value` and a divider alone make no class here
+  EXPECT_NE(cell(r.model, "t1"), nullptr);  // nor do bullets
+  EXPECT_FALSE(line(r.model, "e")->kind);
+  EXPECT_FALSE(r.model.libraries);
+}
+
+TEST(DrawioUml, NamesTheUmlKindOfDrawioShapes) {
+  const std::string xml = drawio_page(
+      vertex("s", "", "ellipse;fillColor=strokeColor;", 0, 0, 30, 30) +
+      vertex("st", "Idle", "shape=umlState;rounded=1;whiteSpace=wrap;", 100, 0, 120, 40) +
+      vertex("h", "H", "ellipse;", 300, 0, 30, 30) + vertex("f", "", "ellipse;shape=endState;fillColor=strokeColor;", 400, 0, 30, 30) +
+      vertex("d", "", "rhombus;", 500, 0, 30, 30) + vertex("p", "Pkg", "shape=folder;tabWidth=60;tabHeight=14;", 0, 200, 120, 80) +
+      vertex("n", "Note", "shape=note2;size=12;", 200, 200, 120, 40) +
+      vertex("z", "", "rounded=0;fillColor=#000000;", 400, 200, 0, 0) +
+      vertex("x", "Big: x", "rounded=0;fontStyle=1e300;", 500, 200, 80, 40) +
+      vertex("y", "Odd: y", "rounded=0;fontStyle=nan;", 600, 200, 80, 40) +
+      vertex("u", "«unclosed", "shape=note2;", 700, 200, 80, 40) +
+      edge("e1", "", "endArrow=open;endFill=0;", "s", "st") + edge("e2", "", "endArrow=open;endFill=0;", "st", "d") +
+      edge("e3", "", "endArrow=open;endFill=0;", "d", "f"));
+  ImportResult r = import_drawio(xml);
+  EXPECT_EQ(cell(r.model, "s")->kind, "uml.initial");
+  EXPECT_EQ(cell(r.model, "s")->id, "initial");  // named by its kind, not draw.io's `ellipse`
+  EXPECT_EQ(cell(r.model, "st")->kind, "uml.state");
+  EXPECT_EQ(cell(r.model, "h")->kind, "uml.shallowhistory");
+  EXPECT_EQ(cell(r.model, "f")->kind, "uml.final");
+  EXPECT_EQ(cell(r.model, "d")->kind, "uml.decision");
+  const Element* package = cell(r.model, "p");
+  EXPECT_EQ(package->kind, "uml.package");
+  EXPECT_EQ(package->shape, std::optional<std::string>("folder"));  // draw.io's look stays
+  EXPECT_EQ(cell(r.model, "n")->kind, "uml.comment");
+  EXPECT_EQ(cell(r.model, "n")->shape, std::optional<std::string>("note"));
+  EXPECT_FALSE(cell(r.model, "z")->kind.starts_with("uml."));  // no size: no bar
+  EXPECT_FALSE(cell(r.model, "x")->kind.starts_with("uml."));  // fontStyle past int: no underline
+  EXPECT_FALSE(cell(r.model, "y")->kind.starts_with("uml."));
+  const Element* unclosed = cell(r.model, "u");
+  EXPECT_EQ(unclosed->name, "«unclosed");
+  EXPECT_TRUE(unclosed->classifiers.empty());
+  EXPECT_EQ(line(r.model, "e1")->kind, std::optional<std::string>("uml.transition"));
+  expect_uml_library_kinds(r.model);
+}
+
+TEST(DrawioUml, LeavesAPageWithoutUmlAsItWas) {
+  const std::string xml = drawio_page(vertex("a", "", "ellipse;", 0, 0, 30, 30) + vertex("b", "Go?", "rhombus;", 100, 0, 60, 60) +
+                                      vertex("c", "«JDBC»", "rounded=0;", 200, 0, 60, 60) +
+                                      edge("e", "", "endArrow=block;endFill=0;", "a", "b"));
+  ImportResult r = import_drawio(xml);
+  for (const auto& e : r.model.elements) EXPECT_FALSE(e.kind.starts_with("uml.")) << e.kind;
+  EXPECT_FALSE(line(r.model, "e")->kind);
+  EXPECT_FALSE(r.model.libraries);
+}
+
+TEST(DrawioUml, CountsOnlyTheLinesOfUmlPagesInItsNote) {
+  const std::string plain = drawio_page(vertex("a", "A", "rounded=0;", 0, 0, 60, 40) + vertex("b", "B", "rounded=0;", 200, 0, 60, 40) +
+                                        edge("e", "«friend» owns", "endArrow=none;startArrow=diamondThin;startFill=1;", "a", "b"));
+  ImportResult r = import_drawio(plain);
+  for (const auto& n : r.report.notes) EXPECT_EQ(n.find("on UML pages"), std::string::npos) << n;
+  const Relationship* kept = line(r.model, "e");  // off a UML page, a «keyword» stays label text
+  ASSERT_NE(kept, nullptr);
+  EXPECT_TRUE(kept->classifiers.empty());
+  EXPECT_EQ(kept->label, std::optional<std::string>("«friend» owns"));
+  const std::string uml = drawio_page(vertex("x", "Base", kClassBox, 0, 0, 120, 60) + vertex("x1", "+ id: int", kClassRow, 0, 26, 120, 26, "x") +
+                                      vertex("z", "Api", kClassBox, 300, 0, 120, 60) + vertex("z1", "+ go()", kClassRow, 0, 26, 120, 26, "z") +
+                                      edge("own", "«friend» owns", "endArrow=none;startArrow=diamondThin;startFill=1;", "x", "z"));
+  r = import_drawio(uml);
+  const Relationship* own = line(r.model, "own");
+  ASSERT_NE(own, nullptr);
+  EXPECT_EQ(own->kind, std::optional<std::string>("uml.associates"));
+  EXPECT_EQ(own->classifiers, (std::vector<std::string>{"friend"}));
+  EXPECT_EQ(own->label, std::optional<std::string>("owns"));
+}
+
+TEST(DrawioUml, AttachesAClassToALineFromItsRow) {
+  const std::string xml = drawio_page(
+      vertex("s", "Student", kClassBox, 0, 0, 120, 60) + vertex("s1", "+ id: int", kClassRow, 0, 26, 120, 26, "s") +
+      vertex("c", "Course", kClassBox, 300, 0, 120, 60) + vertex("c1", "+ code: String", kClassRow, 0, 26, 120, 26, "c") +
+      vertex("en", "Enrolment", kClassBox, 150, 150, 120, 60) +
+      vertex("en1", "+ grade: int", kClassRow, 0, 26, 120, 26, "en") +
+      vertex("au", "Audit", kClassBox, 300, 150, 120, 60) + vertex("au1", "+ log()", kClassRow, 0, 26, 120, 26, "au") +
+      edge("link", "", "endArrow=none;dashed=1;html=1;", "en1", "e") +
+      edge("dl", "", "endArrow=open;endFill=0;dashed=1;", "au", "e") +
+      edge("e", "", "endArrow=none;startArrow=diamondThin;startFill=0;", "s", "c"));
+  ImportResult r = import_drawio(xml);
+  for (const auto& d : r.report.dropped) ADD_FAILURE() << d.message;
+  const Relationship* e = line(r.model, "e");
+  ASSERT_NE(e, nullptr);
+  EXPECT_EQ(e->kind, std::optional<std::string>("uml.associates"));
+  // Drawn from a row, the link still puts the class on the line: an association class.
+  EXPECT_EQ(cell(r.model, "en")->on_relationship, std::optional<std::string>(e->id));
+  // A line on the line has a kind from its own drawing; its line end names no element kind.
+  const Relationship* dl = line(r.model, "dl");
+  ASSERT_NE(dl, nullptr);
+  EXPECT_EQ(dl->target.relationship, std::optional<std::string>(e->id));
+  EXPECT_EQ(dl->kind, std::optional<std::string>("uml.depends"));
+}
+
+TEST(DrawioUml, NamesTheUmlKindOfALineFromItsEndsAndKeyword) {
+  const std::string xml = drawio_page(
+      vertex("a", "Actor", "shape=umlActor;verticalLabelPosition=bottom;", 0, 0, 30, 60) +
+      vertex("u", "Buy", "ellipse;whiteSpace=wrap;", 200, 0, 120, 60) +
+      vertex("v", "Pay", "ellipse;whiteSpace=wrap;", 400, 0, 120, 60) +
+      vertex("x", "Base", kClassBox, 0, 200, 120, 60) + vertex("x1", "+ id: int", kClassRow, 0, 26, 120, 26, "x") +
+      vertex("y", "Sub", kClassBox, 200, 200, 120, 60) + vertex("y1", "+ id: int", kClassRow, 0, 26, 120, 26, "y") +
+      vertex("z", "Api", kClassBox, 400, 200, 120, 60) + vertex("z1", "+ go()", kClassRow, 0, 26, 120, 26, "z") +
+      edge("inc", "«include»", "endArrow=open;endFill=0;dashed=1;", "u", "v") +
+      edge("ext", "&lt;&lt;extend&gt;&gt; when paid", "endArrow=open;endFill=0;dashed=1;", "v", "u") +
+      edge("gen", "", "endArrow=block;endFill=0;", "y", "x") + edge("rea", "", "endArrow=block;endFill=0;dashed=1;", "y", "z") +
+      edge("own", "", "endArrow=none;startArrow=diamondThin;startFill=1;", "x", "z") +
+      edge("dep", "«create»", "endArrow=open;endFill=0;dashed=1;", "x", "y") +
+      edge("acc", "«access»", "endArrow=open;endFill=0;dashed=1;", "y", "z") +
+      "<mxCell id=\"row\" style=\"endArrow=block;endFill=0;exitX=1;exitY=0.5;\" edge=\"1\" parent=\"1\" source=\"z1\" "
+      "target=\"x\"><mxGeometry relative=\"1\" as=\"geometry\"/></mxCell>");
+  ImportResult r = import_drawio(xml);
+  EXPECT_EQ(cell(r.model, "a")->kind, "uml.actor");
+  EXPECT_EQ(cell(r.model, "u")->kind, "uml.usecase");
+  const Relationship* inc = line(r.model, "inc");
+  EXPECT_EQ(inc->kind, std::optional<std::string>("uml.includes"));
+  EXPECT_TRUE(inc->classifiers.empty());  // the kind draws «include»
+  EXPECT_FALSE(inc->label);
+  EXPECT_FALSE(inc->style && inc->style->find("labelAt"));
+  const Relationship* ext = line(r.model, "ext");
+  EXPECT_EQ(ext->kind, std::optional<std::string>("uml.extends"));
+  EXPECT_EQ(ext->label, std::optional<std::string>("when paid"));
+  EXPECT_EQ(line(r.model, "gen")->kind, std::optional<std::string>("uml.inherits"));
+  EXPECT_EQ(line(r.model, "rea")->kind, std::optional<std::string>("uml.realizes"));
+  const Relationship* own = line(r.model, "own");  // an association: its diamond is its end's
+  ASSERT_NE(own, nullptr);
+  EXPECT_FALSE(own->bidirectional);
+  EXPECT_FALSE(own->style && own->style->find("startArrow"));
+  EXPECT_EQ(own->kind, std::optional<std::string>("uml.associates"));
+  EXPECT_EQ(own->source_end.aggregation, Aggregation::Composite);
+  const Relationship* dep = line(r.model, "dep");
+  EXPECT_EQ(dep->kind, std::optional<std::string>("uml.depends"));
+  EXPECT_EQ(dep->classifiers, (std::vector<std::string>{"create"}));
+  const Relationship* acc = line(r.model, "acc");  // a private import: drawn «access», not «import»
+  EXPECT_EQ(acc->kind, std::optional<std::string>("uml.depends"));
+  EXPECT_EQ(acc->classifiers, (std::vector<std::string>{"access"}));
+  expect_uml_library_kinds(r.model);
+  // A line drawn from a row leaves its class; the row's exit point is not the box's.
+  const Relationship* from_row = line(r.model, "row");
+  ASSERT_NE(from_row, nullptr);
+  EXPECT_EQ(from_row->source.element, cell(r.model, "z")->id);
+  EXPECT_EQ(from_row->kind, std::optional<std::string>("uml.inherits"));
+  for (const auto& h : r.model.views.begin()->hints) {
+    if (const auto* route = std::get_if<RouteHint>(&h); route && route->relationship == from_row->id) {
+      EXPECT_FALSE(route->exit) << "exit kept from the row";
+    }
+  }
+}
+
+TEST(DrawioUml, ExportsMembersAsClassBoxRowsAndReadsThemBack) {
+  auto doc = dsl::parse(R"(use "uml@^1" as uml
+kind instance = uml.object {}
+kind service = uml.component {
+  compartment attribute
+}
+model {
+  svc = service "Svc" attribute "x: int"
+  Order = uml.class "Order" attribute "- id: UUID" method "+ place(): void"
+  inst = instance "inst : Order" slot "id = 8"
+  Gateway = uml.class "Gateway" classifier "interface" method "+ charge(): bool"
+  Status = uml.enumeration "Status" literal "PAID"
+  Shape = uml.class "Shape" classifier "abstract" method "+ area(): double"
+  order1 = uml.object "order1 : Order" slot "id = 7"
+  Order_m1 = uml.class "Other" attribute "x: List<int>"
+  Repo = uml.class "Repo" classifier "entity" classifier "Java" attribute "- id: UUID"
+}
+view v {
+  include *
+}
+)");
+  ASSERT_TRUE(doc.diagnostics.empty()) << doc.diagnostics.front().message;
+  auto v = dd::test::ok(resolve_view(doc.model, "v"));
+  auto g = dd::test::ok(layout(v, create_measure()));
+  const std::string drawio = export_drawio(doc.model, {DrawioPage{"v", g.nodes, g.edges}});
+  EXPECT_NE(drawio.find("childLayout=stackLayout"), std::string::npos) << drawio;
+  EXPECT_NE(drawio.find("line;"), std::string::npos) << drawio;  // the divider before the methods
+  // Every cell id is written once, though a row's id is another element's.
+  std::set<std::string> ids;
+  for (std::size_t at = drawio.find(" id=\""); at != std::string::npos; at = drawio.find(" id=\"", at + 1)) {
+    const std::size_t from = at + 5;
+    EXPECT_TRUE(ids.insert(drawio.substr(from, drawio.find('"', from) - from)).second) << drawio;
+  }
+  ImportResult again = import_drawio(drawio);
+  ASSERT_EQ(again.model.elements.size(), 9u) << drawio;
+  auto named = [&](const std::string& name) -> const Element& {
+    for (const auto& e : again.model.elements)
+      if (e.name == name) return e;
+    ADD_FAILURE() << "no " << name;
+    return *again.model.elements.begin();
+  };
+  const Element& order = named("Order");
+  EXPECT_EQ(order.kind, "uml.class");
+  EXPECT_EQ(lines_in(order, "attribute"), (std::vector<std::string>{"- id: UUID"}));
+  EXPECT_EQ(lines_in(order, "method"), (std::vector<std::string>{"+ place(): void"}));
+  EXPECT_EQ(named("Gateway").kind, "uml.class");
+  EXPECT_EQ(lines_in(named("Gateway"), "method"), (std::vector<std::string>{"+ charge(): bool"}));
+  EXPECT_EQ(named("Gateway").classifiers, (std::vector<std::string>{"interface"}));
+  EXPECT_EQ(named("Status").kind, "uml.enumeration");  // «enumeration» is the kind's, not a classifier
+  EXPECT_TRUE(named("Status").classifiers.empty());
+  EXPECT_EQ(lines_in(named("Status"), "literal"), (std::vector<std::string>{"PAID"}));  // the compartments it has
+  const Element& repo = named("Repo");
+  EXPECT_EQ(repo.id, "Repo");
+  EXPECT_EQ(repo.classifiers, (std::vector<std::string>{"entity", "Java"}));
+  EXPECT_EQ(named("Shape").classifiers, (std::vector<std::string>{"abstract"}));
+  EXPECT_EQ(named("order1 : Order").kind, "uml.object");
+  EXPECT_EQ(lines_in(named("order1 : Order"), "slot"), (std::vector<std::string>{"id = 7"}));
+  // A kind of the document's own is drawn as the uml kind it is built on, with its slots.
+  EXPECT_EQ(lines_in(named("inst : Order"), "slot"), (std::vector<std::string>{"id = 8"}));
+  // A kind of its own over a uml kind without rows exports its attributes as any kind does.
+  EXPECT_NE(drawio.find("x: int"), std::string::npos) << drawio;
+  EXPECT_EQ(lines_in(named("Other"), "attribute"), (std::vector<std::string>{"x: List<int>"}));
+}
+
+TEST(DrawioUml, WritesAClassBoxHeaderAsItsStyleReadsLabels) {
+  // An imported box with a plain-text label: its header goes back as text, not as HTML.
+  const std::string xml = drawio_page(vertex("g", "«interface»&#xa;Gateway &amp; Co", kClassBox, 0, 0, 160, 60) +
+                                      vertex("g1", "+ charge(): bool", kClassRow, 0, 26, 160, 26, "g"));
+  ImportResult r = import_drawio(xml);
+  auto v = dd::test::ok(resolve_view(r.model, "Main"));
+  auto g = dd::test::ok(layout(v, create_measure()));
+  const std::string drawio = export_drawio(r.model, {DrawioPage{"Main", g.nodes, g.edges}});
+  EXPECT_EQ(drawio.find("&lt;br&gt;"), std::string::npos) << drawio;
+  ImportResult again = import_drawio(drawio);
+  ASSERT_EQ(again.model.elements.size(), 1u) << drawio;
+  EXPECT_EQ(again.model.elements.begin()->name, "Gateway & Co");
+}
+
+TEST(DrawioUml, DropsTheFontStylesOfTheKeywordLine) {
+  const std::string xml = drawio_page(
+      vertex("d", "«device»&lt;br&gt;&lt;b&gt;Srv&lt;/b&gt;&lt;br&gt;&lt;i&gt;Linux&lt;/i&gt;", "shape=cube;html=1;", 0, 0, 120, 80) +
+      vertex("i", "&lt;i&gt;«interface»&lt;/i&gt; &lt;b&gt;Foo&lt;/b&gt;", "rounded=0;html=1;", 200, 0, 120, 60));
+  ImportResult r = import_drawio(xml);
+  const Element* device = cell(r.model, "d");
+  ASSERT_TRUE(device && device->style);
+  EXPECT_EQ(device->kind, "uml.device");
+  EXPECT_EQ(device->name, "Srv\nLinux");
+  ASSERT_NE(device->style->find("lineFontStyles"), nullptr);
+  EXPECT_EQ(*device->style->find("lineFontStyles"), "1,2");
+  const Element* foo = cell(r.model, "i");
+  ASSERT_TRUE(foo);
+  EXPECT_EQ(foo->name, "Foo");
+  EXPECT_FALSE(foo->style && foo->style->find("fontRuns"));  // they counted the keyword's letters
+}
+
+TEST(PlantUml, SequenceCreateDestroyGatesAndLostMessagesKeepTheirMeaning) {
+  ImportResult r = import_plantuml(R"(@startuml
+participant A
+participant B
+create C
+A -> C : make
+[-> A : call
+A ->] : out
+-> A : tick
+A -> : ping
+destroy C
+@enduml)");
+  ASSERT_EQ(r.model.scenarios.size(), 1u);
+  const auto& steps = r.model.scenarios.begin()->steps;
+  ASSERT_EQ(steps.size(), 6u);
+  EXPECT_TRUE(std::get<SequenceMessage>(steps[0]).create);
+  EXPECT_EQ(std::get<SequenceMessage>(steps[1]).from_end, MessageEnd::Gate);
+  EXPECT_EQ(std::get<SequenceMessage>(steps[2]).to_end, MessageEnd::Gate);
+  EXPECT_EQ(std::get<SequenceMessage>(steps[3]).from_end, MessageEnd::Found);
+  EXPECT_EQ(std::get<SequenceMessage>(steps[4]).to_end, MessageEnd::Lost);
+  EXPECT_EQ(std::get<SequenceDestroy>(steps[5]).element, "C");
+  // What the importer writes reads back the same.
+  auto again = dsl::parse(dsl::print(r.model));
+  EXPECT_TRUE(test::errors(again).empty());
+  EXPECT_EQ(again.model.scenarios.begin()->steps, steps);
+}
+
+TEST(PlantUml, ACreateTheLanguageCannotWriteIsReportedOnce) {
+  for (const char* steps : {"C -> C : self\n", "activate C\nA -> C : later\n"}) {
+    SCOPED_TRACE(steps);
+    ImportResult r = import_plantuml(std::string("@startuml\nparticipant A\ncreate C\n") + steps + "@enduml");
+    EXPECT_EQ(std::count_if(r.report.dropped.begin(), r.report.dropped.end(),
+                            [](const auto& w) { return w.message.find("create C") != std::string::npos; }),
+              1);
+  }
+}
+
+TEST(PlantUml, ReversedGatesKeepTheirDirectionAndRefusedStepsAreDropped) {
+  ImportResult r = import_plantuml(R"(@startuml
+participant A
+participant B
+create C
+C -> A : first
+A -> C : later
+[<- A : out
+A <-] : in
+destroy B
+A -> B : after
+-[#red]> A : found red
+A -[#blue]> : lost blue
+@enduml)");
+  const auto& steps = r.model.scenarios.begin()->steps;
+  ASSERT_EQ(steps.size(), 7u);
+  // Colour brackets are not gates.
+  EXPECT_EQ(std::get<SequenceMessage>(steps[5]).from_end, MessageEnd::Found);
+  EXPECT_EQ(std::get<SequenceMessage>(steps[6]).to_end, MessageEnd::Lost);
+  EXPECT_TRUE(std::any_of(r.report.dropped.begin(), r.report.dropped.end(),
+                          [](const auto& w) { return w.message.find("create C") != std::string::npos; }));
+  EXPECT_FALSE(std::get<SequenceMessage>(steps[1]).create);  // C took part already
+  const auto& out = std::get<SequenceMessage>(steps[2]);
+  EXPECT_EQ(out.from, "A");
+  EXPECT_EQ(out.to_end, MessageEnd::Gate);
+  const auto& in = std::get<SequenceMessage>(steps[3]);
+  EXPECT_EQ(in.to, "A");
+  EXPECT_EQ(in.from_end, MessageEnd::Gate);
+  EXPECT_TRUE(std::holds_alternative<SequenceDestroy>(steps[4]));
+  EXPECT_TRUE(test::errors(dsl::parse(dsl::print(r.model))).empty());
+}
+
+// ── draw.io's Entity Relation palette, read as the er library ─────────────────────────────────
+
+namespace {
+
+bool holds(const Facts& facts, std::string_view name, std::string_view value = "true") {
+  const Fact* f = find_fact(facts, name);
+  return f && !f->values.empty() && f->values.front() == value;
+}
+
+// A crow's foot page (two tables, a stacked Entity, a List) and a Chen page, in the palette's
+// styles (draw.io's Sidebar-ER.js), and a page of plain shapes that is no entity relation diagram.
+const char* const kErPages = R"er(<mxfile>
+<diagram name="Crow"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+  <mxCell id="cust" value="Customer" vertex="1" parent="1" style="shape=table;startSize=30;container=1;childLayout=tableLayout;fontStyle=1;align=center;html=1;">
+    <mxGeometry x="40" y="60" width="200" height="90" as="geometry"/></mxCell>
+  <mxCell id="cr1" value="" vertex="1" parent="cust" style="shape=tableRow;horizontal=0;startSize=0;fillColor=none;bottom=1;">
+    <mxGeometry y="30" width="200" height="30" as="geometry"/></mxCell>
+  <mxCell id="cr1k" value="PK" vertex="1" parent="cr1" style="shape=partialRectangle;connectable=0;fillColor=none;fontStyle=1;">
+    <mxGeometry width="40" height="30" as="geometry"/></mxCell>
+  <mxCell id="cr1n" value="id" vertex="1" parent="cr1" style="shape=partialRectangle;connectable=0;fillColor=none;align=left;fontStyle=5;">
+    <mxGeometry x="40" width="160" height="30" as="geometry"/></mxCell>
+  <mxCell id="cr2" value="" vertex="1" parent="cust" style="shape=tableRow;horizontal=0;startSize=0;fillColor=none;">
+    <mxGeometry y="60" width="200" height="30" as="geometry"/></mxCell>
+  <mxCell id="cr2k" value="AK1" vertex="1" parent="cr2" style="shape=partialRectangle;connectable=0;fillColor=none;">
+    <mxGeometry width="40" height="30" as="geometry"/></mxCell>
+  <mxCell id="cr2n" value="email" vertex="1" parent="cr2" style="shape=partialRectangle;connectable=0;fillColor=none;">
+    <mxGeometry x="40" width="160" height="30" as="geometry"/></mxCell>
+  <mxCell id="ord" value="Order" vertex="1" parent="1" style="shape=table;startSize=30;container=1;childLayout=tableLayout;html=1;">
+    <mxGeometry x="380" y="60" width="200" height="60" as="geometry"/></mxCell>
+  <mxCell id="or1" value="" vertex="1" parent="ord" style="shape=tableRow;horizontal=0;startSize=0;">
+    <mxGeometry y="30" width="200" height="30" as="geometry"/></mxCell>
+  <mxCell id="or1k" value="PK,FK1" vertex="1" parent="or1" style="shape=partialRectangle;connectable=0;">
+    <mxGeometry width="60" height="30" as="geometry"/></mxCell>
+  <mxCell id="or1n" value="customer_id" vertex="1" parent="or1" style="shape=partialRectangle;connectable=0;">
+    <mxGeometry x="60" width="100" height="30" as="geometry"/></mxCell>
+  <mxCell id="or1t" value="uuid" vertex="1" parent="or1" style="shape=partialRectangle;connectable=0;">
+    <mxGeometry x="160" width="40" height="30" as="geometry"/></mxCell>
+  <mxCell id="cat" value="Category" vertex="1" parent="1" style="swimlane;childLayout=stackLayout;horizontal=1;startSize=50;rounded=1;fontSize=14;">
+    <mxGeometry x="40" y="300" width="160" height="120" as="geometry"/></mxCell>
+  <mxCell id="catx" value="+id&lt;br&gt;+name" vertex="1" parent="cat" style="align=left;strokeColor=none;fillColor=none;html=1;">
+    <mxGeometry y="50" width="160" height="70" as="geometry"/></mxCell>
+  <mxCell id="sup" value="Supplier" vertex="1" parent="1" style="swimlane;childLayout=stackLayout;horizontal=1;startSize=26;">
+    <mxGeometry x="380" y="300" width="160" height="56" as="geometry"/></mxCell>
+  <mxCell id="sup1" value="country" vertex="1" parent="sup" style="text;strokeColor=none;fillColor=none;">
+    <mxGeometry y="26" width="160" height="30" as="geometry"/></mxCell>
+  <mxCell id="places" value="places" edge="1" parent="1" source="cust" target="ord" style="edgeStyle=entityRelationEdgeStyle;endArrow=ERzeroToMany;startArrow=ERmandOne;">
+    <mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="fk" value="" edge="1" parent="1" source="or1n" target="cr1" style="edgeStyle=entityRelationEdgeStyle;endArrow=ERone;startArrow=ERmany;dashed=1;">
+    <mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="sc" value="" edge="1" parent="1" source="sup" target="cat" style="endArrow=ERzeroToOne;">
+    <mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram>
+<diagram name="Chen"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+  <mxCell id="stu" value="STUDENT" vertex="1" parent="1" style="whiteSpace=wrap;html=1;align=center;">
+    <mxGeometry x="120" y="200" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="dep" value="DEPENDENT" vertex="1" parent="1" style="shape=ext;margin=3;double=1;whiteSpace=wrap;html=1;">
+    <mxGeometry x="120" y="520" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="has" value="HAS" vertex="1" parent="1" style="shape=rhombus;double=1;perimeter=rhombusPerimeter;html=1;">
+    <mxGeometry x="120" y="360" width="120" height="60" as="geometry"/></mxCell>
+  <mxCell id="reg" value="Registration" vertex="1" parent="1" style="shape=associativeEntity;whiteSpace=wrap;html=1;">
+    <mxGeometry x="400" y="360" width="140" height="60" as="geometry"/></mxCell>
+  <mxCell id="ssn" value="Ssn" vertex="1" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontStyle=4;">
+    <mxGeometry x="0" y="100" width="100" height="40" as="geometry"/></mxCell>
+  <mxCell id="phones" value="Phones" vertex="1" parent="1" style="ellipse;shape=doubleEllipse;margin=3;html=1;">
+    <mxGeometry x="0" y="290" width="100" height="40" as="geometry"/></mxCell>
+  <mxCell id="age" value="Age" vertex="1" parent="1" style="ellipse;html=1;dashed=1;">
+    <mxGeometry x="260" y="100" width="100" height="40" as="geometry"/></mxCell>
+  <mxCell id="nm" value="Name" vertex="1" parent="1" style="ellipse;html=1;">
+    <mxGeometry x="120" y="60" width="100" height="40" as="geometry"/></mxCell>
+  <mxCell id="first" value="First" vertex="1" parent="1" style="ellipse;html=1;">
+    <mxGeometry x="30" y="0" width="90" height="36" as="geometry"/></mxCell>
+  <mxCell id="pk" value="Name" vertex="1" parent="1" style="ellipse;html=1;fontStyle=20;">
+    <mxGeometry x="300" y="530" width="100" height="40" as="geometry"/></mxCell>
+  <mxCell id="t1" edge="1" parent="1" source="ssn" target="stu" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="t2" edge="1" parent="1" source="phones" target="stu" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="t3" edge="1" parent="1" source="age" target="stu" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="t4" edge="1" parent="1" source="nm" target="stu" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="t5" edge="1" parent="1" source="first" target="nm" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="t6" edge="1" parent="1" source="pk" target="dep" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="p1" edge="1" parent="1" source="stu" target="has" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="p1l" value="1" vertex="1" connectable="0" parent="p1" style="resizable=0;html=1;"><mxGeometry x="1" relative="1" as="geometry"/></mxCell>
+  <mxCell id="p2" edge="1" parent="1" source="has" target="dep" style="shape=link;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="p3" edge="1" parent="1" source="reg" target="stu" style="endArrow=none;html=1;dashed=1;dashPattern=1 2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="p3l" value="(0,N)" vertex="1" connectable="0" parent="p3" style="resizable=0;html=1;"><mxGeometry x="-1" relative="1" as="geometry"/></mxCell>
+  <mxCell id="note" value="A note" vertex="1" parent="1" style="shape=note;size=20;whiteSpace=wrap;html=1;">
+    <mxGeometry x="600" y="60" width="120" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram>
+<diagram name="Flow"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+  <mxCell id="a" value="Start" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry width="80" height="40" as="geometry"/></mxCell>
+  <mxCell id="b" value="Done" vertex="1" parent="1" style="ellipse;html=1;fontStyle=1;"><mxGeometry y="100" width="80" height="40" as="geometry"/></mxCell>
+  <mxCell id="d" value="Ok?" vertex="1" parent="1" style="rhombus;html=1;"><mxGeometry y="200" width="80" height="40" as="geometry"/></mxCell>
+  <mxCell id="ab" edge="1" parent="1" source="a" target="b" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram>
+</mxfile>)er";
+
+const Relationship* relationship_between(const Model& m, std::string_view from, std::string_view to) {
+  for (const auto& r : m.relationships)
+    if (r.source.element == from && r.target.element == to) return &r;
+  return nullptr;
+}
+
+std::string kind_of(const Model& m, const std::string& id) {
+  const Element* e = m.elements.find(id);
+  return e ? e->kind : std::string("<missing>");
+}
+
+std::string vertex(const std::string& id, const std::string& value, const std::string& style,
+                   const std::string& parent = "1", double x = 0, double width = 100) {
+  return R"(<mxCell id=")" + id + R"(" value=")" + value + R"(" vertex="1" parent=")" + parent + R"(" style=")" +
+         style + R"("><mxGeometry x=")" + js_number_string(x) + R"(" width=")" + js_number_string(width) +
+         R"(" height="30" as="geometry"/></mxCell>)";
+}
+
+std::string er_edge(const std::string& id, const std::string& source, const std::string& target, const std::string& style,
+                 const std::string& value = "") {
+  return R"(<mxCell id=")" + id + R"(" value=")" + value + R"(" edge="1" parent="1" source=")" + source +
+         R"(" target=")" + target + R"(" style=")" + style + R"("><mxGeometry relative="1" as="geometry"/></mxCell>)";
+}
+
+/// A palette table with rows of (key column, name).
+std::string table(const std::string& id, const std::string& name,
+                  const std::vector<std::pair<std::string, std::string>>& rows, const std::string& style =
+                      "shape=table;startSize=30;container=1;childLayout=tableLayout;html=1;") {
+  std::string out = vertex(id, name, style, "1", 0, 200);
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    const std::string row = id + "r" + std::to_string(i);
+    out += vertex(row, "", "shape=tableRow;horizontal=0;startSize=0;", id);
+    out += vertex(row + "k", rows[i].first, "shape=partialRectangle;connectable=0;", row, 0, 40);
+    out += vertex(row + "n", rows[i].second, "shape=partialRectangle;connectable=0;", row, 40, 160);
+  }
+  return out;
+}
+
+using drawio_er::Values;
+
+/// A page's vertices and lines for drawio_er, from (id, parent, style, label) and
+/// (id, source, target, style); the styles are parsed as the importer parses them.
+struct ErPage {
+  std::vector<std::vector<std::string>> names;
+  std::vector<Values> styles;
+  std::vector<std::string> ids, labels;
+  std::vector<drawio_er::Vertex> vertices;
+  std::vector<drawio_er::Line> lines;
+
+  // The vertices and lines point into the page's own vectors.
+  ErPage(const ErPage&) = delete;
+  ErPage& operator=(const ErPage&) = delete;
+  ErPage(const std::vector<std::array<std::string, 4>>& vs, const std::vector<std::array<std::string, 4>>& ls) {
+    names.resize(vs.size() + ls.size());
+    styles.resize(vs.size() + ls.size());
+    ids.reserve(vs.size() * 2 + ls.size() * 3);
+    labels.reserve(vs.size());
+    auto parse = [&](std::size_t at, const std::string& style) {
+      for (std::size_t start = 0; start < style.size();) {
+        auto end = std::min(style.find(';', start), style.size());
+        auto part = style.substr(start, end - start);
+        if (auto eq = part.find('='); eq == std::string::npos) names[at].push_back(part);
+        else styles[at].emplace_back(part.substr(0, eq), part.substr(eq + 1));
+        start = end + 1;
+      }
+    };
+    for (std::size_t i = 0; i < vs.size(); ++i) {
+      parse(i, vs[i][2]);
+      ids.push_back(vs[i][0]);
+      const std::string& id = ids.back();
+      std::optional<std::string_view> parent;
+      if (!vs[i][1].empty()) {
+        ids.push_back(vs[i][1]);
+        parent = ids.back();
+      }
+      labels.push_back(vs[i][3]);
+      vertices.push_back({id, parent, &names[i], &styles[i], labels.back(), 0, 100});
+    }
+    for (std::size_t i = 0; i < ls.size(); ++i) {
+      parse(vs.size() + i, ls[i][3]);
+      ids.push_back(ls[i][0]);
+      const std::string& id = ids.back();
+      ids.push_back(ls[i][1]);
+      const std::string& source = ids.back();
+      ids.push_back(ls[i][2]);
+      lines.push_back({id, source, ids.back(), &styles[vs.size() + i], nullptr, nullptr});
+    }
+  }
+};
+
+}  // namespace
+
+TEST(DrawioEr, ReadsCrowsFeetAndChensLabelsAsMultiplicities) {
+  using namespace dd::io::drawio_er;
+  EXPECT_EQ(arrow_multiplicity("ERmandOne"), std::optional<std::string>("1"));
+  EXPECT_EQ(arrow_multiplicity("ERone"), std::optional<std::string>("1"));
+  EXPECT_EQ(arrow_multiplicity("ERzeroToOne"), std::optional<std::string>("0..1"));
+  EXPECT_EQ(arrow_multiplicity("ERoneToMany"), std::optional<std::string>("1..*"));
+  EXPECT_EQ(arrow_multiplicity("ERzeroToMany"), std::optional<std::string>("0..*"));
+  EXPECT_EQ(arrow_multiplicity("ERmany"), std::optional<std::string>("*"));
+  EXPECT_EQ(arrow_multiplicity("classic"), std::nullopt);
+  // UML's multiplicities, as the importer has always read them; Chen's letters and pairs on top.
+  for (const char* both : {"1", "*", "0..1", "1..n", "0..*", " 2 .. 5 "}) {
+    EXPECT_TRUE(is_multiplicity(both)) << both;
+    EXPECT_TRUE(is_multiplicity(both, true)) << both;
+  }
+  for (const char* chen : {"N", "M", "(1,1)", "( 4 , N )", "1..N"}) {
+    EXPECT_FALSE(is_multiplicity(chen)) << chen;
+    EXPECT_TRUE(is_multiplicity(chen, true)) << chen;
+  }
+  for (const char* no : {"", "boss", "P", "Z", "NM", "(1,1", "1..", "(1)", "2-5", "n1"})
+    EXPECT_FALSE(is_multiplicity(no, true)) << no;
+  // Chen's (min,max) as a range; anything else as written.
+  EXPECT_EQ(range_of("(1,1)"), "1");
+  EXPECT_EQ(range_of("(0,1)"), "0..1");
+  EXPECT_EQ(range_of("(4,N)"), "4..*");
+  EXPECT_EQ(range_of("(0,N)"), "0..*");
+  EXPECT_EQ(range_of("(1,M)"), "1..*");
+  EXPECT_EQ(range_of("(2,5)"), "2..5");
+  // Ranges evenly: a many bound is `*`.
+  EXPECT_EQ(range_of("1..N"), "1..*");
+  EXPECT_EQ(range_of("0..n"), "0..*");
+  EXPECT_EQ(range_of(" 2 .. 5 "), "2..5");
+  EXPECT_EQ(range_of("1..1"), "1");
+  // A single bound as written: Chen's ratio stays a ratio.
+  EXPECT_EQ(range_of("N"), "N");
+  EXPECT_EQ(range_of("1"), "1");
+}
+
+TEST(DrawioEr, ReadsTheKeyColumnAndChensEllipses) {
+  using namespace dd::io::drawio_er;
+  Facts f = key_facts("PK,FK1");
+  EXPECT_TRUE(holds(f, "key"));
+  EXPECT_TRUE(holds(f, "foreign"));
+  EXPECT_FALSE(find_fact(f, "alternate"));
+  f = key_facts("AK1");
+  EXPECT_TRUE(holds(f, "alternate", "AK1"));
+  EXPECT_EQ(find_fact(f, "alternate")->value_kind, FactValueKind::Text);
+  EXPECT_TRUE(holds(key_facts("AK1,AK2"), "alternate", "AK1, AK2"));  // every alternate key
+  EXPECT_TRUE(key_facts("fk").size() == 1 && holds(key_facts("fk"), "foreign"));
+  EXPECT_TRUE(key_facts("").empty());
+  EXPECT_TRUE(key_facts("PF").empty());
+
+  auto ellipse = [](const std::string& style) {
+    ErPage page({{"e", "", "ellipse;" + style, "E"}}, {});
+    return ellipse_facts(page.names[0], page.styles[0]);
+  };
+  EXPECT_TRUE(holds(ellipse("fontStyle=4"), "key"));
+  f = ellipse("fontStyle=20");
+  EXPECT_TRUE(holds(f, "partial"));
+  EXPECT_FALSE(find_fact(f, "key"));
+  EXPECT_TRUE(holds(ellipse("dashed=1"), "derived"));
+  EXPECT_TRUE(holds(ellipse("shape=doubleEllipse"), "multivalued"));
+  EXPECT_TRUE(ellipse("fontStyle=1").empty());
+
+  EXPECT_EQ(attribute_lines("+id\n + name \n\n+"), (std::vector<std::string>{"id", "name"}));
+}
+
+TEST(DrawioEr, TellsAnEntityRelationPageByMoreThanATable) {
+  using drawio_er::is_er_page;
+  // Kanban boards and T-charts are tables with headers too; their rows' first cells mark no key.
+  const ErPage kanban({{"t", "", "shape=table;startSize=30;container=1;", "To do"},
+                       {"r", "t", "shape=tableRow;", ""},
+                       {"a", "r", "shape=partialRectangle;", "Write"},
+                       {"b", "r", "shape=partialRectangle;", "Review"}},
+                      {});
+  EXPECT_FALSE(is_er_page(kanban.vertices, kanban.lines));
+  const ErPage t_chart({{"t", "", "shape=table;startSize=1;", ""}, {"r", "t", "shape=tableRow;", ""}}, {});
+  EXPECT_FALSE(is_er_page(t_chart.vertices, t_chart.lines));
+  const ErPage keyed({{"t", "", "shape=table;startSize=30;", "Customer"},
+                      {"r", "t", "shape=tableRow;", ""},
+                      {"a", "r", "shape=partialRectangle;", "PK"},
+                      {"b", "r", "shape=partialRectangle;", "id"}},
+                     {});
+  EXPECT_TRUE(is_er_page(keyed.vertices, keyed.lines));
+  // A crow's foot alone is enough.
+  const ErPage feet({{"a", "", "whiteSpace=wrap;", "A"}, {"b", "", "whiteSpace=wrap;", "B"}},
+                    {{"l", "a", "b", "endArrow=ERmany;"}});
+  EXPECT_TRUE(is_er_page(feet.vertices, feet.lines));
+  const auto r = drawio_er::read_page(feet.vertices, feet.lines);
+  EXPECT_EQ(r.shapes.at("a").kind, "entity");
+  EXPECT_EQ(r.lines.at(0).target_end.multiplicity, std::optional<std::string>("*"));
+  // Plain shapes are not.
+  const ErPage flow({{"a", "", "whiteSpace=wrap;", "A"}, {"b", "", "ellipse;fontStyle=1;", "B"}, {"d", "", "rhombus;", "?"}},
+                    {{"l", "a", "b", "endArrow=none;"}});
+  EXPECT_FALSE(is_er_page(flow.vertices, flow.lines));
+}
+
+TEST(DrawioEr, TiesOnlyEllipsesThatHaveOneOwner) {
+  const ErPage page({{"e", "", "whiteSpace=wrap;", "E"},
+                     {"loop", "", "ellipse;", "Loop"},
+                     {"p", "", "ellipse;", "P"},
+                     {"q", "", "ellipse;", "Q"},
+                     {"two", "", "ellipse;", "Two"},
+                     {"f", "", "whiteSpace=wrap;", "F"}},
+                    {{"l0", "loop", "loop", "endArrow=none;"},
+                     {"l1", "loop", "e", "endArrow=none;"},
+                     {"l2", "p", "q", "endArrow=none;"},  // tied only to each other
+                     {"l3", "two", "e", "endArrow=none;"},
+                     {"l4", "two", "f", "endArrow=none;"},  // two owners
+                     {"l5", "e", "f", "endArrow=ERmany;"}});
+  const auto r = drawio_er::read_page(page.vertices, page.lines);
+  for (const char* loose : {"loop", "p", "q", "two"}) EXPECT_FALSE(r.shapes.count(loose)) << loose;
+  EXPECT_TRUE(r.ties.empty());
+}
+
+TEST(DrawioEr, ReadsALongChainOfPartsWithoutRecursion) {
+  // An entity, then 20000 ellipses each the part of the one before.
+  constexpr int kChain = 20000;
+  std::vector<std::array<std::string, 4>> vs{{"e", "", "whiteSpace=wrap;", "E"}};
+  std::vector<std::array<std::string, 4>> ls;
+  for (int i = 0; i < kChain; ++i) {
+    vs.push_back({"a" + std::to_string(i), "", "ellipse;", "A" + std::to_string(i)});
+    ls.push_back({"l" + std::to_string(i), "a" + std::to_string(i), i == 0 ? "e" : "a" + std::to_string(i - 1),
+                  "endArrow=none;"});
+  }
+  // And an entity holding 20000 ellipses nested in each other (an exported composite).
+  vs.push_back({"h", "", "whiteSpace=wrap;", "H"});
+  for (int i = 0; i < kChain; ++i)
+    vs.push_back({"n" + std::to_string(i), i == 0 ? "h" : "n" + std::to_string(i - 1), "ellipse;", "N"});
+  const ErPage page(vs, ls);
+  const auto start = std::chrono::steady_clock::now();
+  const auto r = drawio_er::read_page(page.vertices, page.lines);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
+  const std::string last = "a" + std::to_string(kChain - 1);
+  ASSERT_TRUE(r.shapes.count(last));
+  EXPECT_EQ(r.shapes.at(last).owner, std::optional<std::string>("a" + std::to_string(kChain - 2)));
+  EXPECT_EQ(r.ranks.at(last), kChain);
+  EXPECT_EQ(r.ties.size(), static_cast<std::size_t>(kChain));
+  const std::string deepest = "n" + std::to_string(kChain - 1);
+  ASSERT_TRUE(r.shapes.count(deepest));
+  EXPECT_EQ(r.shapes.at(deepest).kind, "attribute");
+  EXPECT_EQ(r.ranks.at(deepest), kChain);
+}
+
+TEST(DrawioEr, ReadsRowsWithFewCellsAndDuplicateIds) {
+  const ErPage page({{"t", "", "shape=table;startSize=30;", "T"},
+                     {"none", "t", "shape=tableRow;", "plain"},  // no cells: its own label
+                     {"one", "t", "shape=tableRow;", ""},
+                     {"c", "one", "shape=partialRectangle;", "only"},
+                     {"empty", "t", "shape=tableRow;", ""},  // nothing to name it: no attribute
+                     {"x", "", "whiteSpace=wrap;", "First"},
+                     {"x", "", "whiteSpace=wrap;", "Second"}},  // a later cell with the same id wins
+                    {{"l", "x", "empty", "endArrow=ERone;"}});
+  const auto r = drawio_er::read_page(page.vertices, page.lines);
+  EXPECT_EQ(r.shapes.at("none").kind, "attribute");
+  EXPECT_FALSE(r.shapes.at("none").name);
+  EXPECT_FALSE(r.shapes.at("none").key);
+  EXPECT_EQ(r.shapes.at("one").name, std::optional<std::string>("only"));
+  EXPECT_FALSE(r.shapes.count("empty"));
+  EXPECT_EQ(r.end_of("empty"), "t");  // a line to it ends on its table
+  EXPECT_EQ(r.end_of("c"), "one");
+  EXPECT_EQ(r.shapes.at("x").kind, "entity");
+  EXPECT_EQ(r.lines.at(0).target_end.multiplicity, std::optional<std::string>("1"));
+}
+
+TEST(DrawioEr, ReadsAChenEndByWhatItCounts) {
+  // An end's multiplicity is how many of its element take part for one of the other end.
+  auto read = [](const std::string& style, std::vector<std::string> at_entity, std::vector<std::string> at_relation) {
+    const ErPage page({{"e", "", "whiteSpace=wrap;", "E"}, {"r", "", "shape=rhombus;double=1;", "R"}},
+                      {{"l", "e", "r", style}});
+    std::vector<drawio_er::Line> lines = page.lines;
+    lines[0].source_labels = &at_entity;
+    lines[0].target_labels = &at_relation;
+    auto reading = drawio_er::read_page(page.vertices, lines);
+    return std::pair{reading.lines.at(0).source_end.multiplicity, reading.lines.at(0).target_end.multiplicity};
+  };
+  using M = std::optional<std::string>;
+  // Chen's ratio is the entity's, wherever it is written.
+  EXPECT_EQ(read("endArrow=none;", {"N"}, {}), (std::pair{M("N"), M()}));
+  EXPECT_EQ(read("endArrow=none;", {}, {"1"}), (std::pair{M("1"), M()}));
+  // A (min,max) pair counts the relationship, wherever it is written.
+  EXPECT_EQ(read("endArrow=none;", {"(1,1)"}, {}), (std::pair{M(), M("1")}));
+  EXPECT_EQ(read("endArrow=none;", {}, {"(4,N)"}), (std::pair{M(), M("4..*")}));
+  // A double line is total participation: the relationship's end, lower bound 1.
+  EXPECT_EQ(read("shape=link;", {}, {}), (std::pair{M(), M("1..*")}));
+  EXPECT_EQ(read("shape=link;", {"M"}, {}), (std::pair{M("M"), M("1..*")}));
+  EXPECT_EQ(read("shape=link;", {"(0,N)"}, {}), (std::pair{M(), M("0..*")}));  // a pair says it
+  // A range is the end it is written at.
+  EXPECT_EQ(read("endArrow=none;", {"0..1"}, {"1..N"}), (std::pair{M("0..1"), M("1..*")}));
+}
+
+TEST(DrawioEr, TellsAChenAttributeFromAFlowchartsEnd) {
+  using drawio_er::is_er_page;
+  // A flowchart's end is a double ellipse too, joined by arrows.
+  const ErPage flow({{"s", "", "ellipse;", "Start"},
+                     {"w", "", "whiteSpace=wrap;", "Do work"},
+                     {"d", "", "rhombus;", "Done?"},
+                     {"e", "", "ellipse;shape=doubleEllipse;", "End"}},
+                    {{"a", "s", "w", ""}, {"b", "w", "d", ""}, {"c", "d", "e", ""}});
+  EXPECT_FALSE(is_er_page(flow.vertices, flow.lines));
+  // Chen's multivalued attribute: tied by a plain line to its owner, a box.
+  const ErPage chen({{"o", "", "whiteSpace=wrap;", "STUDENT"}, {"p", "", "ellipse;shape=doubleEllipse;", "Phones"}},
+                    {{"t", "p", "o", "endArrow=none;"}});
+  EXPECT_TRUE(is_er_page(chen.vertices, chen.lines));
+  // An underlined ellipse with two owners is no attribute.
+  const ErPage two({{"o", "", "whiteSpace=wrap;", "A"},
+                    {"q", "", "whiteSpace=wrap;", "B"},
+                    {"k", "", "ellipse;fontStyle=4;", "Key"}},
+                   {{"t", "k", "o", "endArrow=none;"}, {"u", "k", "q", "endArrow=none;"}});
+  EXPECT_FALSE(is_er_page(two.vertices, two.lines));
+}
+
+TEST(DrawioEr, RanksEveryVertexAfterWhatHoldsIt) {
+  // A shape inside a tied ellipse that is no attribute is added after the ellipse, which is added
+  // after its owner.
+  const ErPage page({{"x", "k", "rounded=0;", ""},
+                     {"k", "", "ellipse;fontStyle=4;", "Key"},
+                     {"e", "", "whiteSpace=wrap;", "E"}},
+                    {{"t", "k", "e", "endArrow=none;"}});
+  const auto r = drawio_er::read_page(page.vertices, page.lines);
+  ASSERT_EQ(r.shapes.at("k").owner, std::optional<std::string>("e"));
+  EXPECT_FALSE(r.shapes.count("x"));
+  EXPECT_LT(r.ranks.at("e"), r.ranks.at("k"));
+  EXPECT_LT(r.ranks.at("k"), r.ranks.at("x"));
+}
+
+TEST(Drawio, ImportsEntityRelationPagesAsTheErLibrary) {
+  ImportResult r = import_drawio(kErPages);
+  EXPECT_TRUE(r.report.dropped.empty()) << r.report.dropped[0].message;
+  const Model& m = r.model;
+  auto kind = [&](const std::string& id) { return kind_of(m, id); };
+  // Tables: the rows are attributes, named by their name cell, with the key column's facts.
+  EXPECT_EQ(kind("Customer"), "er.entity");
+  EXPECT_EQ(kind("Customer.id"), "er.attribute");
+  EXPECT_FALSE(m.elements.find("Customer.id")->shape);
+  EXPECT_TRUE(holds(m.elements.find("Customer.id")->facts, "key"));
+  EXPECT_TRUE(holds(m.elements.find("Customer.email")->facts, "alternate", "AK1"));
+  const Element& fk = *m.elements.find("Order.customer_id");
+  EXPECT_TRUE(holds(fk.facts, "key"));
+  EXPECT_TRUE(holds(fk.facts, "foreign"));
+  EXPECT_EQ(fk.classifiers, (std::vector<std::string>{"uuid"}));
+  EXPECT_EQ(fk.properties.find("drawio.id") ? *fk.properties.find("drawio.id") : "", "or1");
+  // The row keeps draw.io's style, and the key column's text where it numbers its marks.
+  ASSERT_TRUE(fk.properties.find("drawio.style"));
+  EXPECT_EQ(*fk.properties.find("drawio.key"), "PK,FK1");
+  EXPECT_EQ(*fk.properties.find("drawio.keyWidth"), "60");
+  // A key row's bold underline (fontStyle 5) is draw.io's ER palette's key row: the kind's to draw.
+  const Element& id = *m.elements.find("Customer.id");
+  EXPECT_FALSE(id.style && id.style->find("fontStyle"));
+  // No cell of a row is an element of its own.
+  for (const auto& e : m.elements)
+    if (const std::string* drawio_id = e.properties.find("drawio.id")) {
+      EXPECT_TRUE(*drawio_id != "cr1k" && *drawio_id != "cr1n" && *drawio_id != "catx") << *drawio_id;
+    }
+  // The stacked Entity's lines and the List's items.
+  EXPECT_EQ(kind("Category"), "er.entity");
+  EXPECT_EQ(kind("Category.id"), "er.attribute");
+  EXPECT_EQ(kind("Category.name"), "er.attribute");
+  EXPECT_EQ(kind("Supplier"), "er.entity");
+  EXPECT_EQ(kind("Supplier.country"), "er.attribute");
+
+  // Crow's feet: each end's multiplicity, and a line on a row ends on its attribute.
+  const Relationship* places = relationship_between(m, "Customer", "Order");
+  ASSERT_TRUE(places);
+  EXPECT_EQ(places->kind, std::optional<std::string>("er.relates"));
+  EXPECT_EQ(places->source_end.multiplicity, std::optional<std::string>("1"));
+  EXPECT_EQ(places->target_end.multiplicity, std::optional<std::string>("0..*"));
+  EXPECT_FALSE(places->bidirectional);
+  EXPECT_TRUE(places->facts.empty());  // solid says nothing of identifying
+  ASSERT_TRUE(places->style);
+  EXPECT_EQ(places->style->find("dashed") ? *places->style->find("dashed") : "", "0");
+  // The crow's feet are the kind's to draw from the multiplicities; draw.io's stay for the export.
+  EXPECT_FALSE(places->style->find("startArrow"));
+  EXPECT_FALSE(places->style->find("endArrow"));
+  EXPECT_TRUE(test::contains(*places->properties.find("drawio.style"), "endArrow=ERzeroToMany"));
+  const Relationship* key = relationship_between(m, "Order.customer_id", "Customer.id");
+  ASSERT_TRUE(key);
+  EXPECT_EQ(key->source_end.multiplicity, std::optional<std::string>("*"));
+  EXPECT_EQ(key->target_end.multiplicity, std::optional<std::string>("1"));
+  const Relationship* groups = relationship_between(m, "Supplier", "Category");
+  ASSERT_TRUE(groups);
+  EXPECT_EQ(groups->target_end.multiplicity, std::optional<std::string>("0..1"));
+
+  // Chen: boxes are entities, the diamond a relationship, ellipses attributes of their owners.
+  EXPECT_EQ(kind("STUDENT"), "er.entity");
+  EXPECT_EQ(kind("DEPENDENT"), "er.entity");
+  EXPECT_EQ(kind("HAS"), "er.relationship");
+  EXPECT_TRUE(holds(m.elements.find("HAS")->facts, "identifying"));
+  EXPECT_EQ(kind("Registration"), "er.associative");
+  const Element& ssn = *m.elements.find("STUDENT.Ssn");
+  EXPECT_TRUE(holds(ssn.facts, "key"));
+  EXPECT_FALSE(ssn.style && ssn.style->find("fontStyle"));  // the kind underlines a key
+  EXPECT_TRUE(holds(m.elements.find("STUDENT.Phones")->facts, "multivalued"));
+  EXPECT_TRUE(holds(m.elements.find("STUDENT.Age")->facts, "derived"));
+  EXPECT_EQ(kind("STUDENT.Name.First"), "er.attribute");  // a composite's part
+  EXPECT_TRUE(holds(m.elements.find("DEPENDENT.Name")->facts, "partial"));
+  EXPECT_EQ(kind("A_note"), "note");
+  // The ties are the nesting: no line of their own.
+  EXPECT_FALSE(relationship_between(m, "STUDENT.Ssn", "STUDENT"));
+  // Participation runs from the entity. An end's multiplicity is how many of its element take part
+  // for one of the other end: Chen's ratio is the entity's, a (min,max) pair and a double line's
+  // total participation the relationship's.
+  const Relationship* takes = relationship_between(m, "STUDENT", "HAS");
+  ASSERT_TRUE(takes);
+  EXPECT_EQ(takes->kind, std::optional<std::string>("er.participates"));
+  EXPECT_EQ(takes->source_end.multiplicity, std::optional<std::string>("1"));
+  EXPECT_FALSE(takes->target_end.multiplicity);  // a single line says nothing of it
+  const Relationship* total = relationship_between(m, "DEPENDENT", "HAS");
+  ASSERT_TRUE(total);  // drawn from the diamond, read from the entity
+  EXPECT_FALSE(total->source_end.multiplicity);
+  EXPECT_EQ(total->target_end.multiplicity, std::optional<std::string>("1..*"));  // a double line
+  EXPECT_TRUE(test::contains(*total->properties.find("drawio.style"), "shape=link"));
+  const Relationship* part = relationship_between(m, "STUDENT", "Registration");
+  ASSERT_TRUE(part);
+  EXPECT_FALSE(part->source_end.multiplicity);
+  EXPECT_EQ(part->target_end.multiplicity, std::optional<std::string>("0..*"));  // Chen's (0,N)
+
+  // A page with nothing only entity relation diagrams draw keeps its kinds.
+  EXPECT_EQ(kind("Start"), "process");
+  EXPECT_EQ(kind("Done"), "process");
+  EXPECT_EQ(kind("Ok"), "decision");
+  auto noted = [&](std::string_view text) {
+    return std::any_of(r.report.notes.begin(), r.report.notes.end(),
+                       [&](const std::string& n) { return n.find(text) != std::string::npos; });
+  };
+  EXPECT_TRUE(noted("read as kinds of the er library"));
+  EXPECT_FALSE(noted("DiaDraw can write facts"));  // it can: they print
+}
+
+TEST(Drawio, AnImportedEntityRelationPagePrintsItsFacts) {
+  const Model m = import_drawio(kErPages).model;
+  const std::string text = dsl::print(m);
+  // The facts print; the key column's text stays only where it says more than they do (a
+  // numbered foreign key), and a fontStyle only where it is more than the key row's look.
+  EXPECT_TRUE(test::contains(text, "key true")) << text;
+  EXPECT_TRUE(test::contains(text, "foreign true")) << text;
+  EXPECT_TRUE(test::contains(text, R"(alternate "AK1")")) << text;
+  EXPECT_TRUE(test::contains(text, R"(prop "drawio.key" "PK,FK1")")) << text;
+  EXPECT_FALSE(test::contains(text, R"(prop "drawio.key" "AK1")")) << text;
+  EXPECT_FALSE(test::contains(text, R"(prop "drawio.key" "PK")")) << text;
+  EXPECT_FALSE(test::contains(text, "fontStyle=5")) << text;
+  EXPECT_FALSE(test::contains(text, R"(style "fontStyle=20")")) << text;  // a partial key's dotted underline: its fact's
+  // An er line or element whose look is all its kind's prints no empty style.
+  for (std::size_t start = 0; start < text.size();) {
+    const std::size_t end = std::min(text.find('\n', start), text.size());
+    const std::string line = text.substr(start, end - start);
+    if (test::contains(line, "-[er.") || test::contains(line, "= er.")) {
+      EXPECT_FALSE(test::contains(line, "style \"\"")) << line;
+    }
+    start = end + 1;
+  }
+  // And they come back from the text, which the draw.io export writes back as the key column.
+  const Model back = test::parse_clean(text).model;
+  const Geometry g = test::layout_with_libraries(back, "Crow");
+  const std::string exported = export_drawio(back, {DrawioPage{"Crow", g.nodes, g.edges}}, test::builtin_art(back));
+  EXPECT_TRUE(test::contains(exported, R"(value="PK,FK1")")) << exported;
+  EXPECT_TRUE(test::contains(exported, R"(value="AK1")")) << exported;  // from the fact
+  const Model again = import_drawio(exported).model;
+  ASSERT_TRUE(again.elements.find("Customer.id"));
+  EXPECT_TRUE(holds(again.elements.find("Customer.id")->facts, "key"));
+  EXPECT_EQ(dsl::print(again).find("fontStyle=4\""), std::string::npos);  // no underline of its own
+}
+
+namespace {
+/// The draw.io cell `id` of `xml`, from its `<mxCell` to the end of its line.
+std::string cell_text(const std::string& xml, std::string_view id) {
+  const std::size_t at = xml.find("id=\"" + std::string(id) + "\"");
+  if (at == std::string::npos) return {};
+  const std::size_t start = xml.rfind('<', at);
+  return xml.substr(start, xml.find('\n', at) - start);
+}
+
+/// `m` with element `id`'s facts replaced by `facts`.
+void set_facts(Model& m, const std::string& id, Facts facts) {
+  Element edited = *m.elements.find(id);
+  edited.facts = std::move(facts);
+  m.elements.set(std::string(id), std::move(edited));
+}
+
+/// `m` exported as draw.io, view `view` laid out with the built-in libraries.
+std::string export_view(const Model& m, const std::string& view) {
+  const Geometry g = test::layout_with_libraries(m, view);
+  return export_drawio(m, {DrawioPage{view, g.nodes, g.edges}}, test::builtin_art(m));
+}
+}  // namespace
+
+TEST(Drawio, AnErRowsEditedFactsWinOverItsKeptKeyText) {
+  Model m = import_drawio(kErPages).model;
+  ASSERT_EQ(*m.elements.find("Order.customer_id")->properties.find("drawio.key"), "PK,FK1");
+  // Unedited, draw.io's numbered text goes back.
+  EXPECT_TRUE(test::contains(cell_text(export_view(m, "Crow"), "or1-key"), R"(value="PK,FK1")"));
+  // Without the foreign key, the facts' marks go back, and the key does not come back.
+  set_facts(m, "Order.customer_id", {Fact{"key", {"true"}, FactValueKind::Word}});
+  std::string exported = export_view(m, "Crow");
+  EXPECT_TRUE(test::contains(cell_text(exported, "or1-key"), R"(value="PK")")) << exported;
+  Model again = import_drawio(exported).model;
+  EXPECT_TRUE(holds(again.elements.find("Order.customer_id")->facts, "key"));
+  EXPECT_FALSE(holds(again.elements.find("Order.customer_id")->facts, "foreign"));
+  // Without the key: a foreign key alone, its name not underlined, still numbered as draw.io had it.
+  set_facts(m, "Order.customer_id", {Fact{"foreign", {"true"}, FactValueKind::Word}});
+  exported = export_view(m, "Crow");
+  EXPECT_TRUE(test::contains(cell_text(exported, "or1-key"), R"(value="FK1")")) << exported;
+  EXPECT_FALSE(test::contains(cell_text(exported, "or1-name"), "fontStyle")) << exported;
+  again = import_drawio(exported).model;
+  EXPECT_FALSE(holds(again.elements.find("Order.customer_id")->facts, "key"));
+  EXPECT_TRUE(holds(again.elements.find("Order.customer_id")->facts, "foreign"));
+  // A key added to a row: its mark, and the key row's bold underline on its name.
+  set_facts(m, "Customer.email",
+            {Fact{"alternate", {"AK1"}, FactValueKind::Text}, Fact{"key", {"true"}, FactValueKind::Word}});
+  exported = export_view(m, "Crow");
+  EXPECT_TRUE(test::contains(cell_text(exported, "cr2-key"), R"(value="PK,AK1")")) << exported;
+  EXPECT_TRUE(test::contains(cell_text(exported, "cr2-name"), "fontStyle=5;")) << exported;
+  again = import_drawio(exported).model;
+  EXPECT_TRUE(holds(again.elements.find("Customer.email")->facts, "key"));
+  EXPECT_TRUE(holds(again.elements.find("Customer.email")->facts, "alternate", "AK1"));
+}
+
+TEST(Drawio, AnErRowsKeptKeyTextGoesBackWhileItSaysItsFacts) {
+  // Key column texts in other spellings than the marks the kind draws, and a key row underlined
+  // but not bold.
+  std::string pages = kErPages;
+  auto replace = [&](std::string_view from, std::string_view to) {
+    const std::size_t at = pages.find(from);
+    ASSERT_NE(at, std::string::npos) << from;
+    pages.replace(at, from.size(), to);
+  };
+  replace(R"(value="PK,FK1")", R"(value="FK1,FK2")");
+  replace(R"(id="cr2k" value="AK1")", R"(id="cr2k" value="FK1,AK1")");
+  replace("align=left;fontStyle=5;", "align=left;fontStyle=4;");
+  // A row of one cell, its name underlined: no key column, a plain underline its own.
+  replace(R"(<mxCell id="ord")",
+          R"(<mxCell id="or2" value="" vertex="1" parent="ord" style="shape=tableRow;horizontal=0;startSize=0;">)"
+          R"(<mxGeometry y="60" width="200" height="30" as="geometry"/></mxCell>)"
+          R"(<mxCell id="or2n" value="note" vertex="1" parent="or2" style="shape=partialRectangle;connectable=0;fontStyle=4;">)"
+          R"(<mxGeometry width="200" height="30" as="geometry"/></mxCell>)"
+          R"(<mxCell id="or3" value="" vertex="1" parent="ord" style="shape=tableRow;horizontal=0;startSize=0;">)"
+          R"(<mxGeometry y="90" width="200" height="30" as="geometry"/></mxCell>)"
+          R"(<mxCell id="or3n" value="code" vertex="1" parent="or3" style="shape=partialRectangle;connectable=0;fontStyle=5;">)"
+          R"(<mxGeometry width="200" height="30" as="geometry"/></mxCell><mxCell id="ord")");
+  Model m = import_drawio(pages).model;
+  EXPECT_EQ(*m.elements.find("Order.customer_id")->properties.find("drawio.key"), "FK1,FK2");
+  EXPECT_EQ(*m.elements.find("Customer.email")->properties.find("drawio.key"), "FK1,AK1");
+  const Element& id = *m.elements.find("Customer.id");
+  ASSERT_TRUE(id.style && id.style->find("fontStyle"));
+  EXPECT_EQ(*id.style->find("fontStyle"), "4");  // not the palette's key row: its own
+  std::string exported = export_view(m, "Crow");
+  EXPECT_TRUE(test::contains(cell_text(exported, "or1-key"), R"(value="FK1,FK2")")) << exported;
+  EXPECT_TRUE(test::contains(cell_text(exported, "cr2-key"), R"(value="FK1,AK1")")) << exported;
+  EXPECT_TRUE(test::contains(cell_text(exported, "cr1-name"), "fontStyle=4;")) << exported;
+  const Element* note = cell(m, "or2");
+  ASSERT_TRUE(note && note->style && note->style->find("fontStyle"));
+  EXPECT_EQ(*note->style->find("fontStyle"), "4");
+  EXPECT_TRUE(test::contains(cell_text(exported, "or2-name"), "fontStyle=4;")) << exported;
+  // A one-cell row in the palette's key row look: a key, its look all the kind's, written back.
+  const Element* code = cell(m, "or3");
+  ASSERT_TRUE(code);
+  EXPECT_TRUE(holds(code->facts, "key"));
+  EXPECT_FALSE(code->style) << dsl::print(m);
+  EXPECT_TRUE(test::contains(cell_text(exported, "or3-name"), "fontStyle=5;")) << exported;
+  // A key added to the row: its mark, beside the numbered foreign keys.
+  Element row = *m.elements.find("Order.customer_id");
+  row.facts.push_back(Fact{"key", {"true"}, FactValueKind::Word});
+  m.elements.set(std::string("Order.customer_id"), std::move(row));
+  exported = export_view(m, "Crow");
+  EXPECT_TRUE(test::contains(cell_text(exported, "or1-key"), R"(value="PK,FK1,FK2")")) << exported;
+}
+
+TEST(Drawio, AnErRowsDottedUnderlineIsAPartialKey) {
+  // A row whose key column says `PK` and whose name has a dotted underline too, bold as draw.io's
+  // key row: a partial key, its look all the kind's. And a text cell in a table, read as an
+  // attribute by nested(), with a dotted underline.
+  std::string pages = kErPages;
+  auto replace = [&](std::string_view from, std::string_view to) {
+    const std::size_t at = pages.find(from);
+    ASSERT_NE(at, std::string::npos) << from;
+    pages.replace(at, from.size(), to);
+  };
+  replace("align=left;fontStyle=5;", "align=left;fontStyle=21;");
+  replace(R"(<mxCell id="ord")",
+          R"(<mxCell id="cx" value="nickname" vertex="1" parent="cust" style="text;fontStyle=20;">)"
+          R"(<mxGeometry y="90" width="200" height="30" as="geometry"/></mxCell><mxCell id="ord")");
+  // A row whose key column says only `FK`, its name underlined dotted and bold: a partial key
+  // that is a foreign key.
+  replace(R"(id="cr2k" value="AK1")", R"(id="cr2k" value="FK")");
+  replace(R"(value="email" vertex="1" parent="cr2" style="shape=partialRectangle;connectable=0;fillColor=none;")",
+          R"(value="email" vertex="1" parent="cr2" style="shape=partialRectangle;connectable=0;fillColor=none;fontStyle=21;")");
+  Model m = import_drawio(pages).model;
+  const Element& email = *m.elements.find("Customer.email");
+  EXPECT_TRUE(holds(email.facts, "partial"));
+  EXPECT_TRUE(holds(email.facts, "foreign"));
+  EXPECT_FALSE(holds(email.facts, "key"));
+  EXPECT_FALSE(email.style && email.style->find("fontStyle"));
+  const Element& id = *m.elements.find("Customer.id");
+  EXPECT_TRUE(holds(id.facts, "partial"));
+  EXPECT_FALSE(holds(id.facts, "key"));
+  EXPECT_FALSE(id.style && id.style->find("fontStyle"));
+  const Element* nick = cell(m, "cx");
+  ASSERT_TRUE(nick);
+  EXPECT_TRUE(holds(nick->facts, "partial"));
+  EXPECT_FALSE(holds(nick->facts, "key"));
+  // A key made partial comes back partial, with no style of its own.
+  m = import_drawio(kErPages).model;
+  set_facts(m, "Customer.id", {Fact{"partial", {"true"}, FactValueKind::Word}});
+  const std::string exported = export_view(m, "Crow");
+  EXPECT_TRUE(test::contains(cell_text(exported, "cr1-name"), "fontStyle=21;")) << exported;
+  const Model again = import_drawio(exported).model;
+  const Element& back = *again.elements.find("Customer.id");
+  EXPECT_TRUE(holds(back.facts, "partial"));
+  EXPECT_FALSE(holds(back.facts, "key"));
+  EXPECT_FALSE(back.style) << dsl::print(again);
+}
+
+TEST(Drawio, AListItemsDashesAreItsDerivedFactBothWays) {
+  // A List item with dashes is derived, the dashes the kind's.
+  std::string pages = kErPages;
+  const std::string from = R"(parent="sup" style="text;strokeColor=none;fillColor=none;")";
+  const std::size_t at = pages.find(from);
+  ASSERT_NE(at, std::string::npos);
+  pages.replace(at, from.size(), R"(parent="sup" style="text;strokeColor=none;fillColor=none;dashed=1;")");
+  // And a dashed text cell nested in a table, which nested() reads.
+  const std::size_t ord = pages.find(R"(<mxCell id="ord")");
+  ASSERT_NE(ord, std::string::npos);
+  pages.insert(ord, R"(<mxCell id="cy" value="age" vertex="1" parent="cust" style="text;dashed=1;">)"
+                    R"(<mxGeometry y="90" width="200" height="30" as="geometry"/></mxCell>)");
+  const Model imported = import_drawio(pages).model;
+  const Element* dashed = cell(imported, "sup1");
+  ASSERT_TRUE(dashed);
+  EXPECT_TRUE(holds(dashed->facts, "derived"));
+  EXPECT_FALSE(dashed->style && dashed->style->find("dashed"));
+  const Element* nested = cell(imported, "cy");
+  ASSERT_TRUE(nested);
+  EXPECT_EQ(nested->kind, "er.attribute");
+  EXPECT_TRUE(holds(nested->facts, "derived"));
+  EXPECT_FALSE(nested->style && nested->style->find("dashed"));
+  // One made derived exports dashed and comes back derived, with no style of its own.
+  Model m = import_drawio(kErPages).model;
+  const std::string id = cell(m, "sup1")->id;
+  set_facts(m, id, {Fact{"derived", {"true"}, FactValueKind::Word}});
+  const std::string exported = export_view(m, "Crow");
+  EXPECT_TRUE(test::contains(cell_text(exported, "sup1"), "dashed=1;")) << exported;
+  const Model again = import_drawio(exported).model;
+  const Element* back = cell(again, "sup1");
+  ASSERT_TRUE(back);
+  EXPECT_TRUE(holds(back->facts, "derived"));
+  EXPECT_FALSE(back->style) << dsl::print(again);
+}
+
+TEST(Drawio, AChenAttributesFactLooksAreTheKinds) {
+  const Model m = import_drawio(kErPages).model;
+  // A derived attribute's dashes and a partial key's dotted underline are their facts' looks.
+  const Element* age = cell(m, "age");
+  const Element* pk = cell(m, "pk");
+  ASSERT_TRUE(age && pk);
+  EXPECT_TRUE(holds(age->facts, "derived"));
+  EXPECT_FALSE(age->style && age->style->find("dashed"));
+  EXPECT_TRUE(holds(pk->facts, "partial"));
+  EXPECT_FALSE(pk->style && pk->style->find("fontStyle"));
+  // An own style over them wins on export: dashes on an attribute that is not derived.
+  Model edited = m;
+  Element nm = *cell(edited, "nm");
+  nm.style.emplace();
+  nm.style->set("dashed", "1");
+  std::string id = nm.id;
+  edited.elements.set(std::move(id), std::move(nm));
+  const std::string exported = export_view(edited, "Chen");
+  EXPECT_TRUE(test::contains(cell_text(exported, "nm"), "dashed=1;")) << exported;
+  EXPECT_TRUE(test::contains(cell_text(exported, "age"), "dashed=1;")) << exported;
+  EXPECT_TRUE(test::contains(cell_text(exported, "pk"), "fontStyle=20;")) << exported;
+}
+
+namespace {
+/// A crow's foot page of `n` tables of three rows (a key, a numbered foreign key, a plain one),
+/// each table's foreign key row joined to the one before.
+std::string er_tables(int n) {
+  std::string cells;
+  for (int i = 0; i < n; ++i) {
+    const std::string t = "t" + std::to_string(i);
+    cells += R"(<mxCell id=")" + t + R"(" value="T)" + std::to_string(i) +
+             R"(" vertex="1" parent="1" style="shape=table;startSize=30;container=1;childLayout=tableLayout;html=1;">)" +
+             R"(<mxGeometry x=")" + std::to_string(250 * i) + R"(" y="0" width="200" height="120" as="geometry"/></mxCell>)";
+    const std::array<std::pair<const char*, const char*>, 3> rows{
+        {{"PK", "id"}, {"FK1", "parent_id"}, {"", "name"}}};
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+      const std::string row = t + "r" + std::to_string(r);
+      cells += R"(<mxCell id=")" + row + R"(" value="" vertex="1" parent=")" + t +
+               R"(" style="shape=tableRow;horizontal=0;startSize=0;fillColor=none;"><mxGeometry y=")" +
+               std::to_string(30 + 30 * r) + R"(" width="200" height="30" as="geometry"/></mxCell>)" +
+               R"(<mxCell id=")" + row + R"(k" value=")" + rows[r].first + R"(" vertex="1" parent=")" + row +
+               R"(" style="shape=partialRectangle;connectable=0;fontStyle=1;"><mxGeometry width="40" height="30" as="geometry"/></mxCell>)" +
+               R"(<mxCell id=")" + row + R"(n" value=")" + rows[r].second + R"(" vertex="1" parent=")" + row +
+               R"(" style="shape=partialRectangle;connectable=0;align=left;"><mxGeometry x="40" width="160" height="30" as="geometry"/></mxCell>)";
+    }
+    if (i > 0)
+      cells += R"(<mxCell id="e)" + std::to_string(i) + R"(" edge="1" parent="1" source=")" + t + R"(r1" target="t)" +
+               std::to_string(i - 1) +
+               R"(r0" style="edgeStyle=entityRelationEdgeStyle;endArrow=ERmandOne;startArrow=ERmany;"><mxGeometry relative="1" as="geometry"/></mxCell>)";
+  }
+  return R"(<mxfile><diagram name="Crow"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>)" + cells +
+         "</root></mxGraphModel></diagram></mxfile>";
+}
+
+}  // namespace
+
+namespace {
+
+const char* const kBpmnTask =
+    "shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;";
+std::string bpmn_event(const std::string& outline, const std::string& symbol) {
+  return "shape=mxgraph.bpmn.event;html=1;verticalLabelPosition=bottom;verticalAlign=top;align=center;"
+         "perimeter=ellipsePerimeter;outlineConnect=0;aspect=fixed;outline=" +
+         outline + ";symbol=" + symbol + ";";
+}
+const char* const kBpmnFlow = "edgeStyle=elbowEdgeStyle;html=1;endArrow=block;endFill=1;";
+
+/// The fact called `name` of an element or a line, as its values.
+std::vector<std::string> fact_of(const Facts& facts, std::string_view name) {
+  const Fact* f = find_fact(facts, name);
+  return f ? f->values : std::vector<std::string>{};
+}
+
+}  // namespace
+
+// Four times the tables should take about four times as long to import and to export; sixteen
+// would be quadratic. The bound leaves room for noise and sanitizers.
+TEST(Cost, ErTablesImportAndExportInLinearTime) {
+  {
+    const Model few = import_drawio(er_tables(3)).model;
+    ASSERT_TRUE(few.elements.find("T1.parent_id"));
+    EXPECT_TRUE(holds(few.elements.find("T1.parent_id")->facts, "foreign"));
+  }
+  struct Timed {
+    double import = 0, export_ = 0;
+  };
+  auto timed = [](int n) {
+    const std::string text = er_tables(n);
+    const Model m = import_drawio(text).model;
+    const Geometry g = test::layout_with_libraries(m, "Crow");
+    const LibraryArt art = test::builtin_art(m);
+    Timed t;
+    t.import = test::fastest_seconds([&] { EXPECT_FALSE(import_drawio(text).model.elements.empty()); });
+    t.export_ = test::fastest_seconds([&] { EXPECT_FALSE(export_drawio(m, {DrawioPage{"Crow", g.nodes, g.edges}}, art).empty()); });
+    return t;
+  };
+  const Timed small = timed(50), large = timed(200);
+  EXPECT_LT(large.import, 9 * small.import + 0.005) << small.import << " s for 50, " << large.import << " s for 200";
+  EXPECT_LT(large.export_, 9 * small.export_ + 0.005) << small.export_ << " s for 50, " << large.export_ << " s for 200";
+}
+
+TEST(Drawio, AnErKeyRowsNameIsBoldAndUnderlinedOnExport) {
+  const Model m = import_drawio(kErPages).model;
+  ASSERT_FALSE(m.elements.find("Customer.id")->style);  // its fontStyle 5 was the kind's
+  const std::string exported = export_view(m, "Crow");
+  EXPECT_TRUE(test::contains(cell_text(exported, "cr1-name"), "fontStyle=5;")) << exported;
+  EXPECT_FALSE(test::contains(cell_text(exported, "cr2-name"), "fontStyle")) << exported;
+}
+
+TEST(Drawio, AChenShapesKeptLookFollowsItsEditedFacts) {
+  Model m = import_drawio(kErPages).model;
+  const std::string ssn = cell(m, "ssn")->id;
+  const std::string phones = cell(m, "phones")->id;
+  const std::string age = cell(m, "age")->id;
+  const std::string has = cell(m, "has")->id;
+  // Unedited, each keeps draw.io's style as it was.
+  std::string exported = export_view(m, "Chen");
+  EXPECT_TRUE(test::contains(cell_text(exported, "ssn"), "fontStyle=4;")) << exported;
+  EXPECT_TRUE(test::contains(cell_text(exported, "phones"), "shape=doubleEllipse;")) << exported;
+  EXPECT_TRUE(test::contains(cell_text(exported, "has"), "double=1;")) << exported;
+  set_facts(m, ssn, {});
+  set_facts(m, phones, {});
+  set_facts(m, age, {Fact{"key", {"true"}, FactValueKind::Word}});
+  set_facts(m, has, {});
+  exported = export_view(m, "Chen");
+  EXPECT_FALSE(test::contains(cell_text(exported, "ssn"), "fontStyle")) << exported;
+  EXPECT_FALSE(test::contains(cell_text(exported, "phones"), "doubleEllipse")) << exported;
+  EXPECT_TRUE(test::contains(cell_text(exported, "age"), "fontStyle=4;")) << exported;
+  EXPECT_FALSE(test::contains(cell_text(exported, "age"), "dashed")) << exported;
+  EXPECT_FALSE(test::contains(cell_text(exported, "has"), "double=1")) << exported;
+  const Model again = import_drawio(exported).model;
+  EXPECT_FALSE(holds(cell(again, "ssn")->facts, "key"));
+  EXPECT_FALSE(holds(cell(again, "phones")->facts, "multivalued"));
+  EXPECT_TRUE(holds(cell(again, "age")->facts, "key"));
+  EXPECT_FALSE(holds(cell(again, "age")->facts, "derived"));
+  EXPECT_FALSE(holds(cell(again, "has")->facts, "identifying"));
+}
+
+TEST(Drawio, ATableRowOfAnotherKindKeepsItsLabelOnExport) {
+  Model m = import_drawio(kErPages).model;
+  Element row = *m.elements.find("Customer.email");
+  row.kind.clear();
+  std::string id = row.id;
+  m.elements.set(std::move(id), std::move(row));
+  const std::string exported = export_view(m, "Crow");
+  EXPECT_TRUE(test::contains(cell_text(exported, "cr2"), R"(value="email")")) << exported;
+  EXPECT_TRUE(cell_text(exported, "cr2-name").empty()) << exported;
+}
+
+TEST(Drawio, AnImportedMultiplicityDrawsItsFootWhenEdited) {
+  Model m = import_drawio(kErPages).model;
+  const Relationship* places = relationship_between(m, "Customer", "Order");
+  ASSERT_TRUE(places);
+  // Only this line ends in zero or many.
+  std::string svg = test::render_with_libraries(m, "Crow");
+  EXPECT_TRUE(test::contains(svg, "dd-m-ERzeroToMany")) << svg;
+  EXPECT_FALSE(test::contains(svg, "dd-m-ERoneToMany")) << svg;
+  Relationship edited = *places;
+  edited.target_end.multiplicity = "1..*";
+  std::string id = edited.id;
+  m.relationships.set(std::move(id), std::move(edited));
+  svg = test::render_with_libraries(m, "Crow");
+  EXPECT_TRUE(test::contains(svg, "dd-m-ERoneToMany")) << svg;
+  EXPECT_FALSE(test::contains(svg, "dd-m-ERzeroToMany")) << svg;
+}
+
+/// `m` with the multiplicities of the line from `from` to `to` set.
+void set_ends(Model& m, std::string_view from, std::string_view to, std::optional<std::string> source,
+              std::optional<std::string> target) {
+  const Relationship* found = relationship_between(m, from, to);
+  ASSERT_TRUE(found) << from << " -> " << to;
+  Relationship edited = *found;
+  edited.source_end.multiplicity = std::move(source);
+  edited.target_end.multiplicity = std::move(target);
+  std::string id = edited.id;
+  m.relationships.set(std::move(id), std::move(edited));
+}
+
+TEST(Drawio, AnEntityRelationPageRoundTrips) {
+  Model first = import_drawio(kErPages).model;
+  // Chen's (1,1) on a relationship's end, and a relationship end edited since the import.
+  set_ends(first, "STUDENT", "HAS", "1", "1");
+  set_ends(first, "STUDENT", "Registration", std::nullopt, "2..5");
+  std::vector<DrawioPage> pages;
+  for (const char* view : {"Crow", "Chen"}) {
+    const Geometry g = test::layout_with_libraries(first, view);
+    pages.push_back({view, g.nodes, g.edges});
+  }
+  const std::string exported = export_drawio(first, pages, test::builtin_art(first));
+  // A crow's foot already says its multiplicity, and a double line its total participation.
+  EXPECT_FALSE(test::contains(exported, "places-target-multiplicity")) << exported;
+  // A relationship's end goes back as Chen's pair, which the import reads at that end.
+  EXPECT_TRUE(test::contains(exported, "p1-target-multiplicity\" value=\"(1,1)\"")) << exported;
+  EXPECT_TRUE(test::contains(exported, "p3-target-multiplicity\" value=\"(2,5)\"")) << exported;
+  EXPECT_FALSE(test::contains(exported, "value=\"1..*\"")) << exported;
+  const ImportResult again = import_drawio(exported);
+  EXPECT_TRUE(again.report.dropped.empty()) << again.report.dropped[0].message;
+  const Model& m = again.model;
+  for (const auto& e : first.elements) {
+    if (e.kind.rfind("er.", 0) != 0) continue;
+    const Element* back = m.elements.find(e.id);
+    ASSERT_TRUE(back) << e.id;
+    EXPECT_EQ(back->kind, e.kind) << e.id;
+    EXPECT_EQ(back->facts, e.facts) << e.id;
+    EXPECT_EQ(back->classifiers, e.classifiers) << e.id;  // a row's type column
+  }
+  EXPECT_EQ(m.elements.find("Order.customer_id")->classifiers, (std::vector<std::string>{"uuid"}));
+  for (const auto& r : first.relationships) {
+    if (!r.kind) continue;
+    const Relationship* back = relationship_between(m, r.source.element, r.target.element);
+    ASSERT_TRUE(back) << r.id;
+    EXPECT_EQ(back->kind, r.kind) << r.id;
+    EXPECT_EQ(back->source_end, r.source_end) << r.id;
+    EXPECT_EQ(back->target_end, r.target_end) << r.id;
+  }
+}
+
+TEST(Drawio, AnEditedMultiplicityComesBackFromTheDrawioExport) {
+  Model m = import_drawio(kErPages).model;
+  // A crow's foot to another, and one no crow's foot draws.
+  for (const auto& [from, to, source, target] :
+       {std::tuple{"Customer", "Order", std::optional<std::string>("0..1"), std::optional<std::string>("1..*")},
+        std::tuple{"Supplier", "Category", std::optional<std::string>("2..5"), std::optional<std::string>()}}) {
+    Relationship edited = *relationship_between(m, from, to);
+    edited.source_end.multiplicity = source;
+    edited.target_end.multiplicity = target;
+    std::string id = edited.id;
+    m.relationships.set(std::move(id), std::move(edited));
+  }
+  const Geometry g = test::layout_with_libraries(m, "Crow");
+  const std::string exported = export_drawio(m, {DrawioPage{"Crow", g.nodes, g.edges}}, test::builtin_art(m));
+  // The edited ends' crow's feet are redrawn, and only a multiplicity no foot draws is a label.
+  EXPECT_TRUE(test::contains(exported, "startArrow=ERzeroToOne;")) << exported;
+  EXPECT_TRUE(test::contains(exported, "endArrow=ERoneToMany;")) << exported;
+  EXPECT_TRUE(test::contains(exported, "startFill=0;endFill=0;")) << exported;
+  EXPECT_FALSE(test::contains(exported, "places-source-multiplicity")) << exported;
+  EXPECT_TRUE(test::contains(exported, "value=\"2..5\"")) << exported;
+  EXPECT_TRUE(test::contains(exported, "endArrow=none;")) << exported;
+  const Model back = import_drawio(exported).model;
+  const Relationship* places = relationship_between(back, "Customer", "Order");
+  ASSERT_TRUE(places);
+  EXPECT_EQ(places->source_end.multiplicity, std::optional<std::string>("0..1"));
+  EXPECT_EQ(places->target_end.multiplicity, std::optional<std::string>("1..*"));
+  EXPECT_EQ(places->label, std::optional<std::string>("places"));  // its verb, without a multiplicity
+  const Relationship* groups = relationship_between(back, "Supplier", "Category");
+  ASSERT_TRUE(groups);
+  EXPECT_EQ(groups->source_end.multiplicity, std::optional<std::string>("2..5"));
+  EXPECT_FALSE(groups->target_end.multiplicity);
+}
+
+TEST(Drawio, KeepsTheEndsOfEdgesThatShareAnId) {
+  const std::string xml = drawio_page(vertex("a", "A", "whiteSpace=wrap;") + vertex("b", "B", "whiteSpace=wrap;", "1", 300) +
+                                      er_edge("l", "a", "b", "endArrow=ERmany;startArrow=ERmandOne;") +
+                                      er_edge("l", "b", "a", "endArrow=ERzeroToOne;"));
+  const Model m = import_drawio(xml).model;
+  const Relationship* ab = relationship_between(m, "A", "B");
+  const Relationship* ba = relationship_between(m, "B", "A");
+  ASSERT_TRUE(ab && ba);
+  EXPECT_EQ(ab->source_end.multiplicity, std::optional<std::string>("1"));
+  EXPECT_EQ(ab->target_end.multiplicity, std::optional<std::string>("*"));
+  EXPECT_EQ(ba->target_end.multiplicity, std::optional<std::string>("0..1"));
+}
+
+TEST(Drawio, AddsAShapeInATiedAttributeAfterIt) {
+  // The shape comes first in the file; it still lands in the ellipse, in its owner.
+  const std::string xml = drawio_page(vertex("x", "", "rounded=0;", "k") + vertex("k", "Ssn", "ellipse;fontStyle=4;", "1", 300) +
+                                      vertex("e", "STUDENT", "whiteSpace=wrap;", "1", 0) + er_edge("t", "k", "e", "endArrow=none;"));
+  const Model m = import_drawio(xml).model;
+  EXPECT_EQ(kind_of(m, "STUDENT.Ssn"), "er.attribute");
+  const Element* inside = nullptr;
+  for (const auto& e : m.elements)
+    if (const std::string* id = e.properties.find("drawio.id"); id && *id == "x") inside = &e;
+  ASSERT_TRUE(inside);
+  EXPECT_EQ(inside->parent, std::optional<std::string>("STUDENT.Ssn"));
+}
+
+TEST(Drawio, KeepsAFlowchartWithADoubleEllipseAsItWas) {
+  const std::string xml = drawio_page(
+      vertex("s", "Start", "ellipse;whiteSpace=wrap;") + vertex("w", "Do work", "rounded=0;whiteSpace=wrap;", "1", 150) +
+      vertex("d", "Done?", "rhombus;whiteSpace=wrap;", "1", 300) +
+      vertex("e", "End", "ellipse;shape=doubleEllipse;whiteSpace=wrap;", "1", 450) + er_edge("a", "s", "w", "html=1;") +
+      er_edge("b", "w", "d", "html=1;") + er_edge("c", "d", "e", "html=1;"));
+  const ImportResult r = import_drawio(xml);
+  EXPECT_TRUE(!r.model.libraries || r.model.libraries->empty());
+  for (const auto& e : r.model.elements) EXPECT_EQ(e.kind.rfind("er.", 0), std::string::npos) << e.id;
+  for (const auto& l : r.model.relationships) EXPECT_FALSE(l.kind) << l.id;
+  EXPECT_EQ(kind_of(r.model, "Done"), "decision");
+}
+
+TEST(Drawio, ARelationshipsEndComesBackAtItsEnd) {
+  // Written as Chen's pair, by one grammar both ways: a many alone is (0,N), back as 0..*.
+  for (const auto& [target, pair, back_as] :
+       {std::tuple{"N", "(0,N)", "0..*"}, std::tuple{"M", "(0,N)", "0..*"}, std::tuple{"n", "(0,N)", "0..*"},
+        std::tuple{"*", "(0,N)", "0..*"}, std::tuple{" 1..*", "(1,N)", "1..*"}, std::tuple{"0..1", "(0,1)", "0..1"},
+        std::tuple{"(4,N)", "(4,N)", "4..*"}}) {
+    Model m = import_drawio(kErPages).model;
+    set_ends(m, "STUDENT", "HAS", "1", target);
+    const Geometry g = test::layout_with_libraries(m, "Chen");
+    const std::string exported = export_drawio(m, {DrawioPage{"Chen", g.nodes, g.edges}}, test::builtin_art(m));
+    EXPECT_TRUE(test::contains(exported, std::string("p1-target-multiplicity\" value=\"") + pair + "\"")) << target;
+    const ImportResult again = import_drawio(exported);
+    const Relationship* line = relationship_between(again.model, "STUDENT", "HAS");
+    ASSERT_TRUE(line) << target;
+    EXPECT_EQ(line->source_end.multiplicity, std::optional<std::string>("1")) << target;
+    EXPECT_EQ(line->target_end.multiplicity, std::optional<std::string>(back_as)) << target;
+    EXPECT_FALSE(line->label) << target;
+  }
+  // Text that is no multiplicity cannot be a pair: it goes as written, and the import says where
+  // it put it.
+  Model m = import_drawio(kErPages).model;
+  set_ends(m, "STUDENT", "HAS", "1", "many");
+  const Geometry g = test::layout_with_libraries(m, "Chen");
+  const ImportResult again =
+      import_drawio(export_drawio(m, {DrawioPage{"Chen", g.nodes, g.edges}}, test::builtin_art(m)));
+  const Relationship* line = relationship_between(again.model, "STUDENT", "HAS");
+  ASSERT_TRUE(line);
+  EXPECT_EQ(line->source_end.role, std::optional<std::string>("many"));
+  EXPECT_TRUE(std::any_of(again.report.notes.begin(), again.report.notes.end(), [](const std::string& n) {
+    return n.find("1 label(s) at the relationship end of participation lines are not multiplicities") != std::string::npos;
+  }));
+}
+
+TEST(DrawioEr, WritesAMultiplicityAsChensPair) {
+  using drawio_er::pair_of;
+  EXPECT_EQ(pair_of("1"), std::optional<std::string>("(1,1)"));
+  EXPECT_EQ(pair_of("1..*"), std::optional<std::string>("(1,N)"));
+  EXPECT_EQ(pair_of(" 1 .. n "), std::optional<std::string>("(1,N)"));
+  EXPECT_EQ(pair_of("2..5"), std::optional<std::string>("(2,5)"));
+  EXPECT_EQ(pair_of("(4,M)"), std::optional<std::string>("(4,N)"));
+  for (const char* many : {"*", "n", "N", "M"}) EXPECT_EQ(pair_of(many), std::optional<std::string>("(0,N)")) << many;
+  for (const char* no : {"many", "", "N..1"}) EXPECT_FALSE(pair_of(no)) << no;
+  // And back: range_of reads each pair as the range it came from.
+  for (const char* m : {"1", "1..*", "0..1", "2..5", "0..*"})
+    EXPECT_EQ(drawio_er::range_of(*pair_of(m)), m) << m;
+  EXPECT_EQ(drawio_er::least_of("1..*"), 1);
+  EXPECT_EQ(drawio_er::least_of("(4,N)"), 4);
+  EXPECT_EQ(drawio_er::least_of("*"), 0);
+  EXPECT_EQ(drawio_er::least_of("N"), 0);
+  EXPECT_EQ(drawio_er::least_of("many"), 0);
+}
+
+TEST(Drawio, AnEditedDoubleLineComesBackFromTheDrawioExport) {
+  // DEPENDENT's total participation in HAS is a double line; an edit that drops the lower bound
+  // of 1 drops the double line, and one that keeps it keeps it.
+  for (const auto& [target, link] : {std::pair{std::optional<std::string>(), false},
+                                     std::pair{std::optional<std::string>("0..*"), false},
+                                     std::pair{std::optional<std::string>("2..5"), true},
+                                     std::pair{std::optional<std::string>("1..*"), true}}) {
+    Model m = import_drawio(kErPages).model;
+    set_ends(m, "DEPENDENT", "HAS", std::nullopt, target);
+    const Geometry g = test::layout_with_libraries(m, "Chen");
+    const std::string exported = export_drawio(m, {DrawioPage{"Chen", g.nodes, g.edges}}, test::builtin_art(m));
+    const Model back = import_drawio(exported).model;
+    const Relationship* line = relationship_between(back, "DEPENDENT", "HAS");
+    ASSERT_TRUE(line) << target.value_or("none");
+    EXPECT_EQ(line->target_end.multiplicity, target) << exported;
+    EXPECT_FALSE(line->source_end.multiplicity) << exported;
+    const std::string* style = line->properties.find("drawio.style");
+    ASSERT_TRUE(style);
+    EXPECT_EQ(test::contains(*style, "shape=link"), link) << exported;
+  }
+}
+
+TEST(Drawio, KeepsAUmlDoubleLinesMultiplicityLabel) {
+  // Only Chen's participation line draws a lower bound with a double line.
+  const std::string xml = drawio_page(
+      vertex("a", "Order", "whiteSpace=wrap;") + vertex("b", "Item", "whiteSpace=wrap;", "1", 300) +
+      R"(<mxCell id="l" value="" edge="1" parent="1" source="a" target="b" style="shape=link;endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>)"
+      R"(<mxCell id="m" value="1..*" vertex="1" connectable="0" parent="l" style="edgeLabel;html=1;"><mxGeometry x="1" relative="1" as="geometry"/></mxCell>)");
+  const Model first = import_drawio(xml).model;
+  const Relationship* line = relationship_between(first, "Order", "Item");
+  ASSERT_TRUE(line);
+  ASSERT_EQ(line->kind, std::optional<std::string>("uml.associates"));
+  ASSERT_EQ(line->target_end.multiplicity, std::optional<std::string>("1..*"));
+  const Geometry g = test::layout_with_libraries(first, "Main");
+  const std::string exported = export_drawio(first, {DrawioPage{"Main", g.nodes, g.edges}}, test::builtin_art(first));
+  EXPECT_TRUE(test::contains(exported, "value=\"1..*\"")) << exported;
+  const Model again = import_drawio(exported).model;
+  const Relationship* back = relationship_between(again, "Order", "Item");
+  ASSERT_TRUE(back);
+  EXPECT_EQ(back->target_end.multiplicity, std::optional<std::string>("1..*"));
+}
+
+TEST(Drawio, KeepsATypeCellAQuarterOfItsRow) {
+  // Order.customer_id's cells: key, name and its type, uuid.
+  auto widths = [](const std::string& name_width) {
+    Model m = import_drawio(kErPages).model;
+    Element row = *m.elements.find("Order.customer_id");
+    row.properties.set("drawio.nameWidth", name_width);
+    std::string key = row.id;
+    m.elements.set(std::move(key), std::move(row));
+    const Geometry g = test::layout_with_libraries(m, "Crow");
+    const std::string exported = export_drawio(m, {DrawioPage{"Crow", g.nodes, g.edges}}, test::builtin_art(m));
+    auto width_of = [&](const std::string& id) {
+      const std::size_t at = exported.find("id=\"" + id + "\"");
+      EXPECT_NE(at, std::string::npos) << id;
+      const std::size_t w = exported.find("width=\"", at) + 7;
+      return std::stod(exported.substr(w, exported.find('"', w) - w));
+    };
+    return std::pair{width_of("or1-name"), width_of("or1-type")};
+  };
+  auto [name, type] = widths("100000");
+  EXPECT_NEAR(name / (name + type), 0.5, 0.01);  // the whole row: half
+  std::tie(name, type) = widths("0");  // no name cell is 0 wide: half
+  EXPECT_NEAR(name, type, 0.01);
+  const auto [kept_name, kept_type] = widths("1");
+  EXPECT_NEAR(kept_name, 1, 0.01);  // a width that leaves room is kept
+  // Just under the whole row: three quarters.
+  const double left = kept_name + kept_type;
+  std::tie(name, type) = widths(js_number_string(left - 1));
+  EXPECT_NEAR(name, left * 0.75, 0.01);
+  EXPECT_NEAR(type, left * 0.25, 0.01);
+}
+
+TEST(Drawio, GivesATypeAddedToARowARoomOfItsOwn) {
+  // Customer.id came without a type column: its name took the row.
+  Model m = import_drawio(kErPages).model;
+  Element id = *m.elements.find("Customer.id");
+  id.classifiers = {"uuid"};
+  std::string key = id.id;
+  m.elements.set(std::move(key), std::move(id));
+  const Geometry g = test::layout_with_libraries(m, "Crow");
+  const std::string exported = export_drawio(m, {DrawioPage{"Crow", g.nodes, g.edges}}, test::builtin_art(m));
+  const std::size_t at = exported.find("id=\"cr1-type\"");
+  ASSERT_NE(at, std::string::npos) << exported;
+  const std::string cell = exported.substr(at, exported.find("</mxCell>", at) - at);
+  EXPECT_FALSE(test::contains(cell, "width=\"0\"")) << cell;
+  const Model again = import_drawio(exported).model;
+  const Element* back = again.elements.find("Customer.id");
+  ASSERT_TRUE(back);
+  EXPECT_EQ(back->classifiers, (std::vector<std::string>{"uuid"}));
+}
+
+TEST(Drawio, ReversesAParticipationLineWithItsEnds) {
+  // Drawn from the diamond to the entity, with a crow's foot and fixed ends: read from the entity.
+  const std::string xml = drawio_page(
+      vertex("e", "Order", "whiteSpace=wrap;", "1", 0) + vertex("r", "places", "shape=rhombus;double=1;", "1", 300) +
+      R"(<mxCell id="l" edge="1" parent="1" source="r" target="e" style="endArrow=ERoneToMany;startArrow=none;exitX=0;exitY=0.5;entryX=1;entryY=0.5;"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="200" y="10"/><mxPoint x="150" y="20"/></Array></mxGeometry></mxCell>)");
+  const Model first = import_drawio(xml).model;
+  const Relationship* line = relationship_between(first, "Order", "places");
+  ASSERT_TRUE(line);
+  EXPECT_EQ(line->kind, std::optional<std::string>("er.participates"));
+  EXPECT_EQ(line->source_end.multiplicity, std::optional<std::string>("1..*"));
+  EXPECT_EQ(*line->properties.find("drawio.style"),
+            "startArrow=ERoneToMany;endArrow=none;entryX=0;entryY=0.5;exitX=1;exitY=0.5;");
+  const View& view = *first.views.begin();
+  ASSERT_EQ(view.hints.size(), 3u);
+  const auto& route = std::get<RouteHint>(view.hints[2]);
+  EXPECT_EQ(route.points, (std::vector<Point2>{{150, 20}, {200, 10}}));
+  EXPECT_EQ(route.exit, (std::optional<Point2>(Point2{1, 0.5})));
+  EXPECT_EQ(route.entry, (std::optional<Point2>(Point2{0, 0.5})));
+  // And it comes back the same way.
+  const Geometry g = test::layout_with_libraries(first, "Main");
+  const Model back =
+      import_drawio(export_drawio(first, {DrawioPage{"Main", g.nodes, g.edges}}, test::builtin_art(first))).model;
+  const Relationship* again = relationship_between(back, "Order", "places");
+  ASSERT_TRUE(again);
+  EXPECT_EQ(again->kind, line->kind);
+  EXPECT_EQ(again->source_end, line->source_end);
+  EXPECT_EQ(*again->properties.find("drawio.style"), *line->properties.find("drawio.style"));
+}
+
+TEST(Drawio, AnErLineKeepsItsArrowheadsThroughADrawioRoundTrip) {
+  // Drawn from the diamond: a double line (no arrowheads painted) and a plain line naming no
+  // endArrow (draw.io paints a classic one); and drawn from the entity, a crow's foot at its start
+  // and no endArrow. Each keeps the same look after export and import.
+  struct Case {
+    const char* style;
+    bool from_diamond;
+    std::optional<std::string> start, end;
+  };
+  for (const Case& c : {Case{"shape=link;html=1;", true, std::nullopt, std::nullopt},
+                        Case{"html=1;", true, "classic", std::nullopt},
+                        Case{"startArrow=ERmany;html=1;", false, std::nullopt, "classic"}}) {
+    const std::string xml = drawio_page(
+        vertex("e", "DEPENDENT", "whiteSpace=wrap;", "1", 0) + vertex("r", "HAS", "shape=rhombus;double=1;", "1", 300) +
+        R"(<mxCell id="l" edge="1" parent="1" source=")" + (c.from_diamond ? "r" : "e") + R"(" target=")" +
+        (c.from_diamond ? "e" : "r") + R"(" style=")" + c.style + R"("><mxGeometry relative="1" as="geometry"/></mxCell>)");
+    const Model first = import_drawio(xml).model;
+    const Relationship* line = relationship_between(first, "DEPENDENT", "HAS");
+    ASSERT_TRUE(line) << c.style;
+    EXPECT_EQ(line->kind, std::optional<std::string>("er.participates")) << c.style;
+    auto arrow = [](const Relationship& r, const char* key) -> std::optional<std::string> {
+      const std::string* v = r.style ? r.style->find(key) : nullptr;
+      return v ? std::optional<std::string>(*v) : std::nullopt;
+    };
+    EXPECT_EQ(arrow(*line, "startArrow"), c.start) << c.style << dsl::print(first);
+    EXPECT_EQ(arrow(*line, "endArrow"), c.end) << c.style << dsl::print(first);
+    const Geometry g = test::layout_with_libraries(first, "Main");
+    const Model back =
+        import_drawio(export_drawio(first, {DrawioPage{"Main", g.nodes, g.edges}}, test::builtin_art(first))).model;
+    const Relationship* again = relationship_between(back, "DEPENDENT", "HAS");
+    ASSERT_TRUE(again) << c.style;
+    EXPECT_EQ(again->style, line->style) << c.style << dsl::print(back);
+    EXPECT_EQ(*again->properties.find("drawio.style"), *line->properties.find("drawio.style")) << c.style;
+  }
+}
+
+TEST(Drawio, ReadsAnErLinesOwnLabelAtAnEndAsThatEnds) {
+  // Chen's `N` dragged to the entity's end of the line is that end's, as a label on it would be.
+  auto page = [](const std::string& line) {
+    return drawio_page(vertex("e", "STUDENT", "whiteSpace=wrap;", "1", 0) +
+                       vertex("r", "ENROLS", "shape=rhombus;double=1;", "1", 300) + line);
+  };
+  const Model own = import_drawio(page(
+      R"(<mxCell id="l" value="N" edge="1" parent="1" source="e" target="r" style="endArrow=none;html=1;"><mxGeometry x="-1" relative="1" as="geometry"/></mxCell>)")).model;
+  const Model child = import_drawio(page(
+      R"(<mxCell id="l" value="" edge="1" parent="1" source="e" target="r" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>)"
+      R"(<mxCell id="m" value="N" vertex="1" connectable="0" parent="l" style="edgeLabel;html=1;"><mxGeometry x="-1" relative="1" as="geometry"/></mxCell>)")).model;
+  const Relationship* a = relationship_between(own, "STUDENT", "ENROLS");
+  const Relationship* b = relationship_between(child, "STUDENT", "ENROLS");
+  ASSERT_TRUE(a);
+  ASSERT_TRUE(b);
+  EXPECT_TRUE(a->source_end.multiplicity) << dsl::print(own);
+  EXPECT_EQ(a->source_end, b->source_end) << dsl::print(own);
+  EXPECT_EQ(a->target_end, b->target_end) << dsl::print(own);
+  EXPECT_FALSE(a->label) << dsl::print(own);
+}
+
+namespace {
+
+/// Whether the model uses the library `name`.
+bool uses_library(const Model& m, std::string_view name) {
+  return m.libraries && std::ranges::any_of(*m.libraries, [&](const LibraryUse& u) { return u.name == name; });
+}
+
+}  // namespace
+
+TEST(Drawio, ReadsAPageWithMarksOfTwoKindsByOneOrder) {
+  // UML before entity relation: an «interface» box makes a UML page, whatever its crow's foot says,
+  // and the import says so.
+  const std::string uml = drawio_page(
+      vertex("i", "«interface»\nShape", "whiteSpace=wrap;html=1;", "1", 0) + vertex("c", "Circle", "whiteSpace=wrap;", "1", 300) +
+      er_edge("l", "c", "i", "endArrow=ERmandOne;startArrow=ERzeroToMany;"));
+  const ImportResult u = import_drawio(uml);
+  EXPECT_FALSE(uses_library(u.model, "er")) << dsl::print(u.model);
+  EXPECT_TRUE(std::ranges::any_of(u.report.notes, [](const auto& n) { return n.find("were read as UML pages") != std::string::npos; }));
+  // Entity relation before flowchart: a double diamond is a relationship, not a decision, beside a
+  // parallelogram too.
+  const std::string chen = drawio_page(
+      vertex("e", "STUDENT", "whiteSpace=wrap;", "1", 0) + vertex("r", "ENROLS", "shape=rhombus;double=1;", "1", 300) +
+      vertex("p", "Data", "shape=parallelogram;perimeter=parallelogramPerimeter;", "1", 600) +
+      er_edge("l", "e", "r", "endArrow=none;"));
+  const Model m = import_drawio(chen).model;
+  EXPECT_EQ(kind_of(m, "ENROLS"), "er.relationship") << dsl::print(m);
+  EXPECT_FALSE(uses_library(m, "flowchart")) << dsl::print(m);
+  // But a double diamond alone does not make a flowchart ER: beside a terminator, it is a decision.
+  const std::string flow = drawio_page(
+      vertex("t", "Start", "shape=mxgraph.flowchart.terminator;", "1", 0) +
+      vertex("d", "OK?", "shape=rhombus;double=1;", "1", 300) +
+      vertex("p", "Data", "shape=parallelogram;perimeter=parallelogramPerimeter;", "1", 600) +
+      er_edge("a", "t", "d", "") + er_edge("b", "d", "p", ""));
+  const Model f = import_drawio(flow).model;
+  EXPECT_FALSE(uses_library(f, "er")) << dsl::print(f);
+  const Element* decision = cell(f, "d");
+  ASSERT_TRUE(decision) << dsl::print(f);
+  EXPECT_EQ(decision->kind, "decision") << dsl::print(f);
+  // Unless another mark only ER draws is there too.
+  const Model both = import_drawio(drawio_page(
+      vertex("t", "Start", "shape=mxgraph.flowchart.terminator;", "1", 0) +
+      vertex("d", "ENROLS", "shape=rhombus;double=1;", "1", 300) +
+      vertex("x", "Registration", "shape=associativeEntity;whiteSpace=wrap;", "1", 600) +
+      er_edge("a", "x", "d", "endArrow=none;"))).model;
+  EXPECT_TRUE(uses_library(both, "er")) << dsl::print(both);
+}
+
+TEST(Drawio, NotesLinesFromAShapeToItself) {
+  const ImportResult r = import_drawio(drawio_page(
+      vertex("a", "A", "rounded=0;", "1", 0) + er_edge("l", "a", "a", "endArrow=classic;")));
+  EXPECT_TRUE(std::ranges::any_of(r.report.notes, [](const auto& n) { return n.find("from a shape to itself") != std::string::npos; }));
+}
+
+TEST(Drawio, NestsAnAttributeInAnOwnerInAContainer) {
+  const std::string xml = drawio_page(
+      vertex("g", "Group", "rounded=1;", "1", 0, 400) + vertex("e", "STUDENT", "whiteSpace=wrap;", "g", 20) +
+      vertex("k", "Ssn", "ellipse;fontStyle=4;", "1", 500) + er_edge("t", "k", "e", "endArrow=none;"));
+  const ImportResult r = import_drawio(xml);
+  EXPECT_EQ(kind_of(r.model, "Group.STUDENT"), "er.entity");
+  EXPECT_EQ(kind_of(r.model, "Group.STUDENT.Ssn"), "er.attribute");
+  EXPECT_TRUE(r.model.relationships.empty());  // the tie is the nesting
+}
+
+TEST(Drawio, KeepsKanbanAndTChartTablesAsTheyWere) {
+  // The general palette's tables: a kanban column with a header, a T-chart without one.
+  const std::string xml = drawio_page(
+      table("k", "To do", {{"Write", "the docs"}}, "shape=table;startSize=30;container=1;childLayout=tableLayout;") +
+      table("t", "", {{"Pros", "Cons"}}, "shape=table;startSize=1;container=1;childLayout=tableLayout;"));
+  const ImportResult r = import_drawio(xml);
+  EXPECT_TRUE(!r.model.libraries || r.model.libraries->empty());
+  for (const auto& e : r.model.elements) EXPECT_EQ(e.kind.rfind("er.", 0), std::string::npos) << e.id;
+  EXPECT_EQ(kind_of(r.model, "To_do"), "process");
+}
+
+TEST(Drawio, ImportsLargeEntityRelationPagesInTime) {
+  // A few thousand tables, joined in a row by crow's feet, and a long Chen chain of parts.
+  std::string cells;
+  constexpr int kTables = 3000;
+  for (int i = 0; i < kTables; ++i) {
+    const std::string id = "t" + std::to_string(i);
+    cells += table(id, "T" + std::to_string(i), {{"PK", "id"}, {"FK1", "other_id"}, {"", "name"}});
+    if (i > 0) cells += er_edge("l" + std::to_string(i), "t" + std::to_string(i - 1), id, "endArrow=ERzeroToMany;startArrow=ERmandOne;");
+  }
+  constexpr int kChain = 1000;
+  cells += vertex("e", "E", "whiteSpace=wrap;");
+  for (int i = 0; i < kChain; ++i) {
+    cells += vertex("a" + std::to_string(i), "A" + std::to_string(i), "ellipse;");
+    cells += er_edge("c" + std::to_string(i), "a" + std::to_string(i), i == 0 ? "e" : "a" + std::to_string(i - 1), "endArrow=none;");
+  }
+  const auto start = std::chrono::steady_clock::now();
+  const ImportResult r = import_drawio(drawio_page(cells));
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(30));
+  EXPECT_EQ(kind_of(r.model, "T2999.other_id"), "er.attribute");
+  EXPECT_EQ(r.model.relationships.size(), static_cast<std::size_t>(kTables - 1));
+  std::string deepest = "E";
+  for (int i = 0; i < kChain; ++i) deepest += ".A" + std::to_string(i);
+  EXPECT_EQ(kind_of(r.model, deepest), "er.attribute");
+}
+
+TEST(DrawioBpmn, ReadsTasksEventsGatewaysAndDataAsBpmnKindsWithFacts) {
+  const std::string xml = drawio_page(
+      vertex("s", "", bpmn_event("eventNonint", "timer"), 0, 0, 40, 40) +
+      vertex("t", "Review", std::string(kBpmnTask) + "taskMarker=user;isLoopStandard=1;", 100, 0, 120, 80) +
+      vertex("g", "", "shape=mxgraph.bpmn.gateway2;html=1;outline=none;symbol=none;gwType=exclusive;", 300, 0, 50, 50) +
+      vertex("d", "Order [approved]", "shape=mxgraph.bpmn.data2;html=1;bpmnTransferType=input;isCollection=1;", 100, 150,
+             40, 60) +
+      vertex("x", "Done", "rounded=1;whiteSpace=wrap;html=1;", 400, 0, 80, 40) +
+      edge("f1", "", kBpmnFlow, "s", "t") + edge("f2", "", kBpmnFlow, "t", "g") +
+      edge("ok", "approved", std::string(kBpmnFlow) + "startArrow=diamondThin;startFill=0;", "g", "x") +
+      edge("no", "", std::string(kBpmnFlow) + "startArrow=dash;startFill=0;", "g", "t") +
+      edge("da", "", "dashed=1;endArrow=open;html=1;", "d", "t"));
+  ImportResult r = import_drawio(xml);
+  const Element* start = cell(r.model, "s");
+  ASSERT_NE(start, nullptr);
+  EXPECT_EQ(start->kind, "bpmn.start");
+  EXPECT_EQ(fact_of(start->facts, "trigger"), (std::vector<std::string>{"timer"}));
+  EXPECT_EQ(fact_of(start->facts, "interrupting"), (std::vector<std::string>{"false"}));
+  EXPECT_FALSE(start->shape);  // the kind draws it
+  const Element* task = cell(r.model, "t");
+  EXPECT_EQ(task->kind, "bpmn.usertask");
+  EXPECT_EQ(task->name, "Review");
+  EXPECT_EQ(fact_of(task->facts, "loop"), (std::vector<std::string>{"standard"}));
+  EXPECT_EQ(cell(r.model, "g")->kind, "bpmn.exclusive");
+  const Element* data = cell(r.model, "d");
+  EXPECT_EQ(data->kind, "bpmn.datainput");
+  EXPECT_EQ(data->name, "Order");
+  EXPECT_EQ(fact_of(data->facts, "collection"), (std::vector<std::string>{"true"}));
+  ASSERT_TRUE(find_fact(data->facts, "state"));
+  EXPECT_EQ(find_fact(data->facts, "state")->values, (std::vector<std::string>{"approved"}));
+  EXPECT_EQ(find_fact(data->facts, "state")->value_kind, FactValueKind::Text);
+  // A plain shape on a BPMN page stays what it was.
+  EXPECT_EQ(cell(r.model, "x")->kind.find("bpmn."), std::string::npos);
+
+  EXPECT_FALSE(line(r.model, "f1")->kind);  // a sequence flow is a plain line
+  EXPECT_TRUE(line(r.model, "f1")->facts.empty());
+  const Relationship* ok = line(r.model, "ok");
+  EXPECT_FALSE(ok->kind);
+  ASSERT_TRUE(find_fact(ok->facts, "condition"));
+  EXPECT_EQ(find_fact(ok->facts, "condition")->values, (std::vector<std::string>{"approved"}));
+  EXPECT_EQ(find_fact(ok->facts, "condition")->value_kind, FactValueKind::Text);
+  EXPECT_EQ(ok->label, std::optional<std::string>("approved"));  // the line's name, which BPMN shows
+  EXPECT_FALSE(ok->bidirectional);  // the mini-diamond is the condition's, not an arrowhead
+  EXPECT_EQ(fact_of(line(r.model, "no")->facts, "default"), (std::vector<std::string>{"true"}));
+  EXPECT_FALSE(line(r.model, "no")->bidirectional);
+  EXPECT_EQ(line(r.model, "da")->kind, std::optional<std::string>("bpmn.dataassociation"));
+}
+
+TEST(DrawioBpmn, ReadsLinesBetweenPoolsAndArtifacts) {
+  const std::string xml = drawio_page(
+      vertex("p", "Buyer", "swimlane;html=1;horizontal=0;startSize=20;", 0, 0, 400, 200) +
+      vertex("l", "Desk", "swimlane;html=1;horizontal=0;startSize=20;", 20, 0, 380, 200, "p") +
+      vertex("t", "Order", std::string(kBpmnTask) + "taskMarker=send;", 60, 40, 120, 80, "l") +
+      "<mxCell id=\"b\" value=\"\" style=\"" + bpmn_event("boundInt", "timer") +
+      "\" vertex=\"1\" parent=\"t\"><mxGeometry x=\"1\" y=\"1\" width=\"30\" height=\"30\" relative=\"1\" "
+      "as=\"geometry\"><mxPoint x=\"-40\" y=\"-15\" as=\"offset\"/></mxGeometry></mxCell>" +
+      vertex("q", "Seller", "swimlane;html=1;horizontal=0;startSize=20;", 0, 300, 400, 200) +
+      vertex("n", "Note", "shape=mxgraph.flowchart.annotation_2;align=left;labelPosition=right;html=1;", 500, 0, 50,
+             80) +
+      edge("m", "", "dashed=1;dashPattern=8 4;endArrow=blockThin;endFill=1;startArrow=oval;startFill=0;html=1;", "t", "q") +
+      "<mxCell id=\"a\" value=\"see\" style=\"dashed=1;dashPattern=1 2;endArrow=none;startArrow=open;exitX=1;html=1;\" "
+      "edge=\"1\" parent=\"1\" source=\"n\" target=\"t\"><mxGeometry x=\"0.5\" y=\"10\" relative=\"1\" "
+      "as=\"geometry\"/></mxCell>");
+  ImportResult r = import_drawio(xml);
+  EXPECT_EQ(cell(r.model, "p")->kind, "bpmn.pool");
+  EXPECT_EQ(cell(r.model, "l")->kind, "bpmn.lane");
+  EXPECT_EQ(cell(r.model, "l")->parent, cell(r.model, "p")->id);
+  EXPECT_EQ(cell(r.model, "t")->kind, "bpmn.sendtask");
+  // A lane's flow nodes are its pool's children, `in` the lane, as BPMN's own importer writes them.
+  EXPECT_EQ(cell(r.model, "t")->parent, cell(r.model, "p")->id);
+  EXPECT_EQ(cell(r.model, "t")->member_of, (std::vector<ElementId>{cell(r.model, "l")->id}));
+  // A boundary event on one sits beside it, in the pool too.
+  EXPECT_EQ(cell(r.model, "b")->on, cell(r.model, "t")->id);
+  EXPECT_EQ(cell(r.model, "b")->parent, cell(r.model, "p")->id);
+  EXPECT_EQ(cell(r.model, "n")->kind, "bpmn.annotation");
+  EXPECT_EQ(line(r.model, "m")->kind, std::optional<std::string>("bpmn.messageflow"));
+  // An association drawn with its arrow at its start runs the other way.
+  const Relationship* a = line(r.model, "a");
+  EXPECT_EQ(a->kind, std::optional<std::string>("bpmn.association"));
+  EXPECT_EQ(fact_of(a->facts, "towards"), (std::vector<std::string>{"target"}));
+  EXPECT_EQ(a->source.element, cell(r.model, "t")->id);
+  EXPECT_EQ(a->target.element, cell(r.model, "n")->id);
+  // Its arrow is `towards`'s to draw, not its own style's, so that an edit to the fact shows.
+  ASSERT_TRUE(a->style);
+  for (const char* k : {"startArrow", "endArrow", "startFill", "endFill"}) EXPECT_FALSE(a->style->find(k)) << k;
+  EXPECT_FALSE(line(r.model, "m")->style && line(r.model, "m")->style->find("startArrow"));
+  // Its draw.io style and its label's spot are turned around with it.
+  EXPECT_EQ(*a->properties.find("drawio.style"),
+            "dashed=1;dashPattern=1 2;startArrow=none;endArrow=open;entryX=1;html=1;");
+  EXPECT_EQ(*a->style->find("labelAt"), "-0.5,-10");
+  // A message flow's oval is its notation: the flow goes one way.
+  EXPECT_FALSE(line(r.model, "m")->bidirectional);
+}
+
+TEST(DrawioBpmn, DrawsGatewaysAndFlowsFromTheirKindsAndFacts) {
+  const std::string gateway = "shape=mxgraph.bpmn.gateway2;html=1;outline=none;symbol=none;";
+  const std::string xml = drawio_page(
+      vertex("plain", "", gateway, 0, 0, 50, 50) +
+      vertex("x", "", gateway + "gwType=exclusive;", 200, 0, 50, 50) +
+      vertex("odd", "", "shape=mxgraph.bpmn.gateway2;html=1;outline=end;symbol=message;", 400, 0, 50, 50) +
+      vertex("t", "Next", kBpmnTask, 200, 200, 120, 80) +
+      edge("c", "approved", std::string(kBpmnFlow) + "startArrow=diamondThin;startFill=0;", "x", "t") +
+      edge("d", "", std::string(kBpmnFlow) + "startArrow=dash;startFill=0;", "plain", "t"));
+  ImportResult r = import_drawio(xml);
+  // draw.io's plain diamond and a diamond BPMN does not define are an exclusive gateway with its
+  // marker hidden, as BPMN's own importer writes one.
+  for (const char* id : {"plain", "odd"}) {
+    const Element* g = cell(r.model, id);
+    ASSERT_NE(g, nullptr);
+    EXPECT_EQ(g->kind, "bpmn.exclusive");
+    ASSERT_TRUE(g->style) << id;
+    EXPECT_EQ(*g->style->find("gatewayMarker"), "0");
+  }
+  EXPECT_FALSE(cell(r.model, "x")->style && cell(r.model, "x")->style->find("gatewayMarker"));
+  // A sequence flow's diamond and slash are its facts' to draw: not in its own style.
+  for (const char* id : {"c", "d"}) {
+    const Relationship* flow = line(r.model, id);
+    ASSERT_NE(flow, nullptr);
+    EXPECT_FALSE(flow->style && flow->style->find("startArrow")) << id;
+  }
+
+  const std::string svg = dd::test::render_with_libraries(r.model, "Main");
+  const std::string marked = dd::test::item_svg(svg, "dd-node", cell(r.model, "x")->id);
+  const std::string plain = dd::test::item_svg(svg, "dd-node", cell(r.model, "plain")->id);
+  const std::string odd = dd::test::item_svg(svg, "dd-node", cell(r.model, "odd")->id);
+  ASSERT_FALSE(marked.empty());
+  // The X is the only path a gateway draws inside its diamond.
+  auto paths = [](const std::string& node) {
+    std::size_t n = 0;
+    for (std::size_t at = node.find("<path"); at != std::string::npos; at = node.find("<path", at + 1)) ++n;
+    return n;
+  };
+  EXPECT_GT(paths(marked), paths(plain)) << marked << "\n" << plain << "\n" << dsl::print(r.model);
+  EXPECT_EQ(paths(plain), paths(odd));
+}
+
+TEST(DrawioBpmn, PutsEveryLaneOnMembershipHoweverDrawioNestsIt) {
+  // A pool with a lane that holds two lanes (BPMN's child lane set), and a stacked lane: draw.io
+  // nests each task in its lane, and BPMN keeps it in the pool, `in` the lane.
+  const std::string lane = "swimlane;html=1;horizontal=0;startSize=20;";
+  const std::string inside =
+      "<mxCell id=\"b\" value=\"\" style=\"" + bpmn_event("boundInt", "timer") +
+      "\" vertex=\"1\" parent=\"t\"><mxGeometry x=\"1\" y=\"1\" width=\"30\" height=\"30\" relative=\"1\" "
+      "as=\"geometry\"><mxPoint x=\"-40\" y=\"-15\" as=\"offset\"/></mxGeometry></mxCell>";
+  const std::string xml = drawio_page(
+      vertex("p", "Shop", lane, 0, 0, 600, 400) +
+      vertex("l", "Sales", lane, 20, 0, 580, 200, "p") +
+      vertex("s1", "Desk", lane, 20, 0, 560, 100, "l") +
+      vertex("t", "Quote", kBpmnTask, 60, 10, 120, 80, "s1") + inside +
+      vertex("s2", "Phone", lane, 20, 100, 560, 100, "l") +
+      vertex("u", "Call", kBpmnTask, 60, 10, 120, 80, "s2") +
+      vertex("k", "Stock", lane + "childLayout=stackLayout;", 20, 200, 580, 200, "p") +
+      vertex("w", "Pick", kBpmnTask, 60, 40, 120, 80, "k") + edge("f", "", kBpmnFlow, "t", "w"));
+  ImportResult r = import_drawio(xml);
+  const ElementId pool = cell(r.model, "p")->id;
+  for (const char* id : {"l", "s1", "s2", "k"}) EXPECT_EQ(cell(r.model, id)->kind, "bpmn.lane") << id;
+  EXPECT_EQ(cell(r.model, "s1")->parent, cell(r.model, "l")->id);
+  for (const auto& [id, in] : {std::pair{"t", "s1"}, std::pair{"u", "s2"}, std::pair{"w", "k"}}) {
+    EXPECT_EQ(cell(r.model, id)->parent, pool) << id;
+    EXPECT_EQ(cell(r.model, id)->member_of, (std::vector<ElementId>{cell(r.model, in)->id})) << id;
+  }
+  // The boundary event on a task in a lane is in the lane too, as one drawn loose over it is.
+  EXPECT_EQ(cell(r.model, "b")->parent, pool);
+  EXPECT_EQ(cell(r.model, "b")->member_of, (std::vector<ElementId>{cell(r.model, "s1")->id}));
+  const std::string text = dsl::print(r.model);
+  SCOPED_TRACE(text);
+  for (const auto& d : dsl::parse(text).diagnostics) EXPECT_NE(d.severity, dsl::Severity::Error) << d.message;
+}
+
+TEST(DrawioBpmn, ASecondCellWithAKeptCellsIdGivesNoKind) {
+  const std::string inside =
+      "<mxCell id=\"x\" value=\"\" style=\"" + bpmn_event("boundInt", "timer") +
+      "\" vertex=\"1\" parent=\"t\"><mxGeometry x=\"1\" y=\"1\" width=\"30\" height=\"30\" relative=\"1\" "
+      "as=\"geometry\"><mxPoint x=\"-40\" y=\"-15\" as=\"offset\"/></mxGeometry></mxCell>";
+  const std::string xml = drawio_page(vertex("x", "Ship", kBpmnTask, 300, 0, 120, 80) +
+                                      vertex("t", "Pay", kBpmnTask, 0, 0, 120, 80) + inside);
+  ImportResult r = import_drawio(xml);
+  const Element* kept = cell(r.model, "x");
+  ASSERT_NE(kept, nullptr);
+  EXPECT_EQ(kept->kind, "bpmn.task");
+  EXPECT_FALSE(kept->on);
+}
+
+TEST(Cost, BpmnBoundaryEventsAttachWithNoLookupPerPair) {
+  // Each activity's box is worked out once, not per boundary event: n tasks, each with a boundary event drawn as the page's child: half on their task's edge,
+  // half on no activity.
+  auto page = [](int n) {
+    std::string cells;
+    for (int i = 0; i < n; ++i) {
+      const double x = 200.0 * (i % 20), y = 200.0 * (i / 20);
+      const std::string id = std::to_string(i);
+      cells += vertex("t" + id, "Task " + id, kBpmnTask, x, y, 120, 80);
+      cells += vertex("b" + id, "", bpmn_event("boundInt", "timer"), i % 2 ? x + 105 : x + 60, i % 2 ? y + 65 : y + 120,
+                      30, 30);
+    }
+    return drawio_page(cells);
+  };
+  {
+    const Model few = import_drawio(page(2)).model;
+    EXPECT_EQ(cell(few, "b1")->on, cell(few, "t1")->id);
+    EXPECT_FALSE(cell(few, "b0")->on);
+  }
+  auto timed = [&](int n) {
+    const std::string text = page(n);
+    return test::fastest_seconds([&] { EXPECT_FALSE(import_drawio(text).model.elements.empty()); });
+  };
+  const double small = timed(50), large = timed(200);
+  EXPECT_LT(large, 9 * small + 0.005) << small << " s for 50, " << large << " s for 200";
+}
+
+TEST(DrawioBpmn, AttachesBoundaryEventsToTheirActivity) {
+  const std::string inside =
+      "<mxCell id=\"b\" value=\"\" style=\"" + bpmn_event("boundInt", "error") +
+      "\" vertex=\"1\" parent=\"t\"><mxGeometry x=\"1\" y=\"1\" width=\"30\" height=\"30\" relative=\"1\" "
+      "as=\"geometry\"><mxPoint x=\"-40\" y=\"-15\" as=\"offset\"/></mxGeometry></mxCell>";
+  const std::string xml = drawio_page(
+      vertex("t", "Pay", std::string(kBpmnTask) + "taskMarker=service;", 100, 100, 120, 80) + inside +
+      vertex("u", "Ship", kBpmnTask, 400, 100, 120, 80) +
+      vertex("c", "", bpmn_event("boundNonint", "message"), 500, 165, 30, 30) +
+      vertex("f", "", bpmn_event("boundInt", "timer"), 900, 900, 30, 30));
+  ImportResult r = import_drawio(xml);
+  const Element* on_pay = cell(r.model, "b");
+  ASSERT_NE(on_pay, nullptr);
+  EXPECT_EQ(on_pay->kind, "bpmn.boundary");
+  // Holding its boundary event does not make the task a sub-process.
+  EXPECT_EQ(cell(r.model, "t")->kind, "bpmn.servicetask");
+  EXPECT_EQ(on_pay->on, cell(r.model, "t")->id);
+  EXPECT_FALSE(on_pay->parent);  // beside its activity, not inside it
+  EXPECT_FALSE(on_pay->style && on_pay->style->find("anchor"));
+  EXPECT_EQ(fact_of(on_pay->facts, "trigger"), (std::vector<std::string>{"error"}));
+  const Element* on_ship = cell(r.model, "c");
+  EXPECT_EQ(on_ship->on, cell(r.model, "u")->id);
+  EXPECT_EQ(fact_of(on_ship->facts, "interrupting"), (std::vector<std::string>{"false"}));
+  EXPECT_FALSE(cell(r.model, "f")->on);
+  EXPECT_NE(std::find_if(r.report.notes.begin(), r.report.notes.end(),
+                         [](const std::string& n) { return n.find("attached to none: f") != std::string::npos; }),
+            r.report.notes.end());
+  // The event drawn inside its task is placed where draw.io drew it.
+  bool pinned = false;
+  for (const auto& h : r.model.views.begin()->hints)
+    if (const auto* pin = std::get_if<PinAtHint>(&h); pin && pin->element == on_pay->id) {
+      pinned = true;
+      EXPECT_EQ(pin->x, 180);
+      EXPECT_EQ(pin->y, 165);
+    }
+  EXPECT_TRUE(pinned);
+}
+
+TEST(DrawioBpmn, ReadsAChoreographyAsOneElementWithItsParticipants) {
+  const std::string band = "shape=mxgraph.basic.rect;html=1;whiteSpace=wrap;";
+  const std::string xml = drawio_page(
+      vertex("p", "Buyer", "swimlane;html=1;", 0, 400, 400, 100) +
+      vertex("c", "", "rounded=1;whiteSpace=wrap;html=1;childLayout=stackLayout;horizontalStack=0;", 0, 0, 120, 120) +
+      vertex("c1", "Seller", band + "fillColor=#C0C0C0;", 0, 0, 120, 20, "c") +
+      vertex("c2", "Order", std::string(kBpmnTask) + "isLoopMultiParallel=1;", 0, 20, 120, 80, "c") +
+      vertex("c3", "Buyer", band + "fillColor=#ffffff;", 0, 100, 120, 20, "c") +
+      vertex("s", "", bpmn_event("standard", "general"), 300, 0, 40, 40) + edge("f", "", kBpmnFlow, "s", "c2"));
+  ImportResult r = import_drawio(xml);
+  const Element* c = cell(r.model, "c");
+  ASSERT_NE(c, nullptr);
+  EXPECT_EQ(c->kind, "bpmn.choreographytask");
+  EXPECT_EQ(c->name, "Order");
+  EXPECT_FALSE(cell(r.model, "c1"));  // the bands and the task are drawn parts of it
+  EXPECT_FALSE(cell(r.model, "c2"));
+  EXPECT_EQ(fact_of(c->facts, "loop"), (std::vector<std::string>{"parallel"}));
+  // Buyer is the page's pool; Seller, drawn only as a band, a pool that no view shows.
+  const std::vector<std::string> participants = fact_of(c->facts, "party");
+  ASSERT_EQ(participants.size(), 2u);
+  EXPECT_EQ(participants[1], cell(r.model, "p")->id);
+  const Element* seller = r.model.elements.find(participants[0]);
+  ASSERT_NE(seller, nullptr);
+  EXPECT_EQ(seller->kind, "bpmn.pool");
+  EXPECT_EQ(seller->name, "Seller");
+  EXPECT_EQ(fact_of(c->facts, "initiator"), (std::vector<std::string>{participants[1]}));
+  EXPECT_EQ(find_fact(c->facts, "initiator")->value_kind, FactValueKind::Element);
+  const auto& include = r.model.views.begin()->include;
+  EXPECT_EQ(std::count(include.begin(), include.end(), seller->id), 0);
+  // A line drawn to the inner task is drawn to the choreography.
+  EXPECT_EQ(line(r.model, "f")->target.element, c->id);
+}
+
+TEST(DrawioBpmn, GivesAnEventSubProcessItsStartEvent) {
+  const std::string xml = drawio_page(vertex(
+      "e", "Cancel", std::string(kBpmnTask) + "bpmnShapeType=subprocess;outline=eventNonint;symbol=message;", 0, 0, 200,
+      120));
+  ImportResult r = import_drawio(xml);
+  const Element* sub = cell(r.model, "e");
+  ASSERT_NE(sub, nullptr);
+  EXPECT_EQ(sub->kind, "bpmn.eventsubprocess");
+  const Element* start = nullptr;
+  for (const auto& el : r.model.elements)
+    if (el.parent == sub->id) start = &el;
+  ASSERT_NE(start, nullptr);
+  EXPECT_EQ(start->kind, "bpmn.start");
+  EXPECT_EQ(fact_of(start->facts, "trigger"), (std::vector<std::string>{"message"}));
+  EXPECT_EQ(fact_of(start->facts, "interrupting"), (std::vector<std::string>{"false"}));
+}
+
+TEST(DrawioBpmn, WritesWhatItReadsAsDslThatReadsBack) {
+  const std::string band = "shape=mxgraph.basic.rect;html=1;whiteSpace=wrap;";
+  const std::string inside =
+      "<mxCell id=\"b\" value=\"\" style=\"" + bpmn_event("boundNonint", "timer") +
+      "\" vertex=\"1\" parent=\"t\"><mxGeometry x=\"1\" y=\"1\" width=\"30\" height=\"30\" relative=\"1\" "
+      "as=\"geometry\"><mxPoint x=\"-40\" y=\"-15\" as=\"offset\"/></mxGeometry></mxCell>";
+  const std::string xml = drawio_page(
+      vertex("p", "Buyer", "swimlane;html=1;", 0, 600, 400, 100) +
+      vertex("t", "Pay", std::string(kBpmnTask) + "taskMarker=user;isLoopMultiSeq=1;", 100, 100, 120, 80) + inside +
+      vertex("g", "", "shape=mxgraph.bpmn.gateway2;html=1;outline=none;symbol=none;gwType=exclusive;", 300, 100, 50, 50) +
+      vertex("d", "Order [paid]", "shape=mxgraph.bpmn.data2;html=1;", 100, 300, 40, 60) +
+      vertex("c", "", "rounded=1;whiteSpace=wrap;html=1;childLayout=stackLayout;horizontalStack=0;", 400, 300, 120, 120) +
+      vertex("c1", "Seller", band + "fillColor=#C0C0C0;", 0, 0, 120, 20, "c") +
+      vertex("c2", "Ship", kBpmnTask, 0, 20, 120, 80, "c") + vertex("c3", "Buyer", band, 0, 100, 120, 20, "c") +
+      edge("f", "", kBpmnFlow, "t", "g") +
+      edge("ok", "big", std::string(kBpmnFlow) + "startArrow=diamondThin;startFill=0;", "g", "c2") +
+      edge("da", "", "dashed=1;endArrow=open;html=1;", "d", "t"));
+  ImportResult r = import_drawio(xml);
+  const std::string text = dsl::print(r.model);
+  SCOPED_TRACE(text);
+  auto back = dsl::parse(text);
+  // Until the bpmn library declares its kinds, they and their facts are only warned about.
+  for (const auto& d : back.diagnostics) EXPECT_EQ(d.severity, dsl::Severity::Warning) << d.message;
+  EXPECT_EQ(dsl::print(back.model), text);
+  for (const char* id : {"t", "b", "d", "c"}) {
+    const Element* read = cell(back.model, id);
+    ASSERT_NE(read, nullptr) << id;
+    EXPECT_EQ(read->kind, cell(r.model, id)->kind) << id;
+    // Until then, too, an element-valued fact reads back as words: compare names and values.
+    auto plain = [](const Facts& facts) {
+      std::vector<std::pair<std::string, std::vector<std::string>>> out;
+      for (const Fact& f : facts) out.emplace_back(f.name, f.values);
+      return out;
+    };
+    EXPECT_EQ(plain(read->facts), plain(cell(r.model, id)->facts)) << id;
+    EXPECT_EQ(read->on, cell(r.model, id)->on) << id;
+  }
+  EXPECT_EQ(line(back.model, "ok")->facts, line(r.model, "ok")->facts);
+}
+
+TEST(DrawioBpmn, MadeUpElementsTakeNoCellsIdAndAreNotExported) {
+  // Cells whose ids are the ones the import would make up for a start event and a party.
+  const std::string band = "shape=mxgraph.basic.rect;html=1;whiteSpace=wrap;";
+  const std::string xml = drawio_page(
+      vertex("e", "Cancel", std::string(kBpmnTask) + "bpmnShapeType=subprocess;outline=eventInt;symbol=error;", 0, 0,
+             200, 120) +
+      vertex("e#start", "Mine", "rounded=1;", 300, 0, 80, 40) + vertex("party:Seller", "Seller", "rounded=1;", 300, 100, 80, 40) +
+      vertex("c", "", "rounded=1;whiteSpace=wrap;html=1;childLayout=stackLayout;horizontalStack=0;", 0, 300, 120, 120) +
+      vertex("c1", "Seller", band + "fillColor=#C0C0C0;", 0, 0, 120, 20, "c") +
+      vertex("c2", "Ship", kBpmnTask, 0, 20, 120, 80, "c") + vertex("c3", "Buyer", band, 0, 100, 120, 20, "c"));
+  ImportResult r = import_drawio(xml);
+  const Element* mine = cell(r.model, "e#start");
+  ASSERT_NE(mine, nullptr);
+  EXPECT_EQ(mine->name, "Mine");
+  const Element* start = nullptr;
+  for (const auto& el : r.model.elements)
+    if (el.parent == cell(r.model, "e")->id) start = &el;
+  ASSERT_NE(start, nullptr);
+  EXPECT_NE(start->id, mine->id);
+  EXPECT_EQ(start->kind, "bpmn.start");
+  const std::vector<std::string> parties = fact_of(cell(r.model, "c")->facts, "party");
+  ASSERT_EQ(parties.size(), 2u);
+  EXPECT_NE(parties[0], cell(r.model, "party:Seller")->id);
+  EXPECT_EQ(r.model.elements.find(parties[0])->kind, "bpmn.pool");
+  // Each shape in the view once.
+  const auto& include = r.model.views.begin()->include;
+  EXPECT_EQ(std::set<std::string>(include.begin(), include.end()).size(), include.size());
+
+  // draw.io draws the start event as its event sub-process's corner marker: no shape of its own.
+  auto view = dd::test::ok(resolve_view(r.model, r.model.views.begin()->id));
+  auto g = dd::test::ok(layout(view, create_measure()));
+  const std::string drawio = export_drawio(r.model, {DrawioPage{r.model.views.begin()->id, g.nodes, g.edges}});
+  EXPECT_EQ(drawio.find("id=\"" + start->id + "\""), std::string::npos);
+  EXPECT_NE(drawio.find("Mine"), std::string::npos);
+}
+
+TEST(DrawioBpmn, KeepsAConditionsSpotAndExportsItAsTheLinesText) {
+  const std::string cond =
+      "<mxCell id=\"ok\" value=\"big\" style=\"" + std::string(kBpmnFlow) +
+      "startArrow=diamondThin;startFill=0;\" edge=\"1\" parent=\"1\" source=\"g\" target=\"t\"><mxGeometry x=\"-0.5\" "
+      "y=\"10\" relative=\"1\" as=\"geometry\"><mxPoint x=\"4\" y=\"6\" as=\"offset\"/></mxGeometry></mxCell>";
+  const std::string xml = drawio_page(
+      vertex("g", "", "shape=mxgraph.bpmn.gateway2;html=1;outline=none;symbol=none;gwType=exclusive;", 0, 0, 50, 50) +
+      vertex("t", "Ship", kBpmnTask, 200, 0, 120, 80) +
+      vertex("e", "Cancel", std::string(kBpmnTask) + "bpmnShapeType=subprocess;outline=eventInt;symbol=error;", 0, 200,
+             200, 120) +
+      cond);
+  ImportResult r = import_drawio(xml);
+  const Relationship* ok = line(r.model, "ok");
+  ASSERT_TRUE(ok && ok->style);
+  EXPECT_EQ(ok->label, std::optional<std::string>("big"));
+  EXPECT_EQ(ok->style->find("labelAt") ? *ok->style->find("labelAt") : "", "-0.5,10");
+  EXPECT_EQ(ok->style->find("labelOffset") ? *ok->style->find("labelOffset") : "", "4,6");
+  const Element* sub = cell(r.model, "e");
+  const Element* start = nullptr;
+  for (const auto& el : r.model.elements)
+    if (el.parent == sub->id) start = &el;
+  ASSERT_NE(start, nullptr);
+
+  // The start event prints and reads back with its mark.
+  auto back = dsl::parse(dsl::print(r.model));
+  for (const auto& d : back.diagnostics) EXPECT_EQ(d.severity, dsl::Severity::Warning) << d.message;
+  const Element* start_back = back.model.elements.find(start->id);
+  ASSERT_NE(start_back, nullptr);
+  EXPECT_EQ(start_back->properties.find(kDrawioDerivedProperty) ? *start_back->properties.find(kDrawioDerivedProperty)
+                                                                 : "",
+            "1");
+
+  auto drawio_of = [](const Model& m) {
+    auto view = dd::test::ok(resolve_view(m, m.views.begin()->id));
+    auto g = dd::test::ok(layout(view, create_measure()));
+    return export_drawio(m, {DrawioPage{m.views.begin()->id, g.nodes, g.edges}});
+  };
+  const std::string drawio = drawio_of(r.model);
+  EXPECT_NE(drawio.find("value=\"big\""), std::string::npos) << drawio;
+  EXPECT_EQ(drawio.find("id=\"" + start->id + "\""), std::string::npos);
+
+  // A line drawn to the start event gives it a shape of its own, so the line has an end.
+  Model with_line = r.model;
+  with_line.relationships.set("to_start", make_relationship("to_start", Endpoint{cell(r.model, "t")->id, std::nullopt},
+                                                           Endpoint{start->id, std::nullopt}));
+  const std::string drawn = drawio_of(with_line);
+  EXPECT_NE(drawn.find("id=\"" + start->id + "\""), std::string::npos);
+  // Read back, the sub-process holds that one start event, not another made for its marker.
+  ImportResult again = import_drawio(drawn);
+  const Element* sub_again = nullptr;
+  for (const auto& el : again.model.elements)
+    if (el.kind == "bpmn.eventsubprocess") sub_again = &el;
+  ASSERT_NE(sub_again, nullptr);
+  int starts = 0;
+  for (const auto& el : again.model.elements)
+    if (el.parent == sub_again->id && el.kind == "bpmn.start") ++starts;
+  EXPECT_EQ(starts, 1) << drawn;
+}
+
+TEST(DrawioBpmn, APageThatBorrowsOnlyAnEndEventIsNotBpmn) {
+  // draw.io's UML activity template: partitions, plain actions and BPMN's terminate end event.
+  const std::string xml = drawio_page(
+      vertex("p", "Lane 1", "swimlane;html=1;startSize=20;", 0, 0, 300, 400) +
+      vertex("a", "Act", "rounded=1;whiteSpace=wrap;html=1;", 40, 40, 120, 40, "p") +
+      vertex("f", "", bpmn_event("end", "terminate"), 80, 300, 30, 30, "p"));
+  ImportResult r = import_drawio(xml);
+  EXPECT_EQ(cell(r.model, "p")->kind.find("bpmn."), std::string::npos);
+  EXPECT_EQ(cell(r.model, "f")->kind, "bpmn.end");
+}
+
+TEST(DrawioImport, UsesAStencilSetUnderTheCoresAlias) {
+  dd::io::DrawioIndex index;
+  index.sets.push_back({"drawio-test-set", "2.1.0"});
+  index.styles.emplace("mxgraph.test.box", std::pair<std::size_t, std::string>(0, "box"));
+  dd::io::DrawioOptions options;
+  options.stencils = &index;
+  const std::string xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="a" value="Box" style="shape=mxgraph.test.box;" vertex="1" parent="1">
+      <mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)";
+  dd::io::ImportResult r = dd::io::import_drawio(xml, options);
+  // library::preferred_library_alias's name for the set, as the web palette and MCP give it.
+  ASSERT_TRUE(r.model.libraries);
+  ASSERT_EQ(r.model.libraries->size(), 1u);
+  EXPECT_EQ(r.model.libraries->front(), (LibraryUse{"drawio-test-set", "^2", "test_set"}));
 }

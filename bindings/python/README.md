@@ -28,8 +28,8 @@ source = """
 model {
   customer = person "Customer"
   shop = system "Shop" {
-    web = container "Web app" tech "React"
-    db  = container "Orders DB" tech "Postgres" shape cylinder
+    web = container "Web app" classifier "React"
+    db  = database "Orders DB" classifier "Postgres"
   }
   customer -> shop.web "places order"
   shop.web -> shop.db "writes"

@@ -9,6 +9,7 @@
 
 #include "diadraw/io/codec.hpp"
 #include "diadraw/base/text.hpp"
+#include "helpers.hpp"
 #include "host/files.hpp"
 #include "host/mcp.hpp"
 
@@ -22,8 +23,8 @@ namespace fs = std::filesystem;
 constexpr const char* kDoc = R"(model {
   user = person "User"
   app = system "App" {
-    web = container "Web" tech "React"
-    db = container "DB" shape cylinder
+    web = container "Web" classifier "React"
+    db = database "DB"
   }
   user -> app.web "uses"
   app.web -> app.db "reads"
@@ -229,6 +230,24 @@ TEST_F(Mcp, FormatsADocument) {
   EXPECT_EQ(read_file(path_utf8(dir_ / "messy.draw")), "model {\n  a = person \"A\"\n}\n");
 }
 
+#if !defined(_WIN32)
+TEST_F(Mcp, FormatsWithTheLibrariesOnDisk) {
+  // Parsed with the library in the cache, `note "n"` is the kind's text fact and stays on the
+  // head; read as a compartment's line it would move under it.
+  fs::create_directories(dir_ / "cache" / "flowy");
+  std::ofstream(dir_ / "cache" / "flowy" / "1.0.0.json")
+      << R"({"format":"diadraw-library","formatVersion":1,"name":"flowy","version":"1.0.0","license":"MIT",)"
+      << R"("kinds":{"event":{"base":"ellipse","facts":{"note":{"type":"text"}}}}})";
+  std::ofstream(dir_ / "doc.draw") << "use \"flowy@^1\"\nmodel {\n  e = flowy.event \"E\" note \"n\"\n}\n";
+  Json result = [&] {
+    const test::ScopedEnv cache("DIADRAW_CACHE", path_utf8(dir_ / "cache"));
+    return call("format", args({{"path", "doc.draw"}}));
+  }();
+  ASSERT_FALSE(is_error(result)) << text(result);
+  EXPECT_NE(text(result).find("  e = flowy.event \"E\" note \"n\"\n"), std::string::npos) << text(result);
+}
+#endif
+
 TEST_F(Mcp, ImportsOtherFormats) {
   Json result = call("import", args({{"source", "flowchart LR\n  A[Start] --> B[Done]\n"}, {"from", "mermaid"}}));
   ASSERT_FALSE(is_error(result)) << text(result);
@@ -249,6 +268,7 @@ TEST_F(Mcp, ListsWhatADocumentCanUse) {
   EXPECT_NE(all.find("Themes (`theme …`): default dark mono ocean forest sunset lavender sand graphite pastel vivid contrast blueprint midnight aurora ember terminal"), std::string::npos);
   EXPECT_NE(all.find("sequence"), std::string::npos);
   EXPECT_NE(all.find("  c4: "), std::string::npos);
+  EXPECT_NE(all.find("  flowchart (as fc): "), std::string::npos) << all;
 
   std::string c4 = text(call("reference", args({{"library", "c4"}})));
   EXPECT_EQ(c4.rfind("use \"c4@^1\"\n", 0), 0u) << c4;
@@ -258,6 +278,18 @@ TEST_F(Mcp, ListsWhatADocumentCanUse) {
   std::string search = text(call("reference", args({{"library", "c4"}, {"search", "QUEUE"}})));
   EXPECT_NE(search.find("queue"), std::string::npos);
   EXPECT_EQ(search.find("c4.person"), std::string::npos);
+
+  EXPECT_NE(all.find("Relationship kinds (`a -[kind]-> b`; `->>` is async): async"), std::string::npos);
+  std::string uml = text(call("reference", args({{"library", "uml"}})));
+  EXPECT_NE(uml.find("relationship -[uml.inherits]-> ("), std::string::npos) << uml;
+
+  // The flowchart library under its `fc` alias, as the docs, the hint and the apps' Add write it.
+  std::string flowchart = text(call("reference", args({{"library", "flowchart"}})));
+  EXPECT_EQ(flowchart.rfind("use \"flowchart@^1\" as fc\n", 0), 0u) << flowchart;
+  EXPECT_NE(flowchart.find("`x = fc.<kind> \"Name\"`"), std::string::npos) << flowchart;
+  EXPECT_NE(flowchart.find("kind fc.loop"), std::string::npos) << flowchart;
+  EXPECT_NE(flowchart.find("relationship -[fc.annotates]->"), std::string::npos) << flowchart;
+  EXPECT_EQ(flowchart.find("flowchart."), std::string::npos) << flowchart;
 
   EXPECT_TRUE(is_error(call("reference", args({{"library", "no-such-library"}}))));
 }

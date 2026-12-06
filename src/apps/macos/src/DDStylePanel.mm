@@ -13,10 +13,10 @@ NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_s
 std::string str(NSString* s) { return s.UTF8String ?: ""; }
 
 enum class Control {
-  Theme,   ///< a combo box of the themes
+  Theme,     ///< a combo box of the themes
+  Notation,  ///< a combo box of the libraries' notations
   Blocks,  ///< DDStyleBlocks
   Keys,    ///< DDThemeKeys
-  Nodes,   ///< DDThemeNodes
 };
 
 struct Field {
@@ -32,10 +32,12 @@ const std::vector<Field>& fields() {
   static const std::vector<Field> all{
       {@"theme", @"Theme", @"a built-in theme such as dark or ocean, or a new name", &Fields::theme, Control::Theme, false},
       {@"view-theme", @"This view's theme", @"the document's", &Fields::view_theme, Control::Theme, false},
+      {@"view-notation", @"This view's notation", @"the libraries' own", &Fields::view_notation, Control::Notation,
+       false},
       {@"styles", @"Style blocks", nil, &Fields::styles, Control::Blocks, false},
       {@"extends", @"Extends", @"default", &Fields::extends, Control::Theme, true},
       {@"theme-keys", @"Theme keys", nil, &Fields::theme_keys, Control::Keys, true},
-      {@"theme-nodes", @"Node colours", nil, &Fields::theme_nodes, Control::Nodes, true},
+      {@"theme-rules", @"Rules", nil, &Fields::theme_rules, Control::Blocks, true},
   };
   return all;
 }
@@ -88,7 +90,8 @@ BOOL typing(NSView* view) {
     label.textColor = NSColor.secondaryLabelColor;
     NSView* input;
     switch (f.control) {
-      case Control::Theme: {
+      case Control::Theme:
+      case Control::Notation: {
         NSComboBox* combo = [[NSComboBox alloc] initWithFrame:NSZeroRect];
         combo.placeholderString = f.placeholder;
         combo.font = [NSFont systemFontOfSize:12];
@@ -105,9 +108,6 @@ BOOL typing(NSView* view) {
         break;
       case Control::Keys:
         input = [[DDThemeKeys alloc] initWithFrame:NSZeroRect];
-        break;
-      case Control::Nodes:
-        input = [[DDThemeNodes alloc] initWithFrame:NSZeroRect];
         break;
     }
     if ([input conformsToProtocol:@protocol(DDTextEditor)])
@@ -137,23 +137,23 @@ BOOL typing(NSView* view) {
 - (void)setChoices:(const dd::host::FieldChoices&)choices {
   NSMutableArray<NSString*>* themes = [NSMutableArray array];
   for (const auto& c : choices.themes) [themes addObject:ns(c.value)];
+  NSMutableArray<NSString*>* notations = [NSMutableArray array];
+  for (const auto& c : choices.notations) [notations addObject:ns(c.value)];
   NSMutableArray<NSString*>* selectors = [NSMutableArray array];
   for (const auto& s : dd::host::selector_choices(choices)) [selectors addObject:ns(s)];
-  NSMutableArray<NSString*>* kinds = [NSMutableArray array];
-  for (const auto& c : choices.kinds) [kinds addObject:ns(c.value)];
   _filling = YES;
-  for (NSView* input in _inputs) {
+  for (std::size_t i = 0; i < fields().size(); ++i) {
+    NSView* input = _inputs[i];
     if ([input isKindOfClass:NSComboBox.class]) {
       NSComboBox* combo = (NSComboBox*)input;
-      if (typing(combo) || [combo.objectValues isEqualToArray:themes]) continue;
+      NSArray<NSString*>* names = fields()[i].control == Control::Notation ? notations : themes;
+      if (typing(combo) || [combo.objectValues isEqualToArray:names]) continue;
       NSString* value = combo.stringValue;
       [combo removeAllItems];
-      [combo addItemsWithObjectValues:themes];
+      [combo addItemsWithObjectValues:names];
       combo.stringValue = value;
     } else if ([input isKindOfClass:DDStyleBlocks.class]) {
       [(DDStyleBlocks*)input setSelectors:selectors];
-    } else if ([input isKindOfClass:DDThemeNodes.class]) {
-      [(DDThemeNodes*)input setKinds:kinds];
     }
   }
   _filling = NO;

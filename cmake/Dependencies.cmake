@@ -28,6 +28,13 @@ if(DIADRAW_PNG_BACKEND STREQUAL "lunasvg" AND NOT EMSCRIPTEN)
   set(BUILD_SHARED_LIBS OFF)
   set(LUNASVG_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
   FetchContent_MakeAvailable(lunasvg)
+  # Third-party sources compile without warnings of their own: they are not ours to fix, and they
+  # would hide ours (plutovg's bundled stb_image_write calls sprintf, which macOS deprecates).
+  foreach(target lunasvg plutovg)  # no plutovg target with lunasvg's USE_SYSTEM_PLUTOVG
+    if(TARGET ${target})
+      target_compile_options(${target} PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
+    endif()
+  endforeach()
 endif()
 
 if(NOT DIADRAW_BUILD_TESTS)
@@ -42,3 +49,7 @@ FetchContent_Declare(googletest
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
+# As lunasvg above: googletest's printers convert char8_t, which newer clang warns about.
+foreach(target gtest gtest_main)
+  target_compile_options(${target} PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
+endforeach()

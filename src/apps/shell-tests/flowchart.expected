@@ -1,0 +1,41 @@
+ok   add flowchart:loop
+ok   undo
+ok   add flowchart:comment
+ok   connect comment1 user
+ok   add flowchart:loop
+views: main*
+ok   views
+ok   open-inside loop1
+views: main loop1*
+ok   views
+ok   add process
+ok   view main
+ok   open-inside loop1
+views: main loop1*
+ok   views
+--- text
+use "flowchart@^1" as fc
+
+// a comment that must survive
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  db = database "Orders"
+  user -> shop "browses"
+  comment1 = fc.comment "New comment"
+  comment1 -[fc.annotates]-> user
+  loop1 = fc.loop "New loop" {
+    process1 = process "New process"
+  }
+}
+
+view main {
+  include *
+  layout layered direction down
+}
+
+view loop1 of loop1 {
+  include *
+}
+--- status
+

@@ -1,9 +1,11 @@
 #include "host/styles.hpp"
 
 #include <algorithm>
+#include <numeric>
 
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/print.hpp"
+#include "diadraw/library/builtin.hpp"
 #include "diadraw/render/svg.hpp"
 
 #include "ascii.hpp"
@@ -46,25 +48,32 @@ bool starts_word(std::string_view s, std::string_view word) {
   return s.size() == word.size() || s[word.size()] == ' ' || s[word.size()] == '\t';
 }
 
-/// `*`, `kind`, `tag "x"`, `kind tag "x"`, `relationship`, `relationship tag "x"`.
+/// `*`, `kind`, `tag "x"`, `kind tag "x"`, `relationship`, `relationship kind`, each relationship
+/// form with an optional `tag "x"`.
 Result<StyleRule> parse_selector(std::string_view text) {
   StyleRule rule;
   std::string_view rest = trim_ascii(text);
   auto bad = [&] {
     return Error{"\"" + std::string(trim_ascii(text)) +
-                 "\" is not a selector: write *, a kind, tag \"…\", a kind and a tag, or relationship"};
+                 "\" is not a selector: write *, a kind or an element, tag \"…\", one of those and a tag, or relationship and "
+                 "an optional relationship kind"};
+  };
+  // The word up to a blank, as the rule's kind; what follows it is left in `rest`.
+  auto take_kind = [&] {
+    std::size_t end = 0;
+    while (end < rest.size() && rest[end] != ' ' && rest[end] != '\t') ++end;
+    rule.kind = std::string(rest.substr(0, end));
+    rest = trim_ascii(rest.substr(end));
   };
   if (starts_word(rest, "relationship")) {
     rule.target = StyleTarget::Relationships;
     rest = trim_ascii(rest.substr(12));
+    if (!rest.empty() && !starts_word(rest, "tag")) take_kind();
   } else if (!rest.empty() && rest.front() == '*') {
     rest = trim_ascii(rest.substr(1));
   } else if (!starts_word(rest, "tag")) {
-    std::size_t end = 0;
-    while (end < rest.size() && rest[end] != ' ' && rest[end] != '\t') ++end;
-    if (end == 0) return bad();
-    rule.kind = std::string(rest.substr(0, end));
-    rest = trim_ascii(rest.substr(end));
+    if (rest.empty()) return bad();
+    take_kind();
   }
   if (!rest.empty()) {
     if (!starts_word(rest, "tag")) return bad();
@@ -245,26 +254,65 @@ std::optional<Operation> style_operation(const std::vector<StyleRule>& rules, co
   return one(std::move(ops));
 }
 
-std::vector<std::size_t> styles_for(const Model& model, const Element& element) {
+std::optional<std::size_t> own_style(const Model& model, std::string_view id) {
+  if (kind_in_use(model, id)) return std::nullopt;
+  for (std::size_t i = 0; i < model.styles.size(); ++i) {
+    const StyleRule& rule = model.styles[i];
+    if (rule.kind && *rule.kind == id && !rule.tag && rule.target == StyleTarget::Elements) return i;
+  }
+  return std::nullopt;
+}
+
+Result<std::optional<Operation>> own_style_operation(const Model& model, std::string_view id, const Style& wanted) {
+  using Out = std::optional<Operation>;
+  auto own = own_style(model, id);
+  if (wanted.empty()) {
+    if (!own) return Out{};
+    return Out{op::RemoveStyleRule{*own}};
+  }
+  if (kind_in_use(model, id))
+    return Error{"\"" + std::string(id) + "\" is also a kind: a style block of that name styles every " +
+                 std::string(id) + ", so it cannot have a look of its own"};
+  StyleRule rule{StyleTarget::Elements, std::string(id), std::nullopt, wanted};
+  if (!own) return Out{op::AddStyleRule{std::move(rule), std::nullopt}};
+  rule.style = ordered(model.styles[*own].style, wanted);
+  if (dsl::print_style_text(rule.style) == dsl::print_style_text(model.styles[*own].style)) return Out{};
+  return Out{op::UpdateStyleRule{*own, std::move(rule)}};
+}
+
+namespace {
+
+/// The kinds a style block for `element` may name: its own and those it is built on.
+std::vector<std::string> lineage_of(const Model& model, const Element& element, const KindBaseResolver& library) {
+  return kind_lineage(model.kinds, element.written_kind(),
+                      library ? library : library::builtin_kind_bases(model.libraries));
+}
+
+}  // namespace
+
+std::vector<std::size_t> styles_for(const Model& model, const Element& element, const KindBaseResolver& library) {
   std::vector<std::size_t> out;
+  auto own = own_style(model, element.id);
+  const auto lineage = lineage_of(model, element, library);
   for (std::size_t i = 0; i < model.styles.size(); ++i)
-    if (style_applies(model.styles[i], element)) out.push_back(i);
+    if (i != own && style_applies(model.styles[i], element, lineage)) out.push_back(i);
   return out;
 }
 
-std::string shared_styles(const Model& model, const Element& element) {
-  return style_lines(model.styles, styles_for(model, element));
+std::string shared_styles(const Model& model, const Element& element, const KindBaseResolver& library) {
+  return style_lines(model.styles, styles_for(model, element, library));
 }
 
 Result<std::optional<Operation>> shared_styles_operation(const Model& model, const Element& element,
-                                                         std::string_view typed) {
+                                                         std::string_view typed, const KindBaseResolver& library) {
   auto wanted = parse_style_lines(typed);
   if (!wanted) return wanted.error();
+  const auto lineage = lineage_of(model, element, library);
   for (const auto& rule : *wanted)
-    if (!style_applies(rule, element))
+    if (!style_applies(rule, element, lineage))
       return Error{"style " + selector_of(rule) + " does not apply to " + element.id +
                    "; edit it with nothing selected"};
-  return style_operation(model.styles, styles_for(model, element), std::move(*wanted));
+  return style_operation(model.styles, styles_for(model, element, library), std::move(*wanted));
 }
 
 std::optional<std::string> view_theme(const Model& model, const std::string& view) {
@@ -275,17 +323,21 @@ std::optional<std::string> view_theme(const Model& model, const std::string& vie
 DocumentFields document_fields(const Model& model, const std::string& view) {
   DocumentFields f;
   f.theme = model.theme.value_or("");
-  if (const View* v = model.views.find(view)) f.view_theme = v->theme.value_or("");
+  if (const View* v = model.views.find(view)) {
+    f.view_theme = v->theme.value_or("");
+    f.view_notation = v->notation.value_or("");
+  }
   std::vector<std::size_t> all(model.styles.size());
-  for (std::size_t i = 0; i < all.size(); ++i) all[i] = i;
+  std::iota(all.begin(), all.end(), std::size_t{0});
   f.styles = style_lines(model.styles, all);
   if (auto name = view_theme(model, view))
     if (const ThemeDef* t = declared_theme(model, *name)) {
       f.declared = t->name;
       f.extends = t->base.value_or("");
       f.theme_keys = print_key_lines(t->values);
-      for (const auto& [kind, look] : t->nodes)
-        f.theme_nodes += (f.theme_nodes.empty() ? "" : "\n") + kind + ": " + dsl::print_style_text(look);
+      std::vector<std::size_t> rules(t->rules.size());
+      std::iota(rules.begin(), rules.end(), std::size_t{0});
+      f.theme_rules = style_lines(t->rules, rules);
     }
   return f;
 }
@@ -313,6 +365,11 @@ Result<std::optional<Operation>> document_operation(const Model& model, const st
   };
   pick(std::nullopt, typed.theme, now.theme);
   if (model.views.find(view)) pick(view, typed.view_theme, now.view_theme);
+  if (std::string notation(trim_ascii(typed.view_notation)); model.views.find(view) && notation != now.view_notation) {
+    if (!notation.empty() && !is_library_ref(notation))
+      return Error{"A notation is a library's: write alias.name, such as er.chen"};
+    ops.push_back(op::SetNotation{view, notation.empty() ? std::nullopt : std::optional(std::move(notation))});
+  }
 
   if (typed.styles != now.styles) {
     auto wanted = parse_style_lines(typed.styles);
@@ -324,38 +381,27 @@ Result<std::optional<Operation>> document_operation(const Model& model, const st
 
   const ThemeDef* declared = typed.declared.empty() ? nullptr : declared_theme(model, typed.declared);
   if (declared && (typed.extends != now.extends || typed.theme_keys != now.theme_keys ||
-                   typed.theme_nodes != now.theme_nodes)) {
+                   typed.theme_rules != now.theme_rules)) {
     ThemeDef def = *declared;
     std::string base(trim_ascii(typed.extends));
     def.base = base.empty() ? std::nullopt : std::optional(base);
     def.values = ordered(declared->values, parse_key_lines(typed.theme_keys));
-    std::vector<std::pair<std::string, Style>> nodes;
-    int number = 0;
-    for (auto line : lines_of(typed.theme_nodes)) {
-      ++number;
-      line = trim_ascii(line);
-      if (line.empty()) continue;
-      auto colon = line.find(':');
-      if (colon == std::string_view::npos)
-        return Error{"Node colours, line " + std::to_string(number) + ": write a kind, a colon and the keys: person: fill=#08427b"};
-      std::string kind(trim_ascii(line.substr(0, colon)));
-      Style look = dsl::parse_style_text(trim_ascii(line.substr(colon + 1)));
-      auto same = std::find_if(nodes.begin(), nodes.end(), [&](const auto& p) { return p.first == kind; });
-      if (same != nodes.end())
-        for (const auto& [k, v] : look) same->second.set(k, v);
-      else
-        nodes.emplace_back(std::move(kind), std::move(look));
-    }
-    // Kinds already declared keep their place and key order; new ones follow.
-    def.nodes.clear();
-    for (const auto& [kind, look] : declared->nodes) {
-      auto it = std::find_if(nodes.begin(), nodes.end(), [&](const auto& p) { return p.first == kind; });
-      if (it != nodes.end()) {
-        def.nodes.emplace_back(kind, ordered(look, it->second));
-        nodes.erase(it);
+    if (typed.theme_rules != now.theme_rules) {
+      auto wanted = parse_style_lines(typed.theme_rules);
+      if (!wanted) {
+        return Error{"Rules, " + detail::lower_first(wanted.error().message)};  // "Line 2: …"
       }
+      // A rule that keeps its selector keeps its key order.
+      std::vector<bool> used(declared->rules.size(), false);
+      for (auto& rule : *wanted)
+        for (std::size_t i = 0; i < declared->rules.size(); ++i)
+          if (!used[i] && selector_of(declared->rules[i]) == selector_of(rule)) {
+            used[i] = true;
+            rule.style = ordered(declared->rules[i].style, rule.style);
+            break;
+          }
+      def.rules = std::move(*wanted);
     }
-    for (auto& n : nodes) def.nodes.push_back(std::move(n));
     if (!(def == *declared)) ops.push_back(op::UpdateTheme{std::move(def)});
   }
   if (ops.empty()) return std::optional<Operation>{};

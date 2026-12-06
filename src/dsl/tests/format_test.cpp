@@ -53,10 +53,10 @@ TEST(Format, IndentSizeIsTheOption) {
 }
 
 TEST(Format, SpacesTokens) {
-  EXPECT_EQ(fmt("model{\n  a=process   \"A\"tech\"T\"\n  a->b\"calls\"\n  x = a-->b\n}\n"),
-            "model {\n  a = process \"A\" tech \"T\"\n  a -> b \"calls\"\n  x = a --> b\n}\n");
-  EXPECT_EQ(fmt("view v {\n  pin a at 10 ,20 size 30,40\n  route \"a->b\" via 1,2 3 ,4\n}\n"),
-            "view v {\n  pin a at 10, 20 size 30, 40\n  route \"a->b\" via 1, 2 3, 4\n}\n");
+  EXPECT_EQ(fmt("model{\n  a=process   \"A\"classifier\"T\"\n  a->b\"calls\"\n  x = a-->b\n}\n"),
+            "model {\n  a = process \"A\" classifier \"T\"\n  a -> b \"calls\"\n  x = a --> b\n}\n");
+  EXPECT_EQ(fmt("view v {\n  pin a at 10 ,20 size 30,40\n  route a -> b via 1,2 3 ,4\n}\n"),
+            "view v {\n  pin a at 10, 20 size 30, 40\n  route a -> b via 1, 2 3, 4\n}\n");
   // `.` and `*` keep their spacing.
   EXPECT_EQ(fmt("model {\n  shop.web -> shop.db\n}\nview v of shop {\n  include  *\n}\n"),
             "model {\n  shop.web -> shop.db\n}\nview v of shop {\n  include *\n}\n");
@@ -80,8 +80,8 @@ TEST(Format, Comments) {
 }
 
 TEST(Format, ContinuedStatementsIndentOneMore) {
-  EXPECT_EQ(fmt("model {\n  a = container \"A\"\n  tech \"T\"\n      tag \"x\"\n  b = process\n}\n"),
-            "model {\n  a = container \"A\"\n    tech \"T\"\n    tag \"x\"\n  b = process\n}\n");
+  EXPECT_EQ(fmt("model {\n  a = container \"A\"\n  classifier \"T\"\n      tag \"x\"\n  b = process\n}\n"),
+            "model {\n  a = container \"A\"\n    classifier \"T\"\n    tag \"x\"\n  b = process\n}\n");
 }
 
 TEST(Format, BlockStringsMoveWithTheirLine) {
@@ -181,17 +181,17 @@ TEST(Format, LineEndingsAndByteOrderMark) {
   EXPECT_EQ(fmt("  \n\n "), "");
 }
 
-TEST(Format, SequenceFrames) {
-  EXPECT_EQ(fmt("view s {\nsequence {\nalt \"ok\" {\na -> b \"x\"\n} else \"no\" {\nb -> a \"y\"\n}\n}\n}\n"),
-            "view s {\n  sequence {\n    alt \"ok\" {\n      a -> b \"x\"\n    } else \"no\" {\n      b -> a \"y\"\n    }\n  }\n}\n");
+TEST(Format, ScenarioFrames) {
+  EXPECT_EQ(fmt("model {\ns = scenario \"S\" {\nalt \"ok\" {\na -> b \"x\"\n} else \"no\" {\nb -> a \"y\"\n}\n}\n}\n"),
+            "model {\n  s = scenario \"S\" {\n    alt \"ok\" {\n      a -> b \"x\"\n    } else \"no\" {\n      b -> a \"y\"\n    }\n  }\n}\n");
 }
 
 TEST(Format, TheGuidesExample) {
   // docs/guide/formatting.md shows this before and after.
   EXPECT_EQ(fmt("model {\ncustomer=person \"Customer\"\n   shop = system \"Shop\" {\n  web = container \"Web app\"   "
-                "tech \"React\"\n      }\ncustomer->shop.web \"places order\"   // the main flow\n}\n"),
+                "classifier \"React\"\n      }\ncustomer->shop.web \"places order\"   // the main flow\n}\n"),
             "model {\n  customer = person \"Customer\"\n  shop = system \"Shop\" {\n    web = container \"Web app\" "
-            "tech \"React\"\n  }\n  customer -> shop.web \"places order\" // the main flow\n}\n");
+            "classifier \"React\"\n  }\n  customer -> shop.web \"places order\" // the main flow\n}\n");
 }
 
 // ── The sample documents ─────────────────────────────────────────────────────────────────────

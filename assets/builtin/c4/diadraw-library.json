@@ -98,7 +98,7 @@
     "queue": {
       "label": "Queue",
       "category": "Containers",
-      "kind": "container",
+      "kind": "queue",
       "svg": "shapes/queue.svg",
       "width": 72,
       "height": 40,
@@ -107,7 +107,7 @@
     "queue_ext": {
       "label": "External queue",
       "category": "Containers",
-      "kind": "container",
+      "kind": "queue",
       "svg": "shapes/queue_ext.svg",
       "width": 72,
       "height": 40,
@@ -174,7 +174,7 @@
         },
         {
           "name": "system",
-          "default": "system"
+          "default": "app"
         },
         {
           "name": "system_name",

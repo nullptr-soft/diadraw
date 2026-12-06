@@ -24,12 +24,23 @@ Json to_json(const Geometry& geometry) {
   for (const auto& id : geometry.edges.keys()) edges.add(id, to_json(*geometry.edges.find(id)));
   for (const auto& id : geometry.rotations.keys()) rotations.add(id, Json(*geometry.rotations.find(id)));
   for (const auto& hint : geometry.ignored_hints) ignored.push(to_json(hint));
-  return Json(Json::Object{{"width", geometry.width},
-                           {"height", geometry.height},
-                           {"nodes", std::move(nodes)},
-                           {"edges", std::move(edges)},
-                           {"rotations", std::move(rotations)},
-                           {"ignoredHints", std::move(ignored)}});
+  Json out(Json::Object{{"width", geometry.width},
+                        {"height", geometry.height},
+                        {"nodes", std::move(nodes)},
+                        {"edges", std::move(edges)},
+                        {"rotations", std::move(rotations)},
+                        {"ignoredHints", std::move(ignored)}});
+  // Only when an element hangs from a line, so geometry without one reads as before.
+  if (!geometry.attachments.empty()) {
+    Json attachments = Json::object();
+    for (const auto& id : geometry.attachments.keys()) {
+      Json points = Json::array();
+      for (const auto& p : *geometry.attachments.find(id)) points.push(Json(Json::Object{{"x", p.x}, {"y", p.y}}));
+      attachments.add(id, std::move(points));
+    }
+    out.set("attachments", std::move(attachments));
+  }
+  return out;
 }
 
 }  // namespace dd

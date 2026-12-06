@@ -78,61 +78,80 @@ bool is_line_style(const StyleKey& key) { return key.key == kLineStyleKey; }
 
 // ── Choices ──────────────────────────────────────────────────────────────────────────────────
 
-const std::vector<std::string>& builtin_kinds() {
-  // The order a picker lists them: the common C4 and flowchart kinds first.
-  static const std::vector<std::string> kinds{
-      "person",  "system",     "container", "component",  "database", "process", "decision", "start",
-      "end",     "note",       "class",     "object",     "event",    "task",    "subprocess", "gateway",
-      "data",    "annotation", "group",     "pool",       "lane",     "conversation"};
-  return kinds;
-}
-
-const std::vector<std::string>& base_shapes() {
-  static const std::vector<std::string> shapes{
-      "rect",     "rounded",   "ellipse", "circle",  "rhombus",  "triangle", "hexagon",   "octagon",
-      "cylinder", "parallelogram", "trapezoid", "document", "cloud", "actor", "person", "note",
-      "card",     "step",      "arrow",   "process", "stadium",  "cube",     "swimlane",  "folder",
-      "queue",    "interface", "text",    "image",   "invisible", "frame",  "module", "lifeline"};
-  return shapes;
-}
-
 FieldChoices library_choices(const library::LibrarySet& libraries) {
   FieldChoices out;
   out.kinds = plain(builtin_kinds());
   out.shapes = plain(base_shapes());
-  for (const auto& item : libraries.palette()) {
-    Choice choice{item.ref, item.label.empty() ? item.id : item.label, item.alias};
-    if (item.type == "kind")
-      out.kinds.push_back(std::move(choice));
-    else if (item.type == "shape" || item.type == "composite")
-      out.shapes.push_back(std::move(choice));
-  }
+  auto choice = [](const library::PaletteItem& item) {
+    return Choice{item.ref, item.label.empty() ? item.id : item.label, item.alias};
+  };
+  const auto palette = libraries.palette();
+  for (const auto& item : library::LibrarySet::kind_items(palette)) out.kinds.push_back(choice(item));
+  for (const auto& item : palette)
+    if (item.type == "shape" || item.type == "composite") out.shapes.push_back(choice(item));
   for (const auto& name : dd::theme_names()) out.themes.push_back({name, name, ""});
   for (const auto& ref : libraries.theme_refs()) {
     auto dot = ref.find('.');
     out.themes.push_back({ref, ref, dot == std::string::npos ? "" : ref.substr(0, dot)});
   }
+  out.relationship_kinds.push_back({std::string(kAsyncKind), "Asynchronous", ""});
+  for (const auto& [ref, label] : libraries.relationship_kinds()) {
+    out.relationship_kinds.push_back({ref, label, ref.substr(0, ref.find('.'))});
+    if (auto offered = libraries.end_multiplicities(ref); !offered.empty()) {
+      std::vector<Choice> ends;
+      for (auto& [multiplicity, shown] : offered) ends.push_back({std::move(multiplicity), std::move(shown), ""});
+      out.end_multiplicities.emplace_back(ref, std::move(ends));
+    }
+  }
+  for (const auto& n : libraries.notations()) out.notations.push_back({n.ref, n.label, n.ref.substr(0, n.ref.find('.'))});
   return out;
+}
+
+const std::vector<Choice>& multiplicity_choices(const FieldChoices& choices, std::string_view kind) {
+  static const std::vector<Choice> none;
+  for (const auto& [k, ends] : choices.end_multiplicities)
+    if (k == kind) return ends;
+  return none;
 }
 
 void add_model_choices(FieldChoices& out, const Model& model) {
   std::set<std::string, std::less<>> tags(out.tags.begin(), out.tags.end());
-  std::set<std::string, std::less<>> technologies(out.technologies.begin(), out.technologies.end());
+  std::set<std::string, std::less<>> classifiers(out.classifiers.begin(), out.classifiers.end());
   // Kinds used in the model that no picker entry has (a typo, or a library not resolved), so
   // the picker can still show what the element is.
   std::set<std::string, std::less<>> kinds;
   for (const auto& c : out.kinds) kinds.insert(c.value);
+  std::set<std::string, std::less<>> line_kinds;
+  for (const auto& c : out.relationship_kinds) line_kinds.insert(c.value);
+  // The kinds the document declares (`kind state = process { … }`), a relationship kind's
+  // (`kind weak = relationship { … }`) apart.
+  for (const auto& k : model.kinds) {
+    // A relationship kind of its own, or one standing for a library's (`kind weak = uml.aggregates {}`).
+    const std::string root = relationship_kind_root(model.kinds, k.name);
+    if (is_relationship_kind(model.kinds, k.name) || line_kinds.contains(root)) {
+      if (line_kinds.insert(k.name).second) out.relationship_kinds.push_back({k.name, k.name, "Declared"});
+      // A kind standing for a library's offers its multiplicities (`kind fk = er.relates`).
+      // A copy: `ends` is in the vector the new entry goes into.
+      if (std::vector<Choice> ends = multiplicity_choices(out, root);
+          !ends.empty() && multiplicity_choices(out, k.name).empty())
+        out.end_multiplicities.emplace_back(k.name, std::move(ends));
+    } else if (kinds.insert(k.name).second) {
+      out.kinds.push_back({k.name, k.name, "Declared"});
+    }
+  }
   for (const auto& e : model.elements) {
     tags.insert(e.tags.begin(), e.tags.end());
-    if (e.technology && !e.technology->empty()) technologies.insert(*e.technology);
+    classifiers.insert(e.classifiers.begin(), e.classifiers.end());
     if (!e.kind.empty() && kinds.insert(e.kind).second) out.kinds.push_back({e.kind, e.kind, "Used"});
   }
   for (const auto& r : model.relationships) {
+    if (r.kind && line_kinds.insert(*r.kind).second) out.relationship_kinds.push_back({*r.kind, *r.kind, "Used"});
     tags.insert(r.tags.begin(), r.tags.end());
-    if (r.technology && !r.technology->empty()) technologies.insert(*r.technology);
+    classifiers.insert(r.classifiers.begin(), r.classifiers.end());
   }
+  classifiers.erase(std::string());  // `classifier ""` is nothing to pick
   out.tags.assign(tags.begin(), tags.end());
-  out.technologies.assign(technologies.begin(), technologies.end());
+  out.classifiers.assign(classifiers.begin(), classifiers.end());
   for (const auto& t : model.themes)
     if (std::none_of(out.themes.begin(), out.themes.end(), [&](const Choice& c) { return c.value == t.name; }))
       out.themes.push_back({t.name, t.name, "Declared"});
@@ -141,6 +160,37 @@ void add_model_choices(FieldChoices& out, const Model& model) {
 FieldChoices field_choices(const Model& model, const library::LibrarySet& libraries) {
   FieldChoices out = library_choices(libraries);
   add_model_choices(out, model);
+  return out;
+}
+
+const std::vector<Choice>& navigable_choices() {
+  static const std::vector<Choice> choices{
+      {"", "unspecified", ""}, {"navigable", "navigable", ""}, {"not navigable", "not navigable", ""}};
+  return choices;
+}
+
+const std::vector<Choice>& aggregation_choices() {
+  static const std::vector<Choice> choices{
+      {"", "unspecified", ""}, {"shared", "shared (hollow diamond)", ""}, {"composite", "composite (filled diamond)", ""}};
+  return choices;
+}
+
+const std::vector<Choice>& owned_choices() {
+  static const std::vector<Choice> choices{{"", "unspecified", ""}, {"owned", "owned (dot)", ""}};
+  return choices;
+}
+
+std::vector<std::string> choice_values(const std::vector<Choice>& choices) {
+  std::vector<std::string> out;
+  out.reserve(choices.size());
+  for (const auto& c : choices) out.push_back(c.value);
+  return out;
+}
+
+std::vector<std::string> choice_labels(const std::vector<Choice>& choices) {
+  std::vector<std::string> out;
+  out.reserve(choices.size());
+  for (const auto& c : choices) out.push_back(c.label);
   return out;
 }
 
@@ -261,6 +311,7 @@ StyleTarget selector_target(std::string_view selector) {
 std::vector<std::string> selector_choices(const FieldChoices& choices) {
   std::vector<std::string> out{"*", "relationship"};
   for (const auto& k : choices.kinds) out.push_back(k.value);
+  for (const auto& k : choices.relationship_kinds) out.push_back("relationship " + k.value);
   auto quoted = [](const std::string& tag) {
     std::string q = "\"";
     for (char c : tag) {
@@ -300,6 +351,13 @@ const std::vector<StyleKey>& style_keys(StyleTarget target) {
        {{"", "Inside", ""}, {"left", "Left", ""}, {"right", "Right", ""}}, 0, 0, 1, "", "Text"},
       {"verticalLabelPosition", "Label above/below", C::Choice,
        {{"", "Inside", ""}, {"top", "Above", ""}, {"bottom", "Below", ""}}, 0, 0, 1, "", "Text"},
+      // A port's side of its owner (`style api.ops { side north }`), shown for ports only: on
+      // anything else the key is a warning. Without it a port sits where its first line meets
+      // its owner, or on the west side without a line.
+      {"side", "Side", C::Choice,
+       {{"", "From its line (west without one)", ""}, {"north", "North (top)", ""}, {"south", "South (bottom)", ""},
+        {"east", "East (right)", ""}, {"west", "West (left)", ""}},
+       0, 0, 1, "", "Port", true},
   };
   static const std::vector<StyleKey> relationships{
       {"stroke", "Line", C::Color, {}, 0, 0, 1, "", "Line"},
@@ -321,7 +379,8 @@ const std::vector<StyleKey>& style_keys(StyleTarget target) {
 }
 
 std::vector<std::pair<std::string, std::string>> style_entries(std::string_view style) {
-  // As dsl::parse_style_text reads it: `;` separates, the first `=` splits, a later repeat wins.
+  // Split as dsl::parse_style_text splits: `;` separates, the first `=` splits, a later repeat
+  // wins. Values stay as written (parse_style_text also reads `true` and `false` as 1 and 0).
   std::vector<std::pair<std::string, std::string>> out;
   std::size_t start = 0;
   while (start <= style.size()) {

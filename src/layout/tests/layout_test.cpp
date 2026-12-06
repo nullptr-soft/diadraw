@@ -10,6 +10,7 @@
 #include "helpers.hpp"
 
 using namespace dd;
+using dd::test::inside;
 
 namespace {
 
@@ -134,30 +135,66 @@ view v {
   EXPECT_TRUE(edge->label.has_value());
 }
 
+TEST(FixedLayout, LinesCrossAGroupTheirEndsAreNotIn) {
+  // Three lanes, pinned as draw.io draws them: their members are `in` them, and a line from the
+  // lane above to the lane below crosses the middle one, as a line crosses a container's outline,
+  // without going round it.
+  auto g = lay_out(R"(model {
+  top = process "Top"
+  middle = process "Middle"
+  bottom = process "Bottom"
+  a = process "A" in top
+  left = process "Left" in middle
+  right = process "Right" in middle
+  b = process "B" in bottom
+  down = a -> b
+}
+style down { edgeStyle elbowEdgeStyle }
+view v {
+  include *
+  layout fixed
+  pin top at -250, -30 size 600, 110
+  pin middle at -250, 120 size 600, 110
+  pin bottom at -250, 270 size 600, 110
+  pin a at 0, 0 size 100, 50
+  pin left at -200, 150 size 100, 50
+  pin right at 200, 150 size 100, 50
+  pin b at 0, 300 size 100, 50
+}
+)", "v");
+  const Box& middle = *g.nodes.find("middle");
+  ASSERT_LT(middle.x, 50);
+  ASSERT_GT(middle.x + middle.width, 50);
+  const EdgeRoute* edge = g.edges.find("down");
+  ASSERT_NE(edge, nullptr);
+  ASSERT_GE(edge->points.size(), 2u);
+  for (const Point& p : edge->points) EXPECT_EQ(p.x, 50);
+}
+
 TEST(FixedLayout, PlacesAdornmentsOnTheirParentsBoxes) {
   auto g = lay_out(R"(model {
   box = process "Box" {
-    icon = process "" style "anchor=1,0;anchorOffset=-27,7" {
-      dot = process "" style "anchor=0.5,1;anchorOffset=-2,-4"
+    icon = process "" style "anchor=1,0;anchorOffset=-27,7" prop "drawio.id" "d1" {
+      dot = process "" style "anchor=0.5,1;anchorOffset=-2,-4" prop "drawio.id" "d2"
     }
-    loose = process "" style "anchor=0,1"
+    loose = process "" style "anchor=0,1" prop "drawio.id" "d3"
     inner = process "Inner"
   }
   wrapper = system "Wrapper" {
-    tag = process "" style "anchor=0,0;anchorOffset=4,4"
+    label = process "" style "anchor=0,0;anchorOffset=4,4" prop "drawio.id" "d4"
     member = process "Member"
   }
   odd = system "Odd" {
-    a = process "" style "anchor=1"
-    b = process "" style "anchor=a,b"
-    c = process "" style "anchor=1,0,5"
-    d = process "" style "anchor=,"
-    e = process "" style "anchor=1e308,0"
-    far = process "" style "anchor=1,1;anchorOffset=1e8,0"
+    a = process "" style "anchor=1" prop "drawio.id" "d5"
+    b = process "" style "anchor=a,b" prop "drawio.id" "d6"
+    c = process "" style "anchor=1,0,5" prop "drawio.id" "d7"
+    d = process "" style "anchor=," prop "drawio.id" "d8"
+    e = process "" style "anchor=1e308,0" prop "drawio.id" "d9"
+    far = process "" style "anchor=1,1;anchorOffset=1e8,0" prop "drawio.id" "d10"
   }
   grouped = system "Grouped" {
     group "G" {
-      g = process "" style "anchor=1,0"
+      g = process "" style "anchor=1,0" prop "drawio.id" "d11"
     }
   }
 }
@@ -170,7 +207,7 @@ view v {
   pin box.inner at 120, 140
   pin box.loose at 0, 0 size 10, 10
   pin wrapper.member at 400, 100 size 100, 40
-  size wrapper.tag 8, 8
+  size wrapper.label 8, 8
   pin odd at 600, 100 size 100, 100
   pin odd.a at 600, 300 size 10, 10
   pin odd.b at 620, 300 size 10, 10
@@ -188,7 +225,7 @@ view v {
   // An unpinned container wraps its other children; its adornment sits on the wrapped box.
   const Box& wrapper = *g.nodes.find("wrapper");
   EXPECT_EQ(wrapper, (Box{400 - 16, 100 - 32, 100 + 32, 40 + 48}));
-  EXPECT_EQ(*g.nodes.find("wrapper.tag"), (Box{wrapper.x + 4, wrapper.y + 4, 8, 8}));
+  EXPECT_EQ(*g.nodes.find("wrapper.label"), (Box{wrapper.x + 4, wrapper.y + 4, 8, 8}));
   // Malformed anchors are no anchors: those children stay at their pins.
   for (const char* id : {"odd.a", "odd.b", "odd.c", "odd.d", "odd.e"}) EXPECT_EQ(g.nodes.find(id)->y, 300) << id;
   // An offset out of bounds is no offset: the corner itself.
@@ -203,16 +240,16 @@ TEST(SequenceLayout, StacksStepsAndClosesOpenActivations) {
   auto g = lay_out(R"(model {
   user = person "User"
   web = container "Web"
-}
-view login {
-  include user web
-  layout sequence
-  sequence {
+  login = scenario {
     user -> web "Log in"
     activate web
     alt "ok" { web --> user "Welcome" } else "no" { web --> user "Error" }
-    note over user web "done"
+    note "done" over user web
   }
+}
+view login of login {
+  include user web
+  layout sequence
 }
 )", "login");
   ASSERT_TRUE(g.sequence.has_value());
@@ -286,13 +323,14 @@ const char* const kLayered = R"(model {
   c = process
   sys = system {
     x = container
-    y = container { port in west }
+    y = container { in = port }
   }
   a -> b
   b -> c
   sys.x -> sys.y.in
   a -> sys.x
 }
+style sys.y.in { side west }
 view flow {
   include a b c
   layout layered direction right
@@ -303,12 +341,6 @@ view all {
   layout layered direction down
 }
 )";
-
-bool inside(const Geometry& g, const std::string& child, const std::string& parent) {
-  const Box& c = *g.nodes.find(child);
-  const Box& p = *g.nodes.find(parent);
-  return c.x >= p.x && c.y >= p.y && c.x + c.width <= p.x + p.width && c.y + c.height <= p.y + p.height;
-}
 
 Geometry layered(const std::string& view_id, bool constraints = true) {
   auto parsed = dsl::parse(kLayered);
@@ -347,6 +379,87 @@ TEST(LayeredEngine, EntersAPortOnItsSide) {
   const Box& y = *g.nodes.find("sys.y");
   const auto& route = g.edges.find("sys.x->sys.y.in")->points;
   EXPECT_DOUBLE_EQ(route.back().x, y.x);  // the west side
+}
+
+TEST(Ports, SitAcrossTheirOwnersEdgeWhereTheirLinesEnd) {
+  const char* source = R"(model {
+  client = container
+  api = component {
+    http = port
+    admin = port "Admin"
+    spare = port
+    extra = port
+  }
+  client -> api.http
+}
+style api.admin { side north }
+view v {
+  include *
+  layout layered direction right
+  pin api.extra at 0, 0
+}
+)";
+  auto parsed = dsl::parse(source);
+  ASSERT_TRUE(parsed.diagnostics.empty());
+  auto view = dd::test::ok(resolve_view(parsed.model, "v"));
+  Geometry g = dd::test::ok(layout(view, create_measure()));
+  const Box& api = *g.nodes.find("api");
+  const Box& http = *g.nodes.find("api.http");
+  // A small square centred on the west side, where its line comes in from the left.
+  EXPECT_DOUBLE_EQ(http.width, 14);
+  EXPECT_DOUBLE_EQ(http.x + http.width / 2, api.x);
+  EXPECT_GT(http.y, api.y);
+  EXPECT_LT(http.y + http.height, api.y + api.height);
+  const auto& route = g.edges.find("client->api.http")->points;
+  EXPECT_DOUBLE_EQ(route.back().x, http.x);  // at the port's outer edge
+  EXPECT_DOUBLE_EQ(route.back().y, http.y + http.height / 2);
+  EXPECT_TRUE(orthogonal(route));
+  // A port with a side and no line: the middle of that side.
+  const Box& admin = *g.nodes.find("api.admin");
+  EXPECT_DOUBLE_EQ(admin.y + admin.height / 2, api.y);
+  EXPECT_DOUBLE_EQ(admin.x + admin.width / 2, api.x + api.width / 2);
+  // Without either: on the west side, clear of the other ports there.
+  const Box& spare = *g.nodes.find("api.spare");
+  EXPECT_DOUBLE_EQ(spare.x + spare.width / 2, api.x);
+  EXPECT_TRUE(spare.y >= http.y + http.height || spare.y + spare.height <= http.y);
+  // Pinned off the owner, it moves to the nearest point of its edge, and the pin counts as met.
+  const Box& extra = *g.nodes.find("api.extra");
+  const Point c{extra.x + extra.width / 2, extra.y + extra.height / 2};
+  EXPECT_TRUE(c.x == api.x || c.y == api.y);
+  EXPECT_TRUE(g.ignored_hints.empty());
+  // The owner stays a box with its ports on it, and each port's name sits outside it.
+  std::string svg = render_svg(view, g);
+  EXPECT_TRUE(dd::test::contains(svg, "data-id=\"api.http\""));
+  EXPECT_FALSE(dd::test::contains(svg, "stroke-dasharray=\"6 4\""));
+}
+
+TEST(Ports, KeepTheirPlaceInAFixedLayout) {
+  const char* source = R"(model {
+  a = container
+  b = container { in = port
+    out = port }
+  a -> b.in
+}
+style b.out { side north }
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0 size 100, 60
+  pin b at 300, 0 size 100, 60
+  pin b.in at 393, 40
+  pin b.out at 380, 50
+}
+)";
+  Geometry g = lay_out(source, "v");
+  const Box& in = *g.nodes.find("b.in");
+  EXPECT_DOUBLE_EQ(in.x + in.width / 2, 400);  // the east side, nearest to the pin
+  EXPECT_DOUBLE_EQ(in.y + in.height / 2, 47);
+  EXPECT_DOUBLE_EQ(g.edges.find("a->b.in")->points.back().x, 407);
+  // A port with a side stays on it, and its pin slides it along: nearer the east, but north.
+  const Box& out = *g.nodes.find("b.out");
+  EXPECT_DOUBLE_EQ(out.x + out.width / 2, 387);
+  EXPECT_DOUBLE_EQ(out.y + out.height / 2, 0);
+  EXPECT_TRUE(g.ignored_hints.empty());
 }
 
 TEST(LayeredEngine, KeepsEdgesOrthogonalAndNodesApart) {
@@ -405,6 +518,23 @@ view v { include * }
   EXPECT_TRUE(g.edges.find("c->a")->label.has_value());
   ASSERT_NE(g.edges.find("b->b"), nullptr);
   EXPECT_EQ(g.edges.find("b->b")->points.size(), 4u);
+}
+
+TEST(ToLayoutGraph, AStyleBlockThatNamesALineRoutesItAtRightAngles) {
+  auto parsed = dsl::parse(R"(style calls { edgeStyle orthogonalEdgeStyle }
+model {
+  a = process
+  b = process
+  calls = a -> b
+  b -> a
+}
+view v { include * }
+)");
+  auto view = dd::test::ok(resolve_view(parsed.model, "v"));
+  LayoutGraph graph = to_layout_graph(view, create_measure());
+  ASSERT_EQ(graph.edges.size(), 2u);
+  for (const auto& e : graph.edges)
+    EXPECT_EQ(e.routing, e.id == "calls" ? EdgeRouting::Orthogonal : EdgeRouting::Default) << e.id;
 }
 
 #include "diadraw/editor/editor.hpp"
@@ -509,17 +639,62 @@ view v {
   auto q = lay_out(R"(model {
   s = system "S"
   b = person "B"
-}
-view q {
-  include s b
-  layout sequence
-  sequence {
+  hi = scenario {
     b -> s "hi"
   }
+}
+view q of hi {
+  include s b
+  layout sequence
   rotate b 30
   size b 200, 60
 }
 )", "q");
   EXPECT_TRUE(q.rotations.empty());
   EXPECT_EQ(q.ignored_hints.size(), 1u);
+}
+
+TEST(OrthogonalRouter, KeepsANarrowerMarginWhereShapesStandCloser) {
+  // A shape 20 px above the target leaves no room for the full margin into its top.
+  Box source = box(300, 100), target = box(0, 200), above = box(0, 130);
+  auto route = route_edge(source, target, {above}, std::nullopt, PortSide::North);
+  EXPECT_EQ(route.back(), (Point{50, 200}));
+  EXPECT_LT(route[route.size() - 2].y, 200);
+  EXPECT_FALSE(hits(route, above));
+  EXPECT_TRUE(orthogonal(route));
+}
+
+TEST(OrthogonalRouter, ANarrowGapIsNoShortcutWhileTheEndsHaveRoom) {
+  // A 20 px gap between two walls, straight between the boxes' facing sides: the full margin goes
+  // round the walls, held to the sides or not, since neither end is boxed in.
+  Box a = box(0, 0), b = box(300, 0), top = box(150, -200, 60, 215), bottom = box(150, 35, 60, 200);
+  auto unheld = route_edge(a, b, {top, bottom});
+  EXPECT_GT(unheld.size(), 2u);
+  EXPECT_FALSE(hits(unheld, top));
+  EXPECT_FALSE(hits(unheld, bottom));
+  auto held = route_edge(a, b, {top, bottom}, PortSide::East, PortSide::West);
+  EXPECT_GT(held.size(), 2u);
+  EXPECT_FALSE(hits(held, top));
+  EXPECT_FALSE(hits(held, bottom));
+}
+
+TEST(OrthogonalRouter, ALineNotHeldToASideKeepsTheFullMargin) {
+  // The shape 20 px above the target boxes in its top; a line free to pick its sides comes in from
+  // another one, with the full margin.
+  Box source = box(300, 100), target = box(0, 200), above = box(0, 130);
+  auto route = route_edge(source, target, {above});
+  EXPECT_FALSE(hits(route, above));
+  EXPECT_NE(route.back(), (Point{50, 200}));
+}
+
+TEST(OrthogonalRouter, SkipsNoSidesThatAStraightLineJoins) {
+  // The ports share a y, so the straight line between them is the best route, though their
+  // facing sides alone would suggest a bend.
+  EXPECT_EQ(route_edge(box(80, 150, 70, 30), box(170, 140, 20, 20), {box(170, 30, 20, 20)}),
+            (std::vector<Point>{{115, 150}, {170, 150}}));
+}
+
+TEST(OrthogonalRouter, FindsNoWayToAGoalInsideAnObstacle) {
+  EXPECT_FALSE(shortest_orthogonal({0, 0}, {100, 0}, {box(80, -20, 40, 40)}).has_value());
+  EXPECT_TRUE(shortest_orthogonal({100, 0}, {100, 0}, {box(80, -20, 40, 40)}).has_value());
 }

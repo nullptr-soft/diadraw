@@ -21,7 +21,7 @@ view checkout of shop {
 | `radial` | in Ringen um das am besten vernetzte Element | gerade | Nabe und Speichen, ein System und seine Nachbarn |
 | `force` | verbundene Elemente ziehen sich an, andere stoßen sich ab | gerade | Netze und Karten ohne Hauptrichtung |
 | `fixed` | genau dort, wo `pin … at` sie platziert | wie vorgegeben | von Hand gezeichnete und importierte Diagramme |
-| `sequence` | als Lebenslinien mit den Schritten von `sequence { … }` | Nachrichten | Interaktionen im Zeitverlauf (siehe DSL-Referenz) |
+| `sequence` | als Lebenslinien mit den Schritten eines Szenarios | Nachrichten | Interaktionen im Zeitverlauf (siehe DSL-Referenz) |
 
 Beginne im Zweifel mit `layered`: Es verarbeitet jeden Graphen und berücksichtigt die Pfeilrichtung. Wechsle, wenn das gewünschte Bild eine bestimmte Form hat.
 

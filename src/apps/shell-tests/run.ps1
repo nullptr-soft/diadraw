@@ -6,7 +6,10 @@ $here = $PSScriptRoot
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ([System.IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory $work | Out-Null
 try {
-  Copy-Item (Join-Path $here 'gestures.draw') (Join-Path $work 'test.draw')
+  # A script's own <name>.draw when it has one, else the shared gestures.draw.
+  $draw = Join-Path $here "$Name.draw"
+  if (-not (Test-Path $draw)) { $draw = Join-Path $here 'gestures.draw' }
+  Copy-Item $draw (Join-Path $work 'test.draw')
   Copy-Item (Join-Path $here "$Name.script") (Join-Path $work "$Name.script")
   $env:DIADRAW_SCRIPT = Join-Path $work "$Name.script"
   # A WIN32 app does not block the console: wait for it.

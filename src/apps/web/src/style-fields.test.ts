@@ -3,10 +3,15 @@ import { describe, expect, it } from 'vitest';
 import {
   documentFields,
   documentOperation,
+  ownStyleOperation,
   parseStyleLines,
+  printSelector,
   sharedStyles,
   sharedStylesOperation,
   styleOperation,
+  stylesFor,
+  wantedLook,
+  withOwnLook,
 } from './style-fields';
 
 const web: Element = {
@@ -15,7 +20,6 @@ const web: Element = {
   name: 'Web app',
   parent: 'shop',
   tags: ['external'],
-  ports: [],
   properties: {},
 };
 const db: Element = { ...web, id: 'shop.db', kind: 'database', tags: [] };
@@ -40,7 +44,7 @@ const model: Model = {
       name: 'brand',
       extends: 'dark',
       background: '#101418',
-      nodes: { person: { fill: '#08427b' } },
+      rules: [{ target: 'elements', kind: 'person', style: { fill: '#08427b' } }],
     },
   ],
   styles: [
@@ -56,6 +60,10 @@ describe('style lines', () => {
       'container: fill=#438dd5\ntag "external": fill=#999999;dashed=1',
     );
     expect(sharedStyles(model, db)).toBe('');
+    // The element's own block is its Shape and Style fields, not a shared style.
+    expect(
+      stylesFor({ ...model, styles: [{ target: 'elements', kind: web.id, style: {} }] }, web),
+    ).toEqual([]);
   });
 
   it('read selectors as the DSL writes them', () => {
@@ -68,15 +76,83 @@ describe('style lines', () => {
       { target: 'relationships', tag: 'async', style: { dashed: '1' } },
     ]);
     expect(() => parseStyleLines('container fill=red')).toThrow(/Line 1/);
-    expect(() => parseStyleLines('relationship container: fill=red')).toThrow(/not a selector/);
+    expect(() => parseStyleLines('relationship async container: fill=red')).toThrow(
+      /not a selector/,
+    );
+    const [kind] = parseStyleLines('relationship uml.inherits tag "hot": stroke=red');
+    expect(kind).toEqual({
+      target: 'relationships',
+      kind: 'uml.inherits',
+      tag: 'hot',
+      style: { stroke: 'red' },
+    });
+    expect(printSelector(kind!)).toBe('relationship uml.inherits tag "hot"');
   });
 
-  it('refuse what adding the block would: a key or a kind that is not a name', () => {
+  it('refuse what adding the block would: a key, a kind or a shape that is not a name', () => {
     expect(() => parseStyleLines('container: fill=red\ncontainer: fill colour=red')).toThrow(
       /Line 2: Key "fill colour"/,
     );
     expect(() => parseStyleLines('web-app: fill=red')).toThrow(/Line 1: Kind "web-app"/);
+    // An element's id, dotted, names one element.
+    expect(parseStyleLines('shop.web: fill=red')).toEqual([
+      { target: 'elements', kind: 'shop.web', style: { fill: 'red' } },
+    ]);
+    expect(() => parseStyleLines('shop..web: fill=red')).toThrow(/Kind "shop..web"/);
     expect(() => parseStyleLines('container: =red')).toThrow(/Key ""/);
+    expect(() => parseStyleLines('container: shape=two words')).toThrow(
+      /Line 1: Shape "two words"/,
+    );
+    expect(parseStyleLines('container: shape=acme.queue')).toEqual([
+      { target: 'elements', kind: 'container', style: { shape: 'acme.queue' } },
+    ]);
+  });
+});
+
+describe('own looks', () => {
+  const own: Model = {
+    ...model,
+    styles: [{ target: 'elements', kind: 'shop.db', style: { shape: 'cylinder', fill: '#fff' } }],
+  };
+
+  it('show the block that names an element as its shape and style', () => {
+    expect(withOwnLook(own, db)).toMatchObject({ shape: 'cylinder', style: { fill: '#fff' } });
+    expect(withOwnLook(own, web).shape).toBeUndefined();
+    // A draw.io import keeps the look on its declaration.
+    const imported = { ...db, properties: { 'drawio.id': '3' }, style: { fill: '#000' } };
+    expect(withOwnLook(own, imported)).toBe(imported);
+  });
+
+  it('add, update and remove the own block', () => {
+    expect(ownStyleOperation(model, 'shop.web', wantedLook('cloud', undefined))).toEqual({
+      type: 'addStyleRule',
+      rule: { target: 'elements', kind: 'shop.web', style: { shape: 'cloud' } },
+    });
+    expect(ownStyleOperation(own, 'shop.db', wantedLook('cylinder', { fill: '#000' }))).toEqual({
+      type: 'updateStyleRule',
+      index: 0,
+      rule: { target: 'elements', kind: 'shop.db', style: { shape: 'cylinder', fill: '#000' } },
+    });
+    expect(
+      ownStyleOperation(own, 'shop.db', wantedLook('cylinder', { fill: '#fff' })),
+    ).toBeUndefined();
+    expect(ownStyleOperation(own, 'shop.db', {})).toEqual({ type: 'removeStyleRule', index: 0 });
+  });
+
+  it('never take a block that styles a kind', () => {
+    // `database` is shop.db's kind, so `style database { … }` styles every database.
+    const { parent: _, ...top } = web;
+    const named: Element = { ...top, id: 'database' };
+    const kinds: Model = {
+      ...model,
+      elements: { ...model.elements, database: named },
+      styles: [{ target: 'elements', kind: 'database', style: { fill: '#111' } }],
+    };
+    expect(withOwnLook(kinds, named).style).toBeUndefined();
+    expect(ownStyleOperation(kinds, 'database', {})).toBeUndefined();
+    expect(() => ownStyleOperation(kinds, 'database', { shape: 'cylinder' })).toThrow(
+      /also a kind/,
+    );
   });
 });
 
@@ -154,12 +230,13 @@ describe('document fields', () => {
     expect(f).toEqual({
       theme: 'brand',
       viewTheme: '',
+      viewNotation: '',
       styles:
         'container: fill=#438dd5\ntag "external": fill=#999999;dashed=1\nrelationship: dashed=1',
       declared: 'brand',
       extends: 'dark',
       themeKeys: 'background=#101418',
-      themeNodes: 'person: fill=#08427b',
+      themeRules: 'person: fill=#08427b',
     });
     expect(documentOperation(model, 'checkout', f)).toBeUndefined();
   });
@@ -181,24 +258,53 @@ describe('document fields', () => {
     expect(documentOperation(model, 'checkout', { ...f, theme: '' })).toEqual({ type: 'setTheme' });
   });
 
-  it("edit the declared theme's keys and nodes", () => {
+  it("pick or clear the view's notation", () => {
     const f = documentFields(model, 'checkout');
-    expect(
-      documentOperation(model, 'checkout', {
-        ...f,
-        extends: 'mono',
-        themeKeys: 'edge=#9aa5b1\nbackground=#000000',
-        themeNodes: 'container: fill=#1168bd\nperson: text=#ffffff;fill=#08427b',
-      }),
-    ).toEqual({
+    expect(documentOperation(model, 'checkout', { ...f, viewNotation: ' er.chen ' })).toEqual({
+      type: 'setNotation',
+      view: 'checkout',
+      notation: 'er.chen',
+    });
+    const drawn: Model = {
+      ...model,
+      views: { ...model.views, checkout: { ...model.views.checkout!, notation: 'er.chen' } },
+    };
+    const g = documentFields(drawn, 'checkout');
+    expect(g.viewNotation).toBe('er.chen');
+    expect(documentOperation(drawn, 'checkout', { ...g, viewNotation: '' })).toEqual({
+      type: 'setNotation',
+      view: 'checkout',
+    });
+    expect(() => documentOperation(model, 'checkout', { ...f, viewNotation: 'chen' })).toThrow(
+      /write alias.name, such as er.chen/,
+    );
+  });
+
+  it("edit the declared theme's keys and rules", () => {
+    const f = documentFields(model, 'checkout');
+    const op = documentOperation(model, 'checkout', {
+      ...f,
+      extends: 'mono',
+      themeKeys: 'fontSize=14\nbackground=#000000',
+      themeRules: 'container: fill=#1168bd\nperson: fontColor=#ffffff;fill=#08427b',
+    });
+    expect(op).toEqual({
       type: 'updateTheme',
       theme: {
         name: 'brand',
         extends: 'mono',
         background: '#000000',
-        edge: '#9aa5b1',
-        nodes: { person: { fill: '#08427b', text: '#ffffff' }, container: { fill: '#1168bd' } },
+        fontSize: '14',
+        rules: [
+          { target: 'elements', kind: 'container', style: { fill: '#1168bd' } },
+          // A rule that keeps its selector keeps its key order.
+          { target: 'elements', kind: 'person', style: { fill: '#08427b', fontColor: '#ffffff' } },
+        ],
       },
     });
+    // A rule's mistake says which line.
+    expect(() =>
+      documentOperation(model, 'checkout', { ...f, themeRules: 'person: fill=#08427b\nnope' }),
+    ).toThrow(/^Rules, line 2: /);
   });
 });

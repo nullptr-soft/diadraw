@@ -14,6 +14,21 @@ invalid
 enter kind system
 enter shape
 invalid
+enter on nowhere
+invalid
+enter on shop
+invalid
+enter on
+enter compartments attribute + id: Int
+invalid
+enter compartments tag x
+invalid
+enter compartments
+enter facts level high
+invalid
+enter facts level
+invalid
+enter facts
 set id 2bad
 invalid
 select db
@@ -31,6 +46,9 @@ enter name 2nd
 invalid
 enter name buys
 invalid
+enter facts condition "paid"
+invalid
+enter facts
 enter name 2nd
 styles
 invalid

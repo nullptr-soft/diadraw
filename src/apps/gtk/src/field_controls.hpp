@@ -2,7 +2,7 @@
 // field_editors.hpp for the rules they share with the macOS and web apps). Each shows one text
 // field and writes the same text back, so the inspector reads and commits it as before:
 //
-// - ChoiceEntry: an entry with a button that lists choices (Kind, Shape, Tech); typing still works.
+// - ChoiceEntry: an entry with a button that lists choices (Kind, Shape, Classifiers); typing still works.
 // - TagsField: tags as chips with a remove button, and an entry that adds one on Enter or a comma
 //   or picks one of the document's tags.
 // - PropertiesTable: `key=value` lines as a table of two entries per row, with + and −.
@@ -12,11 +12,9 @@
 //
 // And for the Theme and styles panel:
 // - StyleBlocks: the Style blocks field (`selector: k=v;…` per line) as a list of blocks, each a
-//   selector entry and, when opened, the style editor.
+//   selector entry and, when opened, the style editor; a declared theme's Rules field too.
 // - ThemeKeys: a declared theme's keys (`key=value` per line), a colour button per colour key and
 //   an entry for the font keys; keys without a control are kept.
-// - ThemeNodes: its node colours (`kind: fill=…;stroke=…;text=…` per line), a row per kind with
-//   three colour buttons.
 
 #pragma once
 
@@ -146,6 +144,8 @@ class StyleEditor : public FieldControl {
   /// `other` for the Other entry); an empty value puts the control back to its default. False
   /// for a key without a control.
   bool set_key(const std::string& key, const std::string& value);
+  /// Shows or hides the keys only a port has (StyleKey::port_only), with their section.
+  void show_port_keys(bool shown);
 
  private:
   struct Control {
@@ -163,6 +163,8 @@ class StyleEditor : public FieldControl {
   dd::StyleTarget target_;
   std::string style_;
   std::vector<Control> controls_;
+  /// The headings, captions and controls of the port-only keys.
+  std::vector<Gtk::Widget*> port_rows_;
   Gtk::Entry other_;
   Gtk::Button clear_{"Clear style"};
   bool filling_ = false;
@@ -207,25 +209,6 @@ class ThemeKeys : public FieldControl {
   std::string text_;
   /// Per key of dd::theme_keys(): a ColorField or an entry.
   std::vector<std::pair<ColorField*, Gtk::Entry*>> controls_;
-};
-
-class ThemeNodes : public FieldControl {
- public:
-  ThemeNodes();
-  void set_kinds(const std::vector<dd::host::Choice>& kinds) { add_.set_choices(kinds); }
-  [[nodiscard]] std::string text() const override { return text_; }
-  void show_text(const std::string& text, bool keep_typing) override;
-
- private:
-  void rebuild();
-  void add_kind();
-
-  std::string text_;
-  std::vector<dd::host::BlockRow> rows_;
-  Gtk::Box list_{Gtk::Orientation::VERTICAL, 4};
-  /// Per row, its fill, line and text buttons.
-  std::vector<std::vector<ColorField*>> fields_;
-  ChoiceEntry add_;
 };
 
 }  // namespace dd::gtk

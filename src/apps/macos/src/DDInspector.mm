@@ -16,6 +16,15 @@ using dd::host::RelationshipFields;
 - (void)commit:(id)sender;
 @end
 
+/// A pop-up of fixed values (the arrows, an end's facts), each shown by its own title.
+@interface DDChoicePopUp : NSPopUpButton
+/// What each item stands for, in the order of the items.
+@property(nonatomic, copy) NSArray<NSString*>* values;
+@end
+
+@implementation DDChoicePopUp
+@end
+
 namespace {
 
 NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
@@ -25,14 +34,16 @@ std::string str(NSString* s) { return s.UTF8String ?: ""; }
 enum class Control {
   Text,
   Multiline,
-  Arrow,  ///< a pop-up of the three arrows
-  Kind,   ///< a combo box of the kinds
-  Shape,  ///< a combo box of the shapes
-  Tech,   ///< a combo box of the technologies the document uses
-  Tags,   ///< a token field
-  Style,  ///< a DDStyleEditor
-  Props,  ///< a DDPropertiesTable
-  Area,   ///< a DDTextArea: Return starts a new line
+  Arrow,        ///< a pop-up of the two arrows
+  Choice,       ///< a pop-up of the field's `choices` (an end's facts)
+  Kind,         ///< a combo box of the kinds
+  Shape,        ///< a combo box of the shapes
+  Multiplicity, ///< a combo box of the multiplicities the shown line's kind offers
+  Classifiers,  ///< a token field, as Tags, completing the classifiers the document uses
+  Tags,         ///< a token field
+  Style,        ///< a DDStyleEditor
+  Props,        ///< a DDPropertiesTable
+  Area,         ///< a DDTextArea: Return starts a new line
 };
 
 template <class Fields>
@@ -42,6 +53,8 @@ struct Field {
   NSString* placeholder;
   std::string Fields::*member;
   Control control = Control::Text;
+  /// For Control::Choice: the values and what the pop-up shows for them.
+  const std::vector<dd::host::Choice>* choices = nullptr;
 };
 
 const std::vector<Field<ElementFields>>& element_fields() {
@@ -49,10 +62,15 @@ const std::vector<Field<ElementFields>>& element_fields() {
       {@"id", @"Id", @"", &ElementFields::local_id},
       {@"kind", @"Kind", @"container", &ElementFields::kind, Control::Kind},
       {@"name", @"Name", @"", &ElementFields::name},
-      {@"technology", @"Tech", @"", &ElementFields::technology, Control::Tech},
+      {@"classifiers", @"Classifiers", @"", &ElementFields::classifiers, Control::Classifiers},
       {@"shape", @"Shape", @"from the kind", &ElementFields::shape, Control::Shape},
       {@"tags", @"Tags", @"external, legacy", &ElementFields::tags, Control::Tags},
       {@"description", @"Description", @"", &ElementFields::description, Control::Area},
+      {@"compartments", @"Compartments (one line each, its word first)", @"attribute + id: Int",
+       &ElementFields::compartments, Control::Area},
+      {@"on", @"Attached to", @"none (an element id or a line name)", &ElementFields::on},
+      {@"in", @"In groups", @"none (element ids, comma-separated)", &ElementFields::in},
+      {@"facts", @"Facts (one per line: name value)", @"", &ElementFields::facts, Control::Area},
       {@"style", @"Style", @"", &ElementFields::style, Control::Style},
       {@"props", @"Properties", @"", &ElementFields::props, Control::Props},
       {@"shared-styles", @"Shared styles", @"container: fill=#438dd5 (one block per line)",
@@ -64,19 +82,44 @@ const std::vector<Field<ElementFields>>& element_fields() {
 const std::vector<Field<RelationshipFields>>& relationship_fields() {
   static const std::vector<Field<RelationshipFields>> all{
       {@"label", @"Label", @"", &RelationshipFields::label},
-      {@"technology", @"Tech", @"", &RelationshipFields::technology, Control::Tech},
+      {@"source-role", @"Source role", @"none", &RelationshipFields::source_role},
+      {@"source-multiplicity", @"Source multiplicity", @"none", &RelationshipFields::source_multiplicity,
+       Control::Multiplicity},
+      {@"source-navigable", @"Source navigable", @"", &RelationshipFields::source_navigable, Control::Choice,
+       &dd::host::navigable_choices()},
+      {@"source-aggregation", @"Source aggregation", @"", &RelationshipFields::source_aggregation, Control::Choice,
+       &dd::host::aggregation_choices()},
+      {@"source-owned", @"Source owned", @"", &RelationshipFields::source_owned, Control::Choice,
+       &dd::host::owned_choices()},
+      {@"source-qualifiers", @"Source qualifiers (one per line)", @"id: UUID", &RelationshipFields::source_qualifiers,
+       Control::Area},
+      {@"target-role", @"Target role", @"none", &RelationshipFields::target_role},
+      {@"target-multiplicity", @"Target multiplicity", @"none", &RelationshipFields::target_multiplicity,
+       Control::Multiplicity},
+      {@"target-navigable", @"Target navigable", @"", &RelationshipFields::target_navigable, Control::Choice,
+       &dd::host::navigable_choices()},
+      {@"target-aggregation", @"Target aggregation", @"", &RelationshipFields::target_aggregation, Control::Choice,
+       &dd::host::aggregation_choices()},
+      {@"target-owned", @"Target owned", @"", &RelationshipFields::target_owned, Control::Choice,
+       &dd::host::owned_choices()},
+      {@"target-qualifiers", @"Target qualifiers (one per line)", @"id: UUID", &RelationshipFields::target_qualifiers,
+       Control::Area},
+      {@"in", @"In groups", @"none (element ids, comma-separated)", &RelationshipFields::in},
+      {@"classifiers", @"Classifiers", @"", &RelationshipFields::classifiers, Control::Classifiers},
       {@"arrow", @"Arrow", @"", &RelationshipFields::arrow, Control::Arrow},
+      {@"kind", @"Kind", @"none", &RelationshipFields::kind, Control::Kind},
       {@"name", @"Name (optional id)", @"derived from the ends", &RelationshipFields::name},
       {@"tags", @"Tags", @"async, legacy", &RelationshipFields::tags, Control::Tags},
       {@"style", @"Style", @"", &RelationshipFields::style, Control::Style},
       {@"props", @"Properties", @"", &RelationshipFields::props, Control::Props},
+      {@"facts", @"Facts (one per line: name value)", @"", &RelationshipFields::facts, Control::Area},
   };
   return all;
 }
 
-NSArray<NSString*>* arrows() { return @[ @"->", @"-->", @"<->" ]; }
+NSArray<NSString*>* arrows() { return @[ @"->", @"<->" ]; }
 /// What the arrow pop-up shows, in the order of arrows(): the arrow and what it draws.
-NSArray<NSString*>* arrow_titles() { return @[ @"->   solid", @"-->  dashed", @"<->  both ends" ]; }
+NSArray<NSString*>* arrow_titles() { return @[ @"->   one way", @"<->  both ends" ]; }
 
 NSStackView* make_stack() {
   NSStackView* stack = [[NSStackView alloc] initWithFrame:NSZeroRect];
@@ -91,9 +134,10 @@ NSString* valueOf(NSView* view) {
   if ([view isKindOfClass:DDStyleEditor.class]) return ((DDStyleEditor*)view).style;
   if ([view isKindOfClass:DDPropertiesTable.class]) return ((DDPropertiesTable*)view).text;
   if ([view isKindOfClass:DDTextArea.class]) return ((DDTextArea*)view).text;
-  if ([view isKindOfClass:NSPopUpButton.class]) {
-    NSInteger at = ((NSPopUpButton*)view).indexOfSelectedItem;
-    return at >= 0 && at < (NSInteger)arrows().count ? arrows()[at] : @"";
+  if ([view isKindOfClass:DDChoicePopUp.class]) {
+    DDChoicePopUp* popup = (DDChoicePopUp*)view;
+    NSInteger at = popup.indexOfSelectedItem;
+    return at >= 0 && at < (NSInteger)popup.values.count ? popup.values[at] : @"";
   }
   if ([view isKindOfClass:NSTokenField.class]) {
     std::vector<std::string> tags;
@@ -117,9 +161,9 @@ void setValue(NSView* view, NSString* value, bool keepTyping) {
     [(DDPropertiesTable*)view showText:value keepTyping:keepTyping];
   } else if ([view isKindOfClass:DDTextArea.class]) {
     ((DDTextArea*)view).text = value;
-  } else if ([view isKindOfClass:NSPopUpButton.class]) {
-    NSUInteger at = [arrows() indexOfObject:value];
-    [(NSPopUpButton*)view selectItemAtIndex:at == NSNotFound ? -1 : (NSInteger)at];
+  } else if ([view isKindOfClass:DDChoicePopUp.class]) {
+    NSUInteger at = [((DDChoicePopUp*)view).values indexOfObject:value];
+    [(DDChoicePopUp*)view selectItemAtIndex:at == NSNotFound ? -1 : (NSInteger)at];
   } else if ([view isKindOfClass:NSTokenField.class]) {
     NSMutableArray<NSString*>* tokens = [NSMutableArray array];
     for (const auto& tag : dd::host::split_tags(str(value))) [tokens addObject:ns(tag)];
@@ -153,18 +197,36 @@ void build(DDInspector* owner, NSStackView* stack, const std::vector<Field<Field
   for (const auto& f : fields) {
     NSView* control;
     switch (f.control) {
-      case Control::Arrow: {
-        NSPopUpButton* popup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-        [popup addItemsWithTitles:arrow_titles()];
-        popup.font = [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular];
+      case Control::Arrow:
+      case Control::Choice: {
+        DDChoicePopUp* popup = [[DDChoicePopUp alloc] initWithFrame:NSZeroRect pullsDown:NO];
+        if (f.control == Control::Arrow) {
+          popup.values = arrows();
+          [popup addItemsWithTitles:arrow_titles()];
+          popup.font = [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular];
+        } else {
+          NSCAssert(f.choices, @"a Choice field lists its choices");
+          NSMutableArray<NSString*>* values = [NSMutableArray array];
+          // Without its list (a release build, where the assertion is gone) the pop-up is empty,
+          // and setField:to: refuses every value for it.
+          if (f.choices)
+            for (const auto& c : *f.choices) {
+              [values addObject:ns(c.value)];
+              // Through the menu, which keeps an item whose title another has (the pop-up's own
+              // addItemWithTitle: would drop the earlier one and put `values` out of step).
+              [popup.menu addItemWithTitle:ns(c.label) action:nil keyEquivalent:@""];
+            }
+          popup.values = values;
+          popup.font = [NSFont systemFontOfSize:12];
+        }
         popup.target = owner;
-        popup.action = @selector(commit:);  // picking an arrow applies it at once
+        popup.action = @selector(commit:);  // picking an entry applies it at once
         control = popup;
         break;
       }
       case Control::Kind:
       case Control::Shape:
-      case Control::Tech: {
+      case Control::Multiplicity: {
         // A list to pick from that still takes a new value typed in.
         NSComboBox* combo = [[NSComboBox alloc] initWithFrame:NSZeroRect];
         combo.completes = YES;
@@ -177,6 +239,7 @@ void build(DDInspector* owner, NSStackView* stack, const std::vector<Field<Field
         control = combo;
         break;
       }
+      case Control::Classifiers:
       case Control::Tags: {
         NSTokenField* tokens = [[NSTokenField alloc] initWithFrame:NSZeroRect];
         tokens.tokenizingCharacterSet = [NSCharacterSet characterSetWithCharactersInString:@","];
@@ -248,7 +311,28 @@ void build(DDInspector* owner, NSStackView* stack, const std::vector<Field<Field
     [stack setCustomSpacing:f.control == Control::Style ? 12 : 8 afterView:control];
     [control.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active = YES;
     [inputs addObject:control];
+    if ([f.key isEqualToString:@"facts"]) {
+      // What the item's kind declares, under the field (show_hint fills it); not an input.
+      NSTextField* hint = small_label(@"");
+      hint.identifier = @"facts-hint";
+      hint.lineBreakMode = NSLineBreakByWordWrapping;
+      hint.maximumNumberOfLines = 0;
+      hint.hidden = YES;
+      [stack setCustomSpacing:2 afterView:control];
+      [stack addArrangedSubview:hint];
+      [stack setCustomSpacing:8 afterView:hint];
+      [hint.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active = YES;
+    }
   }
+}
+
+/// Shows `text` under a panel's Facts field, or hides it when there is none.
+void show_hint(NSStackView* stack, const std::string& text) {
+  for (NSView* view in stack.arrangedSubviews)
+    if ([view.identifier isEqualToString:@"facts-hint"]) {
+      ((NSTextField*)view).stringValue = ns(text);
+      view.hidden = text.empty();
+    }
 }
 
 /// Fills a panel's controls; a field being typed in keeps its text when the item is the same.
@@ -374,21 +458,29 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
 - (void)setChoices:(const dd::host::FieldChoices&)choices {
   bool kinds = choices.kinds != _choices.kinds;
   bool shapes = choices.shapes != _choices.shapes;
-  bool techs = choices.technologies != _choices.technologies;
+  bool line_kinds = choices.relationship_kinds != _choices.relationship_kinds;
   _choices = choices;
   for (NSArray<NSView*>* inputs in @[ _elementInputs, _relationshipInputs ]) {
+    bool relationship = inputs == _relationshipInputs;
     for (NSView* input in inputs) {
       if (![input isKindOfClass:NSComboBox.class] || typing(input)) continue;
       NSComboBox* combo = (NSComboBox*)input;
-      if ([combo.identifier isEqualToString:@"kind"] && kinds) set_items(combo, _choices.kinds);
+      if ([combo.identifier isEqualToString:@"kind"] && (relationship ? line_kinds : kinds))
+        set_items(combo, relationship ? _choices.relationship_kinds : _choices.kinds);
       if ([combo.identifier isEqualToString:@"shape"] && shapes) set_items(combo, _choices.shapes);
-      if ([combo.identifier isEqualToString:@"technology"] && techs) {
-        std::vector<dd::host::Choice> list;
-        for (const auto& t : _choices.technologies) list.push_back({t, t, ""});
-        set_items(combo, list);
-      }
     }
   }
+  [self offerMultiplicities];
+}
+
+/// The ends' multiplicity lists: what the shown line's kind offers (er.relates' crow's feet).
+- (void)offerMultiplicities {
+  const auto& offered = dd::host::multiplicity_choices(_choices, _relationship ? _relationship->kind : std::string());
+  for (NSView* input in _relationshipInputs)
+    if ([input isKindOfClass:NSComboBox.class] && !typing(input) &&
+        ([input.identifier isEqualToString:@"source-multiplicity"] ||
+         [input.identifier isEqualToString:@"target-multiplicity"]))
+      set_items((NSComboBox*)input, offered);
 }
 
 - (void)showFields:(const std::optional<ElementFields>&)shown {
@@ -405,6 +497,10 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
   _filling = YES;
   _title.stringValue = ns(shown->id);
   fill(element_fields(), _elementInputs, *shown, same);
+  show_hint(_elementStack, shown->facts_hint);
+  // A port's style editor offers its side; another element's does not.
+  for (NSView* input in _elementInputs)
+    if ([input isKindOfClass:DDStyleEditor.class]) [(DDStyleEditor*)input showPortKeys:shown->port];
   _filling = NO;
   [self outlineRefusedFields];
 }
@@ -421,10 +517,12 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
     return;
   }
   _filling = YES;
-  std::string title = shown->source + " " + shown->arrow + " " + shown->target;
+  std::string title = shown->source + " " + dd::host::written_arrow(*shown) + " " + shown->target;
   if (!shown->name.empty()) title = shown->name + " = " + title;
   _title.stringValue = ns(title);
   fill(relationship_fields(), _relationshipInputs, *shown, same);
+  show_hint(_relationshipStack, shown->facts_hint);
+  [self offerMultiplicities];
   _filling = NO;
   [self outlineRefusedFields];
 }
@@ -474,13 +572,14 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
   [self commit:combo];
 }
 
-/// Tags already used in the document, for the token field to complete.
+/// Tags (or classifiers) already used in the document, for the token field to complete.
 - (NSArray*)tokenField:(NSTokenField*)tokenField
     completionsForSubstring:(NSString*)substring
                indexOfToken:(NSInteger)tokenIndex
         indexOfSelectedItem:(NSInteger*)selectedIndex {
   NSMutableArray<NSString*>* out = [NSMutableArray array];
-  for (const auto& tag : _choices.tags) {
+  const auto& used = [tokenField.identifier isEqualToString:@"classifiers"] ? _choices.classifiers : _choices.tags;
+  for (const auto& tag : used) {
     NSString* t = ns(tag);
     if (substring.length == 0 || [t rangeOfString:substring options:NSCaseInsensitiveSearch | NSAnchoredSearch].location == 0)
       [out addObject:t];
@@ -510,7 +609,8 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
   NSArray<NSView*>* inputs = _element ? _elementInputs : _relationship ? _relationshipInputs : nil;
   for (NSView* input in inputs) {
     if (![input.identifier isEqualToString:key]) continue;
-    if (![input isKindOfClass:NSTextField.class] || [input isKindOfClass:NSTokenField.class]) return NO;
+    bool text = [input isKindOfClass:NSTextField.class] && ![input isKindOfClass:NSTokenField.class];
+    if (!text && ![input isKindOfClass:DDTextArea.class]) return NO;  // a text field or a text view
     setValue(input, value, false);
     [self outlineRefusedFields];  // as typing it does
     return YES;
@@ -528,7 +628,7 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
       continue;
     }
     if (![input.identifier isEqualToString:key]) continue;
-    if ([input isKindOfClass:NSPopUpButton.class] && ![arrows() containsObject:value]) return NO;
+    if ([input isKindOfClass:DDChoicePopUp.class] && ![((DDChoicePopUp*)input).values containsObject:value]) return NO;
     setValue(input, value, false);
     [self commit:input];
     return YES;

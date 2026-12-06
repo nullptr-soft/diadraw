@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include "diadraw/library/builtin.hpp"
 #include "diadraw/library/library.hpp"
 
 using namespace dd;
@@ -54,7 +55,7 @@ TEST(Bundle, SanitizesAndBuilds) {
             R"svg(<defs><linearGradient id="lib-a-g"/></defs><rect fill="url(#lib-a-g)"/><use href="#lib-a-g"/>)svg");
   auto manifest = Json::parse(R"({"name":"demo","version":"1.0.0","license":"MIT",
     "shapes":{"box":{"svg":"box.svg","label":"Box"}},
-    "fragments":{"pair":{"params":[{"name":"a","default":"x"}],"text":"${a} = component shape ${alias}.box\n"}}})");
+    "fragments":{"pair":{"params":[{"name":"a","default":"x"}],"text":"${a} = component \"Pair\"\n"}}})");
   auto built = build_bundle(*manifest, [](const std::string& path) -> std::optional<std::string> {
     if (path == "box.svg") return std::string(R"(<svg viewBox="0 0 10 10"><rect/></svg>)");
     return std::nullopt;
@@ -69,11 +70,94 @@ TEST(LibrarySet, ResolvesBuiltinsAndDrawsArt) {
   auto r = resolve_uses({{"bpmn", "^1", "bpmn"}, {"nope", "^1", "x"}}, {builtin_source()});
   ASSERT_EQ(r.unresolved.size(), 1u);
   EXPECT_EQ(r.unresolved[0].message, "Library nope is not installed; run `diadraw lib add nope@^1`");
-  auto art = r.set.art("bpmn.user_task");
-  ASSERT_TRUE(art);
-  EXPECT_TRUE(art->shape.body.has_value());
+  // A kind with a drawing draws it from its parts.
+  auto kind = r.set.kind("bpmn.usertask");
+  ASSERT_TRUE(kind && kind->drawing);
+  EXPECT_FALSE(draw_kind(*kind->drawing, {}, Style{}).body->empty());
   EXPECT_FALSE(r.set.art("bpmn.not_a_shape"));
   auto palette = r.set.palette();
-  EXPECT_GT(palette.size(), 100u);
+  EXPECT_GT(palette.size(), 38u);
   EXPECT_EQ(palette.front().ref.substr(0, 5), "bpmn.");
+}
+
+// A fragment inserted with its defaults must parse: a default that names a kind cannot be an
+// element's id.
+TEST(Fragments, EveryBuiltinFragmentParsesWithItsDefaults) {
+  int fragments = 0;
+  for (const auto& bundle : builtin_bundles().as_array()) {
+    const Json* name = bundle.get("name");
+    ASSERT_TRUE(name && name->is_string());
+    if (const Json* f = bundle.get("fragments"); f && f->is_object()) fragments += static_cast<int>(f->as_object().size());
+    for (const auto& issue : validate_fragments(bundle, name->as_string()))
+      ADD_FAILURE() << name->as_string() << ": " << issue.message;
+  }
+  EXPECT_GE(fragments, 4);  // approval, timeout, context and containers at least
+}
+
+// The BPMN importer, exporter and lowering read the bpmn library's kinds by a table of their own;
+// it says what the library's `mappings.bpmn` says, and names every kind the library has.
+TEST(Builtin, TheBpmnKindTableMatchesTheLibrary) {
+  const Json* bundle = builtin_bundle("bpmn");
+  ASSERT_TRUE(bundle);
+  const Json* mappings = bundle->get("mappings");
+  const Json* types = mappings ? mappings->get("bpmn") : nullptr;
+  ASSERT_TRUE(types && types->is_object());
+  for (const auto& [type, kind] : types->as_object()) {
+    ASSERT_TRUE(kind.is_string()) << type;
+    EXPECT_EQ(bpmn_kind_for_type(type), std::optional<std::string_view>(kind.as_string())) << type;
+  }
+  const auto& kinds = builtin_kind_ids("bpmn");
+  for (const auto& [type, kind] : bpmn_kind_types()) EXPECT_TRUE(kinds.contains(kind)) << type << " " << kind;
+  for (const auto& kind : kinds) {
+    if (kind == "event" || kind == "gateway" || kind == "data") continue;  // abstract bases
+    EXPECT_TRUE(bpmn_type_for_kind(kind)) << kind;
+  }
+}
+
+TEST(NewLibraryUse, TakesTheRangeFromTheBundleAndAFreeAlias) {
+  Model model;
+  EXPECT_EQ(new_library_use(model, "flowchart"), (LibraryUse{"flowchart", "^1", "fc"}));
+  EXPECT_EQ(new_library_use(model, "uml").alias, "uml");
+  EXPECT_EQ(new_library_use(model, "drawio-aws4").alias, "aws4");  // as the draw.io importer writes it
+  EXPECT_EQ(new_library_use(model, "not-built-in"), (LibraryUse{"not-built-in", "*", "not_built_in"}));
+
+  // Each of these names takes `fc`: a use, a declared kind, an element, a scenario and a named line,
+  // the last three by their last name.
+  const auto alias_beside = [](auto&& add) {
+    Model m;
+    add(m);
+    return new_library_use(m, "flowchart").alias;
+  };
+  EXPECT_EQ(alias_beside([](Model& m) { m.libraries = std::vector{LibraryUse{"uml", "*", "fc"}}; }), "fc2");
+  // Each built field by field: Clang's -Wextra warns about fields a designated initializer leaves out.
+  const auto kind = [](Model& m, const char* name) {
+    KindDef k;
+    k.name = name;
+    m.kinds.push_back(std::move(k));
+  };
+  const auto element = [](Model& m, const char* id) {
+    Element e;
+    e.id = id;
+    m.elements.set(e.id, e);
+  };
+  EXPECT_EQ(alias_beside([&](Model& m) { kind(m, "fc"); }), "fc2");
+  EXPECT_EQ(alias_beside([&](Model& m) { element(m, "app.fc"); }), "fc2");
+  EXPECT_EQ(alias_beside([](Model& m) {
+              Scenario s;
+              s.id = "app.fc";
+              m.scenarios.set(s.id, s);
+            }),
+            "fc2");
+  const auto line = [](Model& m, const char* id) {
+    Relationship r;
+    r.id = id;
+    m.relationships.set(r.id, r);
+  };
+  EXPECT_EQ(alias_beside([&](Model& m) { line(m, "fc"); }), "fc2");
+  EXPECT_EQ(alias_beside([&](Model& m) { line(m, "a->fc"); }), "fc");
+  EXPECT_EQ(alias_beside([&](Model& m) {
+              kind(m, "fc");
+              element(m, "fc2");
+            }),
+            "fc3");
 }

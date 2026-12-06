@@ -49,10 +49,10 @@ TEST(Highlight, NumbersStringsAndArrows) {
 }
 
 TEST(Highlight, BlockStringsSpanLines) {
-  EXPECT_EQ(show("a = x description \"\"\"\n  one \\\"\"\"\n\n  two\n  \"\"\" tech \"t\""),
+  EXPECT_EQ(show("a = x description \"\"\"\n  one \\\"\"\"\n\n  two\n  \"\"\" classifier \"t\""),
             (std::vector<std::string>{"a:definition", "=:operator", "x:typeName", "description:keyword",
                                       "\"\"\":string", "  one \\\"\"\":string", "  two:string",
-                                      "  \"\"\":string", "tech:keyword", "\"t\":string"}));
+                                      "  \"\"\":string", "classifier:keyword", "\"t\":string"}));
   EXPECT_EQ(show("\"\"\"a\"\"\" b"), (std::vector<std::string>{"\"\"\"a\"\"\":string", "b:variableName"}));
 }
 
@@ -154,3 +154,9 @@ TEST(Fold, CrlfAndJson) {
 }
 
 }  // namespace
+
+TEST(Highlight, TheNumberOfAParallelLineInARoute) {
+  EXPECT_EQ(show("route a -> b #2 via 1, 2"),
+            (std::vector<std::string>{"route:keyword", "a:variableName", "->:operator", "b:variableName", "#2:number",
+                                      "via:keyword", "1:number", "2:number"}));
+}

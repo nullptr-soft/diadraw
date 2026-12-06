@@ -61,6 +61,8 @@ export interface SourceMap {
     >
   >;
   readonly libraries?: Readonly<Record<string, Span>>;
+  /** `login = scenario { … }` declarations; omitted when there are none. */
+  readonly scenarios?: Readonly<Record<string, { decl: Span; name: Span; body?: Span }>>;
 }
 
 export interface ParseResult {
@@ -118,18 +120,26 @@ export interface RenderedView {
   readonly height: number;
   /** The view's layout algorithm: `layered`, `fixed` or `sequence`. */
   readonly algorithm: string;
+  /**
+   * Boxes and routes by id. A line drawn as connectors (`connector "A" a -> b`) has none of its
+   * own: its parts are `connector:source:<id>` and `connector:target:<id>`, a connector's box in
+   * `nodes` and the short line to it in `edges`.
+   */
   readonly nodes: Readonly<Record<string, Box>>;
   readonly edges: Readonly<Record<string, EdgeRoute>>;
   /** Turned nodes: degrees clockwise about the centre of their (unturned) box. */
   readonly rotations: Readonly<Record<string, number>>;
+  /** The lanes the layout placed, each with whether its name runs down its side. */
+  readonly lanes: Readonly<Record<string, boolean>>;
   readonly ignoredHints: readonly LayoutHint[];
   /** Ids of the elements the view shows, of those drawn as containers, and of its relationships. */
   readonly elements: readonly string[];
   readonly containers: readonly string[];
   readonly relationships: readonly string[];
   /**
-   * The elements at each end of the relationships written in the text, the ones a canvas can
-   * reconnect (relationships a view lifts from hidden elements are left out).
+   * The elements at each end of the relationships written in the text (relationships a view
+   * lifts from hidden elements are left out), lines drawn as connectors among them. A canvas can
+   * reconnect those with a route of their own in `edges`.
    */
   readonly ends: Readonly<Record<string, { readonly source: string; readonly target: string }>>;
 }
@@ -189,6 +199,13 @@ export interface ExportPage {
   readonly edges: Readonly<
     Record<string, { readonly points: readonly { x: number; y: number }[] }>
   >;
+  /** The lanes the layout placed (RenderedView.lanes): their orientation in the file. */
+  readonly lanes?: Readonly<Record<string, boolean>>;
+  /**
+   * Drawn in its libraries' own drawing, whatever the view's notation: one that draws other
+   * elements and lines than the model's (Chen's diamonds) cannot be written as the model's.
+   */
+  readonly ownDrawing?: boolean;
 }
 
 /** A library shape as the renderer and the palette show it. */
@@ -221,8 +238,33 @@ export interface PaletteItem {
   readonly description?: string;
 }
 
+/** A relationship kind a library adds (`-[uml.inherits]->`). */
+export interface RelationshipKindItem {
+  /** `alias.id`, what an arrow names. */
+  readonly ref: string;
+  readonly label: string;
+  readonly alias: string;
+  /**
+   * The multiplicities its ends offer, each with how a picker shows it (`1..*  one or more`): those
+   * its library draws in their own way (`endArrows`, er.relates' crow's feet). Absent for none.
+   */
+  readonly multiplicities?: readonly { readonly value: string; readonly label: string }[];
+}
+
+/** A notation a library declares (`notation er.chen` in a view): another way to draw its kinds. */
+export interface NotationItem {
+  /** `alias.name`, what `notation` names. */
+  readonly ref: string;
+  readonly label: string;
+  readonly description?: string;
+}
+
 export interface Palette {
   readonly items: readonly PaletteItem[];
+  /** The libraries' relationship kinds, which the palette does not show but an inspector offers. */
+  readonly relationshipKinds: readonly RelationshipKindItem[];
+  /** The libraries' notations, which a view picks. */
+  readonly notations: readonly NotationItem[];
   /** `use` lines whose library is not available, with why. */
   readonly unresolved: readonly { readonly spec: string; readonly message: string }[];
 }
@@ -263,6 +305,26 @@ export interface SessionEvents {
 /** Stops a listener. */
 export type Unsubscribe = () => void;
 
+/** One row of a scenario's steps panel: a step, or a frame, section or coregion line. */
+export interface StepRow {
+  readonly kind: 'step' | 'frame' | 'section' | 'coregion';
+  /** 0 for the scenario's own steps, one more inside each frame or coregion. */
+  readonly depth: number;
+  /** The row as one line of the language, without braces: `user -> web "Log in"`, `alt "ok"`. */
+  readonly text: string;
+  readonly canMoveUp: boolean;
+  readonly canMoveDown: boolean;
+}
+
+/** A choice of a steps panel's Add menu: the step it adds, naming the scenario's participants. */
+export interface StepTemplate {
+  readonly label: string;
+  readonly text: string;
+}
+
+/** What a steps panel does to a row. */
+export type StepEdit = 'insert' | 'replace' | 'remove' | 'moveUp' | 'moveDown';
+
 /**
  * An editing session: the text, its parse and the last layout of each view. Gestures turn into
  * minimal text updates; the session moves to the new text and tells its listeners, so panes can
@@ -297,6 +359,17 @@ export interface Session {
   /** A node turned `degrees` clockwise on the canvas: `rotate id D` (0 removes it). */
   rotate(viewId: string, id: string, degrees: number): SourceUpdate | undefined;
   /**
+   * Draws a line as a pair of connectors labelled `label` (`connector "A" a -> b`), replacing its
+   * routes; throws on an empty label or in a sequence view. Undefined when nothing changes.
+   */
+  drawAsConnectors(viewId: string, id: string, label: string): SourceUpdate | undefined;
+  /** Draws a line drawn as connectors as a line again. Undefined when nothing changes. */
+  drawAsLine(viewId: string, id: string): SourceUpdate | undefined;
+  /** The label of the line's connectors in the view; undefined when it is drawn as a line. */
+  connectorLabel(viewId: string, id: string): string | undefined;
+  /** A label no connector in the view has yet: A, B, … then A1, … */
+  freeConnectorLabel(viewId: string): string;
+  /**
    * Several elements dragged together by `offset`, as one change: boxes get `pin … at` where they
    * land, whatever the layout (in a fixed view an unpinned container whose drawn children all move
    * stays unpinned, and lines whose ends both move keep their bend points relative to them); ids
@@ -305,12 +378,17 @@ export interface Session {
    */
   move(viewId: string, ids: readonly string[], offset: Point): SourceUpdate | undefined;
   /**
-   * A relationship's bend points dragged in a `layout fixed` view: `route "id" via …`, keeping its
+   * A relationship's bend points dragged in a `layout fixed` view: `route name via …` or `route a -> b via …`, keeping its
    * `from` and `to`. No points and no `from`/`to` remove the route.
    */
   reroute(viewId: string, id: string, points: readonly Point[]): SourceUpdate | undefined;
   /** A standalone SVG document of a view. */
   exportSvg(viewId: string): string;
+  /**
+   * A view as a page of a draw.io or BPMN export, in its libraries' own drawing when its notation
+   * draws other elements and lines than the model's. Render the canvas's view again afterwards.
+   */
+  exportPage(viewId: string): ExportPage;
   connect(source: string, target: string, label?: string): SourceUpdate;
   /**
    * Moves one end of a relationship onto another element. `id` is the relationship's id
@@ -328,7 +406,7 @@ export interface Session {
   ): { id: string; update: SourceUpdate };
   remove(selection: Selection): SourceUpdate | undefined;
   /**
-   * An inspector's edit of a relationship: `relationship`'s label, technology, arrow, tags, style
+   * An inspector's edit of a relationship: `relationship`'s label, classifiers, arrow, tags, style
    * and properties (its id says which one), with `name` as its explicit id (`name = a -> b`), or
    * none for an id derived from its ends. A new name can renumber the derived ids of later lines
    * between the same elements; their routes follow. `id` is the relationship's id afterwards;
@@ -351,11 +429,18 @@ export interface Session {
    * What an inspector's edit of an element would refuse, field by field, without changing
    * anything, so the inspector can mark those fields while they are typed in: `element` with the
    * typed fields applied (its id still the one it has) and `localId` as typed in the Id field. A
-   * field (`id`, `kind`, `shape` or `style`) maps to why; `{}` when the edit applies.
+   * field (`id`, `kind`, `shape`, `style` or `facts`) maps to why; `{}` when the edit applies.
    */
   elementProblems(element: Element, localId: string): FieldProblems;
-  /** The same for a relationship (`name` and `style`), with `name` as `updateRelationship` takes it. */
+  /** The same for a relationship (`name`, `style` and `facts`), with `name` as `updateRelationship` takes it. */
   relationshipProblems(relationship: Relationship, name?: string): FieldProblems;
+  /**
+   * What the facts of element `id`'s kind take, for an inspector's Facts field: `trigger: none,
+   * message or timer; note: a text in quotes`; empty when the kind declares none.
+   */
+  elementFactsHint(id: string): string;
+  /** The same for relationship `id`: its kind's facts, or a plain line's library's. */
+  relationshipFactsHint(id: string): string;
   /**
    * The element whose name is written at `offset` (UTF-16, as the text editor counts), in its
    * declaration or in a reference to it (`shop` or `web` in `shop.web`); undefined elsewhere.
@@ -363,6 +448,21 @@ export interface Session {
   elementAt(offset: number): string | undefined;
   /** A free id for a new view: `view1`, `view2`, … */
   freshViewId(): string;
+  /** Whether an element is a port: its kind is `port`, or built on it here or in a library. */
+  isPort(id: string): boolean;
+  /**
+   * The alias a new `use` of library `name` gets, as the native apps' Add and the unknown-kind hint
+   * give it: its preferred alias (`fc` for `flowchart`, else its default), or `fc2`, `fc3`… when a
+   * `use` or a declared kind has the name, or an element, a named line or a scenario has it as its
+   * last name.
+   */
+  newLibraryAlias(name: string): string;
+  /**
+   * Where Add puts a new element of `kind` (drawn as a row, `er.attribute`) in view `view` while
+   * `selected` is the one element selected: into `selected` when the view draws it as a table (an
+   * entity), beside it (in its parent) when it is a row; undefined for the view's scope.
+   */
+  rowParent(view: string, kind: string, selected?: string): string | undefined;
   /**
    * Adds `view id { include * }` (`of scope` when given) after the other views. A text without
    * views has its implied `view default` written out first, so it stays. Throws when `id` is not
@@ -373,6 +473,24 @@ export interface Session {
   removeView(id: string): SourceUpdate;
   /** Gives a view a new id where it stands; undefined when the id stays. */
   renameView(id: string, to: string): SourceUpdate | undefined;
+  /**
+   * The steps panel of scenario `id`: its rows, top to bottom, and the Add menu's templates. Both
+   * are empty for an id that names no scenario.
+   */
+  scenarioSteps(id: string): { rows: StepRow[]; templates: StepTemplate[] };
+  /**
+   * A steps panel's edit of row `row` (undefined for none) of scenario `id`. `insert` adds `text`
+   * below the row (at the end without one); `replace` sets the row's text; `remove` takes it out
+   * with its steps; `moveUp` and `moveDown` move it one line of the outline. `row` is the row to
+   * select afterwards; `update` is undefined when nothing changed. Throws with the language's own
+   * message when the scenario would not read back, and when the text is not one step on one line.
+   */
+  editSteps(
+    id: string,
+    edit: StepEdit,
+    row: number | undefined,
+    text?: string,
+  ): { row: number | undefined; update: SourceUpdate | undefined };
   /** Draws library shapes again, after `addLibrary` made more libraries available. */
   refreshLibraries(): void;
   dispose(): void;
@@ -568,6 +686,13 @@ function wrapSession(
       decode<SourceUpdate | null>(live().fit(viewId, JSON.stringify(ids))) ?? undefined,
     rotate: (viewId, id, degrees) =>
       decode<SourceUpdate | null>(live().rotate(viewId, id, degrees)) ?? undefined,
+    drawAsConnectors: (viewId, id, label) =>
+      decode<SourceUpdate | null>(live().drawAsConnectors(viewId, id, label)) ?? undefined,
+    drawAsLine: (viewId, id) =>
+      decode<SourceUpdate | null>(live().drawAsLine(viewId, id)) ?? undefined,
+    connectorLabel: (viewId, id) =>
+      decode<string | null>(live().connectorLabel(viewId, id)) ?? undefined,
+    freeConnectorLabel: (viewId) => live().freeConnectorLabel(viewId),
     move: (viewId, ids, offset) =>
       decode<SourceUpdate | null>(live().move(viewId, JSON.stringify(ids), offset.x, offset.y)) ??
       undefined,
@@ -576,6 +701,7 @@ function wrapSession(
         live().reroute(viewId, id, JSON.stringify(points.map(({ x, y }) => ({ x, y })))),
       ) ?? undefined,
     exportSvg: (viewId) => decode<{ svg: string }>(live().exportSvg(viewId)).svg,
+    exportPage: (viewId) => decode<ExportPage>(live().exportPage(viewId)),
     connect: (source, target, label) =>
       decode<SourceUpdate>(live().connect(source, target, label ?? '')),
     reconnect: (id, end, element) =>
@@ -601,11 +727,24 @@ function wrapSession(
       decode<FieldProblems>(live().elementProblems(JSON.stringify(element), localId)),
     relationshipProblems: (relationship, name) =>
       decode<FieldProblems>(live().relationshipProblems(JSON.stringify(relationship), name ?? '')),
+    elementFactsHint: (id) => live().elementFactsHint(id),
+    relationshipFactsHint: (id) => live().relationshipFactsHint(id),
     elementAt: (offset) => live().elementAt(offset) || undefined,
     freshViewId: () => live().freshViewId(),
+    isPort: (id) => live().isPort(id),
+    newLibraryAlias: (name) => live().newLibraryAlias(name),
+    rowParent: (view, kind, selected) => live().rowParent(view, kind, selected ?? '') || undefined,
     addView: (id, scope) => decode<SourceUpdate>(live().addView(id, scope ?? '')),
     removeView: (id) => decode<SourceUpdate>(live().removeView(id)),
     renameView: (id, to) => decode<SourceUpdate | null>(live().renameView(id, to)) ?? undefined,
+    scenarioSteps: (id) =>
+      decode<{ rows: StepRow[]; templates: StepTemplate[] }>(live().scenarioSteps(id)),
+    editSteps: (id, edit, row, text = '') => {
+      const r = decode<{ row: number | null; update: SourceUpdate | null }>(
+        live().editSteps(id, edit, row ?? -1, text),
+      );
+      return { row: r.row ?? undefined, update: r.update ?? undefined };
+    },
     refreshLibraries: () => live().refreshLibraries(),
     dispose: () => {
       if (!disposed) raw.delete();

@@ -243,6 +243,7 @@ Napi::Value export_document(const Napi::CallbackInfo& info) {
     }
     const auto& done = std::get<dd::host::Exported>(exported);
     for (const auto& hint : done.ignored_hints) warnings.push_back(dd::host::hint_warning(hint));
+    for (const auto& note : done.notes) warnings.push_back(note);
     Napi::Array out = Napi::Array::New(env, 2);
     if (*format == Format::Png || *format == Format::Pdf)
       out.Set(0u, Napi::Buffer<char>::Copy(env, done.bytes.data(), done.bytes.size()));

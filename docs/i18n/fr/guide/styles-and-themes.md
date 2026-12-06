@@ -5,7 +5,7 @@ L’apparence d’un diagramme provient de trois sources. Le **thème** définit
 ```
 theme brand extends dark {
   background "#101418"
-  node person { fill "#08427b" stroke "#052e56" text "#ffffff" }
+  style person { fill "#08427b" stroke "#052e56" fontColor "#ffffff" }
 }
 
 theme brand
@@ -14,7 +14,7 @@ style container {
   fill "#438dd5"
 }
 style tag "external" { fill "#999999" dashed true }
-style relationship tag "async" { dashed true }
+style relationship tag "legacy" { dashed true }
 ```
 
 La [référence du DSL](../dsl.md#styles-et-thèmes) recense tous les sélecteurs et toutes les clés. Ce chapitre explique comment les modifier depuis le canevas : vous pouvez tout régler sans quitter le diagramme et chaque modification se retrouve dans votre texte.
@@ -49,7 +49,7 @@ Chaque ligne contient un sélecteur, deux-points, puis les clés au format du ch
 
 Modifier ce champ change l’apparence de **tous** les éléments auxquels le bloc s’applique, pas seulement de la sélection : c’est le but. Pour ne changer que cet élément, utilisez plutôt son champ Style.
 
-Le champ accepte uniquement les sélecteurs qui s’appliquent à l’élément sélectionné : son type, ses étiquettes, son type et une de ses étiquettes, ou `*`. Une ligne visant un autre type ou les relations est refusée avec un message dans la ligne d’état. Pour les modifier, désélectionnez tout (voir ci-dessous).
+Le champ accepte uniquement les sélecteurs qui s’appliquent à l’élément sélectionné : son type, son identifiant, ses étiquettes, son type ou son identifiant et une de ses étiquettes, ou `*`. Une ligne avec son identifiant (`shop.db: fill=#fee2e2`) ne modifie que cet élément ; une clé `shape` donne sa forme. Une ligne visant un autre type ou les relations est refusée avec un message dans la ligne d’état. Pour les modifier, désélectionnez tout (voir ci-dessous).
 
 ## Thème et styles du document
 
@@ -57,7 +57,7 @@ Cliquez sur une zone vide du canevas. Tant que rien n’est sélectionné, le pa
 
 - **Theme** : l’instruction `theme` du document. Saisissez un thème intégré (par exemple `default`, `dark`, `ocean`), le nom d’un thème déclaré ou un thème de bibliothèque (`acme.corporate`). Vider le champ supprime l’instruction.
 - **This view’s theme** : le `theme` de la vue active, qui remplace celui du document uniquement pour cette vue. Un champ vide signifie que la vue utilise le thème du document.
-- **Style blocks** : tous les blocs de style du document, y compris ceux des relations comme `relationship tag "async": dashed=1`, un par ligne comme ci-dessus.
+- **Style blocks** : tous les blocs de style du document, y compris ceux des relations comme `relationship tag "legacy": dashed=1`, un par ligne comme ci-dessus.
 
 ### Créer votre propre thème
 
@@ -72,8 +72,8 @@ theme night
 Quand la vue est dessinée avec un thème déclaré dans le document, le panneau affiche sa section, **Theme night**, avec trois champs supplémentaires :
 
 - **Extends** : le thème de départ. Un champ vide signifie `default`.
-- **Theme keys** : une paire `key=value` par ligne : `background`, `fontFamily`, `fontSize`, `edge`, `edgeText`, `boundary` et les autres clés énumérées dans la [référence du DSL](../dsl.md#vos-propres-thèmes).
-- **Node colours** : un type par ligne avec ses clés `fill`, `stroke` et `text` : `person: fill=#08427b;stroke=#052e56;text=#ffffff`. `default` couvre tout type sans entrée propre ; `external`, tout élément portant l’étiquette `external`. Le `text` d’une personne ne colore son nom que lorsqu’une `shape` la représente comme un bloc rempli. Pour le bonhomme bâton, le nom repose sur le canevas et prend la couleur `labelText`.
+- **Theme keys** : une paire `key=value` par ligne : `background`, `fontFamily`, `fontSize`, `boundary` et les autres clés énumérées dans la [référence du DSL](../dsl.md#vos-propres-thèmes).
+- **Rules** : les règles `style` du thème, en liste comme les blocs de style ci-dessus : un sélecteur (`*`, un type, une étiquette, `relationship`, un type de relation) et ses clés dans l’éditeur de style. Une règle de thème nomme des types et des étiquettes, pas un élément ni un trait, et ne fixe aucune forme. Le `fontColor` d’une personne ne colore son nom que lorsqu’une `shape` la représente comme un bloc rempli. Une étiquette hors de sa forme (celle d’un bonhomme bâton, d’un acteur ou sous une icône) repose sur le canevas et prend la couleur `labelText`.
 
 Les thèmes intégrés ou de bibliothèque ne sont pas modifiables sur place : créez votre propre thème qui en dérive.
 
@@ -82,17 +82,17 @@ Les thèmes intégrés ou de bibliothèque ne sont pas modifiables sur place : c
 Ces applications présentent les champs sous forme de commandes qui écrivent le même texte :
 
 - **Theme**, **This view’s theme** et **Extends** sont des listes modifiables contenant les thèmes intégrés, ceux de vos bibliothèques et ceux déclarés dans le document. Vous pouvez aussi saisir un nouveau nom.
-- **Style blocks** est une liste avec une ligne par bloc. Choisissez ou saisissez son sélecteur (`*`, `relationship`, un type, `tag "external"`, `relationship tag "async"`). Dépliez la ligne avec le triangle pour modifier ses clés dans le même éditeur de style que celui de l’inspecteur d’élément ; − supprime la ligne. **Add style block** ajoute une ligne.
-- **Theme keys** propose un bouton de couleur pour chaque clé de couleur (`background`, `edge`, `boundary`, etc.) et un champ de texte pour `fontFamily` et les tailles de police. Les boutons proposent la même palette prédéfinie que l’inspecteur, avec Custom… pour toute autre couleur. Le × à côté d’un bouton retire la clé : le thème reprend alors la valeur du thème dont il dérive. Les clés non affichées dans le panneau sont conservées.
-- **Node colours** présente une ligne par type avec les boutons de couleur Fill, Line et Text. Choisissez un type et cliquez sur Add pour ajouter une ligne ; elle est écrite dès qu’une couleur lui est attribuée.
+- **Style blocks** est une liste avec une ligne par bloc. Choisissez ou saisissez son sélecteur (`*`, `relationship`, un type, `relationship async`, `tag "external"`, `relationship tag "legacy"`). Dépliez la ligne avec le triangle pour modifier ses clés dans le même éditeur de style que celui de l’inspecteur d’élément ; − supprime la ligne. **Add style block** ajoute une ligne.
+- **Theme keys** propose un bouton de couleur pour chaque clé de couleur (`background`, `boundary`, etc.) et un champ de texte pour `fontFamily` et les tailles de police. Les boutons proposent la même palette prédéfinie que l’inspecteur, avec Custom… pour toute autre couleur. Le × à côté d’un bouton retire la clé : le thème reprend alors la valeur du thème dont il dérive. Les clés non affichées dans le panneau sont conservées.
+- **Rules** est une liste comme Style blocks, une ligne par règle du thème : choisissez ou saisissez son sélecteur, puis ouvrez la ligne pour modifier ses clés dans l’éditeur de style, qui omet `shape`.
 
 Dans l’application web, les champs de thème suggèrent les thèmes intégrés et ceux déclarés dans le document ; le triangle d’un bloc de style le replie en un résumé de ses clés sur une ligne.
 
-Dans l’application Linux (GTK), Theme, This view’s theme et Extends sont des champs avec un ▾ qui liste les thèmes. Style blocks présente une liste de blocs dont le ▸ ouvre l’éditeur de style. Theme keys et Node colours proposent des boutons de couleur.
+Dans l’application Linux (GTK), Theme, This view’s theme et Extends sont des champs avec un ▾ qui liste les thèmes. Style blocks et Rules présentent des listes de blocs dont le ▸ ouvre l’éditeur de style. Theme keys propose des boutons de couleur.
 
 ## Appliquer une modification
 
-Les champs fonctionnent comme dans l’inspecteur d’élément : après une modification, appuyez sur Entrée ou quittez le champ pour la valider ; Échap rétablit sa valeur. Les champs multilignes (Shared styles, Style blocks, Theme keys, Node colours) se valident quand vous les quittez, ou avec ⌘Entrée / Ctrl+Entrée dans l’application web. Sur macOS, Entrée valide Shared styles et ⌥Entrée commence une nouvelle ligne. Dans les deux applications, les commandes de thème et de styles appliquent immédiatement un choix ou une couleur sélectionnée.
+Les champs fonctionnent comme dans l’inspecteur d’élément : après une modification, appuyez sur Entrée ou quittez le champ pour la valider ; Échap rétablit sa valeur. Les champs multilignes (Shared styles, Style blocks, Theme keys, Rules) se valident quand vous les quittez, ou avec ⌘Entrée / Ctrl+Entrée dans l’application web. Sur macOS, Entrée valide Shared styles et ⌥Entrée commence une nouvelle ligne. Dans les deux applications, les commandes de thème et de styles appliquent immédiatement un choix ou une couleur sélectionnée.
 
 Chaque modification forme une seule étape d’annulation partagée avec l’éditeur de texte : ⌘Z l’annule de chaque côté.
 

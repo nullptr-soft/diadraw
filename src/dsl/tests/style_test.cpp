@@ -50,7 +50,7 @@ style tag "external" {
 }
 
 style relationship tag "async" {
-  dashed 1
+  dashed true
   endArrow open
 }
 
@@ -89,6 +89,7 @@ std::vector<std::string> messages(const dsl::ParseResult& r) {
 }
 
 using dd::test::render;
+using dd::test::theme_node;
 
 using dd::test::item_svg;
 
@@ -167,8 +168,8 @@ TEST(Styles, PrintsCanonicallyAndRoundTrips) {
   auto r = dsl::parse(kStyled);
   std::string printed = dsl::print(r.model);
   EXPECT_EQ(printed.rfind("theme dark\n\nstyle * {\n  fontSize 14\n}\n\nstyle container {\n", 0), 0u) << printed;
-  EXPECT_TRUE(has(printed, "style tag \"external\" {\n  fill \"#999999\"\n  dashed 1\n}"));
-  EXPECT_TRUE(has(printed, "style relationship tag \"async\" {\n  dashed 1\n  endArrow open\n}"));
+  EXPECT_TRUE(has(printed, "style tag \"external\" {\n  fill \"#999999\"\n  dashed true\n}"));
+  EXPECT_TRUE(has(printed, "style relationship tag \"async\" {\n  dashed true\n  endArrow open\n}"));
   EXPECT_TRUE(has(printed, "  layout fixed direction down\n  theme default\n"));
   auto again = dsl::parse(printed);
   EXPECT_TRUE(again.diagnostics.empty());
@@ -200,7 +201,7 @@ style tag "hot" { fill "#ff0000" }
 model {
   a = process "A"
   b = process "B" tag "hot"
-  c = process "C" tag "hot" style "fill=#00ff00"
+  c = process "C" tag "hot" style "fill=#00ff00" prop "drawio.id" "d1"
   d = decision "D"
 }
 )");
@@ -248,9 +249,9 @@ TEST(Styles, RelationshipEndsHaveTheirOwnShapes) {
   b = process "B"
   c = process "C"
   d = process "D"
-  a -> b style "startArrow=ERmandOne;endArrow=ERzeroToMany"
-  a -> c style "endArrow=cross;startArrow=halfCircle"
-  a -> d style "endArrow=box;endFill=0"
+  a -> b style "startArrow=ERmandOne;endArrow=ERzeroToMany" prop "drawio.id" "d2"
+  a -> c style "endArrow=cross;startArrow=halfCircle" prop "drawio.id" "d3"
+  a -> d style "endArrow=box;endFill=0" prop "drawio.id" "d4"
 }
 view v {
   include *
@@ -314,10 +315,10 @@ TEST(Styles, RelationshipLineStyles) {
   c = process "C"
   d = process "D"
   e = process "E"
-  a -> b style "curved=1"
-  a -> c style "rounded=1"
-  a -> d style "double=1;strokeWidth=2"
-  a -> e style "dashed=1;dashPattern=1 3"
+  a -> b style "curved=1" prop "drawio.id" "d5"
+  a -> c style "rounded=1" prop "drawio.id" "d6"
+  a -> d style "double=1;strokeWidth=2" prop "drawio.id" "d7"
+  a -> e style "dashed=1;dashPattern=1 3" prop "drawio.id" "d8"
 }
 view v {
   include *
@@ -327,8 +328,8 @@ view v {
   pin c at 300, 200
   pin d at 300, 0
   pin e at 300, 300
-  route "a->b" via 150, 30 150, 130
-  route "a->c" via 150, 30 150, 230
+  route a -> b via 150, 30 150, 130
+  route a -> c via 150, 30 150, 230
 }
 )");
   std::string svg = render(r.model, "v");
@@ -346,13 +347,13 @@ view v {
 
 TEST(Styles, ElementOutlinesTakeADashPattern) {
   auto r = dsl::parse(R"(model {
-  a = process "A" style "dashed=1;dashPattern=1 3"
-  b = process "B" style "dashed=1"
-  c = process "C" style "dashPattern=1 3"
+  a = process "A" style "dashed=1;dashPattern=1 3" prop "drawio.id" "d9"
+  b = process "B" style "dashed=1" prop "drawio.id" "d10"
+  c = process "C" style "dashPattern=1 3" prop "drawio.id" "d11"
 }
 view v {
   include *
-  box frame around a b style "dashPattern=8 3 1 3"
+  box frame around a b { dashPattern "8 3 1 3" }
 }
 )");
   std::string svg = render(r.model, "v");
@@ -378,7 +379,7 @@ view v {
   pin a at 0, 0
   pin b at 300, 200
   pin c at 300, 0
-  route "a->b" via 150, 30 150, 30 150, 230
+  route a -> b via 150, 30 150, 30 150, 230
 }
 )");
   std::string svg = render(r.model, "v");
@@ -522,8 +523,13 @@ TEST(Styles, BuiltInThemesKeepTextReadable) {
     // `edge` is also the ink of sequence frame, separator and `ref` labels on the background.
     EXPECT_GE(contrast(t.edge, t.background), 4.5) << t.edge << " on " << t.background;
     EXPECT_GE(contrast(t.edge, t.divider_fill), 4.5) << "divider label " << t.edge << " on " << t.divider_fill;
-    for (const auto& [kind, n] : t.nodes) EXPECT_GE(contrast(n.text, n.fill), 4.5) << kind;
-    EXPECT_GE(contrast(t.external.text, t.external.fill), 4.5) << "external";
+    for (const auto& rule : t.rules) {
+      if (rule.target != StyleTarget::Elements) continue;
+      std::vector<std::string> tags;
+      if (rule.tag) tags.push_back(*rule.tag);
+      const NodeStyle n = theme_node(t, rule.kind.value_or(""), tags);
+      EXPECT_GE(contrast(n.text, n.fill), 4.5) << rule.kind.value_or("*") << " " << rule.tag.value_or("");
+    }
   }
 }
 
@@ -567,13 +573,15 @@ namespace {
 
 const char* const kBrand = R"(theme brand extends dark {
   background "#101418"
-  edge "#9aa5b1"
   fontSize 14
-  node person {
-    fill "#08427b"
-    text "#ffffff"
+  style relationship {
+    stroke "#9aa5b1"
   }
-  node external {
+  style person {
+    fill "#08427b"
+    fontColor "#ffffff"
+  }
+  style tag "external" {
     fill "#444444"
   }
 }
@@ -610,8 +618,9 @@ view paper {
 library::LibrarySet brand_library() {
   auto bundle = Json::parse(R"({"format":"diadraw-library","formatVersion":1,"name":"acme-brand","version":"1.0.0",
     "license":"MIT","themes":{
-      "base":{"extends":"mono","edge":"#123456"},
-      "corporate":{"extends":"base","background":"#fafafa","nodes":{"system":{"fill":"#aa0000","text":"#ffffff"}}}}})");
+      "base":{"extends":"mono","rules":[{"target":"relationships","style":{"stroke":"#123456"}}]},
+      "corporate":{"extends":"base","background":"#fafafa",
+                   "rules":[{"kind":"system","style":{"fill":"#aa0000","fontColor":"#ffffff"}}]}}})");
   return library::LibrarySet({{{"acme-brand", "^1", "acme"}, std::make_shared<const Json>(*bundle)}});
 }
 
@@ -626,12 +635,12 @@ TEST(Themes, DeclaresThemesAndPicksThem) {
   EXPECT_EQ(brand.base, "dark");
   EXPECT_EQ(*brand.values.find("background"), "#101418");
   EXPECT_EQ(*brand.values.find("fontSize"), "14");
-  ASSERT_EQ(brand.nodes.size(), 2u);
-  EXPECT_EQ(brand.nodes[0].first, "person");
-  EXPECT_EQ(*brand.nodes[0].second.find("fill"), "#08427b");
+  ASSERT_EQ(brand.rules.size(), 3u);
+  EXPECT_EQ(brand.rules[1].kind, std::optional<std::string>("person"));
+  EXPECT_EQ(*brand.rules[1].style.find("fill"), "#08427b");
   EXPECT_EQ(r.model.theme, "brand");
   ASSERT_EQ(r.source_map.themes.size(), 2u);
-  EXPECT_EQ(r.source_map.themes[0].nodes.size(), 2u);
+  EXPECT_EQ(r.source_map.themes[0].rules.size(), 3u);
 
   auto t = resolve_theme("print", r.model.themes);
   ASSERT_TRUE(t);
@@ -639,9 +648,9 @@ TEST(Themes, DeclaresThemesAndPicksThem) {
   EXPECT_EQ(t->background, "#ffffff");               // its own
   EXPECT_EQ(t->edge, "#9aa5b1");                     // from brand
   EXPECT_EQ(t->edge_text, "#cbd5e1");                // from dark
-  EXPECT_EQ(t->nodes.at("person").fill, "#08427b");
-  EXPECT_EQ(t->nodes.at("person").stroke, "#60a5fa");  // the rest of dark's person
-  EXPECT_EQ(t->external.fill, "#444444");
+  EXPECT_EQ(theme_node(*t, "person").fill, "#08427b");
+  EXPECT_EQ(theme_node(*t, "person").stroke, "#60a5fa");  // the rest of dark's person
+  EXPECT_EQ(theme_node(*t, "system", {"external"}).fill, "#444444");
   EXPECT_EQ(t->font_size, 14);
   EXPECT_FALSE(resolve_theme("nope", r.model.themes));
 }
@@ -665,8 +674,9 @@ TEST(Themes, RenderDeclaredThemesAndMeasureInTheirFontSize) {
 TEST(Themes, PrintsAndRoundTripsDeclarations) {
   auto r = dsl::parse(kBrand);
   std::string printed = dsl::print(r.model);
-  EXPECT_EQ(printed.rfind("theme brand extends dark {\n  background \"#101418\"\n  edge \"#9aa5b1\"\n  fontSize 14\n"
-                          "  node person {\n    fill \"#08427b\"\n    text \"#ffffff\"\n  }\n",
+  EXPECT_EQ(printed.rfind("theme brand extends dark {\n  background \"#101418\"\n  fontSize 14\n"
+                          "  style relationship {\n    stroke \"#9aa5b1\"\n  }\n"
+                          "  style person {\n    fill \"#08427b\"\n    fontColor \"#ffffff\"\n  }\n",
                           0),
             0u)
       << printed;
@@ -682,7 +692,7 @@ TEST(Themes, PrintsAndRoundTripsDeclarations) {
 TEST(Themes, ReportsBadDeclarations) {
   auto r = dsl::parse(R"(theme dark { background "#000" }
 theme a extends b { background "#111" }
-theme b extends a { edgeColour "#222" node person { glow "#333" } }
+theme b extends a { edgeColour "#222" style person { glow "#333" } }
 theme b { }
 theme c extends nowhere { }
 theme x.y
@@ -692,7 +702,7 @@ theme x.y
   EXPECT_TRUE(contains(m, "Theme \"a\" extends itself"));
   EXPECT_TRUE(contains(m, "Theme \"b\" extends itself"));
   EXPECT_TRUE(contains(m, "Unknown theme key \"edgeColour\""));
-  EXPECT_TRUE(contains(m, "Unknown theme node key \"glow\""));
+
   EXPECT_TRUE(contains(m, "Theme \"b\" is already declared"));
   EXPECT_TRUE(contains(m, "Unknown theme \"nowhere\" (themes: " + built_in_list() + ", a, b, c)"));
   EXPECT_TRUE(contains(m, "Unknown theme \"x.y\" (themes: " + built_in_list() + ", a, b, c)"));
@@ -707,9 +717,9 @@ TEST(Themes, ALibraryThemeExtendsItsOwnThemeOverABuiltInOfTheSameName) {
   // Written before `ocean` was built in: its `deep` must keep extending the library's own `ocean`.
   auto bundle = Json::parse(R"({"format":"diadraw-library","formatVersion":1,"name":"sea","version":"1.0.0",
     "license":"MIT","themes":{
-      "ocean":{"edge":"#010203"},
+      "ocean":{"rules":[{"target":"relationships","style":{"stroke":"#010203"}}]},
       "deep":{"extends":"ocean","background":"#000000"},
-      "dark":{"extends":"dark","edge":"#040506"},
+      "dark":{"extends":"dark","rules":[{"target":"relationships","style":{"stroke":"#040506"}}]},
       "night":{"extends":"midnight"},
       "dusk":{"extends":"dark"}}})");
   library::LibrarySet lib({{{"sea", "^1", "sea"}, std::make_shared<const Json>(*bundle)}});
@@ -738,7 +748,7 @@ TEST(Themes, ComeFromLibraries) {
   EXPECT_EQ(t->background, "#fafafa");
   EXPECT_EQ(t->edge, "#123456");                     // from acme.base
   EXPECT_EQ(t->edge_text, "#333333");                // from mono
-  EXPECT_EQ(t->nodes.at("system").fill, "#aa0000");
+  EXPECT_EQ(theme_node(*t, "system").fill, "#aa0000");
 
   Model model = with_default_view(r.model);
   auto view = dd::test::ok(resolve_view(model, kDefaultViewId));
@@ -752,7 +762,7 @@ TEST(Themes, ComeFromLibraries) {
   EXPECT_TRUE(has(render_svg(view, geometry), "fill=\"#ffffff\"/>"));
 
   // A document theme can extend a library theme.
-  auto ext = dsl::parse("use \"acme-brand@^1\" as acme\ntheme mine extends acme.corporate { edge \"#00ff00\" }\n");
+  auto ext = dsl::parse("use \"acme-brand@^1\" as acme\ntheme mine extends acme.corporate { style relationship { stroke \"#00ff00\" } }\n");
   EXPECT_TRUE(ext.diagnostics.empty());
   auto mine = resolve_theme("mine", ext.model.themes, lib.theme_resolver());
   ASSERT_TRUE(mine);
@@ -760,13 +770,17 @@ TEST(Themes, ComeFromLibraries) {
   EXPECT_EQ(mine->background, "#fafafa");
 
   auto manifest = Json::parse(R"({"name":"acme-brand","version":"1.0.0","license":"MIT",
-    "themes":{"ok":{"extends":"dark","background":"#000","nodes":{"person":{"fill":"#111"}}},
-              "9bad":{},"odd":{"glow":"#fff","nodes":{"person":"red"}}}})");
+    "themes":{"ok":{"extends":"dark","background":"#000","rules":[{"kind":"person","style":{"fill":"#111"}}]},
+              "9bad":{},"odd":{"glow":"#fff","rules":["red",{"kind":1,"target":"lines","colour":"red"}]}}})");
   std::vector<std::string> issues;
   for (const auto& i : library::validate_manifest(*manifest)) issues.push_back((i.error ? "E " : "W ") + i.message);
   EXPECT_TRUE(contains(issues, "E Theme name \"9bad\" is not an identifier"));
   EXPECT_TRUE(contains(issues, "W Unknown theme key \"glow\""));
-  EXPECT_TRUE(contains(issues, "E A theme node is an object of fill, stroke and text"));
+  EXPECT_TRUE(contains(issues, "E A theme's rule is an object of target, kind, tag and style"));
+  EXPECT_TRUE(contains(issues, "E A rule's target is \"elements\" or \"relationships\""));
+  EXPECT_TRUE(contains(issues, "E A rule's kind is a string"));
+  EXPECT_TRUE(contains(issues, "W Unknown rule key \"colour\""));
+  EXPECT_EQ(issues.size(), 6u) << testing::PrintToString(issues);
 }
 
 TEST(Themes, CompletesDeclaredAndLibraryThemesAndThemeKeys) {
@@ -784,11 +798,16 @@ TEST(Themes, CompletesDeclaredAndLibraryThemesAndThemeKeys) {
   EXPECT_TRUE(contains(at_marker("theme brand extends | { }\n"), "mono"));
   auto keys = at_marker("theme brand {\n  |\n}\n");
   EXPECT_TRUE(contains(keys, "background"));
-  EXPECT_TRUE(contains(keys, "node"));
-  auto kinds = at_marker("theme brand {\n  node |\n}\n");
-  EXPECT_TRUE(contains(kinds, "external"));
+  EXPECT_TRUE(contains(keys, "style"));
+  EXPECT_FALSE(contains(keys, "node"));
+  // A rule's selector names kinds and tags, not the document's elements.
+  auto kinds = at_marker("theme brand {\n  style |\n}\nmodel {\n  shop = system\n}\n");
   EXPECT_TRUE(contains(kinds, "person"));
-  EXPECT_EQ(at_marker("theme brand {\n  node person {\n    |\n  }\n}\n"), (std::vector<std::string>{"fill", "stroke", "text"}));
+  EXPECT_TRUE(contains(kinds, "relationship"));
+  EXPECT_FALSE(contains(kinds, "shop"));
+  auto rule_keys = at_marker("theme brand {\n  style person {\n    |\n  }\n}\n");
+  EXPECT_TRUE(contains(rule_keys, "fill"));
+  EXPECT_FALSE(contains(rule_keys, "shape"));
 }
 
 // The actor's head is draw.io's umlActor proportion: a quarter of the height, at most half the width.
@@ -836,10 +855,11 @@ double feet_y(const std::string& node) {
   return std::stod(node.substr(comma + 1, d_end - comma - 1));
 }
 
-constexpr const char* kPeople = R"(model {
-  u = person "User" tech "Browser"
+constexpr const char* kPeople = R"(style odd { shape foo }
+model {
+  u = person "User" classifier "Browser"
   x = person "Partner" tag "external"
-  odd = person "Odd" shape foo
+  odd = person "Odd"
 }
 view v {
   include *
@@ -848,7 +868,7 @@ view v {
 
 }  // namespace
 
-// The box holds the figure and, under it, the name and technology, all inside the box and in the
+// The box holds the figure and, under it, the name and classifiers, all inside the box and in the
 // theme's label colour, since they sit on the canvas rather than on a fill.
 TEST(Styles, PersonLabelSitsUnderTheFigureInsideTheBox) {
   auto r = dsl::parse(kPeople);
@@ -871,13 +891,14 @@ TEST(Styles, PersonLabelSitsUnderTheFigureInsideTheBox) {
   EXPECT_TRUE(has(item_svg(svg, "dd-node", "u"), ">[Browser]<"));
 }
 
-// A style's fontColor picks the stick figure's label colour; a theme's `node person { text }` is
+// A style's fontColor picks the stick figure's label colour; a theme's `style person { fontColor }` is
 // for a person drawn as a filled box, so the default theme keeps white text on its navy fill.
 TEST(Styles, PersonLabelColours) {
-  auto r = dsl::parse("theme brand {\n  node person { text \"#00aa00\" }\n}\n"
+  auto r = dsl::parse("theme brand {\n  style person { fontColor \"#00aa00\" }\n}\n"
                       "style tag \"red\" {\n  fontColor \"#ff0000\"\n}\n"
+                      "style b { shape rect }\n"
                       "model {\n  u = person \"User\"\n  w = person \"Red\" tag \"red\"\n"
-                      "  b = person \"Boxed\" shape rect\n}\n"
+                      "  b = person \"Boxed\"\n}\n"
                       "view v {\n  include *\n}\nview branded {\n  include *\n  theme brand\n}\n");
   ASSERT_TRUE(r.diagnostics.empty());
   std::string svg = render(r.model, "v");
@@ -900,11 +921,25 @@ TEST(Styles, PersonInAShortBoxKeepsHalfForTheFigure) {
 
 // A person whose style puts the label outside keeps the figure across the whole box.
 TEST(Styles, PersonWithAnOutsideLabelFillsItsBoxWithTheFigure) {
-  auto r = dsl::parse("model {\n  u = person \"User\" style \"labelPosition=right\"\n}\nview v {\n  include *\n}\n");
+  // draw.io's key, read from an imported person's own style.
+  auto r = dsl::parse(
+      "model {\n  u = person \"User\" style \"labelPosition=right\" prop \"drawio.id\" \"u\"\n}\nview v {\n  include *\n}\n");
   ASSERT_TRUE(r.diagnostics.empty());
   std::string node = item_svg(render(r.model, "v"), "dd-node", "u");
   EXPECT_FALSE(has(node, "pointer-events=\"all\"/>")) << node;  // not the person-with-label path
   EXPECT_TRUE(has(node, ">User<")) << node;
+}
+
+// Layout cannot see style blocks, so whether a person is a stick figure is decided as layout
+// measured it: a style block that puts the label below draws the box layout sized.
+TEST(Styles, AStyleBlockDoesNotTurnAPersonIntoAFigureLayoutDidNotSize) {
+  Model model = test::parsed_model(R"(model {
+  ceo = person "Chief executive" description "Runs the company"
+}
+style ceo { verticalLabelPosition bottom }
+)");
+  std::string node = item_svg(test::render_with_libraries(model, "default"), "dd-node", "ceo");
+  EXPECT_TRUE(has(node, "Runs the company")) << node;
 }
 
 // A multi-line name sizes the box by its widest line, and render keeps each line whole.
@@ -927,7 +962,7 @@ TEST(Styles, PersonBoxFitsTheWidestLineOfItsName) {
 
 TEST(Descriptions, AreDrawnUnderTheNameAndTechInSmallType) {
   auto parsed = dsl::parse(R"(model {
-  web = container "Web" tech "React" description """
+  web = container "Web" classifier "React" description """
     Lists products.
 
     Takes orders.
@@ -1006,11 +1041,14 @@ TEST(Descriptions, DrawingsShowThemUnderneathUnlessStyled) {
 }
 
 TEST(Descriptions, CirclesShowTheNameOnly) {
-  auto parsed = dsl::parse("model {\n  c = process \"Hub\" shape circle description \"Routes every request\"\n}\nview v { include * }\n");
+  auto parsed = dsl::parse(
+      "style c { shape circle }\nmodel {\n  c = process \"Hub\" description \"Routes every request\"\n}\nview v { include * }\n");
   ASSERT_TRUE(parsed.diagnostics.empty());
-  Element bare = *parsed.model.elements.find("c");
+  Element drawn = *parsed.model.elements.find("c");
+  apply_rule_shape(parsed.model.styles, drawn);  // as resolving the view does
+  Element bare = drawn;
   bare.description.reset();
-  EXPECT_EQ(create_measure().node(*parsed.model.elements.find("c")).width, create_measure().node(bare).width);
+  EXPECT_EQ(create_measure().node(drawn).width, create_measure().node(bare).width);
   EXPECT_FALSE(has(render(parsed.model, "v"), "Routes every request"));
 }
 
@@ -1036,23 +1074,23 @@ TEST(Descriptions, OutsideLabelsAreSizedAsBefore) {
 
 TEST(Descriptions, StayInsideTheBoxTheyAreMeasuredFor) {
   auto parsed = dsl::parse(R"(model {
-  r = container "Box" tech "Go" description "Takes orders from the shop and passes them on to fulfilment"
-  e = process "Oval" shape ellipse description "An ellipse with a long description that should wrap at three quarters"
-  h = process "Rhombus" shape rhombus description "A rhombus with a description"
-  n = decision "Is the customer eligible for an expedited refund?" tech "Rules" description "x0\nx1\nx2\nx3"
-  m = process "Many" shape ellipse tech "Go" description "a\nb\nc\nd\ne\nf\ng\nh"
+  r = container "Box" classifier "Go" description "Takes orders from the shop and passes them on to fulfilment"
+  e = process "Oval" shape ellipse description "An ellipse with a long description that should wrap at three quarters" prop "drawio.id" "d12"
+  h = process "Rhombus" shape rhombus description "A rhombus with a description" prop "drawio.id" "d13"
+  n = decision "Is the customer eligible for an expedited refund?" classifier "Rules" description "x0\nx1\nx2\nx3"
+  m = process "Many" shape ellipse classifier "Go" description "a\nb\nc\nd\ne\nf\ng\nh" prop "drawio.id" "d14"
   q = person "One\nTwo\nThree"
   d = decision "Approve refund?" description """
     Over 100 needs a manager.
     Under 100 is automatic.
     Fraud flags always stop.
   """
-  p = person "Shopper" tech "Browser" description """
+  p = person "Shopper" classifier "Browser" description """
     Buys things.
 
     Pays by card.
   """
-  c = container "DB" shape cylinder description "Orders and their lines, kept for two years"
+  c = database "DB" description "Orders and their lines, kept for two years"
 }
 view v { include * }
 )");

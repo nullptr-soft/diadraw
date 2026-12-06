@@ -107,8 +107,11 @@ NSMenu* build_menu() {
   // selected on the canvas.
   unichar f2 = NSF2FunctionKey;
   [edit addItem:item(@"Rename Element…", @selector(renameElement:), [NSString stringWithCharacters:&f2 length:1], 0)];
+  [edit addItem:item(@"Add Port", @selector(addPort:), @"")];
   [edit addItem:item(@"Size to Fit Content", @selector(fitToContent:), @"=",
                      NSEventModifierFlagCommand | NSEventModifierFlagOption)];
+  [edit addItem:item(@"Draw as Connectors…", @selector(drawAsConnectors:), @"")];
+  [edit addItem:item(@"Draw as Line", @selector(drawAsLine:), @"")];
   [edit addItem:NSMenuItem.separatorItem];
   // The text: Format Document (⇧⌥F, as in VS Code and the web app) and its one setting.
   [edit addItem:item(@"Format Document", @selector(formatDocument:), @"f",
@@ -133,6 +136,7 @@ NSMenu* build_menu() {
   [view addItem:item(@"New View…", @selector(newView:), @"n", NSEventModifierFlagCommand | NSEventModifierFlagOption)];
   [view addItem:item(@"Rename View…", @selector(renameView:), @"")];
   [view addItem:item(@"Remove View", @selector(removeView:), @"")];
+  [view addItem:item(@"Open Inside", @selector(openInside:), @"")];
   [view addItem:NSMenuItem.separatorItem];
   [view addItem:item(@"Show Grid", @selector(toggleGrid:), @"'")];
   NSMenuItem* sizeTop = [[NSMenuItem alloc] initWithTitle:@"Grid Size" action:nil keyEquivalent:@""];

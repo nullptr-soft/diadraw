@@ -18,7 +18,7 @@ enum class TokenKind {
   Operator,    ///< arrows and `=`
   Bracket,     ///< `{` and `}`
   Keyword,
-  Kind,        ///< the element kind after `name =`
+  Kind,        ///< the element kind after `name =`, or the kind in an arrow (`-[uml.inherits]->`)
   Definition,  ///< a name being declared (`name =`)
   Name,        ///< any other identifier
 };
