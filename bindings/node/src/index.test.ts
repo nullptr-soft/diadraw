@@ -61,7 +61,7 @@ describe('@diadraw/node', () => {
     process.on('warning', listener);
     try {
       // c4 is built in, so it resolves offline; the shape it does not have is warned about.
-      const source = 'use "c4@^1" as c4\nmodel {\n  a = system shape c4.nosuch\n}\n';
+      const source = 'use "c4@^1" as c4\nmodel {\n  a = system\n}\nstyle a { shape c4.nosuch }\n';
       renderSvg(source);
       renderSvg(parse(source).model);
       // Process warnings are emitted on the next tick.

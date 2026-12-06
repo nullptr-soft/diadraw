@@ -62,6 +62,7 @@ if(DIADRAW_BUILD_TESTS)
                folding notation ports connectors flowchart uml steps er er-inspector)
     add_test(NAME gtk_${name}
              COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/../shell-tests/run.sh" "$<TARGET_FILE:diadraw_gtk>" ${name})
-    set_tests_properties(gtk_${name} PROPERTIES LABELS gui TIMEOUT 60)
+    set_tests_properties(gtk_${name} PROPERTIES LABELS gui TIMEOUT 60
+                         ENVIRONMENT "LSAN_OPTIONS=suppressions='${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp':print_suppressions=0")
   endforeach()
 endif()

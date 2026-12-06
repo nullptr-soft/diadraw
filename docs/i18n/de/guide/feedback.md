@@ -2,12 +2,12 @@
 
 Jede DiaDraw-App hat eine stets sichtbare Schaltfläche **Give Feedback** in der Symbolleiste. Ein Klick öffnet das Feedbackformular für Ideen, Wünsche oder Dinge, die einfacher sein könnten. **Report a Bug…** ist für Fälle gedacht, in denen etwas nicht wie erwartet funktioniert.
 
-| App | Give Feedback | Report a Bug |
-| --- | --- | --- |
-| macOS | rechts in der Symbolleiste | im Hilfemenü |
-| Linux (GTK) | in der Kopfleiste neben dem Hauptmenü | im Hauptmenü (☰) oben rechts |
-| Windows | rechts in der Symbolleiste | im Hilfemenü |
-| Web und Desktop (Tauri) | rechts in der Symbolleiste | neben Give Feedback |
+| App                     | Give Feedback                         | Report a Bug                  |
+| ----------------------- | ------------------------------------- | ----------------------------- |
+| macOS                   | rechts in der Symbolleiste            | im Hilfemenü                  |
+| Linux (GTK)             | in der Kopfleiste neben dem Hauptmenü | im Hauptmenü (☰) oben rechts |
+| Windows                 | rechts in der Symbolleiste            | im Hilfemenü                  |
+| Web und Desktop (Tauri) | rechts in der Symbolleiste            | neben Give Feedback           |
 
 Auch auf der Website findest du oben auf jeder Seite einen Link, um Feedback zu geben.
 

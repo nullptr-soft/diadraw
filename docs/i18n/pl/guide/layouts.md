@@ -13,15 +13,15 @@ Parametry `direction` (kierunek: `down`, `right`, `up`, `left`) i `spacing` (ods
 
 ## Wybór algorytmu
 
-| Algorytm | Rozmieszczenie elementów | Linie | Zastosowanie |
-| --- | --- | --- | --- |
-| `layered` | Warstwami zgodnie z kierunkiem przepływu, z niewielką liczbą przecięć | Pod kątem prostym | Architektura, schematy blokowe i inne diagramy przedstawiające przepływ |
-| `tree` | W uporządkowane drzewo, z rodzicami wyśrodkowanymi nad dziećmi | Jak w schemacie organizacyjnym | Schematy organizacyjne, hierarchie, drzewa decyzyjne, menu |
-| `grid` | W wierszach lub kolumnach, w kolejności zapisu | Pod kątem prostym | Katalogi, wykazy, strony typu „wszystkie nasze usługi” |
-| `radial` | Na pierścieniach wokół elementu o największej liczbie połączeń | Proste | Układy z węzłem centralnym, system i jego sąsiedzi |
-| `force` | Połączone elementy się przyciągają, pozostałe odpychają | Proste | Sieci i mapy bez głównego kierunku |
-| `fixed` | Dokładnie tam, gdzie wskazuje `pin … at` | Według podanej trasy | Diagramy rysowane ręcznie i importowane |
-| `sequence` | Na liniach życia, z krokami scenariusza | Komunikaty | Interakcje w czasie (zobacz dokumentację DSL) |
+| Algorytm   | Rozmieszczenie elementów                                              | Linie                          | Zastosowanie                                                            |
+| ---------- | --------------------------------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------- |
+| `layered`  | Warstwami zgodnie z kierunkiem przepływu, z niewielką liczbą przecięć | Pod kątem prostym              | Architektura, schematy blokowe i inne diagramy przedstawiające przepływ |
+| `tree`     | W uporządkowane drzewo, z rodzicami wyśrodkowanymi nad dziećmi        | Jak w schemacie organizacyjnym | Schematy organizacyjne, hierarchie, drzewa decyzyjne, menu              |
+| `grid`     | W wierszach lub kolumnach, w kolejności zapisu                        | Pod kątem prostym              | Katalogi, wykazy, strony typu „wszystkie nasze usługi”                  |
+| `radial`   | Na pierścieniach wokół elementu o największej liczbie połączeń        | Proste                         | Układy z węzłem centralnym, system i jego sąsiedzi                      |
+| `force`    | Połączone elementy się przyciągają, pozostałe odpychają               | Proste                         | Sieci i mapy bez głównego kierunku                                      |
+| `fixed`    | Dokładnie tam, gdzie wskazuje `pin … at`                              | Według podanej trasy           | Diagramy rysowane ręcznie i importowane                                 |
+| `sequence` | Na liniach życia, z krokami scenariusza                               | Komunikaty                     | Interakcje w czasie (zobacz dokumentację DSL)                           |
 
 Jeśli nie wiesz, który układ wybrać, zacznij od `layered`: działa z dowolnym grafem i uwzględnia kierunek strzałek. Zmień go, gdy chcesz nadać diagramowi określony kształt.
 

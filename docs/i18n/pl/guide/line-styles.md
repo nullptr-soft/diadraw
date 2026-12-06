@@ -41,37 +41,37 @@ style relationship tag "legacy" { stroke "#999999" }
 
 Pola `startArrow` i `endArrow` przyjmują poniższe wartości. Nazwy pochodzą z draw.io, więc diagram importowany z draw.io zachowuje zakończenia linii.
 
-| Wartość | Wygląd | Typowe zastosowanie |
-| --- | --- | --- |
-| `classic` | grot strzałki | wywołanie lub zależność (domyślne zakończenie) |
-| `block` | trójkąt | dziedziczenie w UML (bez wypełnienia, `endFill=0`) |
-| `open` | otwarty grot | zależność w UML, komunikat |
-| `async`, `openAsync` | półstrzałka, otwarta półstrzałka | komunikat asynchroniczny |
-| `doubleBlock` | podwójny trójkąt | szybki lub priorytetowy przepływ |
-| `diamond` | romb | kompozycja w UML (wypełniony), agregacja (bez wypełnienia) |
-| `oval` | koło | punkt połączenia |
-| `box` | kwadrat | port lub kwalifikator |
-| `circlePlus` | koło ze znakiem plus | zawieranie w UML |
-| `halfCircle` | gniazdo | interfejs wymagany |
-| `baseDash`, `dash`, `cross` | poprzeczka, ukośnik, krzyżyk | zatrzymanie, przerwa, niedozwolony przepływ |
-| `ERone`, `ERmandOne`, `ERzeroToOne` | notacja kurzej stopki: jeden | jeden, dokładnie jeden, zero lub jeden |
-| `ERmany`, `ERoneToMany`, `ERzeroToMany` | notacja kurzej stopki: wiele | wiele, jeden lub wiele, zero lub wiele |
-| `none` | brak oznaczenia | linia bez kierunku |
+| Wartość                                 | Wygląd                           | Typowe zastosowanie                                        |
+| --------------------------------------- | -------------------------------- | ---------------------------------------------------------- |
+| `classic`                               | grot strzałki                    | wywołanie lub zależność (domyślne zakończenie)             |
+| `block`                                 | trójkąt                          | dziedziczenie w UML (bez wypełnienia, `endFill=0`)         |
+| `open`                                  | otwarty grot                     | zależność w UML, komunikat                                 |
+| `async`, `openAsync`                    | półstrzałka, otwarta półstrzałka | komunikat asynchroniczny                                   |
+| `doubleBlock`                           | podwójny trójkąt                 | szybki lub priorytetowy przepływ                           |
+| `diamond`                               | romb                             | kompozycja w UML (wypełniony), agregacja (bez wypełnienia) |
+| `oval`                                  | koło                             | punkt połączenia                                           |
+| `box`                                   | kwadrat                          | port lub kwalifikator                                      |
+| `circlePlus`                            | koło ze znakiem plus             | zawieranie w UML                                           |
+| `halfCircle`                            | gniazdo                          | interfejs wymagany                                         |
+| `baseDash`, `dash`, `cross`             | poprzeczka, ukośnik, krzyżyk     | zatrzymanie, przerwa, niedozwolony przepływ                |
+| `ERone`, `ERmandOne`, `ERzeroToOne`     | notacja kurzej stopki: jeden     | jeden, dokładnie jeden, zero lub jeden                     |
+| `ERmany`, `ERoneToMany`, `ERzeroToMany` | notacja kurzej stopki: wiele     | wiele, jeden lub wiele, zero lub wiele                     |
+| `none`                                  | brak oznaczenia                  | linia bez kierunku                                         |
 
 Bez `startArrow` początek linii nie ma oznaczenia, chyba że linię zapisano za pomocą `<->`. Bez `endArrow` linia kończy się grotem strzałki. Ustawienia `startFill=0` i `endFill=0` pozostawiają sam obrys kształtu.
 
 ### Linia
 
-| Klucz | Efekt |
-| --- | --- |
-| `dashed=1` | kreskowanie linii (tak jak przy `->>`) |
-| `dashPattern=…` | wzór kreskowania: `1 3` — kropki, `3 3` — krótkie kreski, `12 6` — długie kreski, `8 3 1 3` — kreska i kropka |
-| `double=1` | dwie linie z prześwitem w kolorze tła |
-| `strokeWidth=…` | szerokość, domyślnie 1,25 |
-| `stroke=#…` | kolor |
-| `edgeStyle=orthogonalEdgeStyle` | prowadzenie pod kątem prostym |
-| `curved=1` | gładkie krzywe przechodzące przez punkty załamania |
-| `rounded=1` | zaokrąglone narożniki |
+| Klucz                           | Efekt                                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `dashed=1`                      | kreskowanie linii (tak jak przy `->>`)                                                                        |
+| `dashPattern=…`                 | wzór kreskowania: `1 3` — kropki, `3 3` — krótkie kreski, `12 6` — długie kreski, `8 3 1 3` — kreska i kropka |
+| `double=1`                      | dwie linie z prześwitem w kolorze tła                                                                         |
+| `strokeWidth=…`                 | szerokość, domyślnie 1,25                                                                                     |
+| `stroke=#…`                     | kolor                                                                                                         |
+| `edgeStyle=orthogonalEdgeStyle` | prowadzenie pod kątem prostym                                                                                 |
+| `curved=1`                      | gładkie krzywe przechodzące przez punkty załamania                                                            |
+| `rounded=1`                     | zaokrąglone narożniki                                                                                         |
 
 Wzór `dashPattern` jest widoczny tylko na linii kreskowanej. Pole Styl linii w aplikacji ustawia obie właściwości.
 

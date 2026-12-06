@@ -41,37 +41,37 @@ style relationship tag "legacy" { stroke "#999999" }
 
 `startArrow` et `endArrow` acceptent les valeurs ci-dessous. Ce sont les noms de draw.io : un diagramme importé de draw.io conserve donc ses extrémités.
 
-| Valeur | Rendu | Usage courant |
-| --- | --- | --- |
-| `classic` | flèche | appel ou dépendance (extrémité finale par défaut) |
-| `block` | triangle | héritage UML (creux, `endFill=0`) |
-| `open` | flèche ouverte | dépendance UML, message |
-| `async`, `openAsync` | demi-flèche, demi-flèche ouverte | message asynchrone |
-| `doubleBlock` | double triangle | flux rapide ou prioritaire |
-| `diamond` | losange | composition UML (plein), agrégation (creux) |
-| `oval` | cercle | point de connexion |
-| `box` | carré | port ou qualificateur |
-| `circlePlus` | cercle avec un signe plus | inclusion UML |
-| `halfCircle` | demi-cercle en forme de prise | interface requise |
-| `baseDash`, `dash`, `cross` | barre, barre oblique, croix | arrêt, rupture, flux interdit |
-| `ERone`, `ERmandOne`, `ERzeroToOne` | patte d’oie : un | un, exactement un, zéro ou un |
-| `ERmany`, `ERoneToMany`, `ERzeroToMany` | patte d’oie : plusieurs | plusieurs, un ou plusieurs, zéro ou plusieurs |
-| `none` | rien | ligne non orientée |
+| Valeur                                  | Rendu                            | Usage courant                                     |
+| --------------------------------------- | -------------------------------- | ------------------------------------------------- |
+| `classic`                               | flèche                           | appel ou dépendance (extrémité finale par défaut) |
+| `block`                                 | triangle                         | héritage UML (creux, `endFill=0`)                 |
+| `open`                                  | flèche ouverte                   | dépendance UML, message                           |
+| `async`, `openAsync`                    | demi-flèche, demi-flèche ouverte | message asynchrone                                |
+| `doubleBlock`                           | double triangle                  | flux rapide ou prioritaire                        |
+| `diamond`                               | losange                          | composition UML (plein), agrégation (creux)       |
+| `oval`                                  | cercle                           | point de connexion                                |
+| `box`                                   | carré                            | port ou qualificateur                             |
+| `circlePlus`                            | cercle avec un signe plus        | inclusion UML                                     |
+| `halfCircle`                            | demi-cercle en forme de prise    | interface requise                                 |
+| `baseDash`, `dash`, `cross`             | barre, barre oblique, croix      | arrêt, rupture, flux interdit                     |
+| `ERone`, `ERmandOne`, `ERzeroToOne`     | patte d’oie : un                 | un, exactement un, zéro ou un                     |
+| `ERmany`, `ERoneToMany`, `ERzeroToMany` | patte d’oie : plusieurs          | plusieurs, un ou plusieurs, zéro ou plusieurs     |
+| `none`                                  | rien                             | ligne non orientée                                |
 
 Sans `startArrow`, la ligne n’a pas de marque initiale, sauf si elle est écrite avec `<->`. Sans `endArrow`, elle se termine par une flèche. `startFill=0` et `endFill=0` rendent les formes creuses.
 
 ### Le trait
 
-| Clé | Effet |
-| --- | --- |
-| `dashed=1` | dessine le trait en tirets (comme `->>`) |
-| `dashPattern=…` | motif : `1 3` pointillé, `3 3` tirets courts, `12 6` longs, `8 3 1 3` tiret-point |
-| `double=1` | deux traits séparés par la couleur de fond |
-| `strokeWidth=…` | épaisseur, 1,25 par défaut |
-| `stroke=#…` | couleur |
-| `edgeStyle=orthogonalEdgeStyle` | tracé à angle droit |
-| `curved=1` | courbes lisses passant par les points de passage |
-| `rounded=1` | angles arrondis |
+| Clé                             | Effet                                                                             |
+| ------------------------------- | --------------------------------------------------------------------------------- |
+| `dashed=1`                      | dessine le trait en tirets (comme `->>`)                                          |
+| `dashPattern=…`                 | motif : `1 3` pointillé, `3 3` tirets courts, `12 6` longs, `8 3 1 3` tiret-point |
+| `double=1`                      | deux traits séparés par la couleur de fond                                        |
+| `strokeWidth=…`                 | épaisseur, 1,25 par défaut                                                        |
+| `stroke=#…`                     | couleur                                                                           |
+| `edgeStyle=orthogonalEdgeStyle` | tracé à angle droit                                                               |
+| `curved=1`                      | courbes lisses passant par les points de passage                                  |
+| `rounded=1`                     | angles arrondis                                                                   |
 
 Un `dashPattern` n’est visible que sur une ligne en tirets ; la commande Line style règle les deux propriétés.
 

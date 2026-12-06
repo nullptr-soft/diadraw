@@ -16,11 +16,13 @@ model {
   customer = person "Customer"
   shop = system "Shop" {
     web = container "Web app" classifier "React"
-    db  = container "Orders DB" classifier "Postgres" shape cylinder
+    db  = container "Orders DB" classifier "Postgres"
   }
   customer -> shop.web "places order"
   shop.web -> shop.db "writes"
 }
+
+style shop.db { shape cylinder }
 
 view checkout of shop {
   include *
@@ -153,7 +155,7 @@ def test_render_warns_about_libraries_it_cannot_resolve():
 
 def test_render_warns_about_what_a_models_libraries_lack():
     # c4 is built in, so it resolves offline; the shape it does not have is warned about.
-    source = 'use "c4@^1" as c4\nmodel {\n  a = system shape c4.nosuch\n}\n'
+    source = 'use "c4@^1" as c4\nmodel {\n  a = system\n}\nstyle a { shape c4.nosuch }\n'
     model, _ = diadraw.parse(source)
     for document in (source, model):
         with pytest.warns(diadraw.DiaDrawWarning, match='no shape "c4.nosuch"'):

@@ -11,8 +11,9 @@
 //! - `DIADRAW_CMAKE_ARGS`: extra arguments for the CMake configure step, split on whitespace (for
 //!   example `-DFETCHCONTENT_SOURCE_DIR_MINIZ=/src/miniz` to build without network).
 //! - `CMAKE`: the cmake executable; `CMAKE_GENERATOR` as CMake reads it.
-//! - `MACOSX_DEPLOYMENT_TARGET`: passed on as `CMAKE_OSX_DEPLOYMENT_TARGET` (11.0 on Apple
-//!   silicon and 10.15, the oldest with std::filesystem, on Intel when unset).
+//! - `MACOSX_DEPLOYMENT_TARGET`: passed on as `CMAKE_OSX_DEPLOYMENT_TARGET` (13.3, the oldest
+//!   whose libc++ has std::to_chars for doubles, when unset). Set it to 13.3 or later for rustc
+//!   too, or the linker warns that the core was built for a newer macOS than the program.
 //! - `DIADRAW_CXX_STDLIB`: the C++ runtime to link (`stdc++`, `c++`), or empty for none.
 //!
 //! Cross-compiling builds the core for the host, so it is refused, except between macOS
@@ -55,6 +56,7 @@ fn build_with_cmake() -> PathBuf {
         .unwrap_or_else(|| manifest.join("../../.."));
     let source = source
         .canonicalize()
+        .map(strip_verbatim_prefix)
         .unwrap_or_else(|e| panic!("DiaDraw source folder {}: {e}", source.display()));
     if !source.join("src/capi/include/diadraw/diadraw.h").exists() {
         panic!(
@@ -97,10 +99,9 @@ fn build_with_cmake() -> PathBuf {
             Err(_) => panic!("Cargo did not set CARGO_CFG_TARGET_ARCH"),
         };
         target_args.push(format!("-DCMAKE_OSX_ARCHITECTURES={arch}"));
-        // When unset: rustc's default (11.0) on Apple silicon; on Intel 10.15 rather than rustc's
-        // 10.12, since the core needs std::filesystem.
-        let version = env::var("MACOSX_DEPLOYMENT_TARGET")
-            .unwrap_or_else(|_| if arch == "x86_64" { "10.15" } else { "11.0" }.into());
+        // When unset: 13.3, the oldest whose libc++ has std::to_chars for doubles, which the
+        // core uses (src/base/src/json.cpp); the Python wheels use the same.
+        let version = env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "13.3".into());
         target_args.push(format!("-DCMAKE_OSX_DEPLOYMENT_TARGET={version}"));
     } else if target != host {
         panic!(
@@ -147,6 +148,19 @@ fn build_with_cmake() -> PathBuf {
     run(&mut compile);
 
     build.join(format!("diadraw_capi_libs-{CONFIG}.txt"))
+}
+
+/// On Windows `canonicalize` returns a verbatim path (`\\?\D:\a\b`), which CMake reads as
+/// `//?/D:/a/b` and cannot glob in; a verbatim path to a drive letter is written without the
+/// prefix (a checkout path is far shorter than MAX_PATH, which only a verbatim path may pass).
+/// Other paths, such as `\\?\UNC\server\share`, are kept as they are.
+fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if matches!(rest.as_bytes(), [d, b':', b'\\', ..] if d.is_ascii_alphabetic()) => {
+            PathBuf::from(rest)
+        }
+        _ => path,
+    }
 }
 
 fn run(command: &mut Command) {

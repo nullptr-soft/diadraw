@@ -2,8 +2,10 @@
 
 #include "diadraw/io/import.hpp"
 
+#include <cctype>
 #include <regex>
 
+#include "diadraw/base/js_regex.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/io/plantuml.hpp"
 
@@ -32,10 +34,14 @@ std::optional<Format> detect_format(std::string_view file_name, std::string_view
     return std::nullopt;
   }
   if (head.rfind("@startuml", 0) == 0) return Format::PlantUml;
-  // /^\s*workspace\b/m and /^\s*(flowchart|graph)\b/m: at the start of any line.
-  std::regex::flag_type flags = std::regex::ECMAScript | std::regex::multiline;
-  if (std::regex_search(text, std::regex("^\\s*workspace\\b", flags))) return Format::Structurizr;
-  if (std::regex_search(text, std::regex("^\\s*(flowchart|graph)\\b", flags))) return Format::Mermaid;
+  // /^\s*workspace\b/m and /^\s*(flowchart|graph)\b/m, with JavaScript's \s and line starts
+  // (std::regex::multiline is missing from MSVC's library). The blanks stop at a line break: the
+  // same matches, since the last break of a longer run is itself a line start, but linear on a
+  // run of blank lines, where \s* would rescan the run from every line.
+  static const js::Regex structurizr(R"(^[^\S\n\r\u2028\u2029]*workspace\b)", "m");
+  static const js::Regex mermaid(R"(^[^\S\n\r\u2028\u2029]*(flowchart|graph)\b)", "m");
+  if (structurizr.test(text_view)) return Format::Structurizr;
+  if (mermaid.test(text_view)) return Format::Mermaid;
   return std::nullopt;
 }
 

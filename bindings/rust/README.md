@@ -50,9 +50,10 @@ diadraw = { git = "https://github.com/mykulyak/diadraw" }
 | `DIADRAW_CMAKE_ARGS` | Extra CMake configure arguments, split on whitespace (e.g. `-G Ninja`, or `-DFETCHCONTENT_SOURCE_DIR_MINIZ=…` to build offline) |
 | `DIADRAW_CXX_STDLIB` | The C++ runtime to link (`stdc++`, `c++`, or empty for none) when the default for the target is wrong |
 
-On Intel Macs the core needs macOS 10.15 (for `std::filesystem`), newer than rustc's default of
-10.12: set `MACOSX_DEPLOYMENT_TARGET=10.15` so that Rust and the core agree, or the linker warns
-once per object.
+On macOS the core needs 13.3 (for `std::to_chars` on doubles), newer than rustc's default (11.0
+on Apple silicon, 10.12 on Intel). The build compiles the core for 13.3 when
+`MACOSX_DEPLOYMENT_TARGET` is unset; set `MACOSX_DEPLOYMENT_TARGET=13.3` so that Rust and the core
+agree, or the linker warns once per object.
 
 The crates are not on crates.io: the build compiles the C++ tree around them, which a published
 crate would have to carry inside its package.

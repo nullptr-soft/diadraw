@@ -13,15 +13,15 @@ view checkout of shop {
 
 ## Choisir un algorithme
 
-| Algorithme | Placement des éléments | Traits | Usages |
-| --- | --- | --- | --- |
-| `layered` | par couches dans le sens du flux, avec peu de croisements | à angle droit | architecture, organigrammes de traitement, tout diagramme présentant un flux |
-| `tree` | en arbre ordonné, parents centrés sur leurs enfants | comme dans un organigramme | organigrammes, hiérarchies, arbres de décision, menus |
-| `grid` | en lignes ou colonnes, dans l’ordre de la liste | à angle droit | catalogues, inventaires, pages « tous nos services » |
-| `radial` | sur des anneaux autour de l’élément le plus connecté | droits | réseaux en étoile, système et voisinage |
-| `force` | les éléments reliés s’attirent, les autres se repoussent | droits | réseaux et cartes sans direction principale |
-| `fixed` | exactement là où les place `pin … at` | selon le tracé défini | diagrammes dessinés à la main ou importés |
-| `sequence` | en lignes de vie, avec les étapes d’un scénario | messages | interactions dans le temps (voir la référence du DSL) |
+| Algorithme | Placement des éléments                                    | Traits                     | Usages                                                                       |
+| ---------- | --------------------------------------------------------- | -------------------------- | ---------------------------------------------------------------------------- |
+| `layered`  | par couches dans le sens du flux, avec peu de croisements | à angle droit              | architecture, organigrammes de traitement, tout diagramme présentant un flux |
+| `tree`     | en arbre ordonné, parents centrés sur leurs enfants       | comme dans un organigramme | organigrammes, hiérarchies, arbres de décision, menus                        |
+| `grid`     | en lignes ou colonnes, dans l’ordre de la liste           | à angle droit              | catalogues, inventaires, pages « tous nos services »                         |
+| `radial`   | sur des anneaux autour de l’élément le plus connecté      | droits                     | réseaux en étoile, système et voisinage                                      |
+| `force`    | les éléments reliés s’attirent, les autres se repoussent  | droits                     | réseaux et cartes sans direction principale                                  |
+| `fixed`    | exactement là où les place `pin … at`                     | selon le tracé défini      | diagrammes dessinés à la main ou importés                                    |
+| `sequence` | en lignes de vie, avec les étapes d’un scénario           | messages                   | interactions dans le temps (voir la référence du DSL)                        |
 
 En cas de doute, commencez par `layered` : il accepte tout graphe et respecte le sens des flèches. Changez d’algorithme si le dessin souhaité a une structure particulière.
 

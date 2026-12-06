@@ -7,14 +7,16 @@ export const collections = {
   docs: defineCollection({ loader: docsLoader(), schema: docsSchema() }),
   i18n: defineCollection({
     loader: i18nLoader(),
-    schema: i18nSchema({ extend: z.object({
-      'diadraw.description': z.string(),
-      'diadraw.version': z.string(),
-      'diadraw.feedback': z.string(),
-      'diadraw.feedbackTitle': z.string(),
-      'diadraw.open': z.string(),
-      'diadraw.openStep': z.string(),
-      'diadraw.viewAlt': z.string(),
-    }) }),
+    schema: i18nSchema({
+      extend: z.object({
+        'diadraw.description': z.string(),
+        'diadraw.version': z.string(),
+        'diadraw.feedback': z.string(),
+        'diadraw.feedbackTitle': z.string(),
+        'diadraw.open': z.string(),
+        'diadraw.openStep': z.string(),
+        'diadraw.viewAlt': z.string(),
+      }),
+    }),
   }),
 };

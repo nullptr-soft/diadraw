@@ -1,5 +1,5 @@
 ---
-applyTo: "site/src/content/**,site/src/components/**,site/astro.config.mjs,site/src/localizedMetadata.ts,site/scripts/sync-docs.mjs,docs/dsl.md,docs/libraries.md,docs/guide/**,docs/i18n/**"
+applyTo: 'site/src/content/**,site/src/components/**,site/astro.config.mjs,site/src/localizedMetadata.ts,site/scripts/sync-docs.mjs,docs/dsl.md,docs/libraries.md,docs/guide/**,docs/i18n/**'
 ---
 
 # Writing for the DiaDraw website

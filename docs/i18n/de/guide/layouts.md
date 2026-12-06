@@ -13,15 +13,15 @@ view checkout of shop {
 
 ## Einen Algorithmus auswählen
 
-| Algorithmus | Platzierung der Elemente | Linien | Geeignet für |
-| --- | --- | --- | --- |
-| `layered` | in Schichten entlang des Flusses mit wenigen Kreuzungen | rechtwinklig | Architektur, Flussdiagramme, alles mit Flussrichtung |
-| `tree` | als geordneter Baum, Eltern mittig über ihren Kindern | wie im Organigramm | Organigramme, Hierarchien, Entscheidungsbäume, Menüs |
-| `grid` | zeilen- oder spaltenweise in der angegebenen Reihenfolge | rechtwinklig | Kataloge, Inventare, Übersichten aller Dienste |
-| `radial` | in Ringen um das am besten vernetzte Element | gerade | Nabe und Speichen, ein System und seine Nachbarn |
-| `force` | verbundene Elemente ziehen sich an, andere stoßen sich ab | gerade | Netze und Karten ohne Hauptrichtung |
-| `fixed` | genau dort, wo `pin … at` sie platziert | wie vorgegeben | von Hand gezeichnete und importierte Diagramme |
-| `sequence` | als Lebenslinien mit den Schritten eines Szenarios | Nachrichten | Interaktionen im Zeitverlauf (siehe DSL-Referenz) |
+| Algorithmus | Platzierung der Elemente                                  | Linien             | Geeignet für                                         |
+| ----------- | --------------------------------------------------------- | ------------------ | ---------------------------------------------------- |
+| `layered`   | in Schichten entlang des Flusses mit wenigen Kreuzungen   | rechtwinklig       | Architektur, Flussdiagramme, alles mit Flussrichtung |
+| `tree`      | als geordneter Baum, Eltern mittig über ihren Kindern     | wie im Organigramm | Organigramme, Hierarchien, Entscheidungsbäume, Menüs |
+| `grid`      | zeilen- oder spaltenweise in der angegebenen Reihenfolge  | rechtwinklig       | Kataloge, Inventare, Übersichten aller Dienste       |
+| `radial`    | in Ringen um das am besten vernetzte Element              | gerade             | Nabe und Speichen, ein System und seine Nachbarn     |
+| `force`     | verbundene Elemente ziehen sich an, andere stoßen sich ab | gerade             | Netze und Karten ohne Hauptrichtung                  |
+| `fixed`     | genau dort, wo `pin … at` sie platziert                   | wie vorgegeben     | von Hand gezeichnete und importierte Diagramme       |
+| `sequence`  | als Lebenslinien mit den Schritten eines Szenarios        | Nachrichten        | Interaktionen im Zeitverlauf (siehe DSL-Referenz)    |
 
 Beginne im Zweifel mit `layered`: Es verarbeitet jeden Graphen und berücksichtigt die Pfeilrichtung. Wechsle, wenn das gewünschte Bild eine bestimmte Form hat.
 
