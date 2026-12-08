@@ -36,3 +36,7 @@ Edit properties	Select one element or line	=	=
 Remove what is selected	Delete	=	=
 Undo and redo, in both panes	⌘Z / ⇧⌘Z	Ctrl+Z / Ctrl+Shift+Z	-
 Undo and redo in the text pane	-	-	Ctrl+Z / Ctrl+Y
+
+# Panels
+Show or hide the text pane	⌘B	Ctrl+B	=
+Show or hide the properties panel	⌥⌘B	Ctrl+Alt+B	Ctrl+Shift+B

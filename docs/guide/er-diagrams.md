@@ -8,19 +8,19 @@ right line between two of them and pick each end's cardinality without typing.
 
 ## Adding entities and attributes
 
-**Add** in the toolbar lists the built-in kinds, then **Flowchart**, then **ER**, with the
-library's kinds grouped as the library groups them: Entities and relationships, Attributes, and
-Subtypes. On macOS, Windows and Linux it is a submenu of **Add**; in the web app the same entries
-are at the end of the **Add…** list.
+**Add** in the toolbar opens a panel beside the canvas with a picture of each kind: the built-in
+kinds under **Basic**, then the flowchart's, then **ER** with the library's kinds grouped as the
+library groups them: Entities and relationships, Attributes, and Subtypes. The search at the top of
+the panel narrows it to the kinds whose name, library or group holds what you type.
 
-Choosing one adds an element of that kind to the view on the canvas. If the document does not
+Clicking one adds an element of that kind to the view on the canvas. If the document does not
 use the er library yet, its `use` line is written at the same time, and one Undo takes both away
 (two in the web app), as for the [flowchart](flowcharts.md#adding-a-symbol) kinds.
 
 An attribute is a row of its entity, so it goes where it belongs: with an entity (or a
-relationship, or an associative entity) selected, **Add > ER > Attribute** adds the attribute
+relationship, or an associative entity) selected, **Attribute** in the Add panel adds the attribute
 inside it. The new attribute is selected, and adding another puts it beside the first, so
-choosing Attribute again and again fills in an entity's rows one after another:
+clicking Attribute again and again fills in an entity's rows one after another:
 
 ```
 use "er@^1"
@@ -74,5 +74,5 @@ A line of another kind offers no list; its multiplicities are typed.
 
 ## Category sets and exclusive arcs
 
-**Add > ER > Category set** and **Exclusive arc** add a set or an arc. What it draws comes from
+**Category set** and **Exclusive arc** in the Add panel add a set or an arc. What it draws comes from
 the subtype or relationship lines that are its members, which are written in the text for now.

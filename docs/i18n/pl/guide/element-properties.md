@@ -30,7 +30,7 @@ Panel właściwości pozostaje obok płótna niezależnie od zaznaczenia, więc 
 | Właściwości   | po jednym `prop "…" "…"` na klucz     | jedna para `key=value` w wierszu                                                                   |
 | Style wspólne | bloki `style` dotyczące elementu      | po jednym wpisie `selector: key=value;…` w wierszu (zobacz [Style i motywy](styles-and-themes.md)) |
 
-W aplikacji internetowej pola Rodzaj i Kształt podpowiadają wbudowane nazwy podczas pisania. Pola Kształt i Styl edytują własny blok stylu elementu, ten, który go nazywa (`style orders { shape cylinder fill "#fff" }`): pierwsza zmiana zapisuje go nad modelem, a wyczyszczenie obu pól go usuwa. Element zaimportowany z draw.io (z `prop "drawio.id"`) zachowuje kształt i styl w deklaracji; ich listę znajdziesz w [dokumentacji DSL](../dsl.md#diagramy-swobodne).
+W aplikacji internetowej pola Rodzaj i Kształt podpowiadają wbudowane nazwy podczas pisania. Pola Kształt i Styl edytują własny blok stylu elementu, ten, który go nazywa (`style orders { shape cylinder fill "#fff" }`): pierwsza zmiana zapisuje go nad modelem, a wyczyszczenie obu pól go usuwa. Element zaimportowany z draw.io (z `prop "drawio.id"`) zachowuje kształt w deklaracji, a wygląd w blokach tagów, które zapisuje dla niego import, np. `style tag "blue ellipse" { … }`; ich listę znajdziesz w [dokumentacji DSL](../dsl.md#diagramy-swobodne).
 
 ### Elementy sterujące w aplikacjach na macOS i Linux oraz w aplikacji internetowej
 

@@ -1,6 +1,6 @@
 {
   "name": "@diadraw/markdown",
-  "version": "0.0.10",
+  "version": "0.0.12",
   "description": "Renders ```diadraw code blocks in Markdown as diagrams: a remark plugin and a markdown-it plugin for build time, and diadraw.js for the browser.",
   "type": "module",
   "private": true,

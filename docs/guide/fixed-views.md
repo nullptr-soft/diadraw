@@ -60,6 +60,10 @@ When you let go, the line's `route` lists all of its bend points, in order:
   route writes via 380, 90 380, 150
 ```
 
+A right-angled line meets a side its `from` or `to` fixes it to square to that side: when its
+last bend would bring it in along the side (after the box moved, say), it turns 20 pixels out
+from the side and comes straight in. A turned box's ends are left as the route puts them.
+
 A `from` or `to` already on the route (where the line leaves and enters its boxes) is kept. A
 route with no bend points left and no `from` or `to` is removed, and the line is drawn straight
 again.

@@ -1,0 +1,12 @@
+# View > Show Text Pane and Show Properties Panel hide and show the window's two sides.
+panels
+text-pane
+panels
+properties-panel
+panels
+# With both hidden, a drag on the canvas still lands in the text.
+drag db 33 27
+text-pane
+panels
+properties-panel
+panels

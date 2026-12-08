@@ -6,8 +6,9 @@ line kinds. Every app lets you add them without typing.
 
 ## Adding a UML element
 
-**Add** in the toolbar lists the built-in kinds, then **Flowchart** and **UML**. UML groups the
-library's kinds as the library does:
+**Add** in the toolbar opens a panel beside the canvas with a picture of each kind: the built-in
+kinds under **Basic**, then **Flowchart** and **UML**. UML groups the library's kinds as the
+library does:
 
 | Section       | Kinds                                                                                                          |
 | ------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -20,10 +21,7 @@ library's kinds as the library does:
 | Deployment    | node, device, execution environment, artifact, deployment specification                                        |
 | Activities    | activity, action, call behavior, send signal, accept event and time event, object and parameter nodes, pins, … |
 
-On macOS, Windows and Linux it is a submenu of **Add**; in the web app the same entries are at the
-end of the **Add…** list, and in the **Shapes** palette.
-
-Choosing one adds an element of that kind to the view on the canvas. If the document does not
+Clicking one adds an element of that kind to the view on the canvas. If the document does not
 use the uml library yet, its `use` line is written at the same time:
 
 ```

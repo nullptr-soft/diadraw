@@ -1,9 +1,17 @@
 import { isolateHistory, redo, undo } from '@codemirror/commands';
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
-import type { Diagnostic, FoldRange, TextEdit } from '@diadraw/wasm';
+import type { Diagnostic, FoldRange, FormatWrap, TextEdit } from '@diadraw/wasm';
 import { basicSetup } from 'codemirror';
-import { changeBetween, INDENT_SIZES, readIndentSize, writeIndentSize } from './format-settings';
+import {
+  changeBetween,
+  INDENT_SIZES,
+  readIndentSize,
+  readWrap,
+  WRAP_CHOICES,
+  writeIndentSize,
+  writeWrap,
+} from './format-settings';
 import { diadraw } from './language';
 
 /**
@@ -12,14 +20,20 @@ import { diadraw } from './language';
  * the text: canvas edits arrive as transactions (`applyEdits`), so one undo history covers both
  * panes. Fires `dd-change` with `{ text }` whenever the text changes, and `dd-rename-element` with
  * `{ offset }` (the cursor) on F2, to rename the element named there. Its bar formats the text
- * (Format, or ⇧⌥F) with the indent size chosen beside it, which the browser remembers.
+ * (Format, or ⇧⌥F) with the indent size and the Wrap choice beside it, which the browser
+ * remembers.
  */
 export class TextPane extends HTMLElement {
   #view: EditorView | undefined;
   /** Supplies diagnostics for the current text; set by the app before `load`. */
   diagnostics: (text: string) => readonly Diagnostic[] = () => [];
-  /** Formats text with an indent size (the core's formatSource); set by the app. */
-  formatter: ((text: string, indentSize: number) => string) | undefined;
+  /** Formats text (the core's formatSource); set by the app. */
+  formatter:
+    | ((
+        text: string,
+        options: { indentSize: number; wrap: FormatWrap; maxWidth: number },
+      ) => string)
+    | undefined;
   /** Supplies the foldable blocks of the current text; set by the app before `load`. */
   folds: (text: string) => readonly FoldRange[] = () => [];
 
@@ -43,6 +57,7 @@ export class TextPane extends HTMLElement {
     </style>
     <div class="bar">
       <label>Indent <select data-role="indent" title="Spaces per indentation level when formatting"></select></label>
+      <label>Wrap <select data-role="wrap" title="When formatting puts each property of an element or a line on a line of its own"></select></label>
       <button type="button" data-action="format" title="Format the text: indentation, spacing and blank lines (⇧⌥F)">Format</button>
     </div>
     <div class="host"></div>`;
@@ -61,6 +76,14 @@ export class TextPane extends HTMLElement {
     );
     indent.value = String(chosen);
     indent.addEventListener('change', () => writeIndentSize(Number(indent.value)));
+    const wrap = root.querySelector<HTMLSelectElement>('[data-role="wrap"]')!;
+    wrap.append(
+      ...WRAP_CHOICES.map((c) =>
+        Object.assign(document.createElement('option'), { value: c.key, textContent: c.label }),
+      ),
+    );
+    wrap.value = readWrap().key;
+    wrap.addEventListener('change', () => writeWrap(this.#wrapChoice()));
     root.querySelector('[data-action="format"]')!.addEventListener('click', () => {
       this.format();
       this.#view?.focus();
@@ -72,15 +95,24 @@ export class TextPane extends HTMLElement {
     return Number(this.shadowRoot!.querySelector<HTMLSelectElement>('[data-role="indent"]')!.value);
   }
 
+  #wrapChoice() {
+    const key = this.shadowRoot!.querySelector<HTMLSelectElement>('[data-role="wrap"]')!.value;
+    return WRAP_CHOICES.find((c) => c.key === key) ?? WRAP_CHOICES[0];
+  }
+
   /**
-   * Format Document: reformats the text with the chosen indent size as one undoable change over
+   * Format Document: reformats the text with the chosen indent size and Wrap as one undoable change over
    * the lines that differ. False when there is no formatter or nothing to change.
    */
   format(): boolean {
     const view = this.#view;
     if (!view || !this.formatter) return false;
     const before = view.state.doc.toString();
-    const change = changeBetween(before, this.formatter(before, this.indentSize));
+    const { wrap, maxWidth } = this.#wrapChoice();
+    const change = changeBetween(
+      before,
+      this.formatter(before, { indentSize: this.indentSize, wrap, maxWidth }),
+    );
     if (!change) return false;
     // Its own undo step, never merged with typing just before or after.
     view.dispatch({

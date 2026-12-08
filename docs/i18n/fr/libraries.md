@@ -249,7 +249,7 @@ Chaque bibliothèque possède une licence, vérifiée par `lib build`, `lib add`
 | `disallowed` | toutes les options comportent une restriction commerciale, une interdiction de modification ou une licence copyleft (CC-BY-NC/ND, GPL, AGPL, LGPL, SSPL, BUSL)                                                     | échec de `lib build`                                  |
 | `unknown`    | tout autre cas                                                                                                                                                                                                     | avertissement                                         |
 
-Seules les bibliothèques `allowed` de `assets/builtin/` sont compilées dans le moteur. Une seule exception : il a été décidé de distribuer les collections de gabarits draw.io avec le statut `restricted` (voir ci-dessous et `docs/decisions.md`).
+Seules les bibliothèques `allowed` de `assets/builtin/` sont compilées dans le moteur. Une seule exception : il a été décidé de distribuer les collections de gabarits draw.io avec le statut `restricted` (voir ci-dessous et `docs/decisions/`).
 
 ## Bibliothèques intégrées
 

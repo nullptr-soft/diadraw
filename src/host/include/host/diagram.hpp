@@ -138,8 +138,13 @@ struct ExportError {
 /// Imports a diagram in another format. Includes resolve on disk relative to `file` (never the
 /// network); with `file` empty, includes are not read at all and the importer reports them.
 /// draw.io stencils draw with the artwork of the drawio-* libraries.
-/// `keep_geometry` keeps the positions of formats that have them.
+/// `keep_geometry` keeps the positions of formats that have them; `keep_drawio_properties` off
+/// leaves out the `drawio.*` properties other than `drawio.id` (io::DrawioOptions::keep_properties).
 [[nodiscard]] Result<io::ImportResult> import_text(std::string_view data, io::Format format, const std::string& file,
-                                     bool keep_geometry);
+                                     bool keep_geometry, bool keep_drawio_properties = true);
+
+/// An import's model as DiaDraw text: the printer's canonical order, with the style blocks
+/// written last, after the model and its views (dsl::PrintOptions::styles_last).
+[[nodiscard]] std::string print_imported(const Model& model);
 
 }  // namespace dd::host

@@ -1,0 +1,31 @@
+panels: text properties
+ok   panels
+ok   text-pane
+panels: properties
+ok   panels
+ok   properties-panel
+panels: none
+ok   panels
+ok   drag db 33 27
+ok   text-pane
+panels: text
+ok   panels
+ok   properties-panel
+panels: text properties
+ok   panels
+--- text
+// a comment that must survive
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  db = database "Orders"
+  user -> shop "browses"
+}
+
+view main {
+  include *
+  layout layered direction down
+  pin db at 165, 47
+}
+--- status
+

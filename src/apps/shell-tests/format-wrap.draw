@@ -1,0 +1,9 @@
+model {
+  shop = system "Shop" tag "a"   tag "b"
+  db = database "Orders"
+    tag "c"
+}
+
+view main {
+  include *
+}

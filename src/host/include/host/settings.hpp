@@ -9,6 +9,8 @@
 #include <string>
 #include <string_view>
 
+#include "diadraw/dsl/format.hpp"
+
 namespace dd::host {
 
 /// `$XDG_CONFIG_HOME/diadraw/settings.ini`, else `~/.config/diadraw/settings.ini`; on Windows
@@ -28,5 +30,32 @@ bool write_indent_size(int size, const std::filesystem::path& file = settings_fi
 
 /// The sizes every native app's Indent Size menu offers (the web app's too).
 inline constexpr int kIndentSizes[] = {2, 3, 4, 8};
+
+/// One choice of Format Document's Wrap Properties menu: whether properties go on lines of their
+/// own (dsl::Wrap). The web app offers the same ones (src/apps/web/src/format-settings.ts).
+struct WrapChoice {
+  std::string_view key;    ///< what the settings file keeps (`format.wrap`)
+  std::string_view label;  ///< what the menu shows
+  dsl::Wrap wrap = dsl::Wrap::Never;
+  int max_width = dsl::kDefaultMaxWidth;
+};
+inline constexpr WrapChoice kWrapChoices[] = {
+    {"never", "Never", dsl::Wrap::Never, dsl::kDefaultMaxWidth},
+    {"80", "Longer Than 80", dsl::Wrap::Long, 80},
+    {"100", "Longer Than 100", dsl::Wrap::Long, 100},
+    {"120", "Longer Than 120", dsl::Wrap::Long, 120},
+    {"always", "Always", dsl::Wrap::Always, dsl::kDefaultMaxWidth},
+};
+
+/// The choice whose key is `key`, or nullptr.
+[[nodiscard]] const WrapChoice* find_wrap(std::string_view key);
+/// Format Document's Wrap Properties choice (`format.wrap`): one of kWrapChoices, the first
+/// (Never) when it is not set or not valid.
+[[nodiscard]] const WrapChoice& read_wrap(const std::filesystem::path& file = settings_file());
+bool write_wrap(const WrapChoice& choice, const std::filesystem::path& file = settings_file());
+/// The options Format Document runs with.
+[[nodiscard]] inline dsl::FormatOptions format_options(int indent_size, const WrapChoice& wrap) {
+  return dsl::FormatOptions{indent_size, wrap.wrap, wrap.max_width};
+}
 
 }  // namespace dd::host

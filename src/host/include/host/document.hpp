@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -14,8 +15,10 @@
 
 #include "diadraw/base/result.hpp"
 #include "diadraw/canvas/canvas.hpp"
+#include "diadraw/dsl/format.hpp"
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/editor/steps.hpp"
+#include "diadraw/render/display_list.hpp"
 #include "host/files.hpp"
 #include "host/field_editors.hpp"
 
@@ -28,8 +31,9 @@ struct Imported {
   std::string report;
 };
 /// Reads and imports a Mermaid, PlantUML, Structurizr, draw.io or BPMN file, with local includes
-/// read from disk and the draw.io stencil index when available.
-Result<Imported> import_file(const std::string& path);
+/// read from disk and the draw.io stencil index when available. `keep_drawio_properties` off
+/// leaves out the `drawio.*` properties other than `drawio.id`.
+Result<Imported> import_file(const std::string& path, bool keep_drawio_properties = true);
 
 /// A text change for the shell to apply to its text view as one undo step: `edits` are UTF-8
 /// byte offsets into the text before, last edit first (so earlier offsets stay valid).
@@ -282,10 +286,10 @@ class Document {
   /// diagram back; nothing when the text is that already. The canvas moves to the empty
   /// diagram's one view on the next refresh().
   Result<std::optional<Change>> clear();
-  /// Format Document: reindents and respaces the text (dsl::format_source) with `indent_size`
-  /// spaces per level, as one change covering what differs; nothing when the text is
+  /// Format Document: reindents, respaces and, as `options` say, wraps the text
+  /// (dsl::format_source), as one change covering what differs; nothing when the text is
   /// formatted already.
-  Result<std::optional<Change>> format(int indent_size);
+  Result<std::optional<Change>> format(const dsl::FormatOptions& options);
   /// What every native shell's Clear Canvas confirmation says, under the question "Clear the
   /// canvas?". The web app has the same words in src/apps/web/src/app.ts.
   static constexpr std::string_view kClearDetail =
@@ -354,15 +358,15 @@ class Document {
   std::string view_;
 };
 
-/// One entry of the toolbar's Add menu.
+/// One entry of the Add panel.
 struct AddChoice {
   /// What Document::add takes: `process`, or `flowchart:loop` for a built-in library's kind.
   std::string value;
-  /// What the menu shows: `process`, `Loop`.
+  /// What the panel shows under the entry's picture: `process`, `Loop`.
   std::string label;
-  /// The submenu it is in (`Flowchart`); empty for the built-in kinds, which are at the top.
+  /// Its library's group (`Flowchart`); empty for the built-in kinds, which come first.
   std::string group;
-  /// The section of the submenu (`Operations`, `Data and media`), as the library groups its kinds.
+  /// The section of the group (`Operations`, `Data and media`), as the library groups its kinds.
   std::string section;
   bool operator==(const AddChoice&) const = default;
 };
@@ -371,5 +375,18 @@ struct AddChoice {
 [[nodiscard]] const std::vector<AddChoice>& add_choices();
 /// Whether `value` is one of add_choices()' entries (`process`, `flowchart:loop`).
 [[nodiscard]] bool is_add_choice(std::string_view value);
+/// The heading the Add panel shows an entry under: `Basic` for the built-in kinds, else its group
+/// and section (`Flowchart · Operations`). Entries that follow each other share their heading.
+[[nodiscard]] std::string add_choice_heading(const AddChoice& choice);
+/// Whether the Add panel's search finds `choice`: its label, value or heading (add_choice_heading)
+/// holds `query` without its outer spaces, letter case aside (ASCII). Every entry matches an empty
+/// query.
+[[nodiscard]] bool add_choice_matches(const AddChoice& choice, std::string_view query);
+/// An Add entry's picture in the Add panel: an element of its kind, unnamed, as the canvas draws it
+/// in the default theme, scaled to fit a `size` × `size` page and centred on it. Each picture is
+/// drawn once per size and kept, so a panel can ask again whenever it paints (pass a fixed size, not
+/// one that changes with the widget); safe from any thread.
+/// Nothing for a value that is not an entry or a kind that cannot be drawn alone (an exclusive arc).
+[[nodiscard]] std::shared_ptr<const draw::DisplayList> add_choice_icon(std::string_view value, double size);
 
 }  // namespace dd::host

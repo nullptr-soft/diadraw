@@ -30,7 +30,7 @@ Le panneau des propriétés reste à côté du canevas quelle que soit la sélec
 | Properties (propriétés)         | un `prop "…" "…"` par clé         | une paire `key=value` par ligne                                                                            |
 | Shared styles (styles partagés) | les blocs `style` applicables     | un `selector: key=value;…` par ligne (voir [Styles et thèmes](styles-and-themes.md))                       |
 
-Dans l’application web, Kind et Shape suggèrent les noms intégrés à mesure que vous tapez. Shape et Style modifient le bloc de style propre à l’élément, celui qui le nomme (`style orders { shape cylinder fill "#fff" }`) : la première modification l’écrit au-dessus du modèle, et vider les deux champs le supprime. Un élément importé de draw.io (avec `prop "drawio.id"`) garde sa forme et son style sur sa déclaration ; la [référence du DSL](../dsl.md#diagrammes-à-main-levée) les énumère.
+Dans l’application web, Kind et Shape suggèrent les noms intégrés à mesure que vous tapez. Shape et Style modifient le bloc de style propre à l’élément, celui qui le nomme (`style orders { shape cylinder fill "#fff" }`) : la première modification l’écrit au-dessus du modèle, et vider les deux champs le supprime. Un élément importé de draw.io (avec `prop "drawio.id"`) garde sa forme sur sa déclaration, et son apparence dans les blocs de tag que l’import écrit pour lui, comme `style tag "blue ellipse" { … }` ; la [référence du DSL](../dsl.md#diagrammes-à-main-levée) les énumère.
 
 ### Commandes dans les applications macOS, web et Linux
 

@@ -419,6 +419,9 @@ using LayoutHint =
 // ── Scenarios ─────────────────────────────────────────────────────────────────────────────────
 
 enum class MessageStyle { Sync, Async, Reply };
+/// Each MessageStyle as the JSON forms spell it, in the enum's order.
+inline constexpr std::array<std::string_view, 3> kMessageStyleNames{"sync", "async", "reply"};
+static_assert(kMessageStyleNames.size() == static_cast<std::size_t>(MessageStyle::Reply) + 1);
 /// UML's interaction operators, in the order of the spec's table: `alt`, `opt`, `loop`, `par`,
 /// `critical`, `break`, `group` (DiaDraw's frame with no operator), then `seq`, `strict`, `neg`,
 /// `assert`, `ignore` and `consider`.
@@ -445,6 +448,9 @@ enum class MessageEnd {
   Found,     ///< `found -> web "tick"`: its sender is unknown (drawn from a dot)
   Gate,      ///< `[ -> web "call"`, `web -> ] "reply"`: from or to outside the scenario
 };
+/// Each MessageEnd as the JSON forms spell it, in the enum's order.
+inline constexpr std::array<std::string_view, 4> kMessageEndNames{"lifeline", "lost", "found", "gate"};
+static_assert(kMessageEndNames.size() == static_cast<std::size_t>(MessageEnd::Gate) + 1);
 
 struct SequenceMessage {
   /// The participants it goes between; empty for an end that is not a lifeline (`from_end`).
@@ -1082,8 +1088,8 @@ View make_view(ViewId id, std::optional<ElementId> scope = {});
 /// The property the draw.io importer gives every element and line it writes.
 inline constexpr std::string_view kDrawioIdProperty = "drawio.id";
 /// Whether an item may write its look on its declaration (`shape`, `style "…"`): only one
-/// imported from draw.io (`prop "drawio.id"`), whose style string is the drawing. Everywhere else
-/// a look is a style rule.
+/// imported from draw.io (`prop "drawio.id"`), whose look is draw.io's (ImportedLooks). Everywhere
+/// else a look is a style rule.
 bool keeps_inline_look(const Properties& properties);
 
 /// Whether a style rule applies to an element or a relationship. A rule for a kind applies to the
@@ -1112,9 +1118,10 @@ void apply_rule_shape(const std::vector<StyleRule>& rules, Element& element,
                       std::span<const std::string> lineage = {});
 
 /// The rules by the name in their selector, so that matching an item visits only the rules that
-/// can apply to it (`*`, tag and `relationship` blocks, and those of its kind or its id) rather
-/// than every block: a document gives each item with a look a block of its own, so there are
-/// about as many blocks as items. Holds a reference to `rules`, which must outlive it.
+/// can apply to it (`*` and `relationship` blocks, the blocks of its own tags, and those of its
+/// kind or its id) rather than every block: a document gives each item with a look a block of
+/// its own, and a draw.io import a tag block for every few items, so there are about as many
+/// blocks as items. Holds a reference to `rules`, which must outlive it.
 ///
 /// A rule for a kind applies to the kinds built on it, so the index works out each kind's
 /// lineage from `kinds` and `library` once, the first time an item of it is matched, so it is
@@ -1130,8 +1137,11 @@ class RuleIndex {
   explicit RuleIndex(const std::vector<StyleRule>&, std::vector<KindDef>&&, KindBaseResolver = {}) = delete;
   [[nodiscard]] const std::vector<StyleRule>& rules() const { return *rules_; }
   /// The indices of the rules that may apply to an item whose kind has `lineage` and that is
-  /// named `id`, ascending, so the rules apply in document order.
-  void candidates(std::span<const std::string> lineage, std::string_view id, std::vector<std::size_t>& out) const;
+  /// named `id` with `tags`, ascending, so the rules apply in document order.
+  void candidates(std::span<const std::string> lineage, std::string_view id, std::span<const std::string> tags,
+                  std::vector<std::size_t>& out) const;
+  /// The indices of the rules whose selector is the word `name` (a kind, or an item's id), or none.
+  [[nodiscard]] const std::vector<std::size_t>* named(std::string_view name) const;
   /// `kind`'s lineage (kind_lineage), worked out once; empty for no kind.
   [[nodiscard]] const std::vector<std::string>& lineage(std::string_view kind) const;
 
@@ -1139,7 +1149,8 @@ class RuleIndex {
   const std::vector<StyleRule>* rules_;
   const std::vector<KindDef>* kinds_;
   KindBaseResolver library_;
-  std::vector<std::size_t> unnamed_;
+  std::vector<std::size_t> unnamed_;  // `*` and `relationship` blocks, with no tag
+  std::unordered_map<std::string, std::vector<std::size_t>, StringHash, std::equal_to<>> tagged_;  // by tag
   std::unordered_map<std::string, std::vector<std::size_t>, StringHash, std::equal_to<>> named_;
   mutable std::unordered_map<std::string, std::vector<std::string>, StringHash, std::equal_to<>> lineages_;
 };
@@ -1147,6 +1158,36 @@ class RuleIndex {
 Style rule_style(const RuleIndex& rules, const Element& element, Style base);
 Style rule_style(const RuleIndex& rules, const Relationship& relationship, const Style& kind);
 void apply_rule_shape(const RuleIndex& rules, Element& element);
+
+/// The draw.io style an item imported from draw.io (keeps_inline_look) is drawn with. The
+/// importer writes each look once, as a `style tag "…"` block (`style relationship tag "…"` for a
+/// line), and tags the items that have it; for such an item the blocks from the tag step of the
+/// cascade on are its own style, in cascade order: tag blocks, kind-and-tag blocks, the blocks
+/// that name it (those with a tag of its too after), then its own inline `style "…"`. The first
+/// two steps are merged once for each kind and tag list, so a view's items cost a lookup each.
+/// Not for use from two threads at once.
+class ImportedLooks {
+ public:
+  /// `rules` and `kinds` are the document's, and outlive this; `library` gives library kinds'
+  /// bases, as for RuleIndex.
+  ImportedLooks(const std::vector<StyleRule>& rules, const std::vector<KindDef>& kinds, KindBaseResolver library = {});
+  // A temporary would dangle.
+  ImportedLooks(std::vector<StyleRule>&&, const std::vector<KindDef>&, KindBaseResolver = {}) = delete;
+  ImportedLooks(const std::vector<StyleRule>&, std::vector<KindDef>&&, KindBaseResolver = {}) = delete;
+
+  /// The item's style: `own` when no block applies, else the blocks with `own` over them.
+  [[nodiscard]] std::optional<Style> look(const Element& element, std::optional<Style> own);
+  [[nodiscard]] std::optional<Style> look(const Relationship& relationship, std::optional<Style> own);
+
+ private:
+  template <class Item>
+  std::optional<Style> fold(const Item& item, std::string_view kind, std::optional<Style> own);
+
+  using Cache = std::map<std::string, std::map<std::vector<std::string>, std::optional<Style>, std::less<>>,
+                         std::less<>>;  // by written kind, then tag list
+  RuleIndex index_;
+  std::array<Cache, 2> cache_;  // elements, lines
+};
 
 /// Whether some element or relationship is written with kind `name`, or the document declares it. A style
 /// block that names an element only follows the element's renames while this is false: otherwise
@@ -1173,7 +1214,7 @@ bool is_port_kind(const std::vector<KindDef>& kinds, std::string_view kind, cons
 /// Whether `name` is a kind's name, which no element, line or scenario may take, at any level
 /// of nesting: a built-in kind, `relationship`, `async`, `tag`, a kind the document declares, the
 /// alias of a library it uses, or a kind some element or line is written with. Then a selector
-/// word means one thing (docs/decisions.md, "A kind's name is not an id").
+/// word means one thing (docs/decisions/a-kinds-name-is-not-an-id.md).
 bool is_kind_name(const Model& model, std::string_view name);
 /// The same, with the model's kinds_in_use worked out once by a caller that asks about many names.
 bool is_kind_name(const Model& model, std::string_view name, const NameSet& in_use);

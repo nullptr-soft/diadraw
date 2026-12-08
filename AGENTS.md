@@ -1,7 +1,7 @@
 # Working on DiaDraw
 
 Start with the [repository map](README.md), the [C++ core and build guide](src/README.md),
-and the [design decisions](docs/decisions.md).
+and the [design decisions](docs/decisions/README.md).
 
 ## Branches and pull requests
 

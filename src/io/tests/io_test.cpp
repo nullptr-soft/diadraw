@@ -7,9 +7,11 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <set>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <sstream>
 #include <tuple>
 
@@ -24,6 +26,7 @@
 #include "diadraw/io/plantuml.hpp"
 #include "diadraw/io/structurizr.hpp"
 #include "diadraw/io/xml.hpp"
+#include "host/diagram.hpp"
 #include "diadraw/layout/layout.hpp"
 #include "diadraw/library/builtin.hpp"
 #include "diadraw/model/views.hpp"
@@ -196,6 +199,65 @@ TEST(Drawio, ImportsAPlainFileWithGeometry) {
   EXPECT_EQ(std::get<RouteHint>(v.hints[2]).points, (std::vector<Point2>{{150, 40}}));
 }
 
+TEST(Drawio, LeavesOutItsPropertiesButTheIdWhenAsked) {
+  const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="a" value="Start" style="ellipse;fillColor=#dae8fc;" vertex="1" parent="1">
+      <mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell>
+    <object id="b" label="&lt;b&gt;Check&lt;/b&gt;" owner="ops"><mxCell style="rhombus;html=1;" vertex="1" parent="1">
+      <mxGeometry x="200" y="10" width="80" height="80" as="geometry"/></mxCell></object>
+    <mxCell id="e" value="go" style="endArrow=open;dashed=1;" edge="1" parent="1" source="a" target="b">
+      <mxGeometry relative="1" as="geometry"/></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)";
+  const ImportResult kept = import_drawio(xml);
+  DrawioOptions options;
+  options.keep_properties = false;
+  const ImportResult dropped = import_drawio(xml, options);
+  const Element& check = *dropped.model.elements.find("Check");
+  EXPECT_TRUE(kept.model.elements.find("Check")->properties.find("drawio.label"));
+  EXPECT_EQ(check.properties, (Properties{{"drawio.id", "b"}, {"owner", "ops"}}));  // its own data stays
+  EXPECT_EQ(dropped.model.elements.find("Start")->properties, (Properties{{"drawio.id", "a"}}));
+  EXPECT_EQ(dropped.model.relationships.begin()->properties, (Properties{{"drawio.id", "e"}}));
+  // Nothing else changes: the look is draw.io's still, and the views draw the same.
+  Model stripped = kept.model;
+  drop_drawio_properties(stripped);
+  EXPECT_EQ(stripped, dropped.model);
+  const std::string text = dsl::print(dropped.model);
+  EXPECT_EQ(text.find("drawio.style"), std::string::npos) << text;
+  auto back = dsl::parse(text);
+  EXPECT_TRUE(back.diagnostics.empty()) << text;
+  const LibraryArt art = test::builtin_art(kept.model);
+  auto before = host::render_view(kept.model, "Main", art);
+  auto after = host::render_view(back.model, "Main", art);
+  ASSERT_TRUE(before && after);
+  EXPECT_EQ(before->svg, after->svg);
+}
+
+TEST(Drawio, ImportsWriteTheirStyleBlocksLast) {
+  const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="a" value="Start" style="ellipse;fillColor=#dae8fc;" vertex="1" parent="1">
+      <mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)";
+  const ImportResult imported = import_drawio(xml);
+  const Model& m = imported.model;
+  ASSERT_FALSE(m.styles.empty());
+  const std::string last = host::print_imported(m);
+  EXPECT_TRUE(last.starts_with("model {")) << last;
+  EXPECT_LT(last.find("view Main"), last.find("style tag")) << last;
+  EXPECT_TRUE(last.ends_with("}\n")) << last;
+  EXPECT_FALSE(last.ends_with("\n\n")) << last;
+  // The same document in another order.
+  auto first = dsl::parse(dsl::print(m));
+  auto again = dsl::parse(last);
+  EXPECT_TRUE(again.diagnostics.empty()) << last;
+  EXPECT_EQ(first.model, again.model);
+  // Nothing to put last: the text is the canonical one.
+  Model plain = m;
+  plain.styles.clear();
+  EXPECT_EQ(host::print_imported(plain), dsl::print(plain));
+}
+
 namespace {
 
 const char* const kOnePage =
@@ -363,8 +425,19 @@ TEST(Drawio, ReadsTheFontStyleOfEachLineOfAnHtmlLabel) {
   // A stray </b> closes nothing; a '<' without a '>' is text.
   EXPECT_EQ(io::html_line_font_styles("</b>a<br><b>b", 0), (std::vector<int>{0, 1}));
   EXPECT_EQ(io::html_line_font_styles("a<br><b>c</b> <d <e", 0), (std::vector<int>{0, 0}));
-  // html_to_text keeps "<br class>" on one line; this reading would not, so it gives up.
-  EXPECT_TRUE(io::html_line_font_styles("a<br class=\"x\"><b>b</b>", 0).empty());
+  // A <br> with attributes breaks the line (draw.io writes `<br style="font-size: 16px;">`).
+  EXPECT_EQ(io::html_line_font_styles("a<br class=\"x\"><b>b</b>", 0), (std::vector<int>{0, 1}));
+  // Inline CSS sets and clears bits: an inner `font-weight: normal` undoes the cell's bold.
+  EXPECT_EQ(io::html_line_font_styles("Task 3<br style=\"font-size: 16px;\"><span style=\"font-weight: normal; "
+                                      "font-size: 16px;\"><i>New</i></span>",
+                                      1),
+            (std::vector<int>{1, 2}));
+  EXPECT_EQ(io::html_line_font_styles("<span style='font-style:italic;text-decoration: underline line-through'>a"
+                                      "</span><br><span style=\"font-weight: 700\">b</span>",
+                                      0),
+            (std::vector<int>{14, 1}));
+  // A closing tag closes the innermost element of its name, whatever is open inside it.
+  EXPECT_EQ(io::html_line_font_styles("<b><span>a</b>b</span>", 0).size(), 1U);
 }
 
 TEST(Drawio, ReadsAMalformedFontStyleAsDrawioDoes) {
@@ -400,7 +473,127 @@ TEST(Drawio, ReadsTheFontStyleOfEachRunOfAnHtmlLabel) {
             (std::vector<FontRun>{{2, 4}, {2, 0}, {1, 1}}));
   // Code points, not bytes: "é" is one.
   EXPECT_EQ(io::html_font_runs("<b>é</b>x", 0), (std::vector<FontRun>{{1, 1}, {1, 0}}));
-  EXPECT_TRUE(io::html_font_runs("a<br class=\"x\"><b>b</b>", 0).empty());
+  EXPECT_EQ(io::html_font_runs("a<br class=\"x\"><b>b</b>", 0), (std::vector<FontRun>{{2, 0}, {1, 1}}));
+}
+
+TEST(Drawio, DrawsAGitflowPageAsDrawioDoes) {
+  // From a gitflow diagram: a branch's name in a filled, outlined `text` box, and a rounded,
+  // dashed line at right angles through a waypoint below its source.
+  const char* xml = R"(<mxfile><diagram name="Flow"><mxGraphModel><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="t" value="Feature team 1" vertex="1" parent="1" style="text;html=1;strokeColor=#654E70;fillColor=#e1d5e7;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;">
+      <mxGeometry x="300" y="200" width="90" height="20" as="geometry"/></mxCell>
+    <mxCell id="a" value="" vertex="1" parent="1" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;">
+      <mxGeometry x="80" y="170" width="20" height="20" as="geometry"/></mxCell>
+    <mxCell id="b" value="" vertex="1" parent="1" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;">
+      <mxGeometry x="120" y="200" width="20" height="20" as="geometry"/></mxCell>
+    <mxCell id="e" edge="1" parent="1" source="a" target="b" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;endArrow=none;">
+      <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="90" y="190"/></Array></mxGeometry></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)";
+  ImportResult r = import_drawio(xml);
+  const Element* box = nullptr;
+  for (const auto& e : r.model.elements)
+    if (e.name == "Feature team 1") box = &e;
+  ASSERT_NE(box, nullptr);
+  // A `text` cell with a fill or a line is a box, not bare text; one with neither stays text.
+  EXPECT_EQ(box->shape, std::optional<std::string>("rect"));
+  EXPECT_EQ(shape_for({"text"}, {{"fillColor", "none"}, {"strokeColor", "none"}}).base, "text");
+  EXPECT_EQ(shape_for({"text"}, {{"strokeColor", "#654E70"}}).base, "rect");
+  ASSERT_EQ(r.model.relationships.size(), 1u);
+  const Relationship& line = *r.model.relationships.begin();
+  ASSERT_TRUE(line.style && line.style->find("rounded"));
+  EXPECT_EQ(*line.style->find("rounded"), "1");
+
+  auto view = dd::test::ok(resolve_view(r.model, "Flow"));
+  auto geometry = dd::test::ok(layout(view, create_measure()));
+  // draw.io's SegmentConnector: the waypoint is in both of the source's channels, so the target
+  // decides, and the line runs on down past the waypoint and in at the target's left.
+  const EdgeRoute* route = geometry.edges.find(line.id);
+  ASSERT_NE(route, nullptr);
+  ASSERT_EQ(route->points.size(), 3u);
+  EXPECT_EQ(route->points[0], (Point{90, 190}));
+  EXPECT_EQ(route->points[1], (Point{90, 210}));
+  EXPECT_EQ(route->points[2], (Point{120, 210}));
+  const std::string svg = render_svg(view, geometry);
+  const std::string node = dd::test::item_svg(svg, "dd-node", box->id);
+  EXPECT_NE(node.find("<rect"), std::string::npos) << node;
+  EXPECT_NE(node.find("fill=\"#e1d5e7\""), std::string::npos) << node;
+  // In draw.io's 12px, on one line, as draw.io fits it in the box.
+  EXPECT_NE(node.find("font-size=\"12\""), std::string::npos) << node;
+  EXPECT_NE(node.find("font-family=\"Helvetica"), std::string::npos) << node;
+  EXPECT_NE(node.find(">Feature team 1<"), std::string::npos) << node;
+  // A line 1px wide, its dashes 3px on and 3px off, with rounded corners.
+  const std::string edge = dd::test::item_svg(svg, "dd-edge", escape_xml(line.id));
+  EXPECT_NE(edge.find("stroke-width=\"1\""), std::string::npos) << edge;
+  EXPECT_NE(edge.find("stroke-dasharray=\"3 3\""), std::string::npos) << edge;
+  EXPECT_NE(edge.find(" Q"), std::string::npos) << edge;
+}
+
+TEST(Drawio, WritesEachLookOnceAsATagBlock) {
+  // Two shapes and a line of one look each, and a shape of another: one block per look, named
+  // by its colour and shape, and no style string on a declaration.
+  const char* xml = R"(<mxfile><diagram name="Flow"><mxGraphModel><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="a" value="A" vertex="1" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;">
+      <mxGeometry x="0" y="0" width="40" height="40" as="geometry"/></mxCell>
+    <mxCell id="b" value="B" vertex="1" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;">
+      <mxGeometry x="100" y="0" width="40" height="40" as="geometry"/></mxCell>
+    <mxCell id="c" value="C" vertex="1" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
+      <mxGeometry x="200" y="0" width="40" height="40" as="geometry"/></mxCell>
+    <mxCell id="e" edge="1" parent="1" source="a" target="b" style="dashed=1;endArrow=none;strokeColor=#82b366;">
+      <mxGeometry relative="1" as="geometry"/></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)";
+  ImportResult r = import_drawio(xml);
+  const std::string text = dsl::print(r.model);
+  EXPECT_NE(text.find("style tag \"blue ellipse\" {"), std::string::npos) << text;
+  EXPECT_NE(text.find("style tag \"green ellipse\" {"), std::string::npos) << text;
+  EXPECT_NE(text.find("style relationship tag \"green dashed line\" {"), std::string::npos) << text;
+  EXPECT_EQ(text.find("blue ellipse 2"), std::string::npos) << text;  // A and B share theirs
+  EXPECT_EQ(text.find(" style \""), std::string::npos) << text;
+  EXPECT_NE(text.find("tag \"blue ellipse\" prop \"drawio.id\" \"a\""), std::string::npos) << text;
+
+  // Read back, a view draws each item with the style it was imported with.
+  auto parsed = dsl::parse(text);
+  ASSERT_TRUE(std::none_of(parsed.diagnostics.begin(), parsed.diagnostics.end(),
+                           [](const dsl::Diagnostic& d) { return d.severity == dsl::Severity::Error; }));
+  auto imported = dd::test::ok(resolve_view(r.model, "Flow"));
+  auto read = dd::test::ok(resolve_view(parsed.model, "Flow"));
+  ASSERT_EQ(read.elements.size(), imported.elements.size());
+  for (std::size_t i = 0; i < read.elements.size(); ++i) EXPECT_EQ(read.elements[i].style, imported.elements[i].style);
+  ASSERT_EQ(read.relationships.size(), 1u);
+  EXPECT_EQ(read.relationships[0].style, imported.relationships[0].style);
+  // The printed text reads back to itself.
+  EXPECT_EQ(dsl::print(parsed.model), text);
+}
+
+TEST(Drawio, NamesEachLookByItsColourAndShape) {
+  // Colours by their hue, in #rgb or #rrggbb, either case; greys by lightness; a look on two
+  // shapes is two looks; and two looks of one name are numbered.
+  const char* xml = R"(<mxfile><diagram name="P"><mxGraphModel><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="a" value="A" vertex="1" parent="1" style="ellipse;html=1;fillColor=#DAE8FC;"><mxGeometry width="40" height="40" as="geometry"/></mxCell>
+    <mxCell id="b" value="B" vertex="1" parent="1" style="rhombus;html=1;fillColor=#DAE8FC;"><mxGeometry x="50" width="40" height="40" as="geometry"/></mxCell>
+    <mxCell id="c" value="C" vertex="1" parent="1" style="ellipse;html=1;fillColor=#f80;"><mxGeometry x="100" width="40" height="40" as="geometry"/></mxCell>
+    <mxCell id="d" value="D" vertex="1" parent="1" style="ellipse;html=1;fillColor=#f5f5f5;"><mxGeometry x="150" width="40" height="40" as="geometry"/></mxCell>
+    <mxCell id="e" value="E" vertex="1" parent="1" style="ellipse;html=1;fillColor=#ffffff;"><mxGeometry x="200" width="40" height="40" as="geometry"/></mxCell>
+    <mxCell id="f" value="F" vertex="1" parent="1" style="ellipse;html=1;fillColor=#gg0000;strokeColor=#000;"><mxGeometry x="250" width="40" height="40" as="geometry"/></mxCell>
+    <mxCell id="g" value="G" vertex="1" parent="1" style="ellipse;html=1;fillColor=#dae8fc;fontSize=10;"><mxGeometry x="300" width="40" height="40" as="geometry"/></mxCell>
+    <mxCell id="h" value="H" vertex="1" parent="1" style="ellipse;html=1;fillColor=none;"><mxGeometry x="350" width="40" height="40" as="geometry"/></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)";
+  const Model m = import_drawio(xml).model;
+  auto tag_of = [&](const char* label) {
+    for (const auto& e : m.elements)
+      if (e.name == label) return e.tags.empty() ? std::string() : e.tags.front();
+    return std::string("(none)");
+  };
+  EXPECT_EQ(tag_of("A"), "blue ellipse");
+  EXPECT_EQ(tag_of("B"), "blue rhombus");
+  EXPECT_EQ(tag_of("C"), "orange ellipse");
+  EXPECT_EQ(tag_of("D"), "grey ellipse");
+  EXPECT_EQ(tag_of("E"), "white ellipse");
+  EXPECT_EQ(tag_of("F"), "black ellipse");  // a fill that is no colour: named by its stroke
+  EXPECT_EQ(tag_of("G"), "blue ellipse 2");
+  EXPECT_EQ(tag_of("H"), "plain ellipse");
 }
 
 TEST(Drawio, ImportsTextStylesWithinALine) {
@@ -1326,11 +1519,13 @@ namespace {
 
 // draw.io's fig5: a UML sequence diagram. Lifelines (one an actor) hold activation bars; the
 // messages use sequenceEdgeStyle, with fixed ends (entryDy=5), a stale waypoint, a self-call whose
-// points are in its lifeline's coordinates, and labels placed along the line.
+// points are in its lifeline's coordinates, and labels placed along the line. Its caption, which
+// no scenario has, keeps the page as drawn.
 const char* kSequence = R"(<mxfile><diagram name="Page-1"><mxGraphModel>
 <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
+        <mxCell id="caption" value="Fig. 5" style="text;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="60" height="20" as="geometry" /></mxCell>
         <mxCell id="P3U-mCGFSPQ3Qx7CZUNc-1" parent="1" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;sequenceEdgeStyle&quot;,&quot;libavoidRouting&quot;:0,&quot;curved&quot;:0,&quot;rounded&quot;:0};" value=":Object" vertex="1">
           <mxGeometry height="300" width="100" x="170" y="80" as="geometry" />
         </mxCell>
@@ -1482,8 +1677,10 @@ TEST(Drawio, RoutesSequenceMessagesAsDrawioDoes) {
 TEST(Drawio, RoutesSequenceMessagesWithoutFixedEnds) {
   // Both ends float: the waypoint gives the y, kept where both ends reach. Without one it is
   // halfway between the centres. More than one waypoint is a hand-drawn route, kept as it is.
+  // (The caption keeps the page as drawn, not a scenario.)
   const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="caption" value="Caption" style="text;" vertex="1" parent="1"><mxGeometry x="400" y="0" width="60" height="20" as="geometry"/></mxCell>
     <mxCell id="a" value="A" vertex="1" parent="1" style="shape=umlLifeline;perimeter=lifelinePerimeter;container=1;">
       <mxGeometry x="0" y="0" width="100" height="300" as="geometry"/></mxCell>
     <mxCell id="b" value="B" vertex="1" parent="1" style="shape=umlLifeline;perimeter=lifelinePerimeter;container=1;size=60;">
@@ -1586,9 +1783,11 @@ TEST(Drawio, RoutesPinnedSelfAndOutOfReachMessages) {
 }
 
 TEST(Drawio, ReadsABadLifelineSizeAsDrawiosDefault) {
-  // A negative or unreadable head size is 40 for the messages as for the drawing.
+  // A negative or unreadable head size is 40 for the messages as for the drawing. (The caption
+  // keeps the page as drawn, not a scenario.)
   const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="caption" value="Caption" style="text;" vertex="1" parent="1"><mxGeometry x="400" y="0" width="60" height="20" as="geometry"/></mxCell>
     <mxCell id="l" value="L" vertex="1" parent="1" style="shape=umlLifeline;size=-5;">
       <mxGeometry x="0" y="0" width="100" height="300" as="geometry"/></mxCell>
     <mxCell id="m" value="M" vertex="1" parent="1" style="shape=umlLifeline;size=abc;">
@@ -1645,6 +1844,7 @@ TEST(Drawio, ExportsLifelinesAndMessagesBackToDrawio) {
   auto r = dsl::parse(R"(model {
   a = process "A" shape lifeline style "participant=umlActor" prop "drawio.id" "d1"
   b = process "B" shape lifeline prop "drawio.id" "d2"
+  caption = process "Caption" prop "drawio.id" "d4"
   a -> b "call" style "edgeStyle=sequenceEdgeStyle;verticalAlign=bottom;labelAt=0.25,3;labelOffset=1,2" prop "drawio.id" "d3"
 }
 view v {
@@ -1652,6 +1852,7 @@ view v {
   layout fixed
   pin a at 0, 0 size 100, 300
   pin b at 200, 0 size 100, 300
+  pin caption at 400, 0 size 80, 40
   route a -> b from 0.5, 0.5 to 0.5, 0.5
 }
 )");
@@ -1666,6 +1867,7 @@ view v {
                         "<mxPoint x=\"150\" y=\"150\"/></Array><mxPoint x=\"1\" y=\"2\" as=\"offset\"/></mxGeometry>"),
             std::string::npos)
       << drawio;
+  // The caption keeps the page as drawn when it is read back (not a scenario).
   ImportResult again = import_drawio(drawio);
   const Relationship* call = again.model.relationships.find("A->B");
   ASSERT_TRUE(call && call->style);
@@ -1676,6 +1878,174 @@ view v {
   ASSERT_NE(back, nullptr);
   EXPECT_EQ(back->exit, (Point2{0.5, 0.5}));
   EXPECT_EQ(back->entry, (Point2{0.5, 0.5}));
+}
+
+TEST(Drawio, ExportsAScenarioAsDrawiosSequenceDiagram) {
+  // Each participant a lifeline as tall as the view's, its bars and destruction inside it, the
+  // messages between bars and lifelines through one waypoint, and the frame and note.
+  auto r = dsl::parse(R"(model {
+  user = person "User"
+  web = component "Web"
+  db = component "DB"
+  login = scenario "Log in" {
+    user -> web "log in"
+    activate web
+    alt "known" {
+      web -> db "find"
+      db --> web "row"
+    } else "unknown" {
+      web ->> db "audit"
+    }
+    note "checks the hash" right of web
+    web --> user "ok"
+    deactivate web
+    found -> db "tick"
+    destroy db
+  }
+}
+view v of login {
+  include user web db
+}
+)");
+  ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
+  auto view = dd::test::ok(resolve_view(r.model, "v"));
+  auto geometry = dd::test::ok(layout(view, create_measure()));
+  ASSERT_TRUE(geometry.sequence);
+  const std::string drawio =
+      export_drawio(r.model, {DrawioPage{"v", geometry.nodes, geometry.edges, {}, false, geometry.sequence}});
+  auto count = [&](std::string_view part) {
+    std::size_t n = 0;
+    for (auto at = drawio.find(part); at != std::string::npos; at = drawio.find(part, at + 1)) ++n;
+    return n;
+  };
+  EXPECT_EQ(count("shape=umlLifeline;"), 3u) << drawio;
+  EXPECT_EQ(count("participant=umlActor;"), 1u) << drawio;
+  EXPECT_EQ(count("perimeter=orthogonalPerimeter;"), 1u) << drawio;
+  EXPECT_EQ(count("shape=umlDestroy;"), 1u) << drawio;
+  EXPECT_EQ(count("edgeStyle=sequenceEdgeStyle;"), 6u) << drawio;
+  EXPECT_EQ(count("shape=umlFrame;"), 1u) << drawio;
+  EXPECT_EQ(count("shape=note;"), 1u) << drawio;
+  EXPECT_NE(drawio.find("value=\"[unknown]\""), std::string::npos) << drawio;
+  // The bar sits in web's lifeline, and the call into it ends on it.
+  EXPECT_NE(drawio.find("id=\"web-bar\" value=\"\""), std::string::npos) << drawio;
+  EXPECT_NE(drawio.find("vertex=\"1\" parent=\"web\"><mxGeometry"), std::string::npos) << drawio;
+  EXPECT_NE(drawio.find("value=\"log in\" style=\"html=1;verticalAlign=bottom;edgeStyle=sequenceEdgeStyle;endArrow=block;\" "
+                        "edge=\"1\" parent=\"1\" source=\"user\" target=\"web-bar\""),
+            std::string::npos)
+      << drawio;
+  // A reply is dashed with an open head; a found message starts from a dot at a loose point.
+  EXPECT_NE(drawio.find("value=\"row\" style=\"html=1;verticalAlign=bottom;edgeStyle=sequenceEdgeStyle;dashed=1;"
+                        "endArrow=open;endSize=8;\""),
+            std::string::npos)
+      << drawio;
+  EXPECT_NE(drawio.find("startArrow=oval;startFill=1;\" edge=\"1\" parent=\"1\" target=\"db\"><mxGeometry relative=\"1\" "
+                        "as=\"geometry\"><mxPoint"),
+            std::string::npos)
+      << drawio;
+
+  // Read back, the page keeps its six messages, as lines or as a scenario's steps.
+  ImportResult again = import_drawio(drawio);
+  std::size_t messages = 0;
+  for (const auto& rel : again.model.relationships)
+    if (const std::string* style = rel.properties.find("drawio.style"); style && style->find("sequenceEdgeStyle") != std::string::npos)
+      ++messages;
+  for (const auto& sc : again.model.scenarios)
+    for (const auto& step : sc.steps) messages += std::holds_alternative<SequenceMessage>(step) ? 1 : 0;
+  EXPECT_EQ(messages, 6u);
+
+  // A participant named as a cell the export makes up keeps its id; a name with markup is
+  // escaped; a create, a self-call, a lost message and a ref are written as draw.io draws them.
+  auto more = dsl::parse(R"(model {
+  frame = component "A <b> & c" prop "link" "https://example.com" prop "id" "x" prop "a b" "1"
+    prop "a_b" "2"
+  b = component "B"
+  c = component "C"
+  s = scenario {
+    frame -> new b "make"
+    b -> b "self"
+    b -> lost "gone"
+    ref "Log in" over frame b
+    opt "maybe" {
+      frame -> b "poke"
+    }
+    group "named" {
+      frame -> c "hi"
+    }
+  }
+}
+style b { fill "#ff0000" }
+style c { shape actor }
+view v of s {
+  include frame b c
+}
+)");
+  ASSERT_TRUE(more.diagnostics.empty()) << more.diagnostics.front().message;
+  auto more_view = dd::test::ok(resolve_view(more.model, "v"));
+  auto more_geometry = dd::test::ok(layout(more_view, create_measure()));
+  const std::string xml =
+      export_drawio(more.model, {DrawioPage{"v", more_geometry.nodes, more_geometry.edges, {}, false, more_geometry.sequence}});
+  // Its link goes on its object, and its `id` property does not write the attribute twice.
+  EXPECT_NE(xml.find("<object label=\"A &amp;lt;b&amp;gt; &amp;amp; c\" id=\"frame\" link=\"https://example.com\""),
+            std::string::npos)
+      << xml;
+  EXPECT_EQ(xml.find("id=\"x\""), std::string::npos) << xml;
+  // A participant's look and shape from its style block.
+  const auto b_cell = xml.find("<mxCell id=\"b\"");
+  ASSERT_NE(b_cell, std::string::npos) << xml;
+  EXPECT_NE(xml.substr(b_cell, xml.find('>', b_cell) - b_cell).find("fillColor=#ff0000;"), std::string::npos) << xml;
+  const auto c_cell = xml.find("<mxCell id=\"c\"");
+  ASSERT_NE(c_cell, std::string::npos) << xml;
+  EXPECT_NE(xml.substr(c_cell, xml.find('>', c_cell) - c_cell).find("participant=umlActor;"), std::string::npos) << xml;
+  // A group frame: its tab says group, its label is a guard.
+  EXPECT_NE(xml.find("value=\"group\" style=\"shape=umlFrame;"), std::string::npos) << xml;
+  EXPECT_NE(xml.find("value=\"[named]\""), std::string::npos) << xml;
+  EXPECT_NE(xml.find("value=\"opt\" style=\"shape=umlFrame;"), std::string::npos) << xml;
+  EXPECT_NE(xml.find("value=\"[maybe]\""), std::string::npos) << xml;
+  EXPECT_NE(xml.find("value=\"ref\" style=\"shape=umlFrame;"), std::string::npos) << xml;
+  EXPECT_NE(xml.find("value=\"Log in\""), std::string::npos) << xml;
+  // The create is dashed with an open head; the lost message ends in a dot at a loose point.
+  EXPECT_NE(xml.find("value=\"make\" style=\"html=1;verticalAlign=bottom;edgeStyle=sequenceEdgeStyle;dashed=1;"), std::string::npos)
+      << xml;
+  EXPECT_NE(xml.find("endArrow=oval;endFill=1;\" edge=\"1\" parent=\"1\" source=\"b"), std::string::npos) << xml;
+  EXPECT_NE(xml.find("as=\"targetPoint\"/><Array as=\"points\">"), std::string::npos) << xml;
+  // The self-call goes out and back through two waypoints.
+  const auto self = xml.find("value=\"self\"");
+  ASSERT_NE(self, std::string::npos);
+  const std::string self_cell = xml.substr(self, xml.find("</mxCell>", self) - self);
+  std::size_t waypoints = 0;
+  for (auto at = self_cell.find("<mxPoint"); at != std::string::npos; at = self_cell.find("<mxPoint", at + 1)) ++waypoints;
+  EXPECT_EQ(waypoints, 2u) << self_cell;
+  // Two keys that map to one attribute name write it once.
+  const auto a_b = xml.find(" a_b=\"");
+  ASSERT_NE(a_b, std::string::npos) << xml;
+  EXPECT_EQ(xml.find(" a_b=\"", a_b + 1), std::string::npos) << xml;
+
+  // Read back, the participant keeps its link and every message stays attached to its lifelines.
+  ImportResult back = import_drawio(xml);
+  ASSERT_TRUE(back.report.dropped.empty()) << back.report.dropped.front().message;
+  bool linked = false;
+  for (const auto& e : back.model.elements)
+    if (const std::string* link = e.properties.find("link"); link && *link == "https://example.com") linked = true;
+  EXPECT_TRUE(linked);
+  // The messages come back as the scenario's (or as lines, if the page is kept as drawn).
+  std::vector<std::string> labels;
+  auto attached = [&](const ElementId& id) {
+    EXPECT_TRUE(id.empty() || back.model.elements.find(id) != nullptr) << id;
+  };
+  for (const auto& rel : back.model.relationships)
+    if (const std::string* style = rel.properties.find("drawio.style"); style && style->find("sequenceEdgeStyle") != std::string::npos) {
+      labels.push_back(rel.label.value_or(""));
+      attached(rel.source.element);
+      attached(rel.target.element);
+    }
+  for (const auto& sc : back.model.scenarios)
+    for (const auto& step : sc.steps)
+      if (const auto* m = std::get_if<SequenceMessage>(&step)) {
+        labels.push_back(m->label.value_or(""));
+        attached(m->from);
+        attached(m->to);
+      }
+  EXPECT_EQ(labels, (std::vector<std::string>{"make", "self", "gone", "poke", "hi"}));
 }
 
 TEST(Import, DetectsFormats) {
@@ -2837,10 +3207,16 @@ const Relationship* line(const Model& m, const std::string& id) {
 void expect_uml_library_kinds(const Model& m) {
   const auto& kinds = library::builtin_kind_ids("uml");
   const auto& lines = library::builtin_relationship_kind_ids("uml");
-  for (const auto& e : m.elements)
-    if (e.kind.starts_with("uml.")) EXPECT_TRUE(kinds.count(e.kind.substr(4))) << e.kind;
-  for (const auto& r : m.relationships)
-    if (r.kind && r.kind->starts_with("uml.")) EXPECT_TRUE(lines.count(r.kind->substr(4))) << *r.kind;
+  for (const auto& e : m.elements) {
+    if (e.kind.starts_with("uml.")) {
+      EXPECT_TRUE(kinds.count(e.kind.substr(4))) << e.kind;
+    }
+  }
+  for (const auto& r : m.relationships) {
+    if (r.kind && r.kind->starts_with("uml.")) {
+      EXPECT_TRUE(lines.count(r.kind->substr(4))) << *r.kind;
+    }
+  }
 }
 
 /// The element drawn by the draw.io cell `id`.
@@ -3314,6 +3690,57 @@ const char* const kErPages = R"er(<mxfile>
 </root></mxGraphModel></diagram>
 </mxfile>)er";
 
+/// `m`'s view `view` (every view, without one) exported as draw.io by the hosts' export
+/// (export_diagram), with the built-in libraries: in their own drawing when the view's notation
+/// draws other elements and lines than the model's (an imported Chen page's `notation er.chen`).
+std::string export_page(const Model& m, std::optional<std::string> view = std::nullopt) {
+  host::ExportOptions options;
+  options.view = std::move(view);
+  auto out = host::export_diagram(m, host::ExportFormat::Drawio, options, test::builtin_art(m));
+  const auto* exported = std::get_if<host::Exported>(&out);
+  EXPECT_TRUE(exported) << std::get<host::ExportError>(out).message;
+  return exported ? exported->bytes : std::string();
+}
+
+TEST(Drawio, ExportsALineImportedWithoutItsPropertiesStraight) {
+  const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="a" value="A" vertex="1" parent="1"><mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell>
+    <mxCell id="b" value="B" vertex="1" parent="1"><mxGeometry x="200" y="200" width="80" height="40" as="geometry"/></mxCell>
+    <mxCell id="e" style="endArrow=classic;" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)";
+  DrawioOptions options;
+  options.keep_properties = false;
+  const ImportResult dropped = import_drawio(xml, options);
+  const std::string exported = export_page(dropped.model);
+  // draw.io's default line is straight, as DiaDraw draws it: not an elbow.
+  EXPECT_FALSE(test::contains(exported, "orthogonalEdgeStyle")) << exported;
+  EXPECT_TRUE(test::contains(exported, "edgeStyle=none")) << exported;
+  const ImportResult back = import_drawio(exported);
+  const LibraryArt art = test::builtin_art(dropped.model);
+  auto before = host::render_view(dropped.model, "Main", art);
+  auto after = host::render_view(back.model, "Main", art);
+  ASSERT_TRUE(before && after);
+  // The line itself: the first path in the SVG is the arrowhead's marker.
+  ASSERT_EQ(back.model.relationships.size(), 1u);
+  const std::string line_before =
+      dd::test::item_svg(before->svg, "dd-edge", escape_xml(dropped.model.relationships.begin()->id));
+  ASSERT_FALSE(line_before.empty()) << before->svg;
+  EXPECT_EQ(line_before, dd::test::item_svg(after->svg, "dd-edge", escape_xml(back.model.relationships.begin()->id)));
+}
+
+/// The import's notes, one a line, for a failure's message.
+std::string notes_of(const ImportResult& r) {
+  std::string out;
+  for (const auto& n : r.report.notes) out += n + "\n";
+  return out;
+}
+
+bool noted(const ImportResult& r, std::string_view text) {
+  return std::any_of(r.report.notes.begin(), r.report.notes.end(),
+                     [&](const std::string& n) { return n.find(text) != std::string::npos; });
+}
+
 const Relationship* relationship_between(const Model& m, std::string_view from, std::string_view to) {
   for (const auto& r : m.relationships)
     if (r.source.element == from && r.target.element == to) return &r;
@@ -3399,7 +3826,7 @@ struct ErPage {
       ids.push_back(ls[i][1]);
       const std::string& source = ids.back();
       ids.push_back(ls[i][2]);
-      lines.push_back({id, source, ids.back(), &styles[vs.size() + i], nullptr, nullptr});
+      lines.push_back({id, source, ids.back(), &styles[vs.size() + i], nullptr, nullptr, {}});
     }
   }
 };
@@ -3726,12 +4153,435 @@ TEST(Drawio, ImportsEntityRelationPagesAsTheErLibrary) {
   EXPECT_EQ(kind("Start"), "process");
   EXPECT_EQ(kind("Done"), "process");
   EXPECT_EQ(kind("Ok"), "decision");
-  auto noted = [&](std::string_view text) {
-    return std::any_of(r.report.notes.begin(), r.report.notes.end(),
-                       [&](const std::string& n) { return n.find(text) != std::string::npos; });
+  EXPECT_TRUE(noted(r, "read as kinds of the er library"));
+  EXPECT_FALSE(noted(r, "DiaDraw can write facts"));  // it can: they print
+}
+
+namespace {
+/// The view of `m` named `id`, or null.
+const View* view_of(const Model& m, std::string_view id) { return m.views.find(id); }
+
+/// The pin of `element` in `view`, if it has one.
+const PinAtHint* pin_of(const View& view, std::string_view element) {
+  for (const auto& h : view.hints)
+    if (const auto* at = std::get_if<PinAtHint>(&h); at && at->element == element) return at;
+  return nullptr;
+}
+
+/// The relationship of kind `kind` from `from` to `to`, if any.
+const Relationship* line_of_kind(const Model& m, std::string_view from, std::string_view to, std::string_view kind) {
+  for (const auto& r : m.relationships)
+    if (r.source.element == from && r.target.element == to && r.kind && *r.kind == kind) return &r;
+  return nullptr;
+}
+
+/// EER's specialization circles (draw.io's plain ellipse marked d, o or U) between plain boxes:
+/// a disjoint one with a discriminator, an overlapping one with subset marks, a complete one (its
+/// supertype's line double) and a union.
+const char* const kEerPage = R"er(<mxfile><diagram name="EER"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+  <mxCell id="emp" value="EMPLOYEE" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry x="130" y="40" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="c1" value="d" vertex="1" parent="1" style="ellipse;html=1;aspect=fixed;fontStyle=1;"><mxGeometry x="175" y="170" width="30" height="30" as="geometry"/></mxCell>
+  <mxCell id="sec" value="SECRETARY" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry x="40" y="300" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="eng" value="ENGINEER" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry x="220" y="300" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="l1" value="JobType" edge="1" parent="1" source="emp" target="c1" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="l2" value="'Secr'" edge="1" parent="1" source="c1" target="sec" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="l3" value="'Engr'" edge="1" parent="1" source="eng" target="c1" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="part" value="PART" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry x="570" y="40" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="c2" value="o" vertex="1" parent="1" style="ellipse;html=1;aspect=fixed;"><mxGeometry x="615" y="170" width="30" height="30" as="geometry"/></mxCell>
+  <mxCell id="man" value="MANUFACTURED" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry x="480" y="300" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="l4" edge="1" parent="1" source="part" target="c2" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="l5" value="&#8834;" edge="1" parent="1" source="c2" target="man" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="acc" value="ACCOUNT" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry x="1010" y="40" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="c3" value="d" vertex="1" parent="1" style="ellipse;html=1;aspect=fixed;"><mxGeometry x="1055" y="170" width="30" height="30" as="geometry"/></mxCell>
+  <mxCell id="sav" value="SAVINGS" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry x="920" y="300" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="l6" edge="1" parent="1" source="acc" target="c3" style="shape=link;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="l7" edge="1" parent="1" source="c3" target="sav" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="per" value="PERSON" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry x="40" y="460" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="bank" value="BANK" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry x="220" y="460" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="c4" value="&#8746;" vertex="1" parent="1" style="ellipse;html=1;aspect=fixed;"><mxGeometry x="175" y="590" width="30" height="30" as="geometry"/></mxCell>
+  <mxCell id="own" value="OWNER" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry x="130" y="720" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="l8" edge="1" parent="1" source="per" target="c4" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="l9" edge="1" parent="1" source="bank" target="c4" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="l10" edge="1" parent="1" source="c4" target="own" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>)er";
+
+/// Barker's supertype with its subtypes inside it, as draw.io's ER palette draws it, and a line
+/// to it with a crow's foot.
+const char* const kBarkerPage = R"er(<mxfile><diagram name="Barker"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+  <mxCell id="h" value="" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;html=1;arcSize=10;"><mxGeometry x="60" y="60" width="340" height="220" as="geometry"/></mxCell>
+  <mxCell id="a" value="PARTY" vertex="1" parent="h" style="html=1;shape=mxgraph.er.anchor;whiteSpace=wrap;"><mxGeometry width="120" height="220" as="geometry"/></mxCell>
+  <mxCell id="p" value="PERSON" vertex="1" parent="h" style="rounded=1;absoluteArcSize=1;html=1;arcSize=10;whiteSpace=wrap;points=[];strokeColor=inherit;fillColor=inherit;"><mxGeometry x="120" y="10" width="100" height="200" as="geometry"/></mxCell>
+  <mxCell id="o" value="ORGANISATION" vertex="1" parent="h" style="rounded=1;absoluteArcSize=1;html=1;arcSize=10;whiteSpace=wrap;points=[];strokeColor=inherit;fillColor=inherit;"><mxGeometry x="230" y="10" width="100" height="200" as="geometry"/></mxCell>
+  <mxCell id="acc" value="ACCOUNT" vertex="1" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;"><mxGeometry x="600" y="140" width="140" height="60" as="geometry"/></mxCell>
+  <mxCell id="held" value="held by" edge="1" parent="1" source="acc" target="h" style="edgeStyle=entityRelationEdgeStyle;endArrow=ERmandOne;startArrow=ERzeroToMany;"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>)er";
+}  // namespace
+
+TEST(Drawio, AChenPageIsDrawnInChensNotationWithItsAttributesWhereTheyWere) {
+  const ImportResult r = import_drawio(kErPages);
+  const View* chen = view_of(r.model, "Chen");
+  const View* crow = view_of(r.model, "Crow");
+  ASSERT_TRUE(chen && crow);
+  // A page of Chen's diamonds and tied ellipses, and nothing of another notation, says it; a page
+  // of tables does not.
+  EXPECT_EQ(chen->notation, std::optional<std::string>("er.chen"));
+  EXPECT_FALSE(crow->notation);
+  // An attribute drawn outside its owner keeps its place, where Chen's notation draws it; a row
+  // is placed by its table.
+  const PinAtHint* ssn = pin_of(*chen, "STUDENT.Ssn");
+  ASSERT_TRUE(ssn);
+  EXPECT_EQ(std::tuple(ssn->x, ssn->y, ssn->width, ssn->height), std::tuple(0.0, 100.0, 100.0, 40.0));
+  EXPECT_TRUE(pin_of(*chen, "STUDENT.Name.First"));
+  EXPECT_FALSE(pin_of(*crow, "Customer.id"));
+  EXPECT_TRUE(test::contains(dsl::print(r.model), "notation er.chen"));
+}
+
+TEST(Drawio, APageOfTwoNotationsGetsNone) {
+  // A diamond beside a table, or beside a line straight between two entities (which Chen's
+  // notation would draw a diamond on), says no one notation.
+  for (const std::string& more :
+       {table("t", "Order", {{"PK", "id"}}), vertex("c", "COURSE", "whiteSpace=wrap;", "1", 600) +
+                                                 er_edge("ec", "e", "c", "endArrow=none;html=1;")}) {
+    const std::string xml = drawio_page(vertex("e", "STUDENT", "whiteSpace=wrap;", "1", 0) +
+                                        vertex("r", "ENROLS", "shape=rhombus;double=1;", "1", 300) +
+                                        vertex("k", "Ssn", "ellipse;fontStyle=4;", "1", 0) +
+                                        er_edge("er", "e", "r", "endArrow=none;html=1;") +
+                                        er_edge("ek", "k", "e", "endArrow=none;html=1;") + more);
+    const Model m = import_drawio(xml).model;
+    ASSERT_EQ(kind_of(m, "ENROLS"), "er.relationship");
+    ASSERT_EQ(kind_of(m, "STUDENT.Ssn"), "er.attribute");
+    const View* main = view_of(m, "Main");
+    ASSERT_TRUE(main) << more;
+    EXPECT_FALSE(main->notation) << more;
+    // Its attributes are rows of their entity, which places them: no pin.
+    EXPECT_FALSE(pin_of(*main, "STUDENT.Ssn")) << more;
+  }
+}
+
+TEST(Drawio, ReadsEersSpecializationCirclesAsCategorySets) {
+  const ImportResult r = import_drawio(kEerPage);
+  EXPECT_TRUE(r.report.dropped.empty()) << r.report.dropped[0].message;
+  const Model& m = r.model;
+  EXPECT_EQ(kind_of(m, "EMPLOYEE"), "er.entity");
+  // The circle is the set, named for its supertype: its mark its facts, the discriminator on the
+  // supertype's line its name.
+  const Element* job = m.elements.find("EMPLOYEESet");
+  ASSERT_TRUE(job);
+  EXPECT_EQ(job->kind, "er.category");
+  EXPECT_EQ(job->name, "JobType");
+  EXPECT_TRUE(job->facts.empty());  // disjoint and partial: the kind's defaults
+  // Each subtype's line runs to the supertype, in the set, with its value as its label; the
+  // supertype's line is the set's stem, which the set draws.
+  const Relationship* secr = line_of_kind(m, "SECRETARY", "EMPLOYEE", "er.subtype");
+  ASSERT_TRUE(secr);
+  EXPECT_EQ(secr->member_of, (std::vector<ElementId>{"EMPLOYEESet"}));
+  EXPECT_EQ(secr->label, std::optional<std::string>("'Secr'"));
+  EXPECT_TRUE(line_of_kind(m, "ENGINEER", "EMPLOYEE", "er.subtype"));  // drawn the other way round
+  EXPECT_FALSE(relationship_between(m, "EMPLOYEE", "EMPLOYEESet"));
+  for (const auto& l : m.relationships) EXPECT_NE(l.source.element, "EMPLOYEESet") << l.id;
+  // The stems keep no draw.io cell, and the import says so.
+  EXPECT_TRUE(noted(r, "4 line(s) that are a category set's stem")) << notes_of(r);
+  // Overlapping; a subset mark says only that the line is a subtype's, and the import says so.
+  const Element* part = m.elements.find("PARTSet");
+  ASSERT_TRUE(part);
+  EXPECT_TRUE(holds(part->facts, "overlap", "overlapping"));
+  EXPECT_EQ(part->name, "PARTSet");  // a name not written, which the kind hides
+  const Relationship* made = line_of_kind(m, "MANUFACTURED", "PART", "er.subtype");
+  ASSERT_TRUE(made);
+  EXPECT_FALSE(made->label);
+  EXPECT_TRUE(noted(r, "1 subset mark(s) on a specialization's lines"));
+  // A double line to the supertype: complete.
+  const Element* accounts = m.elements.find("ACCOUNTSet");
+  ASSERT_TRUE(accounts);
+  EXPECT_TRUE(holds(accounts->facts, "complete"));
+  ASSERT_TRUE(line_of_kind(m, "SAVINGS", "ACCOUNT", "er.subtype"));
+  // A union: the one subtype's lines to each supertype, which share their source.
+  ASSERT_TRUE(line_of_kind(m, "OWNER", "PERSON", "er.subtype"));
+  const Relationship* bank = line_of_kind(m, "OWNER", "BANK", "er.subtype");
+  ASSERT_TRUE(bank);
+  EXPECT_EQ(bank->member_of, (std::vector<ElementId>{"OWNERSet"}));
+  // EER is Chen's notation's, and the circles keep their places.
+  const View* view = view_of(m, "EER");
+  ASSERT_TRUE(view);
+  EXPECT_EQ(view->notation, std::optional<std::string>("er.chen"));
+  EXPECT_TRUE(pin_of(*view, "EMPLOYEESet"));
+  // A subtype line goes to the circle as the set draws it, not by draw.io's route.
+  for (const auto& h : view->hints) {
+    if (const auto* route = std::get_if<RouteHint>(&h)) {
+      EXPECT_NE(route->relationship, secr->id);
+    }
+  }
+  // It reads back from the text.
+  test::parse_clean(dsl::print(m));
+}
+
+namespace {
+
+/// An EER page of one disjoint circle under EMPLOYEE, with SECRETARY and ENGINEER below it, its
+/// lines' labels as given (`more` adds cells).
+std::string eer_labels_page(const std::string& stem_label, const std::string& secr, const std::string& engr,
+                            const std::string& more = {}) {
+  return R"(<mxfile><diagram name="EER"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+  <mxCell id="emp" value="EMPLOYEE" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry x="130" y="40" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="c1" value="d" vertex="1" parent="1" style="ellipse;html=1;"><mxGeometry x="175" y="170" width="30" height="30" as="geometry"/></mxCell>
+  <mxCell id="sec" value="SECRETARY" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry x="40" y="300" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="eng" value="ENGINEER" vertex="1" parent="1" style="whiteSpace=wrap;html=1;"><mxGeometry x="220" y="300" width="120" height="50" as="geometry"/></mxCell>
+  <mxCell id="l1" value=")" + stem_label + R"(" edge="1" parent="1" source="emp" target="c1" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  <mxCell id="l2" value=")" + secr + R"(" edge="1" parent="1" source="c1" target="sec" style="endArrow=none;html=1;"><mxGeometry x="0.9" relative="1" as="geometry"/></mxCell>
+  <mxCell id="l3" value=")" + engr + R"(" edge="1" parent="1" source="eng" target="c1" style="endArrow=none;html=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+  )" + more + R"(
+</root></mxGraphModel></diagram></mxfile>)";
+}
+
+/// A label on the edge `edge`, at `along` (-1 its source, 1 its target).
+std::string edge_label(const std::string& id, const std::string& edge, const std::string& text, double along) {
+  return "<mxCell id=\"" + id + "\" value=\"" + text + "\" vertex=\"1\" connectable=\"0\" parent=\"" + edge +
+         "\" style=\"edgeLabel;html=1;\"><mxGeometry x=\"" + js_number_string(along) +
+         "\" relative=\"1\" as=\"geometry\"><mxPoint as=\"offset\"/></mxGeometry></mxCell>";
+}
+
+}  // namespace
+
+TEST(Drawio, KeepsTheLabelsOnASpecializationsLines) {
+  // A subtype line's own label at an end, a label of its own at an end, and a label on the stem
+  // besides the discriminator.
+  const ImportResult r = import_drawio(eer_labels_page(
+      "JobType", "'Secr'", "", edge_label("e1", "l3", "'Engr'", -0.9) + edge_label("e2", "l1", "by title", 0)));
+  EXPECT_TRUE(r.report.dropped.empty()) << r.report.dropped[0].message;
+  const Model& m = r.model;
+  const Relationship* secr = line_of_kind(m, "SECRETARY", "EMPLOYEE", "er.subtype");
+  const Relationship* engr = line_of_kind(m, "ENGINEER", "EMPLOYEE", "er.subtype");
+  ASSERT_TRUE(secr && engr);
+  EXPECT_EQ(secr->label, std::optional<std::string>("'Secr'"));
+  EXPECT_EQ(engr->label, std::optional<std::string>("'Engr'"));
+  // A spot along draw.io's line says nothing of the line the set draws.
+  for (const Relationship* l : {secr, engr}) EXPECT_FALSE(l->style && l->style->find("labelAt")) << l->id;
+  const Element* set = m.elements.find("EMPLOYEESet");
+  ASSERT_TRUE(set);
+  EXPECT_EQ(set->name, "JobType");
+  EXPECT_EQ(set->description, std::optional<std::string>("by title"));
+  EXPECT_TRUE(noted(r, "became their set's description")) << notes_of(r);
+  // A subset mark at an end or along the line is no label; a cup on a line is one (only a circle's cup is a union).
+  const ImportResult marks = import_drawio(eer_labels_page(
+      "", "&#8834;", "&#8746;", edge_label("e1", "l3", "&#8835;", 0.9) + edge_label("e2", "l3", "&#8834;", 0)));
+  const Relationship* marked = line_of_kind(marks.model, "SECRETARY", "EMPLOYEE", "er.subtype");
+  const Relationship* cup = line_of_kind(marks.model, "ENGINEER", "EMPLOYEE", "er.subtype");
+  ASSERT_TRUE(marked && cup);
+  EXPECT_FALSE(marked->label);
+  EXPECT_EQ(cup->label, std::optional<std::string>("∪"));
+  EXPECT_TRUE(noted(marks, "3 subset mark(s) on a specialization's lines")) << notes_of(marks);
+}
+
+TEST(Drawio, AStemsLabelAlongItIsTheDiscriminatorWhenItHasNoneOfItsOwn) {
+  const ImportResult r = import_drawio(eer_labels_page("", "", "", edge_label("e1", "l1", "JobType", 0)));
+  const Element* set = r.model.elements.find("EMPLOYEESet");
+  ASSERT_TRUE(set);
+  EXPECT_EQ(set->name, "JobType");
+  EXPECT_FALSE(set->description);
+  EXPECT_FALSE(noted(r, "became their set's description")) << notes_of(r);
+  // The first label along it, and a subset mark is none: the import counts it.
+  const ImportResult more = import_drawio(eer_labels_page(
+      "", "", "",
+      edge_label("e1", "l1", "&#8834;", -0.2) + edge_label("e2", "l1", "JobType", 0) +
+          edge_label("e3", "l1", "by title", 0.2)));
+  const Element* titled = more.model.elements.find("EMPLOYEESet");
+  ASSERT_TRUE(titled);
+  EXPECT_EQ(titled->name, "JobType");
+  EXPECT_EQ(titled->description, std::optional<std::string>("by title"));
+  EXPECT_TRUE(noted(more, "1 subset mark(s)")) << notes_of(more);
+  // A subset mark as the stem's own label is counted too, and leaves the label along it the name.
+  const ImportResult marked = import_drawio(eer_labels_page("&#8834;", "", "", edge_label("e1", "l1", "JobType", 0)));
+  const Element* named = marked.model.elements.find("EMPLOYEESet");
+  ASSERT_TRUE(named);
+  EXPECT_EQ(named->name, "JobType");
+  EXPECT_TRUE(noted(marked, "1 subset mark(s)")) << notes_of(marked);
+}
+
+TEST(Drawio, TellsASpecializationCircleByItsLinesAndPlace) {
+  // A lettered circle between boxes is a flowchart's connector, or a state, unless its lines are
+  // plain and it has one box above it and others below (a union: the other way round).
+  auto page = [](const std::string& mark, const std::string& line_style, double sub_y) {
+    return drawio_page(vertex("sup", "A", "whiteSpace=wrap;html=1;", 0, 0, 120, 50) +
+                       vertex("c", mark, "ellipse;html=1;", 45, 100, 30, 30) +
+                       vertex("s1", "B", "whiteSpace=wrap;html=1;", 0, sub_y, 120, 50) +
+                       vertex("s2", "C", "whiteSpace=wrap;html=1;", 200, sub_y, 120, 50) +
+                       er_edge("l1", "sup", "c", line_style) + er_edge("l2", "c", "s1", line_style) +
+                       er_edge("l3", "c", "s2", line_style));
   };
-  EXPECT_TRUE(noted("read as kinds of the er library"));
-  EXPECT_FALSE(noted("DiaDraw can write facts"));  // it can: they print
+  EXPECT_EQ(kind_of(import_drawio(page("d", "endArrow=none;", 200)).model, "A"), "er.entity");
+  EXPECT_EQ(kind_of(import_drawio(page("o", "endArrow=none;", 200)).model, "A"), "er.entity");
+  EXPECT_NE(kind_of(import_drawio(page("d", "html=1;", 200)).model, "A"), "er.entity");  // arrowheads
+  EXPECT_NE(kind_of(import_drawio(page("X", "endArrow=none;", 200)).model, "A"), "er.entity");  // no mark
+  EXPECT_NE(kind_of(import_drawio(page("U", "endArrow=none;", 200)).model, "A"), "er.entity");  // a union: one below
+  EXPECT_NE(kind_of(import_drawio(page("d", "endArrow=none;", 90)).model, "A"), "er.entity");  // beside it
+  const Model sideways = import_drawio(page("d", "endArrow=none;", 90)).model;
+  EXPECT_FALSE(sideways.libraries && !sideways.libraries->empty());
+}
+
+TEST(Drawio, ALetteredCircleBesideAnotherLibrarysShapesIsNoSpecialization) {
+  // A circle marked d between plain boxes, with something of another library's on the page: an
+  // org chart's photo, a picture box under the circle, a swimlane. None is EER's.
+  auto page = [](const std::string& sub_style, const std::string& more) {
+    return drawio_page(vertex("sup", "A", "whiteSpace=wrap;html=1;", 0, 0, 120, 50) +
+                       vertex("c", "d", "ellipse;html=1;", 45, 100, 30, 30) +
+                       vertex("s1", "B", sub_style, 0, 200, 120, 50) +
+                       vertex("s2", "C", "whiteSpace=wrap;html=1;", 200, 200, 120, 50) +
+                       er_edge("l1", "sup", "c", "endArrow=none;") + er_edge("l2", "c", "s1", "endArrow=none;") +
+                       er_edge("l3", "c", "s2", "endArrow=none;") + more);
+  };
+  const std::string plain = "whiteSpace=wrap;html=1;";
+  EXPECT_EQ(kind_of(import_drawio(page(plain, "")).model, "ASet"), "er.category");  // the page alone is EER
+  // A general shape (a note) is no other library's.
+  EXPECT_EQ(kind_of(import_drawio(page(plain, vertex("n", "Note", "shape=note;whiteSpace=wrap;", 400, 0, 80, 60)))
+                        .model,
+                    "ASet"),
+            "er.category");
+  for (const auto& [sub, more] : std::vector<std::pair<std::string, std::string>>{
+           {plain, vertex("photo", "Ann", "shape=image;image=data:image/png,x;", 400, 0, 60, 60)},
+           {"label;image=data:image/png,x;whiteSpace=wrap;html=1;", ""},
+           {plain, vertex("lane", "Team", "swimlane;startSize=20;", 400, 0, 200, 200)},
+           // A flowchart: a process and a decision.
+           {plain, vertex("start", "Start", "shape=process;whiteSpace=wrap;html=1;", 400, 0, 120, 50) +
+                       vertex("dec", "Ok?", "rhombus;whiteSpace=wrap;html=1;", 400, 100, 120, 60) +
+                       er_edge("a1", "start", "dec", "endArrow=classic;html=1;")}}) {
+    const Model m = import_drawio(page(sub, more)).model;
+    for (const auto& e : m.elements) EXPECT_FALSE(e.kind.starts_with("er.")) << e.id << " " << sub << more;
+  }
+}
+
+TEST(Drawio, ReadsBarkersNestedSubtypesAsSubtypeLines) {
+  const ImportResult r = import_drawio(kBarkerPage);
+  EXPECT_TRUE(r.report.dropped.empty()) << r.report.dropped[0].message;
+  const Model& m = r.model;
+  // The box is the supertype, named by its anchor, which is no element of its own.
+  const Element* party = m.elements.find("PARTY");
+  ASSERT_TRUE(party);
+  EXPECT_EQ(party->kind, "er.entity");
+  const std::string* party_cell = party->properties.find("drawio.id");
+  ASSERT_TRUE(party_cell);
+  EXPECT_EQ(*party_cell, "h");
+  for (const auto& e : m.elements) {
+    const std::string* cell = e.properties.find("drawio.id");
+    EXPECT_FALSE(cell && *cell == "a") << e.id;
+  }
+  EXPECT_TRUE(noted(r, "1 Barker supertype name(s)")) << notes_of(r);
+  const View* barker = view_of(m, "Barker");
+  ASSERT_TRUE(barker);
+  // Nothing of where the anchor sat is written into the model; the renderer finds the name room.
+  for (const char* k : {"spacingLeft", "spacingRight", "verticalAlign"})
+    EXPECT_FALSE(party->style && party->style->find(k)) << k;
+  // Each subtype is an entity beside its supertype, with a subtype line to it; Barker's notation
+  // draws it inside again.
+  for (const char* sub : {"PERSON", "ORGANISATION"}) {
+    const Element* e = m.elements.find(sub);
+    ASSERT_TRUE(e) << sub;
+    EXPECT_EQ(e->kind, "er.entity") << sub;
+    EXPECT_FALSE(e->parent) << sub;
+    EXPECT_TRUE(line_of_kind(m, sub, "PARTY", "er.subtype")) << sub;
+    // draw.io's `inherit` is the container's colour, here its default: no colour of its own.
+    EXPECT_FALSE(e->style && (e->style->find("fill") || e->style->find("stroke"))) << sub;
+    EXPECT_TRUE(pin_of(*barker, sub)) << sub;
+  }
+  const Relationship* held = relationship_between(m, "ACCOUNT", "PARTY");
+  ASSERT_TRUE(held);
+  EXPECT_EQ(held->kind, std::optional<std::string>("er.relates"));
+  EXPECT_EQ(barker->notation, std::optional<std::string>("er.barker"));
+  EXPECT_FALSE(test::contains(dsl::print(m), "inherit\"")) << dsl::print(m);
+  // Barker's notation draws them inside it, without their lines.
+  const LibraryArt library_art = test::builtin_art(m);
+  auto drawn = test::ok(resolve_view(m, "Barker", kind_bases(library_art.kinds)));
+  draw_in_notation(drawn, notation_art(library_art, drawn.view.notation));
+  for (const auto& e : drawn.elements) {
+    if (e.id == "PERSON" || e.id == "ORGANISATION") {
+      EXPECT_EQ(e.parent, std::optional<std::string>("PARTY")) << e.id;
+    }
+  }
+  for (const auto& l : drawn.relationships) EXPECT_NE(l.kind, std::optional<std::string>("er.subtype")) << l.id;
+}
+
+TEST(Drawio, ReadsBarkersSupertypesNestedInOthers) {
+  // ORGANISATION is PARTY's subtype and COMPANY's and AGENCY's supertype.
+  const std::string box = "rounded=1;arcSize=10;whiteSpace=wrap;html=1;";
+  const std::string anchor = "html=1;shape=mxgraph.er.anchor;whiteSpace=wrap;";
+  const ImportResult r = import_drawio(drawio_page(
+      vertex("h", "", box, 0, 0, 600, 300) + vertex("a", "PARTY", anchor, 0, 0, 100, 300, "h") +
+      vertex("p", "PERSON", box, 110, 20, 120, 260, "h") + vertex("o", "", box, 250, 20, 330, 260, "h") +
+      vertex("oa", "ORGANISATION", anchor, 0, 0, 110, 260, "o") + vertex("c", "COMPANY", box, 110, 20, 90, 220, "o") +
+      vertex("g", "AGENCY", box, 220, 20, 90, 220, "o")));
+  EXPECT_TRUE(r.report.dropped.empty()) << r.report.dropped[0].message;
+  const Model& m = r.model;
+  for (const char* id : {"PARTY", "PERSON", "ORGANISATION", "COMPANY", "AGENCY"}) {
+    const Element* e = m.elements.find(id);
+    ASSERT_TRUE(e) << id;
+    EXPECT_EQ(e->kind, "er.entity") << id;
+    EXPECT_FALSE(e->parent) << id;
+  }
+  EXPECT_TRUE(line_of_kind(m, "PERSON", "PARTY", "er.subtype"));
+  EXPECT_TRUE(line_of_kind(m, "ORGANISATION", "PARTY", "er.subtype"));
+  EXPECT_TRUE(line_of_kind(m, "COMPANY", "ORGANISATION", "er.subtype"));
+  EXPECT_TRUE(line_of_kind(m, "AGENCY", "ORGANISATION", "er.subtype"));
+  const View* main = view_of(m, "Main");
+  ASSERT_TRUE(main);
+  EXPECT_EQ(main->notation, std::optional<std::string>("er.barker"));
+  EXPECT_TRUE(noted(r, "2 Barker supertype name(s)")) << notes_of(r);
+}
+
+TEST(Drawio, ABoxInsideItselfIsNoBarkerSupertype) {
+  // Two anchored boxes, each the other's parent: neither is read as a supertype, and the import
+  // ends.
+  const std::string box = "rounded=1;whiteSpace=wrap;html=1;";
+  const std::string anchor = "html=1;shape=mxgraph.er.anchor;";
+  const ImportResult r = import_drawio(drawio_page(
+      vertex("x", "", box, 0, 0, 300, 200, "y") + vertex("xa", "X", anchor, 0, 0, 80, 200, "x") +
+      vertex("y", "", box, 0, 0, 300, 200, "x") + vertex("ya", "Y", anchor, 0, 0, 80, 200, "y") +
+      vertex("s", "S", box, 100, 20, 80, 100, "x")));
+  for (const auto& e : r.model.elements) EXPECT_NE(e.kind, "er.entity") << e.id;
+}
+
+TEST(Drawio, BarkersSupertypeNameIsDrawnClearOfItsSubtypes) {
+  // In the page as drawn, and laid out.
+  const std::string source = dsl::print(import_drawio(kBarkerPage).model) +
+                             "\nview Layered {\n  include *\n  notation er.barker\n}\n";
+  const Model m = test::parse_clean(source).model;
+  for (const char* view : {"Barker", "Layered"}) {
+    const std::string svg = test::render_with_libraries(m, view);
+    const Geometry g = test::layout_with_libraries(m, view);
+    const auto name = test::text_box(svg, "PARTY", 5);
+    ASSERT_TRUE(name) << view << svg;
+    const Box* party = g.nodes.find("PARTY");
+    ASSERT_TRUE(party) << view;
+    EXPECT_TRUE(within(*name, *party)) << view << " " << name->x << "," << name->y;
+    for (const char* sub : {"PERSON", "ORGANISATION"}) {
+      const Box* b = g.nodes.find(sub);
+      ASSERT_TRUE(b) << view << sub;
+      EXPECT_FALSE(overlaps(*name, *b)) << view << " " << sub << " " << name->x << "," << name->y;
+    }
+  }
+}
+
+TEST(Drawio, AnInheritedColourIsItsContainers) {
+  const Model m = import_drawio(drawio_page(
+                                    vertex("box", "Box", "fillColor=#dae8fc;strokeColor=#6c8ebf;", 0, 0, 200, 100) +
+                                    vertex("in", "In", "fillColor=inherit;strokeColor=inherit;fontColor=inherit;", 10, 10, 50, 30, "box")))
+                      .model;
+  const Element* in = m.elements.find("Box.In");
+  ASSERT_TRUE(in && in->style);
+  EXPECT_EQ(in->style->find("fill") ? *in->style->find("fill") : "", "#dae8fc");
+  EXPECT_EQ(in->style->find("stroke") ? *in->style->find("stroke") : "", "#6c8ebf");
+  EXPECT_FALSE(in->style->find("fontColor"));  // the container has none of its own
+}
+
+TEST(Drawio, AnInheritedColourComesThroughContainersThatInheritIt) {
+  const Model m =
+      import_drawio(drawio_page(vertex("box", "Box", "fillColor=#dae8fc;", 0, 0, 300, 200) +
+                                vertex("mid", "Mid", "fillColor=inherit;", 10, 10, 200, 150, "box") +
+                                vertex("in", "In", "fillColor=inherit;", 10, 10, 50, 30, "mid")))
+          .model;
+  for (const char* id : {"Box.Mid", "Box.Mid.In"}) {
+    const Element* e = m.elements.find(id);
+    ASSERT_TRUE(e && e->style) << id;
+    EXPECT_EQ(e->style->find("fill") ? *e->style->find("fill") : "", "#dae8fc") << id;
+  }
 }
 
 TEST(Drawio, AnImportedEntityRelationPagePrintsItsFacts) {
@@ -3784,11 +4634,8 @@ void set_facts(Model& m, const std::string& id, Facts facts) {
   m.elements.set(std::string(id), std::move(edited));
 }
 
-/// `m` exported as draw.io, view `view` laid out with the built-in libraries.
-std::string export_view(const Model& m, const std::string& view) {
-  const Geometry g = test::layout_with_libraries(m, view);
-  return export_drawio(m, {DrawioPage{view, g.nodes, g.edges}}, test::builtin_art(m));
-}
+/// `m` exported as draw.io, view `view` laid out with the built-in libraries (export_page).
+std::string export_view(const Model& m, const std::string& view) { return export_page(m, view); }
 }  // namespace
 
 TEST(Drawio, AnErRowsEditedFactsWinOverItsKeptKeyText) {
@@ -4053,6 +4900,116 @@ TEST(Cost, ErTablesImportAndExportInLinearTime) {
   EXPECT_LT(large.export_, 9 * small.export_ + 0.005) << small.export_ << " s for 50, " << large.export_ << " s for 200";
 }
 
+namespace {
+
+/// EER pages: one circle under one supertype with `n` subtypes (`wide`), or `n` circles each
+/// under a supertype of its own with two subtypes.
+std::string eer_page_of(int n, bool wide) {
+  std::string cells;
+  auto box = [&](const std::string& id, double x, double y) {
+    cells += vertex(id, id, "whiteSpace=wrap;html=1;", x, y, 100, 40);
+  };
+  auto line = [&](const std::string& id, const std::string& from, const std::string& to) {
+    cells += er_edge(id, from, to, "endArrow=none;html=1;");
+  };
+  for (int c = 0; c < (wide ? 1 : n); ++c) {
+    const std::string k = std::to_string(c);
+    const double x = c * 400.0;
+    box("SUP" + k, x, 0);
+    cells += vertex("c" + k, "d", "ellipse;html=1;", x + 35, 100, 30, 30);
+    line("s" + k, "SUP" + k, "c" + k);
+    for (int i = 0; i < (wide ? n : 2); ++i) {
+      const std::string sub = "SUB" + k + "_" + std::to_string(i);
+      box(sub, x + i * 120.0, 200);
+      line("l" + sub, "c" + k, sub);
+    }
+  }
+  return drawio_page(cells);
+}
+
+/// A Barker supertype with `n` subtypes side by side (`wide`), or `n` supertypes each inside the
+/// one before with one subtype of its own.
+std::string barker_page_of(int n, bool wide) {
+  const std::string box = "rounded=1;whiteSpace=wrap;html=1;";
+  const std::string anchor = "html=1;shape=mxgraph.er.anchor;";
+  std::string cells;
+  if (wide) {
+    cells += vertex("h", "", box, 0, 0, 120.0 * n + 120, 200) + vertex("a", "TOP", anchor, 0, 0, 100, 200, "h");
+    for (int i = 0; i < n; ++i)
+      cells += vertex("s" + std::to_string(i), "S" + std::to_string(i), box, 110 + i * 120.0, 10, 100, 180, "h");
+    return drawio_page(cells);
+  }
+  std::string parent = "1";
+  for (int i = 0; i < n; ++i) {
+    const std::string k = std::to_string(i);
+    cells += vertex("h" + k, "", box, 10, 10, 300, 200, parent) +
+             vertex("a" + k, "T" + k, anchor, 0, 0, 80, 200, "h" + k) +
+             vertex("s" + k, "S" + k, box, 90, 10, 60, 100, "h" + k);
+    parent = "h" + k;
+  }
+  // The innermost holds its subtype only.
+  return drawio_page(cells);
+}
+
+/// `n` containers each inside the one before, the outermost filled, the others `fill` (`inherit`
+/// or a colour of their own).
+std::string nested_page_of(int n, const std::string& fill) {
+  std::string cells = vertex("b0", "B0", "fillColor=#dae8fc;", 0, 0, 300, 200);
+  for (int i = 1; i < n; ++i)
+    cells += vertex("b" + std::to_string(i), "B" + std::to_string(i), "fillColor=" + fill + ";", 1, 1, 280, 180,
+                    "b" + std::to_string(i - 1));
+  return drawio_page(cells);
+}
+
+}  // namespace
+
+TEST(Cost, EerCirclesAndBarkerSubtypesImportInLinearTime) {
+  {
+    const Model wide = import_drawio(eer_page_of(3, true)).model;
+    ASSERT_EQ(kind_of(wide, "SUP0Set"), "er.category");
+    ASSERT_TRUE(line_of_kind(wide, "SUB0_2", "SUP0", "er.subtype"));
+    const Model many = import_drawio(eer_page_of(3, false)).model;
+    ASSERT_EQ(kind_of(many, "SUP2Set"), "er.category");
+    ASSERT_TRUE(line_of_kind(import_drawio(barker_page_of(3, true)).model, "S2", "TOP", "er.subtype"));
+    ASSERT_TRUE(line_of_kind(import_drawio(barker_page_of(3, false)).model, "T2", "T1", "er.subtype"));
+  }
+  auto ratio = [](const std::function<std::string(int)>& page, const char* what) {
+    const std::string small = page(50), large = page(200);
+    const double a = test::fastest_seconds([&] { EXPECT_FALSE(import_drawio(small).model.elements.empty()); });
+    const double b = test::fastest_seconds([&] { EXPECT_FALSE(import_drawio(large).model.elements.empty()); });
+    EXPECT_LT(b, 9 * a + 0.005) << what << ": " << a << " s for 50, " << b << " s for 200";
+  };
+  ratio([](int n) { return eer_page_of(n, true); }, "one circle, many subtypes");
+  ratio([](int n) { return eer_page_of(n, false); }, "many circles");
+  ratio([](int n) { return barker_page_of(n, true); }, "one supertype, many subtypes");
+}
+
+TEST(Cost, DeepBarkerSupertypesAndInheritedColoursAddLittleToADeepPage) {
+  // A page nested `n` deep costs what its depth costs (its ids grow with it); Barker's supertypes
+  // and `inherit` colours add a part of that, not another factor of `n`.
+  constexpr int kDepth = 150;
+  const Model inherited = import_drawio(nested_page_of(3, "inherit")).model;
+  const Element* inner = inherited.elements.find("B0.B1.B2");
+  ASSERT_TRUE(inner && inner->style && inner->style->find("fill"));
+  EXPECT_EQ(*inner->style->find("fill"), "#dae8fc");
+  // `inherit` adds what the depth costs anyway, not more: 75 deep against 300 deep.
+  auto added = [](int depth) {
+    const std::string plain = nested_page_of(depth, "#ffffff"), inherit = nested_page_of(depth, "inherit");
+    const double own = test::fastest_seconds([&] { EXPECT_FALSE(import_drawio(plain).model.elements.empty()); });
+    const double lent = test::fastest_seconds([&] { EXPECT_FALSE(import_drawio(inherit).model.elements.empty()); });
+    return std::pair{own, lent};
+  };
+  const auto [own_small, lent_small] = added(kDepth / 2);
+  const auto [own, lent] = added(kDepth * 2);
+  // Against the same page with colours of its own: no dearer, in proportion, four times as deep.
+  EXPECT_LT(lent / own, 1.5 * lent_small / own_small + 0.25)
+      << own_small << " s with their own colours and " << lent_small << " s inherited " << kDepth / 2 << " deep; "
+      << own << " s and " << lent << " s " << kDepth * 2 << " deep";
+  const std::string barker = barker_page_of(kDepth * 2, false);
+  const double nested = test::fastest_seconds([&] { EXPECT_FALSE(import_drawio(barker).model.elements.empty()); });
+  EXPECT_LT(nested, 4 * own + 0.005) << own << " s for plain boxes, " << nested << " s for Barker's";
+}
+
 TEST(Drawio, AnErKeyRowsNameIsBoldAndUnderlinedOnExport) {
   const Model m = import_drawio(kErPages).model;
   ASSERT_FALSE(m.elements.find("Customer.id")->style);  // its fontStyle 5 was the kind's
@@ -4088,6 +5045,20 @@ TEST(Drawio, AChenShapesKeptLookFollowsItsEditedFacts) {
   EXPECT_TRUE(holds(cell(again, "age")->facts, "key"));
   EXPECT_FALSE(holds(cell(again, "age")->facts, "derived"));
   EXPECT_FALSE(holds(cell(again, "has")->facts, "identifying"));
+}
+
+TEST(Drawio, AChenShapesLookFollowsItsEditedFactsAfterATextRoundTrip) {
+  // Printed, the shared keys move into tag blocks; the export reads them back as the item's own
+  // style, so the same edit exports the same cells as on the model the import made.
+  Model imported = import_drawio(kErPages).model;
+  auto parsed = dsl::parse(dsl::print(imported));
+  Model& read = parsed.model;
+  for (Model* m : {&imported, &read}) {
+    set_facts(*m, cell(*m, "ssn")->id, {});
+    set_facts(*m, cell(*m, "age")->id, {Fact{"key", {"true"}, FactValueKind::Word}});
+  }
+  const std::string want = export_view(imported, "Chen"), got = export_view(read, "Chen");
+  for (const char* id : {"ssn", "age", "phones", "has"}) EXPECT_EQ(cell_text(got, id), cell_text(want, id)) << id;
 }
 
 TEST(Drawio, ATableRowOfAnotherKindKeepsItsLabelOnExport) {
@@ -4135,12 +5106,7 @@ TEST(Drawio, AnEntityRelationPageRoundTrips) {
   // Chen's (1,1) on a relationship's end, and a relationship end edited since the import.
   set_ends(first, "STUDENT", "HAS", "1", "1");
   set_ends(first, "STUDENT", "Registration", std::nullopt, "2..5");
-  std::vector<DrawioPage> pages;
-  for (const char* view : {"Crow", "Chen"}) {
-    const Geometry g = test::layout_with_libraries(first, view);
-    pages.push_back({view, g.nodes, g.edges});
-  }
-  const std::string exported = export_drawio(first, pages, test::builtin_art(first));
+  const std::string exported = export_page(first);
   // A crow's foot already says its multiplicity, and a double line its total participation.
   EXPECT_FALSE(test::contains(exported, "places-target-multiplicity")) << exported;
   // A relationship's end goes back as Chen's pair, which the import reads at that end.
@@ -4249,8 +5215,7 @@ TEST(Drawio, ARelationshipsEndComesBackAtItsEnd) {
         std::tuple{"(4,N)", "(4,N)", "4..*"}}) {
     Model m = import_drawio(kErPages).model;
     set_ends(m, "STUDENT", "HAS", "1", target);
-    const Geometry g = test::layout_with_libraries(m, "Chen");
-    const std::string exported = export_drawio(m, {DrawioPage{"Chen", g.nodes, g.edges}}, test::builtin_art(m));
+    const std::string exported = export_page(m, "Chen");
     EXPECT_TRUE(test::contains(exported, std::string("p1-target-multiplicity\" value=\"") + pair + "\"")) << target;
     const ImportResult again = import_drawio(exported);
     const Relationship* line = relationship_between(again.model, "STUDENT", "HAS");
@@ -4263,9 +5228,7 @@ TEST(Drawio, ARelationshipsEndComesBackAtItsEnd) {
   // it put it.
   Model m = import_drawio(kErPages).model;
   set_ends(m, "STUDENT", "HAS", "1", "many");
-  const Geometry g = test::layout_with_libraries(m, "Chen");
-  const ImportResult again =
-      import_drawio(export_drawio(m, {DrawioPage{"Chen", g.nodes, g.edges}}, test::builtin_art(m)));
+  const ImportResult again = import_drawio(export_page(m, "Chen"));
   const Relationship* line = relationship_between(again.model, "STUDENT", "HAS");
   ASSERT_TRUE(line);
   EXPECT_EQ(line->source_end.role, std::optional<std::string>("many"));
@@ -4302,8 +5265,7 @@ TEST(Drawio, AnEditedDoubleLineComesBackFromTheDrawioExport) {
                                      std::pair{std::optional<std::string>("1..*"), true}}) {
     Model m = import_drawio(kErPages).model;
     set_ends(m, "DEPENDENT", "HAS", std::nullopt, target);
-    const Geometry g = test::layout_with_libraries(m, "Chen");
-    const std::string exported = export_drawio(m, {DrawioPage{"Chen", g.nodes, g.edges}}, test::builtin_art(m));
+    const std::string exported = export_page(m, "Chen");
     const Model back = import_drawio(exported).model;
     const Relationship* line = relationship_between(back, "DEPENDENT", "HAS");
     ASSERT_TRUE(line) << target.value_or("none");
@@ -4440,9 +5402,7 @@ TEST(Drawio, AnErLineKeepsItsArrowheadsThroughADrawioRoundTrip) {
     };
     EXPECT_EQ(arrow(*line, "startArrow"), c.start) << c.style << dsl::print(first);
     EXPECT_EQ(arrow(*line, "endArrow"), c.end) << c.style << dsl::print(first);
-    const Geometry g = test::layout_with_libraries(first, "Main");
-    const Model back =
-        import_drawio(export_drawio(first, {DrawioPage{"Main", g.nodes, g.edges}}, test::builtin_art(first))).model;
+    const Model back = import_drawio(export_page(first, "Main")).model;
     const Relationship* again = relationship_between(back, "DEPENDENT", "HAS");
     ASSERT_TRUE(again) << c.style;
     EXPECT_EQ(again->style, line->style) << c.style << dsl::print(back);
@@ -5030,4 +5990,414 @@ TEST(DrawioImport, UsesAStencilSetUnderTheCoresAlias) {
   ASSERT_TRUE(r.model.libraries);
   ASSERT_EQ(r.model.libraries->size(), 1u);
   EXPECT_EQ(r.model.libraries->front(), (LibraryUse{"drawio-test-set", "^2", "test_set"}));
+}
+
+TEST(Labels, StartABlockOpenedAfterTextOnANewLine) {
+  // A browser draws `text<div>more</div>` on two lines; a block opened on an empty line adds none.
+  EXPECT_EQ(html_to_text("this is a multi line&nbsp;<div>text</div><div>oh, even a 3-line !!</div>"),
+            "this is a multi line\ntext\noh, even a 3-line !!");
+  EXPECT_EQ(html_to_text("<div>a</div><div>b</div>"), "a\nb");
+  EXPECT_EQ(html_to_text("a <p class=\"x\">b</p>c"), "a\nb\nc");
+  EXPECT_EQ(html_to_text("a<divx>c<span>d"), "acd");  // not blocks
+  EXPECT_EQ(html_to_text("a<br style=\"font-size: 16px;\">b<br\tclass=x/>c"), "a\nb\nc");
+  EXPECT_EQ(io::html_line_font_styles("a<div><b>b</b></div>", 0), (std::vector<int>{0, 1}));
+}
+
+TEST(Drawio, FillsPlaceholdersFromTheContainersWhenAskedTo) {
+  // draw.io fills a `placeholders="1"` cell's %name% from its own attributes, then its containers'.
+  const std::string xml = drawio_page(
+      R"(<object label="DOING" status="In progress" id="col"><mxCell style="swimlane;startSize=1;" vertex="1" parent="1">)"
+      R"(<mxGeometry x="0" y="34" width="180" height="300" as="geometry"/></mxCell></object>)"
+      R"(<object label="Task 4&lt;br&gt;%status%" placeholders="1" id="card"><mxCell style="html=1;" vertex="1" parent="col">)"
+      R"(<mxGeometry x="20" y="20" width="140" height="80" as="geometry"/></mxCell></object>)"
+      R"(<object label="%status% %owner%" owner="Ann" id="own"><mxCell style="html=1;" vertex="1" parent="col">)"
+      R"(<mxGeometry x="20" y="120" width="140" height="80" as="geometry"/></mxCell></object>)");
+  ImportResult r = import_drawio(xml);
+  ASSERT_TRUE(cell(r.model, "card"));
+  EXPECT_EQ(cell(r.model, "card")->name, "Task 4\nIn progress");
+  // Without placeholders="1" only the cell's own attributes fill it, as before.
+  ASSERT_TRUE(cell(r.model, "own"));
+  EXPECT_EQ(cell(r.model, "own")->name, "%status% Ann");
+}
+
+TEST(Drawio, ReadsASwimlaneColourAsTheColourOfItsSwimlane) {
+  const std::string xml = drawio_page(
+      vertex("lane", "DONE", "swimlane;startSize=1;fillColor=#1BA1E2;strokeColor=none;verticalAlign=bottom;", 0, 0, 180,
+             300) +
+      vertex("card", "Task 7", "rounded=1;fillColor=swimlane;strokeColor=swimlane;fontColor=#FFFFFF;", 20, 20, 140, 80,
+             "lane") +
+      vertex("loose", "x", "fillColor=swimlane;fontColor=swimlane;", 300, 0, 80, 40));
+  ImportResult r = import_drawio(xml);
+  const Element* card = cell(r.model, "card");
+  ASSERT_TRUE(card && card->style);
+  EXPECT_EQ(*card->style->find("fill"), "#1BA1E2");
+  // The swimlane's own `none` is its stroke.
+  EXPECT_EQ(*card->style->find("stroke"), "none");
+  // Outside any swimlane: white for a fill, black for a text colour.
+  const Element* loose = cell(r.model, "loose");
+  ASSERT_TRUE(loose && loose->style);
+  EXPECT_EQ(*loose->style->find("fill"), "#ffffff");
+  EXPECT_EQ(*loose->style->find("fontColor"), "#000000");
+  // The swimlane fills its header alone, startSize deep, with a bold label (draw.io's stylesheet).
+  const Element* lane = cell(r.model, "lane");
+  ASSERT_TRUE(lane && lane->style);
+  EXPECT_EQ(*lane->style->find("size"), "1");
+  EXPECT_EQ(*lane->style->find("bodyFill"), "none");  // draw.io's unfilled body, said outright
+  EXPECT_EQ(*lane->style->find("fontStyle"), "1");
+}
+
+TEST(Drawio, KeepsASwimlanesBodyFillAndAFontFamily) {
+  const std::string xml = drawio_page(
+      vertex("a", "A", "swimlane;swimlaneFillColor=#eeeeee;fontStyle=2;fontFamily=Permanent Marker;", 0, 0, 180, 300) +
+      vertex("b", "B", "shape=swimlane;swimlaneFillColor=default;", 200, 0, 180, 300) +
+      vertex("c", "C", "swimlane;startSize=abc;", 400, 0, 180, 300));
+  ImportResult r = import_drawio(xml);
+  const Element* a = cell(r.model, "a");
+  ASSERT_TRUE(a && a->style);
+  EXPECT_EQ(*a->style->find("size"), "23");  // draw.io's stylesheet
+  EXPECT_EQ(*a->style->find("bodyFill"), "#eeeeee");
+  EXPECT_EQ(*a->style->find("fontStyle"), "2");
+  EXPECT_EQ(*a->style->find("fontFamily"), "Permanent Marker");
+  const Element* b = cell(r.model, "b");
+  ASSERT_TRUE(b && b->style);
+  EXPECT_EQ(*b->style->find("size"), "40");  // mxGraph's own default, without the named style
+  EXPECT_EQ(*b->style->find("bodyFill"), "#ffffff");
+  const Element* c = cell(r.model, "c");
+  ASSERT_TRUE(c && c->style);
+  EXPECT_EQ(*c->style->find("size"), "23");
+}
+
+TEST(Drawio, LetsInlineCssWinOverTheElementItSitsOn) {
+  // A browser draws `<b style="font-weight: normal">` plain: inline CSS wins over <b>.
+  EXPECT_EQ(io::html_line_font_styles("<b style=\"font-weight: normal\">a</b><br><b>b</b>", 0), (std::vector<int>{0, 1}));
+  // An element's own underline is undone by its CSS; an outer one's is not, CSS draws it through.
+  EXPECT_EQ(io::html_line_font_styles("<u style=\"text-decoration: none\">a</u><br><u>b</u>", 0),
+            (std::vector<int>{0, 4}));
+  EXPECT_EQ(io::html_font_runs("<u>a<span style=\"text-decoration: none\">b</span></u>", 0),
+            (std::vector<io::FontRun>{{2, 4}}));
+  EXPECT_EQ(io::html_line_font_styles("<u>a<span style=\"text-decoration: none\">b</span></u><br>c", 0),
+            (std::vector<int>{4, 0}));
+  // A closed block lends its bits no further.
+  EXPECT_EQ(io::html_line_font_styles("<div style=\"font-weight: bold\">a</div><div>b <i>c</i></div>", 0),
+            (std::vector<int>{1, 0}));
+  // Inline CSS alone is read, with no <b> or <i> in the label.
+  const std::string xml = drawio_page(vertex(
+      "a", "A&lt;br&gt;&lt;span style=&quot;font-weight: bold&quot;&gt;x&lt;/span&gt;", "html=1;", 0, 0, 80, 40));
+  ImportResult r = import_drawio(xml);
+  const Element* a = cell(r.model, "a");
+  ASSERT_TRUE(a && a->style);
+  ASSERT_TRUE(a->style->find("lineFontStyles"));
+  EXPECT_EQ(*a->style->find("lineFontStyles"), "0,1");
+  // Nesting past what the reading follows gives up on the styles, not on the label.
+  std::string deep;
+  for (int i = 0; i < 300; ++i) deep += "<span>";
+  EXPECT_TRUE(io::html_line_font_styles("<b>x</b>" + deep + "y", 0).empty());
+}
+
+TEST(Drawio, TakesTheNearestSwimlanesColourAndSurvivesACycleOfParents) {
+  const std::string xml = drawio_page(
+      vertex("outer", "Board", "swimlane;fillColor=#f5f5f5;", 0, 0, 400, 400) +
+      vertex("col", "Col", "swimlane;fillColor=#006600;", 10, 30, 180, 300, "outer") +
+      vertex("card", "Card", "fillColor=swimlane;", 20, 20, 140, 80, "col") +
+      R"(<object label="%x%" placeholders="1" id="p"><mxCell style="html=1;" vertex="1" parent="q">)"
+      R"(<mxGeometry x="0" y="0" width="40" height="20" as="geometry"/></mxCell></object>)"
+      R"(<object label="Q" id="q"><mxCell style="html=1;" vertex="1" parent="p">)"
+      R"(<mxGeometry x="0" y="0" width="40" height="20" as="geometry"/></mxCell></object>)");
+  ImportResult r = import_drawio(xml);
+  const Element* card = cell(r.model, "card");
+  ASSERT_TRUE(card && card->style);
+  EXPECT_EQ(*card->style->find("fill"), "#006600");
+  // The search up the cycle stops where it started: nothing fills %x%.
+  ASSERT_TRUE(cell(r.model, "p"));
+  EXPECT_EQ(cell(r.model, "p")->name, "%x%");
+}
+
+TEST(Drawio, ExportsASwimlanesHeaderBodyAndFontFamilyAndReadsThemBack) {
+  auto doc = dsl::parse(R"(model {
+  lane = process "Lane"
+}
+view v {
+  include lane
+}
+style lane { shape swimlane fill "#ff0000" size 50 bodyFill "#00ff00" fontFamily "Courier New" }
+)");
+  ASSERT_TRUE(doc.diagnostics.empty()) << doc.diagnostics.front().message;
+  auto v2 = dd::test::ok(resolve_view(doc.model, "v"));
+  auto g2 = dd::test::ok(layout(v2, create_measure()));
+  const std::string drawio = export_drawio(doc.model, {DrawioPage{"v", g2.nodes, g2.edges}});
+  EXPECT_NE(drawio.find("startSize=50;"), std::string::npos) << drawio;
+  EXPECT_NE(drawio.find("swimlaneFillColor=#00ff00;"), std::string::npos) << drawio;
+  EXPECT_NE(drawio.find("fontFamily=Courier New;"), std::string::npos) << drawio;
+  EXPECT_EQ(drawio.find(";size=50"), std::string::npos) << drawio;
+  ImportResult again = import_drawio(drawio);
+  const Element* lane = nullptr;
+  for (const auto& e : again.model.elements)
+    if (e.name == "Lane") lane = &e;
+  ASSERT_TRUE(lane && lane->style) << drawio;
+  EXPECT_EQ(*lane->style->find("size"), "50");
+  EXPECT_EQ(*lane->style->find("bodyFill"), "#00ff00");
+  EXPECT_EQ(*lane->style->find("fontFamily"), "Courier New");
+  // Without a bodyFill the body takes the fill, in draw.io too; a line's font goes with it.
+  auto plain = dsl::parse(R"(model {
+  lane = process "Lane"
+  other = process "Other"
+  ab = lane -> other "x"
+}
+view v {
+  include *
+}
+style lane { shape swimlane fill "#ff0000" size 50 }
+style ab { fontFamily "Courier New" }
+)");
+  ASSERT_TRUE(plain.diagnostics.empty()) << plain.diagnostics.front().message;
+  auto v3 = dd::test::ok(resolve_view(plain.model, "v"));
+  auto g3 = dd::test::ok(layout(v3, create_measure()));
+  const std::string out = export_drawio(plain.model, {DrawioPage{"v", g3.nodes, g3.edges}});
+  EXPECT_NE(out.find("swimlaneFillColor=#ff0000;"), std::string::npos) << out;
+  EXPECT_NE(out.find("edgeStyle"), std::string::npos) << out;
+  ImportResult back = import_drawio(out);
+  const Relationship* line = nullptr;
+  for (const auto& r : back.model.relationships) line = &r;
+  ASSERT_TRUE(line && line->style) << out;
+  ASSERT_TRUE(line->style->find("fontFamily")) << out;
+  EXPECT_EQ(*line->style->find("fontFamily"), "Courier New");
+}
+
+TEST(Cost, StyledHtmlLabelsAreReadInLinearTime) {
+  // draw.io writes each line of a label as a <div>; with a <b> in it the label's styles are read.
+  auto html = [](int n) {
+    std::string h = "<b>x</b>";
+    for (int i = 0; i < n; ++i) h += "<div>a <span>b</span></div>";
+    return h;
+  };
+  const std::string s = html(2000), l = html(16000);
+  const double small = test::fastest_seconds([&] { EXPECT_FALSE(io::html_line_font_styles(s, 0).empty()); });
+  const double large = test::fastest_seconds([&] { EXPECT_FALSE(io::html_line_font_styles(l, 0).empty()); });
+  // Linear is 8x; an open-element stack that grows a line at a time was 30x and more.
+  EXPECT_LT(large, 14 * small + 0.002) << small << " s for 2000 lines, " << large << " s for 16000";
+}
+
+namespace {
+
+/// A UML message from `source` to `target` (either may be empty: a found or lost message) whose
+/// one waypoint, and its loose end, are at `y`.
+std::string sequence_message(const std::string& id, const std::string& value, const std::string& style,
+                             const std::string& source, const std::string& target, double y) {
+  return "<mxCell id=\"" + id + "\" value=\"" + value + "\" style=\"edgeStyle=sequenceEdgeStyle;" + style +
+         "\" edge=\"1\" parent=\"1\"" + (source.empty() ? "" : " source=\"" + source + "\"") +
+         (target.empty() ? "" : " target=\"" + target + "\"") + "><mxGeometry relative=\"1\" as=\"geometry\"><mxPoint x=\"0\" y=\"" +
+         js_number_string(y) + "\" as=\"" + (source.empty() ? "sourcePoint" : "targetPoint") +
+         "\"/><Array as=\"points\"><mxPoint x=\"0\" y=\"" + js_number_string(y) + "\"/></Array></mxGeometry></mxCell>";
+}
+
+const std::string kLifeline = "shape=umlLifeline;perimeter=lifelinePerimeter;container=1;";
+const std::string kBar = "html=1;perimeter=orthogonalPerimeter;targetShapes=umlLifeline;";
+
+/// The steps of a scenario as text, one per step.
+std::vector<std::string> step_texts(const Scenario& scenario) {
+  std::vector<std::string> out;
+  for (const auto& step : scenario.steps) {
+    if (const auto* m = std::get_if<SequenceMessage>(&step)) {
+      std::string arrow = m->style == MessageStyle::Reply ? "-->" : m->style == MessageStyle::Async ? "->>" : "->";
+      std::string from = m->from_end == dd::MessageEnd::Found ? "found" : m->from;
+      std::string to = m->to_end == dd::MessageEnd::Lost ? "lost" : m->to;
+      out.push_back(from + " " + arrow + (m->create ? " new " : " ") + to + " " + m->label.value_or(""));
+    } else if (const auto* a = std::get_if<SequenceActivation>(&step)) {
+      out.push_back((a->activate ? "activate " : "deactivate ") + a->element);
+    } else if (const auto* d = std::get_if<SequenceDestroy>(&step)) {
+      out.push_back("destroy " + d->element);
+    } else {
+      out.push_back("?");
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST(Drawio, ReadsAPageOfOnlyASequenceDiagramAsAScenario) {
+  // Lifelines with an activation bar, messages between them (a call into the bar's top, a
+  // return out of its foot, asynchronous ones, one with its label on a cell of its own, a found
+  // and a lost one), a lifeline created by a message into its head and one destroyed at the end.
+  const std::string xml = drawio_page(
+      // Written out of their order across the page, which the participants take.
+      vertex("b", ":Server", kLifeline, 200, 0, 100, 400) +
+      vertex("a", "", kLifeline + "participant=umlActor;", 0, 0, 100, 400) +
+      vertex("c", ":Session", kLifeline, 400, 140, 100, 200) + vertex("bar", "", kBar, 45, 60, 10, 200, "b") +
+      vertex("x", "", "shape=umlDestroy;", 35, 180, 30, 30, "c") +
+      sequence_message("m1", "login", "endArrow=block;entryX=0;entryY=0;entryDy=5;", "a", "bar", 0) +
+      sequence_message("m2", "", "endArrow=open;", "bar", "c", 160) + edge_label("m2l", "m2", "open", 0.2) +
+      sequence_message("m3", "ping", "endArrow=open;", "bar", "c", 250) +
+      sequence_message("m4", "ok", "dashed=1;endArrow=open;exitX=0;exitY=1;exitDy=-5;", "bar", "a", 0) +
+      sequence_message("m5", "tick", "endArrow=block;", "", "b", 30) +
+      sequence_message("m6", "bye", "endArrow=block;", "a", "", 380));
+  ImportResult r = import_drawio(xml);
+  const Scenario* scenario = r.model.scenarios.find("Main");
+  ASSERT_NE(scenario, nullptr);
+  // The participants, as the PlantUML importer writes them.
+  const Element* actor = r.model.elements.find("lifeline");
+  const Element* server = r.model.elements.find("Server");
+  const Element* session = r.model.elements.find("Session");
+  ASSERT_TRUE(actor && server && session);
+  EXPECT_EQ(actor->kind, "person");
+  EXPECT_EQ(actor->shape, std::optional<std::string>("actor"));
+  EXPECT_EQ(server->kind, "component");
+  EXPECT_EQ(server->shape, std::optional<std::string>("rect"));
+  EXPECT_EQ(server->name, ":Server");
+  EXPECT_TRUE(r.model.relationships.empty());
+  const View& view = *r.model.views.find("Main");
+  EXPECT_EQ(view.scenario, std::optional<ElementId>("Main"));
+  EXPECT_EQ(view.layout.algorithm, "sequence");
+  EXPECT_EQ(view.include, (std::vector<std::string>{"lifeline", "Server", "Session"}));
+  EXPECT_EQ(step_texts(*scenario), (std::vector<std::string>{
+                                       "found -> Server tick",
+                                       "lifeline -> Server login",
+                                       "activate Server",
+                                       "Server ->> new Session open",
+                                       "Server ->> Session ping",
+                                       "Server --> lifeline ok",
+                                       "deactivate Server",
+                                       "destroy Session",
+                                       "lifeline -> lost bye",
+                                   }));
+  // Printed and read again, it is the same scenario.
+  auto again = dsl::parse(dsl::print(r.model));
+  ASSERT_TRUE(again.diagnostics.empty()) << again.diagnostics.front().message;
+  ASSERT_TRUE(again.model.scenarios.find("Main"));
+  EXPECT_EQ(again.model.scenarios.find("Main")->steps, scenario->steps);
+  dd::test::ok(resolve_view(again.model, "Main"));
+}
+
+TEST(Drawio, ReadsASequenceDiagramScenarioOnlyWhenItIsAllItHolds) {
+  // Lifelines that start together, or a hand's slip apart: a message at their heads' foot
+  // creates neither.
+  for (double b_top : {0.0, 2.0}) {
+    ImportResult together = import_drawio(drawio_page(vertex("a", "A", kLifeline, 0, 0, 100, 300) +
+                                                      vertex("b", "B", kLifeline, 200, b_top, 100, 300) +
+                                                      sequence_message("m", "first", "", "a", "b", 10)));
+    ASSERT_TRUE(together.model.scenarios.find("Main"));
+    EXPECT_EQ(step_texts(*together.model.scenarios.find("Main")), (std::vector<std::string>{"A -> B first"})) << b_top;
+    // The report says the page was read as a scenario.
+    EXPECT_TRUE(std::ranges::any_of(together.report.notes, [](const std::string& n) {
+      return n.find("1 pages that draw only a sequence diagram were read as scenarios, with 1 messages") != std::string::npos;
+    }));
+  }
+
+  // A destruction drawn inside its bar ends the bar; a coloured bar is noted as a look not kept.
+  ImportResult inside = import_drawio(drawio_page(
+      vertex("a", "A", kLifeline, 0, 0, 100, 300) + vertex("b", "B", kLifeline, 200, 0, 100, 300) +
+      vertex("bar", "", kBar + "fillColor=#f8cecc;", 45, 80, 10, 120, "b") +
+      vertex("x", "", "shape=umlDestroy;whiteSpace=wrap;html=1;strokeWidth=3;targetShapes=umlLifeline;", 35, 180, 30, 30, "b") +
+      sequence_message("m", "go", "entryX=0;entryY=0;entryDy=5;", "a", "bar", 0)));
+  ASSERT_TRUE(inside.model.scenarios.find("Main"));
+  EXPECT_EQ(step_texts(*inside.model.scenarios.find("Main")),
+            (std::vector<std::string>{"A -> B go", "activate B", "deactivate B", "destroy B"}));
+  EXPECT_TRUE(inside.report.dropped.empty());
+  EXPECT_TRUE(std::ranges::any_of(inside.report.notes, [](const std::string& n) {
+    return n.find("colours, fonts, widths and end marks") != std::string::npos;
+  }));
+
+  // draw.io's own destruction, on a page with no colours, is no look lost.
+  ImportResult stock = import_drawio(drawio_page(
+      vertex("a", "A", kLifeline, 0, 0, 100, 300) + vertex("b", "B", kLifeline, 200, 0, 100, 300) +
+      vertex("x", "", "shape=umlDestroy;whiteSpace=wrap;html=1;strokeWidth=3;targetShapes=umlLifeline;", 35, 250, 30, 30, "b") +
+      sequence_message("m", "go", "endArrow=block;", "a", "b", 100)));
+  ASSERT_TRUE(stock.model.scenarios.find("Main"));
+  EXPECT_FALSE(std::ranges::any_of(stock.report.notes, [](const std::string& n) {
+    return n.find("are not kept") != std::string::npos;
+  }));
+
+  // A bar of negative height is read safely.
+  ImportResult negative = import_drawio(drawio_page(vertex("a", "A", kLifeline, 0, 0, 100, 300) +
+                                                    vertex("b", "B", kLifeline, 200, 0, 100, 300) +
+                                                    vertex("bar", "", kBar, 45, 80, 10, -100, "b") +
+                                                    sequence_message("m", "go", "", "a", "bar", 100)));
+  ASSERT_TRUE(negative.model.scenarios.find("Main"));
+  EXPECT_EQ(step_texts(*negative.model.scenarios.find("Main")),
+            (std::vector<std::string>{"A -> B go", "activate B", "deactivate B"}));
+
+  // A destruction with steps after it on its lifeline cannot be written, and the report says so.
+  ImportResult early = import_drawio(drawio_page(vertex("a", "A", kLifeline, 0, 0, 100, 300) +
+                                                 vertex("b", "B", kLifeline, 200, 0, 100, 300) +
+                                                 vertex("x", "", "shape=umlDestroy;", 35, 60, 30, 30, "b") +
+                                                 sequence_message("m", "late", "", "a", "b", 200)));
+  ASSERT_TRUE(early.model.scenarios.find("Main"));
+  EXPECT_EQ(step_texts(*early.model.scenarios.find("Main")), (std::vector<std::string>{"A -> B late"}));
+  EXPECT_FALSE(early.report.dropped.empty());
+
+  // Anything a scenario has no place for keeps the page as drawn: its lifelines stay pinned
+  // boxes and its messages lines.
+  auto kept = [](const std::string& extra, const std::string& message_style = "") {
+    ImportResult r = import_drawio(drawio_page(vertex("a", "A", kLifeline, 0, 0, 100, 300) +
+                                               vertex("b", "B", kLifeline, 200, 0, 100, 300) + extra +
+                                               sequence_message("m", "call", message_style, "a", "b", 100)));
+    const Element* a = r.model.elements.find("A");
+    return r.model.scenarios.empty() && a && a->shape == std::optional<std::string>("lifeline") &&
+           r.model.relationships.find("A->B");
+  };
+  EXPECT_TRUE(kept(vertex("n", "Note", "shape=note;", 400, 0, 80, 40))) << "a note";
+  EXPECT_TRUE(kept(vertex("o", "", "ellipse;", 45, 50, 10, 10, "b"))) << "a marker on a lifeline";
+  EXPECT_TRUE(kept(vertex("l", "busy", kBar, 45, 50, 10, 100, "b"))) << "a bar with a label";
+  EXPECT_TRUE(kept("<mxCell id=\"bad\" value=\"\" style=\"" + kBar +
+                   "\" vertex=\"1\" parent=\"b\"><mxGeometry x=\"45\" y=\"abc\" width=\"10\" height=\"100\" "
+                   "as=\"geometry\"/></mxCell>"))
+      << "a bar at no y";
+  EXPECT_TRUE(kept(vertex("b", "B", kLifeline, 400, 0, 100, 300))) << "a repeated id";
+  EXPECT_TRUE(kept(edge_label("end", "m", "1..*", -1))) << "a label at a message's end";
+  EXPECT_TRUE(kept(sequence_message("m", "again", "", "a", "b", 200))) << "a repeated message id";
+  EXPECT_TRUE(kept("<UserObject label=\"call\" tooltip=\"why\" id=\"u\"><mxCell style=\"edgeStyle=sequenceEdgeStyle;\" "
+                   "edge=\"1\" parent=\"1\" source=\"a\" target=\"b\"><mxGeometry relative=\"1\" as=\"geometry\"/>"
+                   "</mxCell></UserObject>"))
+      << "a message with custom data";
+}
+
+TEST(Drawio, KeepsTheSpotOfALabelCellOnALine) {
+  // A label dragged off the middle of a line is a cell of its own on the line (edgeLabel), with
+  // its spot in its geometry: along the line, off it, and an offset.
+  const std::string xml = drawio_page(
+      vertex("a", "", "rounded=1;", 100, 150, 120, 60) + vertex("b", "", "rounded=1;", 400, 220, 120, 60) +
+      R"(<mxCell id="e" edge="1" parent="1" source="a" target="b" style="edgeStyle=orthogonalEdgeStyle;entryX=0;entryY=0.5;">)"
+      R"(<mxGeometry relative="1" as="geometry"/></mxCell>)"
+      R"(<mxCell id="l" value="moved" style="edgeLabel;html=1;" vertex="1" connectable="0" parent="e">)"
+      R"(<mxGeometry x="0.0174" y="3" relative="1" as="geometry"><mxPoint x="27" y="53" as="offset"/></mxGeometry></mxCell>)");
+  ImportResult r = import_drawio(xml);
+  const Relationship* e = line(r.model, "e");
+  ASSERT_TRUE(e && e->style);
+  EXPECT_EQ(e->label, std::optional<std::string>("moved"));
+  ASSERT_TRUE(e->style->find("labelAt"));
+  EXPECT_EQ(*e->style->find("labelAt"), "0.0174,3");
+  ASSERT_TRUE(e->style->find("labelOffset"));
+  EXPECT_EQ(*e->style->find("labelOffset"), "27,53");
+  // Two label cells make one label, which has no one spot: it goes in the middle as before.
+  const std::string two = drawio_page(
+      vertex("a", "", "rounded=1;", 100, 150, 120, 60) + vertex("b", "", "rounded=1;", 400, 220, 120, 60) +
+      R"(<mxCell id="e" edge="1" parent="1" source="a" target="b" style=""><mxGeometry relative="1" as="geometry"/></mxCell>)"
+      R"(<mxCell id="l1" value="one" style="edgeLabel;" vertex="1" parent="e"><mxGeometry x="0.5" relative="1" as="geometry"/></mxCell>)"
+      R"(<mxCell id="l2" value="two" style="edgeLabel;" vertex="1" parent="e"><mxGeometry x="-0.5" relative="1" as="geometry"/></mxCell>)");
+  ImportResult r2 = import_drawio(two);
+  const Relationship* e2 = line(r2.model, "e");
+  ASSERT_TRUE(e2);
+  EXPECT_FALSE(e2->style && e2->style->find("labelAt"));
+  // The edge's own text keeps the edge's spot, beside a cell.
+  const std::string own = drawio_page(
+      vertex("a", "", "rounded=1;", 100, 150, 120, 60) + vertex("b", "", "rounded=1;", 400, 220, 120, 60) +
+      R"(<mxCell id="e" value="own" edge="1" parent="1" source="a" target="b" style="">)"
+      R"(<mxGeometry x="0.25" relative="1" as="geometry"/></mxCell>)"
+      R"(<mxCell id="l" value="cell" style="edgeLabel;" vertex="1" parent="e"><mxGeometry x="-0.5" relative="1" as="geometry"/></mxCell>)");
+  ImportResult r3 = import_drawio(own);
+  const Relationship* e3 = line(r3.model, "e");
+  ASSERT_TRUE(e3 && e3->style && e3->style->find("labelAt"));
+  EXPECT_EQ(*e3->style->find("labelAt"), "0.25");
+  // A UML association whose own text is its source end's: the line's label is the cell, at its spot.
+  const std::string uml = drawio_page(
+      vertex("a", "", "rounded=0;", 100, 150, 120, 60) + vertex("b", "", "rounded=0;", 400, 150, 120, 60) +
+      R"(<mxCell id="e" value="1" edge="1" parent="1" source="a" target="b" style="endArrow=none;html=1;">)"
+      R"(<mxGeometry x="-1" relative="1" as="geometry"/></mxCell>)"
+      R"(<mxCell id="l" value="owns" style="edgeLabel;" vertex="1" parent="e"><mxGeometry x="0.3" y="-10" relative="1" as="geometry"/></mxCell>)");
+  ImportResult r4 = import_drawio(uml);
+  const Relationship* e4 = line(r4.model, "e");
+  ASSERT_TRUE(e4);
+  EXPECT_EQ(e4->label, std::optional<std::string>("owns"));
+  ASSERT_TRUE(e4->style && e4->style->find("labelAt"));
+  EXPECT_EQ(*e4->style->find("labelAt"), "0.3,-10");
 }

@@ -44,7 +44,8 @@ element's own style block, the one that names it (`style orders { shape cylinder
 the first change writes the block above the model, and clearing both removes it. Shared styles
 lists the other blocks that apply. Style takes the keys the
 [DSL reference](../dsl.md#freeform-diagrams) lists. An element imported from draw.io (it has
-`prop "drawio.id"`) keeps its shape and style on its declaration instead, as draw.io wrote them.
+`prop "drawio.id"`) keeps its shape on its declaration instead, and its look in the tag blocks the
+import wrote for it, such as `style tag "blue ellipse" { … }`.
 
 ### Controls in the macOS, web and Linux apps
 

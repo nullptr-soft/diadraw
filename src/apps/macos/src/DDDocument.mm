@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <memory>
 
+#import "DDAddPanel.h"
 #import "DDCanvasView.h"
 #import "DDCloudPanel.h"
 #import "DDInspector.h"
@@ -25,6 +27,7 @@
 #include "diadraw/model/views.hpp"
 #include "host/document.hpp"
 #include "host/libraries.hpp"
+#include "host/settings.hpp"
 
 namespace {
 
@@ -56,6 +59,15 @@ int indent_size() {
   NSInteger size = [NSUserDefaults.standardUserDefaults integerForKey:kIndentSize];
   return size >= dd::dsl::kMinIndentSize && size <= dd::dsl::kMaxIndentSize ? static_cast<int>(size)
                                                                           : dd::dsl::kDefaultIndentSize;
+}
+
+// Format Document's Wrap Properties choice: the key of one of host::kWrapChoices.
+NSString* const kFormatWrap = @"DDFormatWrap";
+
+const dd::host::WrapChoice& wrap_choice() {
+  NSString* key = [NSUserDefaults.standardUserDefaults stringForKey:kFormatWrap];
+  const dd::host::WrapChoice* choice = key ? dd::host::find_wrap(key.UTF8String) : nullptr;
+  return choice ? *choice : dd::host::kWrapChoices[0];
 }
 
 NSString* const kDefaultText =
@@ -111,12 +123,30 @@ NSString* const kDefaultText =
   /// What the panel says while several items are selected.
   NSTextField* _panelNote;
   NSScrollView* _inspectorScroll;
+  /// The window's split view (text | canvas | properties) and its text side, which View › Show
+  /// Text Pane and Show Properties Panel hide and show. While a side is hidden its minimum width
+  /// is off, and the width it had waits for its return.
+  NSSplitView* _split;
+  NSScrollView* _textScroll;
+  NSLayoutConstraint* _textMinWidth;
+  NSLayoutConstraint* _panelMinWidth;
+  CGFloat _textWidth;
+  CGFloat _panelWidth;
   NSPopUpButton* _views;
   NSButton* _gridButton;
+  /// Add's panel of kinds, left of the canvas, and what shows and hides it.
+  DDAddPanel* _addPanel;
+  /// The canvas column's constraints with the Add panel shown, and without it: a hidden panel
+  /// takes no part in the layout.
+  NSArray<NSLayoutConstraint*>* _addPanelShown;
+  NSArray<NSLayoutConstraint*>* _addPanelHidden;
+  NSButton* _addButton;
   NSTextField* _status;
   NSTimer* _timer;
   /// The indent size a test script chose (`indent`), or 0 for the user defaults'.
   int _scriptIndentSize;
+  /// The Wrap Properties choice a test script chose (`wrap`), or nullptr for the user defaults'.
+  const dd::host::WrapChoice* _scriptWrap;
   BOOL _applying;
   /// The diagnostics as placed in the text, the status summary, and whether the status line
   /// currently shows the diagnostic under the caret instead of the summary.
@@ -213,6 +243,29 @@ NSString* const kDefaultText =
   _canvas = [[DDCanvasView alloc] initWithFrame:NSMakeRect(0, 0, 800, 600)];
   _canvas.delegate = self;
   canvasScroll.documentView = _canvas;
+  canvasScroll.translatesAutoresizingMaskIntoConstraints = NO;
+
+  // The Add panel, hidden until Add is pressed, then left of the canvas.
+  _addPanel = [[DDAddPanel alloc] initWithFrame:NSMakeRect(0, 0, kDDAddPanelWidth, 600)];
+  _addPanel.translatesAutoresizingMaskIntoConstraints = NO;
+  _addPanel.hidden = YES;
+  NSView* canvasArea = [[NSView alloc] initWithFrame:NSZeroRect];
+  [canvasArea addSubview:_addPanel];
+  [canvasArea addSubview:canvasScroll];
+  _addPanelShown = @[
+    [_addPanel.widthAnchor constraintEqualToConstant:kDDAddPanelWidth],
+    [_addPanel.leadingAnchor constraintEqualToAnchor:canvasArea.leadingAnchor],
+    [_addPanel.topAnchor constraintEqualToAnchor:canvasArea.topAnchor],
+    [_addPanel.bottomAnchor constraintEqualToAnchor:canvasArea.bottomAnchor],
+    [canvasScroll.leadingAnchor constraintEqualToAnchor:_addPanel.trailingAnchor],
+  ];
+  _addPanelHidden = @[ [canvasScroll.leadingAnchor constraintEqualToAnchor:canvasArea.leadingAnchor] ];
+  [NSLayoutConstraint activateConstraints:_addPanelHidden];
+  [NSLayoutConstraint activateConstraints:@[
+    [canvasScroll.topAnchor constraintEqualToAnchor:canvasArea.topAnchor],
+    [canvasScroll.bottomAnchor constraintEqualToAnchor:canvasArea.bottomAnchor],
+    [canvasScroll.trailingAnchor constraintEqualToAnchor:canvasArea.trailingAnchor],
+  ]];
 
   // The properties panel, on the right and always there, so selecting never moves the canvas:
   // the selected element's or relationship's properties, the document's theme and styles while
@@ -254,6 +307,12 @@ NSString* const kDefaultText =
   [noteBox.widthAnchor constraintEqualToAnchor:panels.widthAnchor].active = YES;
   [_steps.widthAnchor constraintEqualToAnchor:panels.widthAnchor].active = YES;
   __weak DDDocument* weakSelf = self;
+  _addPanel.onChoose = ^(NSString* value) {
+    [weakSelf addElementOfKind:value];
+  };
+  _addPanel.onClose = ^{
+    [weakSelf showAddPanel:NO];
+  };
   _steps.onEdit = ^std::optional<std::string>(dd::editor::StepEdit edit, std::optional<std::size_t> row,
                                               const std::string& text) {
     DDDocument* me = weakSelf;
@@ -309,9 +368,11 @@ NSString* const kDefaultText =
     }
   };
   _inspectorScroll = inspectorScroll;
+  _split = split;
+  _textScroll = textScroll;
 
   [split addArrangedSubview:textScroll];
-  [split addArrangedSubview:canvasScroll];
+  [split addArrangedSubview:canvasArea];
   [split addArrangedSubview:inspectorScroll];
   [root addSubview:split];
 
@@ -330,9 +391,13 @@ NSString* const kDefaultText =
     [_status.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:10],
     [_status.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-10],
     [_status.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-4],
-    [textScroll.widthAnchor constraintGreaterThanOrEqualToConstant:280],
-    [inspectorScroll.widthAnchor constraintGreaterThanOrEqualToConstant:240],
   ]];
+  _textMinWidth = [textScroll.widthAnchor constraintGreaterThanOrEqualToConstant:280];
+  _panelMinWidth = [inspectorScroll.widthAnchor constraintGreaterThanOrEqualToConstant:240];
+  _textMinWidth.active = YES;
+  _panelMinWidth.active = YES;
+  _textWidth = 440;
+  _panelWidth = 280;
   // The panel keeps its width when the window resizes; the canvas takes the difference.
   NSLayoutConstraint* preferred = [inspectorScroll.widthAnchor constraintEqualToConstant:280];
   preferred.priority = NSLayoutPriorityDefaultLow;
@@ -397,40 +462,13 @@ NSString* const kDefaultText =
     item.view = _gridButton;
     item.label = @"Grid";
   } else if ([identifier isEqualToString:@"add"]) {
-    // One pull-down: its title is the first item, and choosing a kind adds an element of it.
-    NSPopUpButton* add = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 80, 24) pullsDown:YES];
-    [add addItemWithTitle:@"Add"];
-    // A library's kinds are in a submenu, under a header per category.
-    NSMenu* group = nil;
-    std::string groupName, sectionName;
-    for (const auto& k : dd::host::add_choices()) {
-      NSMenuItem* entry = [[NSMenuItem alloc] initWithTitle:ns(k.label) action:@selector(addElement:) keyEquivalent:@""];
-      entry.target = self;
-      entry.representedObject = ns(k.value);
-      if (k.group.empty()) {
-        [add.menu addItem:entry];
-        continue;
-      }
-      if (!group || k.group != groupName) {
-        group = [[NSMenu alloc] initWithTitle:ns(k.group)];
-        groupName = k.group;
-        sectionName.clear();
-        NSMenuItem* top = [[NSMenuItem alloc] initWithTitle:ns(k.group) action:nil keyEquivalent:@""];
-        top.submenu = group;
-        [add.menu addItem:top];
-      }
-      if (group.numberOfItems == 0 || k.section != sectionName) {
-        if (group.numberOfItems > 0) [group addItem:NSMenuItem.separatorItem];
-        NSMenuItem* header = [[NSMenuItem alloc] initWithTitle:ns(k.section) action:nil keyEquivalent:@""];
-        header.enabled = NO;
-        [group addItem:header];
-        sectionName = k.section;
-      }
-      entry.indentationLevel = 1;
-      [group addItem:entry];
-    }
-    add.toolTip = @"Add an element of the chosen kind";
-    item.view = add;
+    // Add: shows the panel of kinds beside the canvas, where clicking one adds an element of it.
+    _addButton = [NSButton buttonWithTitle:@"Add" target:self action:@selector(toggleAddPanel:)];
+    _addButton.buttonType = NSButtonTypePushOnPushOff;
+    _addButton.bezelStyle = NSBezelStyleTexturedRounded;
+    _addButton.state = _addPanel && !_addPanel.hidden ? NSControlStateValueOn : NSControlStateValueOff;
+    _addButton.toolTip = @"Show the kinds of element to add, with their pictures";
+    item.view = _addButton;
     item.label = @"Add";
   } else if ([identifier isEqualToString:@"help"]) {
     // Help: what the canvas does with the mouse and the keyboard. No target: the app delegate
@@ -610,8 +648,18 @@ NSString* const kDefaultText =
   [self apply:run() before:before];
 }
 
-- (void)addElement:(NSMenuItem*)sender {
-  [self addElementOfKind:sender.representedObject];
+- (IBAction)toggleAddPanel:(id)sender {
+  [self showAddPanel:_addPanel.hidden];
+}
+
+/// Shows or hides the Add panel, and keeps the Add button's state with it.
+- (void)showAddPanel:(BOOL)shown {
+  if (!shown == _addPanel.hidden) return;
+  [NSLayoutConstraint deactivateConstraints:shown ? _addPanelHidden : _addPanelShown];
+  [NSLayoutConstraint activateConstraints:shown ? _addPanelShown : _addPanelHidden];
+  _addPanel.hidden = !shown;
+  _addButton.state = shown ? NSControlStateValueOn : NSControlStateValueOff;
+  if (shown) [_addPanel focusSearch];
 }
 
 /// `value` is an Add entry's (see dd::host::AddChoice): `process`, `flowchart:loop`.
@@ -747,18 +795,28 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
 
 // ── Formatting ──
 
-/// Edit › Format Document: reindents the text with the chosen indent size, as one undo step.
+/// Edit › Format Document: reindents the text with the chosen indent size, and wraps it as Wrap
+/// Properties says, as one undo step.
 - (IBAction)formatDocument:(id)sender {
-  [self formatWithIndentSize:_scriptIndentSize > 0 ? _scriptIndentSize : indent_size()];
-}
-
-- (void)formatWithIndentSize:(int)size {
+  const int size = _scriptIndentSize > 0 ? _scriptIndentSize : indent_size();
+  const dd::dsl::FormatOptions options = dd::host::format_options(size, _scriptWrap ? *_scriptWrap : wrap_choice());
   [self syncPendingText];  // format what is typed, not what was last read
-  [self change:[&] { return _doc->format(size); }];
+  [self change:[&] { return _doc->format(options); }];
 }
 
 - (IBAction)chooseIndentSize:(NSMenuItem*)sender {
   [NSUserDefaults.standardUserDefaults setInteger:sender.tag forKey:kIndentSize];
+}
+
+/// Edit › Wrap Properties: the item's tag is its choice's place in host::kWrapChoices.
+- (IBAction)chooseWrap:(NSMenuItem*)sender {
+  const auto& choices = dd::host::kWrapChoices;
+  if (sender.tag < 0 || static_cast<std::size_t>(sender.tag) >= std::size(choices)) return;
+  const std::string_view key = choices[sender.tag].key;
+  [NSUserDefaults.standardUserDefaults setObject:[[NSString alloc] initWithBytes:key.data()
+                                                                           length:key.size()
+                                                                         encoding:NSUTF8StringEncoding]
+                                          forKey:kFormatWrap];
 }
 
 - (void)addViewNamed:(NSString*)name {
@@ -1177,6 +1235,11 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
     } else if ([cmd isEqualToString:@"indent"] && w.count > 1) {
       // indent <size>: chooses Indent Size for this run (the user defaults stay as they are)
       _scriptIndentSize = static_cast<int>(w[1].integerValue);
+    } else if ([cmd isEqualToString:@"wrap"] && w.count > 1) {
+      // wrap <never|80|100|120|always>: chooses Wrap Properties for this run (the user defaults
+      // stay as they are)
+      const dd::host::WrapChoice* choice = dd::host::find_wrap(w[1].UTF8String);
+      if ((ok = choice != nullptr)) _scriptWrap = choice;
     } else if ([cmd isEqualToString:@"format"]) {
       [self formatDocument:nil];
     } else if ([cmd isEqualToString:@"fold"] && w.count > 1) {
@@ -1219,6 +1282,16 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
       [log appendString:@"views:"];
       for (const auto& id : _doc->views()) [log appendFormat:@" %@%@", ns(id), id == _doc->view() ? @"*" : @""];
       [log appendString:@"\n"];
+    } else if ([cmd isEqualToString:@"text-pane"]) {
+      // text-pane: View › Show Text Pane, which shows or hides it
+      [self toggleTextPane:nil];
+    } else if ([cmd isEqualToString:@"properties-panel"]) {
+      [self toggleProperties:nil];
+    } else if ([cmd isEqualToString:@"panels"]) {
+      // panels: logs the side panels in sight
+      [log appendFormat:@"panels:%@%@%@\n", _textScroll.hidden ? @"" : @" text",
+                        _inspectorScroll.hidden ? @"" : @" properties",
+                        _textScroll.hidden && _inspectorScroll.hidden ? @" none" : @""];
     } else if ([cmd isEqualToString:@"undo"]) {
       [self.undoManager undo];
       [self syncFromText];
@@ -1421,6 +1494,54 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
   [self export:@"bpmn" result:_doc->bpmn()];
 }
 
+// ── Panels ──
+
+- (IBAction)toggleTextPane:(id)sender {
+  [self showSide:_textScroll shown:_textScroll.hidden];
+}
+
+- (IBAction)toggleProperties:(id)sender {
+  [self showSide:_inspectorScroll shown:_inspectorScroll.hidden];
+}
+
+/// Hides or shows one side of the split view, the text (`_textScroll`) or the properties
+/// (`_inspectorScroll`); the canvas takes the room, and gives the side back the width it had.
+- (void)showSide:(NSView*)side shown:(BOOL)shown {
+  if (side.hidden == !shown) return;
+  BOOL text = side == _textScroll;
+  NSLayoutConstraint* minimum = text ? _textMinWidth : _panelMinWidth;
+  if (!shown) {
+    if (CGFloat width = NSWidth(side.frame); width > 0) {
+      if (text)
+        _textWidth = width;
+      else
+        _panelWidth = width;
+    }
+    // The keys go to the canvas, not to a view no one can see.
+    NSResponder* first = side.window.firstResponder;
+    if ([first isKindOfClass:NSView.class] && [(NSView*)first isDescendantOf:side])
+      [side.window makeFirstResponder:_canvas];
+    minimum.active = NO;  // a hidden subview is collapsed: no width to keep
+    side.hidden = YES;
+    _split.needsLayout = YES;  // and its divider goes (splitView:shouldHideDividerAtIndex:)
+  } else {
+    side.hidden = NO;
+    minimum.active = YES;
+    [_split layoutSubtreeIfNeeded];
+    if (text)
+      [_split setPosition:_textWidth ofDividerAtIndex:0];
+    else
+      [_split setPosition:NSWidth(_split.bounds) - _split.dividerThickness - _panelWidth ofDividerAtIndex:1];
+  }
+}
+
+/// A hidden side takes its divider with it, as in the other shells. A hidden divider cannot be
+/// dragged, so a side comes back only through showSide:, which restores its minimum width.
+- (BOOL)splitView:(NSSplitView*)splitView shouldHideDividerAtIndex:(NSInteger)index {
+  if (splitView != _split) return NO;
+  return index == 0 ? _textScroll.hidden : _inspectorScroll.hidden;
+}
+
 // ── Grid ──
 
 - (IBAction)toggleGrid:(id)sender {
@@ -1442,6 +1563,12 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
 }
 
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+  if (item.action == @selector(toggleTextPane:) || item.action == @selector(toggleProperties:)) {
+    NSView* side = item.action == @selector(toggleTextPane:) ? _textScroll : _inspectorScroll;
+    if ([(id)item isKindOfClass:NSMenuItem.class])
+      ((NSMenuItem*)item).state = side.hidden ? NSControlStateValueOff : NSControlStateValueOn;
+    return YES;
+  }
   if (item.action == @selector(toggleGrid:)) {
     if ([(id)item isKindOfClass:NSMenuItem.class])
       ((NSMenuItem*)item).state = shown_grid_step() > 0 ? NSControlStateValueOn : NSControlStateValueOff;
@@ -1463,6 +1590,14 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
   if (item.action == @selector(chooseIndentSize:)) {
     if ([(id)item isKindOfClass:NSMenuItem.class])
       ((NSMenuItem*)item).state = item.tag == indent_size() ? NSControlStateValueOn : NSControlStateValueOff;
+    return YES;
+  }
+  if (item.action == @selector(chooseWrap:)) {
+    if ([(id)item isKindOfClass:NSMenuItem.class])
+      ((NSMenuItem*)item).state = item.tag >= 0 && static_cast<std::size_t>(item.tag) < std::size(dd::host::kWrapChoices) &&
+                                          &dd::host::kWrapChoices[item.tag] == &wrap_choice()
+                                      ? NSControlStateValueOn
+                                      : NSControlStateValueOff;
     return YES;
   }
   if (item.action == @selector(chooseGridSize:)) {

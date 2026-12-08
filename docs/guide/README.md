@@ -40,6 +40,8 @@ the [DSL reference](../dsl.md); the guide links to it rather than repeating it.
   it leaves alone, and the indent size setting.
 - [Clearing the canvas](clear-canvas.md): starting the open diagram again from nothing, and how
   Undo brings it back.
+- [Hiding the text and the properties](panels.md): giving the canvas the whole window by
+  hiding the text pane, the properties panel or both, and showing them again.
 - [Folding blocks in the text](folding.md): hiding a `model`, `view` or container block behind
   the triangle in the text pane's margin, and showing it again.
 - [Drawing by hand in fixed views](fixed-views.md): moving and resizing boxes and bending lines

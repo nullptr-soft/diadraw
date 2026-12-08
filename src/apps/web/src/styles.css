@@ -243,6 +243,13 @@ dd-canvas {
   color: var(--warning);
 }
 
+/* A side panel the toolbar hid (⌘B, ⌥⌘B), with its splitter: the canvas takes the room. */
+dd-text[hidden],
+.properties[hidden],
+.splitter[hidden] {
+  display: none;
+}
+
 /* Narrow windows stack the text over the canvas; only the panel's splitter is left. */
 @media (max-width: 760px) {
   .panes {

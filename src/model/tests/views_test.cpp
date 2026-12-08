@@ -280,3 +280,41 @@ TEST(ClosedKinds, AParentCycleEndsTheWalk) {
   auto r = dd::test::ok(resolve_view(m, "main", flowchart_kinds()));
   EXPECT_EQ(r.elements.size(), 20006U);
 }
+
+// The rule index picks the same blocks as a walk over every rule, for the cases its tag buckets
+// could get wrong: an empty tag, a tag written twice, a line's tag block, an element's tag block
+// on a line (which must not apply) and a block that names the item with a tag.
+TEST(RuleIndexParity, PicksWhatEveryRuleWouldForTags) {
+  auto rule = [](StyleTarget target, std::optional<std::string> kind, std::optional<std::string> tag,
+                 std::string key, std::string value) {
+    StyleRule r;
+    r.target = target;
+    r.kind = std::move(kind);
+    r.tag = std::move(tag);
+    r.style.set(key, value);
+    return r;
+  };
+  const std::vector<StyleRule> rules{
+      rule(StyleTarget::Elements, std::nullopt, std::string(), "fill", "#ff0000"),
+      rule(StyleTarget::Relationships, std::nullopt, std::string(), "stroke", "#00ff00"),
+      rule(StyleTarget::Elements, std::nullopt, std::string("t"), "fontColor", "#0000ff"),
+      rule(StyleTarget::Relationships, std::nullopt, std::string("t"), "strokeWidth", "2"),
+      rule(StyleTarget::Elements, std::string("a"), std::string("t"), "opacity", "50"),
+      rule(StyleTarget::Elements, std::nullopt, std::nullopt, "rounded", "1"),
+  };
+  const RuleIndex index(rules);
+  Element a;
+  a.id = "a";
+  a.kind = "process";
+  for (const auto& tags : std::vector<std::vector<std::string>>{{""}, {"t", "t"}, {"t", ""}, {}}) {
+    a.tags = tags;
+    const auto& lineage = index.lineage(a.written_kind());
+    EXPECT_EQ(rule_style(index, a, Style{}), rule_style(rules, a, lineage)) << tags.size();
+    Relationship r;
+    r.id = "a->b";
+    r.tags = tags;
+    EXPECT_EQ(rule_style(index, r, Style{}), rule_style(rules, r, Style{}, {})) << tags.size();
+  }
+  a.tags = {""};
+  EXPECT_NE(rule_style(index, a, Style{}).find("fill"), nullptr);
+}

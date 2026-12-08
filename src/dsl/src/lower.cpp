@@ -371,6 +371,7 @@ class Lowering {
     for (const auto& [at, kind] : unknown_kinds_) report(Severity::Warning, at, unknown_kind(kind));
     check_names_are_not_kinds(kinds_in_use());
     check_selector_kinds(kinds_in_use());
+    check_tag_blocks();
     for (const Node* view : top.all(NodeType::ViewBlock)) view_block(*view);
     check_closed_definitions();
     check_lines_into_loops();
@@ -2963,7 +2964,7 @@ class Lowering {
 
   /// A kind's name picks that kind, so no element, line or scenario may take one, at any level of
   /// nesting; and a line's name picks the line, so it may not be an element's id either. Each
-  /// clash is an error at the name (docs/decisions.md, "A kind's name is not an id").
+  /// clash is an error at the name (docs/decisions/a-kinds-name-is-not-an-id.md).
   void check_names_are_not_kinds(const NameSet& in_use) {
     // What the word is, for the message; nothing when it is no kind's name (is_kind_name).
     auto kind_of = [&](std::string_view name) -> std::optional<std::string> {
@@ -2994,6 +2995,39 @@ class Lowering {
       // (A line named as an element is lowered with the id its ends give it, and said so.)
       if (auto what = kind_of(id))
         report(Severity::Error, *src.id, "\"" + id + "\" " + *what + ", so it cannot name a line: name the line otherwise");
+    }
+  }
+
+  /// A block with a tag (alone, with a kind, or naming an item) whose tag nothing of its side has
+  /// applies to nothing: say so, as for a kind nothing has, since an imported item's whole look
+  /// hangs on its tag matching its block.
+  void check_tag_blocks() {
+    const auto& styles = result_.model.styles;
+    if (std::none_of(styles.begin(), styles.end(), [](const StyleRule& r) { return r.tag.has_value(); })) return;
+    std::array<std::set<std::string_view, std::less<>>, 2> tags;  // of elements, of lines
+    for (const auto& e : result_.model.elements) tags[0].insert(e.tags.begin(), e.tags.end());
+    for (const auto& r : result_.model.relationships) tags[1].insert(r.tags.begin(), r.tags.end());
+    for (std::size_t i = 0; i < styles.size() && i < result_.source_map.styles.size(); ++i) {
+      const StyleRule& rule = styles[i];
+      if (!rule.tag) continue;
+      // A relationship kind's block without `relationship` is an error already; a block that
+      // names a line picks by the lines' tags.
+      const bool names_element = rule.kind && result_.model.elements.contains(*rule.kind);
+      const bool names_line = rule.kind && !names_element && result_.model.relationships.contains(*rule.kind);
+      if (rule.target == StyleTarget::Elements && rule.kind && !names_element && !names_line &&
+          names_relationship_kind(*rule.kind))
+        continue;
+      const bool line = rule.target == StyleTarget::Relationships || names_line;
+      const auto& have = tags[line ? 1 : 0];
+      if (have.contains(*rule.tag)) continue;
+      std::string hint;
+      if (!line && !rule.kind && tags[1].contains(*rule.tag))
+        hint = "; lines have it: write `style relationship tag \"" + *rule.tag + "\" { … }`";
+      else if (const auto near = closest(*rule.tag, have))
+        hint = "; did you mean \"" + *near + "\"?";
+      report(Severity::Warning, result_.source_map.styles[i].selector,
+             std::string("No ") + (line ? "line" : "element") + " has the tag \"" + *rule.tag +
+                 "\", so this style block applies to nothing" + hint);
     }
   }
 

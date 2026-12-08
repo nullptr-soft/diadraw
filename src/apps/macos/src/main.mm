@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <string>
 #include "host/about.hpp"
 #include "host/canvas_help.hpp"
@@ -63,6 +64,7 @@ NSMenu* build_menu() {
   [file addItem:item(@"New", @selector(newDocument:), @"n")];
   [file addItem:item(@"Open…", @selector(openDocument:), @"o")];
   [file addItem:item(@"Import…", @selector(importDiagram:), @"i", NSEventModifierFlagCommand | NSEventModifierFlagShift)];
+  [file addItem:item(@"Import Without draw.io Properties…", @selector(importDiagramWithoutDrawioProperties:), @"")];
   NSMenuItem* examplesTop = [[NSMenuItem alloc] initWithTitle:@"Examples" action:nil keyEquivalent:@""];
   NSMenu* examplesMenu = [[NSMenu alloc] initWithTitle:@"Examples"];
   const auto examples = dd::host::examples();
@@ -113,7 +115,7 @@ NSMenu* build_menu() {
   [edit addItem:item(@"Draw as Connectors…", @selector(drawAsConnectors:), @"")];
   [edit addItem:item(@"Draw as Line", @selector(drawAsLine:), @"")];
   [edit addItem:NSMenuItem.separatorItem];
-  // The text: Format Document (⇧⌥F, as in VS Code and the web app) and its one setting.
+  // The text: Format Document (⇧⌥F, as in VS Code and the web app) and its settings.
   [edit addItem:item(@"Format Document", @selector(formatDocument:), @"f",
                      NSEventModifierFlagShift | NSEventModifierFlagOption)];
   NSMenuItem* indentTop = [[NSMenuItem alloc] initWithTitle:@"Indent Size" action:nil keyEquivalent:@""];
@@ -125,6 +127,17 @@ NSMenu* build_menu() {
   }
   indentTop.submenu = indents;
   [edit addItem:indentTop];
+  NSMenuItem* wrapTop = [[NSMenuItem alloc] initWithTitle:@"Wrap Properties" action:nil keyEquivalent:@""];
+  NSMenu* wraps = [[NSMenu alloc] initWithTitle:@"Wrap Properties"];
+  for (std::size_t i = 0; i < std::size(dd::host::kWrapChoices); ++i) {
+    const std::string_view label = dd::host::kWrapChoices[i].label;
+    NSMenuItem* entry = item([[NSString alloc] initWithBytes:label.data() length:label.size() encoding:NSUTF8StringEncoding],
+                             @selector(chooseWrap:), @"");
+    entry.tag = static_cast<NSInteger>(i);
+    [wraps addItem:entry];
+  }
+  wrapTop.submenu = wraps;
+  [edit addItem:wrapTop];
   [edit addItem:NSMenuItem.separatorItem];
   [edit addItem:item(@"Find…", @selector(performFindPanelAction:), @"f")];
 
@@ -148,6 +161,11 @@ NSMenu* build_menu() {
   }
   sizeTop.submenu = sizes;
   [view addItem:sizeTop];
+  [view addItem:NSMenuItem.separatorItem];
+  // The window's two sides, as VS Code's side bars: ⌘B the text, ⌥⌘B the properties.
+  [view addItem:item(@"Show Text Pane", @selector(toggleTextPane:), @"b")];
+  [view addItem:item(@"Show Properties Panel", @selector(toggleProperties:), @"b",
+                     NSEventModifierFlagCommand | NSEventModifierFlagOption)];
   [view addItem:NSMenuItem.separatorItem];
   [view addItem:item(@"Enter Full Screen", @selector(toggleFullScreen:), @"f",
                      NSEventModifierFlagCommand | NSEventModifierFlagControl)];
@@ -387,10 +405,19 @@ NSMenu* build_menu() {
 }
 
 - (IBAction)importDiagram:(id)sender {
+  [self importKeepingDrawioProperties:YES];
+}
+
+/// Import, leaving out the drawio.* properties other than drawio.id.
+- (IBAction)importDiagramWithoutDrawioProperties:(id)sender {
+  [self importKeepingDrawioProperties:NO];
+}
+
+- (void)importKeepingDrawioProperties:(BOOL)keep {
   NSOpenPanel* panel = [NSOpenPanel openPanel];
   panel.message = @"Import a Mermaid, PlantUML, Structurizr, draw.io or BPMN file";
   if ([panel runModal] != NSModalResponseOK) return;
-  auto result = dd::host::import_file(panel.URL.path.UTF8String);
+  auto result = dd::host::import_file(panel.URL.path.UTF8String, keep);
   if (!result) {
     NSAlert* alert = [[NSAlert alloc] init];
     alert.messageText = [NSString stringWithUTF8String:result.error().message.c_str()];

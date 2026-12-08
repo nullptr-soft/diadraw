@@ -72,6 +72,9 @@ export interface ParseResult {
   readonly operations: readonly Operation[];
 }
 
+/** Whether Format Document puts properties on lines of their own (see `formatSource`). */
+export type FormatWrap = 'never' | 'long' | 'always';
+
 export type HighlightToken = readonly [from: number, to: number, tag: string];
 
 /**
@@ -160,6 +163,8 @@ export interface ImportReport {
 export interface ImportResult {
   readonly model: Model;
   readonly report: ImportReport;
+  /** The model as DiaDraw text, with the style blocks last (after the model and its views). */
+  readonly source: string;
 }
 
 /** Reads local includes (PlantUML, Structurizr): a file, or every file under a directory. */
@@ -171,6 +176,8 @@ export type IncludeResolver = (
 export interface ImportOptions {
   /** Draw draw.io stencils with the artwork of the drawio-* libraries (needs `loadDrawioIndex`). */
   readonly stencils?: boolean;
+  /** draw.io: `drop` leaves out every `drawio.*` property but `drawio.id`; `keep` by default. */
+  readonly drawioProperties?: 'keep' | 'drop';
   readonly resolve?: IncludeResolver;
 }
 
@@ -206,6 +213,11 @@ export interface ExportPage {
    * elements and lines than the model's (Chen's diamonds) cannot be written as the model's.
    */
   readonly ownDrawing?: boolean;
+  /**
+   * A view of a scenario: its lifelines, bars, messages, destructions, frames, notes and refs, as
+   * the export writes them. Passed back to the export as it came.
+   */
+  readonly sequence?: unknown;
 }
 
 /** A library shape as the renderer and the palette show it. */
@@ -553,9 +565,19 @@ export interface DiaDraw {
   highlight(text: string): readonly HighlightToken[];
   /**
    * Format Document: the text reindented with `indentSize` spaces per level (1 to 8, default 2)
-   * and respaced, keeping every token, comment and line break between tokens.
+   * and respaced, keeping every token and comment. With `wrap` 'never' (the default) the line
+   * breaks between tokens stay; with 'long' an element or a line longer than `maxWidth`
+   * characters (20 to 1000, default 100) gets one property per line, and with 'always' every one
+   * with two or more properties does; the others get theirs on one line.
    */
-  formatSource(text: string, options?: { readonly indentSize?: number }): string;
+  formatSource(
+    text: string,
+    options?: {
+      readonly indentSize?: number;
+      readonly wrap?: FormatWrap;
+      readonly maxWidth?: number;
+    },
+  ): string;
   /** Applies an operation to source text as a minimal patch. */
   updateSource(source: string, operation: Operation): SourceUpdate;
   /** A standalone SVG document for a view, laid out and rendered by the core. */
@@ -790,7 +812,13 @@ function wrap(raw: RawModule): DiaDraw {
       return text;
     },
     highlight: (text) => decode<HighlightToken[]>(raw.highlight(text)),
-    formatSource: (text, options = {}) => raw.formatSource(text, options.indentSize ?? 2),
+    formatSource: (text, options = {}) =>
+      raw.formatSource(
+        text,
+        options.indentSize ?? 2,
+        options.wrap ?? 'never',
+        options.maxWidth ?? 100,
+      ),
     updateSource: (source, operation) =>
       decode<SourceUpdate>(raw.updateSource(source, JSON.stringify(operation))),
     renderSvg: (model, viewId) =>
@@ -807,6 +835,7 @@ function wrap(raw: RawModule): DiaDraw {
           data,
           fileName,
           options.stencils ?? false,
+          options.drawioProperties !== 'drop',
           options.resolve ? (path, from) => options.resolve!(path, from)?.slice() : undefined,
         ),
       ),

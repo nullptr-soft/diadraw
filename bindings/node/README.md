@@ -42,21 +42,21 @@ const { model, report } = importDiagram(readFileSync('flow.mmd', 'utf8'), 'flow.
 writeFileSync('flow.draw', print(model));
 ```
 
-| Call                                                      | Returns                                                                               |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `version`                                                 | the core's version                                                                    |
-| `parse(source)`                                           | `{ model, diagnostics, sourceMap, operations }`                                       |
-| `print(model)`                                            | canonical DSL source                                                                  |
-| `format(source)`                                          | the source reprinted canonically, as `diadraw format`; throws when it has errors      |
-| `check(source, { file })`                                 | `{ ok, diagnostics, libraryWarnings }`                                                |
-| `highlight(text)`                                         | `[from, to, tag]` syntax runs                                                         |
-| `updateSource(source, operation)`                         | the text update an operation makes (`{ source, edits, model, minimal, diagnostics }`) |
-| `renderSvg(input, { file, view })`                        | a standalone SVG document                                                             |
-| `renderPng(input, { …, scale, background })`              | the PNG file's bytes (a `Buffer`)                                                     |
-| `renderPdf(input, { file, view })`                        | a one-page vector PDF (a `Buffer`)                                                    |
-| `exportDrawio(input, { file, view })`                     | the view, or every view one page each, laid out as a draw.io file                     |
-| `exportBpmn(input, { file, view })`                       | the view, or every view, laid out as BPMN 2.0 XML                                     |
-| `importDiagram(data, fileName, { format, keepGeometry })` | `{ model, report }`; `data` is text or bytes, includes are read next to `fileName`    |
+| Call                                                                        | Returns                                                                                                                                                                                                                          |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`                                                                   | the core's version                                                                                                                                                                                                               |
+| `parse(source)`                                                             | `{ model, diagnostics, sourceMap, operations }`                                                                                                                                                                                  |
+| `print(model)`                                                              | canonical DSL source                                                                                                                                                                                                             |
+| `format(source)`                                                            | the source reprinted canonically, as `diadraw format`; throws when it has errors                                                                                                                                                 |
+| `check(source, { file })`                                                   | `{ ok, diagnostics, libraryWarnings }`                                                                                                                                                                                           |
+| `highlight(text)`                                                           | `[from, to, tag]` syntax runs                                                                                                                                                                                                    |
+| `updateSource(source, operation)`                                           | the text update an operation makes (`{ source, edits, model, minimal, diagnostics }`)                                                                                                                                            |
+| `renderSvg(input, { file, view })`                                          | a standalone SVG document                                                                                                                                                                                                        |
+| `renderPng(input, { …, scale, background })`                                | the PNG file's bytes (a `Buffer`)                                                                                                                                                                                                |
+| `renderPdf(input, { file, view })`                                          | a one-page vector PDF (a `Buffer`)                                                                                                                                                                                               |
+| `exportDrawio(input, { file, view })`                                       | the view, or every view one page each, laid out as a draw.io file                                                                                                                                                                |
+| `exportBpmn(input, { file, view })`                                         | the view, or every view, laid out as BPMN 2.0 XML                                                                                                                                                                                |
+| `importDiagram(data, fileName, { format, keepGeometry, drawioProperties })` | `{ model, report, source }`; `data` is text or bytes, includes are read next to `fileName`; `source` is the DSL text with the style blocks last; `drawioProperties: 'drop'` leaves out the `drawio.*` properties but `drawio.id` |
 
 `input` is DSL source or a model. `file` is where the document is (or would be) saved, which
 decides the lockfile its libraries are pinned by; it defaults to a file in the current directory.

@@ -50,6 +50,8 @@ Beim Loslassen enthält die `route` der Linie alle Knickpunkte in ihrer Reihenfo
   route writes via 380, 90 380, 150
 ```
 
+Eine rechtwinklige Linie trifft eine Seite, an die ihr `from` oder `to` sie bindet, senkrecht: Würde ihr letzter Knick sie an der Seite entlang hineinführen (etwa nachdem der Kasten verschoben wurde), knickt sie 20 Pixel vor der Seite ab und kommt gerade hinein. Bei einem gedrehten Kasten bleiben die Enden, wie die Route sie setzt.
+
 Ein vorhandenes `from` oder `to` bleibt erhalten (also die Stelle, an der die Linie aus einem Kasten austritt oder in ihn eintritt). Hat eine Route weder Knickpunkte noch `from` oder `to`, wird sie entfernt und die Linie wieder gerade gezeichnet.
 
 Eine unbenannte Beziehung wird über ihre Enden geführt, etwa `route web -> db`, mit `#2` für die zweite von zwei Linien zwischen ihnen. Beim Neuverbinden oder Löschen einer Linie auf der Zeichenfläche, oder wenn sie ein- oder beidseitig wird, werden die Routen umgeschrieben, deren Nummer sich ändert. Änderst du die Enden aber von Hand oder ordnest parallele Linien um, greift die Route womöglich nicht mehr oder landet auf einer anderen Linie. [Benenne die Beziehung](relationships.md#wann-sich-ein-name-lohnt) deshalb, wenn du ihre Linie von Hand formst: `writes = web -> db`.

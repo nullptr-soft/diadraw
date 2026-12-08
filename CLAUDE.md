@@ -1,7 +1,7 @@
 # Working on DiaDraw with Claude
 
 Read [README.md](README.md) for the repository map and [src/README.md](src/README.md) for the
-C++ core and its build. Design decisions are in [docs/decisions.md](docs/decisions.md), and the
+C++ core and its build. Design decisions are in [docs/decisions/](docs/decisions/README.md), and the
 DSL's principles in [docs/dsl-principles.md](docs/dsl-principles.md).
 
 ## Workflow
@@ -18,6 +18,16 @@ DSL's principles in [docs/dsl-principles.md](docs/dsl-principles.md).
 - The pull request description says what changed, why, and how it was tested: which commands
   ran and passed, and what could not be run in the cloud (see below).
 - The owner merges. After a merge, start the next change from the new `main`.
+
+## Translations and the plugin's cheat sheet
+
+A pull request that changes the docs changes only the English pages (`docs/`). It does not
+touch the translations under `docs/i18n/` or the plugin's DSL cheat sheet
+(`plugins/diadraw/skills/diadraw/references/dsl.md`): editing them in every feature pull request
+turned one conflict into five. A separate translation pull request brings them up to date:
+`node tools/i18n-status.mjs` lists the English commits each one is behind, and after
+translating, `node tools/i18n-status.mjs --write` records the commit they now follow in
+`docs/i18n/synced.json`. Until then the website shows the previous translation.
 
 ## Reviewing C++ changes
 

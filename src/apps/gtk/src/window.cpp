@@ -120,6 +120,7 @@ void DocumentWindow::build() {
   file->append("New", "app.new");
   file->append("Open…", "app.open");
   file->append("Import…", "app.import");
+  file->append("Import Without draw.io Properties…", "app.import-without-drawio-properties");
   auto example_menu = Gio::Menu::create();
   for (const auto& e : dd::host::examples()) {
     std::string name(e.name);
@@ -153,7 +154,12 @@ void DocumentWindow::build() {
   edit->append("Actual Size", "win.zoom-actual");
   edit->append("Show Grid", "win.grid");
   menu->append_section(edit);
-  // The text: Format Document and its one setting.
+  // The two sides of the window; hiding one gives the canvas its room.
+  auto panes = Gio::Menu::create();
+  panes->append("Show Text Pane", "win.text-pane");
+  panes->append("Show Properties Panel", "win.properties-panel");
+  menu->append_section(panes);
+  // The text: Format Document and its settings.
   auto text_menu = Gio::Menu::create();
   text_menu->append("Format Document", "win.format");
   auto indent_sizes = Gio::Menu::create();
@@ -163,6 +169,13 @@ void DocumentWindow::build() {
     indent_sizes->append_item(entry);
   }
   text_menu->append_submenu("Indent Size", indent_sizes);
+  auto wraps = Gio::Menu::create();
+  for (const auto& choice : dd::host::kWrapChoices) {
+    auto entry = Gio::MenuItem::create(std::string(choice.label), "");
+    entry->set_action_and_target("win.wrap", Glib::Variant<Glib::ustring>::create(std::string(choice.key)));
+    wraps->append_item(entry);
+  }
+  text_menu->append_submenu("Wrap Properties", wraps);
   menu->append_section(text_menu);
   auto help = Gio::Menu::create();
   help->append("Mouse and Keyboard", "app.help");
@@ -178,8 +191,13 @@ void DocumentWindow::build() {
   auto menu_button = Gtk::make_managed<Gtk::MenuButton>();
   menu_button->set_icon_name("open-menu-symbolic");
   menu_button->set_menu_model(menu);
-  // Indent Size is shared by every window: show the size another window may have chosen.
-  if (auto* popover = menu_button->get_popover()) popover->signal_show().connect([this] { sync_indent_size(); });
+  // Indent Size and Wrap Properties are shared by every window: show what another window may have
+  // chosen.
+  if (auto* popover = menu_button->get_popover())
+    popover->signal_show().connect([this] {
+      sync_indent_size();
+      sync_wrap();
+    });
   header->pack_end(*menu_button);
   // Give Feedback: always in sight and one click away, beside the main menu.
   auto feedback = Gtk::make_managed<Gtk::Button>("Give Feedback");
@@ -192,36 +210,15 @@ void DocumentWindow::build() {
   help_button->set_action_name("app.help");
   help_button->set_tooltip_text("What the canvas does with the mouse and the keyboard");
   header->pack_end(*help_button);
-  // One menu button: choosing a kind adds an element of it. A library's kinds are in a submenu,
-  // one section per category.
-  auto kinds = Gio::Menu::create();
-  Glib::RefPtr<Gio::Menu> group, section;
-  std::string group_name, section_name;
-  for (const auto& k : dd::host::add_choices()) {
-    auto entry = Gio::MenuItem::create(k.label, "");
-    entry->set_action_and_target("win.add", Glib::Variant<Glib::ustring>::create(k.value));
-    if (k.group.empty()) {
-      kinds->append_item(entry);
-      continue;
-    }
-    if (!group || k.group != group_name) {
-      group = Gio::Menu::create();
-      group_name = k.group;
-      kinds->append_submenu(k.group, group);
-      section.reset();
-    }
-    if (!section || k.section != section_name) {
-      section = Gio::Menu::create();
-      section_name = k.section;
-      group->append_section(k.section, section);
-    }
-    section->append_item(entry);
-  }
-  auto add = Gtk::make_managed<Gtk::MenuButton>();
-  add->set_label("Add");
-  add->set_tooltip_text("Add an element of the chosen kind");
-  add->set_menu_model(kinds);
-  header->pack_end(*add);
+  // Add: shows the panel of kinds beside the canvas, where clicking one adds an element of it.
+  add_button_.set_label("Add");
+  add_button_.set_tooltip_text("Show the kinds of element to add, with their pictures");
+  add_button_.signal_toggled().connect([this] {
+    bool open = add_button_.get_active();
+    add_panel_.set_visible(open);
+    if (open) add_panel_.focus_search();
+  });
+  header->pack_end(add_button_);
   set_titlebar(*header);
 
   add_action("save", sigc::mem_fun(*this, &DocumentWindow::save));
@@ -272,6 +269,9 @@ void DocumentWindow::build() {
     canvas_.canvas().set_grid(on ? 0 : 10);
     canvas_.redraw();
   });
+  text_pane_action_ = add_action_bool("text-pane", [this] { show_text_pane(!text_scroll_->get_visible()); }, true);
+  properties_action_ = add_action_bool(
+      "properties-panel", [this] { show_properties_panel(!inspector_scroll_.get_visible()); }, true);
   add_action("format", sigc::mem_fun(*this, &DocumentWindow::format_text));
   // Indent Size: remembered in the settings file for every window and the next run.
   indent_action_ = add_action_radio_integer("indent-size", [this](int size) {
@@ -279,9 +279,13 @@ void DocumentWindow::build() {
     // Kept for this window when the settings file cannot be written.
     kept_indent_ = dd::host::write_indent_size(size) ? 0 : size;
   }, dd::host::read_indent_size());
-  add_action_with_parameter("add", Glib::VARIANT_TYPE_STRING, [this](const Glib::VariantBase& kind) {
-    add_element(Glib::VariantBase::cast_dynamic<Glib::Variant<Glib::ustring>>(kind).get());
-  });
+  // Wrap Properties: remembered the same way.
+  wrap_action_ = add_action_radio_string("wrap", [this](const Glib::ustring& key) {
+    const dd::host::WrapChoice* choice = dd::host::find_wrap(key.raw());
+    if (!choice) return;
+    wrap_action_->change_state(key);
+    kept_wrap_ = dd::host::write_wrap(*choice) ? nullptr : choice;
+  }, std::string(dd::host::read_wrap().key));
   for (const char* e : {"svg", "png", "pdf", "drawio", "bpmn"})
     add_action(std::string("export-") + e, [this, ext = std::string(e)] { export_as(ext); });
 
@@ -324,9 +328,17 @@ void DocumentWindow::build() {
   auto text_scroll = Gtk::make_managed<Gtk::ScrolledWindow>();
   text_scroll->set_child(text_);
   text_scroll->set_size_request(280, -1);
+  text_scroll_ = text_scroll;
 
   auto canvas_scroll = Gtk::make_managed<Gtk::ScrolledWindow>();
   canvas_scroll->set_child(canvas_);
+  // The Add panel, hidden until Add is pressed, then left of the canvas.
+  add_panel_.set_visible(false);
+  add_panel_.chosen = [this](const std::string& kind) { add_element(kind); };
+  add_panel_.closed = [this] { add_button_.set_active(false); };
+  auto canvas_area = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL);
+  canvas_area->append(add_panel_);
+  canvas_area->append(*canvas_scroll);
 
   // The properties panel, on the right of the canvas and always there, so selecting never moves
   // the canvas: the selected element's or relationship's properties, the document's theme and
@@ -393,11 +405,12 @@ void DocumentWindow::build() {
   // the text starts at 440 and the panel at 280, neither shrinks below what its contents need, and
   // the canvas takes whatever the window gains or loses.
   auto canvas_side = Gtk::make_managed<Gtk::Paned>(Gtk::Orientation::HORIZONTAL);
-  canvas_side->set_start_child(*canvas_scroll);
+  canvas_side->set_start_child(*canvas_area);
   canvas_side->set_end_child(inspector_scroll_);
   canvas_side->set_resize_end_child(false);
   canvas_side->set_shrink_end_child(false);
   style_divider(*canvas_side);
+  canvas_side_ = canvas_side;
   // The position is the canvas's width; once the paned has a width, leave the panel 280 of it.
   auto sized = std::make_shared<sigc::connection>();
   *sized = canvas_side->property_max_position().signal_changed().connect([canvas_side, sized] {
@@ -717,11 +730,17 @@ int DocumentWindow::sync_indent_size() {
   return size;
 }
 
+const dd::host::WrapChoice& DocumentWindow::sync_wrap() {
+  const dd::host::WrapChoice& choice = kept_wrap_ ? *kept_wrap_ : dd::host::read_wrap();
+  wrap_action_->change_state(Glib::ustring(std::string(choice.key)));
+  return choice;
+}
+
 void DocumentWindow::format_text() {
   if (timer_.connected()) sync_from_text();  // format what is typed, not what was last read
   int size = sync_indent_size();
   std::string before = doc_->text();
-  apply(doc_->format(size), before);
+  apply(doc_->format(dd::host::format_options(size, sync_wrap())), before);
 }
 
 void DocumentWindow::ask_name(const std::string& title, const std::string& prompt, const std::string& verb,
@@ -948,6 +967,47 @@ void DocumentWindow::export_as(const std::string& extension) {
   });
 }
 
+// ── Panels ──
+
+void DocumentWindow::show_text_pane(bool shown) {
+  if (shown == text_scroll_->get_visible()) return;
+  if (!shown) give_focus_to_canvas(*text_scroll_);
+  // A paned hides its divider with a hidden child, and keeps the text's width for its return.
+  text_scroll_->set_visible(shown);
+  text_pane_action_->change_state(shown);
+}
+
+void DocumentWindow::show_properties_panel(bool shown) {
+  if (shown == inspector_scroll_.get_visible()) return;
+  if (!shown) {
+    give_focus_to_canvas(inspector_scroll_);
+    if (inspector_scroll_.get_width() > 0) panel_width_ = inspector_scroll_.get_width();
+  }
+  inspector_scroll_.set_visible(shown);
+  properties_action_->change_state(shown);
+  // The paned's position is the canvas's width, which the window may have changed meanwhile: give
+  // the panel back the width it had.
+  if (shown && canvas_side_->get_width() > 0)
+    canvas_side_->set_position(std::max(0, canvas_side_->get_width() - kDividerWidth - panel_width_));
+}
+
+void DocumentWindow::give_focus_to_canvas(Gtk::Widget& leaving) {
+  auto focus_in_leaving = [this, &leaving] {
+    const Gtk::Widget* focus = get_focus();
+    return focus && (focus == &leaving || focus->is_ancestor(leaving));
+  };
+  auto move = [this, &leaving, focus_in_leaving] {
+    if (leaving.get_visible()) return;  // shown again meanwhile
+    if (!get_focus() || focus_in_leaving()) canvas_.focus();
+  };
+  if (focus_in_leaving()) canvas_.focus();
+  // The menu gives the focus back when it closes, which may be after its action ran: look again
+  // then. `leaving` is one of the window's own panes, so it lives as long as the window.
+  Glib::signal_idle().connect_once([move, alive = std::weak_ptr<bool>(alive_)] {
+    if (alive.lock()) move();
+  });
+}
+
 // ── Scripted tests ──
 
 std::string DocumentWindow::run_script(const std::string& script) {
@@ -1103,7 +1163,7 @@ std::string DocumentWindow::run_script(const std::string& script) {
       grid_action_->change_state(c.grid() > 0);  // keeps Show Grid's check mark and next toggle right
       canvas_.redraw();
     } else if (cmd == "add" && w.size() > 1) {
-      // add <kind>: chooses that entry of Add (`process`, `flowchart:loop`)
+      // add <kind>: adds an element of that kind, as clicking it in the Add panel does (`process`, `flowchart:loop`)
       ok = dd::host::is_add_choice(w[1]);
       if (ok) add_element(w[1]);
     } else if (cmd == "add-port" && w.size() > 1) {
@@ -1143,6 +1203,15 @@ std::string DocumentWindow::run_script(const std::string& script) {
       // indent <size>: chooses Indent Size for this run (the settings file stays as it is)
       kept_indent_ = std::stoi(w[1]);
       sync_indent_size();
+    } else if (cmd == "wrap" && w.size() > 1) {
+      // wrap <never|80|100|120|always>: chooses Wrap Properties for this run (the settings file
+      // stays as it is)
+      if (const dd::host::WrapChoice* choice = dd::host::find_wrap(w[1])) {
+        kept_wrap_ = choice;
+        sync_wrap();
+      } else {
+        ok = false;
+      }
     } else if (cmd == "format") {
       format_text();
     } else if (cmd == "fold" && w.size() > 1) {
@@ -1181,6 +1250,25 @@ std::string DocumentWindow::run_script(const std::string& script) {
       log << "views:";
       for (const auto& id : doc_->views()) log << " " << id << (id == doc_->view() ? "*" : "");
       log << "\n";
+    } else if (cmd == "text-pane") {
+      // text-pane: View > Show Text Pane, which shows or hides it
+      show_text_pane(!text_scroll_->get_visible());
+    } else if (cmd == "properties-panel") {
+      show_properties_panel(!inspector_scroll_.get_visible());
+    } else if (cmd == "panels") {
+      // panels: logs the side panels in sight
+      // (and whether the menu's check marks say otherwise)
+      bool text_checked = false;
+      bool properties_checked = false;
+      text_pane_action_->get_state(text_checked);
+      properties_action_->get_state(properties_checked);
+      log << "panels:" << (text_scroll_->get_visible() ? " text" : "")
+          << (inspector_scroll_.get_visible() ? " properties" : "")
+          << (text_scroll_->get_visible() || inspector_scroll_.get_visible() ? "" : " none")
+          << (text_checked == text_scroll_->get_visible() && properties_checked == inspector_scroll_.get_visible()
+                  ? ""
+                  : " (the menu differs)")
+          << "\n";
     } else if (cmd == "undo") {
       undo();
     } else if (cmd == "redo") {

@@ -76,6 +76,9 @@ struct Vertex {
   const Values* style = nullptr;
   std::string_view label;  // plain text, lines split by '\n'
   double x = 0, width = 0;
+  /// Its top and height in its parent, which tell a specialization circle's supertype (above it)
+  /// from its subtypes.
+  double y = 0, height = 0;
 };
 
 /// One line of a page, attached at both ends, with the labels at each of its ends.
@@ -85,6 +88,8 @@ struct Line {
   const Values* style = nullptr;
   const std::vector<std::string>* source_labels = nullptr;
   const std::vector<std::string>* target_labels = nullptr;
+  /// Its own label, plain text: a specialization's discriminator on its supertype's line.
+  std::string_view label;
 };
 
 /// Whether `names` and `style` draw a vertex that only an entity relation diagram uses: a weak
@@ -96,13 +101,17 @@ struct Line {
 /// Whether a line has a crow's foot at either end.
 [[nodiscard]] bool is_er_line(const Values& style);
 /// Whether a vertex may make its page an entity relation page, so that the page is worth reading
-/// closer (is_er_page): is_er_vertex, a table, or a double or underlined ellipse.
-[[nodiscard]] bool may_be_er(const std::vector<std::string>& names, const Values& style);
+/// closer (is_er_page): is_er_vertex, a table, a double or underlined ellipse, or an ellipse
+/// marked as EER's specialization circle (`label`: `d`, `o`, `U` or `∪`).
+[[nodiscard]] bool may_be_er(const std::vector<std::string>& names, const Values& style, std::string_view label);
 
 /// Whether a page draws an entity relation diagram: it has a vertex only those use, a crow's foot,
 /// a table whose rows have a key column marked `PK`, `FK` or `AK`, or a double or underlined
 /// ellipse tied as Chen's attribute (plain lines, one to a labelled box or a diamond, the others to
 /// ellipses).
+/// It is one too when it has EER's specialization circle: an ellipse marked `d`, `o`, `U` or `∪`
+/// whose plain (or double) lines end on labelled boxes, one above it and one or more below (a
+/// union: two or more above and one below).
 /// A double diamond is one only on a page with no symbol only flowcharts draw (`flowchart_symbols`):
 /// beside a terminator or a manual input, it is a flowchart's decision drawn double.
 [[nodiscard]] bool is_er_page(const std::vector<Vertex>& vertices, const std::vector<Line>& lines,
@@ -125,6 +134,16 @@ struct Shape {
   std::optional<std::string> font_style;
   /// Whether it is a table row (`shape=tableRow`), with a key column or not.
   bool row = false;
+  /// Barker's subtype drawn inside its supertype (`mxgraph.er.anchor`'s box): the supertype's
+  /// vertex. It is an entity beside its supertype, with an er.subtype line to it, as the model
+  /// says it; Barker's notation draws it inside again.
+  std::optional<std::string> supertype;
+  /// Barker's supertype, named by the anchor inside it: its subtypes leave it in the model, so it
+  /// holds nothing to centre its name over.
+  bool named_by_anchor = false;
+  /// A category set's stem's entity (its supertype; a union's subtype), which names the set and
+  /// is added before it.
+  std::optional<std::string> stem;
 };
 
 /// An attribute from one line of a stacked Entity's text cell, which has no cell of its own.
@@ -135,7 +154,7 @@ struct TextAttribute {
 
 /// What an er line says.
 struct LineReading {
-  std::string kind;  // `relates` or `participates`
+  std::string kind;  // `relates`, `participates` or `subtype`
   /// Whether the line runs the other way: an er.participates line runs from the entity.
   bool reverse = false;
   /// Its ends, after `reverse`.
@@ -150,7 +169,18 @@ struct LineReading {
   /// Whether an end is an attribute, which its table draws as a row: the line leaves the table
   /// from that row, and draw.io's route for it is not kept.
   bool row_end = false;
+  /// An er.subtype line of a specialization circle: it runs from the subtype to the supertype
+  /// (these vertices, not the drawn line's ends, one of which is the circle) and is `in` the
+  /// category set the circle is (`in`, the circle's vertex).
+  std::optional<std::string> source, target, in;
+  /// EER's subset marks (is_subset_mark) among the labels at its ends, which say only that it is
+  /// a subtype line: not in `rest`. The line's own label, when it is one, is the importer's to drop.
+  int subset_marks = 0;
 };
+
+/// Whether a line's label is EER's subset mark (`⊂` or `⊃`, on a subtype's line to its
+/// specialization circle), which says only that the line is a subtype's.
+[[nodiscard]] bool is_subset_mark(std::string_view label);
 
 /// What the er rules read on an entity relation page.
 struct Reading {
@@ -165,9 +195,16 @@ struct Reading {
   std::map<std::size_t, LineReading> lines;
   /// Lines that are an attribute's tie to its owner, which its nesting says: no relationship.
   std::map<std::size_t, std::string> ties;  // line index → the attribute
+  /// Lines that a category set draws as its stem (a specialization circle's line to its
+  /// supertype, a union's to its subtype): no relationship. Line index → the circle's vertex.
+  std::map<std::size_t, std::string> stems;
   /// The order to add every vertex in, by id: after its owner, or the vertex it sits in. Lower
   /// first.
   std::map<std::string, int, std::less<>> ranks;
+  /// The er library's notation the page is drawn in, when it says so clearly (docs/decisions/
+  /// a-drawio-er-page-is-imported-in-its-notation.md): `chen` or `barker`; none for crow's feet, the
+  /// library's own drawing, or a page of both.
+  std::optional<std::string> notation;
 
   /// The vertex a line attached to `id` ends on: `id`, or the one that absorbed it.
   [[nodiscard]] std::string_view end_of(std::string_view id) const;

@@ -116,6 +116,8 @@ struct ViewInit {
   /// Steps: the view becomes the view of a new scenario of these steps, named as the view is.
   std::optional<std::vector<SequenceItem>> sequence;
   bool autonumber = false;
+  /// `notation alias.name`: the library notation the view is drawn in.
+  std::optional<std::string> notation;
 };
 
 class ModelBuilder {

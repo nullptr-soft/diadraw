@@ -88,7 +88,9 @@ class App : public Gtk::Application {
       return open_window(path, text);
     };
     add_action("open", sigc::mem_fun(*this, &App::choose_and_open));
-    add_action("import", sigc::mem_fun(*this, &App::choose_and_import));
+    add_action("import", [this] { choose_and_import(true); });
+    // The same, leaving out the drawio.* properties other than drawio.id.
+    add_action("import-without-drawio-properties", [this] { choose_and_import(false); });
     // File › Examples: the example opens as a new, untitled document.
     add_action_with_parameter("open-example", Glib::VARIANT_TYPE_STRING, [this](const Glib::VariantBase& name) {
       auto value = Glib::VariantBase::cast_dynamic<Glib::Variant<Glib::ustring>>(name).get();
@@ -112,6 +114,8 @@ class App : public Gtk::Application {
     set_accel_for_action("win.zoom-out", "<Primary>minus");
     set_accel_for_action("win.zoom-actual", "<Primary>0");
     set_accel_for_action("win.grid", "<Primary>apostrophe");
+    set_accel_for_action("win.text-pane", "<Primary>b");
+    set_accel_for_action("win.properties-panel", "<Primary><Alt>b");
     set_accel_for_action("win.rename-element", "F2");
     set_accel_for_action("win.format", "<Shift><Alt>f");
     set_accel_for_action("app.help", "F1");
@@ -284,10 +288,10 @@ class App : public Gtk::Application {
     });
   }
 
-  void choose_and_import() {
+  void choose_and_import(bool keep_drawio_properties) {
     auto dialog = Gtk::FileDialog::create();
     dialog->set_title("Import a Mermaid, PlantUML, Structurizr, draw.io or BPMN file");
-    dialog->open([this, dialog](const Glib::RefPtr<Gio::AsyncResult>& result) {
+    dialog->open([this, dialog, keep_drawio_properties](const Glib::RefPtr<Gio::AsyncResult>& result) {
       std::string path;
       try {
         if (auto file = dialog->open_finish(result)) path = file->get_path();
@@ -295,7 +299,7 @@ class App : public Gtk::Application {
         return;
       }
       if (path.empty()) return;
-      auto imported = dd::host::import_file(path);
+      auto imported = dd::host::import_file(path, keep_drawio_properties);
       if (!imported) {
         auto alert = Gtk::AlertDialog::create(imported.error().message);
         alert->show();

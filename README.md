@@ -56,7 +56,7 @@ view checkout of shop {
 | `bindings/rust`                                    | `diadraw` (crate)            | Rust bindings over the C ABI: check, format, lay out, render, import and edit documents from Rust. See [bindings/rust/README.md](bindings/rust/README.md)                                                                                |
 | `assets/`                                          | —                            | Built-in library sources (`builtin/`, compiled into the core) and draw.io's converted stencil sets (`drawio/`, see `NOTICE`)                                                                                                             |
 | `corpus/`                                          | —                            | Sample `.draw` files and diagrams in other formats, used by tests, benchmarks and import coverage                                                                                                                                        |
-| `docs/`                                            | —                            | [User guide](docs/guide/README.md), [architecture](docs/architecture.md), [DSL](docs/dsl.md), [DSL principles](docs/dsl-principles.md), [libraries](docs/libraries.md), [decisions](docs/decisions.md), [benchmarks](docs/benchmarks.md) |
+| `docs/`                                            | —                            | [User guide](docs/guide/README.md), [architecture](docs/architecture.md), [DSL](docs/dsl.md), [DSL principles](docs/dsl-principles.md), [libraries](docs/libraries.md), [decisions](./docs/decisions/), [benchmarks](docs/benchmarks.md) |
 | `site/`                                            | `@diadraw/site`              | The website (Astro + Starlight): getting started, tutorial, reference generated from `docs/`, feedback, contact. See [site/README.md](site/README.md)                                                                                    |
 
 ## Using the CLI
@@ -84,7 +84,9 @@ and WBS diagrams, with the preprocessor and a vendored C4-PlantUML. BPMN 2.0 fil
 (local `!include`s and `workspace extends`, archetypes, groups, deployment, every view type, with
 dynamic views as sequence views) and workspace JSON, whose positions become fixed views. draw.io files
 (`.drawio`, `.xml`, `.drawio.svg`, `.drawio.png`) keep their positions, sizes and routes unless
-you pass `--geometry drop`, and `render -o out.drawio` exports views back to draw.io.
+you pass `--geometry drop` (a page of only a sequence diagram becomes a scenario either way), and `render -o out.drawio` exports views back to draw.io.
+`--drawio-properties drop` leaves out the `drawio.*` bookkeeping but `drawio.id`, and every
+import writes its style blocks last.
 
 `diadraw mcp` serves the same commands to AI agents over the Model Context Protocol: Claude Code,
 Claude Desktop and other agents can check a diagram, render it, look at the image and fix it

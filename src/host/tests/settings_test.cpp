@@ -1,4 +1,5 @@
-// The GTK and Windows apps' settings file: Format Document's indent size survives a restart.
+// The GTK and Windows apps' settings file: Format Document's indent size and Wrap Properties
+// survive a restart.
 
 #include <gtest/gtest.h>
 
@@ -50,6 +51,22 @@ TEST(Settings, KeepsOtherKeysAndIgnoresBadValues) {
   EXPECT_FALSE(write_setting(file, "a=b", "1"));
   EXPECT_FALSE(write_setting(file, "k", "two\nlines"));
   EXPECT_FALSE(write_indent_size(4, fs::path()));
+}
+
+TEST(Settings, WrapDefaultsToNeverAndIsRemembered) {
+  fs::path file = temp_file("wrap.ini");
+  EXPECT_EQ(read_wrap(file).wrap, dd::dsl::Wrap::Never);
+  ASSERT_TRUE(write_wrap(*find_wrap("120"), file));
+  EXPECT_EQ(read_wrap(file).wrap, dd::dsl::Wrap::Long);
+  EXPECT_EQ(read_wrap(file).max_width, 120);
+  ASSERT_TRUE(write_indent_size(4, file));  // the other format setting leaves it alone
+  EXPECT_EQ(read_wrap(file).key, "120");
+  ASSERT_TRUE(write_setting(file, "format.wrap", "sometimes"));
+  EXPECT_EQ(read_wrap(file).key, "never");
+  EXPECT_EQ(find_wrap("sometimes"), nullptr);
+  const auto options = format_options(3, *find_wrap("always"));
+  EXPECT_EQ(options.indent_size, 3);
+  EXPECT_EQ(options.wrap, dd::dsl::Wrap::Always);
 }
 
 TEST(Settings, FileFollowsTheConfigFolder) {

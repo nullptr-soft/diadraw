@@ -30,7 +30,7 @@ Der Eigenschaftenbereich bleibt unabhängig von der Auswahl neben der Zeichenfl�
 | Properties    | ein `prop "…" "…"` pro Schlüssel      | ein `key=value` pro Zeile                                                                              |
 | Shared styles | die zutreffenden `style`-Blöcke       | ein `selector: key=value;…` pro Zeile (siehe [Stile und Designs](styles-and-themes.md))                |
 
-In der Web-App schlagen Kind und Shape beim Tippen die eingebauten Namen vor. Shape und Style bearbeiten den eigenen Stilblock des Elements, der es benennt (`style orders { shape cylinder fill "#fff" }`): Die erste Änderung schreibt ihn über das Modell, Leeren beider Felder entfernt ihn. Ein aus draw.io importiertes Element (mit `prop "drawio.id"`) behält Form und Stil an seiner Deklaration. Die [DSL-Referenz](../dsl.md#freiformdiagramme) listet sie auf.
+In der Web-App schlagen Kind und Shape beim Tippen die eingebauten Namen vor. Shape und Style bearbeiten den eigenen Stilblock des Elements, der es benennt (`style orders { shape cylinder fill "#fff" }`): Die erste Änderung schreibt ihn über das Modell, Leeren beider Felder entfernt ihn. Ein aus draw.io importiertes Element (mit `prop "drawio.id"`) behält seine Form an der Deklaration und sein Aussehen in den Tag-Blöcken, die der Import dafür schreibt, etwa `style tag "blue ellipse" { … }`. Die [DSL-Referenz](../dsl.md#freiformdiagramme) listet sie auf.
 
 ### Bedienelemente in den Apps für macOS, Web und Linux
 

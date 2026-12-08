@@ -1,38 +1,50 @@
-import type { Model, PaletteItem } from '@diadraw/wasm';
+import type { Model } from '@diadraw/wasm';
 
 /**
- * The libraries whose kinds the toolbar's Add offers beside the built-in kinds, as the native apps'
- * Add offers them (`kAddLibraries` in src/host/src/document.cpp). A new `use` of one gets the
- * alias the core gives it (`Session.newLibraryAlias`).
+ * The libraries whose kinds the Add panel adds as the native apps' Add panel does
+ * (`kAddLibraries` in src/host/src/document.cpp): into the selected table when drawn as a row, and
+ * under the alias the core gives a new `use` of the library (`Session.newLibraryAlias`).
  */
-export const ADD_LIBRARIES: readonly { name: string; group: string }[] = [
-  { name: 'flowchart', group: 'Flowchart' },
-  { name: 'uml', group: 'UML' },
-  { name: 'er', group: 'ER' },
+export const ADD_LIBRARIES: readonly string[] = ['flowchart', 'uml', 'er'];
+
+/** The built-in kinds the Add panel shows first, under Basic, as the native apps' Add does. */
+export const BASIC_KINDS: readonly string[] = [
+  'process',
+  'decision',
+  'start',
+  'end',
+  'person',
+  'system',
+  'container',
+  'component',
+  'database',
+  'queue',
+  'note',
 ];
 
-/** One section of Add: an `<optgroup>` with its entries. */
-export interface AddSection {
-  readonly label: string;
-  readonly entries: readonly { value: string; label: string }[];
-}
+/** The Basic entry that adds a port to the selected element (no kind has this name). */
+export const ADD_PORT = ':port';
+
+/** The id of the one element an Add icon's document declares. */
+const ICON_ELEMENT = 'icon';
+
+/** An Add icon's document: one unnamed element of a built-in kind. */
+export const iconSource = (kind: string): string => `model {\n  ${ICON_ELEMENT} = ${kind} ""\n}\n`;
 
 /**
- * The library sections of Add, from the built-in palette: one per library and category
- * (`Flowchart · Operations`), each entry's value `library:kind` (`flowchart:loop`).
+ * An Add icon from its document's rendered view: the element alone, cropped to its box with room
+ * for the outline's stroke, without the page's background (`dd-background`). Nothing when the
+ * element was not drawn.
  */
-export function addSections(palette: readonly PaletteItem[]): AddSection[] {
-  const sections = new Map<string, { value: string; label: string }[]>();
-  for (const library of ADD_LIBRARIES)
-    for (const item of palette)
-      if (item.type === 'kind' && item.library === library.name) {
-        const label = `${library.group} · ${item.category}`;
-        sections.set(label, [
-          ...(sections.get(label) ?? []),
-          { value: `${library.name}:${item.id}`, label: item.label },
-        ]);
-      }
-  return [...sections].map(([label, entries]) => ({ label, entries }));
+export function iconSvg(view: {
+  readonly content: string;
+  readonly nodes: Readonly<Record<string, { x: number; y: number; width: number; height: number }>>;
+}): string | undefined {
+  const box = view.nodes[ICON_ELEMENT];
+  if (!box) return undefined;
+  const room = 2;
+  const content = view.content.replace(/<rect class="dd-background"[^>]*\/>/, '');
+  return `<svg class="palette-icon" viewBox="${box.x - room} ${box.y - room} ${box.width + 2 * room} ${box.height + 2 * room}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${content}</svg>`;
 }
 
 const lastName = (id: string) => id.slice(id.lastIndexOf('.') + 1);

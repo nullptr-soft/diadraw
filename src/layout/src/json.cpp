@@ -1,5 +1,7 @@
 #include "diadraw/layout/json.hpp"
 
+#include <array>
+#include <string_view>
 #include <utility>
 
 #include "diadraw/model/json.hpp"
@@ -41,6 +43,126 @@ Json to_json(const Geometry& geometry) {
     out.set("attachments", std::move(attachments));
   }
   return out;
+}
+
+namespace {
+
+Json point_json(Point p) { return Json(Json::Object{{"x", p.x}, {"y", p.y}}); }
+
+double number_at(const Json* j, std::string_view key) {
+  const Json* v = j ? j->get(key) : nullptr;
+  return v && v->is_number() ? v->as_number() : 0.0;
+}
+Box box_at(const Json* j) {
+  return j ? Box{number_at(j, "x"), number_at(j, "y"), number_at(j, "width"), number_at(j, "height")} : Box{};
+}
+std::string string_at(const Json& j, std::string_view key) {
+  const Json* v = j.get(key);
+  return v && v->is_string() ? v->as_string() : std::string();
+}
+std::optional<std::string> optional_string_at(const Json& j, std::string_view key) {
+  const Json* v = j.get(key);
+  return v && v->is_string() ? std::optional<std::string>(v->as_string()) : std::nullopt;
+}
+/// The index of `word` in `names`, or 0.
+template <std::size_t N>
+std::size_t index_of(const std::array<std::string_view, N>& names, const std::string& word) {
+  for (std::size_t i = 0; i < N; ++i)
+    if (names[i] == word) return i;
+  return 0;
+}
+/// Each entry of the array at `key`; none when it is not an array.
+template <class F>
+void each(const Json& j, std::string_view key, F&& f) {
+  if (const Json* a = j.get(key); a && a->is_array())
+    for (const auto& item : a->as_array())
+      if (item.is_object()) f(item);
+}
+
+}  // namespace
+
+Json to_json(const SequenceGeometry& seq) {
+  Json lifelines = Json::object();
+  for (const auto& id : seq.lifelines.keys()) {
+    const Lifeline& l = *seq.lifelines.find(id);
+    lifelines.add(id, Json(Json::Object{{"x", l.x}, {"top", l.top}, {"bottom", l.bottom}}));
+  }
+  Json activations = Json::array();
+  for (const auto& [element, box] : seq.activations)
+    activations.push(Json(Json::Object{{"element", element}, {"box", to_json(box)}}));
+  Json messages = Json::array();
+  for (const auto& m : seq.messages) {
+    Json points = Json::array();
+    for (const auto& p : m.points) points.push(point_json(p));
+    Json message(Json::Object{{"from", m.from},
+                              {"to", m.to},
+                              {"style", kMessageStyleNames[static_cast<std::size_t>(m.style)]},
+                              {"points", std::move(points)},
+                              {"fromEnd", kMessageEndNames[static_cast<std::size_t>(m.from_end)]},
+                              {"toEnd", kMessageEndNames[static_cast<std::size_t>(m.to_end)]},
+                              {"create", m.create}});
+    if (m.text) message.set("text", Json(*m.text));
+    messages.push(std::move(message));
+  }
+  Json destroys = Json::array();
+  for (const auto& p : seq.destroys) destroys.push(point_json(p));
+  Json frames = Json::array();
+  for (const auto& f : seq.frames) {
+    Json separators = Json::array();
+    for (const auto& sep : f.separators) {
+      Json s(Json::Object{{"y", sep.y}});
+      if (sep.label) s.set("label", Json(*sep.label));
+      separators.push(std::move(s));
+    }
+    Json frame(Json::Object{
+        {"frame", frame_kind_name(f.frame)}, {"box", to_json(f.box)}, {"separators", std::move(separators)}});
+    if (f.label) frame.set("label", Json(*f.label));
+    frames.push(std::move(frame));
+  }
+  Json notes = Json::array(), refs = Json::array();
+  for (const auto& [box, text] : seq.notes) notes.push(Json(Json::Object{{"box", to_json(box)}, {"text", text}}));
+  for (const auto& [box, label] : seq.refs) refs.push(Json(Json::Object{{"box", to_json(box)}, {"label", label}}));
+  return Json(Json::Object{{"lifelines", std::move(lifelines)},
+                           {"activations", std::move(activations)},
+                           {"messages", std::move(messages)},
+                           {"destroys", std::move(destroys)},
+                           {"frames", std::move(frames)},
+                           {"notes", std::move(notes)},
+                           {"refs", std::move(refs)}});
+}
+
+SequenceGeometry sequence_from_json(const Json& json) {
+  SequenceGeometry seq;
+  if (!json.is_object()) return seq;
+  if (const Json* lifelines = json.get("lifelines"); lifelines && lifelines->is_object())
+    for (const auto& [id, l] : lifelines->as_object())
+      seq.lifelines.set(id, Lifeline{number_at(&l, "x"), number_at(&l, "top"), number_at(&l, "bottom")});
+  each(json, "activations", [&](const Json& a) { seq.activations.emplace_back(string_at(a, "element"), box_at(a.get("box"))); });
+  each(json, "messages", [&](const Json& m) {
+    SequenceMessageGeometry g;
+    g.from = string_at(m, "from");
+    g.to = string_at(m, "to");
+    g.style = static_cast<MessageStyle>(index_of(kMessageStyleNames, string_at(m, "style")));
+    each(m, "points", [&](const Json& p) { g.points.push_back({number_at(&p, "x"), number_at(&p, "y")}); });
+    g.text = optional_string_at(m, "text");
+    g.from_end = static_cast<MessageEnd>(index_of(kMessageEndNames, string_at(m, "fromEnd")));
+    g.to_end = static_cast<MessageEnd>(index_of(kMessageEndNames, string_at(m, "toEnd")));
+    const Json* create = m.get("create");
+    g.create = create && create->is_bool() && create->as_bool();
+    seq.messages.push_back(std::move(g));
+  });
+  each(json, "destroys", [&](const Json& p) { seq.destroys.push_back({number_at(&p, "x"), number_at(&p, "y")}); });
+  each(json, "frames", [&](const Json& f) {
+    FrameGeometry g;
+    g.frame = static_cast<FrameKind>(index_of(kFrameKindNames, string_at(f, "frame")));
+    g.box = box_at(f.get("box"));
+    g.label = optional_string_at(f, "label");
+    each(f, "separators", [&](const Json& s) { g.separators.push_back({number_at(&s, "y"), optional_string_at(s, "label")}); });
+    seq.frames.push_back(std::move(g));
+  });
+  each(json, "notes", [&](const Json& n) { seq.notes.emplace_back(box_at(n.get("box")), string_at(n, "text")); });
+  each(json, "refs", [&](const Json& r) { seq.refs.emplace_back(box_at(r.get("box")), string_at(r, "label")); });
+  return seq;
 }
 
 }  // namespace dd

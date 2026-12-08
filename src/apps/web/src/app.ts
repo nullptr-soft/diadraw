@@ -62,30 +62,15 @@ import type { LocationId, StorageLocation } from './storage';
 import { browserLocation, cloudLocation, editorFileName, plainName } from './storage';
 import type { StoragePanel } from './storage-panel';
 import './storage-panel';
-import type { InsertDetail, ShapePalette } from './palette';
-import { defaultAlias, using } from './palette';
-import { ADD_LIBRARIES, addSections, insideView } from './add-menu';
+import type { AddDetail, InsertDetail, ShapePalette } from './palette';
+import './palette';
+import { ADD_LIBRARIES, ADD_PORT, insideView } from './add-menu';
 import { decodeSource, encodeSource } from './share';
 import { attachSplitter } from './splitter';
 import { GRID_SIZES, readGrid, shownStep, writeGrid } from './grid-settings';
 import type { TextPane } from './text-pane';
 import './text-pane';
 
-const KINDS = [
-  'process',
-  'decision',
-  'start',
-  'end',
-  'person',
-  'system',
-  'container',
-  'component',
-  'database',
-  'queue',
-  'note',
-];
-/** The Add entry that adds a port to the selected element (no kind has this name). */
-const ADD_PORT = ':port';
 const FALLBACK = examples.find((e) => e.name.startsWith('c4-01'))?.source ?? 'model {\n}\n';
 
 const TEMPLATE = `
@@ -94,7 +79,18 @@ const TEMPLATE = `
     <button type="button" data-action="open" title="Open (⌘O)">Open</button>
     <button type="button" data-action="save" title="Save (⌘S)">Save</button>
     <button type="button" data-action="storage" title="Open or save diagrams in this browser, Google Drive or OneDrive">Storage…</button>
-    <button type="button" data-action="import" title="Import Mermaid, PlantUML, Structurizr, draw.io or BPMN">Import</button>
+    <select aria-label="Import" data-role="import" title="Import Mermaid, PlantUML, Structurizr, draw.io or BPMN">
+      <option value="">Import…</option>
+      <option value="keep">File…</option>
+      <option value="drop" title="Leave out the drawio.* properties (draw.io's style string, layers…); drawio.id stays">File without draw.io properties…</option>
+    </select>
+    <select aria-label="Export" data-role="export" title="Export the view as SVG or PNG, or all views as draw.io or BPMN">
+      <option value="">Export…</option>
+      <option value="svg">SVG</option>
+      <option value="png">PNG</option>
+      <option value="drawio" title="Export all views as a draw.io file">draw.io</option>
+      <option value="bpmn" title="Export all views as BPMN 2.0">BPMN</option>
+    </select>
     <select aria-label="Example" data-role="examples"><option value="">Examples…</option></select>
     <select aria-label="View" data-role="views"></select>
     <select aria-label="View actions" data-role="view-actions" title="Add, rename or remove views, or open what the selected element holds">
@@ -105,8 +101,7 @@ const TEMPLATE = `
       <option value="open">Open inside</option>
     </select>
     <span class="divider"></span>
-    <select aria-label="Add an element" data-role="add" title="Add an element of the chosen kind"><option value="">Add…</option></select>
-    <button type="button" data-action="shapes" aria-pressed="false" title="Shapes and fragments from libraries">Shapes</button>
+    <button type="button" data-action="add" aria-pressed="false" title="Show the kinds, shapes and fragments to add, with their pictures">Add</button>
     <button type="button" data-action="grid" aria-pressed="false" title="Show the grid (⌘'); dragged elements line up with it">Grid</button>
     <select aria-label="Grid size" data-role="grid-size" title="Grid size (choosing one shows the grid)"></select>
     <button type="button" data-action="fit" title="Size the selected elements to fit their content (⌥⌘=)" disabled>Fit</button>
@@ -114,16 +109,12 @@ const TEMPLATE = `
     <button type="button" data-action="undo" title="Undo (⌘Z)">Undo</button>
     <button type="button" data-action="redo" title="Redo (⇧⌘Z)">Redo</button>
     <button type="button" data-action="clear" title="Clear the canvas: start again from an empty diagram (Undo brings it back)">Clear</button>
+    <span class="divider"></span>
+    <button type="button" data-action="text-pane" aria-pressed="true" title="Show or hide the text pane (⌘B)">Text</button>
+    <button type="button" data-action="properties-panel" aria-pressed="true" title="Show or hide the properties panel (⌥⌘B)">Properties</button>
     <span class="spacer"></span>
     <span class="status" role="status"></span>
     <button type="button" data-action="share">Share link</button>
-    <select aria-label="Export" data-role="export" title="Export the view as SVG or PNG, or all views as draw.io or BPMN">
-      <option value="">Export…</option>
-      <option value="svg">SVG</option>
-      <option value="png">PNG</option>
-      <option value="drawio" title="Export all views as a draw.io file">draw.io</option>
-      <option value="bpmn" title="Export all views as BPMN 2.0">BPMN</option>
-    </select>
     <span class="feedback-group">
       <button type="button" data-action="report-bug" title="Report a bug (opens a form on GitHub)">Report a bug</button>
       <button type="button" class="feedback" data-action="feedback" title="Send an idea, a wish or anything that could be easier (opens a form on GitHub)">Give feedback</button>
@@ -222,16 +213,6 @@ export class DiaDrawApp extends HTMLElement {
       'after',
       this.#canvas,
     );
-    this.#select<HTMLSelectElement>('add').append(
-      ...KINDS.map((k) =>
-        Object.assign(document.createElement('option'), { value: k, textContent: k }),
-      ),
-      // Add Port, as the native apps' Edit menu has it: a port on the selected element.
-      Object.assign(document.createElement('option'), {
-        value: ADD_PORT,
-        textContent: 'port on the selected element',
-      }),
-    );
     this.#select<HTMLSelectElement>('examples').append(
       ...examples.map((e) =>
         Object.assign(document.createElement('option'), { value: e.name, textContent: e.name }),
@@ -245,30 +226,14 @@ export class DiaDrawApp extends HTMLElement {
     this.dd = dd;
     this.querySelector('.app-version')!.textContent = dd.version;
     this.#palette.dd = dd;
-    // Add: the built-in kinds, then a section per library and category (Flowchart · Operations).
-    const libraries = dd
-      .libraries()
-      .filter((l) => l.builtin && ADD_LIBRARIES.some((a) => a.name === l.name));
-    this.#addLibraries = new Map(libraries.map((l) => [l.name, l]));
-    const items = dd.palette(
-      using(libraries.map((l) => ({ ...l, alias: defaultAlias(l.name) }))),
-    ).items;
-    this.#select<HTMLSelectElement>('add').append(
-      ...addSections(items).map((section) => {
-        const group = document.createElement('optgroup');
-        group.label = section.label;
-        group.append(
-          ...section.entries.map((e) =>
-            Object.assign(document.createElement('option'), {
-              value: e.value,
-              textContent: e.label,
-            }),
-          ),
-        );
-        return group;
-      }),
+    // The libraries whose kinds the Add panel adds as the native apps' Add does.
+    this.#addLibraries = new Map(
+      dd
+        .libraries()
+        .filter((l) => l.builtin && ADD_LIBRARIES.includes(l.name))
+        .map((l) => [l.name, l]),
     );
-    this.#text.formatter = (text, indentSize) => dd.formatSource(text, { indentSize });
+    this.#text.formatter = (text, options) => dd.formatSource(text, options);
     this.#text.folds = (text) => dd.foldRanges(text);
     this.#text.diagnostics = (text) => {
       this.#sync(text);
@@ -305,8 +270,9 @@ export class DiaDrawApp extends HTMLElement {
       redo: () => this.#text.redo(),
       clear: () => this.#clearCanvas(),
       share: () => this.#share(),
-      import: () => this.#import(),
-      shapes: () => this.#togglePalette(),
+      add: () => this.#togglePalette(),
+      'text-pane': () => this.#togglePane('text'),
+      'properties-panel': () => this.#togglePane('properties'),
       grid: () => {
         const grid = readGrid();
         this.#setGrid({ ...grid, show: !grid.show });
@@ -323,6 +289,11 @@ export class DiaDrawApp extends HTMLElement {
     this.addEventListener('dd-insert', (e) =>
       this.#insert((e as CustomEvent<InsertDetail>).detail),
     );
+    this.addEventListener('dd-add', (e) => {
+      const { kind } = (e as CustomEvent<AddDetail>).detail;
+      if (kind === ADD_PORT) this.#addPort();
+      else this.#addElement(kind);
+    });
     this.addEventListener('dd-close', () => this.#togglePalette(false));
     this.#wireStorage();
     this.querySelector('header')!.addEventListener('click', (e) => {
@@ -354,13 +325,12 @@ export class DiaDrawApp extends HTMLElement {
       history.replaceState(null, '', location.pathname);
       this.#load(example.source);
     });
-    this.#select<HTMLSelectElement>('add').addEventListener('change', (e) => {
+    // One Import menu: a file, or a draw.io file without the drawio.* properties beyond drawio.id.
+    this.#select<HTMLSelectElement>('import').addEventListener('change', (e) => {
       const select = e.target as HTMLSelectElement;
-      const kind = select.value;
+      const choice = select.value;
       select.value = '';
-      if (kind === ADD_PORT) this.#addPort();
-      else if (kind.includes(':')) this.#addLibraryKind(kind);
-      else if (kind) this.#addElement(kind);
+      if (choice === 'keep' || choice === 'drop') void this.#import(choice);
     });
     // One Export menu: choosing a format saves the diagram in it.
     this.#select<HTMLSelectElement>('export').addEventListener('change', (e) => {
@@ -602,6 +572,14 @@ export class DiaDrawApp extends HTMLElement {
         // ⌥⌘= / Ctrl+Alt+= sizes the selected elements to fit their content, as in the native apps.
         e.preventDefault();
         this.#fit();
+        return;
+      }
+      // Not AltGr+B, which Windows reports as Ctrl+Alt and which types a character on some layouts.
+      if (e.code === 'KeyB' && !e.shiftKey && !e.getModifierState('AltGraph')) {
+        // ⌘B / Ctrl+B shows or hides the text pane, ⌥⌘B / Ctrl+Alt+B the properties panel, as
+        // VS Code does its side bars and as the native apps' View menus do.
+        e.preventDefault();
+        this.#togglePane(e.altKey ? 'properties' : 'text');
         return;
       }
       if (e.key === "'") {
@@ -943,9 +921,8 @@ export class DiaDrawApp extends HTMLElement {
    */
   #addLibraryKind(value: string): void {
     const [name = '', id = ''] = value.split(':');
-    const library = ADD_LIBRARIES.find((l) => l.name === name);
     const info = this.#addLibraries.get(name);
-    if (!library || !info || !this.#session) return;
+    if (!info || !this.#session) return;
     let alias = this.#model?.libraries?.find((u) => u.name === name)?.alias;
     if (!alias) {
       const free = this.#session.newLibraryAlias(name);
@@ -1176,7 +1153,8 @@ export class DiaDrawApp extends HTMLElement {
     this.#load(opened.text);
   }
 
-  async #import(): Promise<void> {
+  /** Imports a file; `drawioProperties` `drop` leaves out the `drawio.*` properties but `drawio.id`. */
+  async #import(drawioProperties: 'keep' | 'drop'): Promise<void> {
     const dd = this.dd;
     if (!dd) return;
     const opened = await openFile([
@@ -1200,15 +1178,20 @@ export class DiaDrawApp extends HTMLElement {
       /\.(drawio|dio|xml|svg|png|vsdx)$/i.test(opened.name) &&
       (await drawioIndex(dd)) !== undefined;
     try {
-      const { model, report } = dd.importDiagram(binary ? opened.bytes : opened.text, opened.name, {
-        stencils,
-      });
+      const { source, report } = dd.importDiagram(
+        binary ? opened.bytes : opened.text,
+        opened.name,
+        {
+          stencils,
+          drawioProperties,
+        },
+      );
       this.#file = { name: opened.name.replace(/\.[^.]+$/, '.draw'), saved: '' };
       this.#watchFile();
       this.#report = { ...report, file: opened.name };
       this.#viewId = undefined;
       history.replaceState(null, '', location.pathname);
-      this.#load(dd.print(model));
+      this.#load(source);
       this.#showReport();
     } catch (error) {
       if (error instanceof DiaDrawError) this.#flash(error.message);
@@ -1242,13 +1225,37 @@ export class DiaDrawApp extends HTMLElement {
     sizes.value = String(grid.size);
   }
 
+  /**
+   * Shows or hides a side panel and its splitter: the text pane on the left or the properties panel
+   * on the right. The canvas takes the room; showing the panel again gives it back its width.
+   */
+  #togglePane(pane: 'text' | 'properties', show?: boolean): void {
+    const panel = this.querySelector<HTMLElement>(pane === 'text' ? 'dd-text' : '.properties')!;
+    const shown = show ?? panel.hidden;
+    panel.hidden = !shown;
+    this.querySelector<HTMLElement>(`[data-splitter="${pane}"]`)!.hidden = !shown;
+    const button = this.querySelector(
+      `[data-action="${pane === 'text' ? 'text-pane' : 'properties-panel'}"]`,
+    )!;
+    button.setAttribute('aria-pressed', String(shown));
+    // Focus left in a hidden pane would take the keys with it: hand it to the canvas.
+    if (!shown && panel.contains(document.activeElement)) this.#canvas.focus();
+  }
+
   #togglePalette(open = this.#palette.hidden): void {
     this.#palette.hidden = !open;
-    this.querySelector('[data-action="shapes"]')!.setAttribute('aria-pressed', String(open));
+    this.querySelector('[data-action="add"]')!.setAttribute('aria-pressed', String(open));
+    if (open) this.#palette.querySelector('input')?.focus();
   }
 
   /** Adds a palette item: its library's `use` if missing, then the shape, the kind or the fragment's text. */
   #insert({ item, library }: InsertDetail): void {
+    // A kind of a library Add knows is added as the native apps' Add panel adds it: into the
+    // selected table when drawn as a row.
+    if (item.type === 'kind' && this.#addLibraries.has(library.name)) {
+      this.#addLibraryKind(`${library.name}:${item.id}`);
+      return;
+    }
     const dd = this.dd;
     const session = this.#session;
     if (!dd || !session || this.#viewId === undefined) return;

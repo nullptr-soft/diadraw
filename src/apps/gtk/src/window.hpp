@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "add_panel.hpp"
 #include "canvas_view.hpp"
 #include "cloud_dialog.hpp"
 #include "inspector.hpp"
@@ -20,6 +21,7 @@
 #include "style_panel.hpp"
 #include "text_folds.hpp"
 #include "host/document.hpp"
+#include "host/settings.hpp"
 
 namespace dd::gtk {
 
@@ -59,11 +61,21 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   /// there are unsaved changes.
   void ask_clear_canvas();
   void clear_canvas();
-  /// Format Document: reindents the text with the Indent Size setting, as one undo step.
+  /// Format Document: reindents the text with the Indent Size setting, and wraps it as Wrap
+  /// Properties says, as one undo step.
   void format_text();
+  /// View > Show Text Pane and Show Properties Panel: hides or shows that side; the canvas takes
+  /// its room, and the properties panel gets back the width it had.
+  void show_text_pane(bool shown);
+  void show_properties_panel(bool shown);
+  /// Moves the focus to the canvas when it is in `leaving`, a pane being hidden, now and once
+  /// more after a menu that ran the action has closed.
+  void give_focus_to_canvas(Gtk::Widget& leaving);
   /// Format Document's indent size: the one kept in memory, else the settings file's, which
   /// another window may have changed. Moves Indent Size's check mark to it.
   int sync_indent_size();
+  /// Format Document's Wrap Properties choice, found as sync_indent_size finds the size.
+  const dd::host::WrapChoice& sync_wrap();
   /// Renames an element (its id) and every reference to it; the selection follows.
   void rename_element(const std::string& element, const std::string& to);
   /// Rename Element…: asks for a new name for the element named at the text cursor (when the text
@@ -120,6 +132,9 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   /// The fold markers beside the text; made once the text has its buffer.
   std::unique_ptr<TextFolds> folds_;
   CanvasView canvas_;
+  /// Add's panel of kinds, left of the canvas; the Add button shows and hides it.
+  AddPanel add_panel_;
+  Gtk::ToggleButton add_button_;
   Inspector inspector_;
   StylePanel style_panel_;
   /// The steps of the scenario a sequence view draws, below the properties.
@@ -132,10 +147,21 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   Gtk::Label status_;
   sigc::connection timer_;
   Glib::RefPtr<Gio::SimpleAction> grid_action_;
+  /// View > Show Text Pane and Show Properties Panel: the window's two sides, which the canvas
+  /// takes the room of while hidden.
+  Glib::RefPtr<Gio::SimpleAction> text_pane_action_;
+  Glib::RefPtr<Gio::SimpleAction> properties_action_;
+  Gtk::ScrolledWindow* text_scroll_ = nullptr;  ///< owned by the window's paned
+  Gtk::Paned* canvas_side_ = nullptr;           ///< the canvas | properties paned, owned likewise
+  /// The properties panel's width when it was last hidden, given back when it is shown.
+  int panel_width_ = 280;
   Glib::RefPtr<Gio::SimpleAction> indent_action_;
   /// The indent size a test script chose (`indent`), or one the settings file could not keep;
   /// 0 to follow the settings file, as a size chosen from the menu and saved does again.
   int kept_indent_ = 0;
+  Glib::RefPtr<Gio::SimpleAction> wrap_action_;
+  /// As kept_indent_, for Wrap Properties; nullptr to follow the settings file.
+  const dd::host::WrapChoice* kept_wrap_ = nullptr;
   Glib::RefPtr<Gio::SimpleAction> remove_view_action_;
   std::unique_ptr<Gtk::Window> prompt_;
   bool applying_ = false;

@@ -124,12 +124,12 @@ export type ImportOutcome =
  */
 export function importText(dd: DiaDraw, text: string, fileName: string): ImportOutcome {
   try {
-    const { model, report } = dd.importDiagram(text, fileName);
+    const { source, report } = dd.importDiagram(text, fileName);
     const notes = [
       ...report.dropped.map((d) => (d.line ? `line ${d.line}: ${d.message}` : d.message)),
       ...report.notes,
     ];
-    return { ok: true, source: dd.print(model), notes };
+    return { ok: true, source, notes };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
   }

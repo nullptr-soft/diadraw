@@ -138,7 +138,7 @@ The editor module of the C++ core (`src/editor/src`) turns gestures into operati
 placed a node), `connect_operation`, `create_operation`, `delete_operation`. `update_source`
 (`dd::dsl`) applies the operation to the text as a minimal patch, keeping comments and
 formatting, and falls back to a reprint only when a patch cannot express the change (see
-[decisions.md](decisions.md)).
+[M2 · WYSIWYG and round-trip](decisions/m2-wysiwyg-and-round-trip.md)).
 
 `dd::editor::Session` holds a document's text, its parse and the last layout of each view, and
 tells a listener about every change: the text set by the host, or patched by an operation or a

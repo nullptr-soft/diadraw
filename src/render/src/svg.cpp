@@ -722,18 +722,70 @@ namespace {
 
 /// Functions, so other translation units' static initialisers can use them.
 const std::vector<std::string>& base_shape_list() {
+  // One shape per line, so that pull requests adding shapes to different groups do not conflict.
+  // The order is the order users see them in (the inspector, completions, the MCP reference).
   static const std::vector<std::string> list{
-    "rect",    "rounded", "ellipse", "circle", "rhombus", "triangle", "hexagon", "octagon",  "cylinder", "parallelogram",
-    "trapezoid", "document", "cloud", "actor",  "person",  "note",     "card",    "step",     "arrow",    "process",
-    "stadium", "cube",    "swimlane", "folder", "queue",   "interface", "text",   "image",    "invisible", "bar",
-    "frame",   "module",  "lifeline", "port",
+    "rect",
+    "rounded",
+    "ellipse",
+    "circle",
+    "rhombus",
+    "triangle",
+    "hexagon",
+    "octagon",
+    "cylinder",
+    "parallelogram",
+    "trapezoid",
+    "document",
+    "cloud",
+    "actor",
+    "person",
+    "note",
+    "card",
+    "step",
+    "arrow",
+    "process",
+    "stadium",
+    "cube",
+    "swimlane",
+    "folder",
+    "queue",
+    "interface",
+    "text",
+    "image",
+    "invisible",
+    "bar",
+    "frame",
+    "module",
+    "lifeline",
+    "port",
     // Flowchart outlines, named as the flowchart library's kinds that draw them.
-    "delay", "display", "stored", "internal", "tape", "drum", "documents", "papertape", "manualinput",
-    "manual", "merge", "extract", "collate", "sort", "offline", "parallel", "bracket", "cardfile", "looplimit",
+    "delay",
+    "display",
+    "stored",
+    "internal",
+    "tape",
+    "drum",
+    "documents",
+    "papertape",
+    "manualinput",
+    "manual",
+    "merge",
+    "extract",
+    "collate",
+    "sort",
+    "offline",
+    "parallel",
+    "bracket",
+    "cardfile",
+    "looplimit",
     // A table of rows (an ER entity and its attributes).
-    "table", "row",
+    "table",
+    "row",
     // Drawn from the lines `in` them: a category set's circle and an exclusive arc.
-    "category", "arc"};
+    "category",
+    "arc",
+  };
   return list;
 }
 const std::set<std::string, std::less<>>& base_shape_set() {
@@ -957,7 +1009,7 @@ const std::vector<std::string>& relationship_style_keys() {
   static const std::vector<std::string> keys{
       "stroke",   "strokeWidth", "dashed",    "dashPattern", "double",     "curved",      "rounded",
       "edgeStyle", "startArrow", "endArrow",  "startFill",   "endFill",    "fontColor",   "fontSize",
-      "fontStyle", "labelAt",    "labelOffset", "align",     "verticalAlign", "opacity"};
+      "fontStyle", "labelAt",    "labelOffset", "align",     "verticalAlign", "opacity",  "fontFamily"};
   return keys;
 }
 
@@ -1105,9 +1157,13 @@ ShapeParams shape_params_from(const Get& get) {
   if (auto v = non_negative("jettyHeight")) p.jetty_height = *v;
   if (const std::string* v = get("participant")) p.participant = *v;
   if (const std::string* v = get("lifelineDashed")) p.lifeline_dashed = *v != "0";
-  // A colour; `default`, as for every colour key, is the same as leaving it out: unfilled.
-  if (const std::string* v = get("bodyFill"); v && !v->empty() && *v != "none" && *v != "default")
-    p.body_fill = escape_xml(*v);
+  if (const std::string* v = get("horizontal")) p.sideways = *v == "0";
+  // A colour; `default`, as for every colour key, is the same as leaving it out (a frame's body
+  // then is unfilled, a swimlane's takes the fill); `none` is unfilled.
+  if (const std::string* v = get("bodyFill"); v && !v->empty() && *v != "default") {
+    p.body_fill_set = true;
+    if (*v != "none") p.body_fill = escape_xml(*v);
+  }
   return p;
 }
 
@@ -1385,6 +1441,22 @@ std::string shape_svg(const std::string& shape, const Box& b, const std::string&
            num(x + w - d) + "," + num(y + d) + " L" + num(x + w) + "," + num(y) + "\" " + fill_none() + "/>";
   }
   if (shape == "swimlane") {
+    if (params.size || params.body_fill_set) {
+      // As draw.io draws a swimlane: a header `size` deep (26 without one) in the fill, over a
+      // body in `bodyFill` (`none`: unfilled), each outlined; the header runs down the left side
+      // when `horizontal=0` (params.sideways).
+      const double head = std::min(params.size.value_or(26.0), params.sideways ? w : h);
+      const std::string body_paint = !params.body_fill_set   ? paint
+                                     : params.body_fill.empty() ? fill_none()
+                                                                : replace_fill(paint, "fill=\"" + params.body_fill + "\"");
+      auto box = [&](double bx, double by, double bw, double bh, const std::string& with) {
+        return "<rect x=\"" + num(bx) + "\" y=\"" + num(by) + "\" width=\"" + num(bw) + "\" height=\"" + num(bh) +
+               "\" " + with + "/>";
+      };
+      if (params.sideways)
+        return (head < w ? box(x + head, y, w - head, h, body_paint) : "") + box(x, y, head, h, paint);
+      return (head < h ? box(x, y + head, w, h - head, body_paint) : "") + box(x, y, w, head, paint);
+    }
     double head = std::min(26.0, h);
     return rect(0) + "<path d=\"M" + num(x) + "," + num(y + head) + " H" + num(x + w) + "\" " + fill_none() + "/>";
   }
@@ -1472,6 +1544,15 @@ Theme attribute_safe(Theme t) {
 
 namespace {
 
+/// draw.io's dashes on a line or outline `width` wide: 3px on and 3px off, times the width.
+std::string drawio_dashes(double width) {
+  const std::string d = num(3 * width);
+  return d + " " + d;
+}
+
+/// How wide Helvetica, draw.io's font, runs against glyph_units' estimate.
+constexpr double kHelveticaWidth = 0.9;
+
 /// A code point's estimated width, in ems.
 double glyph_units(std::uint32_t ch) {
   if (ch < 0x80 && std::string_view("il.,:;|!'`").find(static_cast<char>(ch)) != std::string_view::npos) return 0.3;
@@ -1550,8 +1631,20 @@ std::vector<std::string> wrap_text(std::string_view content, double width, doubl
 
 namespace {
 
+/// draw.io's font, which an imported item's label is drawn and wrapped in.
+constexpr std::string_view kDrawioFontFamily = "Helvetica, Arial, sans-serif";
+
+/// The font family a `fontFamily` value names, escaped for an attribute, with the fonts to fall
+/// back on after it: draw.io's for an imported (styled) item, else the theme's. Empty without one.
+std::string font_family_of(const std::string* family, bool drawio, const Theme& t) {
+  if (!family || trim(*family).empty()) return {};
+  return escape_xml(std::string(trim(*family))) + ", " + (drawio ? std::string(kDrawioFontFamily) : t.font_family);
+}
+
 struct TextOpts {
   std::string anchor = "middle";
+  /// The font family, when not the theme's.
+  std::string_view family = {};
   std::string weight;
   bool italic = false;
   bool underline = false;
@@ -1568,15 +1661,16 @@ std::string slant_and_decoration(bool italic, bool underline, bool strike) {
 }
 
 /// The opening tag of a <text>, without its weight, slant and decoration. `t` is attribute-safe.
-std::string text_open(Point at, double size, const Theme& t, const std::string& anchor) {
+std::string text_open(Point at, double size, const Theme& t, const std::string& anchor,
+                      std::string_view family = {}) {
   return "<text x=\"" + num(at.x) + "\" y=\"" + num(at.y) + "\" text-anchor=\"" + anchor +
-         "\" dominant-baseline=\"central\" " + "font-family=\"" + t.font_family + "\" font-size=\"" +
-         num(size) + "\"";
+         "\" dominant-baseline=\"central\" " + "font-family=\"" + (family.empty() ? t.font_family : std::string(family)) +
+         "\" font-size=\"" + num(size) + "\"";
 }
 
 std::string text(const std::string& content, Point at, const std::string& fill, double size, const Theme& t,
                  const TextOpts& o = {}) {
-  return text_open(at, size, t, o.anchor) + (o.weight.empty() ? "" : " font-weight=\"" + o.weight + "\"") +
+  return text_open(at, size, t, o.anchor, o.family) + (o.weight.empty() ? "" : " font-weight=\"" + o.weight + "\"") +
          slant_and_decoration(o.italic, o.underline, o.strike) + " fill=\"" + fill + "\">" + escape_xml(content) +
          "</text>";
 }
@@ -1627,6 +1721,11 @@ struct Paint {
   bool rounded = false;
   /// A second outline inside the first (`double 1`): Chen's weak entity, a multivalued attribute.
   bool double_border = false;
+  /// Drawn by an imported draw.io style: its label is in Helvetica and wraps as draw.io wraps it,
+  /// 2px in from each side.
+  bool drawio = false;
+  /// The label's font family (`fontFamily`, with draw.io's own after it); empty for the default.
+  std::string font_family;
   std::string text;
   /// The colour of a label drawn outside the shape, on the canvas: the theme's labelText, since
   /// `text` is picked for the fill, unless the element's style or the document's rules set
@@ -1713,17 +1812,22 @@ Paint element_paint(const Element& e, const Theme& t, const Style& rules = no_ru
   // A styled element without a fill is drawn the way draw.io draws it: white.
   p.fill = color(st.get("fill"), styled ? "#ffffff" : theme.fill);
   p.stroke = color(st.get("stroke"), styled ? "#000000" : theme.stroke);
-  p.stroke_width = st.number("strokeWidth", 1.5);
+  // draw.io draws an outline 1px wide, its dashes 3px on and 3px off times the width.
+  p.stroke_width = st.number("strokeWidth", styled ? 1 : 1.5);
   p.dashed = is("dashed", "1");
   if (const std::string* pattern = st.get("dashPattern"); pattern && !pattern->empty()) p.dash_pattern = *pattern;
+  else if (styled && p.dashed) p.dash_pattern = drawio_dashes(p.stroke_width);
   const std::string* opacity = st.get("opacity");
   p.opacity = opacity ? js_to_number(*opacity) / 100 : 1;
   p.rounded = is("rounded", "1");
   p.double_border = is("double", "1");
+  p.drawio = styled;
+  p.font_family = font_family_of(st.get("fontFamily"), styled, t);
   p.text = color(st.get("fontColor"), styled ? "#000000" : theme.text);
   // An inline style keeps draw.io's colours (black unless it sets one).
   p.canvas_text = styled || st.get("fontColor") ? p.text : t.label_text;
-  p.font_size = st.number("fontSize", t.font_size);
+  // draw.io's text is 12px unless its style says otherwise.
+  p.font_size = st.number("fontSize", styled ? 12 : t.font_size);
   // Model elements are bold unless a style says otherwise.
   bool font_set = st.get("bold") || st.get("fontStyle");
   p.bold = font_set ? is("bold", "1") || (font_style & 1) == 1 : !styled;
@@ -1788,6 +1892,13 @@ double lines_height(const std::vector<Line>& lines) {
   return total;
 }
 
+/// The font family a label in `p` is drawn in: its own, draw.io's for an imported look, else the
+/// theme's (empty).
+std::string_view label_family(const Paint& p) {
+  if (!p.font_family.empty()) return p.font_family;
+  return p.drawio ? kDrawioFontFamily : std::string_view{};
+}
+
 std::string text_block(const std::vector<Line>& lines, const Box& b, const Paint& p, const Theme& t, double offset_y = 0) {
   auto line_height = [](double size) { return size * 1.25; };
   double total = lines_height(lines);
@@ -1801,7 +1912,8 @@ std::string text_block(const std::vector<Line>& lines, const Box& b, const Paint
   for (const auto& l : lines) {
     double h = line_height(l.size);
     if (!l.spans.empty()) {
-      out += text_open({x, y + h / 2}, l.size, t, anchor) + " fill=\"" + p.text + "\">";
+      out += text_open({x, y + h / 2}, l.size, t, anchor, label_family(p)) +
+             " fill=\"" + p.text + "\">";
       for (const auto& sp : l.spans) {
         const int bits = sp.font_style;
         out += std::string("<tspan") + ((bits & 1) != 0 ? " font-weight=\"600\"" : "") +
@@ -1811,6 +1923,7 @@ std::string text_block(const std::vector<Line>& lines, const Box& b, const Paint
     } else if (!l.text.empty()) {
       TextOpts o;
       o.anchor = anchor;
+      o.family = label_family(p);
       const bool bold = l.font_style ? (*l.font_style & 1) != 0 : l.bold;
       if (bold) o.weight = "600";
       o.italic = l.font_style ? (*l.font_style & 2) != 0 : p.italic;
@@ -2654,7 +2767,10 @@ std::string node_label(const Element& e, const Box& box, const Paint& p, const T
   // A keyword line stands for the classifiers, which it lists after the keyword.
   auto tech = keyword ? std::nullopt : tech_line(e);
   const Box b = label_area(box, p, shape);
-  double width = std::max(20.0, label_width_factor(shape) * b.width - 10);
+  // An imported label wraps where draw.io wraps it: 2px in from each side, in Helvetica (which
+  // text_block draws it in), whose glyphs run about a tenth narrower than text_width's estimate.
+  double width = p.drawio ? std::max(20.0, (label_width_factor(shape) * b.width - 4) / kHelveticaWidth)
+                          : std::max(20.0, label_width_factor(shape) * b.width - 10);
   auto lines = name_lines(e, width, p);
   if (keyword) lines.insert(lines.begin(), Line{*keyword, t.small_font_size, false});
   if (tech) lines.push_back({*tech, t.small_font_size, false});
@@ -2742,11 +2858,63 @@ std::string lifeline_node(const Element& e, const Box& b, const Paint& p, const 
   return lifeline_svg(b, paint_attrs(p), p.shape) + node_label(e, lifeline_head(b, p.shape), p, t, "rect", false);
 }
 
+/// Whether any of `kids` reaches into the header row `header`: only then is the name measured
+/// and header_clear_of asked.
+bool reaches_into(const Box& header, std::span<const Box> kids) {
+  return std::ranges::any_of(kids, [&](const Box& k) { return overlaps(header, k); });
+}
+
+/// Where a container's one-line name goes when children placed inside it cover the text (`text`,
+/// the box it is drawn in now, in the header row `header`): elsewhere in the header row, in the
+/// gap between children nearest where it was that holds `room` (the text with its padding and some
+/// slack); failing that, at the top of the room below the children, if it holds it. (Room beside
+/// them that held the name would leave a gap in the header row that does.) Nothing when no child
+/// covers the text, or nowhere holds it. The layouts leave the header clear, so only children
+/// placed by hand or by an import (pins) can reach into it.
+std::optional<Box> header_clear_of(const Box& b, const Box& header, std::span<const Box> kids, const Box& text,
+                                   double room) {
+  if (std::ranges::none_of(kids, [&](const Box& k) { return overlaps(text, k); })) return std::nullopt;
+  // The gaps the children leave in the header row.
+  std::vector<std::pair<double, double>> taken;
+  for (const Box& k : kids)
+    if (overlaps(header, k)) taken.emplace_back(k.x, k.x + k.width);
+  std::ranges::sort(taken);
+  std::optional<Box> best;
+  double from = header.x;
+  auto gap = [&](double to) {
+    if (to - from < room) return;
+    const Box g{from, header.y, to - from, header.height};
+    // The one nearest where the name was.
+    auto distance = [&](const Box& c) { return std::abs(c.x + c.width / 2 - (text.x + text.width / 2)); };
+    if (!best || distance(g) < distance(*best)) best = g;
+  };
+  for (const auto& [left, right] : taken) {
+    gap(left);
+    from = std::max(from, right);
+  }
+  gap(header.x + header.width);
+  if (best) return best;
+  // Below them, at the top of that room.
+  double bottom = b.y;
+  for (const Box& k : kids) bottom = std::max(bottom, k.y + k.height);
+  if (b.width >= room && b.y + b.height - bottom >= header.height) return Box{b.x, bottom, b.width, header.height};
+  return std::nullopt;
+}
+
+/// No children's boxes to ask for: a header with nothing placed in it.
+struct NoKids {
+  std::span<const Box> operator()() const { return {}; }
+};
+
 /// A container drawn as its own shape (styled imports): the label sits at the top, or where its
 /// style's verticalAlign puts it (no description: it would cover the children). A lane the layout
 /// placed (`side_header`) has its name where the layout left room for it, whatever its style says.
+/// A one-line header its children (`kids()`, their boxes as placed, asked for only then) reach
+/// into moves beside them (header_clear_of).
+template <class Kids = NoKids>
 std::string styled_container(const Element& e, const Box& b, const Theme& t, const Style& rules,
-                             const NodeStyle& palette, std::optional<bool> side_header = std::nullopt) {
+                             const NodeStyle& palette, std::optional<bool> side_header = std::nullopt,
+                             const Kids& kids = {}) {
   Paint p = element_paint(e, t, rules, &palette);
   std::string shape = base_shape(e.shape, e.kind);
   if (shape == "invisible") return "";
@@ -2757,13 +2925,28 @@ std::string styled_container(const Element& e, const Box& b, const Theme& t, con
   if (!horizontal) horizontal = rules.find("horizontal");
   static const std::string kVertical = "0", kHorizontal = "1";
   if (side_header) horizontal = *side_header ? &kVertical : &kHorizontal;
+  p.shape.sideways = horizontal && *horizontal == "0";
+  // A swimlane with a `size` is drawn as draw.io draws it: the header that deep alone takes the
+  // fill, and the name sits in it where its verticalAlign and spacing put it.
+  if (shape == "swimlane" && p.shape.size && !p.shape.sideways) {
+    const double head = std::min(*p.shape.size, b.height);
+    const Box header{b.x + p.spacing_left, b.y + p.spacing_top, b.width - p.spacing_left - p.spacing_right,
+                     head - p.spacing_top - p.spacing_bottom};
+    std::vector<Line> lines;
+    for (const auto& l : split_lines(e.name)) lines.push_back({l, p.font_size, p.bold});
+    return shape_svg(shape, b, paint_attrs(p), p.rounded, p.shape) + text_block(lines, header, p, t);
+  }
   if (shape == "swimlane" && horizontal && *horizontal == "0") {
     // A lane or pool with its header down the left side and the name turned up.
-    double head = std::min(30.0, b.width);
+    double head = std::min(p.shape.size.value_or(30.0), b.width);
     double cx = b.x + head / 2;
     double cy = b.y + b.height / 2;
     TextOpts o;
     if (p.bold) o.weight = "600";
+    o.family = label_family(p);
+    if (p.shape.size)
+      return shape_svg(shape, b, paint_attrs(p), p.rounded, p.shape) + "<g transform=\"rotate(-90 " + num(cx) + " " +
+             num(cy) + ")\">" + text(e.name, {cx, cy}, p.text, p.font_size, t, o) + "</g>";
     return "<rect x=\"" + num(b.x) + "\" y=\"" + num(b.y) + "\" width=\"" + num(b.width) + "\" height=\"" +
            num(b.height) + "\" " + paint_attrs(p) + "/>" + "<path d=\"M" + num(b.x + head) + "," + num(b.y) + " V" +
            num(b.y + b.height) + "\" " + replace_fill(paint_attrs(p), "fill=\"none\"") + "/>" +
@@ -2791,8 +2974,20 @@ std::string styled_container(const Element& e, const Box& b, const Theme& t, con
   // In a box too shallow for it, the name starts at the top rather than spilling above.
   if (need > b.height) q.vertical_align = "top";
   const double head = std::min(b.height, need);
-  return shape_svg(shape, b, paint_attrs(p), p.rounded, p.shape) +
-         text_block(lines, Box{b.x, b.y, b.width, head}, q, t);
+  Box header{b.x, b.y, b.width, head};
+  if (lines.size() == 1 && !e.name.empty())
+    if (const std::span<const Box> placed = kids(); reaches_into(header, placed)) {
+      // The box the name is drawn in, as measured (text_block's: 4 in from a side it is aligned
+      // to), and the room a gap must hold for it, with slack for a bold name, which is wider.
+      const double width = text_width(e.name, p.font_size), height = p.font_size * 1.25;
+      const double x = q.align == "left"    ? header.x + 4
+                       : q.align == "right" ? header.x + header.width - 4 - width
+                                            : header.x + (header.width - width) / 2;
+      const double y = q.vertical_align == "top" ? header.y + 4 : header.y + (header.height - height) / 2;
+      if (auto clear = header_clear_of(b, header, placed, Box{x, y, width, height}, width * (p.bold ? 1.1 : 1) + 12))
+        header = *clear;
+    }
+  return shape_svg(shape, b, paint_attrs(p), p.rounded, p.shape) + text_block(lines, header, q, t);
 }
 
 /// The steps of a loop's body the flow enters and leaves by: the boxes of the loop's children in
@@ -2895,19 +3090,34 @@ std::string loop_container(const Element& e, const Box& b, const LoopBody& body,
 }
 
 /// A dashed frame around a container's children or a group; `style` blocks can recolour it.
+template <class Kids = NoKids>
 std::string boundary(const std::string& title, const std::optional<std::string>& subtitle, const Box& b,
-                     const Theme& t, const std::string& dash, const Style& rules = no_rules()) {
+                     const Theme& t, const std::string& dash, const Style& rules = no_rules(), const Kids& kids = {}) {
   TextOpts o;
   o.anchor = "start";
   o.weight = "600";
+  const std::string family = font_family_of(rules.find("fontFamily"), false, t);
+  o.family = family;
+  const std::string name = subtitle && !subtitle->empty() ? title + " " + *subtitle : title;
+  // Its name sits at the top left, unless children placed there cover it (header_clear_of).
+  Point at{b.x + 10, b.y + 14};
+  const Box header{b.x, b.y, b.width, 22};
+  if (!name.empty())
+    if (const std::span<const Box> placed = kids(); reaches_into(header, placed)) {
+      // The box the name is drawn in, as measured, and the room a gap must hold for it: from 10 in,
+      // with as much again to its right, and slack for its semibold weight, which is wider.
+      const double width = text_width(name, t.small_font_size), height = t.small_font_size * 1.25;
+      if (auto clear =
+              header_clear_of(b, header, placed, Box{at.x, at.y - height / 2, width, height}, width * 1.1 + 20))
+        at = {clear->x + 10, clear->y + 14};
+    }
   const std::string* dashed = rules.find("dashed");
   const std::string* width = rules.find("strokeWidth");
   return "<rect x=\"" + num(b.x) + "\" y=\"" + num(b.y) + "\" width=\"" + num(b.width) + "\" height=\"" +
          num(b.height) + "\" rx=\"8\" fill=\"" + color(rules.find("fill"), "none") + "\" stroke=\"" +
          color(rules.find("stroke"), t.boundary) + "\" stroke-width=\"" + (width ? num(js_to_number(*width)) : "1.25") +
          "\"" + (dashed && *dashed == "0" ? "" : " stroke-dasharray=\"" + dash + "\"") + "/>" +
-         text(subtitle && !subtitle->empty() ? title + " " + *subtitle : title, {b.x + 10, b.y + 14},
-              color(rules.find("fontColor"), t.boundary_text), t.small_font_size, t, o);
+         text(name, at, color(rules.find("fontColor"), t.boundary_text), t.small_font_size, t, o);
 }
 
 /// A UML element that holds others, drawn in its kind's notation (`base` is its outline) with its
@@ -3322,7 +3532,13 @@ std::string edge(const Relationship& r, const std::vector<Point>& route, const s
   const std::string* dashed_style = st.get("dashed");
   bool dashed = dashed_style && *dashed_style == "1";
   const std::string* pattern = st.get("dashPattern");
-  std::string dash = dashed ? " stroke-dasharray=\"" + escape_xml(pattern && !pattern->empty() ? *pattern : "6 4") + "\"" : "";
+  // draw.io draws a line 1px wide, its dashes 3px on and 3px off times the width.
+  const double width = st.number("strokeWidth", r.style ? 1 : 1.25);
+  std::string dash;
+  if (dashed)
+    dash = " stroke-dasharray=\"" +
+           (pattern && !pattern->empty() ? escape_xml(*pattern) : r.style ? drawio_dashes(width) : std::string("6 4")) +
+           "\"";
   // An end whose multiplicity is drawn as its arrowhead (a crow's foot) is not written as text
   // too, unless a style block drew another arrowhead there.
   auto drawn_as_arrow = [&](const RelationshipEnd& end, bool source) {
@@ -3378,7 +3594,6 @@ std::string edge(const Relationship& r, const std::vector<Point>& route, const s
   };
   std::string start_marker = marker(st.get("startArrow"), st.get("startFill"), true);
   std::string end_marker = marker(st.get("endArrow"), st.get("endFill"), false);
-  double width = st.number("strokeWidth", 1.25);
   std::string out;
   if (st.is("double", "1") || participation_double) {
     // Two lines: a wide one with the background drawn down its middle. The ends go on a third,
@@ -3440,9 +3655,14 @@ std::string edge(const Relationship& r, const std::vector<Point>& route, const s
     double size = st.number("fontSize", t.small_font_size);
     const std::string& first = labelled ? *r.label : *classifiers;
     const bool two = labelled && classifiers;
-    const double wanted_height = two ? 30.0 : 16.0;
+    // A label written over several lines (`"a\nb"`, as imported draw.io labels are) keeps them.
+    const std::vector<std::string> label_lines = split_lines(first);
+    const double extra = static_cast<double>(label_lines.size() - 1) * size * 1.25;
+    const double wanted_height = (two ? 30.0 : 16.0) + extra;
     auto wanted_width = [&] {
-      return std::max(text_width(first, size), two ? text_width(*classifiers, size) : 0.0) + 8;
+      double widest = 0;
+      for (const auto& l : label_lines) widest = std::max(widest, text_width(l, size));
+      return std::max(widest, two ? text_width(*classifiers, size) : 0.0) + 8;
     };
     Box box = label ? *label : midpoint_box(points, {wanted_width(), wanted_height});
     // A measure that leaves the classifier line out (default_measure, or a host's own) sizes the
@@ -3452,15 +3672,24 @@ std::string edge(const Relationship& r, const std::vector<Point>& route, const s
       box = {box.x + box.width / 2 - w / 2, box.y + box.height / 2 - wanted_height / 2, w, wanted_height};
     }
     double cx = box.x + box.width / 2;
-    std::string fg = color(st.get("fontColor"), t.edge_text);
+    // A styled (imported) line's label is black by default too, as in draw.io.
+    std::string fg = color(st.get("fontColor"), r.style ? "#000000" : t.edge_text);
+    // Its box is draw.io's white under the black, so a dark theme does not hide it.
     out += "<rect x=\"" + num(box.x) + "\" y=\"" + num(box.y) + "\" width=\"" + num(box.width) + "\" height=\"" +
-           num(box.height) + "\" fill=\"" + t.background + "\" fill-opacity=\"0.85\"/>";
-    if (two) {
-      out += text(*r.label, {cx, box.y + 8}, fg, size, t);
-      out += text(*classifiers, {cx, box.y + 22}, fg, size - 1, t);
-    } else {
-      out += text(first, {cx, box.y + box.height / 2}, fg, labelled ? size : size - 1, t);
+           num(box.height) + "\" fill=\"" + (r.style ? std::string("#ffffff") : t.background) +
+           "\" fill-opacity=\"0.85\"/>";
+    const double first_size = two || labelled ? size : size - 1;
+    // The lines of the label (and the classifiers under them) stand centred in the box.
+    const double block = extra + (two ? 30.0 : 16.0);
+    double y = box.y + box.height / 2 - block / 2 + 8;
+    const std::string family = font_family_of(st.get("fontFamily"), r.style.has_value(), t);
+    TextOpts lo;
+    lo.family = family;
+    for (const auto& l : label_lines) {
+      out += text(l, {cx, y}, fg, first_size, t, lo);
+      y += size * 1.25;
     }
+    if (two) out += text(*classifiers, {cx, y - size * 1.25 + 14}, fg, size - 1, t);
   }
   return out;
 }
@@ -3997,8 +4226,20 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
     const bool labelled = r.label && !r.label->empty();
     if (!labelled && !line) return r.label ? std::optional<Size>(Size{8, 16}) : std::nullopt;
     double tech = line ? text_width(*line, theme.small_font_size) : 0;
-    double name = labelled ? text_width(*r.label, theme.small_font_size) : 0;
-    return Size{std::ceil(std::max(name, tech) + 8), labelled && line ? 30.0 : 16.0};
+    double name = 0;
+    std::size_t lines = 1;
+    if (labelled) {
+      // Each line of the label alone, read in place (this runs on every layout).
+      const std::string_view label = *r.label;
+      lines = 0;
+      for (std::size_t start = 0; start <= label.size(); ++lines) {
+        const std::size_t nl = std::min(label.find('\n', start), label.size());
+        name = std::max(name, text_width(label.substr(start, nl - start), theme.small_font_size));
+        start = nl + 1;
+      }
+    }
+    const double extra = static_cast<double>(lines - 1) * theme.small_font_size * 1.25;
+    return Size{std::ceil(std::max(name, tech) + 8), (labelled && line ? 30.0 : 16.0) + extra};
   };
   return m;
 }
@@ -4319,6 +4560,26 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
     if (!flows) flows.emplace(view);
     return *flows;
   };
+  // Each container's children's boxes, gathered the first time a header asks for them.
+  std::optional<std::unordered_map<std::string_view, std::vector<Box>>> kid_boxes;
+  // Only a pin places a child where the layout left the header: without one there is nothing to
+  // gather.
+  std::optional<bool> pinned;
+  auto kids_of = [&](std::string_view id) -> std::span<const Box> {
+    if (!pinned)
+      pinned = std::ranges::any_of(view.view.hints,
+                                   [](const LayoutHint& h) { return std::holds_alternative<PinAtHint>(h); });
+    if (!*pinned) return {};
+    if (!kid_boxes) {
+      kid_boxes.emplace();
+      kid_boxes->reserve(parents.size());
+      for (const auto& kid : view.elements)
+        if (kid.parent && !view.is_port(kid.id))
+          if (const Box* k = geometry.nodes.find(kid.id)) (*kid_boxes)[*kid.parent].push_back(*k);
+    }
+    auto it = kid_boxes->find(id);
+    return it == kid_boxes->end() ? std::span<const Box>{} : std::span<const Box>{it->second};
+  };
   // Frames written in the DSL with a filled body, placed once every boxed back-layer item is in.
   std::vector<BackItem> filled_frames;
   auto push_frame = [&](const Element& e, const Box& b, const Paint& p, std::string svg) {
@@ -4406,7 +4667,8 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
       } else if (element.style || base == "lifeline" || base == "swimlane") {
         std::optional<bool> side_header;
         if (auto lane = geometry.lanes.find(element.id); lane != geometry.lanes.end()) side_header = lane->second;
-        add_back("<g " + attrs + ">" + styled_container(element, *box, t, rules, palette, side_header) +
+        add_back("<g " + attrs + ">" +
+                     styled_container(element, *box, t, rules, palette, side_header, [&] { return kids_of(element.id); }) +
                      (library ? bpmn_extras(declared, library->notation, *box, view, t) : std::string()) + "</g>",
                  *box);
       } else if (const std::string& n = notation(element); uml_container(n)) {
@@ -4416,7 +4678,8 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
                      "</g>",
                  *box);
       } else {
-        add_back("<g " + attrs + ">" + boundary(element.name, stereotype(element), *box, t, "6 4", rules) + "</g>",
+        add_back("<g " + attrs + ">" +
+                     boundary(element.name, stereotype(element), *box, t, "6 4", rules, [&] { return kids_of(element.id); }) + "</g>",
                   *box);
       }
       continue;
@@ -4492,6 +4755,12 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
     if (shape == "arc") {
       if (const ArcGeometry* arc = geometry.arcs.find(element.id))
         front.push_back("<g " + attrs + ">" + arc_node(*arc, p) + "</g>");
+      continue;
+    }
+    if (shape == "swimlane" && p.shape.size) {
+      // An empty draw.io swimlane (a column with no cards yet) is drawn as one that holds some.
+      front.push_back("<g " + attrs + ">" + styled_container(element, *box, t, rules, palette) +
+                      (library ? bpmn_extras(declared, library->notation, *box, view, t) : std::string()) + "</g>");
       continue;
     }
     if (shape == "lifeline") {

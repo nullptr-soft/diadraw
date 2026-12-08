@@ -67,7 +67,8 @@ struct App : ApplicationT<App, markup::IXamlMetadataProvider> {
     dd::winui::AppActions actions{
         .new_document = [this] { open_window("", ""); },
         .open = [this] { choose_and_open(); },
-        .import = [this] { choose_and_import(); },
+        .import = [this] { choose_and_import(true); },
+        .import_without_drawio_properties = [this] { choose_and_import(false); },
         .open_example =
             [this](std::string_view name) {
               if (const auto* example = dd::host::find_example(name)) open_window("", std::string(example->source));
@@ -96,10 +97,10 @@ struct App : ApplicationT<App, markup::IXamlMetadataProvider> {
     if (auto path = dd::winui::choose_open(owner(), L"Open a DiaDraw file")) open_path(*path);
   }
 
-  void choose_and_import() {
+  void choose_and_import(bool keep_drawio_properties) {
     auto path = dd::winui::choose_open(owner(), L"Import a Mermaid, PlantUML, Structurizr, draw.io or BPMN file");
     if (!path) return;
-    auto imported = dd::host::import_file(*path);
+    auto imported = dd::host::import_file(*path, keep_drawio_properties);
     if (!imported) {
       MessageBoxW(owner(), winrt::to_hstring(imported.error().message).c_str(), L"DiaDraw", MB_OK | MB_ICONWARNING);
       return;

@@ -7,6 +7,7 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <tuple>
 
 #include "diadraw/base/text.hpp"
 #include "diadraw/diadraw.h"
@@ -68,6 +69,11 @@ std::vector<int> utf16_map(const std::string& text) {
   return map;
 }
 
+/// The width of the bar between two panes.
+constexpr double kDividerWidth = 8;
+/// The narrowest a divider drag, or a side shown again, leaves the canvas.
+constexpr double kCanvasMin = 160;
+
 MenuFlyoutItem menu_item(const wchar_t* label, std::function<void()> action, VirtualKey key = VirtualKey::None,
                          VirtualKeyModifiers modifiers = VirtualKeyModifiers::Control) {
   MenuFlyoutItem item;
@@ -111,7 +117,7 @@ void open_feedback(dd::host::FeedbackKind kind, HWND owner) {
 /// A divider in `panes`' column `column`: a bar with a grip of three dots in its middle, as on the
 /// other platforms. Dragging it sets the width of `pane`, the column beside it (on its left when
 /// `pane_on_left`, else on its right); a drag leaves the canvas in `canvas` at least 160 wide.
-void add_divider(Grid const& panes, int32_t column, ColumnDefinition const& pane, ColumnDefinition const& canvas,
+Grid add_divider(Grid const& panes, int32_t column, ColumnDefinition const& pane, ColumnDefinition const& canvas,
                  bool pane_on_left) {
   Grid grip;
   grip.Background(Media::SolidColorBrush(Color{255, 0xf3, 0xf3, 0xf3}));
@@ -155,7 +161,6 @@ void add_divider(Grid const& panes, int32_t column, ColumnDefinition const& pane
   grip.PointerMoved([drag, weak_panes, pane, canvas, pane_on_left](auto const&, PointerRoutedEventArgs const& e) {
     auto owner = weak_panes.get();
     if (!drag->active || !owner) return;
-    constexpr double kCanvasMin = 160;
     double max = std::max(pane.MinWidth(), pane.ActualWidth() + canvas.ActualWidth() - kCanvasMin);
     double moved = e.GetCurrentPoint(owner).Position().X - drag->x;
     double width = drag->width + (pane_on_left ? moved : -moved);
@@ -168,6 +173,7 @@ void add_divider(Grid const& panes, int32_t column, ColumnDefinition const& pane
     e.Handled(true);
   });
   grip.PointerCaptureLost([drag](auto const&, auto const&) { drag->active = false; });
+  return grip;
 }
 
 /// Help › About DiaDraw: the name, version, project page, licence and the open-source software the
@@ -205,15 +211,20 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
   // view: the text starts at 440 and never drags narrower than 280, the panel starts at 280 and
   // never drags narrower than 240, and the canvas takes whatever the window gains or loses.
   Grid panes;
-  ColumnDefinition left, divider, right, side_divider, side;
-  left.Width(GridLengthHelper::FromPixels(440));
+  ColumnDefinition right;
+  auto& left = text_side_.column;
+  auto& side = panel_side_.column;
+  text_side_.width = 440;
+  panel_side_.width = 280;
+  left.Width(GridLengthHelper::FromPixels(text_side_.width));
   left.MinWidth(280);
-  divider.Width(GridLengthHelper::FromPixels(8));
+  text_side_.divider.Width(GridLengthHelper::FromPixels(kDividerWidth));
   right.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
-  side_divider.Width(GridLengthHelper::FromPixels(8));
-  side.Width(GridLengthHelper::FromPixels(280));
+  panel_side_.divider.Width(GridLengthHelper::FromPixels(kDividerWidth));
+  side.Width(GridLengthHelper::FromPixels(panel_side_.width));
   side.MinWidth(240);
-  for (const auto& column : {left, divider, right, side_divider, side}) panes.ColumnDefinitions().Append(column);
+  for (const auto& column : {left, text_side_.divider, right, panel_side_.divider, side})
+    panes.ColumnDefinitions().Append(column);
   text_.FontFamily(Media::FontFamily(L"Consolas"));
   text_.FontSize(13);
   text_.TextWrapping(TextWrapping::NoWrap);
@@ -223,6 +234,8 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
   text_.BorderThickness(ThicknessHelper::FromUniformLength(0));
   ScrollViewer::SetHorizontalScrollBarVisibility(text_, ScrollBarVisibility::Auto);
   text_.Document().UndoLimit(0);  // the window keeps the undo history
+  // Ctrl+B is View › Show Text Pane, not bold: the text is plain.
+  text_.DisabledFormattingAccelerators(DisabledFormattingAccelerators::All);
   // The fold markers in a gutter left of the text.
   Grid text_pane;
   ColumnDefinition gutter_column, text_column;
@@ -236,10 +249,27 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
   text_pane.Children().Append(text_);
   Grid::SetColumn(text_pane, 0);
   panes.Children().Append(text_pane);
+  text_side_.content = text_pane;
+  // The canvas column: the Add panel (collapsed until Add is pressed), then the canvas.
+  Grid canvas_area;
+  ColumnDefinition add_column, canvas_column;
+  add_column.Width(GridLengthHelper::Auto());
+  canvas_column.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+  canvas_area.ColumnDefinitions().Append(add_column);
+  canvas_area.ColumnDefinitions().Append(canvas_column);
+  add_panel_.chosen = [this](const std::string& kind) { add_element(kind); };
+  add_panel_.closed = [this] {
+    add_panel_.show(false);
+    add_button_.IsChecked(false);
+  };
+  Grid::SetColumn(add_panel_.root(), 0);
+  canvas_area.Children().Append(add_panel_.root());
   auto canvas = canvas_.root().as<FrameworkElement>();
-  Grid::SetColumn(canvas, 2);
-  panes.Children().Append(canvas);
-  add_divider(panes, 1, left, right, true);
+  Grid::SetColumn(canvas, 1);
+  canvas_area.Children().Append(canvas);
+  Grid::SetColumn(canvas_area, 2);
+  panes.Children().Append(canvas_area);
+  text_side_.grip = add_divider(panes, 1, left, right, true);
   // The side panel: the inspector, or a note when there is nothing to edit.
   panels_.Children().Append(inspector_.root());
   panel_note_.TextWrapping(TextWrapping::Wrap);
@@ -263,7 +293,8 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
   side_.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
   Grid::SetColumn(side_, 4);
   panes.Children().Append(side_);
-  add_divider(panes, 3, side, right, false);
+  panel_side_.content = side_;
+  panel_side_.grip = add_divider(panes, 3, side, right, false);
   Grid::SetRow(panes, 1);
   root_.Children().Append(panes);
 
@@ -394,6 +425,7 @@ UIElement DocumentWindow::build_toolbar() {
   file.Items().Append(menu_item(L"Open…", actions_.open, VirtualKey::O));
   file.Items().Append(menu_item(L"Import…", actions_.import, VirtualKey::I,
                                 VirtualKeyModifiers::Control | VirtualKeyModifiers::Shift));
+  file.Items().Append(menu_item(L"Import Without draw.io Properties…", actions_.import_without_drawio_properties));
   MenuFlyoutSubItem example_menu;
   example_menu.Text(L"Examples");
   for (const auto& e : dd::host::examples()) {
@@ -441,7 +473,7 @@ UIElement DocumentWindow::build_toolbar() {
     set_connector(*line, std::nullopt);
   }));
   edit.Items().Append(MenuFlyoutSeparator());
-  // The text: Format Document (Shift+Alt+F, as in VS Code and the web app) and its one setting.
+  // The text: Format Document (Shift+Alt+F, as in VS Code and the web app) and its settings.
   edit.Items().Append(menu_item(L"Format Document", [this] { format_text(); }, VirtualKey::F,
                                 VirtualKeyModifiers::Shift | VirtualKeyModifiers::Menu));
   MenuFlyoutSubItem indent;
@@ -456,6 +488,18 @@ UIElement DocumentWindow::build_toolbar() {
   }
   edit.Items().Append(indent);
   set_indent_size(dd::host::read_indent_size(), false);
+  MenuFlyoutSubItem wraps;
+  wraps.Text(L"Wrap Properties");
+  for (const auto& choice : dd::host::kWrapChoices) {
+    RadioMenuFlyoutItem item;
+    item.Text(winrt::to_hstring(choice.label));
+    item.GroupName(L"wrap");
+    item.Click([this, &choice](auto const&, auto const&) { set_wrap(choice, true); });
+    wraps.Items().Append(item);
+    wrap_items_.push_back(item);
+  }
+  edit.Items().Append(wraps);
+  set_wrap(dd::host::read_wrap(), false);
   menu.Items().Append(edit);
 
   MenuBarItem view;
@@ -481,6 +525,22 @@ UIElement DocumentWindow::build_toolbar() {
     canvas_.redraw();
   });
   view.Items().Append(grid_item_);
+  view.Items().Append(MenuFlyoutSeparator());
+  // The window's two sides, as VS Code's side bars: Ctrl+B the text, Ctrl+Shift+B the properties
+  // (not Ctrl+Alt+B, which AltGr+B is on some layouts).
+  for (auto [side, label, modifiers] :
+       {std::tuple{&text_side_, L"Show Text Pane", VirtualKeyModifiers::Control},
+        std::tuple{&panel_side_, L"Show Properties Panel", VirtualKeyModifiers::Control | VirtualKeyModifiers::Shift}}) {
+    side->item.Text(label);
+    side->item.IsChecked(true);
+    KeyboardAccelerator accelerator;
+    accelerator.Key(VirtualKey::B);
+    accelerator.Modifiers(modifiers);
+    side->item.KeyboardAccelerators().Append(accelerator);
+    // The item flips its own check mark; the side decides it.
+    side->item.Click([this, side](auto const&, auto const&) { show_side(*side, !shown(*side)); });
+    view.Items().Append(side->item);
+  }
   menu.Items().Append(view);
 
   MenuBarItem help;
@@ -523,40 +583,13 @@ UIElement DocumentWindow::build_toolbar() {
   view_button.Flyout(view_actions);
   ToolTipService::SetToolTip(view_button,
                              winrt::box_value(L"Add, rename or remove views, or open what an element holds"));
-  // One drop-down button: choosing a kind adds an element of it.
-  MenuFlyout kinds;
-  // A library's kinds are in a submenu, under a header per category.
-  MenuFlyoutSubItem group{nullptr};
-  std::string group_name, section_name;
-  for (const auto& k : dd::host::add_choices()) {
-    MenuFlyoutItem item;
-    item.Text(wide(k.label));
-    item.Click([this, value = k.value](auto const&, auto const&) { add_element(value); });
-    if (k.group.empty()) {
-      kinds.Items().Append(item);
-      continue;
-    }
-    if (!group || k.group != group_name) {
-      group = MenuFlyoutSubItem();
-      group.Text(wide(k.group));
-      group_name = k.group;
-      section_name.clear();
-      kinds.Items().Append(group);
-    }
-    if (group.Items().Size() == 0 || k.section != section_name) {
-      if (group.Items().Size() > 0) group.Items().Append(MenuFlyoutSeparator());
-      MenuFlyoutItem header;
-      header.Text(wide(k.section));
-      header.IsEnabled(false);
-      group.Items().Append(header);
-      section_name = k.section;
-    }
-    group.Items().Append(item);
-  }
-  DropDownButton add;
-  add.Content(winrt::box_value(L"Add"));
-  add.Flyout(kinds);
-  ToolTipService::SetToolTip(add, winrt::box_value(L"Add an element of the chosen kind"));
+  // Add: shows the panel of kinds beside the canvas, where clicking one adds an element of it.
+  add_button_.Content(winrt::box_value(L"Add"));
+  ToolTipService::SetToolTip(add_button_, winrt::box_value(L"Show the kinds of element to add, with their pictures"));
+  add_button_.Click([this](auto const&, auto const&) {
+    auto checked = add_button_.IsChecked();
+    add_panel_.show(checked && checked.Value());
+  });
 
   StackPanel bar;
   bar.Orientation(Orientation::Horizontal);
@@ -566,7 +599,7 @@ UIElement DocumentWindow::build_toolbar() {
   bar.Children().Append(views_);
   bar.Children().Append(view_button);
   bar.Children().Append(notations_);
-  bar.Children().Append(add);
+  bar.Children().Append(add_button_);
 
   // Give Feedback: always in sight and one click away, at the right end of the toolbar.
   Button feedback;
@@ -945,8 +978,15 @@ void DocumentWindow::format_text() {
   sync_from_text();  // format what is typed, not what was last read
   // Another window may have chosen a size since: the settings file has the latest.
   if (!keep_indent_) set_indent_size(dd::host::read_indent_size(), false);
+  if (!keep_wrap_) set_wrap(dd::host::read_wrap(), false);
   std::string before = doc_->text();
-  apply(doc_->format(indent_size_), before);
+  apply(doc_->format(dd::host::format_options(indent_size_, *wrap_)), before);
+}
+
+void DocumentWindow::set_wrap(const dd::host::WrapChoice& choice, bool remember) {
+  wrap_ = &choice;
+  for (std::size_t i = 0; i < wrap_items_.size(); ++i) wrap_items_[i].IsChecked(&dd::host::kWrapChoices[i] == &choice);
+  if (remember) keep_wrap_ = !dd::host::write_wrap(choice);
 }
 
 void DocumentWindow::set_indent_size(int size, bool remember) {
@@ -1235,6 +1275,48 @@ void DocumentWindow::export_as(const std::string& extension) {
   if (!out) flash("Could not write " + *path, true);
 }
 
+// ── Panels ──
+
+bool DocumentWindow::shown(const Side& side) { return side.content.Visibility() == Visibility::Visible; }
+
+void DocumentWindow::show_side(Side& side, bool show) {
+  if (shown(side) != show) {
+    if (!show) {
+      // The keys go to the canvas, not to a pane no one can see; and again once a menu that
+      // ran this has closed and given the focus back, perhaps to the hidden pane.
+      if (has_focus_within(side.content)) canvas_.focus();
+      std::weak_ptr<char> alive = alive_;
+      window_.DispatcherQueue().TryEnqueue([this, alive, &side] {
+        if (!alive.lock() || shown(side)) return;
+        auto root = root_.XamlRoot();
+        if (has_focus_within(side.content) || (root && !FocusManager::GetFocusedElement(root))) canvas_.focus();
+      });
+      if (side.column.ActualWidth() > 0) side.width = side.column.ActualWidth();
+      side.min_width = side.column.MinWidth();
+      side.column.MinWidth(0);
+      side.column.Width(GridLengthHelper::FromPixels(0));
+      side.divider.Width(GridLengthHelper::FromPixels(0));
+    } else {
+      // As a divider drag does, the side leaves the canvas at least kCanvasMin.
+      double panes = side.content.Parent().as<FrameworkElement>().ActualWidth();
+      double width = side.width;
+      if (panes > 0) {  // laid out: leave the canvas its room
+        double room = panes - kDividerWidth - kCanvasMin;
+        for (const Side* other : {&text_side_, &panel_side_})
+          if (other != &side && shown(*other)) room -= other->column.ActualWidth() + kDividerWidth;
+        width = std::min(width, room);
+      }
+      side.column.MinWidth(side.min_width);
+      side.column.Width(GridLengthHelper::FromPixels(std::max(side.min_width, width)));
+      side.divider.Width(GridLengthHelper::FromPixels(kDividerWidth));
+    }
+    auto visibility = show ? Visibility::Visible : Visibility::Collapsed;
+    side.content.Visibility(visibility);
+    side.grip.Visibility(visibility);
+  }
+  side.item.IsChecked(show);
+}
+
 // ── Scripted tests ──
 
 std::string DocumentWindow::run_script(const std::string& script) {
@@ -1400,6 +1482,15 @@ std::string DocumentWindow::run_script(const std::string& script) {
       // indent <size>: chooses Indent Size for this run (the settings file stays as it is)
       keep_indent_ = true;
       set_indent_size(std::stoi(w[1]), false);
+    } else if (cmd == "wrap" && w.size() > 1) {
+      // wrap <never|80|100|120|always>: chooses Wrap Properties for this run (the settings file
+      // stays as it is)
+      if (const dd::host::WrapChoice* choice = dd::host::find_wrap(w[1])) {
+        keep_wrap_ = true;
+        set_wrap(*choice, false);
+      } else {
+        ok = false;
+      }
     } else if (cmd == "format") {
       format_text();
     } else if (cmd == "fold" && w.size() > 1) {
@@ -1442,6 +1533,19 @@ std::string DocumentWindow::run_script(const std::string& script) {
       log << "views:";
       for (const auto& id : doc_->views()) log << " " << id << (id == doc_->view() ? "*" : "");
       log << "\n";
+    } else if (cmd == "text-pane") {
+      // text-pane: View › Show Text Pane, which shows or hides it
+      show_side(text_side_, !shown(text_side_));
+    } else if (cmd == "properties-panel") {
+      show_side(panel_side_, !shown(panel_side_));
+    } else if (cmd == "panels") {
+      // panels: logs the side panels in sight
+      // (and whether the menu's check marks say otherwise)
+      bool menu_differs = text_side_.item.IsChecked() != shown(text_side_) ||
+                          panel_side_.item.IsChecked() != shown(panel_side_);
+      log << "panels:" << (shown(text_side_) ? " text" : "") << (shown(panel_side_) ? " properties" : "")
+          << (shown(text_side_) || shown(panel_side_) ? "" : " none") << (menu_differs ? " (the menu differs)" : "")
+          << "\n";
     } else if (cmd == "undo") {
       undo();
     } else if (cmd == "redo") {

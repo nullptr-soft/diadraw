@@ -194,6 +194,142 @@ TEST(Format, TheGuidesExample) {
             "classifier \"React\"\n  }\n  customer -> shop.web \"places order\" // the main flow\n}\n");
 }
 
+// ── Wrapping properties ──────────────────────────────────────────────────────────────────────
+
+using dd::dsl::Wrap;
+
+std::string wrap(std::string_view text, Wrap mode, int width = dd::dsl::kDefaultMaxWidth, int indent = 2) {
+  return format_source(text, FormatOptions{indent, mode, width});
+}
+
+TEST(FormatWrap, AlwaysPutsEachPropertyOnItsOwnLine) {
+  // The example the option was asked with: the properties line up under the kind.
+  EXPECT_EQ(wrap("model {\nn1_0 = process \"1.0\" shape ellipse tag \"blue ellipse\" prop \"drawio.id\" \"4\"\n}\n",
+                 Wrap::Always),
+            "model {\n"
+            "  n1_0 = process \"1.0\"\n"
+            "         shape ellipse\n"
+            "         tag \"blue ellipse\"\n"
+            "         prop \"drawio.id\" \"4\"\n"
+            "}\n");
+  // One property stays on the head's line, and a wrapped one comes back to it.
+  EXPECT_EQ(wrap("model {\n  a = process \"A\"\n    tag \"x\"\n}\n", Wrap::Always),
+            "model {\n  a = process \"A\" tag \"x\"\n}\n");
+}
+
+TEST(FormatWrap, RelationshipsIndentOneLevel) {
+  EXPECT_EQ(wrap("model {\na -> b \"calls\" tag \"x\" prop \"k\" \"v\"\n}\n", Wrap::Always, 100, 4),
+            "model {\n    a -> b \"calls\"\n        tag \"x\"\n        prop \"k\" \"v\"\n}\n");
+  // A relationship with an id lines up after its `=`.
+  EXPECT_EQ(wrap("model {\nr = a -> b tag \"x\" tag \"y\"\n}\n", Wrap::Always),
+            "model {\n  r = a -> b\n      tag \"x\"\n      tag \"y\"\n}\n");
+}
+
+TEST(FormatWrap, LongWrapsOnlyPastTheWidth) {
+  const std::string text = "model {\n  a = process \"A\" tag \"x\" tag \"y\"\n}\n";  // 33 wide
+  EXPECT_EQ(wrap(text, Wrap::Long, 33), text);
+  EXPECT_EQ(wrap(text, Wrap::Long, 32), "model {\n  a = process \"A\"\n      tag \"x\"\n      tag \"y\"\n}\n");
+  // Short enough again: back on one line.
+  EXPECT_EQ(wrap(wrap(text, Wrap::Long, 32), Wrap::Long, 33), text);
+  // A body's ` {` counts towards the width and stays on the last line.
+  const std::string body = "model {\n  s = system \"S\" tag \"x\" tag \"y\" {\n    w = container\n  }\n}\n";
+  EXPECT_EQ(wrap(body, Wrap::Long, 34), body);  // 34 wide with its ` {`
+  EXPECT_EQ(wrap(body, Wrap::Long, 33),
+            "model {\n  s = system \"S\"\n      tag \"x\"\n      tag \"y\" {\n    w = container\n  }\n}\n");
+  // Width counts characters, not bytes.
+  const std::string wide = "model {\n  a = process \"\u00e9\u00e9\" tag \"x\"\n}\n";  // 26 wide, 28 bytes
+  EXPECT_EQ(wrap(wide, Wrap::Long, 26), wide);
+}
+
+TEST(FormatWrap, NeverKeepsTheLines) {
+  const std::string text = "model {\n  a = process \"A\" tag \"x\" tag \"y\"\n}\n";
+  EXPECT_EQ(wrap(text, Wrap::Never, 20), text);
+}
+
+TEST(FormatWrap, StatementsThatKeepTheirLines) {
+  // A comment or a block string among the properties.
+  for (const std::string text : {
+           "model {\n  a = process \"A\" // note\n    tag \"x\" tag \"y\"\n}\n",
+           "model {\n  a = process \"A\" tag \"x\" description \"\"\"\n    text\n  \"\"\" tag \"y\"\n}\n",
+       })
+    EXPECT_EQ(wrap(text, Wrap::Always), fmt(text)) << text;
+  // A comment after the last property moves with it.
+  EXPECT_EQ(wrap("model {\n  a = process tag \"x\" tag \"y\" // note\n}\n", Wrap::Always),
+            "model {\n  a = process\n      tag \"x\"\n      tag \"y\" // note\n}\n");
+}
+
+/// Wrapping keeps the model, the diagnostics and the tokens, and a second run changes nothing.
+void expect_wrap_safe(const std::string& text, Wrap mode, int width) {
+  const std::string formatted = wrap(text, mode, width);
+  auto before = dd::dsl::parse(text), after = dd::dsl::parse(formatted);
+  EXPECT_EQ(dd::dsl::print(after.model), dd::dsl::print(before.model)) << text;
+  EXPECT_EQ(after.diagnostics.size(), before.diagnostics.size()) << text;
+  EXPECT_EQ(tokens(formatted), tokens(text)) << text;
+  EXPECT_EQ(wrap(formatted, mode, width), formatted) << text;
+}
+
+TEST(FormatWrap, LineSensitiveClausesKeepTheirMeaning) {
+  // Ends take the facts on their line, and facts their value on theirs.
+  for (Wrap mode : {Wrap::Long, Wrap::Always}) {
+    expect_wrap_safe("model {\n  a -> b \"x\" source \"order\" multiplicity \"1\" composite target \"line\" navigable\n}\n",
+                     mode, 20);
+    expect_wrap_safe("model {\n  a -> b\n    source \"order\"\n    target navigable\n  shared = process\n}\n", mode, 20);
+    expect_wrap_safe("use \"bpmn@^1\" as bpmn\nmodel {\n  t = bpmn.event \"T\" trigger timer tag \"x\"\n}\n", mode, 20);
+    expect_wrap_safe("model {\n  a = process\n    tag \"x\"\n  b person \"B\" tag \"y\"\n}\n", mode, 20);
+  }
+}
+
+TEST(FormatWrap, CompartmentLinesAndEndsStayOnTheirOwnLines) {
+  // As print() writes them: one level in when the statement is not split, lined up when it is.
+  const std::string cls =
+      "model {\n  a = uml.class \"Account\" tag \"x\"\n    attribute \"id: int\"\n    method \"close()\"\n}\n";
+  EXPECT_EQ(wrap(cls, Wrap::Long, 1000), cls);
+  EXPECT_EQ(wrap(cls, Wrap::Long, 20),
+            "model {\n  a = uml.class \"Account\"\n      tag \"x\"\n      attribute \"id: int\"\n"
+            "      method \"close()\"\n}\n");
+  EXPECT_EQ(wrap("model {\n  r = a -> b target navigable\n}\n", Wrap::Long, 1000),
+            "model {\n  r = a -> b\n    target navigable\n}\n");
+  // Always counts only the properties that can join the head: one stays on it.
+  EXPECT_EQ(wrap(cls, Wrap::Always), cls);
+  // Long measures every line, not only the head's: properties written after an end land on its line.
+  const std::string after_end = "model {\n  q = a -> b \"q\" target \"line\" tag \"x\" prop \"k\" \"a long value\"\n}\n";
+  EXPECT_EQ(wrap(after_end, Wrap::Long, 40),
+            "model {\n  q = a -> b \"q\"\n      target \"line\"\n      tag \"x\"\n      prop \"k\" \"a long value\"\n}\n");
+  EXPECT_EQ(wrap(after_end, Wrap::Long, 60),
+            "model {\n  q = a -> b \"q\"\n    target \"line\" tag \"x\" prop \"k\" \"a long value\"\n}\n");
+}
+
+TEST(FormatWrap, OneStatementKeepsItsLinesAndTheOthersStillWrap) {
+  // `loop` at a line's start would read differently, so `t` keeps its lines: `z` and `y` wrap.
+  const std::string bad = "  t = bpmn.task \"T\" loop\n    tag \"x\"\n";
+  const std::string text = "use \"bpmn@^1\" as bpmn\nmodel {\n  z = process \"Z\" tag \"a\" tag \"b\"\n" + bad +
+                           "  y = process \"Y\" tag \"c\" tag \"d\"\n}\n";
+  const std::string wrapped = wrap(text, Wrap::Always);
+  EXPECT_NE(wrapped.find("  z = process \"Z\"\n      tag \"a\"\n"), std::string::npos) << wrapped;
+  EXPECT_NE(wrapped.find("  y = process \"Y\"\n      tag \"c\"\n"), std::string::npos) << wrapped;
+  expect_wrap_safe(text, Wrap::Always, 100);
+  // Many such statements at once.
+  std::string many = "use \"bpmn@^1\" as bpmn\nmodel {\n";
+  for (int i = 0; i < 12; ++i) many += bad;
+  many += "  z = process \"Z\" tag \"a\" tag \"b\"\n}\n";
+  EXPECT_NE(wrap(many, Wrap::Always).find("  z = process \"Z\"\n      tag \"a\"\n"), std::string::npos);
+  expect_wrap_safe(many, Wrap::Always, 100);
+}
+
+TEST(FormatWrap, TextWithMistakes) {
+  // With the broken `use`, wrapping `t` makes the parser read the whole model block differently,
+  // so every statement in it keeps its lines.
+  const std::string text = "use bpmn\nmodel {\n  z = process \"Z\" tag \"a\" tag \"b\"\n  t = bpmn.task \"T\" loop\n"
+                           "    tag \"x\"\n}\n";
+  expect_wrap_safe(text, Wrap::Always, 100);
+  EXPECT_EQ(wrap(text, Wrap::Always), fmt(text));
+  // A parse error among the properties: the statement keeps its lines.
+  const std::string error = "model {\n  a = process \"A\" tag = \"x\"\n    tag \"y\"\n  b = process tag \"c\" tag \"d\"\n}\n";
+  expect_wrap_safe(error, Wrap::Always, 100);
+  EXPECT_NE(wrap(error, Wrap::Always).find("  b = process\n      tag \"c\"\n"), std::string::npos)
+      << wrap(error, Wrap::Always);
+}
+
 // ── The sample documents ─────────────────────────────────────────────────────────────────────
 
 std::vector<std::string> corpus() {
@@ -226,8 +362,12 @@ TEST(Format, SampleDocumentsKeepTheirMeaning) {
       EXPECT_EQ(fmt(formatted, indent), formatted) << "not idempotent at indent " << indent;
       EXPECT_LE(std::count(formatted.begin(), formatted.end(), '\n'), std::count(text.begin(), text.end(), '\n') + 1);
     }
-    // The canonical printer's text is already formatted at the default indentation.
+    for (Wrap mode : {Wrap::Long, Wrap::Always})
+      for (int width : {40, 100}) expect_wrap_safe(text, mode, width);
+    // The canonical printer's text is already formatted at the default indentation, and wrapped
+    // when no statement is too long.
     EXPECT_EQ(fmt(canonical), canonical);
+    EXPECT_EQ(wrap(canonical, Wrap::Long, dd::dsl::kMaxMaxWidth), canonical);
   }
 }
 

@@ -296,7 +296,7 @@ wbudowanych:
 
 Do bibliotek wbudowanych trafiają z `assets/builtin/` wyłącznie biblioteki o statusie
 `allowed`. Jedyny wyjątek to zestawy szablonów draw.io, które decyzją projektu są dołączane
-mimo statusu `restricted` (zob. poniżej oraz `docs/decisions.md`).
+mimo statusu `restricted` (zob. poniżej oraz `docs/decisions/`).
 
 ## Biblioteki wbudowane
 

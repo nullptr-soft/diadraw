@@ -88,6 +88,7 @@ export interface RawModule {
     data: string | Uint8Array,
     fileName: string,
     stencils: boolean,
+    keepDrawioProperties: boolean,
     resolve:
       | ((path: string, from: string | undefined) => { path: string; text: string }[] | undefined)
       | undefined,
@@ -95,7 +96,7 @@ export interface RawModule {
   loadDrawioIndex(indexJson: string): string;
   readStencilSets(text: string, file: string): string;
   highlight(text: string): string;
-  formatSource(text: string, indentSize: number): string;
+  formatSource(text: string, indentSize: number, wrap: string, maxWidth: number): string;
   exportDrawio(modelJson: string, pagesJson: string): string;
   exportBpmn(modelJson: string, pagesJson: string): string;
   bpmnFixedPages(modelJson: string): string;

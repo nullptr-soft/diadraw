@@ -23,7 +23,8 @@ name = kind "Label" [classifier "…"] [on other] [fact value]… [in group…] 
 
 - An element's look is a style block that names it: `style name { shape cylinder fill "#fff" }`.
   `shape` or `style "…"` on the declaration is an error (only draw.io imports, which carry
-  `prop "drawio.id"`, keep them inline).
+  `prop "drawio.id"`, keep them inline; their shared looks are `style tag "…"` blocks that
+  the import writes).
 
 - Built-in kinds: `person system container component database process decision start end note
 group port`. UML's, BPMN's and ER's kinds are their libraries': with `use "uml@^1" as uml`, classifiers

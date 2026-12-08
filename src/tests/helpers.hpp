@@ -220,6 +220,29 @@ inline std::string item_svg(const std::string& svg, const std::string& cls, cons
   return svg.substr(at, svg.find("</g>", at) - at);
 }
 
+/// The box the first text of `id`'s node (`<g class="dd-node" data-id="id">`) is drawn in,
+/// reckoned from its `x`, `y`, `font-size` and `text-anchor`: `letters` wide at 0.7 of the font
+/// size each (enough for capitals and a semibold weight), as high as the font size and centred on
+/// `y` (the renderer's `dominant-baseline="central"`). Nothing when the node has no text.
+inline std::optional<Box> text_box(const std::string& svg, const std::string& id, std::size_t letters) {
+  const std::string node = item_svg(svg, "dd-node", id);
+  const auto at = node.find("<text");
+  if (at == std::string::npos) return std::nullopt;
+  const auto end = node.find('>', at);
+  auto attr = [&](const std::string& name) -> std::optional<std::string> {
+    const auto from = node.find(" " + name + "=\"", at);
+    if (from == std::string::npos || from > end) return std::nullopt;
+    const auto start = from + name.size() + 3;
+    return node.substr(start, node.find('"', start) - start);
+  };
+  const auto x = attr("x"), y = attr("y"), size_text = attr("font-size"), anchor = attr("text-anchor");
+  if (!x || !y) return std::nullopt;
+  const double size = size_text ? std::stod(*size_text) : 14;
+  const double width = static_cast<double>(letters) * size * 0.7, from = std::stod(*x);
+  const double left = anchor == "middle" ? from - width / 2 : anchor == "end" ? from - width : from;
+  return Box{left, std::stod(*y) - size / 2, width, size};
+}
+
 inline bool contains(const std::string& haystack, const std::string& needle) {
   return haystack.find(needle) != std::string::npos;
 }

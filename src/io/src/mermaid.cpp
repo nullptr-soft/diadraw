@@ -1,9 +1,12 @@
-// Port of packages/import/src/mermaid.ts. The regular expressions are the TypeScript ones, run by
-// std::regex in its ECMAScript grammar.
+// Port of packages/import/src/mermaid.ts. The regular expressions are the TypeScript ones without
+// their leading `^` (see match_start), run by std::regex in its ECMAScript grammar.
 
 #include <map>
+#include <memory>
 #include <regex>
 #include <set>
+#include <string_view>
+#include <utility>
 
 #include "diadraw/base/text.hpp"
 #include "diadraw/io/import.hpp"
@@ -37,87 +40,107 @@ struct Link {
   std::optional<std::string> label;
 };
 
-std::string trim_start(std::string_view s) {
-  std::string_view t = js_trim(s);
-  // js_trim also trims the end; keep the end as it was.
-  return std::string(s.substr(static_cast<std::size_t>(t.data() - s.data())));
+// Every pattern below is anchored at the start of the text it reads. std::regex_search would still
+// try each later position and fail there, which made a line's work grow with the square of its
+// length (a long chain of links on one line); match_continuous tries the start only. The rest of
+// a line is passed on as a view into it, so the matches and views below point into `line`.
+
+using SvMatch = std::match_results<std::string_view::const_iterator>;
+
+bool match_start(std::string_view text, SvMatch& m, const std::regex& re) {
+  return std::regex_search(text.begin(), text.end(), m, re, std::regex_constants::match_continuous);
+}
+// A match points into its text: matching a temporary string would leave it dangling.
+bool match_start(std::string&&, SvMatch&, const std::regex&) = delete;
+
+/// A group of a match, without a copy.
+std::string_view view(const std::sub_match<std::string_view::const_iterator>& g) {
+  if (!g.matched) return {};
+  return {std::to_address(g.first), static_cast<std::size_t>(g.length())};
 }
 
-std::string strip_class(const std::string& rest) {
-  static const std::regex re("^:::[\\w-]+");
-  return std::regex_replace(rest, re, "", std::regex_constants::format_first_only);
+std::string_view trim_start(std::string_view s) {
+  std::string_view t = js_trim(s);
+  // js_trim also trims the end; keep the end as it was.
+  return s.substr(static_cast<std::size_t>(t.data() - s.data()));
+}
+
+std::string_view strip_class(std::string_view rest) {
+  static const std::regex re(":::[\\w-]+");
+  SvMatch m;
+  if (match_start(rest, m, re)) rest.remove_prefix(static_cast<std::size_t>(m.length(0)));
+  return rest;
 }
 
 /// Reads `A`, `A[Label]`, `A{Label}` … at the start of `text`.
-std::optional<std::pair<NodeRef, std::string>> read_node(const std::string& text) {
-  static const std::regex id_re("^[A-Za-z0-9_]\\w*");
-  std::smatch m;
-  if (!std::regex_search(text, m, id_re)) return std::nullopt;
-  std::string id = m[0];
-  std::string rest = text.substr(id.size());
+std::optional<std::pair<NodeRef, std::string_view>> read_node(std::string_view text) {
+  static const std::regex id_re("[A-Za-z0-9_]\\w*");
+  SvMatch m;
+  if (!match_start(text, m, id_re)) return std::nullopt;
+  std::string id = m.str(0);
+  std::string_view rest = text.substr(id.size());
   for (const auto& s : kShapes) {
-    if (rest.compare(0, s.open.size(), s.open) != 0) continue;
+    if (!rest.starts_with(s.open)) continue;
     auto end = rest.find(s.close, s.open.size());
-    if (end == std::string::npos) continue;
-    std::string label(js_trim(std::string_view(rest).substr(s.open.size(), end - s.open.size())));
+    if (end == std::string_view::npos) continue;
+    std::string_view label = js_trim(rest.substr(s.open.size(), end - s.open.size()));
     if (label.size() >= 1 && label.front() == '"' && label.back() == '"')
-      label = label.size() >= 2 ? label.substr(1, label.size() - 2) : "";
+      label = label.size() >= 2 ? label.substr(1, label.size() - 2) : std::string_view();
     rest = rest.substr(end + s.close.size());
-    NodeRef node{id, plain_text(label), std::string(s.kind), std::nullopt};
+    NodeRef node{std::move(id), plain_text(label), std::string(s.kind), std::nullopt};
     if (!s.shape.empty()) node.shape = std::string(s.shape);
-    return std::pair{node, strip_class(rest)};
+    return std::pair{std::move(node), strip_class(rest)};
   }
-  return std::pair{NodeRef{id, std::nullopt, std::nullopt, std::nullopt}, strip_class(rest)};
+  return std::pair{NodeRef{std::move(id), std::nullopt, std::nullopt, std::nullopt}, strip_class(rest)};
 }
 
-bool arrowish(const std::string& op) { return op.find_first_of(">ox") != std::string::npos; }
+bool arrowish(std::string_view op) { return op.find_first_of(">ox") != std::string_view::npos; }
 
 /// Reads a link operator such as `-->`, `-.->`, `==>`, `-- text -->` or `-->|text|`.
-std::optional<std::pair<Link, std::string>> read_link(const std::string& text) {
+std::optional<std::pair<Link, std::string_view>> read_link(std::string_view text) {
   static const std::regex inline_re(
-      "^(<?)(--|-\\.|==)\\s+([^-.=>][^>]*?)\\s+(-->|--o|--x|---|\\.->|\\.-|==>|===)");
-  static const std::regex plain_re("^(<?)(-{2,}>|-{3,}|-\\.+->|-\\.+-|={2,}>|={3,}|--o|--x)");
-  static const std::regex pipe_re("^\\s*\\|([^|]*)\\|");
-  std::string t = trim_start(text);
-  std::smatch m;
+      "(<?)(--|-\\.|==)\\s+([^-.=>][^>]*?)\\s+(-->|--o|--x|---|\\.->|\\.-|==>|===)");
+  static const std::regex plain_re("(<?)(-{2,}>|-{3,}|-\\.+->|-\\.+-|={2,}>|={3,}|--o|--x)");
+  static const std::regex pipe_re("\\s*\\|([^|]*)\\|");
+  std::string_view t = trim_start(text);
+  SvMatch m;
   Link link;
-  std::string rest;
-  if (std::regex_search(t, m, inline_re)) {
-    std::string op = m[2].str() + m[4].str();
-    link.dotted = op.find('.') != std::string::npos;
-    link.arrow = arrowish(m[4].str());
-    link.both = m[1].str() == "<";
+  std::string_view rest;
+  if (match_start(t, m, inline_re)) {
+    link.dotted = view(m[2]).find('.') != std::string_view::npos || view(m[4]).find('.') != std::string_view::npos;
+    link.arrow = arrowish(view(m[4]));
+    link.both = view(m[1]) == "<";
     link.label = plain_text(m[3].str());
-    rest = t.substr(static_cast<std::size_t>(m[0].length()));
-  } else if (std::regex_search(t, m, plain_re)) {
-    std::string op = m[2].str();
-    link.dotted = op.find('.') != std::string::npos;
+    rest = t.substr(static_cast<std::size_t>(m.length(0)));
+  } else if (match_start(t, m, plain_re)) {
+    std::string_view op = view(m[2]);
+    link.dotted = op.find('.') != std::string_view::npos;
     link.arrow = arrowish(op);
-    link.both = m[1].str() == "<";
-    rest = t.substr(static_cast<std::size_t>(m[0].length()));
+    link.both = view(m[1]) == "<";
+    rest = t.substr(static_cast<std::size_t>(m.length(0)));
   } else {
     return std::nullopt;
   }
-  if (std::regex_search(rest, m, pipe_re)) {
+  if (match_start(rest, m, pipe_re)) {
     link.label = plain_text(m[1].str());
-    rest = rest.substr(static_cast<std::size_t>(m[0].length()));
+    rest = rest.substr(static_cast<std::size_t>(m.length(0)));
   }
-  return std::pair{link, rest};
+  return std::pair{std::move(link), rest};
 }
 
 /// Reads `A & B & C`.
-std::optional<std::pair<std::vector<NodeRef>, std::string>> read_group(const std::string& text) {
+std::optional<std::pair<std::vector<NodeRef>, std::string_view>> read_group(std::string_view text) {
   std::vector<NodeRef> nodes;
-  std::string rest = trim_start(text);
+  std::string_view rest = trim_start(text);
   while (true) {
     auto r = read_node(rest);
     if (!r) {
       if (nodes.empty()) return std::nullopt;
-      return std::pair{nodes, rest};
+      return std::pair{std::move(nodes), rest};
     }
-    nodes.push_back(r->first);
+    nodes.push_back(std::move(r->first));
     rest = trim_start(r->second);
-    if (rest.empty() || rest.front() != '&') return std::pair{nodes, rest};
+    if (rest.empty() || rest.front() != '&') return std::pair{std::move(nodes), rest};
     rest = trim_start(rest.substr(1));
   }
 }
@@ -141,10 +164,10 @@ std::vector<std::string> split_lines(std::string_view s) {
 ImportResult import_mermaid(std::string_view source) {
   static const std::map<std::string, Direction> kDirections{
       {"TD", Direction::Down}, {"TB", Direction::Down}, {"BT", Direction::Up}, {"LR", Direction::Right}, {"RL", Direction::Left}};
-  static const std::regex head_re("^(flowchart|graph)\\b\\s*(\\w+)?");
-  static const std::regex sub_re("^subgraph\\s+(?:([\\w-]+)\\s*\\[\\s*\"?([^\\]\"]*)\"?\\s*\\]|\"([^\"]*)\"|(.+))$");
-  static const std::regex dir_re("^direction\\s+(\\w+)$");
-  static const std::regex style_re("^(classDef|class|style|linkStyle|click|accTitle|accDescr)\\b");
+  static const std::regex head_re("(flowchart|graph)\\b\\s*(\\w+)?");
+  static const std::regex sub_re("subgraph\\s+(?:([\\w-]+)\\s*\\[\\s*\"?([^\\]\"]*)\"?\\s*\\]|\"([^\"]*)\"|(.+))$");
+  static const std::regex dir_re("direction\\s+(\\w+)$");
+  static const std::regex style_re("(classDef|class|style|linkStyle|click|accTitle|accDescr)\\b");
 
   ModelBuilder b;
   Direction direction = Direction::Down;
@@ -168,8 +191,8 @@ ImportResult import_mermaid(std::string_view source) {
     line = std::string(js_trim(line));
     if (!line.empty() && line.back() == ';') line.pop_back();
     if (line.empty()) continue;
-    std::smatch m;
-    if (std::regex_search(line, m, head_re)) {
+    SvMatch m;
+    if (match_start(line, m, head_re)) {
       header = true;
       if (m[2].matched) {
         std::string d = m[2].str();
@@ -182,7 +205,7 @@ ImportResult import_mermaid(std::string_view source) {
       b.drop("Not a flowchart line: " + line, line_no);
       continue;
     }
-    if (std::regex_search(line, m, sub_re)) {
+    if (match_start(line, m, sub_re)) {
       std::string name = m[2].matched ? m[2].str() : m[3].matched ? m[3].str() : m[4].matched ? m[4].str() : m[1].matched ? m[1].str() : "Group";
       name = std::string(js_trim(name));
       groups.push_back(b.add_group(name, groups.empty() ? std::nullopt : std::optional<GroupId>(groups.back())));
@@ -195,11 +218,11 @@ ImportResult import_mermaid(std::string_view source) {
         groups.pop_back();
       continue;
     }
-    if (std::regex_search(line, m, dir_re)) {
+    if (match_start(line, m, dir_re)) {
       b.drop("Per-subgraph direction is not supported; using the chart direction", line_no);
       continue;
     }
-    if (std::regex_search(line, m, style_re)) {
+    if (match_start(line, m, style_re)) {
       auto space = line.find_first_of(" \t\n\r\f\v");
       b.drop("Styling and interaction are not imported: " + line.substr(0, space), line_no);
       continue;
@@ -226,7 +249,7 @@ ImportResult import_mermaid(std::string_view source) {
       if (!groups.empty() && !group_of.count(n.id)) group_of[n.id] = groups.back();
     };
     for (const auto& n : first->first) remember(n);
-    std::string rest = first->second;
+    std::string_view rest = first->second;
     while (!js_trim(rest).empty()) {
       auto l = read_link(rest);
       auto next = l ? read_group(l->second) : std::nullopt;

@@ -1,6 +1,7 @@
 // Port of packages/layout/src/route.test.ts, plus fixed and sequence layout and rendering checks.
 // Byte-for-byte agreement with the TypeScript renderer was checked over the corpus (see src/README.md).
 
+#include <algorithm>
 #include <chrono>
 #include <gtest/gtest.h>
 
@@ -169,6 +170,140 @@ view v {
   ASSERT_NE(edge, nullptr);
   ASSERT_GE(edge->points.size(), 2u);
   for (const Point& p : edge->points) EXPECT_EQ(p.x, 50);
+}
+
+namespace {
+
+/// Two 40×40 boxes and one line from `a` to `b` at right angles, with `route` as its route hint.
+/// `imported` gives the line a draw.io style of its own.
+Geometry right_angled(const std::string& route, bool imported) {
+  const std::string line = imported ? R"(  a -> b style "edgeStyle=orthogonalEdgeStyle" prop "drawio.id" "e")" : "  a -> b";
+  return lay_out(R"(model {
+  a = process "A"
+  b = process "B"
+)" + line + R"(
+}
+)" + (imported ? "" : "style relationship { edgeStyle orthogonalEdgeStyle }\n") +
+                     R"(view v {
+  include *
+  layout fixed
+  pin a at 0, 0 size 40, 40
+  pin b at 300, 200 size 40, 40
+  route a -> b )" + route + R"(
+}
+)",
+                 "v");
+}
+
+}  // namespace
+
+TEST(FixedLayout, BendsAnImportedLineThroughItsWaypointsAsDrawioDoes) {
+  auto points_of = [](const Geometry& g) {
+    const EdgeRoute* route = g.edges.find("a->b");
+    return route ? route->points : std::vector<Point>{};
+  };
+  // Each waypoint sets one segment, and the segments alternate: the first waypoint is level with
+  // the source, so the first segment runs across to its x, the next down to its y.
+  EXPECT_EQ(points_of(right_angled("via 100, 20 100, 220", true)),
+            (std::vector<Point>{{40, 20}, {100, 20}, {100, 220}, {300, 220}}));
+  // A waypoint on a fixed exit says nothing of the direction, and is the only one: the target
+  // decides, and the line runs across and then down into the target's top.
+  EXPECT_EQ(points_of(right_angled("via 40, 20 from 1, 0.5", true)),
+            (std::vector<Point>{{40, 20}, {320, 20}, {320, 200}}));
+  const auto both_fixed = points_of(right_angled("via 40, 20 from 1, 0.5 to 0, 0.5", true));
+  ASSERT_FALSE(both_fixed.empty());
+  EXPECT_EQ(both_fixed.front(), (Point{40, 20}));
+  EXPECT_EQ(both_fixed.back(), (Point{300, 220}));
+  // The first waypoint in both of the source's channels says nothing either; the last is level
+  // with the target, and working back from it, an odd count makes the first segment run down
+  // and an even one across.
+  const auto odd = points_of(right_angled("via 20, 20 150, 100 150, 220", true));
+  EXPECT_NE(std::find(odd.begin(), odd.end(), Point{150, 20}), odd.end());
+  const auto even = points_of(right_angled("via 20, 20 150, 220", true));
+  EXPECT_NE(std::find(even.begin(), even.end(), Point{20, 220}), even.end());
+}
+
+TEST(FixedLayout, ANativeLineAtRightAnglesPassesThroughEachWaypoint) {
+  // As the canvas writes a dragged bend: the line goes through it.
+  Geometry g = right_angled("via 100, 20 200, 220", false);
+  const EdgeRoute* route = g.edges.find("a->b");
+  ASSERT_NE(route, nullptr);
+  EXPECT_NE(std::find(route->points.begin(), route->points.end(), Point{200, 220}), route->points.end());
+}
+
+TEST(FixedLayout, MeetsASideALineIsFixedToSquareToIt) {
+  auto points_of = [](const Geometry& g) {
+    const EdgeRoute* route = g.edges.find("a->b");
+    return route ? route->points : std::vector<Point>{};
+  };
+  // The last waypoint is above the target's right side: the line would come down along it. It
+  // turns 20 out from the side instead and comes straight in, for an imported line and a native one.
+  for (bool imported : {true, false}) {
+    const auto points = points_of(right_angled("via 100, 20 330, 100 to 1, 0.5", imported));
+    ASSERT_GE(points.size(), 3u) << imported;
+    EXPECT_EQ(points.back(), (Point{340, 220})) << imported;
+    EXPECT_EQ(points[points.size() - 2], (Point{360, 220})) << imported;
+    for (std::size_t i = 1; i < points.size(); ++i)
+      EXPECT_TRUE(points[i].x == points[i - 1].x || points[i].y == points[i - 1].y) << imported << " " << i;
+  }
+  // A line already coming straight in is left as it is.
+  const auto straight = points_of(right_angled("via 100, 20 100, 220 to 0, 0.5", true));
+  ASSERT_GE(straight.size(), 2u);
+  EXPECT_EQ(straight[straight.size() - 2], (Point{100, 220}));
+  // So is the source end: leaving the top of `a` sideways turns up first.
+  const auto out = points_of(right_angled("via 200, 20 from 0.5, 0", false));
+  ASSERT_GE(out.size(), 2u);
+  EXPECT_EQ(out.front(), (Point{20, 0}));
+  EXPECT_EQ(out[1], (Point{20, -20}));
+}
+
+TEST(FixedLayout, BendsAnImportedLineBetweenFacingBoxesHalfwayAsDrawioDoes) {
+  auto points_of = [](const Geometry& g) {
+    const EdgeRoute* route = g.edges.find("a->b");
+    return route ? route->points : std::vector<Point>{};
+  };
+  // `a` (0..40) faces `b`'s left side (300): out of a's middle, across to halfway, down, in.
+  EXPECT_EQ(points_of(right_angled("to 0, 0.5", true)),
+            (std::vector<Point>{{40, 20}, {170, 20}, {170, 220}, {300, 220}}));
+  // Into the top: down to halfway, across, down.
+  EXPECT_EQ(points_of(right_angled("to 0.5, 0", true)),
+            (std::vector<Point>{{20, 40}, {20, 120}, {320, 120}, {320, 200}}));
+  // Into the far side, the boxes do not face each other: the line goes round as before.
+  const auto round = points_of(right_angled("to 1, 0.5", true));
+  ASSERT_GE(round.size(), 2u);
+  EXPECT_EQ(round.back(), (Point{340, 220}));
+  EXPECT_EQ(round[round.size() - 2], (Point{360, 220}));
+  // A `from` on the facing side is where the line leaves.
+  EXPECT_EQ(points_of(right_angled("from 1, 0.75 to 0, 0.5", true)),
+            (std::vector<Point>{{40, 30}, {170, 30}, {170, 220}, {300, 220}}));
+  // A `from` on another side: the boxes are not joined face to face, and the line goes as before.
+  const auto other = points_of(right_angled("from 0.5, 1 to 0, 0.5", true));
+  ASSERT_FALSE(other.empty());
+  EXPECT_EQ(other.front(), (Point{20, 40}));
+  EXPECT_NE(other, points_of(right_angled("to 0, 0.5", true)));
+  // A line that is not imported keeps its old route: it turns next to the side.
+  const auto own = points_of(right_angled("to 0, 0.5", false));
+  ASSERT_GE(own.size(), 2u);
+  EXPECT_EQ(own[own.size() - 2], (Point{280, 220}));
+  // The target left of or above the source: into its right side or its bottom.
+  auto backward = [&](const std::string& route) {
+    return points_of(lay_out(R"(model {
+  a = process "A"
+  b = process "B"
+  a -> b style "edgeStyle=orthogonalEdgeStyle" prop "drawio.id" "e"
+}
+view v {
+  include *
+  layout fixed
+  pin a at 300, 200 size 40, 40
+  pin b at 0, 0 size 40, 40
+  route a -> b )" + route + R"(
+}
+)",
+                             "v"));
+  };
+  EXPECT_EQ(backward("to 1, 0.5"), (std::vector<Point>{{300, 220}, {170, 220}, {170, 20}, {40, 20}}));
+  EXPECT_EQ(backward("to 0.5, 1"), (std::vector<Point>{{320, 200}, {320, 120}, {20, 120}, {20, 40}}));
 }
 
 TEST(FixedLayout, PlacesAdornmentsOnTheirParentsBoxes) {
@@ -470,8 +605,7 @@ TEST(LayeredEngine, KeepsEdgesOrthogonalAndNodesApart) {
     for (std::size_t j = i + 1; j < leaves.size(); ++j) {
       const Box& p = *g.nodes.find(leaves[i]);
       const Box& q = *g.nodes.find(leaves[j]);
-      bool overlap = p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
-      EXPECT_FALSE(overlap) << leaves[i] << " and " << leaves[j];
+      EXPECT_FALSE(overlaps(p, q)) << leaves[i] << " and " << leaves[j];
     }
 }
 
@@ -615,8 +749,7 @@ view v {
     Box b = rotated_bounds(*g.nodes.find("b"), 90);
     for (const char* other : {"a", "c"}) {
       const Box& o = *g.nodes.find(other);
-      bool overlap = b.x < o.x + o.width && o.x < b.x + b.width && b.y < o.y + o.height && o.y < b.y + b.height;
-      EXPECT_FALSE(overlap) << other;
+      EXPECT_FALSE(overlaps(b, o)) << other;
     }
     EXPECT_TRUE(g.ignored_hints.empty());
   }

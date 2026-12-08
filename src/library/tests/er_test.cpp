@@ -287,7 +287,7 @@ view main { include * }
   // Its label goes with it.
   ASSERT_TRUE(fk.label);
   const Box& l = *fk.label;
-  EXPECT_FALSE(l.x < a.x + a.width && a.x < l.x + l.width && l.y < a.y + a.height && a.y < l.y + l.height);
+  EXPECT_FALSE(overlaps(l, a));
   // A key to its own table is a bracket beside it, from one row to the other.
   const Box& emp = *g.nodes.find("emp");
   const EdgeRoute& boss = *g.edges.find("boss");

@@ -114,5 +114,6 @@ def import_diagram(
     *,
     file_name: str = "",
     keep_geometry: bool = True,
+    keep_drawio_properties: bool = True,
 ) -> dict[str, Any]:
     """Converts a Mermaid, PlantUML, Structurizr, draw.io or BPMN diagram."""

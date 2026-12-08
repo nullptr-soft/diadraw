@@ -470,13 +470,15 @@ Every library carries a licence, and `lib build`, `lib add` and the built-in gen
 
 Only `allowed` libraries are built from `assets/builtin/` into the built-ins. The
 one exception is draw.io's stencil sets, which ship `restricted` by decision (see below and
-`docs/decisions.md`).
+[docs/decisions/drawio-stencils-as-built-in-libraries.md](decisions/drawio-stencils-as-built-in-libraries.md)).
 
 ## Built-in libraries
 
 Sources are in `assets/builtin/`; `node tools/gen/builtin_libraries.mjs` (after
-`npm run build -w @diadraw/wasm`) builds them with the core and writes
-`src/library/src/builtin_libraries.inc`, which the core compiles in.
+`npm run build -w @diadraw/wasm`) builds them with the core and writes one
+`src/library/src/builtin/<name>.inc` per library, its JSON one value per line, and
+`src/library/src/builtin_libraries.inc`, which includes them; the core compiles them in. Changes
+to different libraries, or to different kinds of one library, then merge without conflicts.
 
 - **`c4`**: person, software system, container, component, database, queue, web browser and
   mobile app, each also as an external variant where C4 has one; a "service with database"
@@ -581,8 +583,21 @@ Sources are in `assets/builtin/`; `node tools/gen/builtin_libraries.mjs` (after
   says how many. A Chen attribute comes back from the export inside its owner, without its tie line.
   An underlined or double ellipse says a page is an entity relation page only when it is tied as an
   attribute (plain lines, one to a labelled box or a diamond), as flowcharts draw double ellipses
-  too. Other shapes on the page keep their kinds; IDEF1X's composed dots, EER's circles, categories
-  and arcs are not read.
+  too. EER's specialization circle (an ellipse marked `d`, `o`, `U` or `∪`, with plain or double
+  lines to one labelled box above it and others below, or for a union several above and one below)
+  is a `category` (`o` is `overlap overlapping`, a double line to the supertype `complete true`),
+  its line to the supertype the set's stem and that line's label (or the labels along it) its name,
+  and each line to a subtype the subtype's `subtype` line to the supertype, `in` the set (named for
+  the stem's entity, `EMPLOYEESet`), keeping its labels; a subset mark (`⊂`, `⊃`) on a subtype line
+  is read as the line's kind, not kept, and the import says so, and a stem's other labels become the
+  set's description. Barker's supertype with its subtypes inside it (an unlabelled box holding a
+  labelled `mxgraph.er.anchor` and boxes) is an entity named by the anchor, and each subtype an
+  entity beside it with a `subtype` line to it. Other shapes on the page keep their kinds; IDEF1X's
+  composed dots, a page of IDEF1X tables and arcs are not read. The page's view gets
+  `notation er.chen` when it has Chen's diamonds, tied ellipses or EER's circles and no table,
+  crow's foot or line straight between two entities, and `notation er.barker` when it has Barker's
+  nested subtypes and no table or Chen shape; on a page in Chen's notation, an attribute keeps its
+  draw.io position as a `pin`, where the notation draws it.
   A view draws the model in another notation with `notation er.chen`, `er.idef1x` or `er.barker`.
   Chen's draws an entity as a box (double when weak: the target of an identifying `relates` line),
   attributes as ovals round their owner (a key underlined, a partial key dashed under, a
@@ -668,8 +683,9 @@ or single sets into separate libraries.
   when there are at most 400, else the aliases first) and `alias.` prefixes, library kinds after
   `=`, and offers fragments as snippets inside `model { … }` with their parameters as
   placeholders. Missing libraries, unknown shapes and unknown kinds are warnings.
-- **Web editor**: the **Shapes** button opens a palette of the built-in libraries' shapes,
-  composites, kinds and fragments, searchable by name and keyword. Clicking a shape adds an element
+- **Web editor**: the **Add** button opens a panel of the built-in kinds and the built-in
+  libraries' shapes, composites, kinds and fragments, searchable by name and keyword. Clicking a
+  shape adds an element
   and a style block giving it that shape (and the library's `use` if the document has none) as
   one undoable edit;
   clicking a fragment inserts its text at the end of the model.

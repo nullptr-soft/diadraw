@@ -645,6 +645,29 @@ Result<ResolvedView> resolve_view(const Model& model, std::string_view view_id, 
     }
   }
 
+  // An imported item's look is in its blocks and its own style (ImportedLooks): the view draws
+  // it as its draw.io style. A view with no imported item pays one pass over its items.
+  auto imported = [](const auto& item) { return keeps_inline_look(item.properties); };
+  if (std::any_of(out.elements.begin(), out.elements.end(), imported) ||
+      std::any_of(out.relationships.begin(), out.relationships.end(), imported) ||
+      std::any_of(out.connectors.begin(), out.connectors.end(),
+                  [](const ResolvedConnector& c) { return keeps_inline_look(c.relationship.properties); })) {
+    ImportedLooks looks(model.styles, model.kinds, library);
+    // The own style is taken out first: the call reads the item's other members.
+    for (auto& e : out.elements)
+      if (imported(e)) {
+        std::optional<Style> own = std::move(e.style);
+        e.style = looks.look(e, std::move(own));
+      }
+    auto line = [&](Relationship& r) {
+      if (!imported(r)) return;
+      std::optional<Style> own = std::move(r.style);
+      r.style = looks.look(r, std::move(own));
+    };
+    for (auto& r : out.relationships) line(r);
+    for (auto& c : out.connectors) line(c.relationship);
+  }
+
   NameSet used;
   for (const auto& e : out.elements) {
     std::optional<GroupId> g = e.group;

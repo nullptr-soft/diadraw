@@ -296,9 +296,13 @@ std::string fold_ranges(const std::string& text) { return dd::dsl::fold_ranges_j
 /// CodeMirror tag names.
 std::string highlight(const std::string& text) { return dd::dsl::highlight_json(text).dump(); }
 
-/// `formatSource(text, indentSize)`: the text reindented and respaced (dsl::format_source).
-std::string format_source(const std::string& text, int indent_size) {
-  return dd::dsl::format_source(text, dd::dsl::FormatOptions{indent_size});
+/// `formatSource(text, indentSize, wrap, maxWidth)`: the text reindented and respaced
+/// (dsl::format_source); `wrap` is "long", "always" or anything else for never.
+std::string format_source(const std::string& text, int indent_size, const std::string& wrap, int max_width) {
+  const dd::dsl::Wrap mode = wrap == "long"     ? dd::dsl::Wrap::Long
+                             : wrap == "always" ? dd::dsl::Wrap::Always
+                                                : dd::dsl::Wrap::Never;
+  return dd::dsl::format_source(text, dd::dsl::FormatOptions{indent_size, mode, max_width});
 }
 
 /// `renderView(modelJson, viewId)`: `{ svg }` for a fixed or sequence view, else `{ error }`.
@@ -344,14 +348,16 @@ std::string load_drawio_index(const std::string& json) {
   return "{}";
 }
 
-/// `importDiagram(text, fileName, stencils, resolve)`: `{ model, report }`, or `{ error }` for an
-/// unknown or not yet supported format. `resolve(path, from)` reads local includes, or is undefined.
+/// `importDiagram(text, fileName, stencils, keepDrawioProperties, resolve)`: `{ model, report,
+/// source }` (source: the model as text, style blocks last), or `{ error }` for an unknown or not
+/// yet supported format. `resolve(path, from)` reads local includes, or is undefined.
 std::string import_diagram(const std::string& data, const std::string& file_name, bool stencils,
-                          emscripten::val resolve) {
+                          bool keep_drawio_properties, emscripten::val resolve) {
   auto format = dd::io::detect_format(file_name, data);
   if (!format) return error_json("Cannot tell the format of " + file_name);
   dd::io::ImportOptions options;
   if (stencils && drawio_index()) options.drawio.stencils = &*drawio_index();
+  options.drawio.keep_properties = keep_drawio_properties;
   options.file_name = file_name;
   if (resolve.typeOf().as<std::string>() == "function") {
     // `resolve(path, from)`: `[{ path, text }]`, or undefined when missing.
@@ -370,12 +376,13 @@ std::string import_diagram(const std::string& data, const std::string& file_name
   }
   auto r = dd::io::import_diagram(data, *format, options);
   if (!r) return error_json(r.error().message);
-  return dd::io::to_json(*r).dump();
+  dd::Json json = dd::io::to_json(*r);
+  json.set("source", dd::Json(dd::dsl::print(r->model, dd::dsl::kImportPrintOptions)));
+  return json.dump();
 }
 
-/// `exportDrawio(modelJson, pagesJson)`: draw.io XML. Pages are `[{ view, nodes, edges }]` with
-/// the shapes of `Geometry`.
-/// Export pages from JSON: `[{ view, nodes, edges, lanes? }]` with the shapes of `Geometry`.
+/// Export pages from JSON: `[{ view, nodes, edges, lanes?, ownDrawing?, sequence? }]` with the
+/// shapes of `Geometry` (`sequence` as `to_json(const SequenceGeometry&)` writes it).
 std::optional<std::vector<dd::io::DrawioPage>> pages_from_json(const std::string& pages_json) {
   auto pj = dd::Json::parse(pages_json);
   if (!pj || !pj->is_array()) return std::nullopt;
@@ -398,6 +405,7 @@ std::optional<std::vector<dd::io::DrawioPage>> pages_from_json(const std::string
       for (const auto& [id, side] : lanes->as_object())
         if (side.is_bool()) page.lanes[id] = side.as_bool();
     if (const dd::Json* own = p.get("ownDrawing"); own && own->is_bool()) page.own_drawing = own->as_bool();
+    if (const dd::Json* seq = p.get("sequence"); seq && seq->is_object()) page.sequence = dd::sequence_from_json(*seq);
     pages.push_back(std::move(page));
   }
   return pages;
@@ -420,6 +428,7 @@ dd::Json pages_to_json(const std::vector<dd::io::DrawioPage>& pages) {
     dd::Json::Object entry{
         {"view", page.view}, {"nodes", std::move(nodes)}, {"edges", std::move(edges)}, {"lanes", std::move(lanes)}};
     if (page.own_drawing) entry.emplace_back("ownDrawing", true);
+    if (page.sequence) entry.emplace_back("sequence", dd::to_json(*page.sequence));
     out.emplace_back(std::move(entry));
   }
   return dd::Json(std::move(out));
@@ -660,7 +669,8 @@ class Session {
     auto r = s_.render(view_id, !own_drawing);
     if (!r) return error_json(r.error().message);
     std::vector<dd::io::DrawioPage> page{{view_id, std::move(r->geometry.nodes), std::move(r->geometry.edges),
-                                          std::move(r->geometry.lanes), own_drawing}};
+                                          std::move(r->geometry.lanes), own_drawing,
+                                          std::move(r->geometry.sequence)}};
     return pages_to_json(page).as_array().front().dump();
   }
 

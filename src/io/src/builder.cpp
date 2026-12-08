@@ -500,6 +500,7 @@ ViewId ModelBuilder::add_view(const std::string& name, ViewInit init) {
   v.layout.direction = init.direction.value_or(Direction::Down);
   v.hints = std::move(init.hints);
   if (init.autonumber) v.autonumber = true;
+  v.notation = std::move(init.notation);
   apply(op::AddView{std::move(v)});
   return view_id;
 }

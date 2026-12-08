@@ -95,12 +95,11 @@ else()
 endif()
 
 if(DIADRAW_BUILD_TESTS)
-  add_executable(diadraw_host_tests tests/styles_test.cpp tests/field_editors_test.cpp tests/views_test.cpp
-                 tests/rename_test.cpp tests/feedback_test.cpp tests/examples_test.cpp tests/swatches_test.cpp
-                 tests/mcp_test.cpp tests/field_problems_test.cpp tests/clear_test.cpp tests/format_test.cpp tests/settings_test.cpp
-                 tests/diagram_test.cpp tests/credits_test.cpp tests/canvas_help_test.cpp tests/facts_fields_test.cpp
-                 tests/port_controls_test.cpp
-                 tests/connector_controls_test.cpp tests/flowchart_controls_test.cpp tests/uml_controls_test.cpp tests/er_controls_test.cpp)
+  # Every tests/*_test.cpp but the cloud's, which needs diadraw_cloud (below).
+  file(GLOB host_test_sources RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
+       "${CMAKE_CURRENT_SOURCE_DIR}/tests/*_test.cpp")
+  list(FILTER host_test_sources EXCLUDE REGEX "^tests/cloud_test\\.cpp$")
+  add_executable(diadraw_host_tests ${host_test_sources})
   target_link_libraries(diadraw_host_tests PRIVATE diadraw_host GTest::gtest_main diadraw_warnings)
   target_include_directories(diadraw_host_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/tests")
   if(TARGET diadraw_cloud)

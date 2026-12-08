@@ -1,0 +1,103 @@
+# Design decisions
+
+Small decisions made while building, with the reason. Anything here can be revisited; the entry
+says what it would take.
+
+Each decision is its own file in this folder, named after its title (`a-kinds-name-is-not-an-id.md`
+for "A kind's name is not an id"), so that pull requests that each record a decision do not
+conflict. To add one, write the file and link it below under its topic, in alphabetical order by
+file name. `npm run lint` checks that every file here is listed and every link resolves.
+
+The milestones of the TypeScript implementation were written for it; the packages they name
+(`@diadraw/core`, `dsl`, `layout`, `render`, `import`, `library`, `markdown`, `language-server`)
+have since been removed, and the C++ core carries the same decisions (see
+[src/README.md](../../src/README.md)).
+
+## Milestones of the TypeScript implementation
+
+- [M0 · Foundations](m0-foundations.md)
+- [M1 · Text to diagram](m1-text-to-diagram.md)
+- [M2 · WYSIWYG and round-trip](m2-wysiwyg-and-round-trip.md)
+- [M3 · Desktop and integrations](m3-desktop-and-integrations.md)
+- [M4 · Layout](m4-layout.md)
+
+## Core, bindings and build
+
+- [Node.js bindings](nodejs-bindings.md)
+- [One C++ core everywhere](one-c-core-everywhere.md)
+- [Rust bindings](rust-bindings.md)
+- [Values in rendered SVG and the pages' script policy](values-in-rendered-svg-and-the-pages-script-policy.md)
+
+## Language
+
+- [A database and a queue are kinds](a-database-and-a-queue-are-kinds.md)
+- [A decoration's look is a block](a-decorations-look-is-a-block.md)
+- [A kind's name is not an id](a-kinds-name-is-not-an-id.md)
+- [A line can be named where an element is](a-line-can-be-named-where-an-element-is.md)
+- [A line says what it means at each end](a-line-says-what-it-means-at-each-end.md)
+- [A port is a child of kind `port`](a-port-is-a-child-of-kind-port.md)
+- [A relationship kind's rule starts with `relationship`](a-relationship-kinds-rule-starts-with-relationship.md)
+- [A renamed word's old spelling is an error](a-renamed-words-old-spelling-is-an-error.md)
+- [A route names its line](a-route-names-its-line.md)
+- [A theme's body is style rules](a-themes-body-is-style-rules.md)
+- [A view picks a library's notation](a-view-picks-a-librarys-notation.md)
+- [Belonging to a group is `in`, and a swimlane group is a lane](belonging-to-a-group-is-in-and-a-swimlane-group-is-a-lane.md)
+- [Connectors are drawn by the view](connectors-are-drawn-by-the-view.md)
+- [DSL consistency fixes that break no file](dsl-consistency-fixes-that-break-no-file.md)
+- [Element kinds from libraries](element-kinds-from-libraries.md)
+- [Kinds carry the rest of their notation](kinds-carry-the-rest-of-their-notation.md)
+- [Kinds carry their notation](kinds-carry-their-notation.md)
+- [Looks live in style rules](looks-live-in-style-rules.md)
+- [Members and references are language](members-and-references-are-language.md)
+- [`name "text"` is a fact or a compartment's line by the kind](name-text-is-a-fact-or-a-compartments-line-by-the-kind.md)
+- [One classifier for tech and the stereotype](one-classifier-for-tech-and-the-stereotype.md)
+- [Relationships have kinds](relationships-have-kinds.md)
+- [Sequence view type](sequence-view-type.md)
+- [Small consistency fixes](small-consistency-fixes.md)
+- [Style rules can say everything](style-rules-can-say-everything.md)
+- [Styles and themes](styles-and-themes.md)
+- [Two stars bring in a view's neighbours](two-stars-bring-in-a-views-neighbours.md)
+
+## Libraries and notations
+
+- [A BPMN lane lists its flow nodes; it does not own them](a-bpmn-lane-lists-its-flow-nodes-it-does-not-own-them.md)
+- [A category set and an exclusive arc are shapes drawn from the lines `in` them](a-category-set-and-an-exclusive-arc-are-shapes-drawn-from-the-lines-in-them.md)
+- [A flowchart's loop and predefined process own their children](a-flowcharts-loop-and-predefined-process-own-their-children.md)
+- [A notation may draw the model's elements in other places](a-notation-may-draw-the-models-elements-in-other-places.md)
+- [draw.io stencils as built-in libraries](drawio-stencils-as-built-in-libraries.md)
+- [ER entities are tables of their attributes](er-entities-are-tables-of-their-attributes.md)
+- [Kinds declare their compartments](kinds-declare-their-compartments.md)
+- [Libraries](libraries.md)
+- [Library kinds declare facts](library-kinds-declare-facts.md)
+- [One BPMN kind per BPMN element, its markers as facts](one-bpmn-kind-per-bpmn-element-its-markers-as-facts.md)
+- [The flowchart library](the-flowchart-library.md)
+- [The uml library covers UML's notation](the-uml-library-covers-umls-notation.md)
+- [UML and BPMN kinds are their libraries'](uml-and-bpmn-kinds-are-their-libraries.md)
+
+## Import and export
+
+- [A draw.io ER page is imported in its notation](a-drawio-er-page-is-imported-in-its-notation.md)
+- [A draw.io flowchart imports as the flowchart library's kinds](a-drawio-flowchart-imports-as-the-flowchart-librarys-kinds.md)
+- [BPMN import and export](bpmn-import-and-export.md)
+- [draw.io import and export](drawio-import-and-export.md)
+- [draw.io's Entity Relation palette is read as the er library](drawios-entity-relation-palette-is-read-as-the-er-library.md)
+- [Imported draw.io kanban boards, labels and fixed ends](imported-drawio-kanban-boards-labels-and-fixed-ends.md)
+- [PlantUML import](plantuml-import.md)
+- [Structurizr import](structurizr-import.md)
+
+## Layout and editing on the canvas
+
+- [More layout algorithms](more-layout-algorithms.md)
+- [Resizing and bend points in fixed views](resizing-and-bend-points-in-fixed-views.md)
+- [Selecting and moving several elements](selecting-and-moving-several-elements.md)
+- [Size and rotation in every view](size-and-rotation-in-every-view.md)
+
+## Apps
+
+- [draw.io editor for Confluence](drawio-editor-for-confluence.md)
+- [ER editor controls](er-editor-controls.md)
+- [Flowchart editor controls](flowchart-editor-controls.md)
+- [Google Drive and OneDrive](google-drive-and-onedrive.md)
+- [The Steps panel edits a scenario line by line](the-steps-panel-edits-a-scenario-line-by-line.md)
+- [UML editor controls](uml-editor-controls.md)
+- [Website and GitHub Pages](website-and-github-pages.md)

@@ -36,6 +36,11 @@ struct Box {
   bool operator==(const Box&) const = default;
 };
 
+/// Whether two boxes overlap; boxes that only touch do not.
+[[nodiscard]] constexpr bool overlaps(const Box& a, const Box& b) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
 /// Whether `inner` lies within `outer`, edges included.
 [[nodiscard]] constexpr bool within(const Box& inner, const Box& outer) {
   return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width &&
@@ -177,6 +182,9 @@ struct LayoutEdge {
   EdgeRouting routing = EdgeRouting::Default;
   /// Where a fixed layout puts the label; elsewhere the engine picks a clear spot.
   std::optional<LabelAnchor> label_anchor = std::nullopt;
+  /// A line drawn by its imported draw.io style: at right angles, a fixed layout bends it through
+  /// its waypoints as draw.io does (each waypoint sets one segment) rather than through each point.
+  bool drawio_bends = false;
   /// The row an end was written on, when `source` or `target` is the table that row is drawn in:
   /// the engine routes to the table, and the line is then carried on to the row's side.
   std::optional<std::string> source_row = std::nullopt;
