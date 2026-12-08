@@ -15,6 +15,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr std::string_view kIndentKey = "format.indent";
+constexpr std::string_view kWrapKey = "format.wrap";
 
 /// An environment variable as a path; empty when unset.
 fs::path env_path(const char* name) {
@@ -107,5 +108,19 @@ int read_indent_size(const fs::path& file) {
 bool write_indent_size(int size, const fs::path& file) {
   return write_setting(file, kIndentKey, std::to_string(size));
 }
+
+const WrapChoice* find_wrap(std::string_view key) {
+  for (const WrapChoice& c : kWrapChoices)
+    if (key == c.key) return &c;
+  return nullptr;
+}
+
+const WrapChoice& read_wrap(const fs::path& file) {
+  auto key = read_setting(file, kWrapKey);
+  const WrapChoice* choice = key ? find_wrap(*key) : nullptr;
+  return choice ? *choice : kWrapChoices[0];
+}
+
+bool write_wrap(const WrapChoice& choice, const fs::path& file) { return write_setting(file, kWrapKey, choice.key); }
 
 }  // namespace dd::host

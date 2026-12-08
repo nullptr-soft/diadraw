@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "diadraw/dsl/syntax.hpp"
@@ -88,7 +89,7 @@ bool spans_lines(std::string_view s, const Piece& p) {
 /// The pieces of the syntax tree's statements that continue a statement begun on an earlier line:
 /// a node (other than the document and skipped input) starts before the piece, on an earlier
 /// line, at the same brace depth, and runs past it.
-std::vector<bool> continuations(std::string_view s, const std::vector<Piece>& pieces,
+std::vector<bool> continuations(std::string_view s, const Tree& tree, const std::vector<Piece>& pieces,
                                 const std::vector<std::size_t>& line_starts) {
   std::vector<bool> out(line_starts.size(), false);
   if (line_starts.empty()) return out;
@@ -104,7 +105,6 @@ std::vector<bool> continuations(std::string_view s, const std::vector<Piece>& pi
   firsts.reserve(line_starts.size());
   for (std::size_t l : line_starts) firsts.push_back(pieces[l].from);
 
-  Tree tree = parse_syntax(s);
   walk(tree.root, [&](const Node& node) {
     if (node.type == NodeType::Error) return false;
     if (node.type == NodeType::Document || node.children.empty()) return true;
@@ -199,19 +199,19 @@ void append_moved(std::string& out, std::string_view text, long shift, Kind kind
   }
 }
 
-}  // namespace
+/// Characters, not bytes, as an editor counts columns (the lexer's, so a no-break space is one).
+std::size_t columns_of(std::string_view text) {
+  return static_cast<std::size_t>(
+      std::count_if(text.begin(), text.end(), [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
+}
 
-std::string format_source(std::string_view source, const FormatOptions& options) {
-  const auto indent_size =
-      static_cast<std::size_t>(std::clamp(options.indent_size, kMinIndentSize, kMaxIndentSize));
-  std::string out;
-  std::string_view s = source;
-  if (s.starts_with(kBom)) {
-    out.append(kBom);
-    s.remove_prefix(kBom.size());
-  }
-  std::vector<Piece> pieces = scan(s);
-  if (pieces.empty()) return out;
+/// No column given: the line is indented by its depth.
+constexpr std::size_t kNoColumn = std::string_view::npos;
+
+/// Lays the pieces out, after `out` (the byte order mark, if any): `columns` gives the indentation
+/// of the lines a wrapped property starts (kNoColumn elsewhere).
+void layout(std::string& out, std::string_view s, const std::vector<Piece>& pieces, const Tree& tree,
+            std::size_t indent_size, const std::vector<std::size_t>& columns) {
   // Line endings follow the output's first line break: blank lines before the first piece go.
   const std::size_t first_break = s.find('\n', pieces.front().from);
   const std::string_view eol = first_break != std::string_view::npos && first_break > 0 && s[first_break - 1] == '\r'
@@ -222,7 +222,7 @@ std::string format_source(std::string_view source, const FormatOptions& options)
   std::vector<std::size_t> line_starts;
   for (std::size_t i = 0; i < pieces.size(); ++i)
     if (i == 0 || pieces[i].breaks > 0) line_starts.push_back(i);
-  const std::vector<bool> continued = continuations(s, pieces, line_starts);
+  const std::vector<bool> continued = continuations(s, tree, pieces, line_starts);
 
   out.reserve(out.size() + s.size() + s.size() / 8);
   auto is_open = [&](const Piece& p) { return is_punct(s, p, "{"); };
@@ -243,14 +243,11 @@ std::string format_source(std::string_view source, const FormatOptions& options)
     std::size_t level = first.depth;
     if (is_close(first) && level > 0) --level;
     if (continued[line]) ++level;
-    const std::size_t indent = level * indent_size;
+    const std::size_t indent = columns[begin] != kNoColumn ? columns[begin] : level * indent_size;
     // Where the line started in the source, to move a block string's lines as far as the line.
     std::size_t source_line = s.rfind('\n', first.from == 0 ? 0 : first.from - 1);
     source_line = first.from == 0 || source_line == std::string_view::npos ? 0 : source_line + 1;
-    // Characters of whitespace (the lexer's, so a no-break space is one), not bytes.
-    std::size_t was_indent = 0;
-    for (std::size_t k = source_line; k < first.from; ++k)
-      if ((static_cast<unsigned char>(s[k]) & 0xC0) != 0x80) ++was_indent;
+    const std::size_t was_indent = columns_of(s.substr(source_line, first.from - source_line));
     const long shift = static_cast<long>(indent) - static_cast<long>(was_indent);
 
     out.append(indent, ' ');
@@ -267,7 +264,7 @@ std::string format_source(std::string_view source, const FormatOptions& options)
         // line break added after it (a `\` in an unclosed string, a cut UTF-8 sequence). Either
         // way the rest of the source stays as it is.
         out.append(s.substr(p.from));
-        return out;
+        return;
       }
       if ((p.kind == Kind::String || p.kind == Kind::BlockComment) && spans_lines(s, p))
         append_moved(out, text, shift, p.kind);
@@ -276,7 +273,228 @@ std::string format_source(std::string_view source, const FormatOptions& options)
     }
   }
   out.append(eol);
+}
+
+// ── Wrapping ─────────────────────────────────────────────────────────────────────────────────
+
+/// The nodes Wrap puts on lines of their own: an element's or a line's properties.
+bool is_property(NodeType type) {
+  switch (type) {
+    case NodeType::Classifier:
+    case NodeType::Shape:
+    case NodeType::Tag:
+    case NodeType::Description:
+    case NodeType::StyleProp:
+    case NodeType::Prop:
+    case NodeType::Multiplicity:
+    case NodeType::On:
+    case NodeType::In:
+    case NodeType::Member:
+    case NodeType::End:
+    case NodeType::Fact: return true;
+    default: return false;
+  }
+}
+
+/// The properties print() always puts on lines of their own, one level in, as they are drawn:
+/// an element's compartment lines and a line's ends. Wrap never joins them to the head. (A
+/// relationship has no compartments: a Member there is a word lowering reads otherwise.)
+bool own_line(NodeType statement, NodeType property) {
+  return property == NodeType::End || (property == NodeType::Member && statement == NodeType::ElementDecl);
+}
+
+/// A statement Wrap lays out again.
+struct Wrapped {
+  std::size_t first = 0;  ///< the piece the statement starts with
+  std::size_t end = 0;    ///< one past its last property's last piece
+  struct Property {
+    std::size_t piece = 0;  ///< the piece it starts with
+    bool alone = false;     ///< on a line of its own whatever the choice (own_line)
+  };
+  std::vector<Property> props;
+  std::uint32_t from = 0;  ///< where the statement starts in the source
+  std::uint32_t to = 0;    ///< where its last property ends
+  std::size_t column = 0;  ///< where a property's line starts when the statement is split
+  std::size_t inset = 0;   ///< where an own_line property's line starts when it is not
+  bool split = false;      ///< one property per line, else the others all on the head's line
+};
+
+/// The element declarations and relationships Wrap lays out again, and how. One is left as it is
+/// when it has no properties, does not start a line, or holds a comment, a string spanning lines,
+/// text that is no token or a parse error before its body.
+std::vector<Wrapped> plan(std::string_view s, const std::vector<Piece>& pieces, const Tree& tree,
+                          std::size_t indent_size, const FormatOptions& options) {
+  std::vector<Wrapped> out;
+  std::vector<std::uint32_t> froms;
+  froms.reserve(pieces.size());
+  for (const auto& p : pieces) froms.push_back(p.from);
+  auto index_at = [&](std::uint32_t offset) {
+    return static_cast<std::size_t>(std::lower_bound(froms.begin(), froms.end(), offset) - froms.begin());
+  };
+  const auto max_width = static_cast<std::size_t>(std::clamp(options.max_width, kMinMaxWidth, kMaxMaxWidth));
+  walk(tree.root, [&](const Node& node) {
+    if (node.type == NodeType::Error) return false;
+    if (node.type != NodeType::ElementDecl && node.type != NodeType::Relationship) return true;
+    Wrapped w;
+    // The `=` after the name, as a piece: the properties line up after it.
+    std::size_t eq = kNoColumn;
+    if (node.children.size() >= 2 && node.children[0].type == NodeType::Name &&
+        node.children[1].type == NodeType::Punct)
+      eq = index_at(node.children[1].from);
+    std::uint32_t to = node.from;
+    for (const auto& c : node.children) {
+      if (c.type == NodeType::ModelBody) break;
+      if (c.type == NodeType::Error) return true;
+      if (is_property(c.type)) {
+        const std::size_t i = index_at(c.from);
+        if (i >= pieces.size() || pieces[i].from != c.from) return true;
+        w.props.push_back({i, own_line(node.type, c.type)});
+      }
+      to = c.to;
+    }
+    if (w.props.empty()) return true;
+    w.first = index_at(node.from);
+    w.end = index_at(to);
+    if (w.first >= pieces.size() || pieces[w.first].from != node.from) return true;
+    if (w.first > 0 && pieces[w.first].breaks == 0) return true;  // not at a line start
+    for (std::size_t i = w.first; i < w.end; ++i) {
+      const Piece& p = pieces[i];
+      if ((p.kind != Kind::Word && p.kind != Kind::Punct && p.kind != Kind::String) || spans_lines(s, p)) return true;
+    }
+    w.from = pieces[w.first].from;
+    w.to = pieces[w.end - 1].to;
+    // The lines the statement makes when it is not split, each as wide as it would come out: the
+    // head's, and one per property that goes on a line of its own, each with the properties after
+    // it up to the next one; the last with a body's ` {` when it follows.
+    const std::size_t indent = pieces[w.first].depth * indent_size;
+    w.inset = indent + indent_size;
+    std::size_t joinable = 0;
+    std::size_t widest = 0;
+    std::size_t width = indent;
+    auto prop = w.props.begin();
+    for (std::size_t i = w.first; i < w.end; ++i) {
+      while (prop != w.props.end() && prop->piece < i) ++prop;
+      const bool starts_line = prop != w.props.end() && prop->piece == i && prop->alone;
+      if (starts_line) {
+        widest = std::max(widest, width);
+        width = w.inset;
+      } else if (i > w.first) {
+        width += gap(s, pieces[i - 1], pieces[i]).size();
+      }
+      if (prop != w.props.end() && prop->piece == i && !prop->alone) ++joinable;
+      width += columns_of(s.substr(pieces[i].from, pieces[i].to - pieces[i].from));
+      if (i == eq) w.column = width + 1;
+    }
+    if (w.end < pieces.size() && pieces[w.end].breaks == 0 && is_punct(s, pieces[w.end], "{")) width += 2;
+    widest = std::max(widest, width);
+    if (eq == kNoColumn) w.column = w.inset;
+    w.split = joinable > 0 && (options.wrap == Wrap::Always ? joinable >= 2 : widest > max_width);
+    out.push_back(std::move(w));
+    return true;
+  });
   return out;
+}
+
+/// A node of the source's tree that the formatted text's tree reads differently.
+struct Span {
+  std::uint32_t from = 0;
+  std::uint32_t to = 0;
+};
+
+bool same(const Node& a, const Node& b) {
+  if (a.type != b.type || a.children.size() != b.children.size()) return false;
+  for (std::size_t i = 0; i < a.children.size(); ++i)
+    if (!same(a.children[i], b.children[i])) return false;
+  return true;
+}
+
+/// Where `b`, parsed from the formatted text, reads differently from `a`, the source's tree: the
+/// deepest nodes of `a` that differ, all of them, in source order. When the two lists of children
+/// differ in length, the children both start and end with are passed over, and the ones between
+/// differ (or, when `a` has none there, the one before the extra ones in `b`, which was cut).
+void differences(const Node& a, const Node& b, std::vector<Span>& out) {
+  if (a.type != b.type) {
+    out.push_back({a.from, a.to});
+    return;
+  }
+  const std::size_t na = a.children.size(), nb = b.children.size();
+  if (na == nb) {
+    for (std::size_t i = 0; i < na; ++i) differences(a.children[i], b.children[i], out);
+    return;
+  }
+  std::size_t lo = 0;
+  while (lo < na && lo < nb && same(a.children[lo], b.children[lo])) ++lo;
+  std::size_t hi = 0;
+  while (hi < na - lo && hi < nb - lo && same(a.children[na - 1 - hi], b.children[nb - 1 - hi])) ++hi;
+  if (lo < na - hi) out.push_back({a.children[lo].from, a.children[na - hi - 1].to});
+  else if (lo > 0) out.push_back({a.children[lo - 1].from, a.children[lo - 1].to});
+  else out.push_back({a.from, a.to});
+}
+
+}  // namespace
+
+std::string format_source(std::string_view source, const FormatOptions& options) {
+  const auto indent_size =
+      static_cast<std::size_t>(std::clamp(options.indent_size, kMinIndentSize, kMaxIndentSize));
+  std::string out;
+  std::string_view s = source;
+  if (s.starts_with(kBom)) {
+    out.append(kBom);
+    s.remove_prefix(kBom.size());
+  }
+  const std::size_t bom = out.size();
+  const std::vector<Piece> pieces = scan(s);
+  if (pieces.empty()) return out;
+  const Tree tree = parse_syntax(s);
+  std::vector<Wrapped> wraps;
+  if (options.wrap != Wrap::Never) wraps = plan(s, pieces, tree, indent_size, options);
+  // Moving a line break can make the parser read a statement differently (a fact's value, an
+  // end's facts and a name at a line's start depend on lines): the formatted text is parsed again,
+  // and every statement that overlaps a node that reads differently keeps its lines. When no
+  // statement overlaps one, or after a few tries, none is wrapped.
+  constexpr int kTries = 4;
+  std::vector<Span> wrong;
+  for (int attempt = 0;; ++attempt) {
+    std::vector<Piece> laid = pieces;
+    std::vector<std::size_t> columns(pieces.size(), kNoColumn);
+    for (const Wrapped& w : wraps) {
+      for (std::size_t i = w.first + 1; i < w.end; ++i) laid[i].breaks = 0;
+      for (const auto& p : w.props) {
+        if (!w.split && !p.alone) continue;
+        laid[p.piece].breaks = 1;
+        columns[p.piece] = w.split ? w.column : w.inset;
+      }
+    }
+    layout(out, s, laid, tree, indent_size, columns);
+    if (wraps.empty()) return out;
+    wrong.clear();
+    differences(tree.root, parse_syntax(std::string_view(out).substr(bom)).root, wrong);
+    if (wrong.empty()) return out;
+    out.resize(bom);
+    if (attempt + 1 >= kTries) {
+      wraps.clear();
+      continue;
+    }
+    // The statements are in source order and do not overlap, so their ends are in order too: the
+    // ones overlapping a span end just before the first that starts after it.
+    std::vector<bool> drop(wraps.size(), false);
+    bool blamed = false;
+    for (const Span& d : wrong) {
+      auto k = static_cast<std::size_t>(
+          std::lower_bound(wraps.begin(), wraps.end(), d.to, [](const Wrapped& w, std::uint32_t at) { return w.from < at; }) -
+          wraps.begin());
+      while (k-- > 0 && wraps[k].to > d.from) drop[k] = blamed = true;
+    }
+    // A difference no statement explains: wrap none.
+    if (!blamed) {
+      wraps.clear();
+      continue;
+    }
+    std::vector<Wrapped> kept;
+    for (std::size_t k = 0; k < wraps.size(); ++k)
+      if (!drop[k]) kept.push_back(std::move(wraps[k]));
+    wraps = std::move(kept);
+  }
 }
 
 }  // namespace dd::dsl

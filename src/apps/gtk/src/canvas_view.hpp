@@ -24,6 +24,8 @@ class CanvasView : public Gtk::Overlay {
   void set_zoom(double zoom);
   [[nodiscard]] double zoom() const { return canvas_.zoom(); }
   void redraw() { area_.queue_draw(); }
+  /// Takes the keyboard focus, as a click on the canvas does.
+  void focus() { area_.grab_focus(); }
 
   // What a pointer does, in canvas coordinates; the gestures and test scripts both call these.
   void press(double x, double y, int clicks, dd::canvas::Modifiers modifiers);

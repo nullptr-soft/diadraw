@@ -7,13 +7,15 @@ or a predefined process holds, and attach comments without typing.
 
 ## Adding a symbol
 
-**Add** in the toolbar lists the built-in kinds (`process`, `decision`, `start`, `end`, …) and
-then **Flowchart**, with the library's kinds grouped as the library groups them: Operations,
-Data and media, Flow control and Annotation. On macOS, Windows and Linux it is a submenu of
-**Add**; in the web app the same entries follow the built-in kinds in the **Add…** list, and are
-in the **Shapes** palette.
+**Add** in the toolbar opens a panel beside the canvas with a picture of each kind: the built-in
+kinds (`process`, `decision`, `start`, `end`, …) under **Basic**, then **Flowchart** with the
+library's kinds grouped as the library groups them: Operations, Data and media, Flow control and
+Annotation. The search at the top of the panel narrows it to the kinds whose name, library or
+group holds what you type, and the panel stays open until you close it or press **Add** again.
+In the web app it also holds the other built-in libraries' shapes and fragments, and draw.io's
+stencils.
 
-Choosing one adds an element of that kind to the view on the canvas. If the document does not
+Clicking one adds an element of that kind to the view on the canvas. If the document does not
 use the flowchart library yet, its `use` line is written at the same time:
 
 ```
@@ -26,8 +28,7 @@ model {
 
 On macOS, Windows and Linux one Undo takes both lines away; in the web app it takes two. The
 `use` gets the alias `fc`, or `fc2`, `fc3`… when an element, a named line, a scenario, a declared
-kind or another library already has that name. The web app's **Shapes** palette writes the same
-`use`. A document that already uses the library keeps its own alias, so with
+kind or another library already has that name. A document that already uses the library keeps its own alias, so with
 `use "flowchart@^1" as f` a new loop is `f.loop`.
 
 To change a step's kind afterwards, pick another one in the inspector's **Kind** field; a line's

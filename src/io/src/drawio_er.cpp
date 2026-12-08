@@ -105,6 +105,11 @@ bool is_plain(const Line& l) {
   return is(*l.style, "endArrow", "none") && (!start || *start == "none" || start->empty());
 }
 
+/// A line drawn without arrowheads, single or double (`shape=link`, which draws none whatever
+/// arrowheads its style names): EER's lines to a specialization circle, double for total
+/// participation.
+bool is_plain_or_double(const Line& l) { return is_plain(l) || is(*l.style, "shape", "link"); }
+
 /// Vertices by id (a later one with the same id wins, as in the importer) and their children.
 struct Tree {
   std::map<std::string_view, const Vertex*, std::less<>> by_id;
@@ -334,6 +339,126 @@ bool is_marked_ellipse(const std::vector<std::string>& names, const Values& styl
          ((font_bits(style) & 4) != 0 || is(style, "shape", "doubleEllipse") || has_name(names, "doubleEllipse"));
 }
 
+/// EER's mark in a specialization circle: `d` disjoint, `o` overlapping, `u` a union (`U`, `∪`).
+std::optional<char> circle_mark(const std::vector<std::string>& names, const Values& style, std::string_view label) {
+  if (!is_ellipse(names, style)) return std::nullopt;
+  const std::string_view mark = js_trim(label);
+  if (mark == "d" || mark == "o") return mark.front();
+  if (mark == "U" || mark == "u" || mark == "∪") return 'u';
+  return std::nullopt;
+}
+std::optional<char> circle_mark(const Vertex& v) { return circle_mark(*v.names, *v.style, v.label); }
+
+/// A specialization circle's lines: to its supertypes above it and its subtypes below it, each
+/// with the box at its other end.
+struct Specialization {
+  char mark = 'd';
+  std::vector<std::pair<std::size_t, const Vertex*>> above, below;  // (line index, box)
+};
+
+/// The specialization `circle` draws (is_er_page says what one is), given the indices of its lines.
+std::optional<Specialization> specialization(const Tree& tree, const Vertex& circle, const std::vector<Line>& lines,
+                                             const std::vector<std::size_t>& at) {
+  const auto mark = circle_mark(circle);
+  if (!mark || !tree.kids(circle.id).empty()) return std::nullopt;
+  Specialization s;
+  s.mark = *mark;
+  const double middle = circle.y + circle.height / 2;
+  for (std::size_t i : at) {
+    const Line& l = lines[i];
+    if (l.source == l.target || !is_plain_or_double(l)) return std::nullopt;
+    const auto other = tree.by_id.find(l.source == circle.id ? l.target : l.source);
+    if (other == tree.by_id.end()) return std::nullopt;
+    const Vertex& box = *other->second;
+    // A plain box: no picture, nothing inside it.
+    if (!is_box(box) || box.label.empty() || box.parent != circle.parent || value_of(*box.style, "image") ||
+        !tree.kids(box.id).empty())
+      return std::nullopt;
+    const double box_middle = box.y + box.height / 2;
+    if (box_middle < middle) s.above.emplace_back(i, &box);
+    else if (box_middle > middle) s.below.emplace_back(i, &box);
+    else return std::nullopt;
+  }
+  const bool ok = s.mark == 'u' ? s.above.size() >= 2 && s.below.size() == 1 : s.above.size() == 1 && !s.below.empty();
+  if (!ok) return std::nullopt;
+  return s;
+}
+
+/// Each vertex's lines, by index.
+std::map<std::string_view, std::vector<std::size_t>, std::less<>> lines_by_end(const std::vector<Line>& lines) {
+  std::map<std::string_view, std::vector<std::size_t>, std::less<>> out;
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    out[lines[i].source].push_back(i);
+    if (lines[i].target != lines[i].source) out[lines[i].target].push_back(i);
+  }
+  return out;
+}
+
+/// The anchor of a box that may be Barker's supertype: an unlabelled box holding one labelled
+/// `mxgraph.er.anchor` (the supertype's name) with nothing inside it; or null.
+const Vertex* anchor_of(const Tree& tree, const Vertex& box) {
+  if (!is_box(box) || !box.label.empty()) return nullptr;
+  const Vertex* anchor = nullptr;
+  for (const Vertex* k : tree.kids(box.id))
+    if (is(*k->style, "shape", "mxgraph.er.anchor")) {
+      if (anchor || k->label.empty() || !tree.kids(k->id).empty()) return nullptr;
+      anchor = k;
+    }
+  return anchor;
+}
+
+/// Barker's supertypes with their subtypes inside them, as draw.io's ER palette draws them, by
+/// the box's id, with their anchors: a box with an anchor (anchor_of) and at least one subtype
+/// besides it, each a labelled box with nothing inside it or such a supertype in turn. Worked out
+/// inside out, without recursion.
+std::map<std::string_view, const Vertex*, std::less<>> barker_supertypes(const Tree& tree,
+                                                                         const std::vector<Vertex>& vertices) {
+  std::map<std::string_view, const Vertex*, std::less<>> out;
+  std::map<std::string_view, bool, std::less<>> known;
+  struct Entry {
+    const Vertex* box;
+    const Vertex* anchor;  // anchor_of(box), never null
+    bool pushed = false;   // its kids are on the stack
+  };
+  for (const auto& root : vertices) {
+    if (tree.by_id.at(root.id) != &root || known.count(root.id)) continue;
+    const Vertex* root_anchor = anchor_of(tree, root);
+    if (!root_anchor) continue;
+    std::vector<Entry> stack{{&root, root_anchor}};
+    std::set<std::string_view, std::less<>> open;
+    while (!stack.empty()) {
+      const auto [v, anchor, pushed] = stack.back();
+      if (known.count(v->id)) {
+        stack.pop_back();
+        continue;
+      }
+      if (!pushed) {
+        stack.back().pushed = true;
+        open.insert(v->id);
+        for (const Vertex* k : tree.kids(v->id))
+          if (k != anchor && !known.count(k->id) && !open.count(k->id))
+            if (const Vertex* a = anchor_of(tree, *k)) stack.push_back({k, a});
+        continue;
+      }
+      bool ok = true, subtypes = false;
+      for (const Vertex* k : tree.kids(v->id)) {
+        if (k == anchor) continue;
+        auto nested = known.find(k->id);  // one still open is a cycle
+        const bool leaf = is_box(*k) && !k->label.empty() && tree.kids(k->id).empty();
+        if (leaf || (nested != known.end() && nested->second))
+          subtypes = true;
+        else
+          ok = false;
+      }
+      known[v->id] = ok && subtypes;
+      if (ok && subtypes) out.emplace(v->id, anchor);
+      open.erase(v->id);
+      stack.pop_back();
+    }
+  }
+  return out;
+}
+
 bool is_er_page(const Tree& tree, const std::vector<Vertex>& vertices, const std::vector<Line>& lines,
                 bool flowchart_symbols) {
   auto certain = [&](const Vertex& v) {
@@ -350,6 +475,36 @@ bool is_er_page(const Tree& tree, const std::vector<Vertex>& vertices, const std
       const auto cells = tree.cells(row->id);
       if (cells.size() >= 2 && !key_facts(cells[0]->label).empty()) return true;
     }
+  }
+  // EER's specialization circle, on a page with nothing of another library's (an org chart's
+  // ellipse with a letter in it is no circle): no swimlane, no picture, and no stencil but the
+  // general palette's plain shapes and the ER palette's.
+  std::map<std::string_view, std::pair<const Vertex*, std::vector<std::size_t>>, std::less<>> circles;
+  if (!flowchart_symbols)
+    for (const auto& v : vertices)
+      if (tree.by_id.at(v.id) == &v && circle_mark(v)) circles[v.id].first = &v;
+  // Not `process`, `parallelogram` or `hexagon`: beside a diamond they make a flowchart page
+  // (drawio_flowchart::is_flowchart_page).
+  static const std::set<std::string_view, std::less<>> kPlain{
+      "ext",       "rect",     "rectangle", "ellipse", "note", "document", "cloud",   "cylinder", "cylinder3",
+      "triangle",  "trapezoid", "card",     "tape",    "callout", "step",  "cube",    "link"};
+  auto foreign = [](const Vertex& v) {
+    for (const auto& n : *v.names)
+      if (n == "swimlane" || n == "image") return true;
+    if (value_of(*v.style, "image")) return true;
+    const std::string* shape = value_of(*v.style, "shape");
+    return shape && !kPlain.count(*shape) && !shape->starts_with("mxgraph.er.");
+  };
+  if (!circles.empty() && std::none_of(vertices.begin(), vertices.end(), foreign)) {
+    // The circles' lines only.
+    for (std::size_t i = 0; i < lines.size(); ++i)
+      for (std::string_view end : {lines[i].source, lines[i].target})
+        if (auto it = circles.find(end); it != circles.end()) {
+          it->second.second.push_back(i);
+          if (lines[i].source == lines[i].target) break;
+        }
+    for (const auto& [id, circle] : circles)
+      if (!circle.second.empty() && specialization(tree, *circle.first, lines, circle.second)) return true;
   }
   // Chen's marked attribute: an underlined or double ellipse whose lines are plain, one of them to
   // a labelled box or a diamond and the others to ellipses (its parts).
@@ -381,14 +536,20 @@ Reading read_page(const Tree& tree, const std::vector<Vertex>& vertices, const s
 
 }  // namespace
 
+bool is_subset_mark(std::string_view label) {
+  label = js_trim(label);
+  return label == "⊂" || label == "⊃";
+}
+
 bool is_er_line(const Values& style) {
   for (const char* key : {"startArrow", "endArrow"})
     if (const std::string* arrow = value_of(style, key); arrow && arrow_multiplicity(*arrow)) return true;
   return false;
 }
 
-bool may_be_er(const std::vector<std::string>& names, const Values& style) {
-  return is_er_vertex(names, style) || is(style, "shape", "table") || is_marked_ellipse(names, style);
+bool may_be_er(const std::vector<std::string>& names, const Values& style, std::string_view label) {
+  return is_er_vertex(names, style) || is(style, "shape", "table") || is_marked_ellipse(names, style) ||
+         circle_mark(names, style, label);
 }
 
 bool is_er_page(const std::vector<Vertex>& vertices, const std::vector<Line>& lines, bool flowchart_symbols) {
@@ -420,11 +581,7 @@ namespace {
 Reading read_page(const Tree& tree, const std::vector<Vertex>& vertices, const std::vector<Line>& lines) {
   const auto& by_id = tree.by_id;
   // Each vertex's lines, by index.
-  std::map<std::string_view, std::vector<std::size_t>, std::less<>> lines_at;
-  for (std::size_t i = 0; i < lines.size(); ++i) {
-    lines_at[lines[i].source].push_back(i);
-    if (lines[i].target != lines[i].source) lines_at[lines[i].target].push_back(i);
-  }
+  const auto lines_at = lines_by_end(lines);
   auto degree = [&](std::string_view id) {
     auto it = lines_at.find(id);
     return it == lines_at.end() ? std::size_t{0} : it->second.size();
@@ -559,6 +716,30 @@ Reading read_page(const Tree& tree, const std::vector<Vertex>& vertices, const s
       nested(v);
     }
   }
+  // Barker's supertypes, named by their anchors, and the subtypes inside them, each beside its
+  // supertype in the model with a subtype line to it.
+  std::vector<std::pair<std::string_view, const Vertex*>> barker;  // the supertypes read, with their anchors
+  for (const auto& [box, anchor] : barker_supertypes(tree, vertices))
+    if (!taken(box)) barker.emplace_back(box, anchor);
+  for (const auto& [box, anchor] : barker) {
+    Shape s = shape("entity");
+    s.name = std::string(js_trim(anchor->label));
+    s.named_by_anchor = true;
+    r.shapes.emplace(std::string(box), std::move(s));
+    r.absorbed.emplace(std::string(anchor->id), std::string(box));
+  }
+  for (const auto& [box, anchor] : barker)
+    for (const Vertex* k : tree.kids(box)) {
+      if (k == anchor) continue;
+      if (auto it = r.shapes.find(k->id); it != r.shapes.end()) {
+        it->second.supertype = std::string(box);
+      } else if (!taken(k->id)) {
+        Shape s = shape("entity");
+        s.supertype = std::string(box);
+        r.shapes.emplace(std::string(k->id), std::move(s));
+      }
+    }
+
   // Chen's boxes: a labelled box joined to something, or holding attributes, and nothing else.
   for (const auto& v : vertices) {
     if (by_id.at(v.id) != &v || taken(v.id) || !is_box(v) || v.label.empty()) continue;
@@ -568,6 +749,56 @@ Reading read_page(const Tree& tree, const std::vector<Vertex>& vertices, const s
     if (degree(v.id) == 0 && kids.empty()) continue;
     r.shapes.emplace(std::string(v.id), shape("entity"));
     nested(v);
+  }
+
+  // EER's specialization circles between entities: a category set of the subtype lines, its
+  // stem the line to the supertype (to the subtype, for a union), double when it is complete.
+  // The discriminator on the stem is the set's name, and a subset mark on a subtype's line says
+  // only that it is one.
+  bool categories = false;
+  for (const auto& v : vertices) {
+    if (by_id.at(v.id) != &v || taken(v.id) || !circle_mark(v)) continue;
+    auto here = lines_at.find(v.id);
+    if (here == lines_at.end()) continue;
+    auto spec = specialization(tree, v, lines, here->second);
+    auto entity = [&](const std::pair<std::size_t, const Vertex*>& end) {
+      auto it = r.shapes.find(end.second->id);
+      return it != r.shapes.end() && it->second.kind == "entity" && !r.lines.count(end.first);
+    };
+    if (!spec || !std::all_of(spec->above.begin(), spec->above.end(), entity) ||
+        !std::all_of(spec->below.begin(), spec->below.end(), entity))
+      continue;
+    const bool is_union = spec->mark == 'u';
+    const auto& stem = is_union ? spec->below.front() : spec->above.front();
+    const auto& members = is_union ? spec->above : spec->below;
+    Shape set = shape("category");
+    // A subset mark is no name (the importer counts it).
+    if (const std::string_view name = js_trim(lines[stem.first].label); !name.empty() && !is_subset_mark(name))
+      set.name = std::string(name);
+    if (spec->mark == 'o') add_fact(set.facts, "overlap", "overlapping");
+    if (is(*lines[stem.first].style, "shape", "link")) add_fact(set.facts, "complete");
+    set.stem = std::string(stem.second->id);
+    r.shapes.emplace(std::string(v.id), std::move(set));
+    r.stems.emplace(stem.first, std::string(v.id));
+    for (const auto& [index, box] : members) {
+      LineReading line;
+      line.kind = "subtype";
+      // From the subtype to the supertype.
+      line.source = std::string(is_union ? stem.second->id : box->id);
+      line.target = std::string(is_union ? box->id : stem.second->id);
+      line.in = std::string(v.id);
+      // Its labels at its ends (the line's own among them, when it sits at one) are its label's.
+      for (const auto* side : {lines[index].source_labels, lines[index].target_labels})
+        if (side)
+          for (const auto& text : *side) {
+            const std::string_view t = js_trim(text);
+            if (t.empty()) continue;
+            if (is_subset_mark(t)) ++line.subset_marks;
+            else line.rest.emplace_back(t);
+          }
+      r.lines.emplace(index, std::move(line));
+    }
+    categories = true;
   }
 
   // Chen's ellipses: a tree of ellipses joined by plain lines (an attribute and its parts, and
@@ -642,7 +873,10 @@ Reading read_page(const Tree& tree, const std::vector<Vertex>& vertices, const s
   {
     auto& ranks = r.ranks;
     auto above = [&](std::string_view id) -> std::optional<std::string_view> {
-      if (auto s = r.shapes.find(id); s != r.shapes.end() && s->second.owner) return std::string_view(*s->second.owner);
+      if (auto s = r.shapes.find(id); s != r.shapes.end()) {
+        if (s->second.owner) return std::string_view(*s->second.owner);
+        if (s->second.stem) return std::string_view(*s->second.stem);
+      }
       auto v = by_id.find(id);
       if (v == by_id.end() || !v->second->parent || !by_id.count(*v->second->parent)) return std::nullopt;
       return *v->second->parent;
@@ -672,7 +906,7 @@ Reading read_page(const Tree& tree, const std::vector<Vertex>& vertices, const s
   auto relation = [](std::string_view k) { return k == "relationship" || k == "associative"; };
   for (std::size_t index = 0; index < lines.size(); ++index) {
     const Line& l = lines[index];
-    if (r.ties.count(index)) continue;
+    if (r.ties.count(index) || r.stems.count(index) || r.lines.count(index)) continue;
     const std::string_view ks = kind_at(l.source), kt = kind_at(l.target);
     const std::string* start = value_of(*l.style, "startArrow");
     const std::string* end = value_of(*l.style, "endArrow");
@@ -739,6 +973,24 @@ Reading read_page(const Tree& tree, const std::vector<Vertex>& vertices, const s
     reading.row_end = ks == "attribute" || kt == "attribute";
     r.lines.emplace(index, std::move(reading));
   }
+
+  // The notation the page is drawn in, where nothing on it is another's: Chen's diamonds, tied
+  // ellipses or EER's circles without a table, a stacked Entity or List, a crow's foot or a line
+  // straight between two entities (which Chen's notation would draw a diamond on); Barker's
+  // nested subtypes without any of Chen's or a table.
+  bool tables = !r.text_attributes.empty(), chen = categories || !r.ties.empty(), crows_feet = false, relates = false;
+  for (const auto& [id, s] : r.shapes) {
+    if (s.kind == "relationship" || s.kind == "associative") chen = true;
+    if (s.row) tables = true;
+  }
+  for (const auto& v : vertices)
+    if (r.shapes.count(v.id) && (is_table(v) || is_stack(*v.names, *v.style))) tables = true;
+  for (const auto& [index, line] : r.lines) {
+    if (line.kind == "relates") relates = true;
+    if (is_er_line(*lines[index].style)) crows_feet = true;
+  }
+  if (chen && !tables && !crows_feet && !relates && barker.empty()) r.notation = "chen";
+  else if (!barker.empty() && !chen && !tables) r.notation = "barker";
   return r;
 }
 

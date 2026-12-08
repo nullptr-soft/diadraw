@@ -1,0 +1,5 @@
+# Wrap Properties: Always puts each of two or more properties on a line of its own, lined up
+# under the kind, and brings a single property back to its head.
+wrap always
+format
+wrap sometimes

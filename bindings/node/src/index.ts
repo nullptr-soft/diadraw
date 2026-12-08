@@ -56,6 +56,7 @@ interface Addon {
     fileName: string,
     format: string,
     keepGeometry: boolean,
+    keepDrawioProperties: boolean,
   ): string;
 }
 
@@ -106,6 +107,8 @@ export interface ImportOptions {
   readonly format?: ImportFormat;
   /** Keep the positions of formats that have them (draw.io, BPMN, Structurizr JSON); true by default. */
   readonly keepGeometry?: boolean;
+  /** draw.io: `drop` leaves out every `drawio.*` property but `drawio.id`; `keep` by default. */
+  readonly drawioProperties?: 'keep' | 'drop';
 }
 
 /** The core's version, e.g. "0.0.6". */
@@ -208,7 +211,16 @@ export function importDiagram(
   fileName: string,
   options?: ImportOptions,
 ): ImportResult {
+  const properties: unknown = options?.drawioProperties;
+  if (properties !== undefined && properties !== 'keep' && properties !== 'drop')
+    throw new TypeError("drawioProperties is 'keep' or 'drop'");
   return JSON.parse(
-    addon.importDiagram(data, fileName, options?.format ?? '', options?.keepGeometry ?? true),
+    addon.importDiagram(
+      data,
+      fileName,
+      options?.format ?? '',
+      options?.keepGeometry ?? true,
+      options?.drawioProperties !== 'drop',
+    ),
   ) as ImportResult;
 }

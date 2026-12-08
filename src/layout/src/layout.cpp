@@ -52,7 +52,15 @@ Measure default_measure() {
   m.node = [](const Element&) { return kDefaultNodeSize; };
   m.edge_label = [](const Relationship& r, const std::optional<std::string>&) -> std::optional<Size> {
     if (!r.label) return std::nullopt;
-    return Size{std::max(20.0, static_cast<double>(utf16_length(*r.label)) * 7), 16};
+    // Each line of a label written over several is measured alone; the box holds them all.
+    std::size_t widest = 0, lines = 0;
+    const std::string_view label = *r.label;
+    for (std::size_t start = 0; start <= label.size(); ++lines) {
+      const std::size_t nl = std::min(label.find('\n', start), label.size());
+      widest = std::max(widest, utf16_length(label.substr(start, nl - start)));
+      start = nl + 1;
+    }
+    return Size{std::max(20.0, static_cast<double>(widest) * 7), 16.0 * static_cast<double>(lines)};
   };
   return m;
 }
@@ -564,6 +572,7 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure) {
                       : routing.empty()                     ? false
                                                             : is_orthogonal(rule_style(*routing_index, r, Style{}));
     if (orthogonal) e.routing = EdgeRouting::Orthogonal;
+    e.drawio_bends = r.style && r.style->find("edgeStyle");  // draw.io's own right angles, not a block's
     // Only the fixed engine places labels where the style says.
     if (fixed) e.label_anchor = label_anchor_of(r.style);
     // A line in a category set runs between the set's circle and its other end, and the stem
@@ -1333,9 +1342,7 @@ Box label_on_route(const std::vector<Point>& points, Size size, const std::vecto
     return Box{(s.a.x + s.b.x) / 2 - size.width / 2, (s.a.y + s.b.y) / 2 - size.height / 2, size.width, size.height};
   };
   auto clear = [&](const Box& l) {
-    return std::none_of(obstacles.begin(), obstacles.end(), [&](const Box& o) {
-      return l.x < o.x + o.width && o.x < l.x + l.width && l.y < o.y + o.height && o.y < l.y + l.height;
-    });
+    return std::none_of(obstacles.begin(), obstacles.end(), [&](const Box& o) { return overlaps(l, o); });
   };
   if (segments.empty()) {
     double px = points.empty() ? 0 : points[0].x;
@@ -1422,6 +1429,176 @@ std::vector<Point> orthogonalize(const std::vector<Point>& points) {
     out.push_back(p);
   }
   return simplify(out);
+}
+
+/// How far a right-angled line runs straight out of a fixed end before it turns (draw.io's jetty).
+constexpr double kPortJetty = 20;
+
+/// The side of its box a fixed end (0..1 of the box) is on: 'w', 'e', 'n' or 's'; 0 for a
+/// corner or a spot inside.
+char side_of(Point2 port) {
+  const bool w = port.x == 0, e = port.x == 1, n = port.y == 0, s = port.y == 1;
+  if ((w || e) == (n || s)) return 0;
+  return w ? 'w' : e ? 'e' : n ? 'n' : 's';
+}
+
+/// Makes a right-angled line meet a fixed end on one side of its box square to that side: when
+/// the segment into `points.back()` (the end at `port`, 0..1 of its box) runs along the side, or comes
+/// from inside the box, the line turns `kPortJetty` out from the side and comes straight in. An
+/// end at a corner, or inside the box, is left as it is.
+void square_to_port(std::vector<Point>& points, Point2 port) {
+  if (points.size() < 2) return;
+  const char side = side_of(port);
+  if (!side) return;  // a corner, or not on a side
+  const bool west = side == 'w', east = side == 'e', north = side == 'n', south = side == 's';
+  const Point end = points.back();
+  const Point prev = points[points.size() - 2];
+  const double nx = west ? -1 : east ? 1 : 0, ny = north ? -1 : south ? 1 : 0;
+  // Already square: the line before the end lies straight out from the side.
+  if (nx != 0 ? prev.y == end.y && (prev.x - end.x) * nx > 0 : prev.x == end.x && (prev.y - end.y) * ny > 0) return;
+  const Point jetty{end.x + nx * kPortJetty, end.y + ny * kPortJetty};
+  points.pop_back();
+  if (nx != 0) points.push_back({jetty.x, prev.y});
+  else points.push_back({prev.x, jetty.y});
+  points.push_back(jetty);
+  points.push_back(end);
+  points = simplify(points);
+}
+
+/// draw.io's right-angled line with no waypoints into a side its `to` fixes, from a box that
+/// faces that side (draw.io's OrthConnector in its simplest case): out of the facing side of
+/// `source` (at `exit` when it is on that side, else its middle), across to halfway, then on
+/// to the end. Nothing when the boxes do not face each other that way.
+std::optional<std::vector<Point>> facing_route(const Box& source, const Box& target, Point2 entry,
+                                               std::optional<Point2> exit) {
+  const char in = side_of(entry);
+  if (!in) return std::nullopt;
+  const char out = in == 'w' ? 'e' : in == 'e' ? 'w' : in == 'n' ? 's' : 'n';
+  if (exit && side_of(*exit) != out) return std::nullopt;
+  const Point end = relative(target, entry);
+  const Point start = exit ? relative(source, *exit)
+                      : out == 'e' ? Point{source.x + source.width, source.y + source.height / 2}
+                      : out == 'w' ? Point{source.x, source.y + source.height / 2}
+                      : out == 's' ? Point{source.x + source.width / 2, source.y + source.height}
+                                   : Point{source.x + source.width / 2, source.y};
+  const bool across = in == 'w' || in == 'e';
+  // The line must run forward, out of one side and into the other.
+  const double gap = across ? end.x - start.x : end.y - start.y;
+  if ((in == 'w' || in == 'n') ? gap <= 0 : gap >= 0) return std::nullopt;
+  const double mid = across ? (start.x + end.x) / 2 : (start.y + end.y) / 2;
+  const std::vector<Point> points = across ? std::vector<Point>{start, {mid, start.y}, {mid, end.y}, end}
+                                           : std::vector<Point>{start, {start.x, mid}, {end.x, mid}, end};
+  return simplify(points);
+}
+
+bool spans_x(const Box& b, double x) { return x >= b.x && x <= b.x + b.width; }
+bool spans_y(const Box& b, double y) { return y >= b.y && y <= b.y + b.height; }
+bool contains(const Box& b, Point p) { return spans_x(b, p.x) && spans_y(b, p.y); }
+
+/// The bends of a right-angled line through waypoints, as draw.io's SegmentConnector puts them
+/// (orthogonalEdgeStyle with waypoints): each waypoint sets the position of one segment, the
+/// segments turn alternately, and whether the first runs horizontally or vertically comes from
+/// where the first waypoint lies against the source (or, failing that, the last against the
+/// target). `p0` and `pe` are fixed ends (a line's `from` and `to`); without one the end floats
+/// on its box. The ends themselves are not in the result.
+std::vector<Point> segment_bends(const Box& source, const Box& target, std::optional<Point> p0, std::optional<Point> pe,
+                                 std::vector<Point> hints) {
+  constexpr double kTol = 1;
+  std::vector<Point> result;
+  result.reserve(hints.size() + 2);
+  auto push = [&](Point p) {
+    if (result.empty() || std::abs(result.back().x - p.x) >= kTol || std::abs(result.back().y - p.y) >= kTol)
+      result.push_back(p);
+  };
+  Point pt = p0 ? *p0 : center(source);
+  if (hints.empty()) return result;
+  // Waypoints within a pixel of a fixed end line up with it.
+  if (p0) {
+    if (std::abs(hints.front().x - p0->x) < kTol) hints.front().x = p0->x;
+    if (std::abs(hints.front().y - p0->y) < kTol) hints.front().y = p0->y;
+  }
+  if (pe) {
+    if (std::abs(hints.back().x - pe->x) < kTol) hints.back().x = pe->x;
+    if (std::abs(hints.back().y - pe->y) < kTol) hints.back().y = pe->y;
+  }
+  Point hint = hints.front();
+  bool horizontal = true;
+  {
+    const Box* term = p0 ? nullptr : &source;
+    std::optional<Point> fixed = p0;
+    Point current = hint;
+    for (int i = 0; i < 2; ++i) {
+      const bool fixed_vert = fixed && fixed->x == current.x;
+      const bool fixed_hoz = fixed && fixed->y == current.y;
+      const bool in_hoz = term && spans_y(*term, current.y);
+      const bool in_vert = term && spans_x(*term, current.x);
+      const bool hoz_chan = fixed_hoz || (!fixed && in_hoz);
+      const bool vert_chan = fixed_vert || (!fixed && in_vert);
+      // A waypoint in both channels of a floating end, or on a fixed end, says nothing: the
+      // other end decides.
+      if (!(i == 0 && ((hoz_chan && vert_chan) || (fixed_vert && fixed_hoz)))) {
+        if (vert_chan || hoz_chan) {
+          horizontal = hoz_chan;
+          if (i == 1) horizontal = hints.size() % 2 == 0 ? hoz_chan : vert_chan;  // worked back from the target
+          break;
+        }
+      }
+      if (i == 1) break;  // both ends asked; the first may have taken the only waypoint
+      term = pe ? nullptr : &target;
+      fixed = pe;
+      current = hints.back();
+      if (fixed_vert && fixed_hoz) hints.erase(hints.begin());
+    }
+  }
+  if (horizontal && ((p0 && p0->y != hint.y) || (!p0 && !spans_y(source, hint.y))))
+    push({pt.x, hint.y});
+  else if (!horizontal &&
+           ((p0 && p0->x != hint.x) || (!p0 && !spans_x(source, hint.x))))
+    push({hint.x, pt.y});
+  auto take = [&](const Point& h) {
+    if (horizontal) pt.y = h.y;
+    else pt.x = h.x;
+  };
+  take(hint);
+  for (const Point& h : hints) {
+    horizontal = !horizontal;
+    hint = h;
+    take(hint);
+    push(pt);
+  }
+  const Point end = pe ? *pe : center(target);
+  if (horizontal && ((pe && pe->y != hint.y) || (!pe && !spans_y(target, hint.y))))
+    push({end.x, hint.y});
+  else if (!horizontal &&
+           ((pe && pe->x != hint.x) || (!pe && !spans_x(target, hint.x))))
+    push({hint.x, end.y});
+  // Bends inside a floating end's box are dropped, all but the first and the last, as draw.io
+  // drops them.
+  if (!p0 && result.size() > 1) {
+    auto keep = std::find_if(result.begin() + 1, result.end(), [&](Point p) { return !contains(source, p); });
+    result.erase(result.begin() + 1, keep);
+  }
+  if (!pe)
+    while (result.size() > 1 && contains(target, result.back())) result.pop_back();
+  // A last bend within a pixel of a fixed end is the end, and the bend before it lines up with it.
+  if (pe && !result.empty() && std::abs(pe->x - result.back().x) <= kTol && std::abs(pe->y - result.back().y) <= kTol) {
+    result.pop_back();
+    if (!result.empty()) {
+      if (std::abs(result.back().x - pe->x) < kTol) result.back().x = pe->x;
+      if (std::abs(result.back().y - pe->y) < kTol) result.back().y = pe->y;
+    }
+  }
+  return result;
+}
+
+/// Where a right-angled line leaves a floating end towards `next`, as draw.io's orthogonal
+/// perimeters put it: straight above, below or beside `next` when the box spans it, else towards
+/// its centre. On the box's edge; clip_to_outlines carries it on to a round outline.
+Point orthogonal_end(const Box& b, Point next) {
+  const Point c = center(b);
+  if (spans_x(b, next.x) && !spans_y(b, next.y)) return {next.x, next.y < c.y ? b.y : b.y + b.height};
+  if (spans_y(b, next.y) && !spans_x(b, next.x)) return {next.x < c.x ? b.x : b.x + b.width, next.y};
+  return boundary_point(b, next);
 }
 
 }  // namespace
@@ -1545,6 +1722,21 @@ Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
     if (route)
       for (const auto& p : route->points) via.push_back({p.x, p.y});
     std::vector<Point> points;
+    // A right-angled line meets a side it is fixed to square to it, at either end.
+    auto square_ends = [&](std::vector<Point>& line) {
+      if (route && route->entry) square_to_port(line, *route->entry);
+      if (route && route->exit) {
+        std::ranges::reverse(line);
+        square_to_port(line, *route->exit);
+        std::ranges::reverse(line);
+      }
+    };
+    // An imported right-angled line with no waypoints into a side, bent halfway as draw.io bends
+    // it when its boxes face each other.
+    auto facing_line = e.routing == EdgeRouting::Orthogonal && e.drawio_bends && via.empty() && route &&
+                                route->entry && turn(e.source) == 0 && turn(e.target) == 0
+                            ? facing_route(*s, *t, *route->entry, route->exit)
+                            : std::nullopt;
     if ((e.routing == EdgeRouting::Orthogonal || on_limit) && via.empty() && !(route && route->exit) &&
         !(route && route->entry)) {
       const Box sb = rotated_bounds(*s, turn(e.source)), tb = rotated_bounds(*t, turn(e.target));
@@ -1557,6 +1749,22 @@ Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
         obstacles.push_back(o);
       }
       points = route_line(e, sb, tb, obstacles);
+    } else if (facing_line) {
+      // An imported right-angled line with no waypoints, between two boxes that face each other.
+      points = std::move(*facing_line);
+    } else if (e.routing == EdgeRouting::Orthogonal && e.drawio_bends && !via.empty() && turn(e.source) == 0 &&
+               turn(e.target) == 0) {
+      // An imported line at right angles through waypoints, bent as draw.io bends it. Other lines
+      // pass through each of theirs (docs/guide/fixed-views.md), as the canvas writes them.
+      std::optional<Point> p0, pe;
+      if (route && route->exit) p0 = relative(*s, *route->exit);
+      if (route && route->entry) pe = relative(*t, *route->entry);
+      std::vector<Point> bends = segment_bends(*s, *t, p0, pe, std::move(via));
+      points.push_back(p0 ? *p0 : orthogonal_end(*s, bends.empty() ? (pe ? *pe : center(*t)) : bends.front()));
+      points.insert(points.end(), bends.begin(), bends.end());
+      points.push_back(pe ? *pe : orthogonal_end(*t, bends.empty() ? points.front() : bends.back()));
+      points = orthogonalize(points);
+      square_ends(points);
     } else {
       // On a turned box, `from` and `to` turn with it, and lines meet its turned outline.
       double ts = turn(e.source), tt = turn(e.target);
@@ -1567,7 +1775,10 @@ Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
       points.push_back(start);
       points.insert(points.end(), via.begin(), via.end());
       points.push_back(end);
-      if (e.routing == EdgeRouting::Orthogonal) points = orthogonalize(points);
+      if (e.routing == EdgeRouting::Orthogonal) {
+        points = orthogonalize(points);
+        if (ts == 0 && tt == 0) square_ends(points);
+      }
     }
     EdgeRoute r;
     if (e.label) r.label = e.label_anchor ? label_at(points, *e.label, *e.label_anchor) : label_on_route(points, *e.label);
@@ -1925,8 +2136,7 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
         std::vector<Box> obstacles;
         if (limit) obstacles.push_back(limit->owner);
         for (const Box& b : *leaves)
-          if (b.x < window.x + window.width && window.x < b.x + b.width && b.y < window.y + window.height &&
-              window.y < b.y + b.height && (from || !(b == *source)) && (to || !(b == *target)))
+          if (overlaps(b, window) && (from || !(b == *source)) && (to || !(b == *target)))
             obstacles.push_back(b);
         const Box a = from ? Box{from->end.x, from->end.y, 0, 0} : *source;
         const Box b = to ? Box{to->end.x, to->end.y, 0, 0} : *target;
@@ -2049,10 +2259,6 @@ void place_rows(Geometry& g, const LayoutGraph& graph, const std::vector<LayoutH
 constexpr double kDecorationGap = 24;
 constexpr double kBoxPadding = 16;
 constexpr double kBoxHeader = 20;
-
-bool overlaps(const Box& a, const Box& b) {
-  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-}
 
 /// Rough size without a renderer: 7 px a character, 16 px a line.
 Size estimate(const Decoration& d) {

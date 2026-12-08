@@ -64,7 +64,7 @@ print(imported["report"])                                 # what could not be ca
 | `print_model(model)` | a model dict as DiaDraw source |
 | `update_source(source, operation)` | applies an operation to the text, keeping the rest as written: `{source, model, minimal, diagnostics}` |
 | `render(document, view=None, *, format="svg", scale=2.0, background=None, file="")` | `str` for `svg`, `drawio` and `bpmn`; `bytes` for `png` and `pdf`. `scale` (PNG only) is above 0 and at most 8; `background` is `#rgb` or `#rrggbb` |
-| `import_diagram(data, format=None, *, file_name="", keep_geometry=True)` | `{source, model, report}`; the format is guessed from `file_name` and the data when not given |
+| `import_diagram(data, format=None, *, file_name="", keep_geometry=True, keep_drawio_properties=True)` | `{source, model, report}`; the format is guessed from `file_name` and the data when not given; `keep_drawio_properties=False` leaves out the `drawio.*` properties but `drawio.id`; the source has its style blocks last |
 | `highlight(text)` | syntax tokens `(start, end, kind)` |
 | `Document` | a model with undo: `from_source`, `from_model`, `apply`, `undo`, `redo`, `model`, `views`, `resolve_view`, `to_source` |
 

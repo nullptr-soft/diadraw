@@ -50,6 +50,8 @@ Au relâchement, la `route` de la ligne énumère tous ses points de passage dan
   route writes via 380, 90 380, 150
 ```
 
+Une ligne à angles droits rejoint à angle droit le côté où son `from` ou son `to` la fixe : si son dernier coude la faisait arriver le long de ce côté (après le déplacement du bloc, par exemple), elle tourne à 20 pixels du côté et entre tout droit. Sur un bloc pivoté, les extrémités restent où la route les met.
+
 Tout `from` ou `to` déjà présent sur la route (les points où la ligne quitte un bloc et entre dans l’autre) est conservé. Une route sans point de passage, ni `from`, ni `to` est supprimée, et la ligne redevient droite.
 
 Le tracé d’une relation sans nom la désigne par ses extrémités, par exemple `route web -> db`, avec `#2` pour la seconde de deux lignes entre elles. Reconnecter ou supprimer une ligne sur le canevas, ou la rendre unidirectionnelle ou bidirectionnelle, réécrit les routes dont le numéro change, mais si vous changez les extrémités à la main ou réordonnez des lignes parallèles, la route peut cesser de s’appliquer ou passer sur une autre ligne : [nommez la relation](relationships.md#quand-nommer-une-relation) si vous tracez sa ligne à la main : `writes = web -> db`.

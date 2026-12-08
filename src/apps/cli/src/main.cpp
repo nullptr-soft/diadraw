@@ -32,9 +32,14 @@ Commands:
   check <file.draw>                Report syntax and model errors
   format <file.draw> [--write]     Print the file in canonical form
   import <file> [-o out.draw] [--from mermaid|plantuml|structurizr|drawio|bpmn] [--geometry keep|drop]
+         [--drawio-properties keep|drop]
                                    Convert a Mermaid, PlantUML, Structurizr, draw.io or BPMN file
                                    (.drawio, .xml, .drawio.svg, .drawio.png, .bpmn); draw.io pages
                                    and BPMN diagrams keep their positions unless --geometry drop
+                                   (a draw.io page of only a sequence diagram is a scenario
+                                   either way);
+                                   --drawio-properties drop leaves out every drawio.* property but
+                                   drawio.id. Style blocks come last
   lib <init|build|pack|add|install|list>
                                    Shape libraries; see diadraw lib --help
   lsp                              Run the language server on stdin and stdout
@@ -64,7 +69,8 @@ struct Args {
 std::optional<Args> parse_args(int argc, char** argv, std::string& error) {
   static const std::set<std::string, std::less<>> kBooleans{"help", "version", "write"};
   static const std::set<std::string, std::less<>> kStrings{"output", "view", "from", "geometry", "name",
-                                                           "range", "drawio", "set", "scale"};
+                                                           "range", "drawio", "set", "scale",
+                                                           "drawio-properties"};
   static const std::map<char, std::string> kShort{{'h', "help"}, {'v', "version"}, {'o', "output"}};
   Args args;
   for (int i = 1; i < argc; ++i) {
@@ -123,7 +129,13 @@ int import_command(const std::string& file, const std::string& source, const Arg
               << "; pass --from mermaid|plantuml|structurizr|drawio|bpmn\n";
     return 2;
   }
-  auto result = dd::host::import_text(source, *format, file, args.get("geometry") != "drop");
+  const auto properties = args.get("drawio-properties");
+  if (properties && *properties != "keep" && *properties != "drop") {
+    std::cerr << "import: --drawio-properties is keep or drop\n";
+    return 2;
+  }
+  auto result = dd::host::import_text(source, *format, file, args.get("geometry") != "drop",
+                                      !properties || *properties != "drop");
   if (!result) {
     std::cerr << "import: " << result.error().message << "\n";
     return 1;
@@ -131,7 +143,7 @@ int import_command(const std::string& file, const std::string& source, const Arg
   for (const auto& d : result->report.dropped)
     std::cerr << file << (d.line ? ":" + std::to_string(*d.line) : "") << ": dropped: " << d.message << "\n";
   for (const auto& note : result->report.notes) std::cerr << file << ": note: " << note << "\n";
-  std::string text = dd::dsl::print(result->model);
+  std::string text = dd::host::print_imported(result->model);
   if (auto out = args.get("output")) return write_file(*out, text) ? 0 : 1;
   std::cout << text;
   return 0;

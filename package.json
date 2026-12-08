@@ -16,7 +16,7 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "lint": "eslint . && prettier --check . && node tools/check-version.mjs && node tools/gen/credits.mjs --check",
+    "lint": "eslint . && prettier --check . && node tools/check-version.mjs && node tools/check-decisions.mjs && node tools/gen/credits.mjs --check",
     "version:sync": "node tools/check-version.mjs --write",
     "version:bump": "node tools/bump-version.mjs",
     "format": "prettier --write .",

@@ -42,7 +42,7 @@ body:
     id: version
     attributes:
       label: DiaDraw version
-      placeholder: '0.0.10'
+      placeholder: '0.0.12'
   - type: input
     id: os
     attributes:

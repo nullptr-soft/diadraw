@@ -1,6 +1,7 @@
 import type { DiaDraw, LibraryInfo, Model, PaletteItem } from '@diadraw/wasm';
 import type { DrawioIndex } from './drawio';
 import { drawioAlias, drawioIndex, loadDrawioSet } from './drawio';
+import { ADD_PORT, BASIC_KINDS, iconSource, iconSvg } from './add-menu';
 
 /** The library an item comes from, as a `use` line names it. */
 export interface PaletteLibrary {
@@ -11,6 +12,11 @@ export interface PaletteLibrary {
 export interface InsertDetail {
   readonly item: PaletteItem;
   readonly library: PaletteLibrary;
+}
+
+/** A Basic entry was clicked: a built-in kind (`process`), or ADD_PORT for a port. */
+export interface AddDetail {
+  readonly kind: string;
 }
 
 /** The default alias of a library, as the core derives it. */
@@ -39,14 +45,18 @@ const escape = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
 /**
- * `<dd-palette>`: shapes, composites and fragments of the built-in libraries, grouped by library
- * and category, then draw.io's stencil sets (restricted), loaded when opened. Clicking an item
- * fires `dd-insert` with the item and its library.
+ * `<dd-palette>`, the Add panel: the built-in kinds and a port under Basic, then the kinds, shapes,
+ * composites and fragments of the built-in libraries, grouped by library and category, then
+ * draw.io's stencil sets (restricted), loaded when opened. Clicking a Basic entry fires `dd-add`
+ * with its kind; clicking any other item fires `dd-insert` with the item and its library.
  */
 export class ShapePalette extends HTMLElement {
   #dd: DiaDraw | undefined;
   #query = '';
   #builtin: PaletteItem[] = [];
+  /** The Basic kinds' pictures, drawn by the core as the canvas draws them, by kind. */
+  #basicIcons = new Map<string, string>();
+  #basicShown = true;
   #libraries = new Map<string, PaletteLibrary>();
   #index: DrawioIndex | undefined;
   /** Items of opened draw.io sets, by set name. */
@@ -59,6 +69,18 @@ export class ShapePalette extends HTMLElement {
     for (const l of builtins) this.#libraries.set(defaultAlias(l.name), l);
     const palette = dd.palette(using(builtins.map((l) => ({ ...l, alias: defaultAlias(l.name) }))));
     this.#builtin = [...palette.items];
+    for (const kind of BASIC_KINDS) {
+      const session = dd.createSession(iconSource(kind));
+      try {
+        const view = session.state().views[0];
+        const icon = view && iconSvg(session.render(view.id));
+        if (icon) this.#basicIcons.set(kind, icon);
+      } catch {
+        // A kind that does not lay out keeps a plain square.
+      } finally {
+        session.dispose();
+      }
+    }
     void drawioIndex(dd).then((index) => {
       this.#index = index;
       this.#renderSets();
@@ -69,12 +91,13 @@ export class ShapePalette extends HTMLElement {
   connectedCallback(): void {
     this.classList.add('palette');
     this.setAttribute('role', 'complementary');
-    this.setAttribute('aria-label', 'Shape palette');
+    this.setAttribute('aria-label', 'Add panel');
     this.innerHTML = `
       <div class="palette-head">
-        <input type="search" placeholder="Search shapes…" aria-label="Search shapes">
-        <button type="button" data-close aria-label="Close palette">×</button>
+        <input type="search" placeholder="Search kinds and shapes…" aria-label="Search kinds and shapes">
+        <button type="button" data-close aria-label="Close the Add panel" title="Close the Add panel">×</button>
       </div>
+      <div class="palette-basic"></div>
       <div class="palette-builtin"></div>
       <div class="palette-sets"></div>`;
     this.querySelector('input')!.addEventListener('input', (e) => {
@@ -85,6 +108,16 @@ export class ShapePalette extends HTMLElement {
       this.dispatchEvent(new CustomEvent('dd-close', { bubbles: true })),
     );
     this.addEventListener('click', (e) => {
+      const basic = (e.target as Element).closest<HTMLElement>('[data-add]');
+      if (basic) {
+        this.dispatchEvent(
+          new CustomEvent<AddDetail>('dd-add', {
+            bubbles: true,
+            detail: { kind: basic.dataset.add! },
+          }),
+        );
+        return;
+      }
       const button = (e.target as Element).closest<HTMLElement>('[data-ref]');
       if (!button) return;
       const set = button.dataset.set;
@@ -127,7 +160,40 @@ export class ShapePalette extends HTMLElement {
     return `<button type="button" class="palette-item" title="${escape(title)}" data-ref="${escape(`${item.type}:${item.ref}`)}"${set ? ` data-set="${escape(set)}"` : ''}>${icon}<span>${escape(item.label)}</span></button>`;
   }
 
+  /** Basic: the built-in kinds, then a port on the selected element. */
+  #renderBasic(): void {
+    const container = this.querySelector('.palette-basic');
+    if (!container) return;
+    const q = this.#query;
+    const entries = [
+      ...BASIC_KINDS.map((kind) => ({
+        kind,
+        label: kind,
+        title: `${kind}\nkind ${kind}`,
+        icon: this.#basicIcons.get(kind),
+      })),
+      {
+        kind: ADD_PORT,
+        label: 'Port',
+        title: 'Port\nA port on the selected element, drawn on its edge',
+        icon: undefined,
+      },
+    ].filter((e) => !q || e.label.toLowerCase().includes(q) || 'basic'.includes(q));
+    this.#basicShown = entries.length > 0;
+    container.innerHTML = entries.length
+      ? `<section><h2>Basic</h2><div class="palette-grid">${entries
+          .map(
+            (e) =>
+              `<button type="button" class="palette-item" title="${escape(e.title)}" data-add="${escape(e.kind)}">${
+                e.icon ?? '<span class="palette-icon palette-icon-text">□</span>'
+              }<span>${escape(e.label)}</span></button>`,
+          )
+          .join('')}</div></section>`
+      : '';
+  }
+
   #render(): void {
+    this.#renderBasic();
     const groups = new Map<string, PaletteItem[]>();
     for (const i of this.#builtin.filter(this.#matches)) {
       const key = `${i.library} · ${i.category}`;
@@ -152,9 +218,9 @@ export class ShapePalette extends HTMLElement {
     const sets = index?.sets.filter((s) => !q || s.name.includes(q) || s.source.includes(q)) ?? [];
     if (!index || sets.length === 0) {
       container.innerHTML =
-        this.#builtin.some(this.#matches) || !q
+        this.#builtin.some(this.#matches) || this.#basicShown || !q
           ? ''
-          : '<p class="palette-empty">No shapes match.</p>';
+          : '<p class="palette-empty">Nothing matches.</p>';
       return;
     }
     container.innerHTML = `<section>

@@ -18,7 +18,7 @@ const std::string kSource = "// Orders\nmodel {\nshop = system \"Shop\" {\n     
 TEST(DocumentFormat, ReindentsInOneEditAndKeepsComments) {
   Document doc(kSource, "test.draw");
   doc.refresh();
-  auto change = doc.format(4);
+  auto change = doc.format({4});
   ASSERT_TRUE(change.ok()) << change.error().message;
   ASSERT_TRUE(change->has_value());
   ASSERT_EQ((*change)->edits.size(), 1u);
@@ -34,8 +34,8 @@ TEST(DocumentFormat, ReindentsInOneEditAndKeepsComments) {
 
 TEST(DocumentFormat, NothingWhenAlreadyFormatted) {
   Document doc(kSource, "test.draw");
-  ASSERT_TRUE(doc.format(2).ok());
-  auto again = doc.format(2);
+  ASSERT_TRUE(doc.format({2}).ok());
+  auto again = doc.format({2});
   ASSERT_TRUE(again.ok());
   EXPECT_FALSE(again->has_value());
 }
@@ -43,7 +43,7 @@ TEST(DocumentFormat, NothingWhenAlreadyFormatted) {
 TEST(DocumentFormat, EditsEndOnWholeCharacters) {
   const std::string source = "model {\n a = process \"Café\"\n b = process \"Ölçü\"\n}\n";
   Document doc(source, "test.draw");
-  auto change = doc.format(2);
+  auto change = doc.format({2});
   ASSERT_TRUE(change.ok() && change->has_value());
   EXPECT_EQ(dsl::apply_edits(source, (*change)->edits), "model {\n  a = process \"Café\"\n  b = process \"Ölçü\"\n}\n");
 }

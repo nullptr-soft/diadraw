@@ -52,10 +52,6 @@ std::vector<std::string> messages(const ParseResult& r) {
 
 const View& checkout(const ParseResult& r) { return *r.model.views.find("checkout"); }
 
-bool overlaps(const Box& a, const Box& b) {
-  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-}
-
 Geometry lay_out(const Model& model, const char* view) {
   auto resolved = test::ok(resolve_view(model, view));
   return test::ok(layout(resolved, create_measure()));

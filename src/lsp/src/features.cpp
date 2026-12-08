@@ -24,37 +24,152 @@ using js::Regex;
 namespace {
 
 const std::vector<std::string>& kKinds = dd::builtin_kinds();
-const std::vector<std::string> kShapes{"cylinder", "person", "queue", "note", "decision", "stadium", "circle", "hexagon"};
+// The completion word lists from here to kRelationshipStyleKeys are one entry per line, in byte
+// (ASCII) order, so that pull requests adding different words do not touch the same lines. The
+// server sends no sortText; VS Code and CodeMirror sort completions themselves.
+const std::vector<std::string> kShapes{
+    "circle",
+    "cylinder",
+    "decision",
+    "hexagon",
+    "note",
+    "person",
+    "queue",
+    "stadium",
+};
 const std::vector<std::string> kAlgorithms(std::begin(dd::kLayoutAlgorithms), std::end(dd::kLayoutAlgorithms));
-const std::vector<std::string> kDirections{"right", "down", "left", "up"};
-const std::vector<std::string> kModelKeywords{"group"};
-const std::vector<std::string> kPropertyKeywords{"classifier", "shape", "tag", "description", "style", "prop", "on", "in"};
+const std::vector<std::string> kDirections{
+    "down",
+    "left",
+    "right",
+    "up",
+};
+const std::vector<std::string> kModelKeywords{
+    "group",
+};
+const std::vector<std::string> kPropertyKeywords{
+    "classifier",
+    "description",
+    "in",
+    "on",
+    "prop",
+    "shape",
+    "style",
+    "tag",
+};
 // A line's clauses: no description, shape, compartments or `on`, and its ends and groups.
-const std::vector<std::string> kLineKeywords{"classifier", "tag", "style", "prop", "source", "target", "in"};
+const std::vector<std::string> kLineKeywords{
+    "classifier",
+    "in",
+    "prop",
+    "source",
+    "style",
+    "tag",
+    "target",
+};
 // What an end clause (`source "order" …`) says about its end.
-const std::vector<std::string> kEndFacts{"multiplicity", "navigable", "not navigable", "composite",
-                                         "shared",       "owned",     "qualifier"};
-const std::vector<std::string> kViewKeywords{"include", "exclude", "layout", "pin",    "align",
-                                             "order",   "route",   "autonumber", "theme",
-                                             "notation", "note",    "text",    "box",     "size",  "rotate",
-                                             "connector"};
+const std::vector<std::string> kEndFacts{
+    "composite",
+    "multiplicity",
+    "navigable",
+    "not navigable",
+    "owned",
+    "qualifier",
+    "shared",
+};
+const std::vector<std::string> kViewKeywords{
+    "align",
+    "autonumber",
+    "box",
+    "connector",
+    "exclude",
+    "include",
+    "layout",
+    "notation",
+    "note",
+    "order",
+    "pin",
+    "rotate",
+    "route",
+    "size",
+    "text",
+    "theme",
+};
 // What starts a step of a scenario, besides a message.
-const std::vector<std::string> kStepKeywords{"activate", "deactivate", "note", "divider", "delay", "ref", "alt",
-                                             "opt",      "loop",       "par",  "critical", "break", "group",
-                                             "seq",      "strict",     "neg",  "assert",   "ignore", "consider",
-                                             "destroy",  "coregion",   "continuation", "invariant", "time",
-                                             "duration"};
-const std::vector<std::string> kTopKeywords{"use", "theme", "kind", "style", "model", "view"};
+const std::vector<std::string> kStepKeywords{
+    "activate",
+    "alt",
+    "assert",
+    "break",
+    "consider",
+    "continuation",
+    "coregion",
+    "critical",
+    "deactivate",
+    "delay",
+    "destroy",
+    "divider",
+    "duration",
+    "group",
+    "ignore",
+    "invariant",
+    "loop",
+    "neg",
+    "note",
+    "opt",
+    "par",
+    "ref",
+    "seq",
+    "strict",
+    "time",
+};
+const std::vector<std::string> kTopKeywords{
+    "kind",
+    "model",
+    "style",
+    "theme",
+    "use",
+    "view",
+};
 // The keys completion offers in an element's style block: the common ones. dd::element_style_keys()
 // also lists the keys that imports and notations set (`lineFontStyles`, `tabWidth`, …), too many to
-// offer; this list is dd::decoration_style_keys(), `double` and a port's `side`.
-const std::vector<std::string> kElementStyleKeys{"fill",     "stroke",    "strokeWidth", "dashed",    "dashPattern",
-                                                 "rounded",  "double",    "opacity",     "fontColor", "fontSize",
-                                                 "fontStyle", "bold",     "italic",      "align",     "verticalAlign",
-                                                 "side"};
+// offer; this list is dd::decoration_style_keys(), `double`, `fontFamily` and a port's `side`.
+const std::vector<std::string> kElementStyleKeys{
+    "align",
+    "bold",
+    "dashPattern",
+    "dashed",
+    "double",
+    "fill",
+    "fontColor",
+    "fontFamily",
+    "fontSize",
+    "fontStyle",
+    "italic",
+    "opacity",
+    "rounded",
+    "side",
+    "stroke",
+    "strokeWidth",
+    "verticalAlign",
+};
 const std::vector<std::string> kRelationshipStyleKeys{
-    "stroke",   "strokeWidth", "dashed",  "dashPattern", "double",    "curved",   "rounded",
-    "edgeStyle", "startArrow", "endArrow", "startFill",  "endFill",   "fontColor", "fontSize"};
+    "curved",
+    "dashPattern",
+    "dashed",
+    "double",
+    "edgeStyle",
+    "endArrow",
+    "endFill",
+    "fontColor",
+    "fontFamily",
+    "fontSize",
+    "rounded",
+    "startArrow",
+    "startFill",
+    "stroke",
+    "strokeWidth",
+};
 
 constexpr auto kEnds = std::to_array<std::string_view>({
     "classic",    "block",     "open",        "async",  "openAsync",   "doubleBlock",  "diamond",

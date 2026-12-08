@@ -236,7 +236,7 @@ char* dd_import_json(const char* data, const char* file, const char* format, int
       return nullptr;
     }
     dd::Json json = dd::io::to_json(*result);
-    json.set("source", dd::Json(dd::dsl::print(result->model)));
+    json.set("source", dd::Json(dd::host::print_imported(result->model)));
     return hand_over(json.dump(), error);
   });
 }

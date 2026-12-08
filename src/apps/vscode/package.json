@@ -2,7 +2,7 @@
   "name": "diadraw-vscode",
   "displayName": "DiaDraw",
   "description": "DiaDraw diagrams as code: highlighting, diagnostics, outline, go to definition, completion and a live preview, all from the DiaDraw core compiled to WebAssembly.",
-  "version": "0.0.10",
+  "version": "0.0.12",
   "publisher": "diadraw",
   "private": true,
   "license": "MIT",

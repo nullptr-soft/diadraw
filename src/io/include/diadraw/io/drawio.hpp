@@ -44,7 +44,14 @@ struct DrawioOptions {
   /// and its compressed pages together. Pages past it are dropped with a message; a file that
   /// passes it alone imports nothing and says why.
   std::size_t max_inflated = kMaxInflatedSize;
+  /// Keep the `drawio.*` properties the export reads back (draw.io's own style string, HTML
+  /// label, layer, anchors and the like). Off, every item keeps only `drawio.id`, the marker
+  /// that it is drawn with draw.io's look (keeps_inline_look); the cell's own data stays.
+  bool keep_properties = true;
 };
+
+/// Takes the `drawio.*` properties other than `drawio.id` off every element and line.
+void drop_drawio_properties(Model& model);
 
 /// The draw.io XML in a file of any supported form (plain, compressed, `.drawio.svg`,
 /// `.drawio.png`), or the reason there is none.
@@ -116,6 +123,9 @@ struct DrawioPage {
   /// Drawn in its libraries' own drawing, whatever its view's `notation`: one that draws other
   /// elements and lines than the model's (draw_in_notation) cannot be written as the model's.
   bool own_drawing = false;
+  /// A view of a scenario (Geometry::sequence): its lifelines, bars, messages, destructions,
+  /// frames, notes and refs, written as draw.io draws a UML sequence diagram.
+  std::optional<SequenceGeometry> sequence = {};
 };
 
 /// Exports views as a draw.io file, one page per view (a port of drawio-export.ts). Elements and

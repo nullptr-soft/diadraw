@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   changeBetween,
   DEFAULT_INDENT_SIZE,
+  DEFAULT_WRAP,
   readIndentSize,
+  readWrap,
+  WRAP_CHOICES,
   writeIndentSize,
+  writeWrap,
 } from './format-settings';
 
 function memory(): Pick<Storage, 'getItem' | 'setItem'> {
@@ -36,6 +40,19 @@ describe('format settings', () => {
     };
     expect(readIndentSize(broken)).toBe(DEFAULT_INDENT_SIZE);
     expect(() => writeIndentSize(4, broken)).not.toThrow();
+  });
+});
+
+describe('wrap setting', () => {
+  it('starts at Never, is remembered and ignores a bad value', () => {
+    const s = memory();
+    expect(readWrap(s)).toBe(DEFAULT_WRAP);
+    expect(DEFAULT_WRAP.wrap).toBe('never');
+    writeWrap(WRAP_CHOICES[2], s);
+    expect(readWrap(s)).toMatchObject({ wrap: 'long', maxWidth: 100 });
+    s.setItem('diadraw.format.wrap', 'sometimes');
+    expect(readWrap(s)).toBe(DEFAULT_WRAP);
+    expect(readWrap(undefined)).toBe(DEFAULT_WRAP);
   });
 });
 

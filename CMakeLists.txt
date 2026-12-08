@@ -139,68 +139,13 @@ endif()
 # ── Tests ───────────────────────────────────────────────────────────────────────────────────────
 if(DIADRAW_BUILD_TESTS)
   enable_testing()
-  add_executable(diadraw_tests
-    src/base/tests/json_test.cpp
-    src/base/tests/js_regex_test.cpp
-    src/base/tests/text_test.cpp
-    src/base/tests/ordered_map_test.cpp
-    src/dsl/tests/highlight_test.cpp
-    src/dsl/tests/format_test.cpp
-    src/dsl/tests/own_style_test.cpp
-    src/dsl/tests/members_test.cpp
-    src/dsl/tests/compartments_test.cpp
-    src/dsl/tests/ends_test.cpp
-    src/dsl/tests/lines_on_lines_test.cpp
-    src/dsl/tests/membership_test.cpp
-    src/dsl/tests/facts_test.cpp
-    src/dsl/tests/bpmn_membership_test.cpp
-    src/dsl/tests/kind_names_test.cpp
-    src/dsl/tests/kind_notation_test.cpp
-    src/dsl/tests/bpmn_kinds_test.cpp
-    src/dsl/tests/flowchart_loops_test.cpp
-    src/dsl/tests/flowchart_kinds_test.cpp
-    src/dsl/tests/uml_kinds_test.cpp
-    src/dsl/tests/neighbours_test.cpp
-    src/dsl/tests/ports_test.cpp
-    src/canvas/tests/canvas_test.cpp
-    src/library/tests/library_test.cpp
-    src/library/tests/er_test.cpp
-    src/library/tests/er_notations_test.cpp
-    src/library/tests/svg_sanitize_test.cpp
-    src/export/tests/export_test.cpp
-    src/model/tests/operations_test.cpp
-    src/model/tests/history_test.cpp
-    src/model/tests/views_test.cpp
-    src/capi/tests/capi_test.cpp
-    src/capi/tests/capi_diagram_test.cpp
-    src/dsl/tests/consistency_test.cpp
-    src/dsl/tests/notation_test.cpp
-    src/dsl/tests/parse_test.cpp
-    src/dsl/tests/patch_test.cpp
-    src/layout/tests/layout_test.cpp
-    src/layout/tests/engines_test.cpp
-    src/layout/tests/json_test.cpp
-    src/layout/tests/sets_test.cpp
-    src/editor/tests/editor_test.cpp
-    src/editor/tests/steps_test.cpp
-    src/io/tests/io_test.cpp
-    src/io/tests/drawio_flowchart_test.cpp
-    src/io/tests/drawio_bpmn_test.cpp
-    src/lsp/tests/lsp_test.cpp
-    src/library/tests/kinds_test.cpp
-    src/library/tests/view_notations_test.cpp
-    src/dsl/tests/patch_property_test.cpp
-    src/dsl/tests/style_test.cpp
-    src/dsl/tests/decorations_test.cpp
-    src/dsl/tests/element_update_test.cpp
-    src/dsl/tests/style_update_test.cpp
-    src/dsl/tests/relationship_update_test.cpp
-    src/dsl/tests/relationship_kind_test.cpp
-    src/dsl/tests/reconnect_test.cpp
-    src/dsl/tests/rename_element_test.cpp
-    src/dsl/tests/connector_test.cpp
-    src/render/tests/svg_escape_test.cpp
-  )
+  # Every src/<module>/tests/*_test.cpp but the host's (diadraw_host_tests, src/host): a new test
+  # file needs no line here, so pull requests that each add one do not conflict. A module with a
+  # test executable of its own must be left out here too.
+  file(GLOB diadraw_test_sources RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
+       "${CMAKE_CURRENT_SOURCE_DIR}/src/*/tests/*_test.cpp")
+  list(FILTER diadraw_test_sources EXCLUDE REGEX "^src/host/tests/")
+  add_executable(diadraw_tests ${diadraw_test_sources})
   target_link_libraries(diadraw_tests PRIVATE diadraw diadraw_capi diadraw_export GTest::gtest_main diadraw_warnings
                         miniz_inflate)
   target_compile_definitions(diadraw_tests PRIVATE DIADRAW_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/corpus")

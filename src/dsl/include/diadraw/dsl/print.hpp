@@ -42,7 +42,7 @@ std::string print_fact(const Fact& fact, const Model* model = nullptr, std::stri
 std::string print_arrow(const Relationship& r);
 /// A relationship's declaration: its head, then each end that says something on a line of its own,
 /// indented one step under the head (`indent` is the head's).
-std::string print_relationship(const Relationship& r, std::string_view indent = "");
+std::string print_relationship(const Relationship& r, std::string_view indent = "", const Model* model = nullptr);
 /// How a `route` names its line: the relationship's name (`pay`), or else its ends and, when more
 /// than one line joins them, which (`a -> b #2`). An id the model lacks is written as it is when
 /// it is an identifier, else in quotes; neither reads back.
@@ -112,8 +112,17 @@ std::string print_theme_def(const ThemeDef& theme);
 /// A `kind name = base { … }` declaration.
 std::string print_kind_def(const KindDef& kind);
 
+struct PrintOptions {
+  /// Write the style blocks at the end, after the views, instead of before the model: an
+  /// import's many blocks then do not stand between the reader and the diagram.
+  bool styles_last = false;
+};
+
+/// How every importer's text is printed: the diagram first, its style blocks last.
+inline constexpr PrintOptions kImportPrintOptions{.styles_last = true};
+
 /// Prints a model in canonical form: elements nested under their parents, groups as blocks,
 /// relationships after the elements with absolute references, then one block per view.
-std::string print(const Model& model);
+std::string print(const Model& model, const PrintOptions& options = {});
 
 }  // namespace dd::dsl

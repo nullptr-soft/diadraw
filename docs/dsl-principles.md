@@ -3,7 +3,7 @@
 The principles the DSL is designed by, from the consistency review of November 2026. Each has a
 test question, which a change to the language answers, and a standing: what happens when a change
 goes against it. The [`/dsl-review`](../.claude/commands/dsl-review.md) command checks every
-change to the DSL against this page. [decisions.md](decisions.md) records how each step of the
+change to the DSL against this page. [decisions/](decisions/README.md) records how each step of the
 review applied them.
 
 | No. | Principle                                     | Standing                            |
@@ -33,12 +33,16 @@ The model says what exists and how it behaves. Views, styles and themes say how 
 in the model. If no, it belongs in a view, a style rule or a theme.
 
 - In: elements, relationships, their kinds, classifiers, tags, descriptions and scenarios (the
-  messages are behaviour) in the model. Participant order, numbering, layout, `pin`, `align`,
+  messages are behaviour) in the model. A tag is a label for picking items, and it need not say
+  what the item is: `tag "blue circle"` is a tag like any other, not a look in the model (the
+  owner's ruling, December 2026). Participant order, numbering, layout, `pin`, `align`,
   decorations and every look in views, style rules and themes.
 - Out: `shape` or a look on a model declaration (a look goes in a `style` block that names the
   element), steps defined in a view, a position or a colour written in the model.
 - Imported draw.io files are the exception: they carry draw.io's own values, which the importer
-  writes as style rules.
+  writes as style rules: one `style tag "…"` block per look, and on each item a tag that names
+  its look by colour and shape (`tag "blue ellipse"`). The look is in the blocks; the tag only
+  picks the items, so it is no exception of its own.
 
 **Precedence:** principle 1 comes before principle 7. Where the shortest form would put
 presentation in the model, separation wins.
@@ -202,6 +206,16 @@ classifier "device"`), or on a uml line that is a keyword dependency's keyword, 
   incomplete category symbols are not drawn), and `er.barker` leaves the set out (`hidden`) when
   its subtypes go inside their supertype, and draws it otherwise. A notation that draws IDEF1X's
   symbols needs the marks in its data rather than in the core.
+- **`prop "drawio.id"`** marks an item imported from draw.io (`keeps_inline_look` in
+  `src/model/src/model.cpp`): it may keep `shape` and `style "…"` on its declaration, it is drawn
+  with draw.io's defaults where its look says nothing (`src/render/src/svg.cpp`), and its tag
+  blocks, its kind-and-tag blocks and the blocks that name it are folded into its own style
+  (`ImportedLooks`, used by `resolve_view`, the printer and the draw.io export). Its right-angled
+  lines bend as draw.io bends them in a fixed view: through their waypoints, and halfway between
+  two boxes that face each other when they have none (`drawio_bends` in
+  `src/layout/src/layout.cpp`). The printer
+  knows only the built-in libraries' kinds, so a kind-and-tag block for the base of a kind from
+  a library on disk is not folded when it decides what an item writes inline.
 - **The `bpmn` library's BPMN keys:** lowering checks the `prop "bpmn.…"` keys of elements and
   lines, in any document, against the BPMN type the export gives the item
   (`resolve_bpmn_props` in `src/dsl/src/lower.cpp`): its kind of the library named `bpmn`, or

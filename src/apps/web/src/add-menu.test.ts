@@ -1,75 +1,38 @@
-import type { Model, PaletteItem } from '@diadraw/wasm';
+import type { Model } from '@diadraw/wasm';
 import { describe, expect, it } from 'vitest';
-import { addSections, insideView } from './add-menu';
-
-const kind = (library: string, id: string, label: string, category: string): PaletteItem => ({
-  type: 'kind',
-  alias: library,
-  library,
-  id,
-  ref: `${library}.${id}`,
-  label,
-  category,
-  keywords: [],
-});
+import { iconSource, iconSvg, insideView } from './add-menu';
 
 const model = (parts: Partial<Model>): Model =>
   ({ elements: {}, relationships: {}, groups: {}, views: {}, ...parts }) as Model;
 
-describe('Add menu', () => {
-  it('lists the er kinds by category after the flowchart and uml ones', () => {
-    const sections = addSections([
-      kind('er', 'entity', 'Entity', 'Entities and relationships'),
-      kind('er', 'attribute', 'Attribute', 'Attributes'),
-      kind('flowchart', 'data', 'Data', 'Data and media'),
-      kind('er', 'category', 'Category set', 'Subtypes'),
-      kind('uml', 'class', 'Class', 'Classifiers'),
-    ]);
-    expect(sections.map((s) => s.label)).toEqual([
-      'Flowchart · Data and media',
-      'UML · Classifiers',
-      'ER · Entities and relationships',
-      'ER · Attributes',
-      'ER · Subtypes',
-    ]);
-    expect(sections[3]!.entries).toEqual([{ value: 'er:attribute', label: 'Attribute' }]);
+describe('Add panel icons', () => {
+  const view = (content: string, nodes = { icon: { x: 10, y: 20, width: 120, height: 60 } }) => ({
+    content,
+    nodes,
   });
 
-  it('lists the flowchart and uml kinds by category, in palette order, and nothing else', () => {
-    const sections = addSections([
-      kind('flowchart', 'predefined', 'Predefined process', 'Operations'),
-      kind('uml', 'class', 'Class', 'Classifiers'),
-      kind('bpmn', 'task', 'Task', 'Activities'),
-      kind('flowchart', 'data', 'Data', 'Data and media'),
-      kind('uml', 'initial', 'Initial node', 'Control nodes'),
-      kind('flowchart', 'delay', 'Delay', 'Operations'),
-      kind('uml', 'datatype', 'Data type', 'Classifiers'),
-      { ...kind('flowchart', 'x', 'X', 'Operations'), type: 'shape' },
-    ]);
-    expect(sections).toEqual([
-      {
-        label: 'Flowchart · Operations',
-        entries: [
-          { value: 'flowchart:predefined', label: 'Predefined process' },
-          { value: 'flowchart:delay', label: 'Delay' },
-        ],
-      },
-      {
-        label: 'Flowchart · Data and media',
-        entries: [{ value: 'flowchart:data', label: 'Data' }],
-      },
-      {
-        label: 'UML · Classifiers',
-        entries: [
-          { value: 'uml:class', label: 'Class' },
-          { value: 'uml:datatype', label: 'Data type' },
-        ],
-      },
-      {
-        label: 'UML · Control nodes',
-        entries: [{ value: 'uml:initial', label: 'Initial node' }],
-      },
-    ]);
+  it('crops the picture to the element with room for its stroke', () => {
+    const svg = iconSvg(view('<g data-id="icon"><rect width="120" height="60"/></g>'));
+    expect(svg).toContain('viewBox="8 18 124 64"');
+    expect(svg).toContain('<g data-id="icon">');
+  });
+
+  it("leaves out the page background, not the element's own rects", () => {
+    const svg = iconSvg(
+      view(
+        '<defs></defs><rect class="dd-background" width="200" height="100" fill="#fff"/><rect data-id="icon" width="1" height="1"/>',
+      ),
+    );
+    expect(svg).not.toContain('width="200"');
+    expect(svg).toContain('<rect data-id="icon"');
+  });
+
+  it('has nothing for an element that was not drawn', () => {
+    expect(iconSvg(view('', {} as never))).toBeUndefined();
+  });
+
+  it('writes one unnamed element of the kind', () => {
+    expect(iconSource('database')).toBe('model {\n  icon = database ""\n}\n');
   });
 });
 

@@ -249,7 +249,7 @@ Jede Bibliothek enthält eine Lizenz, die `lib build`, `lib add` und der Generat
 | `disallowed` | Jede Alternative enthält eine nichtkommerzielle Lizenz, ein Bearbeitungsverbot oder Copyleft (CC-BY-NC/ND, GPL, AGPL, LGPL, SSPL, BUSL).                                                                                                      | `lib build` schlägt fehl.                            |
 | `unknown`    | Alle anderen Fälle.                                                                                                                                                                                                                           | Warnung.                                             |
 
-Nur Bibliotheken mit Status `allowed` werden aus `assets/builtin/` in die eingebauten Bibliotheken aufgenommen. Die einzige Ausnahme sind die Schablonensätze von draw.io, die aufgrund einer ausdrücklichen Entscheidung als `restricted` ausgeliefert werden (siehe unten und `docs/decisions.md`).
+Nur Bibliotheken mit Status `allowed` werden aus `assets/builtin/` in die eingebauten Bibliotheken aufgenommen. Die einzige Ausnahme sind die Schablonensätze von draw.io, die aufgrund einer ausdrücklichen Entscheidung als `restricted` ausgeliefert werden (siehe unten und `docs/decisions/`).
 
 ## Eingebaute Bibliotheken
 

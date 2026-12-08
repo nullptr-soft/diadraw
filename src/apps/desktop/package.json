@@ -1,6 +1,6 @@
 {
   "name": "@diadraw/desktop",
-  "version": "0.0.10",
+  "version": "0.0.12",
   "description": "DiaDraw desktop app: the web app in Tauri 2 with native files and a file watcher.",
   "private": true,
   "license": "MIT",

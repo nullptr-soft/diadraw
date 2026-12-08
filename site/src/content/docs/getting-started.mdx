@@ -50,10 +50,19 @@ diagrams stay on your computer unless you share them.
   same whichever side you changed.
 - **Views.** A document has a `model` and one or more `view`s. Pick the view to draw from the
   view picker in the toolbar.
-- **Palette.** Drag shapes from the built-in libraries and draw.io's stencil sets onto the canvas.
-- **Files.** Open and save `.draw` files, or start from one of the examples.
-- **Import and export.** Import Mermaid, PlantUML, Structurizr, draw.io and BPMN; export SVG,
-  PNG, draw.io and BPMN.
+- **Add.** **Add** opens a panel of everything you can put on the canvas, each drawn as it
+  looks: the basic kinds, then the flowchart, UML, ER and other libraries by category, and
+  draw.io's stencil sets, with a search. Click one to add it; the panel stays open.
+- **Properties.** Select an element or a line to edit it in the properties panel on the right.
+- **More room.** **Text** and **Properties** in the toolbar (⌘B and ⌥⌘B, or Ctrl+B and
+  Ctrl+Alt+B) hide either side, so the canvas can take the whole window.
+- **Format.** Format Document tidies the text. Its Wrap Properties setting puts each property of
+  a long element on a line of its own.
+- **Files.** Open and save `.draw` files, keep them in the browser, Google Drive or OneDrive, or
+  start from one of the examples.
+- **Import and export.** Import Mermaid, PlantUML, Structurizr, draw.io and BPMN, from **Import**
+  in the toolbar; a draw.io file can come in without draw.io's own properties, for cleaner text.
+  **Export**, next to it, saves SVG, PNG, draw.io and BPMN.
 - **Share.** A share link carries the whole document in the address, so whoever opens it sees
   your diagram without any server in between.
 
@@ -68,6 +77,8 @@ The same engine runs everywhere, so a `.draw` file looks the same in each of the
 
 - **Desktop apps** for macOS, Windows and Linux, with native menus and files.
 - **VS Code**: an extension with highlighting, the engine's language server and a live preview.
+- **Markdown and Confluence**: draw ` ```diadraw ` blocks on documentation sites, and diagrams
+  in Confluence pages; see [Diagrams in Markdown](../reference/guide/markdown/).
 - **The command line**: `diadraw render`, `check`, `format` and `import` for scripts and CI.
 - **AI agents**: `diadraw mcp` lets Claude Code, Claude Desktop and other agents check and
   render diagrams and look at the result; see [Drawing with AI agents](../reference/guide/agents/).

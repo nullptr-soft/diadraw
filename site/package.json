@@ -1,6 +1,6 @@
 {
   "name": "@diadraw/site",
-  "version": "0.0.10",
+  "version": "0.0.12",
   "description": "The DiaDraw website: getting started, tutorial, reference, feedback and contact (Astro + Starlight).",
   "type": "module",
   "private": true,

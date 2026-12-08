@@ -180,6 +180,13 @@ Json tools_list() {
     for (const char* f : {"mermaid", "plantuml", "structurizr", "drawio", "bpmn"}) formats.push(f);
     from.set("enum", std::move(formats));
     p.set("from", std::move(from));
+    Json properties = prop("string",
+                           "draw.io: `drop` leaves out every `drawio.*` property but `drawio.id`; `keep` (the "
+                           "default) keeps them for the draw.io export.");
+    Json choices = Json::array();
+    for (const char* c : {"keep", "drop"}) choices.push(c);
+    properties.set("enum", std::move(choices));
+    p.set("drawio_properties", std::move(properties));
     p.set("output", prop("string", "Also write the DiaDraw document to this file (.draw)."));
     tools.push(tool("import", "Import a diagram",
                     "Converts a Mermaid, PlantUML, Structurizr, draw.io or BPMN diagram into a DiaDraw document, "
@@ -431,13 +438,16 @@ class Tools {
       format = io::detect_format(doc->on_disk ? doc->file : "", doc->source);
       if (!format) return text_result("cannot tell the format; pass `from`", true);
     }
-    auto result = import_text(doc->source, *format, doc->file, true);
+    const std::string* properties = string_arg(args, "drawio_properties");
+    if (properties && *properties != "keep" && *properties != "drop")
+      return text_result("`drawio_properties` is keep or drop", true);
+    auto result = import_text(doc->source, *format, doc->file, true, !properties || *properties != "drop");
     if (!result) return text_result("import: " + result.error().message, true);
     std::string notes;
     for (const auto& d : result->report.dropped)
       notes += "dropped" + (d.line ? " (line " + std::to_string(*d.line) + ")" : std::string()) + ": " + d.message + "\n";
     for (const auto& note : result->report.notes) notes += "note: " + note + "\n";
-    std::string text = dsl::print(result->model);
+    std::string text = print_imported(result->model);
     if (const std::string* output = string_arg(args, "output")) {
       std::string file = resolve(*output);
       if (!write_file(file, text)) return text_result("cannot write " + file, true);

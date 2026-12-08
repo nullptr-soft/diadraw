@@ -17,6 +17,7 @@ add_executable(diadraw_macos MACOSX_BUNDLE
   src/DDCanvasView.mm
   src/DDInspector.mm
   src/DDStepsPanel.mm
+  src/DDAddPanel.mm
   src/DDStylePanel.mm
   src/DDStyleEditor.mm
   src/DDPropertiesTable.mm
@@ -72,9 +73,10 @@ install(TARGETS diadraw_macos BUNDLE DESTINATION . COMPONENT app)
 
 # Scripted gesture tests: they open a window, so they need a logged-in session (label "gui").
 if(DIADRAW_BUILD_TESTS)
-  foreach(name gestures undo inspector styles relationship-inspector reconnect style-editor grid fit multi-select views
-               rename rename-inspector invalid-fields clear-canvas format
-               folding notation ports connectors flowchart uml steps er er-inspector)
+  # Every script in shell-tests/, so a new one needs no line here.
+  file(GLOB shell_tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../shell-tests/*.script")
+  list(TRANSFORM shell_tests REPLACE "^.*/([^/]+)\\.script$" "\\1")
+  foreach(name IN LISTS shell_tests)
     add_test(NAME macos_${name}
              COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/../shell-tests/run.sh" "$<TARGET_FILE:diadraw_macos>" ${name})
     set_tests_properties(macos_${name} PROPERTIES LABELS gui TIMEOUT 60)

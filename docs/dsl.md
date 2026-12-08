@@ -101,8 +101,38 @@ view page1 {
   name, so a line needs one (`check = a -> b`) before it can have a look of its own. The canvas
   and the inspector write these blocks, and renaming or deleting the item takes its block
   along. The one exception is a diagram imported from draw.io: its items carry
-  `prop "drawio.id" "…"` and keep draw.io's style string on the declaration as it was, so that
-  the drawing comes back the same when it is exported: `a = process "Billing" style "fill=#dae8fc;rounded=1" prop "drawio.id" "2"`.
+  `prop "drawio.id" "…"`, and the importer writes each look it meets once, as a block for a tag
+  named by the look's colour and shape, and tags the items that have it:
+
+  ```
+  model {
+    a = process "Billing" shape ellipse tag "blue ellipse" prop "drawio.id" "2" prop "drawio.style" "ellipse;fillColor=#dae8fc;strokeColor=#6c8ebf;"
+  }
+
+  style tag "blue ellipse" {
+    fill "#dae8fc"
+    stroke "#6c8ebf"
+  }
+  ```
+
+  An import writes its style blocks last, after the model and its views, so the diagram comes
+  first. Format Document leaves them there; a whole-file reprint in canonical order
+  (`diadraw format`, or a canvas edit that reformats the file) moves them back to the top.
+
+  For an imported item those blocks, its kind-and-tag blocks and the blocks that name it are its
+  own draw.io style: it is drawn the draw.io way (white fill and black line where they say
+  nothing), as an inline `style "…"` is. A look on two shapes is two blocks, so a tag's name says
+  the shape, and two looks of one name are numbered (`"blue ellipse 2"`). Only what belongs to the item alone
+  (`labelAt`, `labelOffset`, `anchor`, `anchorOffset`, `fontRuns`, `lineFontStyles`), and what was
+  changed on the item since, stays on the declaration in `style "…"`, which goes over its blocks.
+  `drawio.style` keeps draw.io's string as it was, for the export; importing without draw.io
+  properties (`--drawio-properties drop`, or the apps' Import Without draw.io Properties) leaves it
+  and the other `drawio.*` properties out, and keeps only `drawio.id`, so the item still looks as
+  it did in draw.io but the export writes a style made from its look. A tag block that no item has
+  is a warning. Files imported before tag blocks keep their inline strings; importing again
+  writes the blocks. On an item without `prop "drawio.id"` a tag block restyles the theme's look,
+  as every block does.
+
 - A block's keys set the look (`key value` in a block, `k=v;k=v` in an imported item's
   `style "…"`). Element keys: `fill`, `stroke`,
   `strokeWidth`, `dashed`, `dashPattern` (with `dashed=1`), `rounded`, `double` (a second outline inside the first), `opacity` (0–100), `fontColor`, `fontSize`, `fontStyle`
@@ -128,7 +158,18 @@ view page1 {
   tab's height. A
   `lifeline` draws its label in a head `size` deep (40 by default) and a dashed line down its
   middle; `participant=umlActor` makes the head a stick figure and
-  `lifelineDashed=0` the line solid. `gatewayMarker false` draws a `bpmn.exclusive` gateway
+  `lifelineDashed=0` the line solid. A `swimlane`'s header is `size` deep (26 without one) and
+  takes the `fill`; its body takes `bodyFill`, or the `fill` too without one (`bodyFill none`
+  leaves it unfilled; a frame's body, by contrast, is unfilled without one). They are draw.io's
+  startSize and swimlaneFillColor, whose unfilled default an import writes as `bodyFill none`.
+  With a `size` its name sits in the header where `verticalAlign` and the spacing keys put it;
+  `horizontal false` puts the
+  header down the left side, `size` wide, with the name turned up in its middle. An automatic
+  layout keeps its usual room above a container's children, so a deeper header is for a
+  `layout fixed` view, where the children are pinned. `fontFamily` names a label's font, on an
+  element or a line (`"Courier New"`, or a list such as `"Permanent Marker, cursive"`); a viewer
+  without it falls back on the theme's font, or on Helvetica and Arial for an imported item.
+  `gatewayMarker false` draws a `bpmn.exclusive` gateway
   without its X, as BPMN's `isMarkerVisible="false"` does.
   `anchor=X,Y` makes an element in a container (and in no `group`) an adornment of it, as draw.io's
   relative geometry does: in a `layout fixed` view it sits at that fraction of its parent's box
@@ -174,9 +215,14 @@ offline parallel bracket cardfile looplimit table row category arc`. `bar` is a
   end limit. Lines into the loop end at its begin limit and lines out of it start at its end
   limit; a line between an `fc.loop` and a step inside it is a warning, since that flow is drawn
   already.
-- `layout fixed` keeps every `pin … at X, Y size W, H` exactly (unpinned elements line up below);
+- `layout fixed` keeps every `pin … at X, Y size W, H` exactly (unpinned elements line up below;
+  a container's name moves off a child pinned over it, along its header or below its children);
   `route a -> b via X, Y … from EX, EY to NX, NY` fixes a line's bend points and where
-  it leaves its source and enters its target (relative to the box, 0–1). The line is named as
+  it leaves its source and enters its target (relative to the box, 0–1). A right-angled line
+  whose `from` or `to` is on a side of an unturned box meets that side square: when its last
+  bend would bring it in along the side, it turns 20 pixels out from the side first. An imported
+  draw.io line (`prop "drawio.id"`) with no `via` whose `to` is on the side facing its source
+  bends halfway between the two boxes instead, as draw.io does. The line is named as
   other hints name elements: by its ends, resolved in the view's scope (`route a -> b #2` is the
   second line from `a` to `b` in the order they are declared, a `<->` line counting in both
   directions), or by the relationship's name (`route pay`); `print` and canvas edits write the name
@@ -247,10 +293,12 @@ view checkout of shop {
   style block. For a relationship: the theme,
   `relationship` blocks, its kind's drawing, in the view's notation when it has one (so a block
   for every line leaves an inheritance's triangle alone), kind blocks, tag blocks, kind-and-tag blocks, blocks that name the line, then
-  a draw.io import's own `style "…"`.
+  a draw.io import's own `style "…"`. For an item imported from draw.io, the steps from tag blocks
+  on are its own draw.io style.
 - A `style` block only changes what it sets: the element keeps the theme's other colours and its
-  bold label. A draw.io import's own `style "…"` switches it to draw.io's look (white fill, black
-  stroke) for what it leaves out. Blocks for a kind that has children restyle its boundary
+  bold label. A draw.io import's own style (its tag blocks, kind-and-tag blocks, the blocks
+  that name it and its `style "…"`) switches it to draw.io's look (white fill, black stroke) for
+  what it leaves out. Blocks for a kind that has children restyle its boundary
   (`fill`, `stroke`, `strokeWidth`, `dashed`, `fontColor`).
 - `style` and `theme` are top-level statements; `theme` may also appear in a view. Inside
   `model { … }` they stay ordinary names, and `style "…"` on a draw.io import is its own style.
@@ -1370,7 +1418,8 @@ model {
 ## Properties DiaDraw reads
 
 `prop "key" "value"` stores any key. `drawio.id` marks an element imported from draw.io, whose look
-stays on its declaration (see above), and keys that start with `bpmn.` keep BPMN details for the
+is its tag blocks, kind-and-tag blocks, the blocks that name it and its own `style "…"` (see
+above), and keys that start with `bpmn.` keep BPMN details for the
 BPMN import and export round trip. Among them, until a trigger's details are facts: `bpmn.triggers`
 lists what a `trigger multiple` event combines (`"message,timer"`), `bpmn.definitionIds` the ids
 of its event definitions, and `bpmn.timer`, `bpmn.messageRef` and the like what each names. A
@@ -1476,6 +1525,12 @@ view lecture {
 - One `notation` per view; a second is a warning and the last one wins. Without one, a view
   draws the library's own way. The editors offer the notations of the document's libraries in
   a picker for the current view.
+- The draw.io importer writes `notation er.chen` on a page drawn with Chen's diamonds and ovals or
+  EER's specialization circles, and `notation er.barker` on one with Barker's nested subtypes,
+  when nothing on the page belongs to another notation (see
+  [libraries](libraries.md#built-in-libraries)); a Chen oval keeps its draw.io place as a `pin`,
+  and an EER circle is a category set (see
+  [Category sets and exclusive arcs](#category-sets-and-exclusive-arcs)).
 
 ## Kind facts
 

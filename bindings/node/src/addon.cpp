@@ -267,14 +267,19 @@ Napi::Value import_diagram(const Napi::CallbackInfo& info) {
     std::string format_name = string_arg(info, 2, "format");
     if (info.Length() <= 3 || !info[3].IsBoolean()) throw Napi::TypeError::New(env, "keepGeometry must be a boolean");
     bool keep_geometry = info[3].As<Napi::Boolean>().Value();
+    if (info.Length() <= 4 || !info[4].IsBoolean())
+      throw Napi::TypeError::New(env, "keepDrawioProperties must be a boolean");
+    bool keep_drawio_properties = info[4].As<Napi::Boolean>().Value();
     std::optional<dd::io::Format> format =
         format_name.empty() ? dd::io::detect_format(file, data) : dd::host::format_named(format_name);
     if (!format)
       throw Napi::Error::New(env, format_name.empty() ? "cannot tell the format of " + file
                                                       : "unknown format \"" + format_name + "\"");
     std::lock_guard lock(host_mutex());
-    auto result = unwrap(env, dd::host::import_text(data, *format, file, keep_geometry));
-    return Napi::String::New(env, dd::io::to_json(result).dump());
+    auto result = unwrap(env, dd::host::import_text(data, *format, file, keep_geometry, keep_drawio_properties));
+    dd::Json json = dd::io::to_json(result);
+    json.set("source", dd::Json(dd::host::print_imported(result.model)));  // ImportResult.source, styles last
+    return Napi::String::New(env, json.dump());
   });
 }
 

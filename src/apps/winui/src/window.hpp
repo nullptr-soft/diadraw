@@ -16,12 +16,14 @@
 #include <vector>
 
 #include "canvas_view.hpp"
+#include "add_panel.hpp"
 #include "steps_panel.hpp"
 #include "cloud_window.hpp"
 #include "diadraw/dsl/format.hpp"
 #include "inspector.hpp"
 #include "text_folds.hpp"
 #include "host/document.hpp"
+#include "host/settings.hpp"
 
 namespace dd::winui {
 
@@ -32,6 +34,8 @@ struct AppActions {
   std::function<void()> new_document;
   std::function<void()> open;
   std::function<void()> import;
+  /// Import, leaving out the drawio.* properties other than drawio.id.
+  std::function<void()> import_without_drawio_properties;
   std::function<void(std::string_view)> open_example;  ///< File › Examples, by name
   /// A new, untitled window on `text` (a diagram opened from Google Drive or OneDrive).
   std::function<DocumentWindow*(const std::string& text)> open_text;
@@ -80,10 +84,13 @@ class DocumentWindow {
   /// Help: what the canvas does with the mouse and the keyboard (host/canvas_help.hpp).
   winrt::fire_and_forget show_help();
   void clear_canvas();
-  /// Format Document: reindents the text with the Indent Size setting, as one undo step.
+  /// Format Document: reindents the text with the Indent Size setting, and wraps it as Wrap
+  /// Properties says, as one undo step.
   void format_text();
   /// Indent Size: remembers the size (unless a test script chose it) and checks its menu item.
   void set_indent_size(int size, bool remember);
+  /// Wrap Properties: as set_indent_size, for one of host::kWrapChoices.
+  void set_wrap(const dd::host::WrapChoice& choice, bool remember);
   /// Renames an element (its id) and every reference to it; the selection follows.
   void rename_element(const std::string& element, const std::string& to);
 
@@ -117,6 +124,21 @@ class DocumentWindow {
   /// By value: the id may come from the canvas's selection, which the text's sync replaces.
   void set_connector(std::string relationship, std::optional<std::string> label);
   void ask_open_inside();
+  /// A side of the window beside the canvas, which View › Show Text Pane or Show Properties Panel
+  /// hides and shows: its column and its divider's, what they hold, its menu item, and the width
+  /// and minimum width it gets back.
+  struct Side {
+    winrt::Microsoft::UI::Xaml::Controls::ColumnDefinition column, divider;
+    winrt::Microsoft::UI::Xaml::FrameworkElement content{nullptr}, grip{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::ToggleMenuFlyoutItem item;
+    /// The width given back when the side is shown: its starting width until it is first hidden.
+    double width = 0;
+    /// Its minimum width, which is off while it is hidden.
+    double min_width = 0;
+  };
+  /// Shows or hides a side of the window; the canvas takes its room and gives it back.
+  void show_side(Side& side, bool show);
+  [[nodiscard]] static bool shown(const Side& side);
   /// The text cursor in UTF-8 bytes into the synced text.
   [[nodiscard]] std::size_t caret_byte();
   /// Asks for a name in a dialog, starting from `initial`; `done` gets what was typed.
@@ -158,6 +180,9 @@ class DocumentWindow {
   winrt::Microsoft::UI::Xaml::Controls::TextBlock panel_note_;
   /// The steps of the scenario a sequence view draws, in the side panel below the inspector.
   StepsPanel steps_;
+  /// Add's panel of kinds, left of the canvas; the Add button shows and hides it.
+  AddPanel add_panel_;
+  winrt::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton add_button_;
   winrt::Microsoft::UI::Xaml::Controls::ComboBox views_;
   /// The current view's notation: the libraries' own drawing first, then each notation the
   /// document's libraries declare (`notation_refs_`, in the same order after that first entry).
@@ -165,6 +190,7 @@ class DocumentWindow {
   winrt::Microsoft::UI::Xaml::Controls::ComboBox notations_;
   std::vector<std::string> notation_refs_;
   winrt::Microsoft::UI::Xaml::Controls::ToggleMenuFlyoutItem grid_item_;  ///< View › Show Grid
+  Side text_side_, panel_side_;
   /// Edit › Indent Size: one item per size in host::kIndentSizes, and the size chosen.
   std::vector<winrt::Microsoft::UI::Xaml::Controls::RadioMenuFlyoutItem> indent_items_;
   int indent_size_ = dd::dsl::kDefaultIndentSize;
@@ -172,6 +198,11 @@ class DocumentWindow {
   /// the size then stays as it is rather than following the file, until a size chosen from the
   /// menu is saved.
   bool keep_indent_ = false;
+  /// Edit › Wrap Properties: one item per choice in host::kWrapChoices, the one chosen, and
+  /// whether it stays as it is, as keep_indent_.
+  std::vector<winrt::Microsoft::UI::Xaml::Controls::RadioMenuFlyoutItem> wrap_items_;
+  const dd::host::WrapChoice* wrap_ = &dd::host::kWrapChoices[0];
+  bool keep_wrap_ = false;
   /// Remove View in the View menu and beside the picker, off while the document has one view.
   winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem remove_view_item_;
   winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem remove_view_button_item_;

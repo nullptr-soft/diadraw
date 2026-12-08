@@ -14,6 +14,7 @@
 
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
+#include "diadraw/dsl/print.hpp"
 #include "diadraw/export/export.hpp"
 #include "diadraw/io/bpmn.hpp"
 #include "diadraw/io/drawio.hpp"
@@ -86,11 +87,14 @@ std::optional<io::Format> format_named(std::string_view name) {
   return it == kFormats.end() ? std::nullopt : std::optional(it->second);
 }
 
+std::string print_imported(const Model& model) { return dsl::print(model, dsl::kImportPrintOptions); }
+
 Result<io::ImportResult> import_text(std::string_view data, io::Format format, const std::string& file,
-                                     bool keep_geometry) {
+                                     bool keep_geometry, bool keep_drawio_properties) {
   io::ImportOptions options;
   options.keep_geometry = keep_geometry;
   options.drawio.keep_geometry = keep_geometry;
+  options.drawio.keep_properties = keep_drawio_properties;
   options.bpmn.keep_geometry = keep_geometry;
   options.file_name = file;
   if (!file.empty())
@@ -326,7 +330,7 @@ std::variant<Exported, ExportError> export_diagram(const Model& model, ExportFor
       auto laid = layout_view(model, id, art, !own_drawing);
       if (!laid) return ExportError{Kind::Failed, laid.error().message};
       pages.push_back({id, std::move(laid->geometry.nodes), std::move(laid->geometry.edges),
-                       std::move(laid->geometry.lanes), own_drawing});
+                       std::move(laid->geometry.lanes), own_drawing, std::move(laid->geometry.sequence)});
     }
     return Exported{format == ExportFormat::Bpmn ? io::export_bpmn(model, pages)
                                                  : io::export_drawio(model, pages, art),

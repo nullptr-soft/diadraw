@@ -10,6 +10,7 @@
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/dsl/parse.hpp"
+#include "diadraw/library/builtin.hpp"
 
 namespace dd::dsl {
 
@@ -23,12 +24,31 @@ std::string indent(int depth) {
   return out;
 }
 
+/// The part of an item's style it writes inline: for one imported from draw.io, what the blocks
+/// ImportedLooks folds under it (tag, kind-and-tag and naming blocks) do not already say, with
+/// the libraries' kinds as a view resolves them. `looks` is the model's, made here when the
+/// caller has none.
+template <class T>
+std::optional<Style> own_style(const T& item, const Model* model, ImportedLooks* looks) {
+  if (!item.style || !model || !keeps_inline_look(item.properties)) return item.style;
+  std::optional<ImportedLooks> made;
+  if (!looks) looks = &made.emplace(model->styles, model->kinds, library::builtin_kind_bases(model->libraries));
+  const std::optional<Style> shared = looks->look(item, std::nullopt);
+  if (!shared) return item.style;
+  Style own;
+  for (const auto& [k, v] : *item.style)
+    if (const std::string* said = shared->find(k); !said || *said != v) own.set(k, v);
+  if (own.empty()) return std::nullopt;  // the blocks say it all, and make the item styled
+  return own;
+}
+
 /// ` style "…"` and one ` prop "key" "value"` per property.
 template <class T>
-std::string print_extras(const T& item) {
+std::string print_extras(const T& item, const Model* model, ImportedLooks* looks) {
   std::string out;
-  // An empty style still marks the item as styled (drawn as its own shape), so it is printed.
-  if (item.style) out += " style " + quote(print_style_text(*item.style));
+  // An empty style still marks the item as styled (drawn as its own shape), so it is printed,
+  // unless the blocks of an imported item give it all.
+  if (const auto style = own_style(item, model, looks)) out += " style " + quote(print_style_text(*style));
   for (const auto& [k, v] : item.properties) out += " prop " + quote(k) + " " + quote(v);
   return out;
 }
@@ -68,7 +88,24 @@ std::string print_endpoint(const Endpoint& e) {
   return e.relationship ? *e.relationship : e.element;  // a line on a line names the line
 }
 
+namespace {
+
+std::string element_head(const Element& element, std::string_view indent, const Model* model, ImportedLooks* looks);
+std::string relationship_line(const Relationship& r, std::string_view indent, const Model* model, ImportedLooks* looks);
+
+}  // namespace
+
 std::string print_element_head(const Element& element, std::string_view indent, const Model* model) {
+  return element_head(element, indent, model, nullptr);
+}
+
+std::string print_relationship(const Relationship& r, std::string_view indent, const Model* model) {
+  return relationship_line(r, indent, model, nullptr);
+}
+
+namespace {
+
+std::string element_head(const Element& element, std::string_view indent, const Model* model, ImportedLooks* looks) {
   std::string local = local_name(element);
   std::string line = local + " = " + element.kind;
   if (element.name != local) line += " " + quote(element.name);
@@ -84,7 +121,7 @@ std::string print_element_head(const Element& element, std::string_view indent, 
   if (auto in = print_in(element.member_of, model, element.parent ? std::string_view(*element.parent) : std::string_view())) line += " " + *in;
   for (const auto& tag : element.tags) line += " tag " + quote(tag);
   if (element.description) line += " description " + quote_lines(*element.description, indent);
-  line += print_extras(element);
+  line += print_extras(element, model, looks);
   // A compartment's lines go one to a line under the head, as its box shows them.
   for (const auto& c : element.compartments)
     for (const auto& text : c.lines) {
@@ -97,6 +134,8 @@ std::string print_element_head(const Element& element, std::string_view indent, 
     }
   return line;
 }
+
+}  // namespace
 
 std::string print_fact(const Fact& fact, const Model* model, std::string_view scope) {
   std::string out;
@@ -162,7 +201,9 @@ std::string print_arrow(const Relationship& r) {
   return (r.bidirectional ? "<-[" : "-[") + *r.kind + "]->";
 }
 
-std::string print_relationship(const Relationship& r, std::string_view indent) {
+namespace {
+
+std::string relationship_line(const Relationship& r, std::string_view indent, const Model* model, ImportedLooks* looks) {
   std::string line = print_endpoint(r.source) + " " + print_arrow(r) + " " + print_endpoint(r.target);
   // A derived id (`a->b`, `a->b#2`) is never a name, so a name is always an explicit id. Other
   // ids that are not names cannot be written and come back derived.
@@ -172,7 +213,7 @@ std::string print_relationship(const Relationship& r, std::string_view indent) {
   for (const auto& fact : r.facts) line += print_fact(fact);
   for (const auto& tag : r.tags) line += " tag " + quote(tag);
   if (auto in = print_in(r.member_of)) line += " " + *in;
-  line += print_extras(r);
+  line += print_extras(r, model, looks);
   // Each end goes on a line of its own under the head, as the two ends of the line are drawn.
   for (const auto& end : {print_end("source", r.source_end), print_end("target", r.target_end)}) {
     if (!end) continue;
@@ -183,6 +224,8 @@ std::string print_relationship(const Relationship& r, std::string_view indent) {
   }
   return line;
 }
+
+}  // namespace
 
 std::string route_ends(const Model& model, const Relationship& r) {
   // As RouteNumbers counts, for one line: up to it, with nothing to allocate.
@@ -530,7 +573,7 @@ std::string print_kind_def(const KindDef& kind) {
   return out + "\n}";
 }
 
-std::string print(const Model& model) {
+std::string print(const Model& model, const PrintOptions& options) {
   // Children by parent id ("" for top level), in model order.
   std::map<std::string, std::vector<const Element*>, std::less<>> children;
   for (const auto& e : model.elements) {
@@ -543,6 +586,8 @@ std::string print(const Model& model) {
     return it == children.end() ? kNone : it->second;
   };
 
+  // What each imported item's blocks say, merged once per look.
+  ImportedLooks looks(model.styles, model.kinds, library::builtin_kind_bases(model.libraries));
   std::vector<std::string> out;
   if (model.libraries) {
     for (const auto& use : *model.libraries) out.push_back(print_use(use));
@@ -560,10 +605,13 @@ std::string print(const Model& model) {
     out.push_back(print_kind_def(kind));
     out.emplace_back();
   }
-  for (const auto& rule : model.styles) {
-    out.push_back(print_style_rule(rule));
-    out.emplace_back();
-  }
+  auto emit_styles = [&] {
+    for (const auto& rule : model.styles) {
+      out.push_back(print_style_rule(rule));
+      out.emplace_back();
+    }
+  };
+  if (!options.styles_last) emit_styles();
 
   std::function<void(const Element&, int)> emit_element;
   std::function<void(const std::vector<const Element*>&, int)> emit_context;
@@ -584,10 +632,10 @@ std::string print(const Model& model) {
     std::string pad = indent(depth);
     const auto& kids = kids_of(e.id);
     if (kids.empty() && !scenarios.count(e.id)) {
-      out.push_back(pad + print_element_head(e, pad, &model));
+      out.push_back(pad + element_head(e, pad, &model, &looks));
       return;
     }
-    out.push_back(pad + print_element_head(e, pad, &model) + " {");
+    out.push_back(pad + element_head(e, pad, &model, &looks) + " {");
     emit_context(kids, depth + 1);
     emit_scenarios(e.id, depth + 1);
     out.push_back(pad + "}");
@@ -633,7 +681,7 @@ std::string print(const Model& model) {
   out.emplace_back("model {");
   emit_context(kids_of(""), 1);
   if (!model.relationships.empty() && !model.elements.empty()) out.emplace_back();
-  for (const auto& r : model.relationships) out.push_back(std::string(kIndent) + print_relationship(r, kIndent));
+  for (const auto& r : model.relationships) out.push_back(std::string(kIndent) + relationship_line(r, kIndent, &model, &looks));
   if (scenarios.count("") && (!model.elements.empty() || !model.relationships.empty())) out.emplace_back();
   emit_scenarios("", 1);
   out.emplace_back("}");
@@ -644,6 +692,11 @@ std::string print(const Model& model) {
   for (const auto& view : model.views) {
     out.emplace_back();
     out.push_back(print_view(view, model, numbers));
+  }
+  if (options.styles_last && !model.styles.empty()) {
+    out.emplace_back();
+    emit_styles();
+    out.pop_back();  // the blank line after the last block
   }
   return join(out, "\n") + "\n";
 }

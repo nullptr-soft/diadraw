@@ -397,9 +397,10 @@ nb::object render(nb::handle document, std::optional<std::string> view, const st
   return py_str(done.bytes);
 }
 
-/// `import_diagram(data, format, file_name, keep_geometry)`: `{source, model, report}`.
+/// `import_diagram(data, format, file_name, keep_geometry, keep_drawio_properties)`:
+/// `{source, model, report}`, the source with its style blocks last.
 nb::dict import_diagram(nb::handle data, std::optional<std::string> format, const std::string& file_name,
-                        bool keep_geometry) {
+                        bool keep_geometry, bool keep_drawio_properties) {
   std::string text;
   if (nb::isinstance<nb::bytes>(data)) {
     auto bytes = nb::borrow<nb::bytes>(data);
@@ -416,10 +417,10 @@ nb::dict import_diagram(nb::handle data, std::optional<std::string> format, cons
     throw Error("cannot tell the format of " + (file_name.empty() ? std::string("the data") : file_name) +
                 "; pass format=\"mermaid\", \"plantuml\", \"structurizr\", \"drawio\" or \"bpmn\"");
   }
-  auto result = dd::host::import_text(text, *which, file_name, keep_geometry);
+  auto result = dd::host::import_text(text, *which, file_name, keep_geometry, keep_drawio_properties);
   if (!result) throw Error(result.error().message);
   nb::dict out;
-  out["source"] = py_str(dd::dsl::print(result->model));
+  out["source"] = py_str(dd::host::print_imported(result->model));
   out["model"] = to_python(dd::to_json(result->model));
   out["report"] = to_python(dd::io::to_json(result->report));
   return out;
@@ -501,5 +502,5 @@ NB_MODULE(_core, m) {
   m.def("render", &render, "document"_a, "view"_a = nb::none(), nb::kw_only(), "format"_a = "svg", "scale"_a = 2.0,
         "background"_a = nb::none(), "file"_a = "", "Lays out and draws a document.");
   m.def("import_diagram", &import_diagram, "data"_a, "format"_a = nb::none(), nb::kw_only(), "file_name"_a = "",
-        "keep_geometry"_a = true, "Converts a Mermaid, PlantUML, Structurizr, draw.io or BPMN diagram.");
+        "keep_geometry"_a = true, "keep_drawio_properties"_a = true, "Converts a Mermaid, PlantUML, Structurizr, draw.io or BPMN diagram.");
 }

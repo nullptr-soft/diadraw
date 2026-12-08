@@ -9,6 +9,7 @@
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/editor/editor.hpp"
+#include "diadraw/library/builtin.hpp"
 #include "diadraw/library/library.hpp"
 #include "diadraw/layout/layout.hpp"
 #include "diadraw/lsp/features.hpp"
@@ -358,7 +359,8 @@ view v {
 )");
   std::string svg = render(r.model, "v");
   EXPECT_TRUE(has(item_svg(svg, "dd-node", "a"), "stroke-dasharray=\"1 3\""));
-  EXPECT_TRUE(has(item_svg(svg, "dd-node", "b"), "stroke-dasharray=\"6 4\""));
+  // draw.io's own dashes: 3 on, 3 off.
+  EXPECT_TRUE(has(item_svg(svg, "dd-node", "b"), "stroke-dasharray=\"3 3\""));
   // A pattern on a solid outline does not dash it.
   EXPECT_FALSE(has(item_svg(svg, "dd-node", "c"), "stroke-dasharray"));
   // A box is dashed unless it says otherwise, so its pattern shows.
@@ -463,8 +465,9 @@ TEST(Styles, NativeDrawingsShowStartMarkersToo) {
   ASSERT_EQ(turns.size(), 2u);
   EXPECT_LT(turns[0].a, 0);  // the start points left, out of the line
   EXPECT_GT(turns[1].a, 0);  // the end points right
-  EXPECT_NEAR(turns[0].e, 11.875, 0.01);  // the vertex at x=4, less refX scaled
-  EXPECT_NEAR(turns[1].e, 88.125, 0.01);
+  // The vertex at x=4, less refX scaled by the line's width: 1, as draw.io draws a styled line.
+  EXPECT_NEAR(turns[0].e, 10.3, 0.01);
+  EXPECT_NEAR(turns[1].e, 89.7, 0.01);
 }
 
 TEST(Styles, RestyleContainerBoundaries) {
@@ -1130,4 +1133,134 @@ view v { include * }
     }
     EXPECT_GE(texts, 2) << id;
   }
+}
+
+TEST(ImportedLook, OwnStyleGoesOverItsTagBlocks) {
+  auto parsed = dsl::parse(R"(style tag "blue" { fill "#dae8fc" stroke "#6c8ebf" }
+style tag "later" { stroke "#000000" }
+model {
+  a = process "A" tag "blue" tag "later" style "fill=#ffffff" prop "drawio.id" "a"
+  b = process "B" tag "blue"
+}
+view v { include * }
+)");
+  auto view = dd::test::ok(resolve_view(parsed.model, "v"));
+  const Element& a = view.elements[0];
+  ASSERT_TRUE(a.style);
+  // The blocks in the order written, and its own over them.
+  EXPECT_EQ(*a.style, (Style{{"fill", "#ffffff"}, {"stroke", "#000000"}}));
+  // An item that is not imported keeps a block a block: it restyles the theme's look.
+  EXPECT_FALSE(view.elements[1].style);
+  // A block that names the item goes over its tag blocks, and its own style over both, as the
+  // cascade orders them.
+  auto named = dsl::parse(R"(style tag "blue" { fill "#dae8fc" stroke "#6c8ebf" }
+style a { fill "#ff0000" stroke "#00ff00" }
+model {
+  a = process "A" tag "blue" style "stroke=#0000ff" prop "drawio.id" "a"
+}
+view v { include * }
+)");
+  auto drawn = dd::test::ok(resolve_view(named.model, "v"));
+  ASSERT_TRUE(drawn.elements[0].style);
+  EXPECT_EQ(*drawn.elements[0].style, (Style{{"fill", "#ff0000"}, {"stroke", "#0000ff"}}));
+  // Its own key that the blocks say otherwise is printed on it; the rest is left to them.
+  Model changed = parsed.model;
+  Element edited = *changed.elements.find("a");
+  edited.style = Style{{"fill", "#dae8fc"}, {"stroke", "#ff0000"}};
+  changed.elements.set("a", edited);
+  const std::string text = dsl::print(changed);
+  EXPECT_NE(text.find("tag \"later\" style \"stroke=#ff0000\""), std::string::npos) << text;
+}
+
+TEST(ImportedLook, FollowsTheCascadeForKindAndTagBlocksAndNamedLines) {
+  // A kind-and-tag block goes over a tag block, and a tagged block that names the item over an
+  // untagged one, on an imported item as on any other; a block that names a line too.
+  auto parsed = dsl::parse(R"(style tag "blue" { fill "#dae8fc" stroke "#6c8ebf" }
+style process tag "blue" { fill "#ff0000" }
+style a tag "blue" { stroke "#00ff00" }
+style a { stroke "#0000ff" fontColor "#111111" }
+style relationship tag "green" { stroke "#82b366" }
+style relationship async tag "green" { strokeWidth "2" }
+style pay { dashed true }
+model {
+  a = process "A" tag "blue" prop "drawio.id" "a"
+  b = process "B" tag "blue"
+  pay = a ->> b tag "green" prop "drawio.id" "e"
+}
+view v { include * }
+)");
+  auto view = dd::test::ok(resolve_view(parsed.model, "v"));
+  ASSERT_TRUE(view.elements[0].style);
+  EXPECT_EQ(*view.elements[0].style,
+            (Style{{"fill", "#ff0000"}, {"stroke", "#00ff00"}, {"fontColor", "#111111"}}));
+  ASSERT_EQ(view.relationships.size(), 1u);
+  ASSERT_TRUE(view.relationships[0].style);
+  EXPECT_EQ(*view.relationships[0].style, (Style{{"stroke", "#82b366"}, {"strokeWidth", "2"}, {"dashed", "1"}}));
+  // An element block whose tag only a line has picks no element.
+  auto lines_only = dsl::parse(R"(style tag "green" { fill "#82b366" }
+model {
+  a = process "A"
+  b = process "B"
+  a -> b tag "green"
+}
+)");
+  ASSERT_EQ(lines_only.diagnostics.size(), 1u);
+  EXPECT_EQ(lines_only.diagnostics[0].message,
+            "No element has the tag \"green\", so this style block applies to nothing; lines have it: write "
+            "`style relationship tag \"green\" { … }`");
+  // A kind-and-tag block, a block that names an item, and one for a kind of line are checked too.
+  auto typos = dsl::parse(R"(style process tag "blu" { fill "#ff0000" }
+style a tag "blu" { stroke "#00ff00" }
+style relationship async tag "gren" { strokeWidth 2 }
+model {
+  a = process "A" tag "blue"
+  b = process "B"
+  a ->> b tag "green"
+}
+)");
+  std::vector<std::string> warnings;
+  for (const auto& d : typos.diagnostics) warnings.push_back(d.message);
+  EXPECT_EQ(warnings, (std::vector<std::string>{
+                          "No element has the tag \"blu\", so this style block applies to nothing; did you mean "
+                          "\"blue\"?",
+                          "No element has the tag \"blu\", so this style block applies to nothing; did you mean "
+                          "\"blue\"?",
+                          "No line has the tag \"gren\", so this style block applies to nothing; did you mean "
+                          "\"green\"?"}));
+}
+
+TEST(ImportedLook, PrintingKeepsWhatABlockForALibraryKindsBaseWouldChange) {
+  // The printer folds an imported item's blocks with the libraries' kinds as a view does: a
+  // kind-and-tag block for a library kind's base applies, so the item's own fill must stay.
+  const char* source = R"(use "flowchart@^1" as fc
+style tag "blue" { fill "#dae8fc" }
+style process tag "blue" { fill "#ff0000" }
+model { t = fc.manual "T" tag "blue" style "fill=#dae8fc" prop "drawio.id" "t" }
+view v { include * }
+)";
+  auto parsed = dsl::parse(source);
+  const std::string text = dsl::print(parsed.model);
+  EXPECT_NE(text.find("tag \"blue\" style \"fill=#dae8fc\""), std::string::npos) << text;
+  auto before = dd::test::ok(resolve_view(parsed.model, "v", library::builtin_kind_bases(parsed.model.libraries)));
+  auto reread = dsl::parse(text);
+  auto after = dd::test::ok(resolve_view(reread.model, "v", library::builtin_kind_bases(reread.model.libraries)));
+  ASSERT_EQ(before.elements.size(), 1u);
+  ASSERT_EQ(after.elements.size(), 1u);
+  EXPECT_EQ(before.elements[0].style, after.elements[0].style);
+}
+
+TEST(ImportedLook, ATagBlockThatPicksNothingIsReported) {
+  auto parsed = dsl::parse(R"(style tag "blue ellipse" { fill "#dae8fc" }
+style relationship tag "green line" { stroke "#82b366" }
+model {
+  a = process "A" tag "blue elipse" prop "drawio.id" "a"
+  b = process "B"
+  a -> b tag "green line"
+}
+)");
+  std::vector<std::string> warnings;
+  for (const auto& d : parsed.diagnostics) warnings.push_back(d.message);
+  EXPECT_EQ(warnings, (std::vector<std::string>{
+                          "No element has the tag \"blue ellipse\", so this style block applies to "
+                          "nothing; did you mean \"blue elipse\"?"}));
 }

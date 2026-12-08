@@ -34,10 +34,9 @@ constexpr EnumNames<Placement, 4> kPlacement{{"below", "above", "left-of", "righ
 constexpr EnumNames<Axis, 2> kAxis{{"horizontal", "vertical"}};
 constexpr EnumNames<FactValueKind, 3> kFactValueKind{{"word", "text", "element"}};
 constexpr EnumNames<Aggregation, 3> kAggregation{{"none", "shared", "composite"}};
-constexpr EnumNames<MessageStyle, 3> kMessageStyle{{"sync", "async", "reply"}};
-constexpr EnumNames<FrameKind, 13> kFrameKind{{"alt", "opt", "loop", "par", "critical", "break", "group", "seq",
-                                                "strict", "neg", "assert", "ignore", "consider"}};
-constexpr EnumNames<MessageEnd, 4> kMessageEnd{{"lifeline", "lost", "found", "gate"}};
+constexpr EnumNames<MessageStyle, 3> kMessageStyle{kMessageStyleNames};
+constexpr EnumNames<FrameKind, 13> kFrameKind{kFrameKindNames};
+constexpr EnumNames<MessageEnd, 4> kMessageEnd{kMessageEndNames};
 constexpr EnumNames<NotePosition, 3> kNotePosition{{"over", "left", "right"}};
 constexpr EnumNames<DecorationKind, 3> kDecorationKind{{"note", "text", "box"}};
 

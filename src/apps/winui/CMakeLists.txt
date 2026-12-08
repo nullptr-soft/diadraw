@@ -70,6 +70,7 @@ add_executable(diadraw_winui WIN32
   src/window.cpp
   src/canvas_view.cpp
   src/steps_panel.cpp
+  src/add_panel.cpp
   src/painter.cpp
   src/files.cpp
   src/cloud_window.cpp
@@ -133,9 +134,14 @@ configure_file(msix/AppxManifest.xml.in "${CMAKE_CURRENT_BINARY_DIR}/AppxManifes
 
 # The shared gesture scripts (label "gui": they open a window).
 if(DIADRAW_BUILD_TESTS)
-  foreach(name gestures undo reconnect grid fit views rename clear-canvas format
-               folding inspector relationship-inspector rename-inspector style-editor notation ports connectors flowchart uml steps er
-               er-inspector)
+  # Every script in shell-tests/, so a new one needs no line here.
+  file(GLOB shell_tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../shell-tests/*.script")
+  list(TRANSFORM shell_tests REPLACE "^.*/([^/]+)\\.script$" "\\1")
+  # Not run on Windows yet: styles and invalid-fields need the theme and styles panel
+  # (docs/backlog.md, "Theme and styles panel in the Windows (WinUI) app"); multi-select was
+  # never in the WinUI list.
+  list(REMOVE_ITEM shell_tests styles multi-select invalid-fields)
+  foreach(name IN LISTS shell_tests)
     add_test(NAME winui_${name}
              COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File
                      "${CMAKE_CURRENT_SOURCE_DIR}/../shell-tests/run.ps1" "$<TARGET_FILE:diadraw_winui>" ${name})

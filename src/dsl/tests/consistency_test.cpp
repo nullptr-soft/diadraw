@@ -764,6 +764,41 @@ TEST(Cost, OwnStyleBlocksParseAndDrawInLinearTime) {
                                                   << " s for 1600";
 }
 
+// An import writes a tag block for about every other item. Each item visits only the blocks of
+// its own tags, in the view, the printer and the renderer: visiting every tag block for every
+// item grew with items times looks.
+TEST(Cost, ImportedLooksDrawAndPrintInLinearTime) {
+  auto document = [](int n) {
+    std::string styles, model = "model {\n";
+    for (int i = 0; i < n; ++i) {
+      const std::string look = "look " + std::to_string(i / 2);
+      if (i % 2 == 0) styles += "style tag \"" + look + "\" { fill \"#dae8fc\" stroke \"#6c8ebf\" }\n";
+      model += "  e" + std::to_string(i) + " = process \"E\" tag \"" + look + "\" style \"fontSize=11\" prop \"drawio.id\" \"" +
+               std::to_string(i) + "\"\n";
+    }
+    return styles + model + "}\nview v {\n  include *\n  layout fixed\n}\n";
+  };
+  auto seconds = [](const std::string& source) {
+    auto r = parse(source);
+    double best = 1e9;
+    for (int run = 0; run < 3; ++run) {
+      auto start = std::chrono::steady_clock::now();
+      std::string svg = dd::test::render(r.model, "v");
+      std::string text = print(r.model);
+      std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
+      best = std::min(best, took.count());
+      EXPECT_FALSE(svg.empty());
+      EXPECT_FALSE(text.empty());
+    }
+    return best;
+  };
+  // At 200 and 800 items the linear drawing hid an items-times-looks term; at these sizes it
+  // shows (a ratio of about 12 for that, about 4 for linear).
+  double small = seconds(document(400));
+  double large = seconds(document(1600));
+  EXPECT_LT(large, 8 * small + 0.01) << small << " s for 400 items, " << large << " s for 1600";
+}
+
 // A route by its ends is found, printed and renumbered by one lookup in an index of the lines:
 // counting the lines for every route grew with routes times lines. Eight times the routes should
 // take about eight times as long; the patch is timed alone, where a quadratic step would show.

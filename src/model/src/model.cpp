@@ -289,6 +289,9 @@ bool tagged(const std::vector<std::string>& tags, const std::optional<std::strin
   return !tag || std::find(tags.begin(), tags.end(), *tag) != tags.end();
 }
 
+/// The cascade's levels (specificity) from the tag step on.
+constexpr int kTagLevel = 2, kKindTagLevel = 3, kNamedLevel = 4, kNamedTaggedLevel = 5;
+
 /// `*` 0, kind 1, tag 2, kind and tag 3: from the rule alone, no string compared.
 int specificity(const StyleRule& rule) { return (rule.kind ? 1 : 0) + (rule.tag ? 2 : 0); }
 /// How far down `lineage` a kind rule's kind sits: 0 for the kind written, 1 for its base, …;
@@ -321,17 +324,21 @@ void each_rule(const std::vector<StyleRule>& rules, const std::vector<std::size_
   for (std::size_t i : *only) f(rules[i]);
 }
 
+/// Levels `from` to `to` only (4 and 5 are the blocks that name the item, without a tag and with
+/// one); `applied`, when given, is set when a rule applied.
 template <class Item>
 Style merged(const std::vector<StyleRule>& rules, const std::vector<std::size_t>* only, const Item& item,
-             std::span<const std::string> lineage, Style out = {}, const Style* notation = nullptr) {
+             std::span<const std::string> lineage, Style out = {}, const Style* notation = nullptr, int from = 0,
+             int to = 5, bool* applied = nullptr) {
   auto apply = [&](const Style& style) {
+    if (applied) *applied = true;
     for (const auto& [k, v] : style) out.set(k, v);
   };
   // Levels 0..3 test the integer first, so the id compare runs only for rules at that level. A
   // level with a kind goes from the farthest kind in the lineage to the kind written, so that a
   // rule for a kind wins over one for the kind it is built on.
   const std::size_t depth = std::max<std::size_t>(lineage.size(), 1);
-  for (int level = 0; level <= 3; ++level) {
+  for (int level = from; level <= std::min(to, kKindTagLevel); ++level) {
     if (level == 1 && notation) apply(*notation);
     const bool by_kind = level == 1 || level == 3;
     for (std::size_t d = by_kind ? depth : 1; d-- > 0;)
@@ -341,11 +348,13 @@ Style merged(const std::vector<StyleRule>& rules, const std::vector<std::size_t>
           apply(rule.style);
       });
   }
-  for (bool with_tag : {false, true})
+  for (bool with_tag : {false, true}) {
+    if (const int level = with_tag ? kNamedTaggedLevel : kNamedLevel; level < from || level > to) continue;
     each_rule(rules, only, [&](const StyleRule& rule) {
       if (rule.tag.has_value() == with_tag && names(rule, item) && style_applies(rule, item, lineage))
         apply(rule.style);
     });
+  }
   return out;
 }
 
@@ -434,7 +443,7 @@ const std::vector<std::string>& element_style_keys() {
       "direction",     "tabWidth",      "tabHeight",     "tabPosition",    "jettyWidth",   "jettyHeight",
       "participant",   "lifelineDashed", "anchor",       "anchorOffset",   "horizontal",   "aspect",
       "whiteSpace",    "abstract",      "interface",     "iconBackground", "bodyFill",     "side",
-      "gatewayMarker", "double"};
+      "gatewayMarker", "double",       "fontFamily"};
   return keys;
 }
 
@@ -643,6 +652,52 @@ void order_compartments(Element& element, const std::vector<std::string>& order)
 
 bool keeps_inline_look(const Properties& properties) { return properties.find(kDrawioIdProperty) != nullptr; }
 
+ImportedLooks::ImportedLooks(const std::vector<StyleRule>& rules, const std::vector<KindDef>& kinds,
+                             KindBaseResolver library)
+    : index_(rules, kinds, std::move(library)) {}
+
+template <class Item>
+std::optional<Style> ImportedLooks::fold(const Item& item, std::string_view kind, std::optional<Style> own) {
+  const std::vector<StyleRule>& rules = index_.rules();
+  const auto& lineage = index_.lineage(kind);
+  bool applied = false;
+  Style out;
+  // Tag blocks, then kind-and-tag blocks (levels 2 and 3), are the same for every item of one
+  // kind and tag list, so they are merged once for each.
+  if (!item.tags.empty()) {
+    auto& by_kind = cache_[std::is_same_v<Item, Element> ? 0 : 1];
+    auto k = by_kind.find(kind);
+    if (k == by_kind.end()) k = by_kind.emplace(std::string(kind), Cache::mapped_type{}).first;
+    auto it = k->second.find(item.tags);
+    if (it == k->second.end()) {
+      std::vector<std::size_t> only;
+      index_.candidates(lineage, {}, item.tags, only);
+      bool any = false;
+      Style tagged = merged(rules, &only, item, lineage, {}, nullptr, kTagLevel, kKindTagLevel, &any);
+      it = k->second.emplace(item.tags, any ? std::optional<Style>(std::move(tagged)) : std::nullopt).first;
+    }
+    if (it->second) {
+      out = *it->second;
+      applied = true;
+    }
+  }
+  // Then the blocks that name it, without a tag and with one of its tags (levels 4 and 5).
+  if (const std::vector<std::size_t>* named = index_.named(item.id))
+    out = merged(rules, named, item, lineage, std::move(out), nullptr, kNamedLevel, kNamedTaggedLevel, &applied);
+  if (!applied) return own;
+  if (own)
+    for (const auto& [k, v] : *own) out.set(k, v);
+  return out;
+}
+
+std::optional<Style> ImportedLooks::look(const Element& element, std::optional<Style> own) {
+  return fold(element, element.written_kind(), std::move(own));
+}
+std::optional<Style> ImportedLooks::look(const Relationship& relationship, std::optional<Style> own) {
+  return fold(relationship, relationship.kind ? std::string_view(*relationship.kind) : std::string_view(),
+              std::move(own));
+}
+
 bool style_applies(const StyleRule& rule, const Element& element, std::span<const std::string> lineage) {
   // A rule picks the elements of its kind and of every kind built on it, or the element by its
   // id. No id is a kind's name, so the two never meet.
@@ -686,12 +741,21 @@ const std::vector<KindDef>& RuleIndex::no_kinds() {
 
 RuleIndex::RuleIndex(const std::vector<StyleRule>& rules, const std::vector<KindDef>& kinds, KindBaseResolver library)
     : rules_(&rules), kinds_(&kinds), library_(std::move(library)) {
+  named_.reserve(rules.size());
+  tagged_.reserve(rules.size());
   for (std::size_t i = 0; i < rules.size(); ++i) {
     if (rules[i].kind)
       named_[*rules[i].kind].push_back(i);
+    else if (rules[i].tag)
+      tagged_[*rules[i].tag].push_back(i);
     else
       unnamed_.push_back(i);
   }
+}
+
+const std::vector<std::size_t>* RuleIndex::named(std::string_view name) const {
+  auto it = named_.find(name);
+  return it == named_.end() ? nullptr : &it->second;
 }
 
 const std::vector<std::string>& RuleIndex::lineage(std::string_view kind) const {
@@ -703,36 +767,43 @@ const std::vector<std::string>& RuleIndex::lineage(std::string_view kind) const 
 }
 
 void RuleIndex::candidates(std::span<const std::string> lineage, std::string_view id,
-                           std::vector<std::size_t>& out) const {
+                           std::span<const std::string> tags, std::vector<std::size_t>& out) const {
   out.assign(unnamed_.begin(), unnamed_.end());
-  auto add = [&](std::string_view name) {
+  auto add = [&](const auto& map, std::string_view name) {
     if (name.empty()) return;
-    if (auto it = named_.find(name); it != named_.end()) out.insert(out.end(), it->second.begin(), it->second.end());
+    if (auto it = map.find(name); it != map.end()) out.insert(out.end(), it->second.begin(), it->second.end());
   };
-  for (const auto& kind : lineage) add(kind);
+  for (const auto& kind : lineage) add(named_, kind);
   // An id is never a kind's name in a valid document; one that is must not add its rules twice.
-  if (std::find(lineage.begin(), lineage.end(), id) == lineage.end()) add(id);
-  // Each list is ascending; joined, they are sorted again (they are short) for document order.
+  if (std::find(lineage.begin(), lineage.end(), id) == lineage.end()) add(named_, id);
+  // Only the tag blocks of its own tags: an import writes a block per look, about one for every
+  // few items, and visiting them all for each item would grow with items times looks.
+  // An empty tag is a tag (`tag ""`); only an empty id or kind means none, so no guard here.
+  for (const auto& tag : tags)
+    if (auto it = tagged_.find(tag); it != tagged_.end()) out.insert(out.end(), it->second.begin(), it->second.end());
+  // Each list is ascending; joined, they are sorted again (they are short) for document order,
+  // and a tag written twice adds its blocks once.
   std::sort(out.begin(), out.end());
+  if (tags.size() > 1) out.erase(std::unique(out.begin(), out.end()), out.end());
 }
 
 Style rule_style(const RuleIndex& rules, const Element& element, Style base) {
   std::vector<std::size_t> only;
   const auto& lineage = rules.lineage(element.written_kind());
-  rules.candidates(lineage, element.id, only);
+  rules.candidates(lineage, element.id, element.tags, only);
   return merged(rules.rules(), &only, element, lineage, std::move(base));
 }
 Style rule_style(const RuleIndex& rules, const Relationship& relationship, const Style& kind) {
   std::vector<std::size_t> only;
   const auto& lineage = rules.lineage(relationship.kind ? std::string_view(*relationship.kind) : std::string_view());
-  rules.candidates(lineage, relationship.id, only);
+  rules.candidates(lineage, relationship.id, relationship.tags, only);
   return merged(rules.rules(), &only, relationship, lineage, {}, &kind);
 }
 void apply_rule_shape(const RuleIndex& rules, Element& element) {
   if (element.shape) return;
   std::vector<std::size_t> only;
   const auto& lineage = rules.lineage(element.written_kind());
-  rules.candidates(lineage, element.id, only);
+  rules.candidates(lineage, element.id, element.tags, only);
   rule_shape(rules.rules(), &only, element, lineage);
 }
 

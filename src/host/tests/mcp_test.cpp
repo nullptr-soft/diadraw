@@ -261,6 +261,23 @@ TEST_F(Mcp, ImportsOtherFormats) {
   EXPECT_TRUE(read_file(path_utf8(dir_ / "imported.draw")));
 }
 
+TEST_F(Mcp, ImportsDrawioWithoutItsPropertiesWhenAsked) {
+  const std::string drawio =
+      R"(<mxfile><diagram name="Main"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>)"
+      R"(<mxCell id="a" value="Start" style="ellipse;fillColor=#dae8fc;" vertex="1" parent="1">)"
+      R"(<mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>)";
+  Json kept = call("import", args({{"source", drawio}, {"from", "drawio"}}));
+  ASSERT_FALSE(is_error(kept)) << text(kept);
+  EXPECT_NE(text(kept).find("drawio.style"), std::string::npos) << text(kept);
+  Json dropped = call("import", args({{"source", drawio}, {"from", "drawio"}, {"drawio_properties", "drop"}}));
+  ASSERT_FALSE(is_error(dropped)) << text(dropped);
+  EXPECT_EQ(text(dropped).find("drawio.style"), std::string::npos) << text(dropped);
+  EXPECT_NE(text(dropped).find("prop \"drawio.id\" \"a\""), std::string::npos) << text(dropped);
+  EXPECT_TRUE(is_error(call("import", args({{"source", drawio}, {"from", "drawio"}, {"drawio_properties", "none"}}))));
+  // The style blocks come after the model and its view.
+  EXPECT_LT(text(dropped).find("view Main"), text(dropped).find("style tag")) << text(dropped);
+}
+
 TEST_F(Mcp, ListsWhatADocumentCanUse) {
   std::string all = text(call("reference", Json::object()));
   EXPECT_NE(all.find("Element kinds: person system container"), std::string::npos) << all;

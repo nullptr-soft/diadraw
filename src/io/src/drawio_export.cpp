@@ -168,7 +168,7 @@ std::string element_style(const Element& written, bool container, const Model& m
       {"tabPosition", "tabPosition"}, {"jettyWidth", "jettyWidth"},     {"jettyHeight", "jettyHeight"},
       {"spacingTop", "spacingTop"}, {"spacingLeft", "spacingLeft"},     {"spacingRight", "spacingRight"},
       {"spacingBottom", "spacingBottom"}, {"boundedLbl", "boundedLbl"}, {"participant", "participant"},
-      {"lifelineDashed", "lifelineDashed"}, {"horizontal", "horizontal"}};
+      {"lifelineDashed", "lifelineDashed"}, {"horizontal", "horizontal"}, {"fontFamily", "fontFamily"}};
   Style look = rule_style(rules, e, kind_style(model.kinds, e, art));
   // UML's initial node, fork, join and junction are solid; draw.io's default fill is white.
   if (notation == "uml.initial" || notation == "uml.fork" || notation == "uml.join" || notation == "uml.junction")
@@ -181,7 +181,24 @@ std::string element_style(const Element& written, bool container, const Model& m
   static constexpr std::array<std::pair<std::string_view, std::string_view>, 3> kFrameKeys{
       {{"tabWidth", "width"}, {"tabHeight", "height"}, {"bodyFill", "swimlaneFillColor"}}};
   const bool frame = shape == "frame";
+  // A swimlane's header depth is draw.io's startSize (written after the 26 its shape style has,
+  // so it wins), its body fill swimlaneFillColor.
+  static constexpr std::array<std::pair<std::string_view, std::string_view>, 2> kSwimlaneKeys{
+      {{"size", "startSize"}, {"bodyFill", "swimlaneFillColor"}}};
+  const bool swimlane = shape == "swimlane";
+  // Without a bodyFill a swimlane's body takes its fill; draw.io's would be unfilled, so it is said.
+  if (const std::string* body = look.find("bodyFill"); swimlane && (!body || *body == "default"))
+    if (const std::string* fill = look.find("fill"); fill && !fill->empty() && *fill != "default")
+      parts.push_back("swimlaneFillColor=" + *fill);
   for (const auto& [k, v] : look) {
+    if (swimlane) {
+      const auto lane_key =
+          std::ranges::find(kSwimlaneKeys, std::string_view(k), &std::pair<std::string_view, std::string_view>::first);
+      if (lane_key != kSwimlaneKeys.end()) {
+        if (v != "default") parts.push_back(std::string(lane_key->second) + "=" + v);
+        continue;
+      }
+    }
     const auto frame_key =
         frame ? std::ranges::find(kFrameKeys, std::string_view(k), &std::pair<std::string_view, std::string_view>::first)
               : kFrameKeys.end();
@@ -268,7 +285,10 @@ std::string relationship_style(const Relationship& r, const Model& model, const 
     return v ? v : from_rules.find(k);
   };
   const std::string* rounded = st("rounded");
-  std::vector<std::string> parts{"edgeStyle=" + (st("edgeStyle") ? *st("edgeStyle") : std::string("orthogonalEdgeStyle")),
+  // A line drawn the draw.io way (keeps_inline_look) with no edgeStyle is straight, as draw.io's
+  // default is: one imported without its `drawio.style` must not come back as an elbow.
+  const char* fallback = keeps_inline_look(r.properties) ? "none" : "orthogonalEdgeStyle";
+  std::vector<std::string> parts{"edgeStyle=" + (st("edgeStyle") ? *st("edgeStyle") : std::string(fallback)),
                                  std::string("rounded=") + (rounded && *rounded == "1" ? "1" : "0"),
                                  "html=1"};
   if (st("endArrow") && !st("endArrow")->empty()) parts.push_back("endArrow=" + *st("endArrow"));
@@ -287,6 +307,7 @@ std::string relationship_style(const Relationship& r, const Model& model, const 
   if (curved && *curved == "1") parts.emplace_back("curved=1");
   if (st("stroke") && !st("stroke")->empty()) parts.push_back("strokeColor=" + *st("stroke"));
   if (st("strokeWidth") && !st("strokeWidth")->empty()) parts.push_back("strokeWidth=" + *st("strokeWidth"));
+  if (st("fontFamily") && !st("fontFamily")->empty()) parts.push_back("fontFamily=" + *st("fontFamily"));
   // The label's placement keys are the relationship's own, as the layout reads them.
   for (const char* k : {"align", "verticalAlign"})
     if (const std::string* v = r.style ? r.style->find(k) : nullptr; v && !v->empty())
@@ -469,6 +490,36 @@ void table_row_cells(std::vector<std::string>& out, const Element& e, const Box&
 
 bool is_bookkeeping(std::string_view k) { return k.rfind("drawio.", 0) == 0; }
 
+/// An item's properties as its `<object>`'s attributes: custom data, tooltip and link. Empty when
+/// there are none, so the cell stays a plain `mxCell`. `label` and `id` are the object's own (see
+/// cell_line), and a second key that maps to a name already written (`a b` after `a_b`) is left
+/// out, so no attribute is written twice.
+std::string data_attributes(const Properties& properties) {
+  std::string out;
+  if (properties.empty()) return out;
+  std::set<std::string, std::less<>> written{"label", "id"};
+  for (const auto& [k, v] : properties) {
+    if (is_bookkeeping(k)) continue;
+    const auto [name, added] = written.insert(data_key(k));
+    if (!added) continue;
+    out += " " + *name + "=\"" + attr(v) + "\"";
+  }
+  return out;
+}
+
+const Properties kNoProperties;
+
+/// A cell line: a plain `mxCell`, or one in an `<object>` carrying the item's `properties` (custom
+/// data, tooltip, link) when there are any. `rest` is everything after the cell's id and value:
+/// its attributes, `>`, its geometry and `</mxCell>`. The object writes only `label` and `id`,
+/// the two names data_attributes leaves out.
+std::string cell_line(const std::string& id, const std::string& value, const Properties& properties,
+                      const std::string& rest) {
+  const std::string extra = data_attributes(properties);
+  if (extra.empty()) return "      <mxCell id=\"" + attr(id) + "\" value=\"" + attr(value) + "\" " + rest;
+  return "      <object label=\"" + attr(value) + "\" id=\"" + attr(id) + "\"" + extra + "><mxCell " + rest + "</object>";
+}
+
 // draw.io's UML palette class box: a stacked swimlane, its rows and the line between them.
 constexpr const char* kClassBoxStyle =
     "swimlane;align=center;verticalAlign=top;childLayout=stackLayout;horizontal=1;startSize=26;"
@@ -530,9 +581,246 @@ std::string class_box_header(const Element& e, std::string_view library_kind, bo
 
 }  // namespace
 
-std::string export_drawio(const Model& model, const std::vector<DrawioPage>& pages, const LibraryArt& library_art) {
+namespace {
+
+/// The model with each imported item's style as a view draws it (ImportedLooks): what the export
+/// reads of an item's own style is then the same after a text round trip, which moves the shared
+/// keys into tag blocks, as on the model the import made. Nothing when no imported item's style
+/// changes, and the model is copied only when one does.
+std::optional<Model> with_imported_looks(const Model& model, const KindBaseResolver& bases) {
+  std::optional<ImportedLooks> looks;
+  std::optional<Model> out;
+  auto fold = [&](const auto& item, auto items) {
+    if (!keeps_inline_look(item.properties)) return;
+    if (!looks) looks.emplace(model.styles, model.kinds, bases);
+    std::optional<Style> drawn = looks->look(item, item.style);
+    if (drawn == item.style) return;
+    if (!out) out = model;
+    auto changed = item;
+    changed.style = std::move(drawn);
+    const std::string id = changed.id;  // read before the move: argument order is unspecified
+    ((*out).*items).set(id, std::move(changed));
+  };
+  for (const auto& e : model.elements) fold(e, &Model::elements);
+  for (const auto& r : model.relationships) fold(r, &Model::relationships);
+  return out;
+}
+
+}  // namespace
+
+namespace {
+
+// ── Views of scenarios ──
+// draw.io's UML sequence diagram: each participant a lifeline (shape=umlLifeline) as tall as the
+// view's, its activation bars and destructions inside it, and the messages between them routed by
+// draw.io's sequenceEdgeStyle through one waypoint at their y. The import reads such a page back
+// as a scenario (read_as_scenario in drawio.cpp).
+
+constexpr std::string_view kSequenceEdgeStyle =
+    "newEdgeStyle={\"edgeStyle\":\"sequenceEdgeStyle\",\"libavoidRouting\":0,\"curved\":0,\"rounded\":0};";
+
+/// `text` for an `html=1` cell: draw.io reads its markup, so the text's own is escaped.
+std::string html_text(std::string_view text) {
+  std::string out;
+  for (std::size_t start = 0;;) {
+    const std::size_t end = text.find('\n', start);
+    out += escape_xml(text.substr(start, end - start));  // substr clamps npos
+    if (end == std::string_view::npos) return out;
+    out += "<br>";
+    start = end + 1;
+  }
+}
+
+void write_sequence(std::vector<std::string>& out, const Model& model, const DrawioPage& page,
+                    const SequenceGeometry& seq, const KindResolver& kinds, const RuleIndex& rules) {
+  std::set<std::string, std::less<>> taken{"0", "1"};
+  auto fresh = [&](const std::string& preferred, const std::string& fallback) {
+    std::string c = !preferred.empty() && !taken.contains(preferred) ? preferred : fallback;
+    for (int n = 2; taken.contains(c); ++n) c = fallback + "-" + std::to_string(n);
+    taken.insert(c);
+    return c;
+  };
+  // A vertex; in an `<object>` carrying `properties` when there are any (cell_line).
+  auto vertex = [&](const std::string& id, const std::string& value, const std::string& style,
+                    const std::string& parent, const Box& b, const Properties& properties = kNoProperties) {
+    out.push_back(cell_line(id, value, properties,
+                            "style=\"" + attr(style) + "\" vertex=\"1\" parent=\"" + attr(parent) + "\"><mxGeometry x=\"" +
+                                num(b.x) + "\" y=\"" + num(b.y) + "\" width=\"" + num(b.width) + "\" height=\"" +
+                                num(b.height) + "\" as=\"geometry\"/></mxCell>"));
+  };
+  auto contains = [](const Box& b, Point p) {
+    constexpr double kSlack = 1;
+    return p.x >= b.x - kSlack && p.x <= b.x + b.width + kSlack && p.y >= b.y - kSlack && p.y <= b.y + b.height + kSlack;
+  };
+
+  // The lifelines take their cell ids first (an imported one its draw.io id), so no frame or note
+  // written before them takes one.
+  std::map<std::string, std::string, std::less<>> lifeline_cells;
+  for (const auto& id : seq.lifelines.keys()) {
+    if (!page.nodes.contains(id)) continue;
+    const Element* e = model.elements.find(id);
+    const std::string* own_id = e ? e->properties.find(kDrawioIdProperty) : nullptr;
+    lifeline_cells.emplace(id, fresh(own_id ? *own_id : std::string(), id));
+  }
+
+  // Frames and refs first, behind the lifelines, as draw.io stacks them.
+  constexpr double kTag = 60;  // draw.io's umlFrame tab width
+  const std::string frame_style = "shape=umlFrame;whiteSpace=wrap;html=1;pointerEvents=0;";
+  for (const auto& f : seq.frames) {
+    vertex(fresh("", "frame"), html_text(frame_kind_name(f.frame)), frame_style, "1", f.box);
+    auto guard = [&](const std::string& text, double x, double y) {
+      vertex(fresh("", "guard"), "[" + text + "]", "text;align=left;verticalAlign=middle;", "1",
+             Box{x, y, std::max(40.0, f.box.width - (x - f.box.x) - 4), 20});
+    };
+    if (f.label && !f.label->empty()) guard(*f.label, f.box.x + kTag + 4, f.box.y);
+    for (const auto& sep : f.separators) {
+      // A dashed line across the frame, loose at both ends.
+      out.push_back("      <mxCell id=\"" + attr(fresh("", "section")) +
+                    "\" value=\"\" style=\"endArrow=none;dashed=1;html=1;\" edge=\"1\" parent=\"1\"><mxGeometry "
+                    "relative=\"1\" as=\"geometry\"><mxPoint x=\"" + num(f.box.x) + "\" y=\"" + num(sep.y) +
+                    "\" as=\"sourcePoint\"/><mxPoint x=\"" + num(f.box.x + f.box.width) + "\" y=\"" + num(sep.y) +
+                    "\" as=\"targetPoint\"/></mxGeometry></mxCell>");
+      if (sep.label && !sep.label->empty()) guard(*sep.label, f.box.x + 8, sep.y + 2);
+    }
+  }
+  for (const auto& [box, label] : seq.refs) {
+    vertex(fresh("", "ref"), "ref", frame_style, "1", box);
+    vertex(fresh("", "ref-text"), label, "text;align=center;verticalAlign=middle;", "1",
+           Box{box.x, box.y + 20, box.width, std::max(box.height - 20, 20.0)});
+  }
+
+  // The lifelines, each as tall as its line, with its bars and destruction in it.
+  struct Line {
+    std::string cell;
+    Box head;
+  };
+  std::map<std::string, Line, std::less<>> lines;
+  for (const auto& id : seq.lifelines.keys()) {
+    const Box* head = page.nodes.find(id);
+    if (!head) continue;
+    const Lifeline& l = *seq.lifelines.find(id);
+    const Element* e = model.elements.find(id);
+    const std::string* kept = e ? e->properties.find("drawio.style") : nullptr;
+    const std::string root = e ? library_named(model.libraries, kind_root(model.kinds, e->kind)) : std::string();
+    // Its look as the view draws its head (a style block's shape included).
+    std::string drawn_shape;
+    const std::string drawn = e ? element_style(*e, false, model, kinds, rules, nullptr, &drawn_shape) : std::string();
+    const bool actor = e && (root == "person" || root == "uml.actor" || e->shape == "actor" || drawn_shape == "actor");
+    constexpr double kHead = 40;  // draw.io's lifeline head
+    std::string style;
+    if (kept && style_key(*kept, "shape") == "umlLifeline") {
+      style = *kept;
+    } else {
+      style = "shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=1;dropTarget=0;"
+              "collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;" +
+              std::string(kSequenceEdgeStyle) + (actor ? "participant=umlActor;" : "");
+      // Its colours, line and font.
+      if (e) {
+        for (std::string_view k : {"fillColor", "strokeColor", "strokeWidth", "dashed", "fontColor", "fontSize",
+                                   "fontStyle", "fontFamily"})
+          if (auto v = style_key(drawn, k)) style = with_style_key(style, k, *v);
+      }
+    }
+    // The head as deep as the view draws it.
+    if (!actor && head->height != kHead) style = with_style_key(style, "size", num(head->height));
+    const std::string name = e ? e->name : id;
+    const bool html = style_key(style, "html") == "1";
+    const std::string label = html ? html_text(name) : name;
+    auto reserved = lifeline_cells.find(id);
+    if (reserved == lifeline_cells.end()) continue;
+    const std::string& cell = reserved->second;
+    const Box box{head->x, head->y, head->width, std::max(l.bottom - head->y, head->height)};
+    // Its custom data, tooltip and link, as on any other element's cell.
+    vertex(cell, label, style, "1", box, e ? e->properties : kNoProperties);
+    lines.emplace(id, Line{cell, *head});
+  }
+  struct Bar {
+    std::string element, cell;
+    Box box;
+  };
+  std::vector<Bar> bars;
+  const std::string bar_style = "html=1;points=[[0,0,0,0,5],[0,1,0,0,-5],[1,0,0,0,5],[1,1,0,0,-5]];"
+                                "perimeter=orthogonalPerimeter;outlineConnect=0;targetShapes=umlLifeline;"
+                                "portConstraint=eastwest;" +
+                                std::string(kSequenceEdgeStyle);
+  for (const auto& [element, box] : seq.activations) {
+    auto line = lines.find(element);
+    if (line == lines.end()) continue;
+    const Box& head = line->second.head;
+    std::string cell = fresh("", element + "-bar");
+    vertex(cell, "", bar_style, line->second.cell, Box{box.x - head.x, box.y - head.y, box.width, box.height});
+    bars.push_back({element, std::move(cell), box});
+  }
+  for (const Point& p : seq.destroys) {
+    // On the lifeline whose line it crosses.
+    const Line* nearest = nullptr;
+    double best = 0;
+    for (const auto& [id, line] : lines) {
+      const double d = std::abs(seq.lifelines.find(id)->x - p.x);
+      if (!nearest || d < best) {
+        nearest = &line;
+        best = d;
+      }
+    }
+    if (!nearest) continue;
+    constexpr double kCross = 30;
+    vertex(fresh("", "destroy"), "", "shape=umlDestroy;whiteSpace=wrap;html=1;strokeWidth=3;targetShapes=umlLifeline;",
+           nearest->cell,
+           Box{p.x - kCross / 2 - nearest->head.x, p.y - kCross / 2 - nearest->head.y, kCross, kCross});
+  }
+
+  // The messages: from and to the bar they start or end on, else the lifeline.
+  auto terminal = [&](const std::string& element, Point at) -> std::string {
+    // The sequence layout starts a bar just below the message that starts it: that message ends
+    // on the bar's top, as draw.io draws a call.
+    constexpr double kBarStart = 12;
+    const Bar* inner = nullptr;
+    for (const auto& b : bars)
+      if (b.element == element && (contains(b.box, at) || contains(Box{b.box.x, b.box.y - kBarStart, b.box.width, kBarStart}, at)))
+        inner = &b;  // a later bar is drawn over
+    if (inner) return inner->cell;
+    auto line = lines.find(element);
+    return line == lines.end() ? std::string() : line->second.cell;
+  };
+  for (const auto& m : seq.messages) {
+    if (m.points.size() < 2) continue;
+    const Point start = m.points.front(), end = m.points.back();
+    const std::string source = m.from_end == MessageEnd::Lifeline ? terminal(m.from, start) : std::string();
+    const std::string target = m.to_end == MessageEnd::Lifeline ? terminal(m.to, end) : std::string();
+    std::string style = "html=1;verticalAlign=bottom;edgeStyle=sequenceEdgeStyle;";
+    if (m.style == MessageStyle::Reply || m.create) style += "dashed=1;endArrow=open;endSize=8;";
+    else if (m.style == MessageStyle::Async) style += "endArrow=open;";
+    else style += "endArrow=block;";
+    if (m.from_end == MessageEnd::Found) style += "startArrow=oval;startFill=1;";
+    if (m.to_end == MessageEnd::Lost) style = with_style_key(style, "endArrow", "oval") + "endFill=1;";
+    std::string geometry = "<mxGeometry relative=\"1\" as=\"geometry\">";
+    if (source.empty()) geometry += "<mxPoint x=\"" + num(start.x) + "\" y=\"" + num(start.y) + "\" as=\"sourcePoint\"/>";
+    if (target.empty()) geometry += "<mxPoint x=\"" + num(end.x) + "\" y=\"" + num(end.y) + "\" as=\"targetPoint\"/>";
+    // draw.io keeps a straight message's y in its one waypoint, and a self-call's loop in two.
+    std::vector<Point> via;
+    if (m.points.size() == 2) via.push_back({(start.x + end.x) / 2, (start.y + end.y) / 2});
+    else via.assign(m.points.begin() + 1, m.points.end() - 1);
+    geometry += "<Array as=\"points\">";
+    for (const Point& p : via) geometry += "<mxPoint x=\"" + num(p.x) + "\" y=\"" + num(p.y) + "\"/>";
+    geometry += "</Array></mxGeometry>";
+    out.push_back("      <mxCell id=\"" + attr(fresh("", "message")) + "\" value=\"" +
+                  attr(html_text(m.text.value_or(""))) + "\" style=\"" + attr(style) + "\" edge=\"1\" parent=\"1\"" +
+                  (source.empty() ? "" : " source=\"" + attr(source) + "\"") +
+                  (target.empty() ? "" : " target=\"" + attr(target) + "\"") + ">" + geometry + "</mxCell>");
+  }
+  for (const auto& [box, text] : seq.notes)
+    vertex(fresh("", "note"), text, "shape=note;size=14;align=left;verticalAlign=top;spacingLeft=6;spacingTop=2;", "1",
+           box);
+}
+
+}  // namespace
+
+std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>& pages,
+                          const LibraryArt& library_art) {
   // One index for the whole export: each kind's lineage is worked out once.
   const KindBaseResolver bases = kind_bases(library_art.kinds);
+  const std::optional<Model> folded = with_imported_looks(as_written, bases);
+  const Model& model = folded ? *folded : as_written;
   const RuleIndex rules(model.styles, model.kinds, bases);
   std::vector<std::string> out{"<mxfile host=\"DiaDraw\" type=\"device\">"};
   for (std::size_t index = 0; index < pages.size(); ++index) {
@@ -546,6 +834,12 @@ std::string export_drawio(const Model& model, const std::vector<DrawioPage>& pag
     out.emplace_back("    <mxGraphModel><root>");
     out.emplace_back("      <mxCell id=\"0\"/>");
     out.emplace_back("      <mxCell id=\"1\" parent=\"0\"/>");
+    if (page.sequence) {
+      write_sequence(out, model, page, *page.sequence, art.kinds, rules);
+      out.emplace_back("    </root></mxGraphModel>");
+      out.emplace_back("  </diagram>");
+      continue;
+    }
 
     auto visible = [&](const std::string& id) { return page.nodes.contains(id) && model.elements.contains(id); };
     std::set<std::string, std::less<>> anchors;
@@ -837,15 +1131,9 @@ std::string export_drawio(const Model& model, const std::vector<DrawioPage>& pag
         geometry = "<mxGeometry x=\"" + num(anchor->at.x) + "\" y=\"" + num(anchor->at.y) + "\" width=\"" +
                    num(box.width) + "\" height=\"" + num(box.height) + "\" relative=\"1\" as=\"geometry\"><mxPoint x=\"" +
                    num(anchor->offset.x) + "\" y=\"" + num(anchor->offset.y) + "\" as=\"offset\"/></mxGeometry>";
-      std::string extra;
-      for (const auto& [k, v] : e.properties)
-        if (!is_bookkeeping(k)) extra += " " + data_key(k) + "=\"" + attr(v) + "\"";
-      if (!extra.empty())
-        out.push_back("      <object label=\"" + attr(label) + "\" id=\"" + attr(id) + "\"" + extra + "><mxCell style=\"" +
-                      attr(style) + "\" vertex=\"1\" parent=\"" + attr(parent_cell) + "\">" + geometry + "</mxCell></object>");
-      else
-        out.push_back("      <mxCell id=\"" + attr(id) + "\" value=\"" + attr(label) + "\" style=\"" + attr(style) +
-                      "\" vertex=\"1\" parent=\"" + attr(parent_cell) + "\">" + geometry + "</mxCell>");
+      out.push_back(cell_line(id, label, e.properties,
+                              "style=\"" + attr(style) + "\" vertex=\"1\" parent=\"" + attr(parent_cell) + "\">" + geometry +
+                                  "</mxCell>"));
       if (!limits.empty()) out.push_back(std::move(limits));
       // A class's members go back as draw.io's class box rows: attributes, a divider, methods.
       if (stacked) {
@@ -1093,9 +1381,6 @@ std::string export_drawio(const Model& model, const std::vector<DrawioPage>& pag
       }
       std::string geometry = "<mxGeometry" + label_at + " relative=\"1\" as=\"geometry\">" + loose(r.source.element, "sourcePoint") +
                              loose(r.target.element, "targetPoint") + array + label_offset + "</mxGeometry>";
-      std::string extra;
-      for (const auto& [k, v] : r.properties)
-        if (!is_bookkeeping(k)) extra += " " + data_key(k) + "=\"" + attr(v) + "\"";
       std::string head = "style=\"" + attr(style) + "\" edge=\"1\" parent=\"1\"" + term(r.source, "source") +
                          term(r.target, "target");
       // The classifiers on a line of their own under the label, as the renderer draws them.
@@ -1108,12 +1393,7 @@ std::string export_drawio(const Model& model, const std::vector<DrawioPage>& pag
           label = condition->values.front();
       if (auto line = relationship_classifier_line(r, model.kinds, model.libraries))
         label = label.empty() ? *line : label + "\n" + *line;
-      if (!extra.empty())
-        out.push_back("      <object label=\"" + attr(label) + "\" id=\"" + attr(id) + "\"" + extra + "><mxCell " + head + ">" +
-                      geometry + "</mxCell></object>");
-      else
-        out.push_back("      <mxCell id=\"" + attr(id) + "\" value=\"" + attr(label) + "\" " + head + ">" + geometry +
-                      "</mxCell>");
+      out.push_back(cell_line(id, label, r.properties, head + ">" + geometry + "</mxCell>"));
       end_labels(id, r, source_end, true, style);
       end_labels(id, r, target_end, false, style);
     }

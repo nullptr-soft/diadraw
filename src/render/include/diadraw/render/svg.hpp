@@ -380,8 +380,11 @@ bool boolean_style_key(std::string_view key);
 /// The style keys that change a base shape's outline (draw.io's names and defaults). Unset, each
 /// shape keeps DiaDraw's own look.
 struct ShapeParams {
-  /// `size`: a cube's depth, a note's folded corner, a lifeline's head.
+  /// `size`: a cube's depth, a note's folded corner, a lifeline's head, a swimlane's header (which
+  /// then alone takes the fill, its body taking `bodyFill`).
   std::optional<double> size;
+  /// `horizontal=0`: a swimlane's header runs down its left side.
+  bool sideways = false;
   /// `direction` of a cube: `east` puts its depth at the top left (draw.io's default), `south` at
   /// the top right, `west` at the bottom right, `north` at the bottom left. Empty: the top right,
   /// as DiaDraw's own cube, which without a size too is 15% of the box deep.
@@ -397,9 +400,13 @@ struct ShapeParams {
   /// box. `lifelineDashed=0` draws its line solid.
   std::string participant;
   bool lifeline_dashed = true;
-  /// A frame's `bodyFill` (draw.io's swimlaneFillColor): the colour of its body, behind the tab,
-  /// as an SVG attribute value. Empty or `none`: the body is unfilled.
+  /// A frame's or swimlane's `bodyFill` (draw.io's swimlaneFillColor): the colour of its body,
+  /// behind the tab or below the header, as an SVG attribute value. Empty: unfilled, when set
+  /// (`body_fill_set`); unset, a swimlane's body takes the fill.
   std::string body_fill;
+  /// Whether `bodyFill` is set (`none` included): a swimlane without one fills its body as its
+  /// header; a frame's body is unfilled either way.
+  bool body_fill_set = false;
 };
 
 /// The shape parameters an inline style (or style block) sets.

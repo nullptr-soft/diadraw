@@ -1,6 +1,6 @@
 // A kind's name is not an id, so a selector word means one thing: a kind's name picks that kind
 // and every kind built on it, in `include`, `exclude` and `style`, and any other name picks the
-// one element, line or scenario that has it (docs/decisions.md, "A kind's name is not an id").
+// one element, line or scenario that has it (docs/decisions/a-kinds-name-is-not-an-id.md).
 
 #include <gtest/gtest.h>
 

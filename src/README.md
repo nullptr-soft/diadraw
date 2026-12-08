@@ -223,6 +223,10 @@ bindings/              Python (nanobind), Node.js (Node-API) and Rust (C ABI) bi
   the read sees a moved-from object. Take what you need first. `python3 tools/check-move-order.py`
   finds these.
 - No I/O, threads, clocks or platform headers in the core; hosts pass those in.
+- Lists that features add to (keywords, shapes, style keys, test lists) have one entry per line,
+  in byte (ASCII) order where the order shows nowhere, so that two pull requests adding
+  different entries touch different lines. Where the order shows (an enum, an inspector's
+  fields, the shapes a menu offers), add an entry beside the one it is most like, not at the end.
 - Errors are `dd::Result<T>` values; nothing throws across the public API.
 - Models are values: collections share their items between snapshots, so copying a `Model` is
   cheap and an operation only copies what it changes.

@@ -61,6 +61,10 @@ off this list; the history of done work is in the git log and the pull requests.
 - [ ] **Export the `double` line style to draw.io** (#20 draws it but does not export it).
 - [ ] **The 945 draw.io shapes drawn in code** (floor-plan walls and doors, AWS groups, arrows,
       mock-ups, 3D servers).
+  - [ ] **The iOS push pin** (`mxgraph.ios.iPin`), first: draw.io's kanban template pins its
+        cards with it, and an import draws each pin as a plain icon box. draw.io draws a round
+        head in a gradient from `fillColor2` to `fillColor3` over a needle in `strokeColor`. It
+        needs a new base shape, so it is a DSL change too (from #162).
 - [ ] **Every compartment in the draw.io export**: draw.io's class box has two sections, so a class's
       `parameter`, an enumeration's `attribute`, a state's `behavior` and a document kind's own
       compartments are not exported (from #126).

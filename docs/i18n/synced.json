@@ -1,0 +1,297 @@
+{
+  "$comment": "Each translation, and the plugin cheat sheet, with the English page it follows and the commit it was last brought up to date with. A translation pull request updates syncedAt; node tools/i18n-status.mjs lists what is behind.",
+  "files": {
+    "docs/i18n/de/dsl.md": {
+      "source": "docs/dsl.md",
+      "syncedAt": "6f0adfe2f562cc51cf7ee3587cc577c13be3b470"
+    },
+    "docs/i18n/de/guide/README.md": {
+      "source": "docs/guide/README.md",
+      "syncedAt": "19cb2bf04a9bf1d214d042ba6cb0bbb469efa041"
+    },
+    "docs/i18n/de/guide/agents.md": {
+      "source": "docs/guide/agents.md",
+      "syncedAt": "f9445c2fdf77e00a0a7da4966cf5926122614077"
+    },
+    "docs/i18n/de/guide/cloud-storage.md": {
+      "source": "docs/guide/cloud-storage.md",
+      "syncedAt": "19cb2bf04a9bf1d214d042ba6cb0bbb469efa041"
+    },
+    "docs/i18n/de/guide/confluence.md": {
+      "source": "docs/guide/confluence.md",
+      "syncedAt": "eacd7950c43888789f2ebd3af755bedcf3677925"
+    },
+    "docs/i18n/de/guide/element-properties.md": {
+      "source": "docs/guide/element-properties.md",
+      "syncedAt": "dd2fa72d72c07e05c1b786dd07fa0ce59c882d8a"
+    },
+    "docs/i18n/de/guide/examples.md": {
+      "source": "docs/guide/examples.md",
+      "syncedAt": "90d982861d6358bef242357fa28770b0ba1d5eff"
+    },
+    "docs/i18n/de/guide/feedback.md": {
+      "source": "docs/guide/feedback.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/de/guide/fixed-views.md": {
+      "source": "docs/guide/fixed-views.md",
+      "syncedAt": "6f0adfe2f562cc51cf7ee3587cc577c13be3b470"
+    },
+    "docs/i18n/de/guide/grid.md": {
+      "source": "docs/guide/grid.md",
+      "syncedAt": "571a50e2e1e79f9a57490a8e1b02380a9b6717f8"
+    },
+    "docs/i18n/de/guide/layouts.md": {
+      "source": "docs/guide/layouts.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/de/guide/line-styles.md": {
+      "source": "docs/guide/line-styles.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/de/guide/markdown.md": {
+      "source": "docs/guide/markdown.md",
+      "syncedAt": "03eda40309e00ae0a25af8b01b2c23b793f0fb69"
+    },
+    "docs/i18n/de/guide/moving.md": {
+      "source": "docs/guide/moving.md",
+      "syncedAt": "571a50e2e1e79f9a57490a8e1b02380a9b6717f8"
+    },
+    "docs/i18n/de/guide/relationships.md": {
+      "source": "docs/guide/relationships.md",
+      "syncedAt": "a0f1aa87a02c99db8a3fa493c5d192366d2aecf8"
+    },
+    "docs/i18n/de/guide/resize-and-rotate.md": {
+      "source": "docs/guide/resize-and-rotate.md",
+      "syncedAt": "b7ea2df99c740ab1c37f646e26c66d1c8cdda373"
+    },
+    "docs/i18n/de/guide/styles-and-themes.md": {
+      "source": "docs/guide/styles-and-themes.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/de/libraries.md": {
+      "source": "docs/libraries.md",
+      "syncedAt": "90d982861d6358bef242357fa28770b0ba1d5eff"
+    },
+    "docs/i18n/fr/dsl.md": {
+      "source": "docs/dsl.md",
+      "syncedAt": "6f0adfe2f562cc51cf7ee3587cc577c13be3b470"
+    },
+    "docs/i18n/fr/guide/README.md": {
+      "source": "docs/guide/README.md",
+      "syncedAt": "19cb2bf04a9bf1d214d042ba6cb0bbb469efa041"
+    },
+    "docs/i18n/fr/guide/agents.md": {
+      "source": "docs/guide/agents.md",
+      "syncedAt": "f9445c2fdf77e00a0a7da4966cf5926122614077"
+    },
+    "docs/i18n/fr/guide/cloud-storage.md": {
+      "source": "docs/guide/cloud-storage.md",
+      "syncedAt": "19cb2bf04a9bf1d214d042ba6cb0bbb469efa041"
+    },
+    "docs/i18n/fr/guide/confluence.md": {
+      "source": "docs/guide/confluence.md",
+      "syncedAt": "eacd7950c43888789f2ebd3af755bedcf3677925"
+    },
+    "docs/i18n/fr/guide/element-properties.md": {
+      "source": "docs/guide/element-properties.md",
+      "syncedAt": "dd2fa72d72c07e05c1b786dd07fa0ce59c882d8a"
+    },
+    "docs/i18n/fr/guide/examples.md": {
+      "source": "docs/guide/examples.md",
+      "syncedAt": "90d982861d6358bef242357fa28770b0ba1d5eff"
+    },
+    "docs/i18n/fr/guide/feedback.md": {
+      "source": "docs/guide/feedback.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/fr/guide/fixed-views.md": {
+      "source": "docs/guide/fixed-views.md",
+      "syncedAt": "6f0adfe2f562cc51cf7ee3587cc577c13be3b470"
+    },
+    "docs/i18n/fr/guide/grid.md": {
+      "source": "docs/guide/grid.md",
+      "syncedAt": "571a50e2e1e79f9a57490a8e1b02380a9b6717f8"
+    },
+    "docs/i18n/fr/guide/layouts.md": {
+      "source": "docs/guide/layouts.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/fr/guide/line-styles.md": {
+      "source": "docs/guide/line-styles.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/fr/guide/markdown.md": {
+      "source": "docs/guide/markdown.md",
+      "syncedAt": "03eda40309e00ae0a25af8b01b2c23b793f0fb69"
+    },
+    "docs/i18n/fr/guide/moving.md": {
+      "source": "docs/guide/moving.md",
+      "syncedAt": "571a50e2e1e79f9a57490a8e1b02380a9b6717f8"
+    },
+    "docs/i18n/fr/guide/relationships.md": {
+      "source": "docs/guide/relationships.md",
+      "syncedAt": "a0f1aa87a02c99db8a3fa493c5d192366d2aecf8"
+    },
+    "docs/i18n/fr/guide/resize-and-rotate.md": {
+      "source": "docs/guide/resize-and-rotate.md",
+      "syncedAt": "b7ea2df99c740ab1c37f646e26c66d1c8cdda373"
+    },
+    "docs/i18n/fr/guide/styles-and-themes.md": {
+      "source": "docs/guide/styles-and-themes.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/fr/libraries.md": {
+      "source": "docs/libraries.md",
+      "syncedAt": "90d982861d6358bef242357fa28770b0ba1d5eff"
+    },
+    "docs/i18n/pl/dsl.md": {
+      "source": "docs/dsl.md",
+      "syncedAt": "6f0adfe2f562cc51cf7ee3587cc577c13be3b470"
+    },
+    "docs/i18n/pl/guide/README.md": {
+      "source": "docs/guide/README.md",
+      "syncedAt": "19cb2bf04a9bf1d214d042ba6cb0bbb469efa041"
+    },
+    "docs/i18n/pl/guide/agents.md": {
+      "source": "docs/guide/agents.md",
+      "syncedAt": "f9445c2fdf77e00a0a7da4966cf5926122614077"
+    },
+    "docs/i18n/pl/guide/cloud-storage.md": {
+      "source": "docs/guide/cloud-storage.md",
+      "syncedAt": "19cb2bf04a9bf1d214d042ba6cb0bbb469efa041"
+    },
+    "docs/i18n/pl/guide/confluence.md": {
+      "source": "docs/guide/confluence.md",
+      "syncedAt": "eacd7950c43888789f2ebd3af755bedcf3677925"
+    },
+    "docs/i18n/pl/guide/element-properties.md": {
+      "source": "docs/guide/element-properties.md",
+      "syncedAt": "dd2fa72d72c07e05c1b786dd07fa0ce59c882d8a"
+    },
+    "docs/i18n/pl/guide/examples.md": {
+      "source": "docs/guide/examples.md",
+      "syncedAt": "90d982861d6358bef242357fa28770b0ba1d5eff"
+    },
+    "docs/i18n/pl/guide/feedback.md": {
+      "source": "docs/guide/feedback.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/pl/guide/fixed-views.md": {
+      "source": "docs/guide/fixed-views.md",
+      "syncedAt": "6f0adfe2f562cc51cf7ee3587cc577c13be3b470"
+    },
+    "docs/i18n/pl/guide/grid.md": {
+      "source": "docs/guide/grid.md",
+      "syncedAt": "571a50e2e1e79f9a57490a8e1b02380a9b6717f8"
+    },
+    "docs/i18n/pl/guide/layouts.md": {
+      "source": "docs/guide/layouts.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/pl/guide/line-styles.md": {
+      "source": "docs/guide/line-styles.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/pl/guide/markdown.md": {
+      "source": "docs/guide/markdown.md",
+      "syncedAt": "03eda40309e00ae0a25af8b01b2c23b793f0fb69"
+    },
+    "docs/i18n/pl/guide/moving.md": {
+      "source": "docs/guide/moving.md",
+      "syncedAt": "571a50e2e1e79f9a57490a8e1b02380a9b6717f8"
+    },
+    "docs/i18n/pl/guide/relationships.md": {
+      "source": "docs/guide/relationships.md",
+      "syncedAt": "a0f1aa87a02c99db8a3fa493c5d192366d2aecf8"
+    },
+    "docs/i18n/pl/guide/resize-and-rotate.md": {
+      "source": "docs/guide/resize-and-rotate.md",
+      "syncedAt": "b7ea2df99c740ab1c37f646e26c66d1c8cdda373"
+    },
+    "docs/i18n/pl/guide/styles-and-themes.md": {
+      "source": "docs/guide/styles-and-themes.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/pl/libraries.md": {
+      "source": "docs/libraries.md",
+      "syncedAt": "90d982861d6358bef242357fa28770b0ba1d5eff"
+    },
+    "docs/i18n/uk/dsl.md": {
+      "source": "docs/dsl.md",
+      "syncedAt": "6f0adfe2f562cc51cf7ee3587cc577c13be3b470"
+    },
+    "docs/i18n/uk/guide/README.md": {
+      "source": "docs/guide/README.md",
+      "syncedAt": "19cb2bf04a9bf1d214d042ba6cb0bbb469efa041"
+    },
+    "docs/i18n/uk/guide/agents.md": {
+      "source": "docs/guide/agents.md",
+      "syncedAt": "f9445c2fdf77e00a0a7da4966cf5926122614077"
+    },
+    "docs/i18n/uk/guide/cloud-storage.md": {
+      "source": "docs/guide/cloud-storage.md",
+      "syncedAt": "19cb2bf04a9bf1d214d042ba6cb0bbb469efa041"
+    },
+    "docs/i18n/uk/guide/confluence.md": {
+      "source": "docs/guide/confluence.md",
+      "syncedAt": "eacd7950c43888789f2ebd3af755bedcf3677925"
+    },
+    "docs/i18n/uk/guide/element-properties.md": {
+      "source": "docs/guide/element-properties.md",
+      "syncedAt": "dd2fa72d72c07e05c1b786dd07fa0ce59c882d8a"
+    },
+    "docs/i18n/uk/guide/examples.md": {
+      "source": "docs/guide/examples.md",
+      "syncedAt": "90d982861d6358bef242357fa28770b0ba1d5eff"
+    },
+    "docs/i18n/uk/guide/feedback.md": {
+      "source": "docs/guide/feedback.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/uk/guide/fixed-views.md": {
+      "source": "docs/guide/fixed-views.md",
+      "syncedAt": "6f0adfe2f562cc51cf7ee3587cc577c13be3b470"
+    },
+    "docs/i18n/uk/guide/grid.md": {
+      "source": "docs/guide/grid.md",
+      "syncedAt": "571a50e2e1e79f9a57490a8e1b02380a9b6717f8"
+    },
+    "docs/i18n/uk/guide/layouts.md": {
+      "source": "docs/guide/layouts.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/uk/guide/line-styles.md": {
+      "source": "docs/guide/line-styles.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/uk/guide/markdown.md": {
+      "source": "docs/guide/markdown.md",
+      "syncedAt": "03eda40309e00ae0a25af8b01b2c23b793f0fb69"
+    },
+    "docs/i18n/uk/guide/moving.md": {
+      "source": "docs/guide/moving.md",
+      "syncedAt": "571a50e2e1e79f9a57490a8e1b02380a9b6717f8"
+    },
+    "docs/i18n/uk/guide/relationships.md": {
+      "source": "docs/guide/relationships.md",
+      "syncedAt": "a0f1aa87a02c99db8a3fa493c5d192366d2aecf8"
+    },
+    "docs/i18n/uk/guide/resize-and-rotate.md": {
+      "source": "docs/guide/resize-and-rotate.md",
+      "syncedAt": "b7ea2df99c740ab1c37f646e26c66d1c8cdda373"
+    },
+    "docs/i18n/uk/guide/styles-and-themes.md": {
+      "source": "docs/guide/styles-and-themes.md",
+      "syncedAt": "dd469e4ac40ca3c0667827da15f982d6df1da340"
+    },
+    "docs/i18n/uk/libraries.md": {
+      "source": "docs/libraries.md",
+      "syncedAt": "90d982861d6358bef242357fa28770b0ba1d5eff"
+    },
+    "plugins/diadraw/skills/diadraw/references/dsl.md": {
+      "source": "docs/dsl.md",
+      "syncedAt": "dd2fa72d72c07e05c1b786dd07fa0ce59c882d8a"
+    }
+  }
+}

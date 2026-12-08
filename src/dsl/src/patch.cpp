@@ -1492,7 +1492,7 @@ Plan plan(std::string_view src, const ParseResult& parsed, const Operation& oper
           [&](const op::ChangeElementId& o) -> Plan { return plan_change_element_id(src, parsed, o); },
           [&](const op::UpdateElement& o) -> Plan { return plan_update_element(src, parsed, o.element); },
           [&](const op::AddRelationship& o) -> Plan {
-            return Edits{insert_top_level(src, parsed, print_relationship(o.relationship))};  // re-indented there
+            return Edits{insert_top_level(src, parsed, print_relationship(o.relationship, "", &parsed.model))};  // re-indented there
           },
           [&](const op::RemoveRelationship& o) -> Plan {
             auto r = map.relationships.find(o.id);

@@ -50,6 +50,8 @@ Po zwolnieniu przycisku myszy wiersz `route` zawiera kolejno wszystkie punkty za
   route writes via 380, 90 380, 150
 ```
 
+Linia prostokątna dochodzi do boku, do którego przypina ją `from` lub `to`, pod kątem prostym: jeśli ostatnie załamanie prowadziłoby ją wzdłuż boku (np. po przesunięciu elementu), skręca 20 pikseli przed bokiem i wchodzi prosto. Przy obróconym elemencie końce zostają tam, gdzie stawia je trasa.
+
 Jeśli trasa ma już `from` lub `to` (punkty, w których linia wychodzi z elementu i wchodzi do drugiego), te ustawienia pozostają bez zmian. Jeśli nie pozostał żaden punkt załamania i nie ma ani `from`, ani `to`, wpis trasy znika, a linia znów jest prosta.
 
 Trasę relacji bez nazwy wskazują jej końce, np. `route web -> db`, z `#2` dla drugiej z dwóch linii między nimi. Przepięcie lub usunięcie linii na płótnie albo zmiana jej na jedno- lub dwukierunkową aktualizuje trasy, których numer się zmienia, ale jeśli zmienisz końce ręcznie lub zmienisz kolejność linii równoległych, trasa może przestać obowiązywać albo trafić na inną linię. Dlatego gdy ręcznie nadajesz linii kształt, [nadaj relacji nazwę](relationships.md#kiedy-nadać-relacji-nazwę), np. `writes = web -> db`.

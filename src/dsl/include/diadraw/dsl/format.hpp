@@ -5,6 +5,7 @@
 // Unlike print(), which writes a model back in canonical form, nothing is reordered, merged or
 // dropped, and text that does not parse is formatted too.
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -14,10 +15,32 @@ inline constexpr int kMinIndentSize = 1;
 inline constexpr int kMaxIndentSize = 8;
 /// The indentation print() writes, and every editor's setting until the person picks another.
 inline constexpr int kDefaultIndentSize = 2;
+/// The line width Wrap::Long breaks at until the person picks another.
+inline constexpr int kDefaultMaxWidth = 100;
+inline constexpr int kMinMaxWidth = 20;
+inline constexpr int kMaxMaxWidth = 1000;
+
+/// Whether formatting puts the properties of a model's element declarations and relationships
+/// (`classifier`, `shape`, `tag`, `description`, `style`, `prop`, `in`, `on`, and the facts their
+/// kinds declare, such as `trigger`) on lines of their own. A compartment's lines (`attribute …`)
+/// and a relationship's ends (`source …`, `target …`) go on lines of their own whenever Wrap is
+/// not Never, as print() writes them.
+enum class Wrap : std::uint8_t {
+  Never,   ///< line breaks stay where they are written (the default)
+  /// A statement with a line longer than `max_width` gets one property per line; a shorter one
+  /// has them on its head's line.
+  Long,
+  /// A statement with two or more properties that can join its head gets one property per line;
+  /// one with a single such property keeps it on its head's line.
+  Always,
+};
 
 struct FormatOptions {
   /// Spaces per level of indentation, from kMinIndentSize to kMaxIndentSize; others are clamped.
   int indent_size = kDefaultIndentSize;
+  Wrap wrap = Wrap::Never;
+  /// Characters per line for Wrap::Long, from kMinMaxWidth to kMaxMaxWidth; others are clamped.
+  int max_width = kDefaultMaxWidth;
 };
 
 /// Formats DiaDraw source:
@@ -34,10 +57,25 @@ struct FormatOptions {
 /// - the lines inside a block string (`"""`) or a block comment move with the line they start on
 ///   and are otherwise kept as they are, so a block string reads back the same text.
 ///
-/// Line breaks between tokens are never added or removed, so the text has the same tokens, on
-/// the same lines, before and after. Line endings follow the first one after any leading blank
-/// lines (`\r\n` or `\n`), except inside block strings, block comments and unclosed strings, which
-/// keep theirs; so in mixed text an unclosed string can gain or keep a `\r` before its line break.
+/// With Wrap::Never, line breaks between tokens are never added or removed, so the text has the
+/// same tokens, on the same lines, before and after. With Wrap::Long or Wrap::Always, an element
+/// declaration or a relationship is laid out again: its head (`a = kind "Label"`, `a -> b "Label"`)
+/// and its properties on one line, or the head on its line and each property on a line of its
+/// own, lined up under the kind after `=` (one indentation level deeper when there is no `=`;
+/// compartment lines and ends of a statement that is not split are one level deeper too):
+///
+///     n1 = process "1.0"
+///          shape ellipse
+///          tag "blue"
+///
+/// A statement keeps its line breaks when a comment, a string spanning lines or text that does
+/// not parse sits among its properties, or when the formatted text, parsed again, reads
+/// differently around it (in text with mistakes, that can be every statement near a mistake). The
+/// tokens and their order still never change.
+///
+/// Line endings follow the first one after any leading blank lines (`\r\n` or `\n`), except
+/// inside block strings, block comments and unclosed strings, which keep theirs; so in mixed text
+/// an unclosed string can gain or keep a `\r` before its line break.
 /// A byte order mark at the start is kept. Not to be confused with the C ABI's
 /// dd_format_source and `diadraw format`, which reprint the model with print().
 [[nodiscard]] std::string format_source(std::string_view source, const FormatOptions& options = {});

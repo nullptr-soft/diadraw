@@ -27,6 +27,8 @@ class CanvasView {
   void set_zoom(double zoom);
   [[nodiscard]] double zoom() const { return canvas_.zoom(); }
   void redraw() { control_.Invalidate(); }
+  /// Takes the keyboard focus, as a click on the canvas does.
+  void focus() { control_.Focus(winrt::Microsoft::UI::Xaml::FocusState::Programmatic); }
   /// Win2D's control must leave the visual tree when its window closes.
   void close();
 

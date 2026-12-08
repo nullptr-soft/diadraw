@@ -15,6 +15,7 @@ add_executable(diadraw_gtk
   src/canvas_view.cpp
   src/inspector.cpp
   src/steps_panel.cpp
+  src/add_panel.cpp
   src/field_controls.cpp
   src/style_panel.cpp
   src/painter.cpp
@@ -57,9 +58,10 @@ endif()
 
 # Scripted gesture tests, the same scripts as the macOS app's (label "gui": they open a window).
 if(DIADRAW_BUILD_TESTS)
-  foreach(name gestures undo inspector styles relationship-inspector reconnect style-editor grid fit multi-select views
-               rename rename-inspector invalid-fields clear-canvas format
-               folding notation ports connectors flowchart uml steps er er-inspector)
+  # Every script in shell-tests/, so a new one needs no line here.
+  file(GLOB shell_tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../shell-tests/*.script")
+  list(TRANSFORM shell_tests REPLACE "^.*/([^/]+)\\.script$" "\\1")
+  foreach(name IN LISTS shell_tests)
     add_test(NAME gtk_${name}
              COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/../shell-tests/run.sh" "$<TARGET_FILE:diadraw_gtk>" ${name})
     set_tests_properties(gtk_${name} PROPERTIES LABELS gui TIMEOUT 60
