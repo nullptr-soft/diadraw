@@ -2649,7 +2649,11 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         events.push_back({y, Step::Message, &c, from, to});
       }
       if (std::ranges::none_of(events, [](const Event& e) { return e.step == Step::Message; })) return false;
-      auto rank = [](Step s) { return s == Step::Message ? 0 : s == Step::Destroy ? 2 : 1; };
+      // Through the parameter's type: MSVC 19.51 does not find `Step` itself in this body (C2653).
+      auto rank = [](Step s) {
+        using S = decltype(s);
+        return s == S::Message ? 0 : s == S::Destroy ? 2 : 1;
+      };
       std::ranges::stable_sort(events, [&](const Event& a, const Event& e) {
         return a.y != e.y ? a.y < e.y : rank(a.step) < rank(e.step);
       });

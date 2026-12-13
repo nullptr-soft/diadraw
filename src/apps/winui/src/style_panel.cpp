@@ -54,8 +54,12 @@ StylePanel::StylePanel() {
   panel_.Children().Append(title_);
   theme_title_.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
   theme_title_.Margin(ThicknessHelper::FromLengths(0, 8, 0, 6));
+  bool titled = false;  // whether the declared theme's section has begun
   for (const auto& spec : kSpecs) {
-    if (spec.declared && !theme_title_.Parent()) panel_.Children().Append(theme_title_);
+    if (spec.declared && !titled) {  // theme_title_.Parent() stays null until the window shows it
+      panel_.Children().Append(theme_title_);
+      titled = true;
+    }
     Row row{&spec};
     TextBlock caption;
     caption.Text(wide(spec.label));

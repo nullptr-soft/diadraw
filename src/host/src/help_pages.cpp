@@ -9,8 +9,9 @@
 namespace dd::host {
 
 const HelpPage* find_help_page(std::string_view id) {
-  const auto* page = std::ranges::find(kHelpPages, id, &HelpPage::id);
-  return page == kHelpPages.end() ? nullptr : page;
+  // An iterator of std::array is a pointer in libstdc++ and libc++, but a class in MSVC's library.
+  const auto page = std::ranges::find(kHelpPages, id, &HelpPage::id);
+  return page == kHelpPages.end() ? nullptr : &*page;
 }
 
 std::string help_page_url(const HelpPage& page) {
