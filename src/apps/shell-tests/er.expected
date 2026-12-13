@@ -15,15 +15,15 @@ model {
   shop = system "Shop"
   db = database "Orders"
   user -> shop "browses"
-  entity1 = er.entity "New entity" {
-    attribute1 = er.attribute "New attribute"
-    attribute2 = er.attribute "New attribute"
+  entity1 = er:entity "New entity" {
+    attribute1 = er:attribute "New attribute"
+    attribute2 = er:attribute "New attribute"
   }
-  entity2 = er.entity "New entity"
-  entity3 = er.entity "New entity"
-  entity2 -[er.relates]-> entity3
-  relationship1 = er.relationship "New relationship"
-  entity2 -[er.participates]-> relationship1
+  entity2 = er:entity "New entity"
+  entity3 = er:entity "New entity"
+  entity2 -[er:relates]-> entity3
+  relationship1 = er:relationship "New relationship"
+  entity2 -[er:participates]-> relationship1
 }
 
 view main {

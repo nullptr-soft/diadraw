@@ -13,6 +13,7 @@ target_sources(diadraw_host PRIVATE
   src/credits.cpp
   src/settings.cpp
   src/canvas_help.cpp
+  src/help_pages.cpp
 )
 
 # Text files compiled in as one string each: <name>_data.cpp from src/<name>_data.cpp.in, whose
@@ -52,17 +53,21 @@ diadraw_write_examples("${PROJECT_SOURCE_DIR}/corpus" "${CMAKE_CURRENT_BINARY_DI
 target_include_directories(diadraw_host PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(diadraw_host PUBLIC diadraw diadraw_export PRIVATE diadraw_warnings)
 
-# draw.io's converted stencil sets, when built from the repository ($DIADRAW_DRAWIO overrides).
-set(DIADRAW_DRAWIO_DIR "${PROJECT_SOURCE_DIR}/assets/drawio")
-cmake_path(NORMAL_PATH DIADRAW_DRAWIO_DIR)
-if(EXISTS "${DIADRAW_DRAWIO_DIR}/index.json.gz")
-  target_compile_definitions(diadraw_host PRIVATE DIADRAW_DRAWIO_DIR="${DIADRAW_DRAWIO_DIR}")
-endif()
-
 # Help › Report a Bug and Give Feedback open a new issue here (host/feedback.hpp).
-set(DIADRAW_FEEDBACK_URL "https://github.com/mykulyak/diadraw/issues/new" CACHE STRING
+# Build directories configured before the switch to the public repository still cache the old
+# default; drop it so they pick up the new one (a value someone set on purpose is kept).
+if(DIADRAW_FEEDBACK_URL STREQUAL "https://github.com/mykulyak/diadraw/issues/new")
+  unset(DIADRAW_FEEDBACK_URL CACHE)
+endif()
+set(DIADRAW_FEEDBACK_URL "https://github.com/nullptr-soft/diadraw/issues/new" CACHE STRING
     "Where the apps' Report a Bug and Give Feedback open a new issue (a GitHub issues/new address)")
 target_compile_definitions(diadraw_host PRIVATE DIADRAW_FEEDBACK_URL="${DIADRAW_FEEDBACK_URL}")
+
+# Help's pages (host/help_pages.hpp) are on the website. Keep the default the same as WEBSITE_URL
+# in src/apps/web/src/help-pages.ts.
+set(DIADRAW_WEBSITE_URL "https://nullptr-soft.github.io/diadraw/" CACHE STRING
+    "The DiaDraw website, where the apps' Help menus open the concepts, the tutorial and the reference")
+target_compile_definitions(diadraw_host PRIVATE DIADRAW_WEBSITE_URL="${DIADRAW_WEBSITE_URL}")
 
 # Google Drive and OneDrive for the native shells (host/cloud.hpp), with the platform's HTTPS
 # client: WinHTTP on Windows, libcurl elsewhere (part of macOS; libcurl4-openssl-dev on Linux).
@@ -107,6 +112,7 @@ if(DIADRAW_BUILD_TESTS)
     target_link_libraries(diadraw_host_tests PRIVATE diadraw_cloud)
   endif()
   target_compile_definitions(diadraw_host_tests PRIVATE DIADRAW_FEEDBACK_URL="${DIADRAW_FEEDBACK_URL}"
+                             DIADRAW_WEBSITE_URL="${DIADRAW_WEBSITE_URL}"
                              DIADRAW_CORPUS_DIR="${PROJECT_SOURCE_DIR}/corpus"
                              DIADRAW_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   gtest_discover_tests(diadraw_host_tests)

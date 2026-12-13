@@ -274,7 +274,7 @@ TEST(FormatWrap, LineSensitiveClausesKeepTheirMeaning) {
     expect_wrap_safe("model {\n  a -> b \"x\" source \"order\" multiplicity \"1\" composite target \"line\" navigable\n}\n",
                      mode, 20);
     expect_wrap_safe("model {\n  a -> b\n    source \"order\"\n    target navigable\n  shared = process\n}\n", mode, 20);
-    expect_wrap_safe("use \"bpmn@^1\" as bpmn\nmodel {\n  t = bpmn.event \"T\" trigger timer tag \"x\"\n}\n", mode, 20);
+    expect_wrap_safe("use \"bpmn@^1\" as bpmn\nmodel {\n  t = bpmn:event \"T\" trigger timer tag \"x\"\n}\n", mode, 20);
     expect_wrap_safe("model {\n  a = process\n    tag \"x\"\n  b person \"B\" tag \"y\"\n}\n", mode, 20);
   }
 }
@@ -282,10 +282,10 @@ TEST(FormatWrap, LineSensitiveClausesKeepTheirMeaning) {
 TEST(FormatWrap, CompartmentLinesAndEndsStayOnTheirOwnLines) {
   // As print() writes them: one level in when the statement is not split, lined up when it is.
   const std::string cls =
-      "model {\n  a = uml.class \"Account\" tag \"x\"\n    attribute \"id: int\"\n    method \"close()\"\n}\n";
+      "model {\n  a = uml:class \"Account\" tag \"x\"\n    attribute \"id: int\"\n    method \"close()\"\n}\n";
   EXPECT_EQ(wrap(cls, Wrap::Long, 1000), cls);
   EXPECT_EQ(wrap(cls, Wrap::Long, 20),
-            "model {\n  a = uml.class \"Account\"\n      tag \"x\"\n      attribute \"id: int\"\n"
+            "model {\n  a = uml:class \"Account\"\n      tag \"x\"\n      attribute \"id: int\"\n"
             "      method \"close()\"\n}\n");
   EXPECT_EQ(wrap("model {\n  r = a -> b target navigable\n}\n", Wrap::Long, 1000),
             "model {\n  r = a -> b\n    target navigable\n}\n");
@@ -301,7 +301,7 @@ TEST(FormatWrap, CompartmentLinesAndEndsStayOnTheirOwnLines) {
 
 TEST(FormatWrap, OneStatementKeepsItsLinesAndTheOthersStillWrap) {
   // `loop` at a line's start would read differently, so `t` keeps its lines: `z` and `y` wrap.
-  const std::string bad = "  t = bpmn.task \"T\" loop\n    tag \"x\"\n";
+  const std::string bad = "  t = bpmn:task \"T\" loop\n    tag \"x\"\n";
   const std::string text = "use \"bpmn@^1\" as bpmn\nmodel {\n  z = process \"Z\" tag \"a\" tag \"b\"\n" + bad +
                            "  y = process \"Y\" tag \"c\" tag \"d\"\n}\n";
   const std::string wrapped = wrap(text, Wrap::Always);
@@ -319,7 +319,7 @@ TEST(FormatWrap, OneStatementKeepsItsLinesAndTheOthersStillWrap) {
 TEST(FormatWrap, TextWithMistakes) {
   // With the broken `use`, wrapping `t` makes the parser read the whole model block differently,
   // so every statement in it keeps its lines.
-  const std::string text = "use bpmn\nmodel {\n  z = process \"Z\" tag \"a\" tag \"b\"\n  t = bpmn.task \"T\" loop\n"
+  const std::string text = "use bpmn\nmodel {\n  z = process \"Z\" tag \"a\" tag \"b\"\n  t = bpmn:task \"T\" loop\n"
                            "    tag \"x\"\n}\n";
   expect_wrap_safe(text, Wrap::Always, 100);
   EXPECT_EQ(wrap(text, Wrap::Always), fmt(text));

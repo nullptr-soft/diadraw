@@ -16,7 +16,7 @@
     },
     "relationship": {
       "label": "Relationship",
-      "description": "A relationship that is a thing of its own: it has attributes, or three or more entities take part in it (er.participates). Drawn as a table, an intersection entity.",
+      "description": "A relationship that is a thing of its own: it has attributes, or three or more entities take part in it (er:participates). Drawn as a table, an intersection entity.",
       "category": "Entities and relationships",
       "base": "table",
       "facts": {
@@ -29,7 +29,7 @@
     },
     "associative": {
       "label": "Associative entity",
-      "description": "A relationship that is also an entity: entities take part in it (er.participates), and it has attributes and relationships of its own.",
+      "description": "A relationship that is also an entity: entities take part in it (er:participates), and it has attributes and relationships of its own.",
       "category": "Entities and relationships",
       "base": "table"
     },
@@ -188,7 +188,7 @@
     },
     "participates": {
       "label": "Participates",
-      "description": "An entity's part in an er.relationship or er.associative, from the entity; each end's multiplicity draws a crow's foot.",
+      "description": "An entity's part in an er:relationship or er:associative, from the entity; each end's multiplicity draws a crow's foot.",
       "connects": [
         {
           "source": ["entity", "associative"],

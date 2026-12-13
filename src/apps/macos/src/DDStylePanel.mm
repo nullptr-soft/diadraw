@@ -1,9 +1,12 @@
 #import "DDStylePanel.h"
 
+#import "DDAutomation.h"
 #import "DDThemeEditors.h"
 
 #include <string>
 #include <vector>
+
+#include "host/automation_ids.hpp"
 
 namespace {
 
@@ -115,6 +118,12 @@ BOOL typing(NSView* view) {
         [weakSelf commit:nil];
       };
     input.identifier = f.key;
+    // The id the end-to-end tests find the field by; the style blocks and theme keys editors as
+    // groups named like the field.
+    if (f.control == Control::Blocks || f.control == Control::Keys)
+      dd::mac::set_group_automation_id(input, dd::host::automation_id::style(f.key.UTF8String), f.label);
+    else
+      dd::mac::set_automation_id(input, dd::host::automation_id::style(f.key.UTF8String));
     [stack addArrangedSubview:label];
     [stack addArrangedSubview:input];
     [stack setCustomSpacing:10 afterView:input];

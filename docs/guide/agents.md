@@ -27,8 +27,8 @@ together:
 
 Each tool takes the document either as `source` (its text) or as `path` (a file). Prefer files
 in your project: the diagram then lives in version control like everything else. Libraries
-resolve offline, as they do for the command line: the built-in ones, draw.io's stencil sets, and
-whatever `diadraw lib install` put in the cache.
+resolve offline, as they do for the command line: the built-in ones and whatever
+`diadraw lib install` put in the cache.
 
 ## Setting it up
 

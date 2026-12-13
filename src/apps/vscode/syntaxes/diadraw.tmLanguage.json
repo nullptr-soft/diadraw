@@ -8,6 +8,7 @@
     { "include": "#namedRelationship" },
     { "include": "#declaration" },
     { "include": "#view" },
+    { "include": "#libraryName" },
     { "include": "#keywords" },
     { "include": "#operators" },
     { "include": "#numbers" }
@@ -43,12 +44,16 @@
       }
     },
     "declaration": {
-      "match": "\\b([A-Za-z_]\\w*)\\s*(=)\\s*([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)?)",
+      "match": "\\b([A-Za-z_]\\w*)\\s*(=)\\s*([A-Za-z_]\\w*(?::[A-Za-z_]\\w*)?)",
       "captures": {
         "1": { "name": "entity.name.type.element.diadraw" },
         "2": { "name": "keyword.operator.assignment.diadraw" },
         "3": { "name": "support.type.kind.diadraw" }
       }
+    },
+    "libraryName": {
+      "match": "\\b[A-Za-z_]\\w*:[A-Za-z_]\\w*\\b",
+      "name": "support.type.kind.diadraw"
     },
     "view": {
       "match": "\\b(view)\\s+([A-Za-z_]\\w*)",
@@ -65,7 +70,7 @@
         },
         {
           "name": "keyword.other.diadraw",
-          "match": "\\b(include|exclude|layout|direction|spacing|pin|at|below|above|left|right|up|down|align|horizontally|vertically|order|route|via|from|to|size|scenario|activate|deactivate|over|divider|delay|ref|autonumber|notation|alt|opt|loop|par|critical|break|else|note|text|box|around|rotate|new|lost|found|destroy|coregion|continuation|invariant|time|duration|before|seq|strict|neg|assert|ignore|consider|connector)\\b"
+          "match": "\\b(include|exclude|layout|direction|spacing|pin|at|below|above|left|right|up|down|align|horizontally|vertically|order|route|via|from|to|size|scenario|activate|deactivate|over|divider|delay|ref|autonumber|notation|alt|opt|loop|par|critical|break|else|note|text|box|legend|around|rotate|new|lost|found|destroy|coregion|continuation|invariant|time|duration|before|seq|strict|neg|assert|ignore|consider|connector)\\b"
         },
         {
           "name": "storage.modifier.diadraw",
@@ -76,7 +81,7 @@
     "operators": {
       "patterns": [
         {
-          "match": "(<?-\\[)\\s*([A-Za-z_][\\w.]*)\\s*(\\]->)",
+          "match": "(<?-\\[)\\s*([A-Za-z_]\\w*(?::[A-Za-z_]\\w*)?)\\s*(\\]->)",
           "captures": {
             "1": { "name": "keyword.operator.arrow.diadraw" },
             "2": { "name": "entity.name.type.kind.diadraw" },

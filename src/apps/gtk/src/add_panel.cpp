@@ -1,5 +1,8 @@
 #include "add_panel.hpp"
 
+#include "automation.hpp"
+#include "host/automation_ids.hpp"
+
 #include "host/document.hpp"
 #include "painter.hpp"
 
@@ -20,6 +23,7 @@ AddPanel::AddPanel() : Gtk::Box(Gtk::Orientation::VERTICAL, 6) {
   auto head = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 4);
   search_.set_placeholder_text("Search kinds…");
   search_.set_hexpand(true);
+  set_automation_id(search_, dd::host::automation_id::kAddSearch);
   search_.signal_search_changed().connect(sigc::mem_fun(*this, &AddPanel::filter));
   head->append(search_);
   auto close = Gtk::make_managed<Gtk::Button>();
@@ -56,6 +60,7 @@ AddPanel::AddPanel() : Gtk::Box(Gtk::Orientation::VERTICAL, 6) {
     auto* button = Gtk::make_managed<Gtk::Button>();
     button->set_has_frame(false);
     button->set_tooltip_text(choice.label + "\n" + choice.value);
+    set_automation_id(*button, dd::host::automation_id::add(choice.value));
     auto* content = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 2);
     auto* picture = Gtk::make_managed<Gtk::DrawingArea>();
     picture->set_content_width(kIcon);

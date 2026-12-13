@@ -16,7 +16,7 @@
 #include "host/document.hpp"
 #include "host/examples.hpp"
 #include "host/feedback.hpp"
-#include "host/libraries.hpp"
+#include "host/help_pages.hpp"
 #include "host/settings.hpp"
 
 
@@ -176,6 +176,15 @@ NSMenu* build_menu() {
   NSApp.windowsMenu = window;
 
   NSMenu* help = submenu(bar, @"Help");
+  // Help's pages on the website (host/help_pages.hpp), opened in the browser.
+  for (std::size_t i = 0; i < dd::host::kHelpPages.size(); ++i) {
+    const auto& page = dd::host::kHelpPages[i];
+    NSMenuItem* entry = item(ns(std::string(page.title)), @selector(openHelpPage:), @"");
+    entry.tag = static_cast<NSInteger>(i);  // its index in dd::host::kHelpPages
+    entry.toolTip = ns(std::string(page.about));
+    [help addItem:entry];
+  }
+  [help addItem:NSMenuItem.separatorItem];
   // ⌘? is the Mac's key for an app's help.
   [help addItem:item(@"Mouse and Keyboard", @selector(showCanvasHelp:), @"?")];
   [help addItem:NSMenuItem.separatorItem];
@@ -227,10 +236,6 @@ NSMenu* build_menu() {
 }
 
 - (void)applicationWillFinishLaunching:(NSNotification*)note {
-  // draw.io's stencil sets ship inside the app.
-  NSString* drawio = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"drawio"];
-  if ([NSFileManager.defaultManager fileExistsAtPath:[drawio stringByAppendingPathComponent:@"index.json.gz"]])
-    dd::host::set_drawio_dir(drawio.UTF8String);
   NSApp.mainMenu = build_menu();
 }
 
@@ -285,13 +290,27 @@ NSMenu* build_menu() {
   NSOperatingSystemVersion v = NSProcessInfo.processInfo.operatingSystemVersion;
   std::string os = "macOS " + std::to_string(v.majorVersion) + "." + std::to_string(v.minorVersion);
   if (v.patchVersion) os += "." + std::to_string(v.patchVersion);
-  NSString* url = [NSString stringWithUTF8String:dd::host::feedback_url(kind, {"macOS", os}).c_str()];
+  [self openAddress:dd::host::feedback_url(kind, {"macOS", os}) why:@"Open this address to report it:"];
+}
+
+/// Help › DiaDraw in Nine Ideas, Tutorial, Language Reference, User Guide and Libraries: the page
+/// on the website, in the browser.
+- (IBAction)openHelpPage:(NSMenuItem*)sender {
+  if (sender.tag < 0 || static_cast<std::size_t>(sender.tag) >= dd::host::kHelpPages.size()) return;
+  [self openAddress:dd::host::help_page_url(dd::host::kHelpPages[static_cast<std::size_t>(sender.tag)])
+                why:@"Open this address to read it:"];
+}
+
+/// Opens `address` in the browser. When no browser opens, shows it with `why` above it and a button
+/// that copies it.
+- (void)openAddress:(const std::string&)address why:(NSString*)why {
+  NSString* url = ns(address);
   NSURL* link = [NSURL URLWithString:url];
   if (link && [NSWorkspace.sharedWorkspace openURL:link]) return;
   // No browser opened: show the address so it can be copied.
   NSAlert* alert = [[NSAlert alloc] init];
   alert.messageText = @"Could not open a web browser";
-  alert.informativeText = [@"Open this address to report it:\n" stringByAppendingString:url];
+  alert.informativeText = [[why stringByAppendingString:@"\n"] stringByAppendingString:url];
   [alert addButtonWithTitle:@"Copy Address"];
   [alert addButtonWithTitle:@"Close"];
   if ([alert runModal] == NSAlertFirstButtonReturn) {

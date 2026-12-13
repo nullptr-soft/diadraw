@@ -238,13 +238,13 @@ TEST_F(Mcp, FormatsWithTheLibrariesOnDisk) {
   std::ofstream(dir_ / "cache" / "flowy" / "1.0.0.json")
       << R"({"format":"diadraw-library","formatVersion":1,"name":"flowy","version":"1.0.0","license":"MIT",)"
       << R"("kinds":{"event":{"base":"ellipse","facts":{"note":{"type":"text"}}}}})";
-  std::ofstream(dir_ / "doc.draw") << "use \"flowy@^1\"\nmodel {\n  e = flowy.event \"E\" note \"n\"\n}\n";
+  std::ofstream(dir_ / "doc.draw") << "use \"flowy@^1\"\nmodel {\n  e = flowy:event \"E\" note \"n\"\n}\n";
   Json result = [&] {
     const test::ScopedEnv cache("DIADRAW_CACHE", path_utf8(dir_ / "cache"));
     return call("format", args({{"path", "doc.draw"}}));
   }();
   ASSERT_FALSE(is_error(result)) << text(result);
-  EXPECT_NE(text(result).find("  e = flowy.event \"E\" note \"n\"\n"), std::string::npos) << text(result);
+  EXPECT_NE(text(result).find("  e = flowy:event \"E\" note \"n\"\n"), std::string::npos) << text(result);
 }
 #endif
 
@@ -289,24 +289,24 @@ TEST_F(Mcp, ListsWhatADocumentCanUse) {
 
   std::string c4 = text(call("reference", args({{"library", "c4"}})));
   EXPECT_EQ(c4.rfind("use \"c4@^1\"\n", 0), 0u) << c4;
-  EXPECT_NE(c4.find("shape c4.person"), std::string::npos);
+  EXPECT_NE(c4.find("shape c4:person"), std::string::npos);
   EXPECT_EQ(text(call("reference", args({{"library", "c4@^1"}}))), c4);  // a `use` spec works too
 
   std::string search = text(call("reference", args({{"library", "c4"}, {"search", "QUEUE"}})));
   EXPECT_NE(search.find("queue"), std::string::npos);
-  EXPECT_EQ(search.find("c4.person"), std::string::npos);
+  EXPECT_EQ(search.find("c4:person"), std::string::npos);
 
   EXPECT_NE(all.find("Relationship kinds (`a -[kind]-> b`; `->>` is async): async"), std::string::npos);
   std::string uml = text(call("reference", args({{"library", "uml"}})));
-  EXPECT_NE(uml.find("relationship -[uml.inherits]-> ("), std::string::npos) << uml;
+  EXPECT_NE(uml.find("relationship -[uml:inherits]-> ("), std::string::npos) << uml;
 
   // The flowchart library under its `fc` alias, as the docs, the hint and the apps' Add write it.
   std::string flowchart = text(call("reference", args({{"library", "flowchart"}})));
   EXPECT_EQ(flowchart.rfind("use \"flowchart@^1\" as fc\n", 0), 0u) << flowchart;
-  EXPECT_NE(flowchart.find("`x = fc.<kind> \"Name\"`"), std::string::npos) << flowchart;
-  EXPECT_NE(flowchart.find("kind fc.loop"), std::string::npos) << flowchart;
-  EXPECT_NE(flowchart.find("relationship -[fc.annotates]->"), std::string::npos) << flowchart;
-  EXPECT_EQ(flowchart.find("flowchart."), std::string::npos) << flowchart;
+  EXPECT_NE(flowchart.find("`x = fc:<kind> \"Name\"`"), std::string::npos) << flowchart;
+  EXPECT_NE(flowchart.find("kind fc:loop"), std::string::npos) << flowchart;
+  EXPECT_NE(flowchart.find("relationship -[fc:annotates]->"), std::string::npos) << flowchart;
+  EXPECT_EQ(flowchart.find("flowchart:"), std::string::npos) << flowchart;
 
   EXPECT_TRUE(is_error(call("reference", args({{"library", "no-such-library"}}))));
 }

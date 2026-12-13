@@ -85,6 +85,7 @@ const std::vector<std::string> kViewKeywords{
     "exclude",
     "include",
     "layout",
+    "legend",
     "notation",
     "note",
     "order",
@@ -243,7 +244,7 @@ std::vector<Completion> library_shapes(const LibraryContext& lib, const std::opt
   return out;
 }
 
-/// The element kinds the libraries add, as `alias.kind`.
+/// The element kinds the libraries add, as `alias:kind`.
 std::vector<Completion> library_kinds(const LibraryContext& lib, const std::optional<std::string>& alias) {
   std::vector<Completion> out;
   for (const auto& p : library::LibrarySet::kind_items(lib.set.palette()))
@@ -332,11 +333,14 @@ std::vector<Symbol> document_symbols(const dsl::ParseResult& result) {
 std::optional<Reference> reference_at(std::string_view text, std::size_t offset) {
   std::size_t from = std::min(offset, text.size());
   std::size_t to = from;
-  while (from > 0 && is_ref_char(text[from - 1])) --from;
-  while (to < text.size() && is_ref_char(text[to])) ++to;
+  // A library's name (`uml:class`) is read whole, and it names no element.
+  auto in_name = [](char c) { return is_ref_char(c) || c == ':'; };
+  while (from > 0 && in_name(text[from - 1])) --from;
+  while (to < text.size() && in_name(text[to])) ++to;
+  while (from < to && (text[from] == '.' || text[from] == ':')) ++from;
+  while (to > from && (text[to - 1] == '.' || text[to - 1] == ':')) --to;
   std::string_view ref = text.substr(from, to - from);
-  while (!ref.empty() && ref.front() == '.') ref.remove_prefix(1);
-  while (!ref.empty() && ref.back() == '.') ref.remove_suffix(1);
+  if (ref.find(':') != std::string_view::npos) return std::nullopt;
   if (ref.empty()) return std::nullopt;
   char c = ref.front();
   if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_')) return std::nullopt;
@@ -476,9 +480,12 @@ std::vector<Completion> completions(std::string_view text, std::size_t offset, c
     line_start = nl == std::string_view::npos ? 0 : nl + 1;
   }
   const std::string before(text.substr(line_start, offset - line_start));
+  auto element_completion = [](const Element& e) {
+    return Completion{e.id, "element", e.kind + " — " + e.name, std::nullopt};
+  };
   auto elements = [&] {
     std::vector<Completion> out;
-    for (const auto& e : result.model.elements) out.push_back({e.id, "element", e.kind + " — " + e.name, std::nullopt});
+    for (const auto& e : result.model.elements) out.push_back(element_completion(e));
     return out;
   };
   // What a line's end or an `on` may name: an element, or a named line (an association class on
@@ -491,25 +498,29 @@ std::vector<Completion> completions(std::string_view text, std::size_t offset, c
     return out;
   };
   static const Regex kUse("^\\s*use\\s+\"[^\"]*$");
-  static const Regex kKindRef("=\\s*(\\w+)\\.\\w*$");
+  static const Regex kKindRef("=\\s*(\\w+):\\w*$");
   static const Regex kKind("=\\s*\\w*$");
-  static const Regex kShapeRef("\\bshape\\s+(\\w+)\\.\\w*$");
+  static const Regex kShapeRef("\\bshape\\s+(\\w+):\\w*$");
   static const Regex kShape("\\bshape\\s+\\w*$");
   static const Regex kLayout("\\blayout\\s+\\w*$");
   static const Regex kDirection("\\bdirection\\s+\\w*$");
   static const Regex kArrow("(->|->>|-->|<->|\\]->)\\s*[\\w.]*$");
-  static const Regex kArrowKind("<?-\\[\\s*[\\w.]*$");
+  static const Regex kArrowKind("<?-\\[\\s*[\\w:]*$");
   static const Regex kPin("\\bpin\\s+[\\w.]+\\s+[\\w.]*$");
-  static const Regex kSelectors("\\b(include|exclude|pin|align|order|of|around|below|above)\\b[^\"]*$");
+  static const Regex kSelectors("\\b(include|exclude|pin|align|order|around|below|above)\\b[^\"]*$");
+  // `of` and the element it names: a view's scope (kViewOf below), or an element fact such as
+  // `c4:instance of bank.api`, after which the element's other clauses follow.
+  static const Regex kOf("\\bof\\s+[\\w.]*$");
   static const Regex kNoteAnchor("^\\s*(note|text)(\\s+\\w+)?\\s+\"[^\"]*\"\\s+\\w*$");
   static const Regex kBoxAnchor("^\\s*box(\\s+\\w+)?(\\s+\"[^\"]*\")?\\s+\\w*$");
-  static const Regex kProperty("^\\s*[\\w.]+\\s+\\S.*$");
+  static const Regex kLegendAnchor("^\\s*legend(\\s+\\w+)?\\s+\\w*$");
+  static const Regex kProperty("^\\s*[\\w.:]+\\s+\\S.*$");
   // After `in` and its groups: a fact goes before `in`, so none is offered there.
   static const Regex kAfterIn("(^|\\s)in(\\s+[\\w.]+)*\\s+[\\w.]*$");
   // `on` after a declaration's head, or starting a line under it: the element it is attached to.
   static const Regex kOn("(^|\\s)on\\s+[\\w.]*$");
-  static const Regex kTheme("(^\\s*theme|\\bextends)\\s+[\\w.]*$");
-  static const Regex kNotation("^\\s*notation\\s+[\\w.]*$");
+  static const Regex kTheme("(^\\s*theme|\\bextends)\\s+[\\w:]*$");
+  static const Regex kNotation("^\\s*notation\\s+[\\w:]*$");
   static const Regex kStyleSelector("^\\s*style\\s+\\w*$");
   static const Regex kStyleValue("^\\s*(\\w+)\\s+\\w*$");
   static const Regex kStyleKey("^\\s*\\w*$");
@@ -562,13 +573,13 @@ std::vector<Completion> completions(std::string_view text, std::size_t offset, c
   }
   // Inside a decoration's `{ … }` look: keys and values alternate from the brace on, so the
   // number of whole words and strings before the cursor tells which one is being written.
-  for (const auto& [_, view_source] : result.source_map.views)
+  for (const auto& [view_id, view_source] : result.source_map.views)
     for (const auto& look : view_source.decoration_looks) {
       if (!(look.from < offset && offset <= look.to)) continue;
       if (offset == look.to && text[look.to - 1] == '}') break;
       const std::string_view written = text.substr(look.from + 1, offset - look.from - 1);
-      // The parser's own tokens, comments left out, as whole words: a dotted name (`acme.blue`)
-      // is one.
+      // The parser's own tokens, comments left out, as whole words: a dotted name (`shop.web`)
+      // is one, and so is a library's (`acme:blue`).
       const dsl::Lexed lexed = dsl::lex_source(written);
       struct Word {
         std::size_t from, to;
@@ -577,8 +588,8 @@ std::vector<Completion> completions(std::string_view text, std::size_t offset, c
       for (std::size_t t = 0; t < lexed.tokens.size(); ++t) {
         const auto& token = lexed.tokens[t];
         const bool dot = token.kind == dsl::Lexeme::Kind::Punct && token.to - token.from == 1 &&
-                         written[token.from] == '.';
-        // `.` and the word after it extend the word before, spaced or not, as the parser reads them.
+                         (written[token.from] == '.' || written[token.from] == ':');
+        // `.` or `:` and the word after it extend the word before, spaced or not.
         if (dot && !whole.empty()) {
           whole.back().to = token.to;
           if (t + 1 < lexed.tokens.size() && lexed.tokens[t + 1].kind == dsl::Lexeme::Kind::Identifier)
@@ -589,7 +600,15 @@ std::vector<Completion> completions(std::string_view text, std::size_t offset, c
       }
       // The word under the cursor is the one being completed, not a whole one.
       if (!whole.empty() && whole.back().to == written.size()) whole.pop_back();
-      if (whole.size() % 2 == 0) return words(decoration_style_keys(), "property");
+      if (whole.size() % 2 == 0) {
+        // A legend's look takes keys of its own: the decoration whose span holds the look says.
+        bool legend = false;
+        if (const View* view = result.model.views.find(view_id))
+          for (std::size_t i = 0; i < view_source.decorations.size() && i < view->decorations.size(); ++i)
+            if (const auto& span = view_source.decorations[i]; span.from <= look.from && look.to <= span.to)
+              legend = view->decorations[i].kind == DecorationKind::Legend;
+        return words(legend ? legend_style_keys() : decoration_style_keys(), "property");
+      }
       const Word& key = whole.back();
       return words(style_values(written.substr(key.from, key.to - key.from)), "value");
     }
@@ -672,7 +691,7 @@ std::vector<Completion> completions(std::string_view text, std::size_t offset, c
     std::erase_if(kinds, [&](const Completion& k) {
       if (std::none_of(lines.begin(), lines.end(), [&](const Completion& l) { return l.label == k.label; }))
         return false;
-      // A kind built on a library's shape that is also its line (`bpmn.message`) still styles elements.
+      // A kind built on a library's shape that is also its line (`bpmn:message`) still styles elements.
       const std::string root = relationship_kind_root(result.model.kinds, k.label);
       return !(libraries && (libraries->set.has_kind(root) || libraries->set.has(root)));
     });
@@ -695,7 +714,7 @@ std::vector<Completion> completions(std::string_view text, std::size_t offset, c
     // A scenario is declared in the model, not as a kind's base.
     static const Regex kKindDecl("^\\s*kind\\s+\\w+\\s*=\\s*\\w*$");
     if (!kKindDecl.test(before))
-      out.push_back({"scenario", "keyword", "the steps of an interaction, drawn as a sequence", std::nullopt});
+      out.push_back({"scenario", "keyword", "the steps of an interaction, drawn as a sequence or on the boxes", std::nullopt});
     if (libraries) {
       auto added = library_kinds(*libraries, std::nullopt);
       out.insert(out.end(), added.begin(), added.end());
@@ -709,7 +728,7 @@ std::vector<Completion> completions(std::string_view text, std::size_t offset, c
       auto all = library_shapes(*libraries, std::nullopt);
       if (all.size() <= kMaxShapes) out.insert(out.end(), all.begin(), all.end());
       else
-        for (const auto& a : libraries->set.aliases()) out.push_back({a + ".", "value", std::nullopt, std::nullopt});
+        for (const auto& a : libraries->set.aliases()) out.push_back({a + ":", "value", std::nullopt, std::nullopt});
     }
     return out;
   }
@@ -721,6 +740,9 @@ std::vector<Completion> completions(std::string_view text, std::size_t offset, c
   for (const auto& [_, s] : result.source_map.views) in_view = in_view || (s.body.from < offset && offset <= s.body.to);
   if (in_view && kNoteAnchor.test(before)) return words({"below", "above", "left of", "right of", "at"}, "keyword");
   if (in_view && kBoxAnchor.test(before)) return words({"around", "at"}, "keyword");
+  // `legend [name] `: its anchor, as a note's (`legend below` goes on to the elements, below).
+  if (in_view && kLegendAnchor.test(before) && !kSelectors.test(before))
+    return words({"below", "above", "left of", "right of", "at"}, "keyword");
   // `include` and `exclude` also take `*`, kinds and `tag "…"`, as style blocks do, and `include`
   // takes `**`; `route`, and `connector` after its label, start with an end of the line, or a
   // relationship's name.
@@ -751,7 +773,8 @@ std::vector<Completion> completions(std::string_view text, std::size_t offset, c
       out.push_back({s.id, "element", "scenario \"" + s.name + "\"", std::nullopt});
     return out;
   }
-  if (kSelectors.test(before)) return elements();
+  // A view's `of`; in the model, `of` is a fact (a c4 instance's), offered with the facts below.
+  if (kSelectors.test(before) || (kOf.test(before) && !in_model_body)) return elements();
 
   bool in_model = result.source_map.model && result.source_map.model->from < offset && offset <= result.source_map.model->to;
   if (in_view) return words(kViewKeywords, "keyword");
@@ -774,9 +797,9 @@ std::vector<Completion> completions(std::string_view text, std::size_t offset, c
   // The facts the kind of the declaration the cursor continues declares: its own line, or a line
   // under its head before anything else starts.
   std::vector<FactSpec> facts;
+  const Element* element = nullptr;  // the declaration whose facts they are, when an element's
   if (in_model && !in_string && libraries) {
     std::uint32_t best = 0;
-    const Element* element = nullptr;
     const Relationship* line = nullptr;
     auto continues = [&](const dsl::Span& decl, const std::optional<dsl::Span>& body) {
       if (decl.from > offset || decl.from < best) return false;
@@ -807,6 +830,16 @@ std::vector<Completion> completions(std::string_view text, std::size_t offset, c
     static const Regex kFactValue("(^|\\s)(\\w+)\\s+[\\w.]*$");
     if (auto m = kFactValue.exec(before))
       if (const FactSpec* spec = find_fact_spec(facts, m->str(2))) {
+        if (spec->type == FactType::Element && element) {
+          // What the inspector's pop-up offers (a c4 instance's `of`: what C4 deploys).
+          std::vector<Completion> out;
+          for (const auto& found : library::element_fact_choices(result.model, *element, libraries->set))
+            if (found.fact == spec->name)
+              for (const auto& option : found.elements)
+                if (option.offered)
+                  if (const Element* e = result.model.elements.find(option.id)) out.push_back(element_completion(*e));
+          return out;
+        }
         if (spec->type == FactType::Element || spec->type == FactType::Elements) return elements();
         std::vector<Completion> out;
         for (const auto& w : library::fact_words(*spec))
@@ -816,6 +849,8 @@ std::vector<Completion> completions(std::string_view text, std::size_t offset, c
       }
   }
   if (in_model && !in_string && !on_line && kOn.test(before)) return ends();
+  // `of` in the model where the declaration's facts could not be read (it does not parse yet).
+  if (in_model && !in_string && kOf.test(before)) return elements();
   // After an end clause's keyword, its role or its facts: another fact, or the next clause.
   static const Regex kEnd(
       "(^|\\s)(source|target)(\\s+\"[^\"]*\")?(\\s+(multiplicity\\s+\"[^\"]*\"|qualifier\\s+\"[^\"]*\"|"

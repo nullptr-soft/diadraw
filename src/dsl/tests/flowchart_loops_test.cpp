@@ -27,9 +27,9 @@ const char* const kChart = R"(use "flowchart@^1" as fc
 
 model {
   begin = start "Start"
-  each = fc.loop "For each line" {
+  each = fc:loop "For each line" {
     price = process "Price the line"
-    post = fc.predefined "Post transaction" {
+    post = fc:predefined "Post transaction" {
       check = decision "Credit OK?"
       write = process "Write ledger"
       check -> write "yes"
@@ -83,19 +83,19 @@ std::string drawio(const Model& model, std::string_view view_id) {
 
 TEST(FlowchartLoops, TheLibraryMarksThePredefinedProcessClosed) {
   const LibraryArt art = test::builtin_art(model_of(kChart));
-  auto predefined = art.kinds("fc.predefined");
+  auto predefined = art.kinds("fc:predefined");
   ASSERT_TRUE(predefined);
   EXPECT_TRUE(predefined->closed);
   EXPECT_EQ(predefined->outline, "process");
-  auto loop = art.kinds("fc.loop");
+  auto loop = art.kinds("fc:loop");
   ASSERT_TRUE(loop);
   EXPECT_FALSE(loop->closed);
   EXPECT_EQ(loop->outline, "looplimit");
   // The model's checks, which have no LibrarySet, know it too.
   const KindBaseResolver builtin = library::builtin_kind_bases(model_of(kChart).libraries);
-  EXPECT_TRUE(builtin.is_closed("fc.predefined"));
-  EXPECT_FALSE(builtin.is_closed("fc.loop"));
-  EXPECT_TRUE(kind_bases(art.kinds).is_closed("fc.predefined"));
+  EXPECT_TRUE(builtin.is_closed("fc:predefined"));
+  EXPECT_FALSE(builtin.is_closed("fc:loop"));
+  EXPECT_TRUE(kind_bases(art.kinds).is_closed("fc:predefined"));
 }
 
 TEST(FlowchartLoops, TheMainChartDrawsAPredefinedProcessClosed) {
@@ -154,7 +154,7 @@ TEST(FlowchartLoops, ALoopIsDrawnRoundItsBodyWithItsLimits) {
 TEST(FlowchartLoops, AnEmptyLoopIsItsBeginLimit) {
   const Model model = model_of(R"(use "flowchart@^1" as fc
 model {
-  each = fc.loop "For each line"
+  each = fc:loop "For each line"
 }
 )");
   const std::string svg = test::render_with_libraries(with_default_view(model), "default");
@@ -214,7 +214,7 @@ TEST(FlowchartLoops, LinesFromAnySideLandOnTheLimits) {
 model {
   a = start "Start"
   b = process "Other"
-  each = fc.loop "For each line" {
+  each = fc:loop "For each line" {
     first = process "First"
     second = process "Second"
     first -> second
@@ -256,7 +256,7 @@ TEST(FlowchartLoops, LinesToALoopGoRoundItsStepsAndOtherShapes) {
   // loop past another.
   const char* charts[] = {R"(
   a = start "Start"
-  each = fc.loop "For each line" {
+  each = fc:loop "For each line" {
     first = process "First"
     second = process "Second"
     first -> second
@@ -271,7 +271,7 @@ TEST(FlowchartLoops, LinesToALoopGoRoundItsStepsAndOtherShapes) {
                           R"(
   b = process "B"
   c = process "C"
-  each = fc.loop "For each line" {
+  each = fc:loop "For each line" {
     first = process "First"
   }
   done = end "End"
@@ -280,10 +280,10 @@ TEST(FlowchartLoops, LinesToALoopGoRoundItsStepsAndOtherShapes) {
   each -> done
 )",
                           R"(
-  l1 = fc.loop "Outer one" {
+  l1 = fc:loop "Outer one" {
     x = process "X"
   }
-  l2 = fc.loop "Next one" {
+  l2 = fc:loop "Next one" {
     y = process "Y"
   }
   z = end "End"
@@ -351,7 +351,7 @@ TEST(FlowchartLoops, LinesToALoopGoRoundItsStepsAndOtherShapes) {
 TEST(FlowchartLoops, AViewThatNamesAStepInsideDrawsTheDefinition) {
   auto r = dsl::parse(R"(use "flowchart@^1" as fc
 model {
-  post = fc.predefined "Post" {
+  post = fc:predefined "Post" {
     write = process "Write"
   }
 }
@@ -365,7 +365,7 @@ view main {
 TEST(FlowchartLoops, TheSuggestedViewKeepsTheMainDiagramAndAFreeName) {
   auto none = dsl::parse(R"(use "flowchart@^1" as fc
 model {
-  post = fc.predefined "Post" {
+  post = fc:predefined "Post" {
     write = process "Write"
   }
 }
@@ -375,7 +375,7 @@ model {
       << none.diagnostics[0].message;
   auto taken = dsl::parse(R"(use "flowchart@^1" as fc
 model {
-  post = fc.predefined "Post" {
+  post = fc:predefined "Post" {
     write = process "Write"
   }
 }
@@ -390,13 +390,13 @@ view post {
 TEST(FlowchartLoops, ADefinitionNoViewDrawsIsAWarning) {
   auto r = dsl::parse(R"(use "flowchart@^1" as fc
 model {
-  post = fc.predefined "Post" {
+  post = fc:predefined "Post" {
     write = process "Write"
   }
-  shown = fc.predefined "Shown" {
+  shown = fc:predefined "Shown" {
     step = process "Step"
   }
-  empty = fc.predefined "Empty"
+  empty = fc:predefined "Empty"
 }
 view shown of shown {
   include *
@@ -411,7 +411,7 @@ view shown of shown {
 TEST(FlowchartLoops, ALineBetweenALoopAndItsBodyIsAWarning) {
   auto r = dsl::parse(R"(use "flowchart@^1" as fc
 model {
-  each = fc.loop "Each" {
+  each = fc:loop "Each" {
     first = process "First"
     last = process "Last"
     first -> last
@@ -472,14 +472,14 @@ TEST(FlowchartLoops, OnlyALibraryWithAClosedKindMakesTheResolverAskForOne) {
 TEST(FlowchartLoops, SuggestedViewsTakeNoNameTwiceNorMain) {
   auto r = dsl::parse(R"(use "flowchart@^1" as fc
 model {
-  main = fc.predefined "Main" {
+  main = fc:predefined "Main" {
     write = process "Write"
   }
   a = group "A" {
-    x = fc.predefined "X" { step = process "Step" }
+    x = fc:predefined "X" { step = process "Step" }
   }
   b = group "B" {
-    x = fc.predefined "X" { step = process "Step" }
+    x = fc:predefined "X" { step = process "Step" }
   }
 }
 )");
@@ -495,7 +495,7 @@ TEST(FlowchartLoops, AScenarioViewWithAStepInsideDrawsTheDefinition) {
   auto r = dsl::parse(R"(use "flowchart@^1" as fc
 model {
   user = person "User"
-  post = fc.predefined "Post" {
+  post = fc:predefined "Post" {
     write = process "Write"
   }
   posting = scenario "Posting" {
@@ -516,7 +516,7 @@ model {
   a = process "A" {
     out = port
   }
-  each = fc.loop "For each line" {
+  each = fc:loop "For each line" {
     price = process "Price the line"
   }
   a.out -> each
@@ -550,7 +550,7 @@ TEST(FlowchartLoops, ALineFromAPortOfAStepInsideToItsLoopKeepsItsEnds) {
   // The lowering warns about this line, but it can be written.
   const Model model = dsl::parse(R"(use "flowchart@^1" as fc
 model {
-  each = fc.loop "For each line" {
+  each = fc:loop "For each line" {
     price = process "Price the line" {
       out = port
     }
@@ -578,7 +578,7 @@ TEST(FlowchartLoops, ALoopAsAGroupLeavesRoomForItsLimits) {
     const Model model = model_of(std::string(R"(use "flowchart@^1" as fc
 model {
   begin = start "Start"
-  each = fc.loop "For each line"
+  each = fc:loop "For each line"
   price = process "Price the line" in each
   post = process "Post" in each
   done = end "End"
@@ -606,7 +606,7 @@ TEST(FlowchartLoops, AConnectorAtALoopIsOnItsLimit) {
     const Model model = model_of(std::string(R"(use "flowchart@^1" as fc
 model {
   begin = start "Start"
-  each = fc.loop "For each line" {
+  each = fc:loop "For each line" {
     price = process "Price the line"
     post = process "Post"
     price -> post

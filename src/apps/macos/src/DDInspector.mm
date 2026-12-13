@@ -1,12 +1,18 @@
 #import "DDInspector.h"
 
+#import "DDAutomation.h"
+
 #import "DDPropertiesTable.h"
 #import "DDStyleEditor.h"
 
 #include <algorithm>
+#include <optional>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
+#include "host/automation_ids.hpp"
 #include "host/field_editors.hpp"
 
 using dd::host::ElementFields;
@@ -300,6 +306,18 @@ void build(DDInspector* owner, NSStackView* stack, const std::vector<Field<Field
       }
     }
     control.identifier = f.key;
+    // The id the end-to-end tests find the field by: on the text view typed into for a text area,
+    // as in the other apps, and on a composite field (the style editor, the properties table)
+    // as a group named like the field.
+    std::string automation_id = std::is_same_v<Fields, ElementFields>
+                                    ? dd::host::automation_id::element(f.key.UTF8String)
+                                    : dd::host::automation_id::relationship(f.key.UTF8String);
+    if ([control isKindOfClass:DDTextArea.class])
+      dd::mac::set_automation_id(((DDTextArea*)control).textView, automation_id);
+    else if (f.control == Control::Style || f.control == Control::Props)
+      dd::mac::set_group_automation_id(control, automation_id, f.label);
+    else
+      dd::mac::set_automation_id(control, automation_id);
     NSTextField* label = small_label(f.label);
     if (f.control == Control::Style) {
       label.font = [NSFont boldSystemFontOfSize:11];
@@ -322,6 +340,18 @@ void build(DDInspector* owner, NSStackView* stack, const std::vector<Field<Field
       [stack addArrangedSubview:hint];
       [stack setCustomSpacing:8 afterView:hint];
       [hint.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active = YES;
+      // Under an element's: a pop-up for each fact that names an element (showFactPickers: fills
+      // it); not an input.
+      if constexpr (!std::is_same_v<Fields, ElementFields>) continue;
+      NSStackView* pickers = [NSStackView stackViewWithViews:@[]];
+      pickers.identifier = @"fact-pickers";
+      pickers.orientation = NSUserInterfaceLayoutOrientationVertical;
+      pickers.alignment = NSLayoutAttributeLeading;
+      pickers.spacing = 4;
+      pickers.hidden = YES;
+      [stack addArrangedSubview:pickers];
+      [stack setCustomSpacing:8 afterView:pickers];
+      [pickers.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active = YES;
     }
   }
 }
@@ -417,6 +447,13 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
   dd::host::FieldChoices _choices;
   BOOL _filling;
   std::vector<dd::editor::FieldProblem> _invalid;
+  /// The pickers under the element's Facts field, as last built.
+  std::vector<dd::host::FactPicker> _pickersShown;
+  /// While a pick commits: the pop-up that picked is still sending its action, so pop-ups whose
+  /// entries changed are rebuilt once it returns, from the last pickers asked for
+  /// (_pendingPickers).
+  BOOL _picking;
+  std::optional<std::pair<std::vector<dd::host::FactPicker>, std::string>> _pendingPickers;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -473,7 +510,7 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
   [self offerMultiplicities];
 }
 
-/// The ends' multiplicity lists: what the shown line's kind offers (er.relates' crow's feet).
+/// The ends' multiplicity lists: what the shown line's kind offers (er:relates' crow's feet).
 - (void)offerMultiplicities {
   const auto& offered = dd::host::multiplicity_choices(_choices, _relationship ? _relationship->kind : std::string());
   for (NSView* input in _relationshipInputs)
@@ -498,11 +535,91 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
   _title.stringValue = ns(shown->id);
   fill(element_fields(), _elementInputs, *shown, same);
   show_hint(_elementStack, shown->facts_hint);
+  [self showFactPickers:shown->fact_pickers facts:shown->facts];
   // A port's style editor offers its side; another element's does not.
   for (NSView* input in _elementInputs)
     if ([input isKindOfClass:DDStyleEditor.class]) [(DDStyleEditor*)input showPortKeys:shown->port];
   _filling = NO;
   [self outlineRefusedFields];
+}
+
+/// The pickers of the element shown under its Facts field, set to what `facts` says.
+- (void)showFactPickers:(const std::vector<dd::host::FactPicker>&)pickers facts:(const std::string&)facts {
+  NSStackView* stack = nil;
+  for (NSView* view in _elementStack.arrangedSubviews)
+    if ([view.identifier isEqualToString:@"fact-pickers"]) stack = (NSStackView*)view;
+  if (!stack) return;
+  if (pickers != _pickersShown && _picking) {
+    // Not under the pop-up that picked, which would be removed while it sends: once it returns.
+    const bool scheduled = _pendingPickers.has_value();
+    _pendingPickers.emplace(pickers, facts);
+    if (!scheduled) {
+      __weak DDInspector* weakSelf = self;
+      dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf showPendingPickers];
+      });
+    }
+    return;
+  }
+  _pendingPickers.reset();  // shown now, so nothing older is left to show
+  if (pickers != _pickersShown) {
+    for (NSView* view in [stack.arrangedSubviews copy]) [view removeFromSuperview];
+    for (const auto& picker : pickers) {
+      DDChoicePopUp* popup = [[DDChoicePopUp alloc] initWithFrame:NSZeroRect pullsDown:NO];
+      NSMutableArray<NSString*>* values = [NSMutableArray array];
+      for (const auto& c : picker.choices) {
+        [values addObject:ns(c.value)];
+        // Through the menu, as the field pop-ups do, so `values` stays in step with the items.
+        [popup.menu addItemWithTitle:ns(c.label) action:nil keyEquivalent:@""];
+      }
+      popup.values = values;
+      popup.font = [NSFont systemFontOfSize:12];
+      popup.identifier = [@"fact." stringByAppendingString:ns(picker.fact)];
+      popup.toolTip = ns(picker.description);
+      popup.target = self;
+      popup.action = @selector(pickFact:);
+      NSStackView* row = [NSStackView stackViewWithViews:@[ small_label(ns(picker.fact)), popup ]];
+      row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+      row.spacing = 6;
+      [stack addArrangedSubview:row];
+      [row.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active = YES;
+    }
+    _pickersShown = pickers;
+  }
+  stack.hidden = pickers.empty();
+  for (NSStackView* row in stack.arrangedSubviews) {
+    DDChoicePopUp* popup = (DDChoicePopUp*)row.arrangedSubviews.lastObject;
+    std::string fact = str([popup.identifier substringFromIndex:5]);
+    // Selects the value written (the list always has it), or none when nothing is.
+    NSUInteger at = [popup.values indexOfObject:ns(dd::host::facts_field_value(facts, fact))];
+    if (at == NSNotFound) [popup selectItem:nil];
+    else [popup selectItemAtIndex:(NSInteger)at];
+  }
+}
+
+/// The pickers a pick left to show, once the pop-up that picked has returned.
+- (void)showPendingPickers {
+  if (!_pendingPickers) return;
+  auto [later, text] = std::move(*_pendingPickers);
+  _pendingPickers.reset();
+  [self showFactPickers:later facts:text];
+}
+
+/// Picking an element in a fact's pop-up sets that fact's line in the Facts field and commits.
+- (void)pickFact:(DDChoicePopUp*)sender {
+  if (_filling || !_element) return;
+  NSInteger at = sender.indexOfSelectedItem;
+  if (at < 0 || (NSUInteger)at >= sender.values.count) return;
+  const std::string fact = str([sender.identifier substringFromIndex:5]);
+  const std::string value = str(sender.values[(NSUInteger)at]);
+  for (NSView* input in _elementInputs) {
+    if (![input.identifier isEqualToString:@"facts"]) continue;
+    setValue(input, ns(dd::host::with_fact(str(valueOf(input)), fact, value)), false);
+    _picking = YES;  // the commit leaves the pop-ups as they are (showFactPickers:facts:)
+    [self commit:input];
+    _picking = NO;
+    return;
+  }
 }
 
 - (void)showRelationshipFields:(const std::optional<RelationshipFields>&)shown {
@@ -622,6 +739,28 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
   if (self.hidden) return NO;
   NSArray<NSView*>* inputs = _element ? _elementInputs : _relationship ? _relationshipInputs : nil;
   NSString* styleKey = [key hasPrefix:@"style."] ? [key substringFromIndex:6] : nil;
+  if ([key hasPrefix:@"fact."]) {
+    // As its pop-up under the Facts field sets it; a value it does not list is refused.
+    if (!_element) return NO;
+    for (NSView* view in _elementStack.arrangedSubviews) {
+      if (![view.identifier isEqualToString:@"fact-pickers"]) continue;
+      for (NSStackView* row in ((NSStackView*)view).arrangedSubviews) {
+        DDChoicePopUp* popup = (DDChoicePopUp*)row.arrangedSubviews.lastObject;
+        if (![popup.identifier isEqualToString:key]) continue;
+        NSUInteger at = [popup.values indexOfObject:value];
+        if (at == NSNotFound) return NO;
+        // As a click picks: nothing to commit when its entry is already the one.
+        if (popup.indexOfSelectedItem == (NSInteger)at) return YES;
+        [popup selectItemAtIndex:(NSInteger)at];
+        [self pickFact:popup];
+        // The pop-up has returned, so its entries are rebuilt now rather than on the next turn of
+        // the run loop: the next step sees them as a person would.
+        [self showPendingPickers];
+        return YES;
+      }
+    }
+    return NO;
+  }
   for (NSView* input in inputs) {
     if (styleKey) {
       if ([input isKindOfClass:DDStyleEditor.class]) return [(DDStyleEditor*)input setKey:styleKey to:value];

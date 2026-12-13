@@ -1,0 +1,3317 @@
+{
+  "comment": "What each AWS icon macro of PlantUML's awslib10 and awslib14 sets and of aws-icons-for-plantuml (its dist folder), and each tag of Structurizr's amazon-web-services themes, is in the aws library: a kind id; or an object with the kind, or a built-in kind (person, database, group), and the aws shape that draws it; or, for a category icon or a service the library does not list, aws:service's category and the service's name (label). A label on a kind is its first classifier (an EC2 instance type). Matched by name and icon file, the rest placed by hand. tools/gen/aws_import_names.mjs reads it.",
+  "plantuml": {
+    "APIGateway": "apigateway",
+    "APIGatewayEndpoint": "apigatewayendpoint",
+    "ARVR": {
+      "category": "other"
+    },
+    "AWSAccountGroup": "account",
+    "AWSCloudAltGroup": "cloud",
+    "AWSCloudGroup": "cloud",
+    "AWSCostManagement": {
+      "category": "cloudfinancialmanagement"
+    },
+    "AWSManagementConsole": "managementconsole",
+    "Activate": "activate",
+    "Alert": "alert",
+    "AlexaForBusiness": {
+      "category": "businessapplications",
+      "label": "Alexa for Business"
+    },
+    "AllProducts": {
+      "category": "other"
+    },
+    "Amplify": "amplify",
+    "AmplifyAWSAmplifyStudio": "amplifystudio",
+    "Analytics": {
+      "category": "analytics"
+    },
+    "ApacheMXNetonAWS": "apachemxnetonaws",
+    "AppConfig": "appconfig",
+    "AppFabric": "appfabric",
+    "AppFlow": "appflow",
+    "AppMesh": "appmesh",
+    "AppMeshMesh": "appmeshmesh",
+    "AppMeshVirtualGateway": "appmeshvirtualgateway",
+    "AppMeshVirtualNode": "appmeshvirtualnode",
+    "AppMeshVirtualRouter": "appmeshvirtualrouter",
+    "AppMeshVirtualService": "appmeshvirtualservice",
+    "AppRunner": "apprunner",
+    "AppStream": {
+      "category": "endusercomputing",
+      "label": "Amazon AppStream 2.0"
+    },
+    "AppStudio": "appstudio",
+    "AppSync": "appsync",
+    "ApplicationAutoScaling": "applicationautoscaling",
+    "ApplicationAutoScaling2": "applicationautoscaling",
+    "ApplicationCostProfiler": {
+      "category": "cloudfinancialmanagement",
+      "label": "AWS Application Cost Profiler"
+    },
+    "ApplicationDiscoveryService": "applicationdiscoveryservice",
+    "ApplicationDiscoveryServiceAWSAgentlessCollector": "applicationdiscoveryserviceagentlesscollector",
+    "ApplicationDiscoveryServiceAWSDiscoveryAgent": "applicationdiscoveryservicediscoveryagent",
+    "ApplicationDiscoveryServiceMigrationEvaluatorCollector": "applicationdiscoveryservicemigrationevaluatorcollector",
+    "ApplicationIntegration": {
+      "category": "applicationintegration"
+    },
+    "ApplicationMigrationService": "applicationmigrationservice",
+    "ApplicationRecoveryController": "applicationrecoverycontroller",
+    "Artifact": "artifact",
+    "ArtificialIntelligence": {
+      "category": "artificialintelligence"
+    },
+    "Athena": "athena",
+    "AthenaDataSourceConnectors": "athenadatasourceconnectors",
+    "AuditManager": "auditmanager",
+    "AugmentedAIA2I": "augmentedaia2i",
+    "Aurora": "aurora",
+    "AuroraAmazonAuroraInstanceAlternate": {
+      "kind": "aurorainstance",
+      "shape": "aurorainstancealternate"
+    },
+    "AuroraAmazonAuroraInstancealternate": {
+      "kind": "aurorainstance",
+      "shape": "aurorainstancealternate"
+    },
+    "AuroraAmazonRDSInstance": "aurorardsinstance",
+    "AuroraAmazonRDSInstanceAlternate": {
+      "kind": "aurorardsinstance",
+      "shape": "aurorardsinstancealternate"
+    },
+    "AuroraAmazonRDSInstanceAternate": {
+      "kind": "aurorardsinstance",
+      "shape": "aurorardsinstancealternate"
+    },
+    "AuroraInstance": "aurorainstance",
+    "AuroraMariaDBInstance": "auroramariadbinstance",
+    "AuroraMariaDBInstanceAlternate": {
+      "kind": "auroramariadbinstance",
+      "shape": "auroramariadbinstancealternate"
+    },
+    "AuroraMySQLInstance": "auroramysqlinstance",
+    "AuroraMySQLInstanceAlternate": {
+      "kind": "auroramysqlinstance",
+      "shape": "auroramysqlinstancealternate"
+    },
+    "AuroraOracleInstance": "auroraoracleinstance",
+    "AuroraOracleInstanceAlternate": {
+      "kind": "auroraoracleinstance",
+      "shape": "auroraoracleinstancealternate"
+    },
+    "AuroraPIOPSInstance": "aurorapiopsinstance",
+    "AuroraPostgreSQLInstance": "aurorapostgresqlinstance",
+    "AuroraPostgreSQLInstanceAlternate": {
+      "kind": "aurorapostgresqlinstance",
+      "shape": "aurorapostgresqlinstancealternate"
+    },
+    "AuroraSQLServerInstance": "aurorasqlserverinstance",
+    "AuroraSQLServerInstanceAlternate": {
+      "kind": "aurorasqlserverinstance",
+      "shape": "aurorasqlserverinstancealternate"
+    },
+    "AuroraTrustedLanguageExtensionsforPostgreSQL": "auroratrustedlanguageextensionsforpostgresql",
+    "AuthenticatedUser": {
+      "builtin": "person",
+      "shape": "authenticateduser"
+    },
+    "AutoScaling": "autoscaling",
+    "AutoScalingGroup": "autoscalinggroup",
+    "AutoScalingGroupGroup": "autoscalinggroup",
+    "AvailabilityZoneGroup": "availabilityzone",
+    "B2BDataInterchange": "b2bdatainterchange",
+    "BackintAgent": "backintagent",
+    "Backup": "backup",
+    "BackupAWSBackupforAWSCloudFormation": "backupforawscloudformation",
+    "BackupAWSBackupsupportforAmazonFSxforNetAppONTAP": "backupsupportforamazonfsxfornetappontap",
+    "BackupAWSBackupsupportforAmazonS3": "backupsupportforamazons3",
+    "BackupAWSBackupsupportforVMwareWorkloads": "backupsupportforvmwareworkloads",
+    "BackupAuditManager": "backupauditmanager",
+    "BackupBackupPlan": "backupplan",
+    "BackupBackupRestore": "backuprestore",
+    "BackupBackupVault": "backupvault",
+    "BackupComplianceReporting": "backupcompliancereporting",
+    "BackupCompute": "backupcompute",
+    "BackupDatabase": "backupdatabase",
+    "BackupGateway": "backupgateway",
+    "BackupLegalHold": "backuplegalhold",
+    "BackupRecoveryPointObjective": "backuprecoverypointobjective",
+    "BackupRecoveryTimeObjective": "backuprecoverytimeobjective",
+    "BackupStorage": "backupstorage",
+    "BackupVaultLock": "backupvaultlock",
+    "BackupVirtualMachine": "backupvirtualmachine",
+    "BackupVirtualMachineMonitor": "backupvirtualmachinemonitor",
+    "Batch": "batch",
+    "Bedrock": "bedrock",
+    "BedrockAgentCore": "bedrockagentcore",
+    "BillingConductor": "billingconductor",
+    "Blockchain": {
+      "category": "blockchain"
+    },
+    "Bottlerocket": "bottlerocket",
+    "Braket": "braket",
+    "BraketChandelier": "braketchandelier",
+    "BraketChip": "braketchip",
+    "BraketEmbeddedSimulator": "braketembeddedsimulator",
+    "BraketManagedSimulator": "braketmanagedsimulator",
+    "BraketNoiseSimulator": "braketnoisesimulator",
+    "BraketQPU": "braketqpu",
+    "BraketSimulator": "braketsimulator",
+    "BraketSimulator1": "braketsimulator1",
+    "BraketSimulator2": "braketsimulator2",
+    "BraketSimulator3": "braketsimulator3",
+    "BraketSimulator4": "braketsimulator4",
+    "BraketStateVector": "braketstatevector",
+    "BraketTensorNetwork": "brakettensornetwork",
+    "Budgets": "budgets",
+    "BusinessApplications": {
+      "category": "businessapplications"
+    },
+    "Camera": "camera",
+    "CertificateManager": "certificatemanager",
+    "CertificateManagerCertificateAuthority": "certificatemanagercertificateauthority",
+    "Chat": "chat",
+    "Chatbot": "chatbot",
+    "Chime": "chime",
+    "ChimeSDK": "chimesdk",
+    "ChimeVoiceConnector": "chime",
+    "CleanRooms": "cleanrooms",
+    "Client": "client",
+    "ClientVPN": "clientvpn",
+    "Cloud": "cloud",
+    "Cloud9": "cloud9",
+    "Cloud9Cloud9": {
+      "kind": "cloud9",
+      "shape": "cloud9resource"
+    },
+    "CloudControlAPI": "cloudcontrolapi",
+    "CloudDevelopmentKit": "cdk",
+    "CloudDigitalInterface": "clouddigitalinterface",
+    "CloudDirectory": "clouddirectory",
+    "CloudDirectory2": "clouddirectory",
+    "CloudEndureDisasterRecovery": "elasticdisasterrecovery",
+    "CloudEndureMigration": "applicationmigrationservice",
+    "CloudFinancialManagement": {
+      "category": "cloudfinancialmanagement"
+    },
+    "CloudFormation": "cloudformation",
+    "CloudFormationChangeSet": "cloudformationchangeset",
+    "CloudFormationStack": "cloudformationstack",
+    "CloudFormationTemplate": "cloudformationtemplate",
+    "CloudFront": "cloudfront",
+    "CloudFrontDownloadDistribution": "cloudfrontdownloaddistribution",
+    "CloudFrontEdgeLocation": "cloudfrontedgelocation",
+    "CloudFrontFunctions": "cloudfrontfunctions",
+    "CloudFrontStreamingDistribution": "cloudfrontstreamingdistribution",
+    "CloudHSM": "cloudhsm",
+    "CloudMap": "cloudmap",
+    "CloudMapNamespace": "cloudmapnamespace",
+    "CloudMapResource": "cloudmapresource",
+    "CloudMapService": "cloudmapservice",
+    "CloudSearch": "cloudsearch",
+    "CloudSearchSearchDocuments": "cloudsearchsearchdocuments",
+    "CloudShell": "cloudshell",
+    "CloudTrail": "cloudtrail",
+    "CloudTrailCloudTrailLake": "cloudtraillake",
+    "CloudWAN": "cloudwan",
+    "CloudWANCoreNetworkEdge": "cloudwancorenetworkedge",
+    "CloudWANSegmentNetwork": "cloudwansegmentnetwork",
+    "CloudWANTransitGatewayRouteTableAttachment": "cloudwantransitgatewayroutetableattachment",
+    "CloudWANVirtualPoP": {
+      "category": "networkingcontentdelivery",
+      "label": "AWS Cloud WAN Virtual PoP"
+    },
+    "CloudWatch": "cloudwatch",
+    "CloudWatchAlarm": "cloudwatchalarm",
+    "CloudWatchCrossaccountObservability": "cloudwatchcrossaccountobservability",
+    "CloudWatchDataProtection": "cloudwatchdataprotection",
+    "CloudWatchEventEventBased": "cloudwatcheventeventbased",
+    "CloudWatchEventTimeBased": "cloudwatcheventtimebased",
+    "CloudWatchEvidently": "cloudwatchevidently",
+    "CloudWatchLogs": "cloudwatchlogs",
+    "CloudWatchMetricsInsights": "cloudwatchmetricsinsights",
+    "CloudWatchRUM": "cloudwatchrum",
+    "CloudWatchRule": "cloudwatchrule",
+    "CloudWatchSynthetics": "cloudwatchsynthetics",
+    "Cloudalt": "cloud",
+    "CodeArtifact": "codeartifact",
+    "CodeBuild": "codebuild",
+    "CodeCatalyst": "codecatalyst",
+    "CodeCommit": "codecommit",
+    "CodeDeploy": "codedeploy",
+    "CodeGuru": "codeguru",
+    "CodePipeline": "codepipeline",
+    "CodeStar": {
+      "category": "developertools",
+      "label": "AWS CodeStar"
+    },
+    "CodeWhisperer": "codewhisperer",
+    "Cognito": "cognito",
+    "ColdStorage": "coldstorage",
+    "CommandLineInterface": "cli",
+    "Comprehend": "comprehend",
+    "ComprehendMedical": "comprehendmedical",
+    "Compute": {
+      "category": "compute"
+    },
+    "ComputeOptimizer": "computeoptimizer",
+    "ComputeOptimizer2": "computeoptimizer",
+    "Config": "config",
+    "Connect": "connect",
+    "ConsoleMobileApplication": "consolemobileapplication",
+    "Containers": {
+      "category": "containers"
+    },
+    "ControlTower": "controltower",
+    "CorporateDataCenter": "corporatedatacenter",
+    "CorporateDataCenterGroup": "corporatedatacenter",
+    "Corretto": "corretto",
+    "CostExplorer": "costexplorer",
+    "CostandUsageReport": "costandusagereport",
+    "Credentials": "credentials",
+    "CustomBillingManager": "billingconductor",
+    "CustomerEnablement": {
+      "category": "customerenablement"
+    },
+    "CustomerEngagement": {
+      "category": "customerexperience"
+    },
+    "CustomerExperience": {
+      "category": "customerexperience"
+    },
+    "DCV": "dcv",
+    "DataExchange": "dataexchange",
+    "DataExchangeforAPIs": "dataexchangeforapis",
+    "DataFirehose": "datafirehose",
+    "DataPipeline": {
+      "category": "analytics",
+      "label": "AWS Data Pipeline"
+    },
+    "DataStream": "datastream",
+    "DataSync": "datasync",
+    "DataSyncDiscovery": "datasyncdiscovery",
+    "DataTable": "datatable",
+    "DataTransferTerminal": "datatransferterminal",
+    "DataZone": "datazone",
+    "DataZoneBusinessDataCatalog": "datazonebusinessdatacatalog",
+    "DataZoneDataPortal": "datazonedataportal",
+    "DataZoneDataProjects": "datazonedataprojects",
+    "Database": {
+      "category": "databases"
+    },
+    "DatabaseMigrationService": "dms",
+    "DatabaseMigrationServiceDatabasemigrationworkflowjob": "dmsdatabasemigrationworkfloworjob",
+    "DatasyncAgent": "datasyncagent",
+    "DeadlineCloud": "deadlinecloud",
+    "DeepComposer": {
+      "category": "artificialintelligence",
+      "label": "AWS DeepComposer"
+    },
+    "DeepLearningAMIs": "deeplearningamis",
+    "DeepLearningContainers": "deeplearningcontainers",
+    "DeepLens": {
+      "category": "artificialintelligence",
+      "label": "AWS DeepLens"
+    },
+    "DeepRacer": "deepracer",
+    "Detective": "detective",
+    "DevOpsAgent": "devopsagent",
+    "DevOpsGuru": "devopsguru",
+    "DevOpsGuruInsights": "devopsguruinsights",
+    "DeveloperTools": {
+      "category": "developertools"
+    },
+    "DeviceFarm": "devicefarm",
+    "DirectConnect": "directconnect",
+    "DirectConnectGateway": "directconnectgateway",
+    "DirectoryService": "directoryservice",
+    "DirectoryServiceADConnector": "directoryserviceadconnector",
+    "DirectoryServiceAWSManagedMicrosoftAD": "directoryservicemanagedmicrosoftad",
+    "DirectoryServiceSimpleAD": "directoryservicesimplead",
+    "Disk": "disk",
+    "DistroforOpenTelemetry": "distroforopentelemetry",
+    "Document": "document",
+    "DocumentDB": "documentdb",
+    "DocumentDBElasticClusters": "documentdbelasticclusters",
+    "Documents": "documents",
+    "DynamoDB": "dynamodb",
+    "DynamoDBAmazonDynamoDBAccelerator": "dynamodbaccelerator",
+    "DynamoDBAttribute": "dynamodbattribute",
+    "DynamoDBAttributes": "dynamodbattributes",
+    "DynamoDBGlobalsecondaryindex": "dynamodbglobalsecondaryindex",
+    "DynamoDBItem": "dynamodbitem",
+    "DynamoDBItems": "dynamodbitems",
+    "DynamoDBStandardAccessTableClass": "dynamodbstandardaccesstableclass",
+    "DynamoDBStandardInfrequentAccessTableClass": "dynamodbstandardinfrequentaccesstableclass",
+    "DynamoDBStream": "dynamodbstream",
+    "DynamoDBTable": "dynamodbtable",
+    "EC2": "ec2",
+    "EC2A1Instance": {
+      "kind": "ec2instance",
+      "label": "A1"
+    },
+    "EC2AMI": "ec2ami",
+    "EC2AMIResource": "ec2ami",
+    "EC2AWSInferentia": {
+      "kind": "ec2instance",
+      "label": "Inferentia"
+    },
+    "EC2AWSMicroserviceExtractorforNET": "ec2microserviceextractorfornet",
+    "EC2AutoScaling": "ec2autoscaling",
+    "EC2AutoScalingResource": {
+      "kind": "ec2autoscaling",
+      "shape": "ec2autoscalingresource"
+    },
+    "EC2C4Instance": {
+      "kind": "ec2instance",
+      "label": "C4"
+    },
+    "EC2C5Instance": {
+      "kind": "ec2instance",
+      "label": "C5"
+    },
+    "EC2C5aInstance": {
+      "kind": "ec2instance",
+      "label": "C5a"
+    },
+    "EC2C5adInstance": {
+      "kind": "ec2instance",
+      "label": "C5ad"
+    },
+    "EC2C5dInstance": {
+      "kind": "ec2instance",
+      "label": "C5d"
+    },
+    "EC2C5nInstance": {
+      "kind": "ec2instance",
+      "label": "C5n"
+    },
+    "EC2C6aInstance": {
+      "kind": "ec2instance",
+      "label": "C6a"
+    },
+    "EC2C6gInstance": {
+      "kind": "ec2instance",
+      "label": "C6g"
+    },
+    "EC2C6gdInstance": {
+      "kind": "ec2instance",
+      "label": "C6gd"
+    },
+    "EC2C6gnInstance": {
+      "kind": "ec2instance",
+      "label": "C6gn"
+    },
+    "EC2C6iInstance": {
+      "kind": "ec2instance",
+      "label": "C6i"
+    },
+    "EC2C7gInstance": {
+      "kind": "ec2instance",
+      "label": "C7g"
+    },
+    "EC2D2Instance": {
+      "kind": "ec2instance",
+      "label": "D2"
+    },
+    "EC2D3Instance": {
+      "kind": "ec2instance",
+      "label": "D3"
+    },
+    "EC2D3enInstance": {
+      "kind": "ec2instance",
+      "label": "D3en"
+    },
+    "EC2DBInstance": "ec2dbinstance",
+    "EC2DL1Instance": {
+      "kind": "ec2instance",
+      "label": "DL1"
+    },
+    "EC2ElasticIPAddress": "ec2elasticipaddress",
+    "EC2F1Instance": {
+      "kind": "ec2instance",
+      "label": "F1"
+    },
+    "EC2G3Instance": {
+      "kind": "ec2instance",
+      "label": "G3"
+    },
+    "EC2G4adInstance": {
+      "kind": "ec2instance",
+      "label": "G4ad"
+    },
+    "EC2G4dnInstance": {
+      "kind": "ec2instance",
+      "label": "G4dn"
+    },
+    "EC2G5Instance": {
+      "kind": "ec2instance",
+      "label": "G5"
+    },
+    "EC2G5gInstance": {
+      "kind": "ec2instance",
+      "label": "G5g"
+    },
+    "EC2H1Instance": {
+      "kind": "ec2instance",
+      "label": "H1"
+    },
+    "EC2HMIInstance": {
+      "kind": "ec2instance",
+      "label": "HMI"
+    },
+    "EC2HabanaGaudiInstance": {
+      "kind": "ec2instance",
+      "label": "Habana Gaudi"
+    },
+    "EC2Hpc6aInstance": {
+      "kind": "ec2instance",
+      "label": "Hpc6a"
+    },
+    "EC2I2Instance": {
+      "kind": "ec2instance",
+      "label": "I2"
+    },
+    "EC2I3Instance": {
+      "kind": "ec2instance",
+      "label": "I3"
+    },
+    "EC2I3enInstance": {
+      "kind": "ec2instance",
+      "label": "I3en"
+    },
+    "EC2I4iInstance": {
+      "kind": "ec2instance",
+      "label": "I4i"
+    },
+    "EC2Im4gnInstance": {
+      "kind": "ec2instance",
+      "label": "Im4gn"
+    },
+    "EC2ImageBuilder": "ec2imagebuilder",
+    "EC2Inf1Instance": {
+      "kind": "ec2instance",
+      "label": "Inf1"
+    },
+    "EC2Instance": "ec2instance",
+    "EC2InstanceContainer": "ec2instancecontents",
+    "EC2InstanceContentsGroup": "ec2instancecontents",
+    "EC2Instances": "ec2instances",
+    "EC2InstancewithCloudWatch": "ec2instancewithcloudwatch",
+    "EC2Is4genInstance": {
+      "kind": "ec2instance",
+      "label": "Is4gen"
+    },
+    "EC2M1MacInstance": {
+      "kind": "ec2instance",
+      "label": "M1 Mac"
+    },
+    "EC2M4Instance": {
+      "kind": "ec2instance",
+      "label": "M4"
+    },
+    "EC2M5Instance": {
+      "kind": "ec2instance",
+      "label": "M5"
+    },
+    "EC2M5aInstance": {
+      "kind": "ec2instance",
+      "label": "M5a"
+    },
+    "EC2M5dInstance": {
+      "kind": "ec2instance",
+      "label": "M5d"
+    },
+    "EC2M5dnInstance": {
+      "kind": "ec2instance",
+      "label": "M5dn"
+    },
+    "EC2M5nInstance": {
+      "kind": "ec2instance",
+      "label": "M5n"
+    },
+    "EC2M5znInstance": {
+      "kind": "ec2instance",
+      "label": "M5zn"
+    },
+    "EC2M6aInstance": {
+      "kind": "ec2instance",
+      "label": "M6a"
+    },
+    "EC2M6gInstance": {
+      "kind": "ec2instance",
+      "label": "M6g"
+    },
+    "EC2M6gdInstance": {
+      "kind": "ec2instance",
+      "label": "M6gd"
+    },
+    "EC2M6iInstance": {
+      "kind": "ec2instance",
+      "label": "M6i"
+    },
+    "EC2MacInstance": {
+      "kind": "ec2instance",
+      "label": "Mac"
+    },
+    "EC2P2Instance": {
+      "kind": "ec2instance",
+      "label": "P2"
+    },
+    "EC2P3Instance": {
+      "kind": "ec2instance",
+      "label": "P3"
+    },
+    "EC2P3dnInstance": {
+      "kind": "ec2instance",
+      "label": "P3dn"
+    },
+    "EC2P4Instance": {
+      "kind": "ec2instance",
+      "label": "P4"
+    },
+    "EC2P4dInstance": {
+      "kind": "ec2instance",
+      "label": "P4d"
+    },
+    "EC2P4deInstance": {
+      "kind": "ec2instance",
+      "label": "P4de"
+    },
+    "EC2R4Instance": {
+      "kind": "ec2instance",
+      "label": "R4"
+    },
+    "EC2R5Instance": {
+      "kind": "ec2instance",
+      "label": "R5"
+    },
+    "EC2R5aInstance": {
+      "kind": "ec2instance",
+      "label": "R5a"
+    },
+    "EC2R5adInstance": {
+      "kind": "ec2instance",
+      "label": "R5ad"
+    },
+    "EC2R5bInstance": {
+      "kind": "ec2instance",
+      "label": "R5b"
+    },
+    "EC2R5dInstance": {
+      "kind": "ec2instance",
+      "label": "R5d"
+    },
+    "EC2R5gdInstance": {
+      "kind": "ec2instance",
+      "label": "R5gd"
+    },
+    "EC2R5nInstance": {
+      "kind": "ec2instance",
+      "label": "R5n"
+    },
+    "EC2R6gInstance": {
+      "kind": "ec2instance",
+      "label": "R6g"
+    },
+    "EC2R6iInstance": {
+      "kind": "ec2instance",
+      "label": "R6i"
+    },
+    "EC2RdnInstance": {
+      "kind": "ec2instance",
+      "label": "Rdn"
+    },
+    "EC2Rescue": "ec2rescue",
+    "EC2SpotInstance": "ec2spotinstance",
+    "EC2T2Instance": {
+      "kind": "ec2instance",
+      "label": "T2"
+    },
+    "EC2T3Instance": {
+      "kind": "ec2instance",
+      "label": "T3"
+    },
+    "EC2T3aInstance": {
+      "kind": "ec2instance",
+      "label": "T3a"
+    },
+    "EC2T4gInstance": {
+      "kind": "ec2instance",
+      "label": "T4g"
+    },
+    "EC2TrainiumInstance": {
+      "kind": "ec2instance",
+      "label": "Trainium"
+    },
+    "EC2Trn1Instance": {
+      "kind": "ec2instance",
+      "label": "Trn1"
+    },
+    "EC2VT1Instance": {
+      "kind": "ec2instance",
+      "label": "VT1"
+    },
+    "EC2X1Instance": {
+      "kind": "ec2instance",
+      "label": "X1"
+    },
+    "EC2X1eInstance": {
+      "kind": "ec2instance",
+      "label": "X1e"
+    },
+    "EC2X2gdInstance": {
+      "kind": "ec2instance",
+      "label": "X2gd"
+    },
+    "EC2X2idnInstance": {
+      "kind": "ec2instance",
+      "label": "X2idn"
+    },
+    "EC2X2iednInstance": {
+      "kind": "ec2instance",
+      "label": "X2iedn"
+    },
+    "EC2X2ieznInstance": {
+      "kind": "ec2instance",
+      "label": "X2iezn"
+    },
+    "EC2z1dInstance": {
+      "kind": "ec2instance",
+      "label": "z1d"
+    },
+    "ECSAnywhere": "ecsanywhere",
+    "EFS": "efs",
+    "EKSAnywhere": "eksanywhere",
+    "EKSCloud": "eks",
+    "EKSDistro": "eksdistro",
+    "EMR": "emr",
+    "EMRCluster": "emrcluster",
+    "EMREMREngine": "emrengine",
+    "EMRHDFSCluster": "emrhdfscluster",
+    "ElastiCache": "elasticache",
+    "ElastiCacheCacheNode": "elasticachecachenode",
+    "ElastiCacheElastiCacheforMemcached": "elasticacheformemcached",
+    "ElastiCacheElastiCacheforRedis": "elasticacheforredis",
+    "ElastiCacheElastiCacheforValkey": "elasticacheforvalkey",
+    "ElasticBeanstalk": "elasticbeanstalk",
+    "ElasticBeanstalkApplication": "elasticbeanstalkapplication",
+    "ElasticBeanstalkContainer": "elasticbeanstalk",
+    "ElasticBeanstalkContainerGroup": "elasticbeanstalk",
+    "ElasticBeanstalkDeployment": "elasticbeanstalkdeployment",
+    "ElasticBlockStore": "ebs",
+    "ElasticBlockStoreAmazonDataLifecycleManager": "ebsdatalifecyclemanager",
+    "ElasticBlockStoreMultipleVolumes": "ebsmultiplevolumes",
+    "ElasticBlockStoreSnapshot": "ebssnapshot",
+    "ElasticBlockStoreVolume": "ebsvolume",
+    "ElasticBlockStoreVolumegp3": "ebsvolumegp3",
+    "ElasticContainerRegistry": "ecr",
+    "ElasticContainerRegistryImage": "ecrimage",
+    "ElasticContainerRegistryRegistry": "ecrregistry",
+    "ElasticContainerService": "ecs",
+    "ElasticContainerServiceContainer1": "ecscontainer1",
+    "ElasticContainerServiceContainer2": "ecscontainer2",
+    "ElasticContainerServiceContainer3": "ecscontainer3",
+    "ElasticContainerServiceCopilotCLI": "ecscopiiotcli",
+    "ElasticContainerServiceECSAnywhere": "ecsanywhere",
+    "ElasticContainerServiceECSServiceConnect": "ecsserviceconnect",
+    "ElasticContainerServiceService": "ecsservice",
+    "ElasticContainerServiceTask": "ecstask",
+    "ElasticDisasterRecovery": "elasticdisasterrecovery",
+    "ElasticFabricAdapter": "elasticfabricadapter",
+    "ElasticFileSystem": "efs",
+    "ElasticFileSystemElasticThroughput": "efselasticthroughput",
+    "ElasticFileSystemFileSystem": "efsfilesystem",
+    "ElasticFileSystemIntelligentTiering": "efsintelligenttiering",
+    "ElasticFileSystemOneZone": "efsonezone",
+    "ElasticFileSystemOneZoneInfrequentAccess": "efsonezoneinfrequentaccess",
+    "ElasticFileSystemStandard": "efsstandard",
+    "ElasticFileSystemStandardInfrequentAccess": "efsstandardinfrequentaccess",
+    "ElasticInference": "elasticinference",
+    "ElasticKubernetesService": "eks",
+    "ElasticKubernetesServiceEKSonOutposts": "eksonoutposts",
+    "ElasticLoadBalancing": "elb",
+    "ElasticLoadBalancingApplicationLoadBalancer": "elbapplicationloadbalancer",
+    "ElasticLoadBalancingClassicLoadBalancer": "elbclassicloadbalancer",
+    "ElasticLoadBalancingGatewayLoadBalancer": "elbgatewayloadbalancer",
+    "ElasticLoadBalancingNetworkLoadBalancer": "elbnetworkloadbalancer",
+    "ElasticTranscoder": {
+      "category": "mediaservices",
+      "label": "Amazon Elastic Transcoder"
+    },
+    "ElasticVMwareService": "evs",
+    "ElasticsearchService": "opensearchservice",
+    "ElementalAppliancesSoftware": "elementalappliancessoftware",
+    "ElementalConductor": "elementalconductor",
+    "ElementalDelta": "elementaldelta",
+    "ElementalInference": "elementalinference",
+    "ElementalLink": "elementallink",
+    "ElementalLive": "elementallive",
+    "ElementalMediaConnect": "elementalmediaconnect",
+    "ElementalMediaConnectMediaConnectGateway": "elementalmediaconnectmediaconnectgateway",
+    "ElementalMediaConvert": "elementalmediaconvert",
+    "ElementalMediaLive": "elementalmedialive",
+    "ElementalMediaPackage": "elementalmediapackage",
+    "ElementalMediaStore": "elementalmediastore",
+    "ElementalMediaTailor": "elementalmediatailor",
+    "ElementalServer": "elementalserver",
+    "Email": "email",
+    "EndUserComputing": {
+      "category": "endusercomputing"
+    },
+    "EndUserMessaging": "endusermessaging",
+    "EntityResolution": "entityresolution",
+    "EventBridge": "eventbridge",
+    "EventBridgeCustomEventBus": "eventbridgecustomeventbus",
+    "EventBridgeDefaultEventBus": "eventbridgedefaulteventbus",
+    "EventBridgeEvent": "eventbridgeevent",
+    "EventBridgePipes": "eventbridgepipes",
+    "EventBridgeRule": "eventbridgerule",
+    "EventBridgeSaasPartnerEvent": "eventbridgesaaspartnerevent",
+    "EventBridgeScheduler": "eventbridgescheduler",
+    "EventBridgeSchema": "eventbridgeschema",
+    "EventBridgeSchemaRegistry": "eventbridgeschemaregistry",
+    "ExpressWorkflows": "expressworkflows",
+    "FSx": "fsx",
+    "FSxforLustre": "fsxforlustre",
+    "FSxforNetAppONTAP": "fsxfornetappontap",
+    "FSxforOpenZFS": "fsxforopenzfs",
+    "FSxforWFS": "fsxforwfs",
+    "FSxforWindowsFileServer": "fsxforwfs",
+    "Fargate": "fargate",
+    "Fargate2": "fargate",
+    "FaultInjectionService": "faultinjectionservice",
+    "FaultInjectionSimulator": "faultinjectionservice",
+    "FileCache": "filecache",
+    "FileCacheHybridNFSlinkeddatasets": "filecachehybridnfslinkeddatasets",
+    "FileCacheOnpremisesNFSlinkeddatasets": "filecacheonpremisesnfslinkeddatasets",
+    "FileCacheS3linkeddatasets": "filecaches3linkeddatasets",
+    "FinSpace": "finspace",
+    "Firewall": "firewall",
+    "FirewallManager": "firewallmanager",
+    "Folder": "folder",
+    "Folders": "folders",
+    "Forecast": "forecast",
+    "Forums": "forums",
+    "FraudDetector": "frauddetector",
+    "FreeRTOS": "freertos",
+    "FrontEndWebMobile": {
+      "category": "frontendwebmobile"
+    },
+    "GameKit": {
+      "category": "games",
+      "label": "AWS GameKit"
+    },
+    "GameLift": "gameliftservers",
+    "GameLiftServers": "gameliftservers",
+    "GameLiftStreams": "gameliftstreams",
+    "GameSparks": {
+      "category": "games",
+      "label": "Amazon GameSparks"
+    },
+    "GameTech": {
+      "category": "games"
+    },
+    "Games": {
+      "category": "games"
+    },
+    "Gear": "gear",
+    "GenericAltGroup": {
+      "builtin": "group"
+    },
+    "GenericApplication": "genericapplication",
+    "GenericBlueGroup": {
+      "builtin": "group"
+    },
+    "GenericGreenGroup": {
+      "builtin": "group"
+    },
+    "GenericGroup": {
+      "builtin": "group"
+    },
+    "GenericOrangeGroup": {
+      "builtin": "group"
+    },
+    "GenericPinkGroup": {
+      "builtin": "group"
+    },
+    "GenericPurpleGroup": {
+      "builtin": "group"
+    },
+    "GenericRedGroup": {
+      "builtin": "group"
+    },
+    "GenericTurquoiseGroup": {
+      "builtin": "group"
+    },
+    "Genericdatabase": {
+      "builtin": "database",
+      "shape": "database"
+    },
+    "GenomicsCLI": {
+      "category": "compute",
+      "label": "AWS Genomics CLI"
+    },
+    "GitRepository": "gitrepository",
+    "GlobalAccelerator": "globalaccelerator",
+    "Globe": "globe",
+    "Glue": "glue",
+    "GlueAWSGlueforRay": "glueforray",
+    "GlueCrawler": "gluecrawler",
+    "GlueDataBrew": "gluedatabrew",
+    "GlueDataCatalog": "gluedatacatalog",
+    "GlueDataQuality": "gluedataquality",
+    "GlueElasticViews": {
+      "category": "analytics",
+      "label": "AWS Glue Elastic Views"
+    },
+    "GroundStation": "groundstation",
+    "GuardDuty": "guardduty",
+    "HealthDashboard": "healthdashboard",
+    "HealthImaging": "healthimaging",
+    "HealthLake": "healthlake",
+    "HealthOmics": "healthomics",
+    "HealthScribe": "healthscribe",
+    "Honeycode": {
+      "category": "businessapplications",
+      "label": "Amazon Honeycode"
+    },
+    "IAMIdentityCenter": "iamidentitycenter",
+    "IQ": "iq",
+    "IdentityAccessManagementAWSIAMAccessAnalyzer": "iamaccessanalyzer",
+    "IdentityAccessManagementAWSSTS": "iamsts",
+    "IdentityAccessManagementAWSSTSAlternate": {
+      "kind": "iamsts",
+      "shape": "iamstsalternate"
+    },
+    "IdentityAccessManagementAddon": "iamaddon",
+    "IdentityAccessManagementDataEncryptionKey": "iamdataencryptionkey",
+    "IdentityAccessManagementEncryptedData": "iamencrypteddata",
+    "IdentityAccessManagementIAMAccessAnalyzer": "iamaccessanalyzer",
+    "IdentityAccessManagementIAMRolesAnywhere": "iamrolesanywhere",
+    "IdentityAccessManagementLongTermSecurityCredential": "iamlongtermsecuritycredential",
+    "IdentityAccessManagementMFAToken": "iammfatoken",
+    "IdentityAccessManagementPermissions": "iampermissions",
+    "IdentityAccessManagementRole": "iamrole",
+    "IdentityAccessManagementTemporarySecurityCredential": "iamtemporarysecuritycredential",
+    "IdentityandAccessManagement": "iam",
+    "InfrastructureComposer": "infrastructurecomposer",
+    "Inspector": "inspector",
+    "InspectorAgent": "inspectoragent",
+    "InteractiveVideoService": "interactivevideoservice",
+    "Interconnect": "interconnect",
+    "Internet": "internet",
+    "InternetOfThings": {
+      "category": "internetofthings"
+    },
+    "Internetalt1": {
+      "kind": "internet",
+      "shape": "internetalt1"
+    },
+    "Internetalt2": {
+      "kind": "internet",
+      "shape": "internetalt2"
+    },
+    "IoT1Click": {
+      "category": "internetofthings",
+      "label": "AWS IoT 1-Click"
+    },
+    "IoTAction": "iotaction",
+    "IoTActuator": "iotactuator",
+    "IoTAlexaEnabledDevice": "iotalexaenableddevice",
+    "IoTAlexaSkill": "iotalexaskill",
+    "IoTAlexaVoiceService": "iotalexavoiceservice",
+    "IoTAnalytics": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics"
+    },
+    "IoTAnalyticsChannel": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Channel"
+    },
+    "IoTAnalyticsDataSet": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Data Set"
+    },
+    "IoTAnalyticsDataStore": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Data Store"
+    },
+    "IoTAnalyticsDataset": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Data Set"
+    },
+    "IoTAnalyticsNotebook": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Notebook"
+    },
+    "IoTAnalyticsPipeline": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Pipeline"
+    },
+    "IoTButton": {
+      "category": "internetofthings",
+      "label": "AWS IoT Button"
+    },
+    "IoTCertificate": "iotcertificate",
+    "IoTCore": "iotcore",
+    "IoTCoreDeviceAdvisor": "iotcoredeviceadvisor",
+    "IoTCoreDeviceLocation": "iotcoredevicelocation",
+    "IoTDesiredState": "iotdesiredstate",
+    "IoTDeviceDefender": "iotdevicedefender",
+    "IoTDeviceDefenderIoTDeviceJobs": "iotdevicedefenderdevicejobs",
+    "IoTDeviceGateway": "iotdevicegateway",
+    "IoTDeviceManagement": "iotdevicemanagement",
+    "IoTDeviceManagementFleetHub": "iotdevicemanagementfleethub",
+    "IoTDeviceTester": "iotdevicetester",
+    "IoTEcho": "iotecho",
+    "IoTEduKit": {
+      "category": "internetofthings",
+      "label": "AWS IoT EduKit"
+    },
+    "IoTEvents": "iotevents",
+    "IoTExpressLink": "iotexpresslink",
+    "IoTFireTV": "iotfiretv",
+    "IoTFireTVStick": "iotfiretvstick",
+    "IoTFleetWise": "iotfleetwise",
+    "IoTGreengrass": "iotgreengrass",
+    "IoTGreengrassArtifact": "iotgreengrassartifact",
+    "IoTGreengrassComponent": "iotgreengrasscomponent",
+    "IoTGreengrassComponentMachineLearning": "iotgreengrasscomponentmachinelearning",
+    "IoTGreengrassComponentNucleus": "iotgreengrasscomponentnucleus",
+    "IoTGreengrassComponentPrivate": "iotgreengrasscomponentprivate",
+    "IoTGreengrassComponentPublic": "iotgreengrasscomponentpublic",
+    "IoTGreengrassConnector": "iotgreengrassconnector",
+    "IoTGreengrassDeploymentGroup": "iotgreengrassdeployment",
+    "IoTGreengrassGroup": "iotgreengrass",
+    "IoTGreengrassInterprocessCommunication": "iotgreengrassinterprocesscommunication",
+    "IoTGreengrassProtocol": "iotgreengrassprotocol",
+    "IoTGreengrassRecipe": "iotgreengrassrecipe",
+    "IoTGreengrassStreamManager": "iotgreengrassstreammanager",
+    "IoTHTTP2Protocol": "iothttp2protocol",
+    "IoTHTTPProtocol": "iothttpprotocol",
+    "IoTHardwareBoard": "iothardwareboard",
+    "IoTLambdaFunction": {
+      "kind": "lambdafunction",
+      "shape": "iotlambdafunction"
+    },
+    "IoTLoRaWANProtocol": "iotlorawanprotocol",
+    "IoTMQTTProtocol": "iotmqttprotocol",
+    "IoTOverAirUpdate": "iotoverairupdate",
+    "IoTPolicy": "iotpolicy",
+    "IoTReportedState": "iotreportedstate",
+    "IoTRoboRunner": {
+      "category": "internetofthings",
+      "label": "AWS IoT RoboRunner"
+    },
+    "IoTRule": "iotrule",
+    "IoTSailboat": "iotsailboat",
+    "IoTSensor": "iotsensor",
+    "IoTServo": "iotservo",
+    "IoTShadow": "iotshadow",
+    "IoTSimulator": "iotsimulator",
+    "IoTSiteWise": "iotsitewise",
+    "IoTSiteWiseAsset": "iotsitewiseasset",
+    "IoTSiteWiseAssetHierarchy": "iotsitewiseassethierarchy",
+    "IoTSiteWiseAssetModel": "iotsitewiseassetmodel",
+    "IoTSiteWiseAssetProperties": "iotsitewiseassetproperties",
+    "IoTSiteWiseDataStreams": "iotsitewisedatastreams",
+    "IoTThingBank": "iotthingbank",
+    "IoTThingBicycle": "iotthingbicycle",
+    "IoTThingCamera": "iotthingcamera",
+    "IoTThingCar": "iotthingcar",
+    "IoTThingCart": "iotthingcart",
+    "IoTThingCoffeePot": "iotthingcoffeepot",
+    "IoTThingDoorLock": "iotthingdoorlock",
+    "IoTThingFactory": "iotthingfactory",
+    "IoTThingFreeRTOSDevice": "iotthingfreertosdevice",
+    "IoTThingGeneric": "iotthinggeneric",
+    "IoTThingHouse": "iotthinghouse",
+    "IoTThingHumiditySensor": "iotthinghumiditysensor",
+    "IoTThingIndustrialPC": "iotthingindustrialpc",
+    "IoTThingLightbulb": "iotthinglightbulb",
+    "IoTThingMedicalEmergency": "iotthingmedicalemergency",
+    "IoTThingPLC": "iotthingplc",
+    "IoTThingPoliceEmergency": "iotthingpoliceemergency",
+    "IoTThingRelay": "iotthingrelay",
+    "IoTThingStacklight": "iotthingstacklight",
+    "IoTThingTemperatureHumiditySensor": "iotthingtemperaturehumiditysensor",
+    "IoTThingTemperatureSensor": "iotthingtemperaturesensor",
+    "IoTThingTemperatureVibrationSensor": "iotthingtemperaturevibrationsensor",
+    "IoTThingThermostat": "iotthingthermostat",
+    "IoTThingTravel": "iotthingtravel",
+    "IoTThingUtility": "iotthingutility",
+    "IoTThingVibrationSensor": "iotthingvibrationsensor",
+    "IoTThingWindfarm": "iotthingwindfarm",
+    "IoTThingsGraph": {
+      "category": "internetofthings",
+      "label": "AWS IoT Things Graph"
+    },
+    "IoTTopic": "iottopic",
+    "IoTTwinMaker": "iottwinmaker",
+    "JSONScript": "jsonscript",
+    "Kendra": "kendra",
+    "KeyManagementService": "kms",
+    "KeyManagementServiceExternalKeyStore": "kmsexternalkeystore",
+    "Keyspaces": "keyspaces",
+    "Kinesis": "kinesis",
+    "KinesisDataAnalytics": "flink",
+    "KinesisDataStreams": "kinesisdatastreams",
+    "KinesisFirehose": "datafirehose",
+    "KinesisVideoStreams": "kinesisvideostreams",
+    "KinesisVideoStreams2": "kinesisvideostreams",
+    "LakeFormation": "lakeformation",
+    "LakeFormationDataLake": "lakeformationdatalake",
+    "Lambda": "lambda",
+    "LambdaLambdaFunction": "lambdafunction",
+    "LaunchWizard": "launchwizard",
+    "Lex": "lex",
+    "LicenseManager": "licensemanager",
+    "LicenseManagerApplicationDiscovery": "licensemanagerapplicationdiscovery",
+    "LicenseManagerLicenseBlending": "licensemanagerlicenseblending",
+    "Lightsail": "lightsail",
+    "LightsailforResearch": "lightsailforresearch",
+    "LocalZones": "localzones",
+    "LocationService": "locationservice",
+    "LocationServiceGeofence": "locationservicegeofence",
+    "LocationServiceMap": "locationservicemap",
+    "LocationServicePlace": "locationserviceplace",
+    "LocationServiceRoutes": "locationserviceroutes",
+    "LocationServiceTrack": "locationservicetrack",
+    "Logs": "logs",
+    "LookoutforEquipment": "lookoutforequipment",
+    "LookoutforMetrics": {
+      "category": "artificialintelligence",
+      "label": "Amazon Lookout for Metrics"
+    },
+    "LookoutforVision": "lookoutforvision",
+    "Lumberyard": "open3dengine",
+    "MQ": "mq",
+    "MQBroker": "mqbroker",
+    "MSKAmazonMSKConnect": "mskconnect",
+    "MachineLearning": {
+      "category": "artificialintelligence"
+    },
+    "Macie": "macie",
+    "MagnifyingGlass": "magnifyingglass",
+    "MainframeModernization": "mainframemodernization",
+    "MainframeModernizationAnalyzer": "mainframemodernizationanalyzer",
+    "MainframeModernizationCompiler": "mainframemodernizationcompiler",
+    "MainframeModernizationConverter": "mainframemodernizationconverter",
+    "MainframeModernizationDeveloper": "mainframemodernizationdeveloper",
+    "MainframeModernizationRuntime": "mainframemodernizationruntime",
+    "ManagedBlockchain": "managedblockchain",
+    "ManagedBlockchainBlockchain": "managedblockchainblockchain",
+    "ManagedGrafana": "grafana",
+    "ManagedServiceforApacheFlink": "flink",
+    "ManagedServiceforGrafana": "grafana",
+    "ManagedServiceforPrometheus": "prometheus",
+    "ManagedServices": "managedservices",
+    "ManagedStreamingforApacheKafka": "msk",
+    "ManagedWorkflowsforApacheAirflow": "mwaa",
+    "ManagementConsole": "managementconsole",
+    "ManagementGovernance": {
+      "category": "managementtools"
+    },
+    "Marketplace": "marketplace",
+    "MarketplaceDark": "marketplace",
+    "MarketplaceLight": "marketplace",
+    "MediaServices": {
+      "category": "mediaservices"
+    },
+    "MemoryDB": "memorydb",
+    "MemoryDBforRedis": "memorydb",
+    "Metrics": "metrics",
+    "MigrationEvaluator": "migrationevaluator",
+    "MigrationHub": {
+      "category": "migrationmodernization",
+      "label": "AWS Migration Hub"
+    },
+    "MigrationHubRefactorSpacesApplications": {
+      "category": "migrationmodernization",
+      "label": "AWS Migration Hub Refactor Spaces Applications"
+    },
+    "MigrationHubRefactorSpacesEnvironments": {
+      "category": "migrationmodernization",
+      "label": "AWS Migration Hub Refactor Spaces Environments"
+    },
+    "MigrationHubRefactorSpacesServices": {
+      "category": "migrationmodernization",
+      "label": "AWS Migration Hub Refactor Spaces Services"
+    },
+    "MigrationModernization": {
+      "category": "migrationmodernization"
+    },
+    "MigrationTransfer": {
+      "category": "migrationmodernization"
+    },
+    "Mobile": {
+      "category": "frontendwebmobile"
+    },
+    "Mobileclient": "mobileclient",
+    "Monitron": "monitron",
+    "MulticloudandHybrid": {
+      "category": "multicloudandhybrid"
+    },
+    "Multimedia": "multimedia",
+    "NICEDCV": "dcv",
+    "NICEEnginFrame": {
+      "category": "compute",
+      "label": "NICE EnginFrame"
+    },
+    "Neptune": "neptune",
+    "NetworkFirewall": "networkfirewall",
+    "NetworkFirewallEndpoints": "networkfirewallendpoints",
+    "NetworkingContentDelivery": {
+      "category": "networkingcontentdelivery"
+    },
+    "Neuron": "neuron",
+    "NimbleStudio": {
+      "category": "mediaservices",
+      "label": "Amazon Nimble Studio"
+    },
+    "NitroEnclaves": "nitroenclaves",
+    "Nova": "nova",
+    "Officebuilding": "officebuilding",
+    "Open3DEngine": "open3dengine",
+    "OpenSearchService": "opensearchservice",
+    "OpenSearchServiceClusterAdministratorNode": "opensearchserviceclusteradministratornode",
+    "OpenSearchServiceDataNode": "opensearchservicedatanode",
+    "OpenSearchServiceIndex": "opensearchserviceindex",
+    "OpenSearchServiceObservability": "opensearchserviceobservability",
+    "OpenSearchServiceOpenSearchDashboards": "opensearchserviceopensearchdashboards",
+    "OpenSearchServiceOpenSearchIngestion": "opensearchserviceopensearchingestion",
+    "OpenSearchServiceTraces": "opensearchservicetraces",
+    "OpenSearchServiceUltraWarmNode": "opensearchserviceultrawarmnode",
+    "OpsWorks": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks"
+    },
+    "OpsWorksApps": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Apps"
+    },
+    "OpsWorksDeployments": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Deployments"
+    },
+    "OpsWorksInstances": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Instances"
+    },
+    "OpsWorksLayers": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Layers"
+    },
+    "OpsWorksMonitoring": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Monitoring"
+    },
+    "OpsWorksPermissions": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Permissions"
+    },
+    "OpsWorksResources": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Resources"
+    },
+    "OpsWorksStack2": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Stack"
+    },
+    "OracleDatabaseatAWS": "oracledatabaseataws",
+    "Organizations": "organizations",
+    "OrganizationsAccount": "organizationsaccount",
+    "OrganizationsManagementAccount": "organizationsmanagementaccount",
+    "OrganizationsOrganizationalUnit": "organizationsorganizationalunit",
+    "Outposts": "outpostsfamily",
+    "Outposts1Uand2UServers": "outpostsservers",
+    "Outpostsfamily": "outpostsfamily",
+    "Outpostsrack": "outpostsrack",
+    "Outpostsservers": "outpostsservers",
+    "Panorama": "panorama",
+    "ParallelCluster": "parallelcluster",
+    "ParallelComputingService": "parallelcomputingservice",
+    "PartnerCentral": "partnercentral",
+    "PaymentCryptography": "paymentcryptography",
+    "PersonalHealthDashboard": "healthdashboard",
+    "Personalize": "personalize",
+    "Pinpoint": "pinpoint",
+    "PinpointAPIs": "pinpointapis",
+    "PinpointJourney": "pinpointjourney",
+    "Polly": "polly",
+    "Private5G": {
+      "category": "networkingcontentdelivery",
+      "label": "AWS Private 5G"
+    },
+    "PrivateCertificateAuthority": "privatecertificateauthority",
+    "PrivateLink": "privatelink",
+    "PrivateSubnetGroup": "privatesubnet",
+    "ProfessionalServices": "professionalservices",
+    "ProgrammingLanguage": "programminglanguage",
+    "Proton": "proton",
+    "PublicSubnetGroup": "publicsubnet",
+    "PyTorchonAWS": "pytorchonaws",
+    "Q": "q",
+    "QuantumLedgerDatabase": {
+      "category": "databases",
+      "label": "Amazon Quantum Ledger Database"
+    },
+    "QuantumLedgerDatabase2": {
+      "category": "databases",
+      "label": "Amazon Quantum Ledger Database"
+    },
+    "QuantumTechnologies": {
+      "category": "quantumtechnologies"
+    },
+    "Question": "question",
+    "Quick": "quick",
+    "QuickSight": "quick",
+    "RDS": "rds",
+    "RDSBlueGreenDeployments": "rdsbluegreendeployments",
+    "RDSMultiAZ": "rdsmultiaz",
+    "RDSMultiAZDBCluster": "rdsmultiazdbcluster",
+    "RDSOptimizedWrites": "rdsoptimizedwrites",
+    "RDSProxyInstance": "rdsproxyinstance",
+    "RDSProxyInstanceAlternate": {
+      "kind": "rdsproxyinstance",
+      "shape": "rdsproxyinstancealternate"
+    },
+    "RDSTrustedLanguageExtensionsforPostgreSQL": "rdstrustedlanguageextensionsforpostgresql",
+    "RDSonVMware": {
+      "category": "databases",
+      "label": "Amazon RDS on VMware"
+    },
+    "RTBFabric": "rtbfabric",
+    "Recover": "recover",
+    "RedHatOpenShift": "redhatopenshiftserviceonaws",
+    "RedHatOpenShiftServiceonAWS": "redhatopenshiftserviceonaws",
+    "Redshift": "redshift",
+    "RedshiftAutocopy": "redshiftautocopy",
+    "RedshiftDataSharingGovernance": "redshiftdatasharinggovernance",
+    "RedshiftDenseComputeNode": "redshiftdensecomputenode",
+    "RedshiftDenseStorageNode": "redshiftdensestoragenode",
+    "RedshiftML": "redshiftml",
+    "RedshiftQueryEditorv20": "redshiftqueryeditorv20",
+    "RedshiftRA3": "redshiftra3",
+    "RedshiftStreamingIngestion": "redshiftstreamingingestion",
+    "Region": "region",
+    "RegionGroup": "region",
+    "Rekognition": "rekognition",
+    "RekognitionImage": "rekognitionimage",
+    "RekognitionVideo": "rekognitionvideo",
+    "ReservedInstanceReporting": "reservedinstancereporting",
+    "ResilienceHub": "resiliencehub",
+    "ResourceAccessManager": "resourceaccessmanager",
+    "ResourceExplorer": "resourceexplorer",
+    "RoboMaker": {
+      "category": "other",
+      "label": "AWS RoboMaker"
+    },
+    "RoboMakerCloudExtensionsROS": {
+      "category": "other",
+      "label": "AWS RoboMaker Cloud Extensions ROS"
+    },
+    "RoboMakerDevelopmentEnvironment": {
+      "category": "other",
+      "label": "AWS RoboMaker Development Environment"
+    },
+    "RoboMakerFleetManagement": {
+      "category": "other",
+      "label": "AWS RoboMaker Fleet Management"
+    },
+    "RoboMakerSimulation": {
+      "category": "other",
+      "label": "AWS RoboMaker Simulation"
+    },
+    "Robotics": {
+      "category": "other"
+    },
+    "Route53": "route53",
+    "Route53ApplicationRecoveryController": "applicationrecoverycontroller",
+    "Route53HostedZone": "route53hostedzone",
+    "Route53ReadinessChecks": "route53readinesschecks",
+    "Route53Resolver": "route53resolver",
+    "Route53ResolverDNSFirewall": "route53resolverdnsfirewall",
+    "Route53ResolverQueryLogging": "route53resolverquerylogging",
+    "Route53RouteTable": "route53routetable",
+    "Route53RoutingControls": "route53routingcontrols",
+    "S3OnOutpostsStorage": "s3onoutposts",
+    "S3onOutposts": "s3onoutposts",
+    "SAMLtoken": "samltoken",
+    "SDK": "sdk",
+    "SQLWorkbench": {
+      "category": "analytics",
+      "label": "SQL Workbench"
+    },
+    "SSLpadlock": "sslpadlock",
+    "SageMaker": "sagemaker",
+    "SageMakerAI": "sagemakerai",
+    "SageMakerAICanvas": "sagemakeraicanvas",
+    "SageMakerAIGeospatialML": "sagemakeraigeospatialml",
+    "SageMakerAIModel": "sagemakeraimodel",
+    "SageMakerAINotebook": "sagemakerainotebook",
+    "SageMakerAIShadowTesting": "sagemakeraishadowtesting",
+    "SageMakerAITrain": "sagemakeraitrain",
+    "SageMakerCanvas": "sagemakeraicanvas",
+    "SageMakerGroundTruth": "sagemakergroundtruth",
+    "SageMakerModel": "sagemakeraimodel",
+    "SageMakerNotebook": "sagemakerainotebook",
+    "SageMakerStudioLab": "sagemakerstudiolab",
+    "SageMakerTrain": "sagemakeraitrain",
+    "Satellite": {
+      "category": "satellite"
+    },
+    "SavingsPlans": "savingsplans",
+    "SecretsManager": "secretsmanager",
+    "SecurityAgent": "securityagent",
+    "SecurityGroupGroup": "securitygroup",
+    "SecurityHub": "securityhub",
+    "SecurityHubFinding": "securityhubfinding",
+    "SecurityIdentityCompliance": {
+      "category": "securityidentity"
+    },
+    "SecurityIncidentResponse": "securityincidentresponse",
+    "SecurityLake": "securitylake",
+    "ServerContents": "servercontents",
+    "ServerContentsGroup": "servercontents",
+    "ServerMigrationService": {
+      "category": "migrationmodernization",
+      "label": "AWS Server Migration Service"
+    },
+    "Serverless": {
+      "category": "serverless"
+    },
+    "ServerlessApplicationRepository": "serverlessapplicationrepository",
+    "Servers": "servers",
+    "ServiceCatalog": "servicecatalog",
+    "ServiceManagementConnector": "servicemanagementconnector",
+    "Shield": "shield",
+    "Shield2": {
+      "kind": "shield",
+      "shape": "shieldresource"
+    },
+    "ShieldAWSShieldAdvanced": "shieldadvanced",
+    "Signer": "signer",
+    "SimSpaceWeaver": "simspaceweaver",
+    "SimpleEmailService": "ses",
+    "SimpleEmailServiceEmail": "sesemail",
+    "SimpleNotificationService": "sns",
+    "SimpleNotificationServiceEmailNotification": "snsemailnotification",
+    "SimpleNotificationServiceHTTPNotification": "snshttpnotification",
+    "SimpleNotificationServiceTopic": "snstopic",
+    "SimpleQueueService": "sqs",
+    "SimpleQueueServiceMessage": "sqsmessage",
+    "SimpleQueueServiceQueue": "sqsqueue",
+    "SimpleStorageService": "s3",
+    "SimpleStorageServiceBucket": "s3bucket",
+    "SimpleStorageServiceBucketWithObjects": "s3bucketwithobjects",
+    "SimpleStorageServiceDirectoryBucket": "s3directorybucket",
+    "SimpleStorageServiceGeneralAccessPoints": "s3generalaccesspoints",
+    "SimpleStorageServiceGlacier": "s3glacier",
+    "SimpleStorageServiceGlacierArchive": "s3glacierarchive",
+    "SimpleStorageServiceGlacierVault": "s3glaciervault",
+    "SimpleStorageServiceObject": "s3object",
+    "SimpleStorageServiceS3BatchOperations": "s3batchoperations",
+    "SimpleStorageServiceS3ExpressOneZone": "s3expressonezone",
+    "SimpleStorageServiceS3Files": "s3files",
+    "SimpleStorageServiceS3Glacier": "s3glacier",
+    "SimpleStorageServiceS3GlacierDeepArchive": "s3glacierdeeparchive",
+    "SimpleStorageServiceS3GlacierFlexibleRetrieval": "s3glacierflexibleretrieval",
+    "SimpleStorageServiceS3GlacierInstantRetrieval": "s3glacierinstantretrieval",
+    "SimpleStorageServiceS3IntelligentTiering": "s3intelligenttiering",
+    "SimpleStorageServiceS3MultiRegionAccessPoints": "s3multiregionaccesspoints",
+    "SimpleStorageServiceS3ObjectLambda": "s3objectlambda",
+    "SimpleStorageServiceS3ObjectLambdaAccessPoints": "s3objectlambdaaccesspoints",
+    "SimpleStorageServiceS3ObjectLock": "s3objectlock",
+    "SimpleStorageServiceS3OnOutposts": {
+      "kind": "s3onoutposts",
+      "shape": "s3onoutpostsresource"
+    },
+    "SimpleStorageServiceS3OneZoneIA": "s3onezoneia",
+    "SimpleStorageServiceS3Replication": "s3replication",
+    "SimpleStorageServiceS3ReplicationTimeControl": "s3replicationtimecontrol",
+    "SimpleStorageServiceS3Select": "s3select",
+    "SimpleStorageServiceS3Standard": "s3standard",
+    "SimpleStorageServiceS3StandardIA": "s3standardia",
+    "SimpleStorageServiceS3StorageLens": "s3storagelens",
+    "SimpleStorageServiceS3Tables": "s3tables",
+    "SimpleStorageServiceS3Vectors": "s3vectors",
+    "SimpleStorageServiceVPCAccessPoints": "s3vpcaccesspoints",
+    "SingleSignOn": "iamidentitycenter",
+    "SitetoSiteVPN": "sitetositevpn",
+    "Snowball": "snowball",
+    "SnowballEdge": "snowballedge",
+    "SnowballSnowballImportExport": "snowballimportexport",
+    "Snowcone": {
+      "category": "storage",
+      "label": "AWS Snowcone"
+    },
+    "Snowmobile": {
+      "category": "storage",
+      "label": "AWS Snowmobile"
+    },
+    "SourceCode": "sourcecode",
+    "SpotFleet": "spotfleet",
+    "SpotFleetGroup": "spotfleet",
+    "StepFunction": "stepfunctions",
+    "StepFunctions": "stepfunctions",
+    "StepFunctionsWorkflowGroup": "stepfunctions",
+    "Storage": {
+      "category": "storage"
+    },
+    "StorageGateway": "storagegateway",
+    "StorageGatewayAmazonFSxFileGateway": "storagegatewayfsxfilegateway",
+    "StorageGatewayAmazonS3FileGateway": "storagegateways3filegateway",
+    "StorageGatewayCachedVolume": "storagegatewaycachedvolume",
+    "StorageGatewayFileGateway": "storagegatewayfilegateway",
+    "StorageGatewayNonCachedVolume": "storagegatewaynoncachedvolume",
+    "StorageGatewayNoncachedVolume": "storagegatewaynoncachedvolume",
+    "StorageGatewayTapeGateway": "storagegatewaytapegateway",
+    "StorageGatewayVirtualTapeLibrary": "storagegatewayvirtualtapelibrary",
+    "StorageGatewayVolumeGateway": "storagegatewayvolumegateway",
+    "Sumerian": {
+      "category": "other",
+      "label": "Amazon Sumerian"
+    },
+    "SupplyChain": "supplychain",
+    "Support": "support",
+    "Sustainability": "sustainability",
+    "SystemsManager": "systemsmanager",
+    "SystemsManagerApplicationManager": "systemsmanagerapplicationmanager",
+    "SystemsManagerAutomation": "systemsmanagerautomation",
+    "SystemsManagerChangeCalendar": "systemsmanagerchangecalendar",
+    "SystemsManagerChangeManager": "systemsmanagerchangemanager",
+    "SystemsManagerCompliance": "systemsmanagercompliance",
+    "SystemsManagerDistributor": "systemsmanagerdistributor",
+    "SystemsManagerDocuments": "systemsmanagerdocuments",
+    "SystemsManagerIncidentManager": "systemsmanagerincidentmanager",
+    "SystemsManagerInventory": "systemsmanagerinventory",
+    "SystemsManagerMaintenanceWindows": "systemsmanagermaintenancewindows",
+    "SystemsManagerOpsCenter": "systemsmanageropscenter",
+    "SystemsManagerParameterStore": "systemsmanagerparameterstore",
+    "SystemsManagerPatchManager": "systemsmanagerpatchmanager",
+    "SystemsManagerRunCommand": "systemsmanagerruncommand",
+    "SystemsManagerSessionManager": "systemsmanagersessionmanager",
+    "SystemsManagerStateManager": "systemsmanagerstatemanager",
+    "Tapestorage": "tapestorage",
+    "TelcoNetworkBuilder": "telconetworkbuilder",
+    "TensorFlowonAWS": "tensorflowonaws",
+    "Textract": "textract",
+    "TextractAnalyzeLending": "textractanalyzelending",
+    "ThinkBoxDeadline": "thinkboxdeadline",
+    "ThinkBoxFrost": "thinkboxfrost",
+    "ThinkBoxKrakatoa": "thinkboxkrakatoa",
+    "ThinkBoxSequoia": {
+      "category": "mediaservices",
+      "label": "AWS Thinkbox Sequoia"
+    },
+    "ThinkBoxStoke": "thinkboxstoke",
+    "ThinkBoxXMesh": "thinkboxxmesh",
+    "ThinkboxDeadline": "thinkboxdeadline",
+    "ThinkboxFrost": "thinkboxfrost",
+    "ThinkboxKrakatoa": "thinkboxkrakatoa",
+    "ThinkboxSequoia": {
+      "category": "mediaservices",
+      "label": "AWS Thinkbox Sequoia"
+    },
+    "ThinkboxStoke": "thinkboxstoke",
+    "ThinkboxXMesh": "thinkboxxmesh",
+    "Timestream": "timestream",
+    "Toolkit": "toolkit",
+    "ToolsandSDKs": "toolsandsdks",
+    "TorchServe": {
+      "category": "artificialintelligence",
+      "label": "TorchServe"
+    },
+    "Traditionalserver": "server",
+    "TrainingCertification": "trainingcertification",
+    "Transcribe": "transcribe",
+    "TransferFamily": "transferfamily",
+    "TransferFamilyAWSAS2": "transferfamilyas2",
+    "TransferFamilyAWSFTP": "transferfamilyftp",
+    "TransferFamilyAWSFTPS": "transferfamilyftps",
+    "TransferFamilyAWSSFTP": "transferfamilysftp",
+    "Transform": "transform",
+    "TransitGateway": "transitgateway",
+    "TransitGatewayAttachment": "transitgatewayattachment",
+    "Translate": "translate",
+    "TrustedAdvisor": "trustedadvisor",
+    "TrustedAdvisorChecklist": "trustedadvisorchecklist",
+    "TrustedAdvisorChecklistCost": "trustedadvisorchecklistcost",
+    "TrustedAdvisorChecklistFaultTolerant": "trustedadvisorchecklistfaulttolerant",
+    "TrustedAdvisorChecklistPerformance": "trustedadvisorchecklistperformance",
+    "TrustedAdvisorChecklistSecurity": "trustedadvisorchecklistsecurity",
+    "User": {
+      "builtin": "person",
+      "shape": "user"
+    },
+    "UserNotifications": "usernotifications",
+    "Users": {
+      "builtin": "person",
+      "shape": "users"
+    },
+    "VMwareCloudonAWS": {
+      "category": "compute",
+      "label": "VMware Cloud on AWS"
+    },
+    "VPCCarrierGateway": "vpccarriergateway",
+    "VPCCustomerGateway": "vpccustomergateway",
+    "VPCElasticNetworkAdapter": "vpcelasticnetworkadapter",
+    "VPCElasticNetworkInterface": "vpcelasticnetworkinterface",
+    "VPCEndpoints": "vpcendpoints",
+    "VPCFlowLogs": "vpcflowlogs",
+    "VPCGroup": "vpc",
+    "VPCInternetGateway": "vpcinternetgateway",
+    "VPCLattice": "vpclattice",
+    "VPCNATGateway": "vpcnatgateway",
+    "VPCNetworkAccessAnalyzer": "vpcnetworkaccessanalyzer",
+    "VPCNetworkAccessControlList": "vpcnetworkaccesscontrollist",
+    "VPCPeeringConnection": "vpcpeeringconnection",
+    "VPCReachabilityAnalyzer": "vpcreachabilityanalyzer",
+    "VPCRouter": "vpcrouter",
+    "VPCSubnetPrivate": "privatesubnet",
+    "VPCSubnetPublic": "publicsubnet",
+    "VPCTrafficMirroring": "vpctrafficmirroring",
+    "VPCVPNConnection": "vpcvpnconnection",
+    "VPCVPNGateway": "vpcvpngateway",
+    "VPCVirtualprivatecloudVPC": "vpcvirtualprivatecloud",
+    "VRAR": {
+      "category": "other"
+    },
+    "VerifiedAccess": "verifiedaccess",
+    "VerifiedPermissions": "verifiedpermissions",
+    "VirtualPrivateCloud": "vpc",
+    "VirtualPrivateCloudVPC": "vpcvirtualprivatecloud",
+    "WAF": "waf",
+    "WAFBadBot": "wafbadbot",
+    "WAFBot": "wafbot",
+    "WAFBotControl": "wafbotcontrol",
+    "WAFFilteringRule": "waffilteringrule",
+    "WAFLabels": "waflabels",
+    "WAFManagedRule": "wafmanagedrule",
+    "WAFRule": "wafrule",
+    "Wavelength": "wavelength",
+    "WellArchitectedTool": "wellarchitectedtool",
+    "Wickr": "wickr",
+    "WorkDocs": "workdocs",
+    "WorkDocs2": "workdocs",
+    "WorkDocsSDK": "workdocssdk",
+    "WorkLink": {
+      "category": "endusercomputing",
+      "label": "Amazon WorkLink"
+    },
+    "WorkMail": "workmail",
+    "WorkSpaces": "workspaces",
+    "WorkSpacesWeb": {
+      "category": "endusercomputing",
+      "label": "Amazon WorkSpaces Web"
+    },
+    "XRay": "xray",
+    "loTDeviceDefenderIoTDeviceJobs": "iotdevicedefenderdevicejobs",
+    "rePost": "repost",
+    "rePostPrivate": "repostprivate"
+  },
+  "structurizr": {
+    "API Gateway": "apigateway",
+    "API Gateway Endpoint": "apigatewayendpoint",
+    "AWS Amplify AWS Amplify Studio": "amplifystudio",
+    "AWS App Mesh Mesh": "appmeshmesh",
+    "AWS App Mesh Virtual Node": "appmeshvirtualnode",
+    "AWS App Mesh Virtual Router": "appmeshvirtualrouter",
+    "AWS App Mesh Virtual Service": "appmeshvirtualservice",
+    "AWS Application Discovery Service AWS Agentless Collector": "applicationdiscoveryserviceagentlesscollector",
+    "AWS Application Discovery Service AWS Discovery Agent": "applicationdiscoveryservicediscoveryagent",
+    "AWS Application Discovery Service Migration Evaluator Collector": "applicationdiscoveryservicemigrationevaluatorcollector",
+    "AWS Backup AWS Backup Support for VMware Workloads": "backupsupportforvmwareworkloads",
+    "AWS Backup AWS Backup for AWS CloudFormation": "backupforawscloudformation",
+    "AWS Backup AWS Backup support for Amazon FSx for NetApp ONTAP": "backupsupportforamazonfsxfornetappontap",
+    "AWS Backup AWS Backup support for Amazon S3": "backupsupportforamazons3",
+    "AWS Backup AWS Backup support for VMware Workloads": "backupsupportforvmwareworkloads",
+    "AWS Backup Audit Manager": "backupauditmanager",
+    "AWS Backup Backup Plan": "backupplan",
+    "AWS Backup Backup Restore": "backuprestore",
+    "AWS Backup Backup Vault": "backupvault",
+    "AWS Backup Compliance Reporting": "backupcompliancereporting",
+    "AWS Backup Compute": "backupcompute",
+    "AWS Backup Database": "backupdatabase",
+    "AWS Backup Gateway": "backupgateway",
+    "AWS Backup Legal Hold": "backuplegalhold",
+    "AWS Backup Recovery Point Objective": "backuprecoverypointobjective",
+    "AWS Backup Recovery Time Objective": "backuprecoverytimeobjective",
+    "AWS Backup Storage": "backupstorage",
+    "AWS Backup Vault Lock": "backupvaultlock",
+    "AWS Backup Virtual Machine": "backupvirtualmachine",
+    "AWS Backup Virtual Machine Monitor": "backupvirtualmachinemonitor",
+    "AWS Certificate Manager Certificate Authority": "certificatemanagercertificateauthority",
+    "AWS Cloud Digital Interface": "clouddigitalinterface",
+    "AWS Cloud Map Namespace": "cloudmapnamespace",
+    "AWS Cloud Map Resource": "cloudmapresource",
+    "AWS Cloud Map Service": "cloudmapservice",
+    "AWS Cloud WAN Core Network Edge": "cloudwancorenetworkedge",
+    "AWS Cloud WAN Segment Network": "cloudwansegmentnetwork",
+    "AWS Cloud WAN Transit Gateway Route Table Attachment": "cloudwantransitgatewayroutetableattachment",
+    "AWS Cloud WAN Virtual PoP": {
+      "category": "networkingcontentdelivery",
+      "label": "AWS Cloud WAN Virtual PoP"
+    },
+    "AWS Cloud9 Cloud9": {
+      "kind": "cloud9",
+      "shape": "cloud9resource"
+    },
+    "AWS CloudFormation Change Set": "cloudformationchangeset",
+    "AWS CloudFormation Stack": "cloudformationstack",
+    "AWS CloudFormation Template": "cloudformationtemplate",
+    "AWS CloudTrail CloudTrail Lake": "cloudtraillake",
+    "AWS Data Exchange for APIs": "dataexchangeforapis",
+    "AWS DataSync Discovery": "datasyncdiscovery",
+    "AWS Database Migration Service Database migration workflow job": "dmsdatabasemigrationworkfloworjob",
+    "AWS Datasync Agent": "datasyncagent",
+    "AWS Direct Connect Gateway": "directconnectgateway",
+    "AWS Directory Service AD Connector": "directoryserviceadconnector",
+    "AWS Directory Service AWS Managed Microsoft AD": "directoryservicemanagedmicrosoftad",
+    "AWS Directory Service Simple AD": "directoryservicesimplead",
+    "AWS Elastic Beanstalk Application": "elasticbeanstalkapplication",
+    "AWS Elastic Beanstalk Deployment": "elasticbeanstalkdeployment",
+    "AWS Glue AWS Glue for Ray": "glueforray",
+    "AWS Glue Crawler": "gluecrawler",
+    "AWS Glue Data Catalog": "gluedatacatalog",
+    "AWS Glue Data Quality": "gluedataquality",
+    "AWS Identity Access Management AWS IAM Access Analyzer": "iamaccessanalyzer",
+    "AWS Identity Access Management AWS STS": "iamsts",
+    "AWS Identity Access Management AWS STS Alternate": {
+      "kind": "iamsts",
+      "shape": "iamstsalternate"
+    },
+    "AWS Identity Access Management Add on": "iamaddon",
+    "AWS Identity Access Management Data Encryption Key": "iamdataencryptionkey",
+    "AWS Identity Access Management Encrypted Data": "iamencrypteddata",
+    "AWS Identity Access Management IAM Access Analyzer": "iamaccessanalyzer",
+    "AWS Identity Access Management IAM Roles Anywhere": "iamrolesanywhere",
+    "AWS Identity Access Management Long Term Security Credential": "iamlongtermsecuritycredential",
+    "AWS Identity Access Management MFA Token": "iammfatoken",
+    "AWS Identity Access Management Permissions": "iampermissions",
+    "AWS Identity Access Management Role": "iamrole",
+    "AWS Identity Access Management Temporary Security Credential": "iamtemporarysecuritycredential",
+    "AWS IoT Action": "iotaction",
+    "AWS IoT Actuator": "iotactuator",
+    "AWS IoT Alexa Enabled Device": "iotalexaenableddevice",
+    "AWS IoT Alexa Skill": "iotalexaskill",
+    "AWS IoT Alexa Voice Service": "iotalexavoiceservice",
+    "AWS IoT Analytics Channel": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Channel"
+    },
+    "AWS IoT Analytics Data Store": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Data Store"
+    },
+    "AWS IoT Analytics Dataset": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Data Set"
+    },
+    "AWS IoT Analytics Notebook": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Notebook"
+    },
+    "AWS IoT Analytics Pipeline": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Pipeline"
+    },
+    "AWS IoT Certificate": "iotcertificate",
+    "AWS IoT Core Device Advisor": "iotcoredeviceadvisor",
+    "AWS IoT Core Device Location": "iotcoredevicelocation",
+    "AWS IoT Desired State": "iotdesiredstate",
+    "AWS IoT Device Defender IoT Device Jobs": "iotdevicedefenderdevicejobs",
+    "AWS IoT Device Gateway": "iotdevicegateway",
+    "AWS IoT Device Management Fleet Hub": "iotdevicemanagementfleethub",
+    "AWS IoT Device Tester": "iotdevicetester",
+    "AWS IoT Echo": "iotecho",
+    "AWS IoT Fire TV": "iotfiretv",
+    "AWS IoT Fire TV Stick": "iotfiretvstick",
+    "AWS IoT Greengrass Artifact": "iotgreengrassartifact",
+    "AWS IoT Greengrass Component": "iotgreengrasscomponent",
+    "AWS IoT Greengrass Component Machine Learning": "iotgreengrasscomponentmachinelearning",
+    "AWS IoT Greengrass Component Nucleus": "iotgreengrasscomponentnucleus",
+    "AWS IoT Greengrass Component Private": "iotgreengrasscomponentprivate",
+    "AWS IoT Greengrass Component Public": "iotgreengrasscomponentpublic",
+    "AWS IoT Greengrass Connector": "iotgreengrassconnector",
+    "AWS IoT Greengrass Interprocess Communication": "iotgreengrassinterprocesscommunication",
+    "AWS IoT Greengrass Protocol": "iotgreengrassprotocol",
+    "AWS IoT Greengrass Recipe": "iotgreengrassrecipe",
+    "AWS IoT Greengrass Stream Manager": "iotgreengrassstreammanager",
+    "AWS IoT HTTP Protocol": "iothttpprotocol",
+    "AWS IoT HTTP2 Protocol": "iothttp2protocol",
+    "AWS IoT Hardware Board": "iothardwareboard",
+    "AWS IoT Lambda Function": {
+      "kind": "lambdafunction",
+      "shape": "iotlambdafunction"
+    },
+    "AWS IoT LoRaWAN Protocol": "iotlorawanprotocol",
+    "AWS IoT MQTT Protocol": "iotmqttprotocol",
+    "AWS IoT Over Air Update": "iotoverairupdate",
+    "AWS IoT Policy": "iotpolicy",
+    "AWS IoT Reported State": "iotreportedstate",
+    "AWS IoT Rule": "iotrule",
+    "AWS IoT Sailboat": "iotsailboat",
+    "AWS IoT Sensor": "iotsensor",
+    "AWS IoT Servo": "iotservo",
+    "AWS IoT Shadow": "iotshadow",
+    "AWS IoT Simulator": "iotsimulator",
+    "AWS IoT SiteWise Asset": "iotsitewiseasset",
+    "AWS IoT SiteWise Asset Hierarchy": "iotsitewiseassethierarchy",
+    "AWS IoT SiteWise Asset Model": "iotsitewiseassetmodel",
+    "AWS IoT SiteWise Asset Properties": "iotsitewiseassetproperties",
+    "AWS IoT SiteWise Data Streams": "iotsitewisedatastreams",
+    "AWS IoT Thing Bank": "iotthingbank",
+    "AWS IoT Thing Bicycle": "iotthingbicycle",
+    "AWS IoT Thing Camera": "iotthingcamera",
+    "AWS IoT Thing Car": "iotthingcar",
+    "AWS IoT Thing Cart": "iotthingcart",
+    "AWS IoT Thing Coffee Pot": "iotthingcoffeepot",
+    "AWS IoT Thing Door Lock": "iotthingdoorlock",
+    "AWS IoT Thing Factory": "iotthingfactory",
+    "AWS IoT Thing FreeRTOS Device": "iotthingfreertosdevice",
+    "AWS IoT Thing Generic": "iotthinggeneric",
+    "AWS IoT Thing House": "iotthinghouse",
+    "AWS IoT Thing Humidity Sensor": "iotthinghumiditysensor",
+    "AWS IoT Thing Industrial PC": "iotthingindustrialpc",
+    "AWS IoT Thing Medical Emergency": "iotthingmedicalemergency",
+    "AWS IoT Thing PLC": "iotthingplc",
+    "AWS IoT Thing Police Emergency": "iotthingpoliceemergency",
+    "AWS IoT Thing Relay": "iotthingrelay",
+    "AWS IoT Thing Stacklight": "iotthingstacklight",
+    "AWS IoT Thing Temperature Humidity Sensor": "iotthingtemperaturehumiditysensor",
+    "AWS IoT Thing Temperature Sensor": "iotthingtemperaturesensor",
+    "AWS IoT Thing Temperature Vibration Sensor": "iotthingtemperaturevibrationsensor",
+    "AWS IoT Thing Thermostat": "iotthingthermostat",
+    "AWS IoT Thing Travel": "iotthingtravel",
+    "AWS IoT Thing Utility": "iotthingutility",
+    "AWS IoT Thing Vibration Sensor": "iotthingvibrationsensor",
+    "AWS IoT Thing Windfarm": "iotthingwindfarm",
+    "AWS IoT Thingbulb": "iotthinglightbulb",
+    "AWS IoT Topic": "iottopic",
+    "AWS Key Management Service External Key Store": "kmsexternalkeystore",
+    "AWS Lake Formation Data Lake": "lakeformationdatalake",
+    "AWS Lambda Lambda Function": "lambdafunction",
+    "AWS License Manager Application Discovery": "licensemanagerapplicationdiscovery",
+    "AWS License Manager License Blending": "licensemanagerlicenseblending",
+    "AWS Mainframe Modernization Analyzer": "mainframemodernizationanalyzer",
+    "AWS Mainframe Modernization Compiler": "mainframemodernizationcompiler",
+    "AWS Mainframe Modernization Converter": "mainframemodernizationconverter",
+    "AWS Mainframe Modernization Developer": "mainframemodernizationdeveloper",
+    "AWS Mainframe Modernization Runtime": "mainframemodernizationruntime",
+    "AWS Management Console": "managementconsole",
+    "AWS Migration Hub Refactor Spaces Applications": {
+      "category": "migrationmodernization",
+      "label": "AWS Migration Hub Refactor Spaces Applications"
+    },
+    "AWS Migration Hub Refactor Spaces Environments": {
+      "category": "migrationmodernization",
+      "label": "AWS Migration Hub Refactor Spaces Environments"
+    },
+    "AWS Migration Hub Refactor Spaces Services": {
+      "category": "migrationmodernization",
+      "label": "AWS Migration Hub Refactor Spaces Services"
+    },
+    "AWS Network Firewall Endpoints": "networkfirewallendpoints",
+    "AWS OpsWorks Apps": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Apps"
+    },
+    "AWS OpsWorks Deployments": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Deployments"
+    },
+    "AWS OpsWorks Instances": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Instances"
+    },
+    "AWS OpsWorks Layers": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Layers"
+    },
+    "AWS OpsWorks Monitoring": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Monitoring"
+    },
+    "AWS OpsWorks Permissions": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Permissions"
+    },
+    "AWS OpsWorks Resources": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Resources"
+    },
+    "AWS OpsWorks Stack2": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Stack"
+    },
+    "AWS Organizations Account": "organizationsaccount",
+    "AWS Organizations Management Account": "organizationsmanagementaccount",
+    "AWS Organizations Organizational Unit": "organizationsorganizationalunit",
+    "AWS RoboMaker Cloud Extensions ROS": {
+      "category": "other",
+      "label": "AWS RoboMaker Cloud Extensions ROS"
+    },
+    "AWS RoboMaker Development Environment": {
+      "category": "other",
+      "label": "AWS RoboMaker Development Environment"
+    },
+    "AWS RoboMaker Fleet Management": {
+      "category": "other",
+      "label": "AWS RoboMaker Fleet Management"
+    },
+    "AWS RoboMaker Simulation": {
+      "category": "other",
+      "label": "AWS RoboMaker Simulation"
+    },
+    "AWS Security Hub Finding": "securityhubfinding",
+    "AWS Shield AWS Shield Advanced": "shieldadvanced",
+    "AWS Snowball Snowball Import Export": "snowballimportexport",
+    "AWS Storage Gateway Amazon FSx File Gateway": "storagegatewayfsxfilegateway",
+    "AWS Storage Gateway Amazon S3 File Gateway": "storagegateways3filegateway",
+    "AWS Storage Gateway Cached Volume": "storagegatewaycachedvolume",
+    "AWS Storage Gateway File Gateway": "storagegatewayfilegateway",
+    "AWS Storage Gateway Noncached Volume": "storagegatewaynoncachedvolume",
+    "AWS Storage Gateway Tape Gateway": "storagegatewaytapegateway",
+    "AWS Storage Gateway Virtual Tape Library": "storagegatewayvirtualtapelibrary",
+    "AWS Storage Gateway Volume Gateway": "storagegatewayvolumegateway",
+    "AWS Systems Manager Application Manager": "systemsmanagerapplicationmanager",
+    "AWS Systems Manager Automation": "systemsmanagerautomation",
+    "AWS Systems Manager Change Calendar": "systemsmanagerchangecalendar",
+    "AWS Systems Manager Change Manager": "systemsmanagerchangemanager",
+    "AWS Systems Manager Compliance": "systemsmanagercompliance",
+    "AWS Systems Manager Distributor": "systemsmanagerdistributor",
+    "AWS Systems Manager Documents": "systemsmanagerdocuments",
+    "AWS Systems Manager Incident Manager": "systemsmanagerincidentmanager",
+    "AWS Systems Manager Inventory": "systemsmanagerinventory",
+    "AWS Systems Manager Maintenance Windows": "systemsmanagermaintenancewindows",
+    "AWS Systems Manager OpsCenter": "systemsmanageropscenter",
+    "AWS Systems Manager Parameter Store": "systemsmanagerparameterstore",
+    "AWS Systems Manager Patch Manager": "systemsmanagerpatchmanager",
+    "AWS Systems Manager Run Command": "systemsmanagerruncommand",
+    "AWS Systems Manager Session Manager": "systemsmanagersessionmanager",
+    "AWS Systems Manager State Manager": "systemsmanagerstatemanager",
+    "AWS Transfer Family AWS AS2": "transferfamilyas2",
+    "AWS Transfer Family AWS FTP": "transferfamilyftp",
+    "AWS Transfer Family AWS FTPS": "transferfamilyftps",
+    "AWS Transfer Family AWS SFTP": "transferfamilysftp",
+    "AWS Transit Gateway Attachment": "transitgatewayattachment",
+    "AWS Trusted Advisor Checklist": "trustedadvisorchecklist",
+    "AWS Trusted Advisor Checklist Cost": "trustedadvisorchecklistcost",
+    "AWS Trusted Advisor Checklist Fault Tolerant": "trustedadvisorchecklistfaulttolerant",
+    "AWS Trusted Advisor Checklist Performance": "trustedadvisorchecklistperformance",
+    "AWS Trusted Advisor Checklist Security": "trustedadvisorchecklistsecurity",
+    "AWS WAF Bad Bot": "wafbadbot",
+    "AWS WAF Bot": "wafbot",
+    "AWS WAF Bot Control": "wafbotcontrol",
+    "AWS WAF Filtering Rule": "waffilteringrule",
+    "AWS WAF Labels": "waflabels",
+    "AWS WAF Managed Rule": "wafmanagedrule",
+    "AWS WAF Rule": "wafrule",
+    "Activate": "activate",
+    "Alert": "alert",
+    "Alexa For Business": {
+      "category": "businessapplications",
+      "label": "Alexa for Business"
+    },
+    "Amazon API Gateway": "apigateway",
+    "Amazonsail": "lightsail",
+    "Amplify": "amplify",
+    "Apache MXNet on AWS": "apachemxnetonaws",
+    "App Config": "appconfig",
+    "App Mesh": "appmesh",
+    "App Mesh Virtual Gateway": "appmeshvirtualgateway",
+    "App Runner": "apprunner",
+    "AppConfig": "appconfig",
+    "AppFlow": "appflow",
+    "AppStream": {
+      "category": "endusercomputing",
+      "label": "Amazon AppStream 2.0"
+    },
+    "AppSync": "appsync",
+    "Application Auto Scaling": "applicationautoscaling",
+    "Application Composer": "infrastructurecomposer",
+    "Application Cost Profiler": {
+      "category": "cloudfinancialmanagement",
+      "label": "AWS Application Cost Profiler"
+    },
+    "Application Discovery Service": "applicationdiscoveryservice",
+    "Application Migration Service": "applicationmigrationservice",
+    "Appstream 2.0": {
+      "category": "endusercomputing",
+      "label": "Amazon AppStream 2.0"
+    },
+    "Artifact": "artifact",
+    "Athena": "athena",
+    "Athena Data Source Connectors": "athenadatasourceconnectors",
+    "Audit Manager": "auditmanager",
+    "Augmented AI A2I": "augmentedaia2i",
+    "Aurora": "aurora",
+    "Aurora Amazon Aurora Instance alternate": {
+      "kind": "aurorainstance",
+      "shape": "aurorainstancealternate"
+    },
+    "Aurora Amazon RDS Instance": "aurorardsinstance",
+    "Aurora Amazon RDS Instance Aternate": {
+      "kind": "aurorardsinstance",
+      "shape": "aurorardsinstancealternate"
+    },
+    "Aurora Instance": "aurorainstance",
+    "Aurora MariaDB Instance": "auroramariadbinstance",
+    "Aurora MariaDB Instance Alternate": {
+      "kind": "auroramariadbinstance",
+      "shape": "auroramariadbinstancealternate"
+    },
+    "Aurora MySQL Instance": "auroramysqlinstance",
+    "Aurora MySQL Instance Alternate": {
+      "kind": "auroramysqlinstance",
+      "shape": "auroramysqlinstancealternate"
+    },
+    "Aurora Oracle Instance": "auroraoracleinstance",
+    "Aurora Oracle Instance Alternate": {
+      "kind": "auroraoracleinstance",
+      "shape": "auroraoracleinstancealternate"
+    },
+    "Aurora PIOPS Instance": "aurorapiopsinstance",
+    "Aurora PostgreSQL Instance": "aurorapostgresqlinstance",
+    "Aurora PostgreSQL Instance Alternate": {
+      "kind": "aurorapostgresqlinstance",
+      "shape": "aurorapostgresqlinstancealternate"
+    },
+    "Aurora SQL Server Instance": "aurorasqlserverinstance",
+    "Aurora SQL Server Instance Alternate": {
+      "kind": "aurorasqlserverinstance",
+      "shape": "aurorasqlserverinstancealternate"
+    },
+    "Auto Scaling": "autoscaling",
+    "Backint Agent": "backintagent",
+    "Backup": "backup",
+    "Batch": "batch",
+    "Billing Conductor": "billingconductor",
+    "Bottlerocket": "bottlerocket",
+    "Braket": "braket",
+    "Braket Chandelier": "braketchandelier",
+    "Braket Chip": "braketchip",
+    "Braket Embedded Simulator": "braketembeddedsimulator",
+    "Braket Managed Simulator": "braketmanagedsimulator",
+    "Braket Noise Simulator": "braketnoisesimulator",
+    "Braket QPU": "braketqpu",
+    "Braket Simulator": "braketsimulator",
+    "Braket Simulator 1": "braketsimulator1",
+    "Braket Simulator 2": "braketsimulator2",
+    "Braket Simulator 3": "braketsimulator3",
+    "Braket Simulator 4": "braketsimulator4",
+    "Braket State Vector": "braketstatevector",
+    "Braket Tensor Network": "brakettensornetwork",
+    "Budgets": "budgets",
+    "Camera": "camera",
+    "Category Analytics": {
+      "category": "analytics"
+    },
+    "Category Application Integration": {
+      "category": "applicationintegration"
+    },
+    "Category Blockchain": {
+      "category": "blockchain"
+    },
+    "Category Business Applications": {
+      "category": "businessapplications"
+    },
+    "Category Cloud Financial Management": {
+      "category": "cloudfinancialmanagement"
+    },
+    "Category Compute": {
+      "category": "compute"
+    },
+    "Category Containers": {
+      "category": "containers"
+    },
+    "Category Customer Enablement": {
+      "category": "customerenablement"
+    },
+    "Category Database": {
+      "category": "databases"
+    },
+    "Category Developer Tools": {
+      "category": "developertools"
+    },
+    "Category End User Computing": {
+      "category": "endusercomputing"
+    },
+    "Category Front End Web Mobile": {
+      "category": "frontendwebmobile"
+    },
+    "Category Game Tech": {
+      "category": "games"
+    },
+    "Category Games": {
+      "category": "games"
+    },
+    "Category Internet of Things": {
+      "category": "internetofthings"
+    },
+    "Category Machine Learning": {
+      "category": "artificialintelligence"
+    },
+    "Category Management Governance": {
+      "category": "managementtools"
+    },
+    "Category Media Services": {
+      "category": "mediaservices"
+    },
+    "Category Migration Transfer": {
+      "category": "migrationmodernization"
+    },
+    "Category Networking Content Delivery": {
+      "category": "networkingcontentdelivery"
+    },
+    "Category Quantum Technologies": {
+      "category": "quantumtechnologies"
+    },
+    "Category Robotics": {
+      "category": "other"
+    },
+    "Category Satellite": {
+      "category": "satellite"
+    },
+    "Category Security Identity Compliance": {
+      "category": "securityidentity"
+    },
+    "Category Serverless": {
+      "category": "serverless"
+    },
+    "Category Storage": {
+      "category": "storage"
+    },
+    "Category VR AR": {
+      "category": "other"
+    },
+    "Certificate Authority": "privatecertificateauthority",
+    "Certificate Manager": "certificatemanager",
+    "Chat": "chat",
+    "Chatbot": "chatbot",
+    "Chime": "chime",
+    "Chime SDK": "chimesdk",
+    "Chime Voice Connector": "chime",
+    "Clean Rooms": "cleanrooms",
+    "Client": "client",
+    "Client VPN": "clientvpn",
+    "Cloud": "cloud",
+    "Cloud Control API": "cloudcontrolapi",
+    "Cloud Development Kit": "cdk",
+    "Cloud Directory": "clouddirectory",
+    "Cloud Map": "cloudmap",
+    "Cloud WAN": "cloudwan",
+    "Cloud9": "cloud9",
+    "CloudEndure Disaster Recovery": "elasticdisasterrecovery",
+    "CloudFormation": "cloudformation",
+    "CloudFormation Change Set": "cloudformationchangeset",
+    "CloudFormation Stack": "cloudformationstack",
+    "CloudFormation Template": "cloudformationtemplate",
+    "CloudFront": "cloudfront",
+    "CloudFront Download Distribution": "cloudfrontdownloaddistribution",
+    "CloudFront Edge Location": "cloudfrontedgelocation",
+    "CloudFront Functions": "cloudfrontfunctions",
+    "CloudFront Streaming Distribution": "cloudfrontstreamingdistribution",
+    "CloudHSM": "cloudhsm",
+    "CloudSearch": "cloudsearch",
+    "CloudSearch Search Documents": "cloudsearchsearchdocuments",
+    "CloudSearch Search documents": "cloudsearchsearchdocuments",
+    "CloudShell": "cloudshell",
+    "CloudTrail": "cloudtrail",
+    "CloudWatch": "cloudwatch",
+    "CloudWatch Alarm": "cloudwatchalarm",
+    "CloudWatch Cross account Observability": "cloudwatchcrossaccountobservability",
+    "CloudWatch Data Protection": "cloudwatchdataprotection",
+    "CloudWatch Event Event Based": "cloudwatcheventeventbased",
+    "CloudWatch Event Time Based": "cloudwatcheventtimebased",
+    "CloudWatch Evidently": "cloudwatchevidently",
+    "CloudWatch Logs": "cloudwatchlogs",
+    "CloudWatch Metrics Insights": "cloudwatchmetricsinsights",
+    "CloudWatch RUM": "cloudwatchrum",
+    "CloudWatch Rule": "cloudwatchrule",
+    "CloudWatch Synthetics": "cloudwatchsynthetics",
+    "CodeArtifact": "codeartifact",
+    "CodeBuild": "codebuild",
+    "CodeCatalyst": "codecatalyst",
+    "CodeCommit": "codecommit",
+    "CodeDeploy": "codedeploy",
+    "CodeGuru": "codeguru",
+    "CodePipeline": "codepipeline",
+    "CodeStar": {
+      "category": "developertools",
+      "label": "AWS CodeStar"
+    },
+    "CodeWhisperer": "codewhisperer",
+    "Cognito": "cognito",
+    "Command Line Interface": "cli",
+    "Comprehend": "comprehend",
+    "Comprehend Medical": "comprehendmedical",
+    "Compute Optimizer": "computeoptimizer",
+    "Config": "config",
+    "Connect": "connect",
+    "Console Mobile Application": "consolemobileapplication",
+    "Control Tower": "controltower",
+    "Corporate data center": "corporatedatacenter",
+    "Corretto": "corretto",
+    "Cost Explorer": "costexplorer",
+    "Cost Management": {
+      "category": "cloudfinancialmanagement"
+    },
+    "Cost and Usage Report": "costandusagereport",
+    "Data Exchange": "dataexchange",
+    "Data Pipeline": {
+      "category": "analytics",
+      "label": "AWS Data Pipeline"
+    },
+    "Data lake Resource": "lakeformationdatalake",
+    "DataSync": "datasync",
+    "DataSync Agent": "datasyncagent",
+    "DataZone": "datazone",
+    "DataZone Business Data Catalog": "datazonebusinessdatacatalog",
+    "DataZone Data Portal": "datazonedataportal",
+    "DataZone Data Projects": "datazonedataprojects",
+    "Database Migration Service": "dms",
+    "Database Migration Service Database Migration Workflow": "dmsdatabasemigrationworkfloworjob",
+    "Deep Learning AMIs": "deeplearningamis",
+    "Deep Learning Containers": "deeplearningcontainers",
+    "DeepComposer": {
+      "category": "artificialintelligence",
+      "label": "AWS DeepComposer"
+    },
+    "DeepLens": {
+      "category": "artificialintelligence",
+      "label": "AWS DeepLens"
+    },
+    "DeepRacer": "deepracer",
+    "Detective": "detective",
+    "DevOps Guru": "devopsguru",
+    "DevOps Guru Insights": "devopsguruinsights",
+    "Device Farm": "devicefarm",
+    "Direct Connect": "directconnect",
+    "Directory Service": "directoryservice",
+    "Disk": "disk",
+    "Distro for OpenTelemetry": "distroforopentelemetry",
+    "Document": "document",
+    "DocumentDB": "documentdb",
+    "DocumentDB Elastic Clusters": "documentdbelasticclusters",
+    "DocumentDB with MongoDB compatibility": "documentdb",
+    "Documents": "documents",
+    "DynamoDB": "dynamodb",
+    "DynamoDB Amazon DynamoDB Accelerator": "dynamodbaccelerator",
+    "DynamoDB Attribute": "dynamodbattribute",
+    "DynamoDB Attributes": "dynamodbattributes",
+    "DynamoDB Global Secondary Index": "dynamodbglobalsecondaryindex",
+    "DynamoDB Global secondary index": "dynamodbglobalsecondaryindex",
+    "DynamoDB Item": "dynamodbitem",
+    "DynamoDB Items": "dynamodbitems",
+    "DynamoDB Standard Access Table Class": "dynamodbstandardaccesstableclass",
+    "DynamoDB Standard Infrequent Access Table Class": "dynamodbstandardinfrequentaccesstableclass",
+    "DynamoDB Stream": "dynamodbstream",
+    "DynamoDB Table": "dynamodbtable",
+    "EC2": "ec2",
+    "EC2 A1 Instance": {
+      "kind": "ec2instance",
+      "label": "A1"
+    },
+    "EC2 AMI": "ec2ami",
+    "EC2 AWS Inferentia": {
+      "kind": "ec2instance",
+      "label": "Inferentia"
+    },
+    "EC2 AWS Microservice Extractor for": "ec2microserviceextractorfornet",
+    "EC2 Auto Scaling": "ec2autoscaling",
+    "EC2 C4 Instance": {
+      "kind": "ec2instance",
+      "label": "C4"
+    },
+    "EC2 C5 Instance": {
+      "kind": "ec2instance",
+      "label": "C5"
+    },
+    "EC2 C5a Instance": {
+      "kind": "ec2instance",
+      "label": "C5a"
+    },
+    "EC2 C5ad Instance": {
+      "kind": "ec2instance",
+      "label": "C5ad"
+    },
+    "EC2 C5d Instance": {
+      "kind": "ec2instance",
+      "label": "C5d"
+    },
+    "EC2 C5n Instance": {
+      "kind": "ec2instance",
+      "label": "C5n"
+    },
+    "EC2 C6a Instance": {
+      "kind": "ec2instance",
+      "label": "C6a"
+    },
+    "EC2 C6g Instance": {
+      "kind": "ec2instance",
+      "label": "C6g"
+    },
+    "EC2 C6gd Instance": {
+      "kind": "ec2instance",
+      "label": "C6gd"
+    },
+    "EC2 C6gn Instance": {
+      "kind": "ec2instance",
+      "label": "C6gn"
+    },
+    "EC2 C6i Instance": {
+      "kind": "ec2instance",
+      "label": "C6i"
+    },
+    "EC2 C6in Instance": {
+      "kind": "ec2instance",
+      "label": "C6in"
+    },
+    "EC2 C7g Instance": {
+      "kind": "ec2instance",
+      "label": "C7g"
+    },
+    "EC2 C7gn Instance": {
+      "kind": "ec2instance",
+      "label": "C7gn"
+    },
+    "EC2 Container Registry": "ecr",
+    "EC2 Container Registry Image": "ecrimage",
+    "EC2 Container Registry Registry": "ecrregistry",
+    "EC2 D2 Instance": {
+      "kind": "ec2instance",
+      "label": "D2"
+    },
+    "EC2 D3 Instance": {
+      "kind": "ec2instance",
+      "label": "D3"
+    },
+    "EC2 D3en Instance": {
+      "kind": "ec2instance",
+      "label": "D3en"
+    },
+    "EC2 DB Instance": "ec2dbinstance",
+    "EC2 DB on Instance": "ec2dbinstance",
+    "EC2 DL1 Instance": {
+      "kind": "ec2instance",
+      "label": "DL1"
+    },
+    "EC2 Elastic IP Address": "ec2elasticipaddress",
+    "EC2 F1 Instance": {
+      "kind": "ec2instance",
+      "label": "F1"
+    },
+    "EC2 G3 Instance": {
+      "kind": "ec2instance",
+      "label": "G3"
+    },
+    "EC2 G4ad Instance": {
+      "kind": "ec2instance",
+      "label": "G4ad"
+    },
+    "EC2 G4dn Instance": {
+      "kind": "ec2instance",
+      "label": "G4dn"
+    },
+    "EC2 G5 Instance": {
+      "kind": "ec2instance",
+      "label": "G5"
+    },
+    "EC2 G5g Instance": {
+      "kind": "ec2instance",
+      "label": "G5g"
+    },
+    "EC2 H1 Instance": {
+      "kind": "ec2instance",
+      "label": "H1"
+    },
+    "EC2 HMI Instance": {
+      "kind": "ec2instance",
+      "label": "HMI"
+    },
+    "EC2 Habana Gaudi Instance": {
+      "kind": "ec2instance",
+      "label": "Habana Gaudi"
+    },
+    "EC2 High Memory Instance": {
+      "kind": "ec2instance",
+      "label": "High Memory"
+    },
+    "EC2 Hpc6a Instance": {
+      "kind": "ec2instance",
+      "label": "Hpc6a"
+    },
+    "EC2 Hpc6id Instance": {
+      "kind": "ec2instance",
+      "label": "Hpc6id"
+    },
+    "EC2 I2 Instance": {
+      "kind": "ec2instance",
+      "label": "I2"
+    },
+    "EC2 I3 Instance": {
+      "kind": "ec2instance",
+      "label": "I3"
+    },
+    "EC2 I3en Instance": {
+      "kind": "ec2instance",
+      "label": "I3en"
+    },
+    "EC2 I4i Instance": {
+      "kind": "ec2instance",
+      "label": "I4i"
+    },
+    "EC2 Im4gn Instance": {
+      "kind": "ec2instance",
+      "label": "Im4gn"
+    },
+    "EC2 Image Builder": "ec2imagebuilder",
+    "EC2 Inf1 Instance": {
+      "kind": "ec2instance",
+      "label": "Inf1"
+    },
+    "EC2 Inf2 Instance": {
+      "kind": "ec2instance",
+      "label": "Inf2"
+    },
+    "EC2 Instance": "ec2instance",
+    "EC2 Instance with CloudWatch": "ec2instancewithcloudwatch",
+    "EC2 Instances": "ec2instances",
+    "EC2 Is4gen Instance": {
+      "kind": "ec2instance",
+      "label": "Is4gen"
+    },
+    "EC2 M1 Mac Instance": {
+      "kind": "ec2instance",
+      "label": "M1 Mac"
+    },
+    "EC2 M4 Instance": {
+      "kind": "ec2instance",
+      "label": "M4"
+    },
+    "EC2 M5 Instance": {
+      "kind": "ec2instance",
+      "label": "M5"
+    },
+    "EC2 M5a Instance": {
+      "kind": "ec2instance",
+      "label": "M5a"
+    },
+    "EC2 M5d Instance": {
+      "kind": "ec2instance",
+      "label": "M5d"
+    },
+    "EC2 M5dn Instance": {
+      "kind": "ec2instance",
+      "label": "M5dn"
+    },
+    "EC2 M5n": {
+      "kind": "ec2instance",
+      "label": "M5n"
+    },
+    "EC2 M5n Instance": {
+      "kind": "ec2instance",
+      "label": "M5n"
+    },
+    "EC2 M5zn Instance": {
+      "kind": "ec2instance",
+      "label": "M5zn"
+    },
+    "EC2 M6a Instance": {
+      "kind": "ec2instance",
+      "label": "M6a"
+    },
+    "EC2 M6g Instance": {
+      "kind": "ec2instance",
+      "label": "M6g"
+    },
+    "EC2 M6gd Instance": {
+      "kind": "ec2instance",
+      "label": "M6gd"
+    },
+    "EC2 M6i Instance": {
+      "kind": "ec2instance",
+      "label": "M6i"
+    },
+    "EC2 M6idn Instance": {
+      "kind": "ec2instance",
+      "label": "M6idn"
+    },
+    "EC2 M6in Instance": {
+      "kind": "ec2instance",
+      "label": "M6in"
+    },
+    "EC2 Mac Instance": {
+      "kind": "ec2instance",
+      "label": "Mac"
+    },
+    "EC2 Optimized Instance": {
+      "kind": "ec2instance",
+      "label": "Optimized"
+    },
+    "EC2 P2 Instance": {
+      "kind": "ec2instance",
+      "label": "P2"
+    },
+    "EC2 P3 Instance": {
+      "kind": "ec2instance",
+      "label": "P3"
+    },
+    "EC2 P3dn Instance": {
+      "kind": "ec2instance",
+      "label": "P3dn"
+    },
+    "EC2 P4 Instance": {
+      "kind": "ec2instance",
+      "label": "P4"
+    },
+    "EC2 P4d Instance": {
+      "kind": "ec2instance",
+      "label": "P4d"
+    },
+    "EC2 P4de Instance": {
+      "kind": "ec2instance",
+      "label": "P4de"
+    },
+    "EC2 R4 Instance": {
+      "kind": "ec2instance",
+      "label": "R4"
+    },
+    "EC2 R5 Instance": {
+      "kind": "ec2instance",
+      "label": "R5"
+    },
+    "EC2 R5a Instance": {
+      "kind": "ec2instance",
+      "label": "R5a"
+    },
+    "EC2 R5ad Instance": {
+      "kind": "ec2instance",
+      "label": "R5ad"
+    },
+    "EC2 R5b Instance": {
+      "kind": "ec2instance",
+      "label": "R5b"
+    },
+    "EC2 R5d Instance": {
+      "kind": "ec2instance",
+      "label": "R5d"
+    },
+    "EC2 R5gd Instance": {
+      "kind": "ec2instance",
+      "label": "R5gd"
+    },
+    "EC2 R5n": {
+      "kind": "ec2instance",
+      "label": "R5n"
+    },
+    "EC2 R5n Instance": {
+      "kind": "ec2instance",
+      "label": "R5n"
+    },
+    "EC2 R6a Instance": {
+      "kind": "ec2instance",
+      "label": "R6a"
+    },
+    "EC2 R6g Instance": {
+      "kind": "ec2instance",
+      "label": "R6g"
+    },
+    "EC2 R6i Instance": {
+      "kind": "ec2instance",
+      "label": "R6i"
+    },
+    "EC2 R6idn Instance": {
+      "kind": "ec2instance",
+      "label": "R6idn"
+    },
+    "EC2 R6in Instance": {
+      "kind": "ec2instance",
+      "label": "R6in"
+    },
+    "EC2 R7iz Instance": {
+      "kind": "ec2instance",
+      "label": "R7iz"
+    },
+    "EC2 Rdn Instance": {
+      "kind": "ec2instance",
+      "label": "Rdn"
+    },
+    "EC2 Rescue": "ec2rescue",
+    "EC2 Spot Instance": "ec2spotinstance",
+    "EC2 Spot instance": "ec2spotinstance",
+    "EC2 T2 Instance": {
+      "kind": "ec2instance",
+      "label": "T2"
+    },
+    "EC2 T3 Instance": {
+      "kind": "ec2instance",
+      "label": "T3"
+    },
+    "EC2 T3a Instance": {
+      "kind": "ec2instance",
+      "label": "T3a"
+    },
+    "EC2 T4g Instance": {
+      "kind": "ec2instance",
+      "label": "T4g"
+    },
+    "EC2 Trainium Instance": {
+      "kind": "ec2instance",
+      "label": "Trainium"
+    },
+    "EC2 Trn1 Instance": {
+      "kind": "ec2instance",
+      "label": "Trn1"
+    },
+    "EC2 VT1 Instance": {
+      "kind": "ec2instance",
+      "label": "VT1"
+    },
+    "EC2 X1 Instance": {
+      "kind": "ec2instance",
+      "label": "X1"
+    },
+    "EC2 X1e Instance": {
+      "kind": "ec2instance",
+      "label": "X1e"
+    },
+    "EC2 X2gd Instance": {
+      "kind": "ec2instance",
+      "label": "X2gd"
+    },
+    "EC2 X2idn Instance": {
+      "kind": "ec2instance",
+      "label": "X2idn"
+    },
+    "EC2 X2iedn Instance": {
+      "kind": "ec2instance",
+      "label": "X2iedn"
+    },
+    "EC2 X2iezn Instance": {
+      "kind": "ec2instance",
+      "label": "X2iezn"
+    },
+    "EC2 z1d Instance": {
+      "kind": "ec2instance",
+      "label": "z1d"
+    },
+    "ECS Anywhere": "ecsanywhere",
+    "EFS": "efs",
+    "EKS Anywhere": "eksanywhere",
+    "EKS Cloud": "eks",
+    "EKS Distro": "eksdistro",
+    "EMR": "emr",
+    "EMR Cluster": "emrcluster",
+    "EMR EMR Engine": "emrengine",
+    "EMR EMR engine": "emrengine",
+    "EMR EMR engine MapR M3": {
+      "kind": "emrengine",
+      "label": "MapR M3"
+    },
+    "EMR EMR engine MapR M5": {
+      "kind": "emrengine",
+      "label": "MapR M5"
+    },
+    "EMR EMR engine MapR M7": {
+      "kind": "emrengine",
+      "label": "MapR M7"
+    },
+    "EMR HDFS Cluster": "emrhdfscluster",
+    "EMR HDFS cluster": "emrhdfscluster",
+    "ElastiCache": "elasticache",
+    "ElastiCache Cache Node": "elasticachecachenode",
+    "ElastiCache ElastiCache for Memcached": "elasticacheformemcached",
+    "ElastiCache ElastiCache for Redis": "elasticacheforredis",
+    "ElastiCache For Memcached": "elasticacheformemcached",
+    "ElastiCache For Redis": "elasticacheforredis",
+    "Elastic Beanstalk": "elasticbeanstalk",
+    "Elastic Beanstalk Application": "elasticbeanstalkapplication",
+    "Elastic Beanstalk Deployment": "elasticbeanstalkdeployment",
+    "Elastic Beanstalk container": "elasticbeanstalk",
+    "Elastic Block Store": "ebs",
+    "Elastic Block Store Amazon Data Lifecycle Manager": "ebsdatalifecyclemanager",
+    "Elastic Block Store EBS": "ebs",
+    "Elastic Block Store EBS Snapshot": "ebssnapshot",
+    "Elastic Block Store EBS Volume": "ebsvolume",
+    "Elastic Block Store Multiple Volumes": "ebsmultiplevolumes",
+    "Elastic Block Store Snapshot": "ebssnapshot",
+    "Elastic Block Store Volume": "ebsvolume",
+    "Elastic Block Store Volume gp3": "ebsvolumegp3",
+    "Elastic Container Kubernetes": "eks",
+    "Elastic Container Registry": "ecr",
+    "Elastic Container Registry Image": "ecrimage",
+    "Elastic Container Registry Registry": "ecrregistry",
+    "Elastic Container Service": "ecs",
+    "Elastic Container Service Container 1": "ecscontainer1",
+    "Elastic Container Service Container 2": "ecscontainer2",
+    "Elastic Container Service Container 3": "ecscontainer3",
+    "Elastic Container Service Container1": "ecscontainer1",
+    "Elastic Container Service Container2": "ecscontainer2",
+    "Elastic Container Service Container3": "ecscontainer3",
+    "Elastic Container Service Copilot CLI": "ecscopiiotcli",
+    "Elastic Container Service ECS Anywhere": "ecsanywhere",
+    "Elastic Container Service ECS Service Connect": "ecsserviceconnect",
+    "Elastic Container Service Service": "ecsservice",
+    "Elastic Container Service Task": "ecstask",
+    "Elastic Disaster Recovery": "elasticdisasterrecovery",
+    "Elastic Fabric Adapter": "elasticfabricadapter",
+    "Elastic File System EFS": "efs",
+    "Elastic File System EFS File system": "efsfilesystem",
+    "Elastic File System Elastic Throughput": "efselasticthroughput",
+    "Elastic File System File System": "efsfilesystem",
+    "Elastic File System Intelligent Tiering": "efsintelligenttiering",
+    "Elastic File System One Zone": "efsonezone",
+    "Elastic File System One Zone Infrequent Access": "efsonezoneinfrequentaccess",
+    "Elastic File System Standard": "efsstandard",
+    "Elastic File System Standard Infrequent Access": "efsstandardinfrequentaccess",
+    "Elastic Inference": "elasticinference",
+    "Elastic Kubernetes Service": "eks",
+    "Elastic Kubernetes Service EKS on Outposts": "eksonoutposts",
+    "Elastic Load Balancing": "elb",
+    "Elastic Load Balancing Application Load Balancer": "elbapplicationloadbalancer",
+    "Elastic Load Balancing Classic Load Balancer": "elbclassicloadbalancer",
+    "Elastic Load Balancing Classic load balancer": "elbclassicloadbalancer",
+    "Elastic Load Balancing ELB Application load balancer": "elbapplicationloadbalancer",
+    "Elastic Load Balancing ELB Network load balancer": "elbnetworkloadbalancer",
+    "Elastic Load Balancing Gateway Load Balancer": "elbgatewayloadbalancer",
+    "Elastic Load Balancing Network Load Balancer": "elbnetworkloadbalancer",
+    "Elastic Transcoder": {
+      "category": "mediaservices",
+      "label": "Amazon Elastic Transcoder"
+    },
+    "Elasticsearch Service": "opensearchservice",
+    "Elemental Appliances & Software": "elementalappliancessoftware",
+    "Elemental Conductor": "elementalconductor",
+    "Elemental Delta": "elementaldelta",
+    "Elemental Link": "elementallink",
+    "Elemental Live": "elementallive",
+    "Elemental MediaConnect": "elementalmediaconnect",
+    "Elemental MediaConvert": "elementalmediaconvert",
+    "Elemental MediaLive": "elementalmedialive",
+    "Elemental MediaPackage": "elementalmediapackage",
+    "Elemental MediaStore": "elementalmediastore",
+    "Elemental MediaTailor": "elementalmediatailor",
+    "Elemental Server": "elementalserver",
+    "Email": "email",
+    "EventBridge": "eventbridge",
+    "EventBridge Custom Event Bus": "eventbridgecustomeventbus",
+    "EventBridge Default Event Bus": "eventbridgedefaulteventbus",
+    "EventBridge Event": "eventbridgeevent",
+    "EventBridge Pipes": "eventbridgepipes",
+    "EventBridge Rule": "eventbridgerule",
+    "EventBridge Saas Partner Event": "eventbridgesaaspartnerevent",
+    "EventBridge Scheduler": "eventbridgescheduler",
+    "EventBridge Schema": "eventbridgeschema",
+    "EventBridge Schema Registry": "eventbridgeschemaregistry",
+    "Express Workflows": "expressworkflows",
+    "FSx": "fsx",
+    "FSx for Lustre": "fsxforlustre",
+    "FSx for NetApp ONTAP": "fsxfornetappontap",
+    "FSx for OpenZFS": "fsxforopenzfs",
+    "FSx for WFS": "fsxforwfs",
+    "FSx for Windows File Server": "fsxforwfs",
+    "Fargate": "fargate",
+    "Fault Injection Simulator": "faultinjectionservice",
+    "File Cache": "filecache",
+    "File Cache Hybrid NFS linked datasets": "filecachehybridnfslinkeddatasets",
+    "File Cache On premises NFS linked datasets": "filecacheonpremisesnfslinkeddatasets",
+    "File Cache S3 linked datasets": "filecaches3linkeddatasets",
+    "FinSpace": "finspace",
+    "Firewall": "firewall",
+    "Firewall Manager": "firewallmanager",
+    "Folder": "folder",
+    "Folders": "folders",
+    "Forecast": "forecast",
+    "Forums": "forums",
+    "Fraud Detector": "frauddetector",
+    "FreeRTOS": "freertos",
+    "GameKit": {
+      "category": "games",
+      "label": "AWS GameKit"
+    },
+    "GameLift": "gameliftservers",
+    "GameSparks": {
+      "category": "games",
+      "label": "Amazon GameSparks"
+    },
+    "Gear": "gear",
+    "Generic Application": "genericapplication",
+    "Generic database": {
+      "builtin": "database",
+      "shape": "database"
+    },
+    "Genomics CLI": {
+      "category": "compute",
+      "label": "AWS Genomics CLI"
+    },
+    "Git Repository": "gitrepository",
+    "Global Accelerator": "globalaccelerator",
+    "Globe": "globe",
+    "Glue": "glue",
+    "Glue Crawlers": "gluecrawler",
+    "Glue Data catalog": "gluedatacatalog",
+    "Glue DataBrew": "gluedatabrew",
+    "Glue Elastic Views": {
+      "category": "analytics",
+      "label": "AWS Glue Elastic Views"
+    },
+    "Ground Station": "groundstation",
+    "GuardDuty": "guardduty",
+    "HealthLake": "healthlake",
+    "Honeycode": {
+      "category": "businessapplications",
+      "label": "Amazon Honeycode"
+    },
+    "IAM Identity Center": "iamidentitycenter",
+    "IQ": "iq",
+    "Identity and Access Management": "iam",
+    "Identity and Access Management IAM": "iam",
+    "Identity and Access Management IAM AWS STS": "iamsts",
+    "Identity and Access Management IAM AWS STS Alternate": {
+      "kind": "iamsts",
+      "shape": "iamstsalternate"
+    },
+    "Identity and Access Management IAM Add on": "iamaddon",
+    "Identity and Access Management IAM Data Encryption Key": "iamdataencryptionkey",
+    "Identity and Access Management IAM Encrypted Data": "iamencrypteddata",
+    "Identity and Access Management IAM Long term Security Credential": "iamlongtermsecuritycredential",
+    "Identity and Access Management IAM MFA Token": "iammfatoken",
+    "Identity and Access Management IAM Permissions": "iampermissions",
+    "Identity and Access Management IAM Role": "iamrole",
+    "Identity and Access Management IAM Temporary Security Credential": "iamtemporarysecuritycredential",
+    "Inspector": "inspector",
+    "Inspector Agent": "inspectoragent",
+    "Interactive Video Service": "interactivevideoservice",
+    "Internet": "internet",
+    "Internet alt1": {
+      "kind": "internet",
+      "shape": "internetalt1"
+    },
+    "Internet alt2": {
+      "kind": "internet",
+      "shape": "internetalt2"
+    },
+    "IoT 1 Click": {
+      "category": "internetofthings",
+      "label": "AWS IoT 1-Click"
+    },
+    "IoT Analytics": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics"
+    },
+    "IoT Analytics Channel": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Channel"
+    },
+    "IoT Analytics Data Set": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Data Set"
+    },
+    "IoT Analytics Data Store": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Data Store"
+    },
+    "IoT Analytics Notebook": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Notebook"
+    },
+    "IoT Analytics Pipeline": {
+      "category": "internetofthings",
+      "label": "AWS IoT Analytics Pipeline"
+    },
+    "IoT Button": {
+      "category": "internetofthings",
+      "label": "AWS IoT Button"
+    },
+    "IoT Core": "iotcore",
+    "IoT Device Defender": "iotdevicedefender",
+    "IoT Device Management": "iotdevicemanagement",
+    "IoT EduKit": {
+      "category": "internetofthings",
+      "label": "AWS IoT EduKit"
+    },
+    "IoT Events": "iotevents",
+    "IoT ExpressLink": "iotexpresslink",
+    "IoT FleetWise": "iotfleetwise",
+    "IoT Greengrass": "iotgreengrass",
+    "IoT Greengrass Connector": "iotgreengrassconnector",
+    "IoT RoboRunner": {
+      "category": "internetofthings",
+      "label": "AWS IoT RoboRunner"
+    },
+    "IoT SiteWise": "iotsitewise",
+    "IoT Things Graph": {
+      "category": "internetofthings",
+      "label": "AWS IoT Things Graph"
+    },
+    "IoT TwinMaker": "iottwinmaker",
+    "Kendra": "kendra",
+    "Key Management Service": "kms",
+    "Keyspaces": "keyspaces",
+    "Kinesis": "kinesis",
+    "Kinesis Data Analytics": "flink",
+    "Kinesis Data Firehose": "datafirehose",
+    "Kinesis Data Streams": "kinesisdatastreams",
+    "Kinesis Firehose": "datafirehose",
+    "Kinesis Video Streams": "kinesisvideostreams",
+    "Lake Formation": "lakeformation",
+    "Lambda": "lambda",
+    "Lambda Lambda Function": "lambdafunction",
+    "Launch Wizard": "launchwizard",
+    "Lex": "lex",
+    "License Manager": "licensemanager",
+    "Lightsail": "lightsail",
+    "Local Zones": "localzones",
+    "Location Service": "locationservice",
+    "Location Service Geofence": "locationservicegeofence",
+    "Location Service Map": "locationservicemap",
+    "Location Service Place": "locationserviceplace",
+    "Location Service Routes": "locationserviceroutes",
+    "Location Service Track": "locationservicetrack",
+    "Lookout for Equipment": "lookoutforequipment",
+    "Lookout for Metrics": {
+      "category": "artificialintelligence",
+      "label": "Amazon Lookout for Metrics"
+    },
+    "Lookout for Vision": "lookoutforvision",
+    "MQ": "mq",
+    "MQ Broker": "mqbroker",
+    "MSK Amazon MSK Connect": "mskconnect",
+    "Macie": "macie",
+    "Magnifying Glass": "magnifyingglass",
+    "Mainframe Modernization": "mainframemodernization",
+    "Managed Blockchain": "managedblockchain",
+    "Managed Blockchain Blockchain": "managedblockchainblockchain",
+    "Managed Grafana": "grafana",
+    "Managed Microsoft AD": "directoryservicemanagedmicrosoftad",
+    "Managed Service for Grafana": "grafana",
+    "Managed Service for Prometheus": "prometheus",
+    "Managed Services": "managedservices",
+    "Managed Streaming for Apache Kafka": "msk",
+    "Managed Streaming for Kafka": "msk",
+    "Managed Workflows for Apache Airflow": "mwaa",
+    "Management Console": "managementconsole",
+    "Marketplace": "marketplace",
+    "MemoryDB for Redis": "memorydb",
+    "Migration Evaluator": "migrationevaluator",
+    "Migration Hub": {
+      "category": "migrationmodernization",
+      "label": "AWS Migration Hub"
+    },
+    "Mobile client": "mobileclient",
+    "Monitron": "monitron",
+    "Multimedia": "multimedia",
+    "NICE DCV": "dcv",
+    "NICE EnginFrame": {
+      "category": "compute",
+      "label": "NICE EnginFrame"
+    },
+    "Neptune": "neptune",
+    "Network Firewall": "networkfirewall",
+    "Neuron": "neuron",
+    "Nimble Studio": {
+      "category": "mediaservices",
+      "label": "Amazon Nimble Studio"
+    },
+    "Nitro Enclaves": "nitroenclaves",
+    "Office building": "officebuilding",
+    "Omics": "healthomics",
+    "Open 3D Engine": "open3dengine",
+    "OpenSearch Service": "opensearchservice",
+    "OpenSearch Service Cluster Administrator Node": "opensearchserviceclusteradministratornode",
+    "OpenSearch Service Data Node": "opensearchservicedatanode",
+    "OpenSearch Service Index": "opensearchserviceindex",
+    "OpenSearch Service UltraWarm Node": "opensearchserviceultrawarmnode",
+    "OpsWorks": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks"
+    },
+    "OpsWorks Apps": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Apps"
+    },
+    "OpsWorks Deployments": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Deployments"
+    },
+    "OpsWorks Instances": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Instances"
+    },
+    "OpsWorks Layers": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Layers"
+    },
+    "OpsWorks Monitoring": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Monitoring"
+    },
+    "OpsWorks Permissions": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Permissions"
+    },
+    "OpsWorks Resources": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Resources"
+    },
+    "OpsWorks Stack2": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Stack"
+    },
+    "Organizations": "organizations",
+    "Organizations Account": "organizationsaccount",
+    "Organizations Organizational unit": "organizationsorganizationalunit",
+    "Outposts": "outpostsfamily",
+    "Outposts family": "outpostsfamily",
+    "Outposts rack": "outpostsrack",
+    "Outposts servers": "outpostsservers",
+    "Panorama": "panorama",
+    "ParallelCluster": "parallelcluster",
+    "Personal Health Dashboard": "healthdashboard",
+    "Personalize": "personalize",
+    "Pinpoint": "pinpoint",
+    "Pinpoint APIs": "pinpointapis",
+    "Pinpoint Journey": "pinpointjourney",
+    "Polly": "polly",
+    "Private 5G": {
+      "category": "networkingcontentdelivery",
+      "label": "AWS Private 5G"
+    },
+    "Private Certificate Authority": "privatecertificateauthority",
+    "PrivateLink": "privatelink",
+    "Professional Services": "professionalservices",
+    "Proton": "proton",
+    "Quantum Ledger Database": {
+      "category": "databases",
+      "label": "Amazon Quantum Ledger Database"
+    },
+    "Quantum Ledger Database QLDB": {
+      "category": "databases",
+      "label": "Amazon Quantum Ledger Database"
+    },
+    "Question": "question",
+    "QuickSight": "quick",
+    "Quicksight": "quick",
+    "Quicksight Paginated Reports": {
+      "kind": "quick",
+      "label": "Paginated Reports"
+    },
+    "RDS": "rds",
+    "RDS Amazon Aurora instance": "aurorainstance",
+    "RDS Amazon RDS instance": "aurorardsinstance",
+    "RDS Blue Green Deployments": "rdsbluegreendeployments",
+    "RDS MariaDB instance": "auroramariadbinstance",
+    "RDS Multi AZ": "rdsmultiaz",
+    "RDS Multi AZ DB Cluster": "rdsmultiazdbcluster",
+    "RDS MySQL instance": "auroramysqlinstance",
+    "RDS Optimized Writes": "rdsoptimizedwrites",
+    "RDS Oracle instance": "auroraoracleinstance",
+    "RDS PostgreSQL instance": "aurorapostgresqlinstance",
+    "RDS Proxy Instance": "rdsproxyinstance",
+    "RDS Proxy Instance Alternate": {
+      "kind": "rdsproxyinstance",
+      "shape": "rdsproxyinstancealternate"
+    },
+    "RDS SQL Server instance": "aurorasqlserverinstance",
+    "RDS Trusted Language Extensions for PostgreSQL": "rdstrustedlanguageextensionsforpostgresql",
+    "RDS on VMware": {
+      "category": "databases",
+      "label": "Amazon RDS on VMware"
+    },
+    "Recover": "recover",
+    "Red Hat OpenShift": "redhatopenshiftserviceonaws",
+    "Red Hat OpenShift Service on AWS": "redhatopenshiftserviceonaws",
+    "Redshift": "redshift",
+    "Redshift Auto copy": "redshiftautocopy",
+    "Redshift Data Sharing Governance": "redshiftdatasharinggovernance",
+    "Redshift Dense Compute Node": "redshiftdensecomputenode",
+    "Redshift Dense Storage Node": "redshiftdensestoragenode",
+    "Redshift ML": "redshiftml",
+    "Redshift Query Editor v2": "redshiftqueryeditorv20",
+    "Redshift RA3": "redshiftra3",
+    "Redshift Streaming Ingestion": "redshiftstreamingingestion",
+    "Region": "region",
+    "Rekognition": "rekognition",
+    "Rekognition Image": "rekognitionimage",
+    "Rekognition Video": "rekognitionvideo",
+    "Reserved Instance Reporting": "reservedinstancereporting",
+    "Resilience Hub": "resiliencehub",
+    "Resource Access Manager": "resourceaccessmanager",
+    "Resource Explorer": "resourceexplorer",
+    "RoboMaker": {
+      "category": "other",
+      "label": "AWS RoboMaker"
+    },
+    "RoboMaker Cloud Extension ROS": {
+      "category": "other",
+      "label": "AWS RoboMaker Cloud Extensions ROS"
+    },
+    "RoboMaker Development Environment": {
+      "category": "other",
+      "label": "AWS RoboMaker Development Environment"
+    },
+    "RoboMaker Fleet Management": {
+      "category": "other",
+      "label": "AWS RoboMaker Fleet Management"
+    },
+    "RoboMaker Simulation": {
+      "category": "other",
+      "label": "AWS RoboMaker Simulation"
+    },
+    "Route 53": "route53",
+    "Route 53 Application Recovery Controller": "applicationrecoverycontroller",
+    "Route 53 Hosted Zone": "route53hostedzone",
+    "Route 53 Readiness Checks": "route53readinesschecks",
+    "Route 53 Resolver": "route53resolver",
+    "Route 53 Resolver DNS Firewall": "route53resolverdnsfirewall",
+    "Route 53 Resolver Query Logging": "route53resolverquerylogging",
+    "Route 53 Route Table": "route53routetable",
+    "Route 53 Routing Controls": "route53routingcontrols",
+    "S3 Glacier": "s3glacier",
+    "S3 Glacier Archive": "s3glacierarchive",
+    "S3 Glacier Vault": "s3glaciervault",
+    "S3 on Outposts": "s3onoutposts",
+    "SAML token": "samltoken",
+    "SDK": "sdk",
+    "SSL padlock": "sslpadlock",
+    "SageMaker": "sagemaker",
+    "SageMaker Canvas": "sagemakeraicanvas",
+    "SageMaker Geospatial ML": "sagemakeraigeospatialml",
+    "SageMaker Ground Truth": "sagemakergroundtruth",
+    "SageMaker Model": "sagemakeraimodel",
+    "SageMaker Notebook": "sagemakerainotebook",
+    "SageMaker Shadow Testing": "sagemakeraishadowtesting",
+    "SageMaker Studio Lab": "sagemakerstudiolab",
+    "SageMaker Train": "sagemakeraitrain",
+    "Savings Plans": "savingsplans",
+    "Secrets Manager": "secretsmanager",
+    "Security Hub": "securityhub",
+    "Security Lake": "securitylake",
+    "Server Migration Service": {
+      "category": "migrationmodernization",
+      "label": "AWS Server Migration Service"
+    },
+    "Server contents": "servercontents",
+    "Serverless Application Repository": "serverlessapplicationrepository",
+    "Servers": "servers",
+    "Service Catalog": "servicecatalog",
+    "Service Management Connector": "servicemanagementconnector",
+    "Shield": "shield",
+    "Shield Shield Advanced": "shieldadvanced",
+    "Signer": "signer",
+    "SimSpace Weaver": "simspaceweaver",
+    "Simple Email Service": "ses",
+    "Simple Email Service Email": "sesemail",
+    "Simple Email Service SES": "ses",
+    "Simple Email Service SES Email": "sesemail",
+    "Simple Notification Service": "sns",
+    "Simple Notification Service Email Notification": "snsemailnotification",
+    "Simple Notification Service HTTP Notification": "snshttpnotification",
+    "Simple Notification Service SNS": "sns",
+    "Simple Notification Service SNS Email Notification": "snsemailnotification",
+    "Simple Notification Service SNS HTTP Notification": "snshttpnotification",
+    "Simple Notification Service SNS Topic": "snstopic",
+    "Simple Notification Service Topic": "snstopic",
+    "Simple Queue Service": "sqs",
+    "Simple Queue Service Message": "sqsmessage",
+    "Simple Queue Service Queue": "sqsqueue",
+    "Simple Queue Service SQS": "sqs",
+    "Simple Queue Service SQS Message": "sqsmessage",
+    "Simple Queue Service SQS Queue": "sqsqueue",
+    "Simple Storage Service": "s3",
+    "Simple Storage Service Bucket": "s3bucket",
+    "Simple Storage Service Bucket With Objects": "s3bucketwithobjects",
+    "Simple Storage Service General Access Points": "s3generalaccesspoints",
+    "Simple Storage Service Glacier": "s3glacier",
+    "Simple Storage Service Glacier Archive": "s3glacierarchive",
+    "Simple Storage Service Glacier Vault": "s3glaciervault",
+    "Simple Storage Service Object": "s3object",
+    "Simple Storage Service S3": "s3",
+    "Simple Storage Service S3 Batch Operations": "s3batchoperations",
+    "Simple Storage Service S3 Bucket": "s3bucket",
+    "Simple Storage Service S3 Bucket with Objects": "s3bucketwithobjects",
+    "Simple Storage Service S3 Glacier Deep Archive": "s3glacierdeeparchive",
+    "Simple Storage Service S3 Glacier Flexible Retrieval": "s3glacierflexibleretrieval",
+    "Simple Storage Service S3 Glacier Instant Retrieval": "s3glacierinstantretrieval",
+    "Simple Storage Service S3 Intelligent Tiering": "s3intelligenttiering",
+    "Simple Storage Service S3 Multi Region Access Points": "s3multiregionaccesspoints",
+    "Simple Storage Service S3 Object": "s3object",
+    "Simple Storage Service S3 Object Lambda": "s3objectlambda",
+    "Simple Storage Service S3 Object Lambda Access Points": "s3objectlambdaaccesspoints",
+    "Simple Storage Service S3 Object Lock": "s3objectlock",
+    "Simple Storage Service S3 On Outposts": {
+      "kind": "s3onoutposts",
+      "shape": "s3onoutpostsresource"
+    },
+    "Simple Storage Service S3 One Zone IA": "s3onezoneia",
+    "Simple Storage Service S3 Replication": "s3replication",
+    "Simple Storage Service S3 Replication Time Control": "s3replicationtimecontrol",
+    "Simple Storage Service S3 Select": "s3select",
+    "Simple Storage Service S3 Standard": "s3standard",
+    "Simple Storage Service S3 Standard IA": "s3standardia",
+    "Simple Storage Service S3 Storage Lens": "s3storagelens",
+    "Simple Storage Service VPC Access Points": "s3vpcaccesspoints",
+    "Single Sign On": "iamidentitycenter",
+    "Site to Site VPN": "sitetositevpn",
+    "Snow Family Snowball Import Export": "snowballimportexport",
+    "Snowball": "snowball",
+    "Snowball Edge": "snowballedge",
+    "Snowcone": {
+      "category": "storage",
+      "label": "AWS Snowcone"
+    },
+    "Snowmobile": {
+      "category": "storage",
+      "label": "AWS Snowmobile"
+    },
+    "Source Code": "sourcecode",
+    "Spot fleet": "spotfleet",
+    "Step Function": "stepfunctions",
+    "Step Functions": "stepfunctions",
+    "Storage Gateway": "storagegateway",
+    "Storage Gateway Cached Volume": "storagegatewaycachedvolume",
+    "Storage Gateway Non Cached Volume": "storagegatewaynoncachedvolume",
+    "Storage Gateway Virtual Tape Library": "storagegatewayvirtualtapelibrary",
+    "Sumerian": {
+      "category": "other",
+      "label": "Amazon Sumerian"
+    },
+    "Supply Chain": "supplychain",
+    "Support": "support",
+    "Systems Manager": "systemsmanager",
+    "Systems Manager Automation": "systemsmanagerautomation",
+    "Systems Manager Documents": "systemsmanagerdocuments",
+    "Systems Manager Incident Manager": "systemsmanagerincidentmanager",
+    "Systems Manager Inventory": "systemsmanagerinventory",
+    "Systems Manager Maintenance Windows": "systemsmanagermaintenancewindows",
+    "Systems Manager Parameter Store": "systemsmanagerparameterstore",
+    "Systems Manager Patch Manager": "systemsmanagerpatchmanager",
+    "Systems Manager Run Command": "systemsmanagerruncommand",
+    "Systems Manager State Manager": "systemsmanagerstatemanager",
+    "Tape storage": "tapestorage",
+    "TensorFlow on AWS": "tensorflowonaws",
+    "Textract": "textract",
+    "Textract Analyze Lending": "textractanalyzelending",
+    "ThinkBox Deadline": "thinkboxdeadline",
+    "ThinkBox Frost": "thinkboxfrost",
+    "ThinkBox Krakatoa": "thinkboxkrakatoa",
+    "ThinkBox Sequoia": {
+      "category": "mediaservices",
+      "label": "AWS Thinkbox Sequoia"
+    },
+    "ThinkBox Stoke": "thinkboxstoke",
+    "ThinkBox XMesh": "thinkboxxmesh",
+    "Thinkbox Deadline": "thinkboxdeadline",
+    "Thinkbox Draft": {
+      "category": "mediaservices",
+      "label": "AWS Thinkbox Draft"
+    },
+    "Thinkbox Frost": "thinkboxfrost",
+    "Thinkbox Krakatoa": "thinkboxkrakatoa",
+    "Thinkbox Sequoia": {
+      "category": "mediaservices",
+      "label": "AWS Thinkbox Sequoia"
+    },
+    "Thinkbox Stoke": "thinkboxstoke",
+    "Thinkbox XMesh": "thinkboxxmesh",
+    "Timestream": "timestream",
+    "Toolkit": "toolkit",
+    "Tools And SDKs": "toolsandsdks",
+    "Tools and SDKs": "toolsandsdks",
+    "TorchServe": {
+      "category": "artificialintelligence",
+      "label": "TorchServe"
+    },
+    "Traditional server": "server",
+    "Training Certification": "trainingcertification",
+    "Transcribe": "transcribe",
+    "Transfer Family": "transferfamily",
+    "Transit Gateway": "transitgateway",
+    "Translate": "translate",
+    "Trusted Advisor": "trustedadvisor",
+    "Trusted Advisor Checklist": "trustedadvisorchecklist",
+    "Trusted Advisor Checklist Cost": "trustedadvisorchecklistcost",
+    "Trusted Advisor Checklist Fault Tolerant": "trustedadvisorchecklistfaulttolerant",
+    "Trusted Advisor Checklist Performance": "trustedadvisorchecklistperformance",
+    "Trusted Advisor Checklist Security": "trustedadvisorchecklistsecurity",
+    "User": {
+      "builtin": "person",
+      "shape": "user"
+    },
+    "Users": {
+      "builtin": "person",
+      "shape": "users"
+    },
+    "VMware Cloud On AWS": {
+      "category": "compute",
+      "label": "VMware Cloud on AWS"
+    },
+    "VMware Cloud on AWS": {
+      "category": "compute",
+      "label": "VMware Cloud on AWS"
+    },
+    "VPC": "vpc",
+    "VPC Carrier Gateway": "vpccarriergateway",
+    "VPC Customer Gateway": "vpccustomergateway",
+    "VPC Elastic Network Adapter": "vpcelasticnetworkadapter",
+    "VPC Elastic Network Interface": "vpcelasticnetworkinterface",
+    "VPC Endpoints": "vpcendpoints",
+    "VPC Flow Logs": "vpcflowlogs",
+    "VPC Internet Gateway": "vpcinternetgateway",
+    "VPC Lattice": "vpclattice",
+    "VPC NAT Gateway": "vpcnatgateway",
+    "VPC Network Access Analyzer": "vpcnetworkaccessanalyzer",
+    "VPC Network Access Control List": "vpcnetworkaccesscontrollist",
+    "VPC Peering": "vpcpeeringconnection",
+    "VPC Peering Connection": "vpcpeeringconnection",
+    "VPC Reachability Analyzer": "vpcreachabilityanalyzer",
+    "VPC Router": "vpcrouter",
+    "VPC Traffic Mirroring": "vpctrafficmirroring",
+    "VPC VPN Connection": "vpcvpnconnection",
+    "VPC VPN Gateway": "vpcvpngateway",
+    "VPC Virtual private cloud VPC": "vpcvirtualprivatecloud",
+    "VPC subnet private": "privatesubnet",
+    "VPC subnet public": "publicsubnet",
+    "Verified Access": "verifiedaccess",
+    "Verified Permissions": "verifiedpermissions",
+    "Virtual Private Cloud": "vpc",
+    "Virtual private cloud VPC": "vpcvirtualprivatecloud",
+    "WAF": "waf",
+    "WAF Filtering rule": "waffilteringrule",
+    "Wavelength": "wavelength",
+    "Well Architected Tool": "wellarchitectedtool",
+    "Wickr": "wickr",
+    "WorkDocs": "workdocs",
+    "WorkDocs SDK": "workdocssdk",
+    "WorkLink": {
+      "category": "endusercomputing",
+      "label": "Amazon WorkLink"
+    },
+    "WorkMail": "workmail",
+    "WorkSpaces": "workspaces",
+    "WorkSpaces Family": "workspaces",
+    "WorkSpaces Family Amazon WorkSpaces": "workspaces",
+    "WorkSpaces Family Amazon WorkSpaces Core": {
+      "kind": "workspaces",
+      "label": "WorkSpaces Core"
+    },
+    "WorkSpaces Family Amazon WorkSpaces Web": {
+      "category": "endusercomputing",
+      "label": "Amazon WorkSpaces Web"
+    },
+    "WorkSpaces WorkSpaces Web": {
+      "category": "endusercomputing",
+      "label": "Amazon WorkSpaces Web"
+    },
+    "Workspaces": "workspaces",
+    "X Ray": "xray",
+    "rePost": "repost"
+  }
+}

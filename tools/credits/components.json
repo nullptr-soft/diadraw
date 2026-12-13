@@ -1,5 +1,5 @@
 {
-  "$comment": "Third-party code and assets in DiaDraw that do not come from npm: the one hand-kept list of them. tools/gen/credits.mjs adds the npm packages from the lockfiles and writes docs/credits.md (the website's Credits page) and src/host/data/credits.tsv (the About dialogs of every app). Run `node tools/gen/credits.mjs` after changing this file or a dependency. `apps` names where a component ships: cli, gtk, macos, winui, web, desktop, vscode, confluence, confluence-drawio, markdown, node, python, rust, site, or repo (in the repository only, for building or testing); `core` is every build of the C++ core, `native` its native builds and `wasm` its WebAssembly build.",
+  "$comment": "Third-party code and assets in DiaDraw that do not come from npm: the one hand-kept list of them. tools/gen/credits.mjs adds the npm packages from the lockfiles and writes docs/credits.md (the website's Credits page) and src/host/data/credits.tsv (the About dialogs of every app). Run `node tools/gen/credits.mjs` after changing this file or a dependency. `apps` names where a component ships: cli, gtk, macos, winui, web, desktop, vscode, confluence, markdown, node, python, rust, site, or repo (in the repository only, for building or testing); `core` is every build of the C++ core, `native` its native builds and `wasm` its WebAssembly build.",
   "components": [
     {
       "name": "miniz",
@@ -61,19 +61,27 @@
       "license": "Apache-2.0",
       "url": "https://github.com/jgraph/drawio",
       "copyright": "JGraph Ltd",
-      "use": "The drawio-* shape libraries, converted to SVG (assets/drawio, see assets/NOTICE)",
-      "apps": ["gtk", "macos", "winui", "web", "desktop"],
+      "use": "The drawio-* shape libraries, converted to SVG (assets/drawio, see assets/NOTICE), for building and testing; no app ships them",
+      "apps": ["repo"],
       "notes": "draw.io adds a restriction to its stencils: they and their derivatives may not be used in Atlassian products or products distributed through the Atlassian Marketplace without JGraph's written permission. The icon sets of vendors (AWS, Azure, Google Cloud, Cisco and others) stay subject to their owners' trademark and icon terms."
     },
     {
-      "name": "draw.io",
-      "version": "32.7.7",
-      "license": "Apache-2.0",
-      "url": "https://github.com/jgraph/drawio",
-      "copyright": "JGraph Ltd",
-      "use": "The diagram editor that the Confluence draw.io app bundles (with draw.io's LICENSE)",
-      "apps": ["confluence-drawio"],
-      "notes": "The bundled web app includes draw.io's stencils, which carry the Atlassian restriction described under draw.io stencil sets."
+      "name": "AWS architecture icons",
+      "version": "Icon-package_07312026",
+      "license": "AWS's terms for its architecture icons (no licence stated; trademarks of Amazon.com, Inc. or its affiliates)",
+      "url": "https://aws.amazon.com/architecture/icons/",
+      "copyright": "Amazon.com, Inc. or its affiliates",
+      "use": "The aws library's service, resource, category and group icons, as AWS publishes them for diagrams (assets/builtin/aws/NOTICE)",
+      "apps": ["core"]
+    },
+    {
+      "name": "Google Cloud icons",
+      "version": "2025 icon system (guide of May 2026)",
+      "license": "Google's terms for its icons (no licence stated; trademarks of Google LLC)",
+      "url": "https://cloud.google.com/icons",
+      "copyright": "Google LLC",
+      "use": "The gcp library's product and category icons, as Google publishes them for diagrams (assets/builtin/gcp/NOTICE)",
+      "apps": ["core"]
     },
     {
       "name": "Emscripten runtime",

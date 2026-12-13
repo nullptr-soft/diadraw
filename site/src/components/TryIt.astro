@@ -1,6 +1,7 @@
 ---
-// A DiaDraw document as a highlighted code block, with a link that opens it in the web app and,
-// when the Pages build has rendered it (scripts/render-tutorial.mjs), the diagram itself.
+// A DiaDraw document as a highlighted code block (left out with showCode={false}), with a link that
+// opens it in the web app and, when the Pages build has rendered it (scripts/render-tutorial.mjs),
+// the diagram itself.
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Code, LinkButton } from '@astrojs/starlight/components';
@@ -13,9 +14,13 @@ interface Props {
   name: string;
   /** The views to show, in order. */
   views?: string[];
+  /** Whether to show the text above the diagram; a long document shows only the diagram. */
+  showCode?: boolean;
+  /** The button's label key in src/content/i18n; by default the tutorial's "Open this step". */
+  label?: 'diadraw.openStep' | 'diadraw.openDiagram';
 }
 
-const { code, name, views = [] } = Astro.props;
+const { code, name, views = [], showCode = true, label = 'diadraw.openStep' } = Astro.props;
 const href = appUrl(`#${await shareToken(code)}`);
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const images = views
@@ -23,7 +28,7 @@ const images = views
   .filter(({ file }) => existsSync(resolve('public', file)));
 ---
 
-<Code code={code} lang="diadraw" title={`${name}.draw`} />
+{showCode && <Code code={code} lang="diadraw" title={`${name}.draw`} />}
 {
   images.map(({ file, view }) => (
     <figure class="dd-diagram">
@@ -31,7 +36,7 @@ const images = views
     </figure>
   ))
 }
-<LinkButton href={href} variant="secondary" icon="external">{Astro.locals.t('diadraw.openStep')}</LinkButton>
+<LinkButton href={href} variant="secondary" icon="external">{Astro.locals.t(label)}</LinkButton>
 
 <style>
   .dd-diagram {

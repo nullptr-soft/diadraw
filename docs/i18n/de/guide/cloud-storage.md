@@ -4,7 +4,7 @@ DiaDraw öffnet und speichert Diagramme in Google Drive und OneDrive, und zwar i
 
 ## So benutzt du es
 
-- **Web-App:** Die Schaltfläche **Storage…** in der Werkzeugleiste öffnet einen Dialog mit einem Tab für jeden Ort, an dem ein Diagramm liegen kann: **This browser** (der Speicher des Browsers selbst, wie bisher), **Google Drive** und **OneDrive**.
+- **Web-App:** **Storage…** auf der Registerkarte **File** des Menübands öffnet einen Dialog mit einem Tab für jeden Ort, an dem ein Diagramm liegen kann: **This browser** (der Speicher des Browsers selbst, wie bisher), **Google Drive** und **OneDrive**.
 - **macOS, Linux und Windows:** **File › Cloud Storage…** öffnet denselben Dialog mit den Tabs Google Drive und OneDrive (diese Apps speichern Diagramme in Dateien und haben daher keinen Browser-Tab).
 
 In einem Cloud-Tab öffnet **Sign in** die Anmeldeseite des Dienstes (in der Web-App als Pop-up, in den Desktop-Apps in deinem Browser). Nach der Anmeldung listet der Tab deine Diagramme in diesem Dienst auf, das neueste zuerst. In der Liste kannst du:

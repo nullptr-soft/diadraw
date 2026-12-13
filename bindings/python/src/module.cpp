@@ -472,8 +472,6 @@ NB_MODULE(_core, m) {
     }
   });
 
-  m.def("_set_drawio_dir", [](const std::string& dir) { dd::host::set_drawio_dir(dir); }, "dir"_a,
-        "Where draw.io's stencil sets are (the package's own copy); call before anything resolves libraries.");
   m.def("version", [] { return std::string(dd_version()); }, "The version of the DiaDraw core.");
 
   nb::class_<Document>(m, "Document", "A model with an undo history.")

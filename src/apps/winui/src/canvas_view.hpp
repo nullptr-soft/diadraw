@@ -37,6 +37,8 @@ class CanvasView {
   void drag_to(double x, double y, dd::canvas::Modifiers modifiers);
   void release(double x, double y, dd::canvas::Modifiers modifiers);
   void delete_selection();
+  /// Select All (Ctrl+A): every node and line drawn.
+  void select_all();
 
   [[nodiscard]] bool editing() const { return edit_.has_value(); }
   /// Finishes an open inline edit with `text` (for test scripts); false when none is open.

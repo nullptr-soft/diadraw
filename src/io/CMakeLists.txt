@@ -9,12 +9,16 @@ target_sources(diadraw PRIVATE
   src/drawio_uml.cpp
   src/drawio_er.cpp
   src/drawio_bpmn.cpp
+  src/drawio_c4.cpp
+  src/drawio_aws.cpp
+  src/drawio_gcp.cpp
   src/drawio_stencil.cpp
   src/drawio_export.cpp
   src/bpmn_model.cpp
   src/bpmn.cpp
   src/bpmn_export.cpp
   src/structurizr_ir.cpp
+  src/structurizr_deployment.cpp
   src/structurizr_json.cpp
   src/structurizr_dsl.cpp
   src/plantuml/preprocess.cpp
@@ -25,5 +29,7 @@ target_sources(diadraw PRIVATE
   src/plantuml/c4.cpp
   src/plantuml/tree.cpp
   src/plantuml/plantuml.cpp
+  src/gcp_import.cpp
+  src/aws_import.cpp
 )
 target_include_directories(diadraw PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)

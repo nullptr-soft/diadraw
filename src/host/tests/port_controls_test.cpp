@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 
+#include "diadraw/canvas/canvas.hpp"
 #include "diadraw/dsl/patch.hpp"
 #include "host/document.hpp"
 
@@ -61,4 +62,38 @@ TEST(PortControls, AKindBuiltOnPortIsAPortToo) {
   ASSERT_FALSE(refused);
   EXPECT_NE(refused.error().message.find("A port holds nothing"), std::string::npos);
   EXPECT_TRUE(doc.fields("api.s")->port);
+}
+
+// Dragging a line's end onto a port on the canvas attaches it to the port; dropping it back on
+// the port's owner keeps the port.
+TEST(PortControls, DroppingALinesEndOnAPortAttachesItThere) {
+  const std::string source =
+      "model {\n  web = container \"Web\"\n  api = component \"API\" {\n    http = port \"HTTP\"\n  }\n"
+      "  web -> api\n}\n";
+  Document doc(source, "test.draw");
+  auto refreshed = doc.refresh();
+  ASSERT_TRUE(refreshed.render);
+  canvas::Canvas canvas;
+  canvas.show(*refreshed.render);
+  std::string text = source;
+  canvas.callbacks.reconnected = [&](const std::string& id, editor::End end, const std::string& element) {
+    text = applied(text, doc.reconnect(id, end, element));
+  };
+  auto drag_target_to = [&](const std::string& relationship, const std::string& element) {
+    canvas.set_selection({{}, {relationship}});
+    auto end = canvas.end_point(editor::End::Target);
+    auto to = canvas.center_of(element);
+    ASSERT_TRUE(end && to) << relationship << " " << element;
+    canvas.press(end->x, end->y, 1, {});
+    canvas.drag(to->x, to->y, {});
+    canvas.release(to->x, to->y, {});
+  };
+  drag_target_to("web->api", "api.http");
+  EXPECT_NE(text.find("  web -> api.http\n"), std::string::npos) << text;
+  auto again = doc.refresh();
+  ASSERT_TRUE(again.render);
+  canvas.show(*again.render);
+  const std::string on_port = text;
+  drag_target_to("web->api.http", "api");
+  EXPECT_EQ(text, on_port);
 }

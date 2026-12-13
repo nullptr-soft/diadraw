@@ -6,6 +6,7 @@ export default tseslint.config(
   {
     ignores: [
       '**/dist/**',
+      '**/dist-e2e/**',
       '**/node_modules/**',
       '**/.turbo/**',
       '**/coverage/**',
@@ -14,9 +15,6 @@ export default tseslint.config(
       'src/wasm/src/core/diadraw.mjs',
       'src/apps/desktop/src-tauri/target/**',
       'src/apps/confluence/dist-dev/**',
-      'src/apps/confluence-drawio/dist-dev/**',
-      // draw.io, downloaded by src/apps/confluence-drawio/scripts/fetch-drawio.mjs.
-      'src/apps/confluence-drawio/vendor/**',
       // The website's Astro types.
       'site/.astro/**',
     ],
@@ -42,8 +40,6 @@ export default tseslint.config(
       'src/markdown/examples/**',
       'src/apps/confluence/src/**/*.ts',
       'src/apps/confluence/static/**',
-      'src/apps/confluence-drawio/src/**/*.ts',
-      'src/apps/confluence-drawio/static/**',
     ],
     languageOptions: {
       globals: { ...globals.browser },

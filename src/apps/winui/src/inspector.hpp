@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "automation.hpp"
 #include "field_controls.hpp"
 #include "host/document.hpp"
 #include "host/field_editors.hpp"
@@ -97,6 +98,14 @@ class Inspector {
     std::unique_ptr<FieldControl> control;
     /// Under the Facts field: what the item's kind declares (`facts_hint`), hidden when nothing.
     winrt::Microsoft::UI::Xaml::Controls::TextBlock hint{nullptr};
+    /// Under the Facts field: a pop-up for each fact that names an element (fact_pickers).
+    winrt::Microsoft::UI::Xaml::Controls::StackPanel pickers{nullptr};
+  };
+  /// One of those pop-ups: the fact it sets and the element ids its entries stand for.
+  struct FactPopUp {
+    std::string fact;
+    std::vector<std::string> values;
+    winrt::Microsoft::UI::Xaml::Controls::ComboBox choice{nullptr};
   };
   /// The fields of one kind of item, in a panel of their own.
   template <class Fields>
@@ -126,8 +135,15 @@ class Inspector {
 
   [[nodiscard]] static std::string field_text(const Field& field);
   void set_text(Field& field, const std::string& text);
+  /// Shows the pickers a pick left for later (pending_pickers_), if any.
+  void show_pending_pickers();
+  /// Shows the pickers of the element shown under its Facts field, set to what `facts` says.
+  void show_fact_pickers(Field& facts_field, const std::vector<dd::host::FactPicker>& pickers,
+                         const std::string& facts);
+  /// Sets the fact of fact_pop_ups_[index] in the Facts field to its entry `at` and commits.
+  void pick_fact(std::size_t index, int32_t at);
 
-  winrt::Microsoft::UI::Xaml::Controls::StackPanel panel_;
+  winrt::Microsoft::UI::Xaml::Controls::StackPanel panel_ = group_panel();  // a group to UI Automation
   winrt::Microsoft::UI::Xaml::Controls::TextBlock title_;
   Panel<dd::host::ElementFields> element_;
   Panel<dd::host::RelationshipFields> relationship_;
@@ -136,6 +152,16 @@ class Inspector {
   /// Only the multiplicities of the last choices given (set_choices), which show_fields offers
   /// for the line it shows.
   dd::host::FieldChoices choices_;
+  /// The pickers under the element's Facts field, as last built.
+  std::vector<dd::host::FactPicker> pickers_shown_;
+  std::vector<FactPopUp> fact_pop_ups_;
+  /// While a pick commits: the pop-up that picked is still handling its change, so pop-ups whose
+  /// entries changed are rebuilt once it returns, from the last pickers asked for
+  /// (pending_pickers_).
+  bool picking_ = false;
+  std::optional<std::pair<std::vector<dd::host::FactPicker>, std::string>> pending_pickers_;
+  /// Expires with the inspector, so a rebuild queued for later does nothing after it.
+  std::shared_ptr<char> alive_ = std::make_shared<char>();
 };
 
 }  // namespace dd::winui

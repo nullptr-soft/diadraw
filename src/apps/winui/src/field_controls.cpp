@@ -4,9 +4,12 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstddef>
 #include <cstdio>
+#include <iterator>
 
 #include "diadraw/base/text.hpp"
+#include "diadraw/render/svg.hpp"
 #include "host/swatches.hpp"
 #include "painter.hpp"
 
@@ -53,9 +56,9 @@ void set_tip(DependencyObject const& element, const std::string& tip) {
   ToolTipService::SetToolTip(element, winrt::box_value(wide(tip)));
 }
 
-/// A small borderless button showing `symbol`, named `tip` for the tooltip and screen readers.
-void style_icon_button(Button const& button, Symbol symbol, const std::string& tip) {
-  button.Content(SymbolIcon(symbol));
+/// A small borderless button, named `tip` for the tooltip and screen readers; its content is set
+/// by the caller.
+void style_flat_button(Button const& button, const std::string& tip) {
   button.Background(brush(kTransparent));
   button.BorderThickness(ThicknessHelper::FromUniformLength(0));
   button.Padding(ThicknessHelper::FromUniformLength(4));
@@ -64,6 +67,12 @@ void style_icon_button(Button const& button, Symbol symbol, const std::string& t
   button.VerticalAlignment(VerticalAlignment::Center);
   set_tip(button, tip);
   AutomationProperties::SetName(button, wide(tip));
+}
+
+/// A small borderless button showing `symbol`, named `tip` for the tooltip and screen readers.
+void style_icon_button(Button const& button, Symbol symbol, const std::string& tip) {
+  button.Content(SymbolIcon(symbol));
+  style_flat_button(button, tip);
 }
 
 Button icon_button(Symbol symbol, const std::string& tip) {
@@ -775,7 +784,7 @@ StyleEditor::StyleEditor(dd::StyleTarget target) : target_(target) {
   clear_.Click([this](IInspectable const&, RoutedEventArgs const&) { apply(""); });
   place(clear_, 0, 2);
 
-  card_.Child(grid);
+  card_.Children().Append(grid);
   show();
 }
 
@@ -872,6 +881,269 @@ bool StyleEditor::set_key(const std::string& key, const std::string& value) {
     return true;
   }
   return false;
+}
+
+// ── StyleBlocks ──────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+/// What a closed block shows of its keys.
+winrt::hstring summary_of(const std::string& style) { return style.empty() ? L"no keys yet" : wide(style); }
+
+}  // namespace
+
+StyleBlocks::StyleBlocks() {
+  set_root(panel_);
+  panel_.Spacing(4);
+  list_.Spacing(6);
+  panel_.Children().Append(list_);
+  Button add;
+  add.Content(winrt::box_value(L"Add style block"));
+  add.HorizontalAlignment(HorizontalAlignment::Left);
+  add.Click([this](IInspectable const&, RoutedEventArgs const&) {
+    rows_.push_back({"", ""});
+    open_.push_back(true);
+    rebuild();
+    blocks_.back().selector->entry().Focus(FocusState::Programmatic);
+  });
+  panel_.Children().Append(add);
+}
+
+void StyleBlocks::set_selectors(const std::vector<std::string>& selectors) {
+  std::vector<dd::host::Choice> choices;
+  choices.reserve(selectors.size());
+  for (const auto& s : selectors) choices.push_back({s, s, ""});
+  if (choices == selectors_) return;
+  selectors_ = std::move(choices);
+  for (auto& b : blocks_) b.selector->set_choices(selectors_);
+}
+
+void StyleBlocks::show_text(const std::string& text, bool keep_typing) {
+  if (keep_typing && editing()) return;
+  // Blocks just added and without a selector yet are not in the text: keep them while they are.
+  const bool pending =
+      std::ranges::any_of(rows_, [](const auto& r) { return dd::trim(r.selector).empty(); });
+  auto rows = dd::host::block_rows(text);
+  const bool same_shape = blocks_.size() == rows_.size() &&
+                          std::ranges::equal(rows, rows_, [](const auto& a, const auto& b) { return a.selector == b.selector; });
+  text_ = text;
+  if (!same_shape && pending && text == dd::host::block_text(rows_)) return;
+  rows_ = std::move(rows);
+  open_.resize(rows_.size(), false);
+  if (same_shape)
+    refresh();
+  else
+    rebuild();
+}
+
+void StyleBlocks::refresh() {
+  for (std::size_t i = 0; i < rows_.size(); ++i) {
+    auto& b = blocks_[i];
+    if (!b.selector->editing()) b.selector->show_text(rows_[i].selector, false);
+    b.summary.Text(summary_of(rows_[i].style));
+    if (b.editor) b.editor->show_text(rows_[i].style, true);
+  }
+}
+
+void StyleBlocks::rebuild() {
+  if (rebuilding_) return;
+  rebuilding_ = true;  // a box removed below may report losing the focus
+  list_.Children().Clear();
+  // The blocks replaced live until the event being handled is over: it may be one of theirs (a
+  // selector picked from its list, a key changed in its editor) that led here.
+  if (retired_.empty()) later([this] { retired_.clear(); });
+  std::move(blocks_.begin(), blocks_.end(), std::back_inserter(retired_));
+  blocks_.clear();
+  open_.resize(rows_.size(), false);
+  for (std::size_t i = 0; i < rows_.size(); ++i) {
+    Grid head;
+    ColumnDefinition toggle_column, selector_column, remove_column;
+    toggle_column.Width(GridLengthHelper::Auto());
+    selector_column.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+    remove_column.Width(GridLengthHelper::Auto());
+    head.ColumnDefinitions().Append(toggle_column);
+    head.ColumnDefinitions().Append(selector_column);
+    head.ColumnDefinitions().Append(remove_column);
+    head.ColumnSpacing(2);
+    Button toggle;
+    style_flat_button(toggle, "Edit this block's keys");
+    FontIcon chevron;  // Segoe Fluent Icons' ChevronDown and ChevronRight
+    chevron.Glyph(open_[i] ? L"\uE70D" : L"\uE76C");
+    chevron.FontSize(12);
+    toggle.Content(chevron);
+    // After this handler: rebuilding replaces the button.
+    toggle.Click([this, i](IInspectable const&, RoutedEventArgs const&) {
+      later([this, i] {
+        if (i >= open_.size()) return;
+        open_[i] = !open_[i];
+        rebuild();
+      });
+    });
+    Grid::SetColumn(toggle, 0);
+    head.Children().Append(toggle);
+    Block block;
+    block.selector = std::make_unique<ChoiceEntry>();
+    auto& selector = *block.selector;
+    selector.set_choices(selectors_);
+    selector.show_text(rows_[i].selector, false);
+    auto entry = selector.entry();
+    entry.PlaceholderText(L"container, tag \"external\", relationship");
+    entry.FontFamily(Media::FontFamily(L"Consolas"));
+    entry.MinWidth(0);
+    selector.changed = [this, i] { selector_typed(i); };  // picked from the list
+    // Escape puts the selector back; the handler finds the box through `blocks_`.
+    on_keys(entry, [this, i] { selector_typed(i); },
+            [this, i] {
+              if (i < rows_.size() && i < blocks_.size()) blocks_[i].selector->entry().Text(wide(rows_[i].selector));
+            });
+    on_leaving(entry, [this, i] { selector_typed(i); });
+    Grid::SetColumn(selector.root(), 1);
+    head.Children().Append(selector.root());
+    auto remove = icon_button(Symbol::Remove, "Remove this style block");
+    remove.Click([this, i](IInspectable const&, RoutedEventArgs const&) {
+      later([this, i] {
+        if (i >= rows_.size()) return;
+        rows_.erase(rows_.begin() + static_cast<std::ptrdiff_t>(i));
+        open_.erase(open_.begin() + static_cast<std::ptrdiff_t>(i));
+        rebuild();
+        commit_rows();
+      });
+    });
+    Grid::SetColumn(remove, 2);
+    head.Children().Append(remove);
+    list_.Children().Append(head);
+
+    block.summary = TextBlock();
+    block.summary.Text(summary_of(rows_[i].style));
+    block.summary.FontFamily(Media::FontFamily(L"Consolas"));
+    block.summary.FontSize(11);
+    block.summary.Opacity(0.6);
+    block.summary.TextTrimming(TextTrimming::CharacterEllipsis);
+    block.summary.Margin(ThicknessHelper::FromLengths(28, 0, 0, 0));
+    block.summary.Visibility(open_[i] ? Visibility::Collapsed : Visibility::Visible);
+    list_.Children().Append(block.summary);
+    if (open_[i]) {
+      block.editor = std::make_unique<StyleEditor>(dd::host::selector_target(rows_[i].selector));
+      block.editor->show_text(rows_[i].style, false);
+      block.editor->root().Margin(ThicknessHelper::FromLengths(12, 0, 0, 0));
+      // The editor that changed: the handler is the editor's own, so it dies with it.
+      block.editor->changed = [this, i, editor = block.editor.get()] {
+        if (rebuilding_ || i >= rows_.size() || i >= blocks_.size() || blocks_[i].editor.get() != editor) return;
+        rows_[i].style = editor->text();
+        blocks_[i].summary.Text(summary_of(rows_[i].style));
+        commit_rows();
+      };
+      list_.Children().Append(block.editor->root());
+    }
+    blocks_.push_back(std::move(block));
+  }
+  rebuilding_ = false;
+}
+
+void StyleBlocks::selector_typed(std::size_t i) {
+  if (rebuilding_ || i >= rows_.size() || i >= blocks_.size()) return;
+  std::string typed(dd::trim(blocks_[i].selector->text()));
+  if (typed == rows_[i].selector) return;
+  bool retarget = dd::host::selector_target(typed) != dd::host::selector_target(rows_[i].selector);
+  rows_[i].selector = typed;
+  // An editor for elements does not fit a relationship block, and the other way round.
+  if (retarget && open_[i]) later([this] { rebuild(); });
+  commit_rows();
+}
+
+void StyleBlocks::commit_rows() {
+  if (rebuilding_) return;  // a box removed while the blocks are rebuilt may report losing the focus
+  std::string text = dd::host::block_text(rows_);
+  if (text == text_) return;
+  text_ = std::move(text);
+  notify();
+}
+
+// ── ThemeKeys ────────────────────────────────────────────────────────────────────────────────
+
+ThemeKeys::ThemeKeys() {
+  set_root(panel_);
+  panel_.Children().Append(grid_);
+  ColumnDefinition labels, fields;
+  labels.Width(GridLengthHelper::Auto());
+  fields.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+  grid_.ColumnDefinitions().Append(labels);
+  grid_.ColumnDefinitions().Append(fields);
+  grid_.ColumnSpacing(8);
+  grid_.RowSpacing(4);
+  const auto& keys = dd::theme_keys();
+  colors_.reserve(keys.size());
+  entries_.reserve(keys.size());
+  for (std::size_t i = 0; i < keys.size(); ++i) {
+    const std::string& key = keys[i];
+    RowDefinition row;
+    row.Height(GridLengthHelper::Auto());
+    grid_.RowDefinitions().Append(row);
+    TextBlock label;
+    label.Text(wide(key));
+    label.Opacity(0.7);
+    label.HorizontalAlignment(HorizontalAlignment::Right);
+    label.VerticalAlignment(VerticalAlignment::Center);
+    Grid::SetRow(label, static_cast<int32_t>(i));
+    grid_.Children().Append(label);
+    FrameworkElement widget{nullptr};
+    if (dd::host::is_color_key(key)) {
+      auto color = std::make_unique<ColorField>();
+      color->changed = [this, &key, field = color.get()] { set(key, field->text()); };
+      widget = color->root();
+      widget.HorizontalAlignment(HorizontalAlignment::Left);
+      colors_.push_back(std::move(color));
+      entries_.push_back(TextBox{nullptr});
+    } else {
+      TextBox entry;
+      entry.PlaceholderText(L"the base theme's");
+      entry.MinWidth(0);
+      // The handlers find the box through `entries_`: one holding the box would keep it alive.
+      auto typed = [this, &key, i] { set(key, text_of(entries_[i])); };
+      on_keys(entry, typed, [this] { show_text(text_, false); });  // Escape puts the keys back
+      on_leaving(entry, typed);
+      widget = entry;
+      colors_.push_back(nullptr);
+      entries_.push_back(entry);
+    }
+    AutomationProperties::SetName(widget, wide(key));
+    Grid::SetRow(widget, static_cast<int32_t>(i));
+    Grid::SetColumn(widget, 1);
+    grid_.Children().Append(widget);
+  }
+}
+
+void ThemeKeys::show_text(const std::string& text, bool keep_typing) {
+  text_ = text;
+  auto rows = dd::host::property_rows(text);
+  const auto& keys = dd::theme_keys();
+  for (std::size_t i = 0; i < keys.size(); ++i) {
+    std::string value;
+    for (const auto& [k, v] : rows)
+      if (k == keys[i]) value = v;
+    if (colors_[i])
+      colors_[i]->show_text(value, false);
+    else if (!(keep_typing && has_focus_within(entries_[i])))
+      entries_[i].Text(wide(value));
+  }
+}
+
+void ThemeKeys::set(const std::string& key, const std::string& value) {
+  auto rows = dd::host::property_rows(text_);
+  std::string v(dd::trim(value));
+  auto at = std::find_if(rows.begin(), rows.end(), [&](const auto& r) { return r.first == key; });
+  if (v.empty()) {
+    if (at == rows.end()) return;
+    rows.erase(at);
+  } else if (at != rows.end()) {
+    at->second = v;
+  } else {
+    rows.emplace_back(key, v);
+  }
+  std::string text = dd::host::property_text(rows);
+  if (text == text_) return;
+  text_ = std::move(text);
+  notify();
 }
 
 }  // namespace dd::winui

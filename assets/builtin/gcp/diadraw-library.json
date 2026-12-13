@@ -1,0 +1,2262 @@
+{
+  "name": "gcp",
+  "version": "1.0.0",
+  "description": "Google Cloud's products as kinds, drawn with Google's product and category icons, its boundaries (project, region, zone, subnetwork, instance group, pod) and a theme with Google's line and zone colours.",
+  "license": "LicenseRef-Google-Cloud-Icons",
+  "author": "DiaDraw; icons by Google",
+  "source": { "kind": "other", "url": "https://cloud.google.com/icons" },
+  "kinds": {
+    "aitestingagent": {
+      "kind": "component",
+      "label": "AI Testing agent",
+      "kindLabel": true,
+      "category": "AI Applications & Agents",
+      "keywords": ["google cloud", "ai applications & agents"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_agents" }] }
+    },
+    "automotiveaiagent": {
+      "kind": "component",
+      "label": "Automotive AI agent",
+      "kindLabel": true,
+      "category": "AI Applications & Agents",
+      "keywords": ["google cloud", "ai applications & agents"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_agents" }] }
+    },
+    "codedocumentationagent": {
+      "kind": "component",
+      "label": "Code Documentation agent",
+      "kindLabel": true,
+      "category": "AI Applications & Agents",
+      "keywords": ["google cloud", "ai applications & agents"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_agents" }] }
+    },
+    "deepresearchagent": {
+      "kind": "component",
+      "label": "Deep Research agent",
+      "kindLabel": true,
+      "category": "AI Applications & Agents",
+      "keywords": ["google cloud", "ai applications & agents"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_agents" }] }
+    },
+    "foodorderingaiagent": {
+      "kind": "component",
+      "label": "Food ordering AI agent",
+      "kindLabel": true,
+      "category": "AI Applications & Agents",
+      "keywords": ["google cloud", "ai applications & agents"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_agents" }] }
+    },
+    "ideagenerationagent": {
+      "kind": "component",
+      "label": "Idea Generation agent",
+      "kindLabel": true,
+      "category": "AI Applications & Agents",
+      "keywords": ["google cloud", "ai applications & agents"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_agents" }] }
+    },
+    "customerengagementsuite": {
+      "kind": "component",
+      "label": "Customer Engagement Suite",
+      "kindLabel": true,
+      "category": "AI Applications & Agents",
+      "keywords": ["google cloud", "ai applications & agents"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_agents" }] }
+    },
+    "conversationalagents": {
+      "kind": "component",
+      "label": "Conversational Agents",
+      "kindLabel": true,
+      "category": "AI Applications & Agents",
+      "keywords": ["google cloud", "ai applications & agents"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_agents" }] }
+    },
+    "conversationalinsights": {
+      "kind": "component",
+      "label": "Conversational Insights",
+      "kindLabel": true,
+      "category": "AI Applications & Agents",
+      "keywords": ["google cloud", "ai applications & agents"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_agents" }] }
+    },
+    "contactcenterasaservice": {
+      "kind": "component",
+      "label": "Contact Center as a Service",
+      "kindLabel": true,
+      "category": "AI Applications & Agents",
+      "keywords": ["google cloud", "ai applications & agents"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_agents" }] }
+    },
+    "advancedagentmodeling": {
+      "kind": "component",
+      "label": "Advanced Agent Modeling",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "agentassist": {
+      "kind": "component",
+      "label": "Agent Assist",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "aihub": {
+      "kind": "component",
+      "label": "AI Hub",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "aihypercomputer": {
+      "kind": "container",
+      "label": "AI Hypercomputer",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_aihypercomputer" }] }
+    },
+    "aiplatform": {
+      "kind": "component",
+      "label": "AI Platform",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "aiplatformunified": {
+      "kind": "component",
+      "label": "AI Platform Unified",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "automl": {
+      "kind": "component",
+      "label": "AutoML",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "automlnaturallanguage": {
+      "kind": "component",
+      "label": "AutoML Natural Language",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "automltables": {
+      "kind": "component",
+      "label": "AutoML Tables",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "automltranslation": {
+      "kind": "component",
+      "label": "AutoML Translation",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "automlvideointelligence": {
+      "kind": "component",
+      "label": "AutoML Video Intelligence",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "automlvision": {
+      "kind": "component",
+      "label": "AutoML Vision",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "cloudgpu": {
+      "kind": "component",
+      "label": "Cloud GPU",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "cloudhealthcareapi": {
+      "kind": "component",
+      "label": "Cloud Healthcare API",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "cloudnaturallanguageapi": {
+      "kind": "component",
+      "label": "Cloud Natural Language API",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "cloudoptimizationai": {
+      "kind": "component",
+      "label": "Cloud Optimization AI",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "fleetrouting": {
+      "kind": "component",
+      "label": "Cloud Optimization AI Fleet Routing API",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning", "fleet routing"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "cloudtpu": {
+      "kind": "component",
+      "label": "Cloud TPU",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "cloudtranslationapi": {
+      "kind": "component",
+      "label": "Cloud Translation API",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "cloudvisionapi": {
+      "kind": "component",
+      "label": "Cloud Vision API",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "datalabeling": {
+      "kind": "component",
+      "label": "Data Labeling",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "dialogflowes": {
+      "kind": "component",
+      "label": "Dialogflow ES",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "documentai": {
+      "kind": "component",
+      "label": "Document AI",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "genomics": {
+      "kind": "component",
+      "label": "Genomics",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "healthcarenlpapi": {
+      "kind": "component",
+      "label": "Healthcare NLP API",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "mediatranslationapi": {
+      "kind": "component",
+      "label": "Media Translation API",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "recommendationsai": {
+      "kind": "component",
+      "label": "Recommendations AI",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "speechtotext": {
+      "kind": "component",
+      "label": "Speech to Text",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "tensorflowenterprise": {
+      "kind": "component",
+      "label": "Tensorflow Enterprise",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "texttospeech": {
+      "kind": "component",
+      "label": "Text To Speech",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "visualinspectionai": {
+      "kind": "component",
+      "label": "Visual Inspection AI",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_aiml" }] }
+    },
+    "vertexai": {
+      "kind": "container",
+      "label": "Vertex AI",
+      "kindLabel": true,
+      "category": "AI and Machine Learning",
+      "keywords": ["google cloud", "ai and machine learning"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_vertexai" }] }
+    },
+    "looker": {
+      "kind": "component",
+      "label": "Looker",
+      "kindLabel": true,
+      "category": "Business Intelligence",
+      "keywords": ["google cloud", "business intelligence"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_looker" }] }
+    },
+    "lookerstudio": {
+      "kind": "component",
+      "label": "Looker Studio",
+      "kindLabel": true,
+      "category": "Business Intelligence",
+      "keywords": ["google cloud", "business intelligence"],
+      "width": 48,
+      "height": 48,
+      "drawing": {
+        "width": 512,
+        "height": 512,
+        "layers": [{ "part": "icon_businessintelligence" }]
+      }
+    },
+    "lookerstudiopro": {
+      "kind": "component",
+      "label": "Looker Studio Pro",
+      "kindLabel": true,
+      "category": "Business Intelligence",
+      "keywords": ["google cloud", "business intelligence"],
+      "width": 48,
+      "height": 48,
+      "drawing": {
+        "width": 512,
+        "height": 512,
+        "layers": [{ "part": "icon_businessintelligence" }]
+      }
+    },
+    "workspace": {
+      "kind": "component",
+      "label": "Google Workspace",
+      "kindLabel": true,
+      "category": "Collaboration",
+      "keywords": ["google cloud", "collaboration"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_collaboration" }] }
+    },
+    "batch": {
+      "kind": "container",
+      "label": "Batch",
+      "kindLabel": true,
+      "category": "Compute",
+      "keywords": ["google cloud", "compute"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_compute" }] }
+    },
+    "computeengine": {
+      "kind": "container",
+      "label": "Compute Engine",
+      "kindLabel": true,
+      "category": "Compute",
+      "keywords": ["google cloud", "compute", "gce", "vm", "virtual machine"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_computeengine" }] }
+    },
+    "containeroptimizedos": {
+      "kind": "component",
+      "label": "Container Optimized OS",
+      "kindLabel": true,
+      "category": "Compute",
+      "keywords": ["google cloud", "compute"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_compute" }] }
+    },
+    "gcesystemsmanagement": {
+      "kind": "component",
+      "label": "GCE Systems Management",
+      "kindLabel": true,
+      "category": "Compute",
+      "keywords": ["google cloud", "compute"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_compute" }] }
+    },
+    "migratetovirtualmachines": {
+      "kind": "component",
+      "label": "Migrate To Virtual Machines",
+      "kindLabel": true,
+      "category": "Compute",
+      "keywords": ["google cloud", "compute"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_compute" }] }
+    },
+    "osconfigmanagement": {
+      "kind": "component",
+      "label": "OS Config Management",
+      "kindLabel": true,
+      "category": "Compute",
+      "keywords": ["google cloud", "compute"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_compute" }] }
+    },
+    "osinventorymanagement": {
+      "kind": "component",
+      "label": "OS Inventory Management",
+      "kindLabel": true,
+      "category": "Compute",
+      "keywords": ["google cloud", "compute"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_compute" }] }
+    },
+    "ospatchmanagement": {
+      "kind": "component",
+      "label": "OS Patch Management",
+      "kindLabel": true,
+      "category": "Compute",
+      "keywords": ["google cloud", "compute"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_compute" }] }
+    },
+    "vmwareengine": {
+      "kind": "container",
+      "label": "VMware Engine",
+      "kindLabel": true,
+      "category": "Compute",
+      "keywords": ["google cloud", "compute"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_compute" }] }
+    },
+    "backupforgke": {
+      "kind": "component",
+      "label": "Backup for GKE",
+      "kindLabel": true,
+      "category": "Containers",
+      "keywords": ["google cloud", "containers"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_containers" }] }
+    },
+    "gke": {
+      "kind": "container",
+      "label": "Google Kubernetes Engine",
+      "kindLabel": true,
+      "category": "Containers",
+      "keywords": ["google cloud", "containers", "kubernetes", "gke"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_gke" }] }
+    },
+    "knativeserving": {
+      "kind": "container",
+      "label": "Knative serving",
+      "kindLabel": true,
+      "category": "Containers",
+      "keywords": ["google cloud", "containers"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_containers" }] }
+    },
+    "migratetocontainers": {
+      "kind": "component",
+      "label": "Migrate To Containers",
+      "kindLabel": true,
+      "category": "Containers",
+      "keywords": ["google cloud", "containers"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_containers" }] }
+    },
+    "analyticshub": {
+      "kind": "component",
+      "label": "Analytics Hub",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "biglake": {
+      "kind": "database",
+      "label": "BigLake",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "bigquery": {
+      "kind": "database",
+      "label": "BigQuery",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics", "warehouse", "sql"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_bigquery" }] }
+    },
+    "bigqueryfunctions": {
+      "kind": "component",
+      "label": "BigQuery Functions",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "bigqueryomni": {
+      "kind": "database",
+      "label": "BigQuery Omni",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "cloudcomposer": {
+      "kind": "container",
+      "label": "Cloud Composer",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "clouddatafusion": {
+      "kind": "component",
+      "label": "Cloud Data Fusion",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "datacatalog": {
+      "kind": "component",
+      "label": "Data Catalog",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "datalayers": {
+      "kind": "component",
+      "label": "Data Layers",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "datalosspreventionapi": {
+      "kind": "component",
+      "label": "Data Loss Prevention API",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "dataflow": {
+      "kind": "container",
+      "label": "Dataflow",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "dataplex": {
+      "kind": "component",
+      "label": "Dataplex",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "datapol": {
+      "kind": "component",
+      "label": "Datapol",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "dataprep": {
+      "kind": "component",
+      "label": "Dataprep",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "dataproc": {
+      "kind": "container",
+      "label": "Dataproc",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "dataprocmetastore": {
+      "kind": "component",
+      "label": "Dataproc Metastore",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "datashare": {
+      "kind": "component",
+      "label": "Datashare",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "datastream": {
+      "kind": "component",
+      "label": "Datastream",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "pubsub": {
+      "kind": "queue",
+      "label": "Pub/Sub",
+      "kindLabel": true,
+      "category": "Data Analytics",
+      "keywords": ["google cloud", "data analytics", "pub/sub", "messaging", "topic"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_dataanalytics" }] }
+    },
+    "alloydb": {
+      "kind": "database",
+      "label": "AlloyDB",
+      "kindLabel": true,
+      "category": "Databases",
+      "keywords": ["google cloud", "databases"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_alloydb" }] }
+    },
+    "alloydbomni": {
+      "kind": "database",
+      "label": "AlloyDB Omni",
+      "kindLabel": true,
+      "category": "Databases",
+      "keywords": ["google cloud", "databases"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_databases" }] }
+    },
+    "baremetalsolution": {
+      "kind": "container",
+      "label": "Bare Metal Solution",
+      "kindLabel": true,
+      "category": "Databases",
+      "keywords": ["google cloud", "databases"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_databases" }] }
+    },
+    "bigtable": {
+      "kind": "database",
+      "label": "Bigtable",
+      "kindLabel": true,
+      "category": "Databases",
+      "keywords": ["google cloud", "databases"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_databases" }] }
+    },
+    "cloudsql": {
+      "kind": "database",
+      "label": "Cloud SQL",
+      "kindLabel": true,
+      "category": "Databases",
+      "keywords": ["google cloud", "databases", "mysql", "postgresql", "sql server"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_cloudsql" }] }
+    },
+    "databasecenter": {
+      "kind": "component",
+      "label": "Database Center",
+      "kindLabel": true,
+      "category": "Databases",
+      "keywords": ["google cloud", "databases"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_databases" }] }
+    },
+    "databasemigrationservice": {
+      "kind": "component",
+      "label": "Database Migration Service",
+      "kindLabel": true,
+      "category": "Databases",
+      "keywords": ["google cloud", "databases"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_databases" }] }
+    },
+    "datastore": {
+      "kind": "database",
+      "label": "Datastore",
+      "kindLabel": true,
+      "category": "Databases",
+      "keywords": ["google cloud", "databases"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_databases" }] }
+    },
+    "firestore": {
+      "kind": "database",
+      "label": "Firestore",
+      "kindLabel": true,
+      "category": "Databases",
+      "keywords": ["google cloud", "databases"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_databases" }] }
+    },
+    "memorystore": {
+      "kind": "database",
+      "label": "Memorystore",
+      "kindLabel": true,
+      "category": "Databases",
+      "keywords": ["google cloud", "databases", "redis", "memcached"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_databases" }] }
+    },
+    "spanner": {
+      "kind": "database",
+      "label": "Spanner",
+      "kindLabel": true,
+      "category": "Databases",
+      "keywords": ["google cloud", "databases", "sql"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_spanner" }] }
+    },
+    "cloudcode": {
+      "kind": "component",
+      "label": "Cloud Code",
+      "kindLabel": true,
+      "category": "Developer Tools",
+      "keywords": ["google cloud", "developer tools"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_developertools" }] }
+    },
+    "clouddeploymentmanager": {
+      "kind": "component",
+      "label": "Cloud Deployment Manager",
+      "kindLabel": true,
+      "category": "Developer Tools",
+      "keywords": ["google cloud", "developer tools"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_developertools" }] }
+    },
+    "cloudscheduler": {
+      "kind": "component",
+      "label": "Cloud Scheduler",
+      "kindLabel": true,
+      "category": "Developer Tools",
+      "keywords": ["google cloud", "developer tools"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_developertools" }] }
+    },
+    "cloudshell": {
+      "kind": "component",
+      "label": "Cloud Shell",
+      "kindLabel": true,
+      "category": "Developer Tools",
+      "keywords": ["google cloud", "developer tools"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_developertools" }] }
+    },
+    "cloudtasks": {
+      "kind": "queue",
+      "label": "Cloud Tasks",
+      "kindLabel": true,
+      "category": "Developer Tools",
+      "keywords": ["google cloud", "developer tools"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_developertools" }] }
+    },
+    "cloudworkstations": {
+      "kind": "container",
+      "label": "Cloud Workstations",
+      "kindLabel": true,
+      "category": "Developer Tools",
+      "keywords": ["google cloud", "developer tools"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_developertools" }] }
+    },
+    "runtimeconfig": {
+      "kind": "component",
+      "label": "Runtime Config",
+      "kindLabel": true,
+      "category": "Developer Tools",
+      "keywords": ["google cloud", "developer tools"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_developertools" }] }
+    },
+    "servicecatalog": {
+      "kind": "component",
+      "label": "Service Catalog",
+      "kindLabel": true,
+      "category": "Developer Tools",
+      "keywords": ["google cloud", "developer tools"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_developertools" }] }
+    },
+    "toolsforpowershell": {
+      "kind": "component",
+      "label": "Tools For Powershell",
+      "kindLabel": true,
+      "category": "Developer Tools",
+      "keywords": ["google cloud", "developer tools"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_developertools" }] }
+    },
+    "artifactregistry": {
+      "kind": "database",
+      "label": "Artifact Registry",
+      "kindLabel": true,
+      "category": "DevOps",
+      "keywords": ["google cloud", "devops"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_devops" }] }
+    },
+    "cloudbuild": {
+      "kind": "component",
+      "label": "Cloud Build",
+      "kindLabel": true,
+      "category": "DevOps",
+      "keywords": ["google cloud", "devops"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_devops" }] }
+    },
+    "clouddeploy": {
+      "kind": "component",
+      "label": "Cloud Deploy",
+      "kindLabel": true,
+      "category": "DevOps",
+      "keywords": ["google cloud", "devops"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_devops" }] }
+    },
+    "containerregistry": {
+      "kind": "database",
+      "label": "Container Registry",
+      "kindLabel": true,
+      "category": "DevOps",
+      "keywords": ["google cloud", "devops"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_devops" }] }
+    },
+    "anthos": {
+      "kind": "container",
+      "label": "Anthos",
+      "kindLabel": true,
+      "category": "Hybrid and Multicloud",
+      "keywords": ["google cloud", "hybrid and multicloud"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_anthos" }] }
+    },
+    "distributedcloud": {
+      "kind": "container",
+      "label": "Google Distributed Cloud",
+      "kindLabel": true,
+      "category": "Hybrid and Multicloud",
+      "keywords": ["google cloud", "hybrid and multicloud"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_distributedcloud" }] }
+    },
+    "advancedapisecurity": {
+      "kind": "component",
+      "label": "Advanced API Security",
+      "kindLabel": true,
+      "category": "Integration Services",
+      "keywords": ["google cloud", "integration services"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_integrationservices" }] }
+    },
+    "apianalytics": {
+      "kind": "component",
+      "label": "API Analytics",
+      "kindLabel": true,
+      "category": "Integration Services",
+      "keywords": ["google cloud", "integration services"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_integrationservices" }] }
+    },
+    "apigee": {
+      "kind": "component",
+      "label": "Apigee",
+      "kindLabel": true,
+      "category": "Integration Services",
+      "keywords": ["google cloud", "integration services"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_apigee" }] }
+    },
+    "applicationintegration": {
+      "kind": "component",
+      "label": "Application Integration",
+      "kindLabel": true,
+      "category": "Integration Services",
+      "keywords": ["google cloud", "integration services"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_integrationservices" }] }
+    },
+    "cloudapigateway": {
+      "kind": "component",
+      "label": "Cloud API Gateway",
+      "kindLabel": true,
+      "category": "Integration Services",
+      "keywords": ["google cloud", "integration services"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_integrationservices" }] }
+    },
+    "cloudapis": {
+      "kind": "component",
+      "label": "Cloud APIs",
+      "kindLabel": true,
+      "category": "Integration Services",
+      "keywords": ["google cloud", "integration services"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_integrationservices" }] }
+    },
+    "cloudendpoints": {
+      "kind": "component",
+      "label": "Cloud Endpoints",
+      "kindLabel": true,
+      "category": "Integration Services",
+      "keywords": ["google cloud", "integration services"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_integrationservices" }] }
+    },
+    "connectors": {
+      "kind": "component",
+      "label": "Connectors",
+      "kindLabel": true,
+      "category": "Integration Services",
+      "keywords": ["google cloud", "integration services"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_integrationservices" }] }
+    },
+    "developerportal": {
+      "kind": "component",
+      "label": "Developer Portal",
+      "kindLabel": true,
+      "category": "Integration Services",
+      "keywords": ["google cloud", "integration services"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_integrationservices" }] }
+    },
+    "eventarc": {
+      "kind": "component",
+      "label": "Eventarc",
+      "kindLabel": true,
+      "category": "Integration Services",
+      "keywords": ["google cloud", "integration services"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_integrationservices" }] }
+    },
+    "workflows": {
+      "kind": "container",
+      "label": "Workflows",
+      "kindLabel": true,
+      "category": "Integration Services",
+      "keywords": ["google cloud", "integration services"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_integrationservices" }] }
+    },
+    "carbonfootprint": {
+      "kind": "component",
+      "label": "Carbon Footprint",
+      "kindLabel": true,
+      "category": "Management Tools",
+      "keywords": ["google cloud", "management tools"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_managementtools" }] }
+    },
+    "producerportal": {
+      "kind": "component",
+      "label": "Producer Portal",
+      "kindLabel": true,
+      "category": "Management Tools",
+      "keywords": ["google cloud", "management tools"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_managementtools" }] }
+    },
+    "earthengine": {
+      "kind": "component",
+      "label": "Earth Engine",
+      "kindLabel": true,
+      "category": "Maps and Geospatial",
+      "keywords": ["google cloud", "maps and geospatial"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_mapsgeospatial" }] }
+    },
+    "earth": {
+      "kind": "component",
+      "label": "Google Earth",
+      "kindLabel": true,
+      "category": "Maps and Geospatial",
+      "keywords": ["google cloud", "maps and geospatial"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_mapsgeospatial" }] }
+    },
+    "mapsplatform": {
+      "kind": "component",
+      "label": "Google Maps Platform",
+      "kindLabel": true,
+      "category": "Maps and Geospatial",
+      "keywords": ["google cloud", "maps and geospatial"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_mapsgeospatial" }] }
+    },
+    "marketplace": {
+      "kind": "component",
+      "label": "Google Cloud Marketplace",
+      "kindLabel": true,
+      "category": "Google Cloud Marketplace",
+      "keywords": ["google cloud", "google cloud marketplace"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_marketplace" }] }
+    },
+    "migrateforcomputeengine": {
+      "kind": "component",
+      "label": "Migrate For Compute Engine",
+      "kindLabel": true,
+      "category": "Migration",
+      "keywords": ["google cloud", "migration"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_migration" }] }
+    },
+    "transferappliance": {
+      "kind": "component",
+      "label": "Transfer Appliance",
+      "kindLabel": true,
+      "category": "Migration",
+      "keywords": ["google cloud", "migration"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_migration" }] }
+    },
+    "cloudarmor": {
+      "kind": "component",
+      "label": "Cloud Armor",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "cloudcdn": {
+      "kind": "component",
+      "label": "Cloud CDN",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "clouddns": {
+      "kind": "component",
+      "label": "Cloud DNS",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "clouddomains": {
+      "kind": "component",
+      "label": "Cloud Domains",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "cloudfirewallrules": {
+      "kind": "component",
+      "label": "Cloud Firewall Rules",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "cloudids": {
+      "kind": "component",
+      "label": "Cloud IDS",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "cloudinterconnect": {
+      "kind": "component",
+      "label": "Cloud Interconnect",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "cloudloadbalancing": {
+      "kind": "component",
+      "label": "Cloud Load Balancing",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking", "load balancer", "lb"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "cloudnat": {
+      "kind": "component",
+      "label": "Cloud NAT",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "cloudnetwork": {
+      "kind": "component",
+      "label": "Cloud Network",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "cloudrouter": {
+      "kind": "component",
+      "label": "Cloud Router",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "cloudvpn": {
+      "kind": "component",
+      "label": "Cloud VPN",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "connectivitytest": {
+      "kind": "component",
+      "label": "Connectivity Test",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "datatransfer": {
+      "kind": "component",
+      "label": "Data Transfer",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "networkconnectivitycenter": {
+      "kind": "component",
+      "label": "Network Connectivity Center",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "networkintelligencecenter": {
+      "kind": "component",
+      "label": "Network Intelligence Center",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "networksecurity": {
+      "kind": "component",
+      "label": "Network Security",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "networktiers": {
+      "kind": "component",
+      "label": "Network Tiers",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "networktopology": {
+      "kind": "component",
+      "label": "Network Topology",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "packetmirroring": {
+      "kind": "component",
+      "label": "Packet Mirroring",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "partnerinterconnect": {
+      "kind": "component",
+      "label": "Partner Interconnect",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "premiumnetworktier": {
+      "kind": "component",
+      "label": "Premium Network Tier",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "privateconnectivity": {
+      "kind": "component",
+      "label": "Private Connectivity",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "privateserviceconnect": {
+      "kind": "component",
+      "label": "Private Service Connect",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "routes": {
+      "kind": "component",
+      "label": "Routes",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "servicemesh": {
+      "kind": "component",
+      "label": "Service Mesh",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "vpc": {
+      "kind": "component",
+      "label": "Virtual Private Cloud",
+      "kindLabel": true,
+      "category": "Networking",
+      "keywords": ["google cloud", "networking", "network", "vpc"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_networking" }] }
+    },
+    "cloudauditlogs": {
+      "kind": "component",
+      "label": "Cloud Audit Logs",
+      "kindLabel": true,
+      "category": "Observability",
+      "keywords": ["google cloud", "observability"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_observability" }] }
+    },
+    "cloudlogging": {
+      "kind": "component",
+      "label": "Cloud Logging",
+      "kindLabel": true,
+      "category": "Observability",
+      "keywords": ["google cloud", "observability"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_observability" }] }
+    },
+    "cloudmonitoring": {
+      "kind": "component",
+      "label": "Cloud Monitoring",
+      "kindLabel": true,
+      "category": "Observability",
+      "keywords": ["google cloud", "observability"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_observability" }] }
+    },
+    "errorreporting": {
+      "kind": "component",
+      "label": "Error Reporting",
+      "kindLabel": true,
+      "category": "Observability",
+      "keywords": ["google cloud", "observability"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_observability" }] }
+    },
+    "observability": {
+      "kind": "component",
+      "label": "Google Cloud Observability",
+      "kindLabel": true,
+      "category": "Observability",
+      "keywords": ["google cloud", "observability"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_observability" }] }
+    },
+    "profiler": {
+      "kind": "component",
+      "label": "Profiler",
+      "kindLabel": true,
+      "category": "Observability",
+      "keywords": ["google cloud", "observability"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_observability" }] }
+    },
+    "trace": {
+      "kind": "component",
+      "label": "Trace",
+      "kindLabel": true,
+      "category": "Observability",
+      "keywords": ["google cloud", "observability"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_observability" }] }
+    },
+    "apphub": {
+      "kind": "component",
+      "label": "App Hub",
+      "kindLabel": true,
+      "category": "Operations",
+      "keywords": ["google cloud", "operations"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_operations" }] }
+    },
+    "backupanddr": {
+      "kind": "component",
+      "label": "Backup and DR",
+      "kindLabel": true,
+      "category": "Operations",
+      "keywords": ["google cloud", "operations"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_operations" }] }
+    },
+    "capacityplanner": {
+      "kind": "component",
+      "label": "Capacity Planner",
+      "kindLabel": true,
+      "category": "Operations",
+      "keywords": ["google cloud", "operations"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_operations" }] }
+    },
+    "performancedashboard": {
+      "kind": "component",
+      "label": "Performance Dashboard",
+      "kindLabel": true,
+      "category": "Operations",
+      "keywords": ["google cloud", "operations"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_operations" }] }
+    },
+    "personalizedservicehealth": {
+      "kind": "component",
+      "label": "Personalized Service Health",
+      "kindLabel": true,
+      "category": "Operations",
+      "keywords": ["google cloud", "operations"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_operations" }] }
+    },
+    "accesscontextmanager": {
+      "kind": "component",
+      "label": "Access Context Manager",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "assetinventory": {
+      "kind": "component",
+      "label": "Asset Inventory",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "assuredworkloads": {
+      "kind": "component",
+      "label": "Assured Workloads",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "beyondcorp": {
+      "kind": "component",
+      "label": "BeyondCorp",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "binaryauthorization": {
+      "kind": "component",
+      "label": "Binary Authorization",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "certificateauthorityservice": {
+      "kind": "component",
+      "label": "Certificate Authority Service",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "certificatemanager": {
+      "kind": "component",
+      "label": "Certificate Manager",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "cloudassetinventory": {
+      "kind": "component",
+      "label": "Cloud Asset Inventory",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "cloudexternalkeymanager": {
+      "kind": "component",
+      "label": "Cloud External Key Manager",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "cloudhsm": {
+      "kind": "component",
+      "label": "Cloud HSM",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "cloudsecurityscanner": {
+      "kind": "component",
+      "label": "Cloud Security Scanner",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "secops": {
+      "kind": "component",
+      "label": "Google Security Operations",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity", "chronicle", "siem"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_secops" }] }
+    },
+    "threatintelligence": {
+      "kind": "component",
+      "label": "Google Threat Intelligence",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": {
+        "width": 512,
+        "height": 512,
+        "layers": [{ "part": "product_threatintelligence" }]
+      }
+    },
+    "iam": {
+      "kind": "component",
+      "label": "Identity and Access Management",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity", "identity", "access", "iam"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "identityawareproxy": {
+      "kind": "component",
+      "label": "Identity Aware Proxy",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "identityplatform": {
+      "kind": "component",
+      "label": "Identity Platform",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "keyaccessjustifications": {
+      "kind": "component",
+      "label": "Key Access Justifications",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "kms": {
+      "kind": "component",
+      "label": "Key Management Service",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity", "keys", "encryption", "kms"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "managedad": {
+      "kind": "component",
+      "label": "Managed Service For Microsoft Active Directory",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity", "active directory"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "mandiant": {
+      "kind": "component",
+      "label": "Mandiant",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_mandiant" }] }
+    },
+    "phishingprotection": {
+      "kind": "component",
+      "label": "Phishing Protection",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "policyanalyzer": {
+      "kind": "component",
+      "label": "Policy Analyzer",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "recaptchaenterprise": {
+      "kind": "component",
+      "label": "Recaptcha Enterprise",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "riskmanager": {
+      "kind": "component",
+      "label": "Risk Manager",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "secretmanager": {
+      "kind": "database",
+      "label": "Secret Manager",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "securitycommandcenter": {
+      "kind": "component",
+      "label": "Security Command Center",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": {
+        "width": 512,
+        "height": 512,
+        "layers": [{ "part": "product_securitycommandcenter" }]
+      }
+    },
+    "securitykeyenforcement": {
+      "kind": "component",
+      "label": "Security Key Enforcement",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "webrisk": {
+      "kind": "component",
+      "label": "Web Risk",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "websecurityscanner": {
+      "kind": "component",
+      "label": "Web Security Scanner",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "workloadidentityfederation": {
+      "kind": "component",
+      "label": "Workload Identity Federation",
+      "kindLabel": true,
+      "category": "Security and Identity",
+      "keywords": ["google cloud", "security and identity"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_securityidentity" }] }
+    },
+    "appengine": {
+      "kind": "container",
+      "label": "App Engine",
+      "kindLabel": true,
+      "category": "Serverless Computing",
+      "keywords": ["google cloud", "serverless computing"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_serverless" }] }
+    },
+    "cloudfunctions": {
+      "kind": "container",
+      "label": "Cloud Functions",
+      "kindLabel": true,
+      "category": "Serverless Computing",
+      "keywords": ["google cloud", "serverless computing", "serverless", "function"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_serverless" }] }
+    },
+    "cloudrun": {
+      "kind": "container",
+      "label": "Cloud Run",
+      "kindLabel": true,
+      "category": "Serverless Computing",
+      "keywords": ["google cloud", "serverless computing", "serverless", "container"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_cloudrun" }] }
+    },
+    "cloudstorage": {
+      "kind": "database",
+      "label": "Cloud Storage",
+      "kindLabel": true,
+      "category": "Storage",
+      "keywords": ["google cloud", "storage", "gcs", "bucket", "object storage"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_cloudstorage" }] }
+    },
+    "filestore": {
+      "kind": "database",
+      "label": "Filestore",
+      "kindLabel": true,
+      "category": "Storage",
+      "keywords": ["google cloud", "storage"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_storage" }] }
+    },
+    "netappvolumes": {
+      "kind": "database",
+      "label": "Google Cloud NetApp Volumes",
+      "kindLabel": true,
+      "category": "Storage",
+      "keywords": ["google cloud", "storage"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_storage" }] }
+    },
+    "hyperdisk": {
+      "kind": "database",
+      "label": "Hyperdisk",
+      "kindLabel": true,
+      "category": "Storage",
+      "keywords": ["google cloud", "storage"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "product_hyperdisk" }] }
+    },
+    "localssd": {
+      "kind": "database",
+      "label": "Local SSD",
+      "kindLabel": true,
+      "category": "Storage",
+      "keywords": ["google cloud", "storage"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_storage" }] }
+    },
+    "parallelstore": {
+      "kind": "database",
+      "label": "Parallelstore",
+      "kindLabel": true,
+      "category": "Storage",
+      "keywords": ["google cloud", "storage"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_storage" }] }
+    },
+    "persistentdisk": {
+      "kind": "database",
+      "label": "Persistent Disk",
+      "kindLabel": true,
+      "category": "Storage",
+      "keywords": ["google cloud", "storage"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_storage" }] }
+    },
+    "storagetransferservice": {
+      "kind": "component",
+      "label": "Storage Transfer Service",
+      "kindLabel": true,
+      "category": "Storage",
+      "keywords": ["google cloud", "storage"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_storage" }] }
+    },
+    "blockchainnodeengine": {
+      "kind": "container",
+      "label": "Blockchain Node Engine",
+      "kindLabel": true,
+      "category": "Web3",
+      "keywords": ["google cloud", "web3"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_web3" }] }
+    },
+    "blockchainrpc": {
+      "kind": "component",
+      "label": "Blockchain RPC",
+      "kindLabel": true,
+      "category": "Web3",
+      "keywords": ["google cloud", "web3"],
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_web3" }] }
+    },
+    "product": {
+      "kind": "component",
+      "label": "Google Cloud product",
+      "stereotype": "Google Cloud product",
+      "description": "A Google Cloud product the library does not list: its category picks the icon, and its classifier names it.",
+      "category": "Other",
+      "keywords": ["google cloud"],
+      "facts": {
+        "category": {
+          "values": [
+            "agents",
+            "aiml",
+            "businessintelligence",
+            "collaboration",
+            "compute",
+            "containers",
+            "dataanalytics",
+            "databases",
+            "developertools",
+            "devops",
+            "hybridmulticloud",
+            "integrationservices",
+            "managementtools",
+            "mapsgeospatial",
+            "marketplace",
+            "mediaservices",
+            "migration",
+            "mixedreality",
+            "networking",
+            "observability",
+            "operations",
+            "securityidentity",
+            "serverless",
+            "storage",
+            "web3",
+            "webmobile",
+            "other"
+          ],
+          "default": "other",
+          "description": "The product category in Google Cloud, whose icon it draws"
+        }
+      },
+      "width": 48,
+      "height": 48,
+      "drawing": { "width": 512, "height": 512, "layers": [{ "part": "icon_{category}" }] }
+    },
+    "cloud": {
+      "kind": "group",
+      "label": "Google Cloud",
+      "description": "Everything that runs on Google Cloud.",
+      "category": "Boundaries",
+      "keywords": ["google cloud", "zone", "boundary"],
+      "fill": "#F6F6F6",
+      "stroke": "none"
+    },
+    "project": {
+      "kind": "group",
+      "label": "Project",
+      "description": "The resources of one Google Cloud project.",
+      "category": "Boundaries",
+      "keywords": ["google cloud", "zone", "boundary"],
+      "fill": "#F6F6F6",
+      "stroke": "none"
+    },
+    "region": {
+      "kind": "group",
+      "label": "Region",
+      "description": "A region: its zones and regional resources.",
+      "category": "Boundaries",
+      "keywords": ["google cloud", "zone", "boundary"],
+      "fill": "#ECEFF1",
+      "stroke": "none"
+    },
+    "zone": {
+      "kind": "group",
+      "label": "Zone",
+      "description": "A zone in a region: its zonal resources.",
+      "category": "Boundaries",
+      "keywords": ["google cloud", "zone", "boundary"],
+      "fill": "#FFF3E0",
+      "stroke": "none"
+    },
+    "subnet": {
+      "kind": "group",
+      "label": "Subnetwork",
+      "description": "A subnetwork of a VPC network: the resources on it.",
+      "category": "Boundaries",
+      "keywords": ["google cloud", "zone", "boundary"],
+      "fill": "#EDE7F6",
+      "stroke": "none"
+    },
+    "instancegroup": {
+      "kind": "group",
+      "label": "Instance group",
+      "description": "The virtual machines of one managed instance group.",
+      "category": "Boundaries",
+      "keywords": ["google cloud", "zone", "boundary"],
+      "fill": "#F9FBE7",
+      "stroke": "none"
+    },
+    "pod": {
+      "kind": "group",
+      "label": "Pod",
+      "description": "The containers of one Kubernetes pod.",
+      "category": "Boundaries",
+      "keywords": ["google cloud", "zone", "boundary"],
+      "fill": "#E8F5E9",
+      "stroke": "none"
+    }
+  },
+  "parts": {
+    "icon_agents": { "svg": "icons/icon_agents.svg" },
+    "icon_aiml": { "svg": "icons/icon_aiml.svg" },
+    "icon_businessintelligence": { "svg": "icons/icon_businessintelligence.svg" },
+    "icon_collaboration": { "svg": "icons/icon_collaboration.svg" },
+    "icon_compute": { "svg": "icons/icon_compute.svg" },
+    "icon_containers": { "svg": "icons/icon_containers.svg" },
+    "icon_dataanalytics": { "svg": "icons/icon_dataanalytics.svg" },
+    "icon_databases": { "svg": "icons/icon_databases.svg" },
+    "icon_developertools": { "svg": "icons/icon_developertools.svg" },
+    "icon_devops": { "svg": "icons/icon_devops.svg" },
+    "icon_hybridmulticloud": { "svg": "icons/icon_hybridmulticloud.svg" },
+    "icon_integrationservices": { "svg": "icons/icon_integrationservices.svg" },
+    "icon_managementtools": { "svg": "icons/icon_managementtools.svg" },
+    "icon_mapsgeospatial": { "svg": "icons/icon_mapsgeospatial.svg" },
+    "icon_marketplace": { "svg": "icons/icon_marketplace.svg" },
+    "icon_mediaservices": { "svg": "icons/icon_mediaservices.svg" },
+    "icon_migration": { "svg": "icons/icon_migration.svg" },
+    "icon_mixedreality": { "svg": "icons/icon_mixedreality.svg" },
+    "icon_networking": { "svg": "icons/icon_networking.svg" },
+    "icon_observability": { "svg": "icons/icon_observability.svg" },
+    "icon_operations": { "svg": "icons/icon_operations.svg" },
+    "icon_securityidentity": { "svg": "icons/icon_securityidentity.svg" },
+    "icon_serverless": { "svg": "icons/icon_serverless.svg" },
+    "icon_storage": { "svg": "icons/icon_storage.svg" },
+    "icon_web3": { "svg": "icons/icon_web3.svg" },
+    "icon_webmobile": { "svg": "icons/icon_webmobile.svg" },
+    "product_aihypercomputer": { "svg": "icons/product_aihypercomputer.svg" },
+    "product_vertexai": { "svg": "icons/product_vertexai.svg" },
+    "product_looker": { "svg": "icons/product_looker.svg" },
+    "product_computeengine": { "svg": "icons/product_computeengine.svg" },
+    "product_gke": { "svg": "icons/product_gke.svg" },
+    "product_bigquery": { "svg": "icons/product_bigquery.svg" },
+    "product_alloydb": { "svg": "icons/product_alloydb.svg" },
+    "product_cloudsql": { "svg": "icons/product_cloudsql.svg" },
+    "product_spanner": { "svg": "icons/product_spanner.svg" },
+    "product_anthos": { "svg": "icons/product_anthos.svg" },
+    "product_distributedcloud": { "svg": "icons/product_distributedcloud.svg" },
+    "product_apigee": { "svg": "icons/product_apigee.svg" },
+    "product_secops": { "svg": "icons/product_secops.svg" },
+    "product_threatintelligence": { "svg": "icons/product_threatintelligence.svg" },
+    "product_mandiant": { "svg": "icons/product_mandiant.svg" },
+    "product_securitycommandcenter": { "svg": "icons/product_securitycommandcenter.svg" },
+    "product_cloudrun": { "svg": "icons/product_cloudrun.svg" },
+    "product_cloudstorage": { "svg": "icons/product_cloudstorage.svg" },
+    "product_hyperdisk": { "svg": "icons/product_hyperdisk.svg" },
+    "icon_other": { "svg": "parts/other.svg" }
+  },
+  "themes": {
+    "google": {
+      "extends": "default",
+      "rules": [
+        { "target": "relationships", "style": { "stroke": "#4284F3", "strokeWidth": "2" } },
+        { "target": "relationships", "tag": "secondary", "style": { "stroke": "#9E9E9E" } },
+        {
+          "target": "relationships",
+          "tag": "optional",
+          "style": { "dashed": "1", "dashPattern": "1 3" }
+        },
+        { "target": "relationships", "tag": "success", "style": { "stroke": "#34A853" } },
+        { "target": "relationships", "tag": "failure", "style": { "stroke": "#EA4335" } },
+        {
+          "tag": "external",
+          "style": { "fill": "#FFEBEE", "stroke": "#FFEBEE", "fontColor": "#212121" }
+        }
+      ]
+    }
+  },
+  "mappings": {
+    "plantuml-include": {
+      "^<?gcp(1|2026)?\\b": "*",
+      "gcp-icons": "*",
+      "GCPPuml": "*",
+      "PlantUML-icons-GCP": "*"
+    },
+    "plantuml-local": { "GCPCommon": "*", "gcp-icons": "*" }
+  }
+}

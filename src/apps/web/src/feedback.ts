@@ -6,7 +6,7 @@
  */
 
 /** Keep in step with DIADRAW_FEEDBACK_URL in src/host/CMakeLists.txt by hand. */
-export const FEEDBACK_URL = 'https://github.com/mykulyak/diadraw/issues/new';
+export const FEEDBACK_URL = 'https://github.com/nullptr-soft/diadraw/issues/new';
 
 export type FeedbackKind = 'bug' | 'feedback';
 

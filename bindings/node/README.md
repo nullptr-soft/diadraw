@@ -5,7 +5,8 @@ servers that work with diagrams outside a browser. It covers the one-shot calls 
 `@diadraw/wasm` with the same value shapes (models, operations, diagnostics with UTF-16 offsets),
 and adds what only a native build has: PNG and PDF output, and libraries resolved like the
 `diadraw` command line resolves them (the `diadraw-lock.json` next to the file, the library cache,
-the built-in libraries and draw.io's stencil sets, all offline).
+the built-in libraries, all offline; draw.io's stencil sets only from a copy `$DIADRAW_DRAWIO`
+points at).
 
 ```bash
 npm run build -w @diadraw/node   # CMake 3.25+ and a C++20 compiler (MSVC on Windows)

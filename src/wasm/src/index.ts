@@ -139,6 +139,21 @@ export interface RenderedView {
   readonly elements: readonly string[];
   readonly containers: readonly string[];
   readonly relationships: readonly string[];
+  /** Each port the view shows (a child of kind `port`, drawn on its owner's edge), with its owner. */
+  readonly ports: Readonly<Record<string, string>>;
+  /** Each element the view shows that is inside another one, with its parent in the model. */
+  readonly parents: Readonly<Record<string, string>>;
+  /** The element the view is of (`view … of shop`), null for the whole model. */
+  readonly scope: string | null;
+  /**
+   * Elements that stay where they are: drawn on another element's edge or on a line (`on`), or
+   * anchored on their parent (an adornment).
+   */
+  readonly attached: readonly string[];
+  /** The containers a node can be dropped into: parents of a drawn child other than a port, an adornment or a row. */
+  readonly holders: readonly string[];
+  /** Each element drawn as a row of a table, with the table. */
+  readonly rowTables: Readonly<Record<string, string>>;
   /**
    * The elements at each end of the relationships written in the text (relationships a view
    * lifts from hidden elements are left out), lines drawn as connectors among them. A canvas can
@@ -239,33 +254,33 @@ export interface PaletteItem {
   readonly alias: string;
   readonly library: string;
   readonly id: string;
-  /** `alias.id`, what `shape` refers to (shapes and composites) or what elements are declared as (kinds). */
+  /** `alias:id`, what `shape` refers to (shapes and composites) or what elements are declared as (kinds). */
   readonly ref: string;
   readonly label: string;
   readonly category: string;
-  /** The kind of the element the item adds: built-in (`component`) or a library's (`alias.kind`). */
+  /** The kind of the element the item adds: built-in (`component`) or a library's (`alias:kind`). */
   readonly kind?: string;
   readonly keywords: readonly string[];
   readonly art?: ShapeArt;
   readonly description?: string;
 }
 
-/** A relationship kind a library adds (`-[uml.inherits]->`). */
+/** A relationship kind a library adds (`-[uml:inherits]->`). */
 export interface RelationshipKindItem {
-  /** `alias.id`, what an arrow names. */
+  /** `alias:id`, what an arrow names. */
   readonly ref: string;
   readonly label: string;
   readonly alias: string;
   /**
    * The multiplicities its ends offer, each with how a picker shows it (`1..*  one or more`): those
-   * its library draws in their own way (`endArrows`, er.relates' crow's feet). Absent for none.
+   * its library draws in their own way (`endArrows`, er:relates' crow's feet). Absent for none.
    */
   readonly multiplicities?: readonly { readonly value: string; readonly label: string }[];
 }
 
-/** A notation a library declares (`notation er.chen` in a view): another way to draw its kinds. */
+/** A notation a library declares (`notation er:chen` in a view): another way to draw its kinds. */
 export interface NotationItem {
-  /** `alias.name`, what `notation` names. */
+  /** `alias:name`, what `notation` names. */
   readonly ref: string;
   readonly label: string;
   readonly description?: string;
@@ -279,6 +294,19 @@ export interface Palette {
   readonly notations: readonly NotationItem[];
   /** `use` lines whose library is not available, with why. */
   readonly unresolved: readonly { readonly spec: string; readonly message: string }[];
+}
+
+/**
+ * A picker for a fact that names an element, under an inspector's Facts field: the fact, what it
+ * says, and what it offers: unsaid (`''`, shown as `(none)`) first, then the elements it may name,
+ * each by its full id with what the picker shows for it (`API (bank.api)`, or the id alone for an
+ * element without a name of its own), and last what the fact names as written when it is none of
+ * those.
+ */
+export interface FactPicker {
+  readonly fact: string;
+  readonly description: string;
+  readonly choices: readonly { readonly value: string; readonly label: string }[];
 }
 
 export interface LibraryInfo {
@@ -354,6 +382,20 @@ export interface Session {
   apply(operation: Operation): SourceUpdate;
   /** Turns a dropped node into a hint (alignment, a pin, or `pin … at` when `freeform`). */
   drop(viewId: string, id: string, box: Box, freeform?: boolean): SourceUpdate | undefined;
+  /**
+   * A node dropped into another container (`parent`), or out of its own (no `parent`: to the top
+   * level), as one change. It is pinned at `box` too (`pin … at`), as a plain drop is; not when
+   * `freeform` is false (placed by its neighbours) outside a `layout fixed` view, where the layout
+   * places it. `id` is its id afterwards (`edge.web` for `shop.web` moved into `edge`). Undefined
+   * when it is in `parent` already.
+   */
+  reparent(
+    viewId: string,
+    id: string,
+    parent: string | undefined,
+    box: Box,
+    freeform?: boolean,
+  ): { id: string; update: SourceUpdate } | undefined;
   /** The hint a drop would write, without writing it: for a preview while dragging. */
   dropHint(viewId: string, id: string, box: Box, freeform?: boolean): LayoutHint | undefined;
   /**
@@ -454,6 +496,19 @@ export interface Session {
   /** The same for relationship `id`: its kind's facts, or a plain line's library's. */
   relationshipFactsHint(id: string): string;
   /**
+   * A picker for each fact of element `id`'s kind that names an element (a c4 instance's `of`),
+   * with the elements it offers; empty when the kind declares none.
+   */
+  elementFactPickers(id: string): FactPicker[];
+  /**
+   * `element`, an inspector's edit of an element: when its facts differ from the element's now,
+   * each fact its kind declares as naming elements is marked `valueKind: 'element'` when every
+   * value is an element's full id, so the text writes the shortest name that reaches each, as the
+   * native apps do. `apply` writes an operation's facts as given. Throws for an element the core
+   * cannot read.
+   */
+  markElementFacts(element: Element): Element;
+  /**
    * The element whose name is written at `offset` (UTF-16, as the text editor counts), in its
    * declaration or in a reference to it (`shop` or `web` in `shop.web`); undefined elsewhere.
    */
@@ -470,7 +525,7 @@ export interface Session {
    */
   newLibraryAlias(name: string): string;
   /**
-   * Where Add puts a new element of `kind` (drawn as a row, `er.attribute`) in view `view` while
+   * Where Add puts a new element of `kind` (drawn as a row, `er:attribute`) in view `view` while
    * `selected` is the one element selected: into `selected` when the view draws it as a table (an
    * entity), beside it (in its parent) when it is a row; undefined for the view's scope.
    */
@@ -589,6 +644,11 @@ export interface DiaDraw {
    * `setFileSystem`, library shapes resolve like the CLI resolves them for that file.
    */
   createSession(source?: string, options?: { readonly path?: string }): Session;
+  /**
+   * A run of a gesture script (src/apps/shell-tests) against `shell`, one line at a time, with
+   * the interpreter the native apps use. Only test builds need it.
+   */
+  createScriptRun(shell: ScriptShell): ScriptRun;
   /** A language server; unsaved documents resolve libraries as if they were in `cwd`. */
   createLanguageServer(options?: { readonly cwd?: string }): LanguageServer;
   /**
@@ -646,6 +706,111 @@ export interface DiaDraw {
   };
 }
 
+/** A point on the canvas, in the shell's own units (the web app's: CSS pixels on the page). */
+export interface ScriptPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface ScriptModifiers {
+  readonly shift: boolean;
+  /** Places a drop by its neighbours (Option on macOS, Alt elsewhere). */
+  readonly snap: boolean;
+  /** Adds to or takes from the selection (Command on macOS, Ctrl elsewhere). */
+  readonly toggle: boolean;
+}
+
+/**
+ * What the gesture scripts' interpreter asks of an app: `ScriptShell` in
+ * src/canvas/include/diadraw/canvas/script.hpp, whose comments say what each call does. Points
+ * are null where there is none.
+ */
+export interface ScriptShell {
+  centerOf(element: string): ScriptPoint | null;
+  labelPoint(relationship: string): ScriptPoint | null;
+  handlePoint(): ScriptPoint | null;
+  endPoint(end: 'source' | 'target'): ScriptPoint | null;
+  /** From the top left clockwise. */
+  resizePoints(): readonly ScriptPoint[];
+  /** A point in diagram units, on the canvas. */
+  toView(x: number, y: number): ScriptPoint;
+  unitsPerPixel(): number;
+  selection(): { readonly elements: readonly string[]; readonly relationships: readonly string[] };
+  clearSelection(): void;
+
+  views(): readonly string[];
+  currentView(): string;
+  chooseView(id: string): void;
+
+  /** `clicks` is 2 for a double-click's second press, which no release follows. */
+  press(at: ScriptPoint, clicks: number, modifiers: ScriptModifiers): void;
+  dragTo(at: ScriptPoint, modifiers: ScriptModifiers): void;
+  release(at: ScriptPoint, modifiers: ScriptModifiers): void;
+  commitEditing(text: string): boolean;
+  selectAll(): void;
+  deleteSelection(): void;
+  setGrid(step: number): void;
+
+  undo(): void;
+  redo(): void;
+  addElement(kind: string): boolean;
+  addPort(element: string): boolean;
+  suggestedConnectorLabel(relationship: string): string;
+  setConnector(relationship: string, label: string | null): void;
+  openInside(element: string): void;
+  newView(name: string): void;
+  renameView(name: string): void;
+  removeView(): void;
+  clearCanvas(): void;
+  elementAtCaret(): string | null;
+  selectedElementToRename(): string | null;
+  renameElement(element: string, name: string): void;
+  formatText(): void;
+  setIndent(size: number): boolean;
+  setWrap(choice: string): boolean;
+
+  typeLine(line: string): boolean;
+  /** Both from 1. */
+  placeCaret(line: number, column: number): void;
+  /** `line` from 0. */
+  folds(): readonly { readonly line: number; readonly folded: boolean }[];
+  toggleFold(line: number): boolean;
+
+  inspecting(): boolean;
+  setInspectorField(field: string, value: string): boolean;
+  typeInspectorField(field: string, value: string): boolean;
+  invalidFields(): readonly { readonly field: string; readonly message: string }[];
+  setStyleField(field: string, value: string): boolean;
+
+  stepRows(): readonly { readonly depth: number; readonly text: string }[];
+  /** From 0; null when none is selected. */
+  selectedStep(): number | null;
+  stepError(): string;
+  addStep(label: string): boolean;
+  selectStep(row: number): void;
+  typeStep(row: number, text: string): boolean;
+  pressStepButton(button: 'up' | 'down' | 'remove'): boolean;
+
+  toggleTextPane(): void;
+  togglePropertiesPanel(): void;
+  textPaneShown(): boolean;
+  propertiesPanelShown(): boolean;
+  panelChecksAgree(): boolean;
+
+  text(): string;
+  status(): string;
+}
+
+export interface ScriptRun {
+  /**
+   * Performs one line of the script and logs it. What the shell throws ends the run and is
+   * thrown here; the shell must not call the run back while it performs a step.
+   */
+  step(line: string): void;
+  /** The log, ended with the text and the status. The run ends here, as it does when a step throws. */
+  finish(): string;
+}
+
 /** A refusal from the core: an invalid operation, malformed input, an unknown view. */
 export class DiaDrawError extends Error {
   override readonly name = 'DiaDrawError';
@@ -696,6 +861,10 @@ function wrapSession(
     drop: (viewId, id, box, freeform = false) =>
       decode<SourceUpdate | null>(
         live().drop(viewId, id, box.x, box.y, box.width, box.height, freeform),
+      ) ?? undefined,
+    reparent: (viewId, id, parent, box, freeform = true) =>
+      decode<{ id: string; update: SourceUpdate } | null>(
+        live().reparent(viewId, id, parent ?? '', box.x, box.y, box.width, box.height, freeform),
       ) ?? undefined,
     dropHint: (viewId, id, box, freeform = false) =>
       decode<LayoutHint | null>(
@@ -751,6 +920,9 @@ function wrapSession(
       decode<FieldProblems>(live().relationshipProblems(JSON.stringify(relationship), name ?? '')),
     elementFactsHint: (id) => live().elementFactsHint(id),
     relationshipFactsHint: (id) => live().relationshipFactsHint(id),
+    elementFactPickers: (id) => decode<FactPicker[]>(live().elementFactPickers(id)),
+    markElementFacts: (element) =>
+      decode<Element>(live().markElementFacts(JSON.stringify(element))),
     elementAt: (offset) => live().elementAt(offset) || undefined,
     freshViewId: () => live().freshViewId(),
     isPort: (id) => live().isPort(id),
@@ -827,6 +999,34 @@ function wrap(raw: RawModule): DiaDraw {
     createSession: (source = '', options = {}) =>
       wrapSession((listener) => new raw.Session(source, options.path ?? '', listener)),
     createLanguageServer: (options = {}) => wrapLanguageServer(raw, options.cwd ?? ''),
+    createScriptRun: (shell) => {
+      const run = new raw.Script(shell);
+      let finished = false;
+      let busy = false;
+      /** Runs `call` on the run; a shell that throws ends it, and one that calls back is refused. */
+      const guarded = <T>(call: () => T, last: boolean): T => {
+        if (finished) throw new DiaDrawError('The script run has finished');
+        if (busy) throw new DiaDrawError('The shell called back into its script run');
+        busy = true;
+        let ended = last;
+        try {
+          return call();
+        } catch (error) {
+          ended = true;
+          throw error;
+        } finally {
+          busy = false;
+          if (ended) {
+            finished = true;
+            run.delete();
+          }
+        }
+      };
+      return {
+        step: (line) => guarded(() => run.step(line), false),
+        finish: () => guarded(() => run.finish(), true),
+      };
+    },
     setFileSystem: (fs, options = {}) => raw.setFileSystem(fs, options.drawio ?? ''),
 
     importDiagram: (data, fileName, options = {}) =>

@@ -64,9 +64,9 @@ TEST(UmlKinds, EveryKindIsInTheLibrary) {
 TEST(UmlKinds, ClassifierKindsAreClassBoxesHeadedByTheirKeyword) {
   std::string svg = svg_of(R"(use "uml@^1" as u
 model {
-  money = u.datatype "Money"
-  colour = u.enumeration "Colour" classifier "flags"
-  placed = u.signal "Placed"
+  money = u:datatype "Money"
+  colour = u:enumeration "Colour" classifier "flags"
+  placed = u:signal "Placed"
 }
 )");
   EXPECT_TRUE(test::contains(node(svg, "money"), kOpen + "dataType" + kClose)) << svg;
@@ -79,9 +79,9 @@ model {
 TEST(UmlKinds, EveryUmlKindWritesItsKeywordAndClassifiersOverTheName) {
   std::string svg = svg_of(R"(use "uml@^1" as uml
 model {
-  war = uml.artifact "shop.war"
-  phone = uml.device "Phone" classifier "iOS"
-  box = uml.action "Pack" classifier "manual"
+  war = uml:artifact "shop.war"
+  phone = uml:device "Phone" classifier "iOS"
+  box = uml:action "Pack" classifier "manual"
 }
 )");
   const std::string war = node(svg, "war");
@@ -102,12 +102,12 @@ model {
 TEST(UmlKinds, AContainerDrawsItsClassifiersAsALeafDoes) {
   std::string svg = svg_of(R"(use "uml@^1" as uml
 model {
-  leaf = uml.package "Leaf" classifier "framework"
-  shop = uml.package "Shop" classifier "framework" {
-    q = uml.class "Quote"
+  leaf = uml:package "Leaf" classifier "framework"
+  shop = uml:package "Shop" classifier "framework" {
+    q = uml:class "Quote"
   }
-  srv = uml.device "Server" {
-    jvm = uml.executionenvironment "JVM"
+  srv = uml:device "Server" {
+    jvm = uml:executionenvironment "JVM"
   }
 }
 )");
@@ -125,12 +125,12 @@ model {
 TEST(UmlKinds, PseudostatesAndActionsDrawTheirMarks) {
   std::string svg = svg_of(R"(use "uml@^1" as uml
 model {
-  h = uml.shallowhistory
-  hh = uml.deephistory
-  x = uml.terminate
-  j = uml.junction
-  send = uml.sendsignal "Notify"
-  wait = uml.accepttime "1 hour"
+  h = uml:shallowhistory
+  hh = uml:deephistory
+  x = uml:terminate
+  j = uml:junction
+  send = uml:sendsignal "Notify"
+  wait = uml:accepttime "1 hour"
 }
 )");
   EXPECT_TRUE(test::contains(node(svg, "h"), ">H</text>")) << svg;
@@ -154,8 +154,8 @@ model {
 TEST(UmlKinds, MarksStayOutOfTinyBoxes) {
   std::string tiny = test::render_with_libraries(test::parsed_model(R"(use "uml@^1" as uml
 model {
-  c = uml.component "C"
-  r = uml.callbehavior "R"
+  c = uml:component "C"
+  r = uml:callbehavior "R"
 }
 view tiny {
   include *
@@ -176,7 +176,7 @@ view tiny {
 TEST(UmlKinds, AShapeOfItsOwnDrawsWithoutTheKindsMarks) {
   std::string svg = svg_of(R"(use "uml@^1" as uml
 model {
-  send = uml.sendsignal "Notify"
+  send = uml:sendsignal "Notify"
 }
 style send { shape rect }
 )");
@@ -188,8 +188,8 @@ style send { shape rect }
 TEST(UmlKinds, AStyleBlockPlacesTheLabelAsAnInlineStyleDoes) {
   Model model = test::parsed_model(R"(use "uml@^1" as uml
 model {
-  pin = uml.inputpin "items"
-  over = uml.inputpin "over"
+  pin = uml:inputpin "items"
+  over = uml:inputpin "over"
   box = process "Box"
 }
 style over { verticalLabelPosition top }
@@ -213,14 +213,14 @@ view v {
 TEST(UmlKinds, KeywordDependenciesWriteTheirKeywordThenTheirClassifiers) {
   std::string svg = svg_of(R"(use "uml@^1" as uml
 model {
-  a = uml.package "A"
-  b = uml.package "B"
-  c = uml.usecase "C"
-  d = uml.usecase "D"
-  a -[uml.imports]-> b
-  a -[uml.merges]-> b classifier "deep"
-  c -[uml.includes]-> d "always"
-  c -[uml.associates]-> d
+  a = uml:package "A"
+  b = uml:package "B"
+  c = uml:usecase "C"
+  d = uml:usecase "D"
+  a -[uml:imports]-> b
+  a -[uml:merges]-> b classifier "deep"
+  c -[uml:includes]-> d "always"
+  c -[uml:associates]-> d
 }
 )");
   EXPECT_TRUE(test::contains(line(svg, "a-&gt;b"), kOpen + "import" + kClose)) << svg;
@@ -236,9 +236,9 @@ model {
 TEST(UmlKinds, LayoutMakesRoomForAKeyword) {
   Model model = test::parsed_model(R"(use "uml@^1" as uml
 model {
-  c = uml.usecase "C"
-  d = uml.usecase "D"
-  c -[uml.includes]-> d "always"
+  c = uml:usecase "C"
+  d = uml:usecase "D"
+  c -[uml:includes]-> d "always"
 }
 )");
   Geometry g = test::layout_with_libraries(model, "default");
@@ -251,12 +251,12 @@ model {
 TEST(UmlKinds, LayoutMakesRoomForTheKeywordOfALineOnALine) {
   Model model = test::parsed_model(R"(use "uml@^1" as uml
 model {
-  c = uml.usecase "C"
-  d = uml.usecase "D"
-  e = uml.usecase "E"
+  c = uml:usecase "C"
+  d = uml:usecase "D"
+  e = uml:usecase "E"
   go = c -> d
-  e -[uml.includes]-> go "always"
-  e -[uml.extends]-> go
+  e -[uml:includes]-> go "always"
+  e -[uml:extends]-> go
 }
 )");
   Geometry g = test::layout_with_libraries(model, "default");
@@ -265,8 +265,8 @@ model {
       if (r.source.element == "e" && r.kind == kind) return g.edges.find(r.id);
     return nullptr;
   };
-  const EdgeRoute* labelled = route_of("uml.includes");
-  const EdgeRoute* keyword_only = route_of("uml.extends");
+  const EdgeRoute* labelled = route_of("uml:includes");
+  const EdgeRoute* keyword_only = route_of("uml:extends");
   ASSERT_TRUE(labelled && keyword_only);
   ASSERT_TRUE(labelled->label);
   EXPECT_GE(labelled->label->height, 30);  // the label and the keyword under it
@@ -276,10 +276,10 @@ model {
 TEST(UmlKinds, AnInterruptingEdgeHasALightningBolt) {
   std::string svg = svg_of(R"(use "uml@^1" as uml
 model {
-  a = uml.action "A"
-  b = uml.flowfinal
-  a -[uml.interrupts]-> b
-  a -[uml.controlflow]-> b
+  a = uml:action "A"
+  b = uml:flowfinal
+  a -[uml:interrupts]-> b
+  a -[uml:controlflow]-> b
 }
 )");
   auto paths = [](const std::string& s) {
@@ -293,31 +293,31 @@ model {
 TEST(UmlKinds, AClassifierThatAKindSaysIsTheOldSpelling) {
   auto r = dsl::parse(R"(use "uml@^1" as u
 model {
-  colour = u.class "Colour" classifier "enumeration"
-  money = u.class "Money" classifier "entity"
-  phone = u.node "Phone" classifier "Device"
-  war = u.artifact "shop.war" classifier "artifact"
-  a = u.usecase "A"
-  b = u.usecase "B"
-  a -[u.depends]-> b classifier "Include"
-  a -[u.depends]-> b classifier "call"
-  a -[u.extends]-> b classifier "extend"
+  colour = u:class "Colour" classifier "enumeration"
+  money = u:class "Money" classifier "entity"
+  phone = u:node "Phone" classifier "Device"
+  war = u:artifact "shop.war" classifier "artifact"
+  a = u:usecase "A"
+  b = u:usecase "B"
+  a -[u:depends]-> b classifier "Include"
+  a -[u:depends]-> b classifier "call"
+  a -[u:extends]-> b classifier "extend"
 }
 )");
   const auto warnings = test::warnings(r);
   ASSERT_EQ(warnings.size(), 5u) << ::testing::PrintToString(warnings);
-  EXPECT_TRUE(test::contains(warnings[0], "write u.enumeration")) << warnings[0];
-  EXPECT_TRUE(test::contains(warnings[1], "write u.device")) << warnings[1];
+  EXPECT_TRUE(test::contains(warnings[0], "write u:enumeration")) << warnings[0];
+  EXPECT_TRUE(test::contains(warnings[1], "write u:device")) << warnings[1];
   EXPECT_TRUE(test::contains(warnings[2], "draws already")) << warnings[2];
-  EXPECT_TRUE(test::contains(warnings[3], "write -[u.includes]->")) << warnings[3];
+  EXPECT_TRUE(test::contains(warnings[3], "write -[u:includes]->")) << warnings[3];
   EXPECT_TRUE(test::contains(warnings[4], "draws already")) << warnings[4];
 }
 
 TEST(UmlKinds, AKindDeclaredOnAUmlKindIsCheckedAsItsRoot) {
   auto r = dsl::parse(R"(use "uml@^1" as uml
-kind phone = uml.node { }
-kind dev = uml.device { }
-kind uses = uml.depends { }
+kind phone = uml:node { }
+kind dev = uml:device { }
+kind uses = uml:depends { }
 kind mobile = phone { }
 model {
   p = phone "Phone" classifier "device"
@@ -328,16 +328,16 @@ model {
 )");
   const auto warnings = test::warnings(r);
   ASSERT_EQ(warnings.size(), 4u) << ::testing::PrintToString(warnings);
-  EXPECT_TRUE(test::contains(warnings[0], "kind phone = uml.device")) << warnings[0];
+  EXPECT_TRUE(test::contains(warnings[0], "kind phone = uml:device")) << warnings[0];
   EXPECT_TRUE(test::contains(warnings[1], "the keyword dev draws already")) << warnings[1];
-  EXPECT_TRUE(test::contains(warnings[2], "kind uses = uml.includes")) << warnings[2];
+  EXPECT_TRUE(test::contains(warnings[2], "kind uses = uml:includes")) << warnings[2];
   // Along a chain, the kind that sits on the uml kind is the one to build on another.
-  EXPECT_TRUE(test::contains(warnings[3], "kind phone = uml.device")) << warnings[3];
+  EXPECT_TRUE(test::contains(warnings[3], "kind phone = uml:device")) << warnings[3];
 }
 
 TEST(UmlKinds, AClassifierOnAKindOfAnUnusedLibraryIsLeftToTheUnknownKindWarning) {
   auto r = dsl::parse(R"(model {
-  colour = uml.class "Colour" classifier "enumeration"
+  colour = uml:class "Colour" classifier "enumeration"
 }
 )");
   for (const auto& w : test::warnings(r)) EXPECT_FALSE(test::contains(w, "leave the classifier out")) << w;
@@ -346,7 +346,7 @@ TEST(UmlKinds, AClassifierOnAKindOfAnUnusedLibraryIsLeftToTheUnknownKindWarning)
 TEST(UmlKinds, AnEmptyPartitionHasItsNameInItsHeader) {
   std::string svg = test::render_with_libraries(test::parsed_model(R"(use "uml@^1" as uml
 model {
-  lane = uml.partition "Warehouse"
+  lane = uml:partition "Warehouse"
 }
 view v {
   include *
@@ -362,8 +362,8 @@ view v {
 TEST(UmlKinds, SignalActionsKeepTheirTextOffThePointAndTheNotch) {
   std::string svg = test::render_with_libraries(test::parsed_model(R"(use "uml@^1" as uml
 model {
-  send = uml.sendsignal "S"
-  wait = uml.acceptevent "W"
+  send = uml:sendsignal "S"
+  wait = uml:acceptevent "W"
 }
 view v {
   include *

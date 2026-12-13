@@ -1,24 +1,58 @@
-# DiaDraw
+<p align="center">
+  <img src="site/src/assets/logo.svg" alt="DiaDraw logo" width="96" height="96">
+</p>
 
-Ultimate diagram drawing: a drawing and diagramming engine with a text DSL **and** a WYSIWYG
-editor on one model, shipped as web and desktop apps, with integrations and strong auto-layout.
+<h1 align="center">DiaDraw</h1>
 
-## Vision
+<p align="center">
+  <strong>Write diagrams as text, draw them on a canvas, and keep both in step.</strong><br>
+  One model, many views, and a layout engine you can steer.
+</p>
 
-- **One model, two editors.** Elements and relationships are defined once; each diagram is a view.
-  The text DSL and the canvas both edit the model through typed operations, so every canvas edit
-  is written back as a small text patch, and the text stays the source of truth in git.
-- **Layout you can steer.** An in-house layered engine behind one `layout(view, hints) → geometry`
-  interface, plus a constraint pass that honours every hint, an orthogonal router, and stability
-  across edits; `layout fixed` keeps hand-placed geometry and `layout sequence` draws sequence
-  diagrams. Canvas drags become hints (`pin a below b`), not coordinates. A benchmark corpus
-  scores every change.
-- **Everywhere.** One C++ core in every host: a native CLI, native shells (AppKit, gtkmm, WinUI),
-  and one WebAssembly module behind the web app (Web Components), the Tauri 2 desktop app and
-  VS Code; a render server later, and importers for PlantUML, Mermaid, Structurizr, draw.io and
-  BPMN.
+<p align="center">
+  <a href="https://github.com/nullptr-soft/diadraw/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/nullptr-soft/diadraw?include_prereleases&sort=semver&label=release"></a>
+  <a href="https://github.com/nullptr-soft/diadraw/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/nullptr-soft/diadraw/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/nullptr-soft/diadraw/actions/workflows/cpp.yml"><img alt="C++ core and native apps" src="https://github.com/nullptr-soft/diadraw/actions/workflows/cpp.yml/badge.svg"></a>
+  <a href="https://nullptr-soft.github.io/diadraw/"><img alt="Website" src="https://img.shields.io/badge/website-nullptr--soft.github.io%2Fdiadraw-1d4ed8"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-1d4ed8"></a>
+</p>
 
-See the [user guide](docs/guide/README.md), [docs/architecture.md](docs/architecture.md) and [docs/dsl.md](docs/dsl.md).
+<p align="center">
+  <a href="https://nullptr-soft.github.io/diadraw/"><b>Website</b></a> ·
+  <a href="https://nullptr-soft.github.io/diadraw/app/"><b>Open the web app</b></a> ·
+  <a href="https://nullptr-soft.github.io/diadraw/getting-started/">Getting started</a> ·
+  <a href="https://nullptr-soft.github.io/diadraw/tutorial/">Tutorial</a> ·
+  <a href="https://nullptr-soft.github.io/diadraw/reference/dsl/">DSL reference</a> ·
+  <a href="https://github.com/nullptr-soft/diadraw/releases">Downloads</a> ·
+  <a href="https://nullptr-soft.github.io/diadraw/feedback/">Feedback</a>
+</p>
+
+---
+
+DiaDraw is a drawing and diagramming engine with a text DSL **and** a WYSIWYG editor on one
+model. Type a few lines and get a tidy diagram; drag a box on the canvas and the text updates to
+match. It runs in the browser, as native apps on macOS, Linux and Windows, in VS Code and
+Confluence, and from the command line.
+
+## ✨ Highlights
+
+- ✏️ **One model, two editors.** Define elements and relationships once, then edit them as text or
+  on the canvas. Every canvas edit is written back as a small text patch, so the text stays the
+  source of truth and diffs cleanly in git.
+- 🗺️ **Many views of one model.** A system context, its containers, a sequence of calls: each
+  diagram is a view that picks and arranges parts of the same model.
+- 📐 **Layout you can steer.** Layered, tree, grid, radial, force, fixed and sequence layouts.
+  Dragging a box writes a hint such as `pin db below api`, not coordinates, so the layout stays
+  tidy as the model grows.
+- 🧩 **Diagrams of every kind.** C4 and architecture diagrams, flowcharts, UML (class, state,
+  activity, sequence, use case, component), ER diagrams in crow's foot, Chen, IDEF1X or Barker
+  notation, and BPMN, plus [shape libraries](docs/libraries.md) you can write and share.
+- 🔁 **Bring your diagrams.** Import PlantUML, Mermaid, Structurizr, draw.io and BPMN. Export SVG,
+  PNG, PDF, draw.io and BPMN.
+- 🤖 **Made for AI agents.** Diagrams are text, so agents can write them, render them, look at the
+  picture and fix it, through the CLI's MCP server or the [Claude Code plugin](plugins/diadraw/README.md).
+
+## 👀 What it looks like
 
 ```
 model {
@@ -38,26 +72,61 @@ view checkout of shop {
 }
 ```
 
+DiaDraw draws its own documentation, too. This is the engine at its heart, from
+[`docs/architecture.draw`](docs/architecture.draw), rendered by the CLI:
+
+<p align="center">
+  <img src="docs/engine.svg" alt="The DiaDraw engine: editor logic, DSL, core model, layout and renderer, drawn by DiaDraw">
+</p>
+
+The full picture of the apps around it is in [docs/architecture.md](docs/architecture.md).
+
+## 🚀 Get DiaDraw
+
+| Where                    | How                                                                                                                                             |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 🌐 **Browser**           | [Open the web app](https://nullptr-soft.github.io/diadraw/app/): nothing to install, text and canvas side by side                               |
+| 🍎 🐧 🪟 **Desktop**     | Native apps for macOS (AppKit), Linux (GTK) and Windows (WinUI) from [GitHub Releases](https://github.com/nullptr-soft/diadraw/releases)        |
+| ⌨️ **Command line**      | The `diadraw` CLI to check, format, render and import diagrams ([Using the CLI](#using-the-cli))                                                |
+| 🧑‍💻 **Editors and wikis** | A [VS Code extension](src/apps/vscode/README.md), a [Confluence macro](docs/guide/confluence.md) and [Markdown plugins](docs/guide/markdown.md) |
+| 📦 **Your own code**     | Bindings for [Python](bindings/python/README.md), [Node.js](bindings/node/README.md) and [Rust](bindings/rust/README.md)                        |
+
+New to DiaDraw? Start with [Getting started](https://nullptr-soft.github.io/diadraw/getting-started/)
+and the [tutorial](https://nullptr-soft.github.io/diadraw/tutorial/), then the
+[user guide](docs/guide/README.md) and the [DSL reference](docs/dsl.md).
+
+## 💬 Feedback and help
+
+Found a bug or have an idea? [Open an issue](https://github.com/nullptr-soft/diadraw/issues/new)
+or use the forms on the [feedback page](https://nullptr-soft.github.io/diadraw/feedback/). The web
+app has **Report a bug** and **Give feedback** in its toolbar, and the desktop apps have **Report a
+Bug…** in their Help menu.
+
+---
+
+The rest of this page is for people working on DiaDraw itself: how the repository is laid out,
+how to build it, and how it is released.
+
 ## Repository map
 
-| Path                                               | Package                      | What it does                                                                                                                                                                                                                             |
-| -------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/`                                             | —                            | The C++ core (`libdiadraw`): model, DSL, layout, render, editor, importers, libraries, language server; native CLI, C ABI and WebAssembly. See [src/README.md](src/README.md)                                                            |
-| `src/wasm`                                         | `@diadraw/wasm`              | The core as one WebAssembly module with a typed, event-based API: parse, print, patch, render, import and export, editing sessions and a language server that report to listeners                                                        |
-| `src/markdown`                                     | `@diadraw/markdown`          | Draws ` ```diadraw ` blocks in Markdown: Sätteri (Astro), remark and markdown-it plugins for build time, and `diadraw.js` for the browser. See [the guide](docs/guide/markdown.md)                                                       |
-| `src/apps/web`                                     | `@diadraw/web`               | The web app: Web Components on `@diadraw/wasm`; text and canvas side by side, shared undo, files, import, export, libraries, share links                                                                                                 |
-| `src/apps/vscode`                                  | `diadraw-vscode`             | VS Code extension on `@diadraw/wasm`: the core's language server, grammar, live preview, SVG export                                                                                                                                      |
-| `src/apps/confluence`                              | `@diadraw/confluence`        | Confluence Cloud app (Atlassian Forge): a DiaDraw diagram macro with an editor, live preview, themes and import, drawn in the page by `@diadraw/wasm`. See [the guide](docs/guide/confluence.md)                                         |
-| `src/apps/confluence-drawio`                       | `@diadraw/confluence-drawio` | Confluence Cloud app (Atlassian Forge): a diagram macro that opens the open-source draw.io editor, bundled with it, and shows the saved drawing in the page. See [its README](src/apps/confluence-drawio/README.md)                      |
-| `src/apps/desktop`                                 | `@diadraw/desktop`           | Tauri 2 desktop app around the web app (native build pending a newer Rust)                                                                                                                                                               |
-| `src/apps/macos`, `src/apps/gtk`, `src/apps/winui` | —                            | Native shells (AppKit, gtkmm, WinUI) on the C++ core                                                                                                                                                                                     |
-| `bindings/python`                                  | `diadraw` (Python)           | The core as a Python package (nanobind): check, format, render, import and edit diagrams from Python. See [bindings/python/README.md](bindings/python/README.md)                                                                         |
-| `bindings/node`                                    | `@diadraw/node`              | The core as a native Node.js addon (Node-API) for scripts and servers: parse, check, render SVG, PNG and PDF, import and export. See [bindings/node/README.md](bindings/node/README.md)                                                  |
-| `bindings/rust`                                    | `diadraw` (crate)            | Rust bindings over the C ABI: check, format, lay out, render, import and edit documents from Rust. See [bindings/rust/README.md](bindings/rust/README.md)                                                                                |
-| `assets/`                                          | —                            | Built-in library sources (`builtin/`, compiled into the core) and draw.io's converted stencil sets (`drawio/`, see `NOTICE`)                                                                                                             |
-| `corpus/`                                          | —                            | Sample `.draw` files and diagrams in other formats, used by tests, benchmarks and import coverage                                                                                                                                        |
-| `docs/`                                            | —                            | [User guide](docs/guide/README.md), [architecture](docs/architecture.md), [DSL](docs/dsl.md), [DSL principles](docs/dsl-principles.md), [libraries](docs/libraries.md), [decisions](./docs/decisions/), [benchmarks](docs/benchmarks.md) |
-| `site/`                                            | `@diadraw/site`              | The website (Astro + Starlight): getting started, tutorial, reference generated from `docs/`, feedback, contact. See [site/README.md](site/README.md)                                                                                    |
+| Path                                               | Package               | What it does                                                                                                                                                                                                                             |
+| -------------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/`                                             | —                     | The C++ core (`libdiadraw`): model, DSL, layout, render, editor, importers, libraries, language server; native CLI, C ABI and WebAssembly. See [src/README.md](src/README.md)                                                            |
+| `src/wasm`                                         | `@diadraw/wasm`       | The core as one WebAssembly module with a typed, event-based API: parse, print, patch, render, import and export, editing sessions and a language server that report to listeners                                                        |
+| `src/markdown`                                     | `@diadraw/markdown`   | Draws ` ```diadraw ` blocks in Markdown: Sätteri (Astro), remark and markdown-it plugins for build time, and `diadraw.js` for the browser. See [the guide](docs/guide/markdown.md)                                                       |
+| `src/apps/web`                                     | `@diadraw/web`        | The web app: Web Components on `@diadraw/wasm`; text and canvas side by side, shared undo, files, import, export, libraries, share links                                                                                                 |
+| `src/apps/vscode`                                  | `diadraw-vscode`      | VS Code extension on `@diadraw/wasm`: the core's language server, grammar, live preview, SVG export                                                                                                                                      |
+| `src/apps/confluence`                              | `@diadraw/confluence` | Confluence Cloud app (Atlassian Forge): a DiaDraw diagram macro with an editor, live preview, themes and import, drawn in the page by `@diadraw/wasm`. See [the guide](docs/guide/confluence.md)                                         |
+| `src/apps/desktop`                                 | `@diadraw/desktop`    | Tauri 2 desktop app around the web app (native build pending a newer Rust)                                                                                                                                                               |
+| `src/apps/macos`, `src/apps/gtk`, `src/apps/winui` | —                     | Native shells (AppKit, gtkmm, WinUI) on the C++ core                                                                                                                                                                                     |
+| `src/apps/e2e`                                     | `@diadraw/e2e`        | End-to-end tests: runs the shared scenarios (`src/apps/shell-tests`) against an app with real clicks, drags and keystrokes, the web app first (`npm run e2e`). See [its README](src/apps/e2e/README.md)                                  |
+| `bindings/python`                                  | `diadraw` (Python)    | The core as a Python package (nanobind): check, format, render, import and edit diagrams from Python. See [bindings/python/README.md](bindings/python/README.md)                                                                         |
+| `bindings/node`                                    | `@diadraw/node`       | The core as a native Node.js addon (Node-API) for scripts and servers: parse, check, render SVG, PNG and PDF, import and export. See [bindings/node/README.md](bindings/node/README.md)                                                  |
+| `bindings/rust`                                    | `diadraw` (crate)     | Rust bindings over the C ABI: check, format, lay out, render, import and edit documents from Rust. See [bindings/rust/README.md](bindings/rust/README.md)                                                                                |
+| `assets/`                                          | —                     | Built-in library sources (`builtin/`, compiled into the core) and draw.io's converted stencil sets (`drawio/`), restricted: build and tests only ([Licensing](#licensing))                                                               |
+| `corpus/`                                          | —                     | Sample `.draw` files and diagrams in other formats, used by tests, benchmarks and import coverage                                                                                                                                        |
+| `docs/`                                            | —                     | [User guide](docs/guide/README.md), [architecture](docs/architecture.md), [DSL](docs/dsl.md), [DSL principles](docs/dsl-principles.md), [libraries](docs/libraries.md), [decisions](./docs/decisions/), [benchmarks](docs/benchmarks.md) |
+| `site/`                                            | `@diadraw/site`       | The website (Astro + Starlight): getting started, tutorial, reference generated from `docs/`, feedback, contact. See [site/README.md](site/README.md)                                                                                    |
 
 ## Using the CLI
 
@@ -93,7 +162,7 @@ Claude Desktop and other agents can check a diagram, render it, look at the imag
 (`claude mcp add diadraw -- /path/to/diadraw mcp`). See
 [Drawing with AI agents](docs/guide/agents.md).
 
-Documents can use shape libraries (`use "c4@^1"`, then `shape c4.database`). `diadraw lib`
+Documents can use shape libraries (`use "c4@^1"`, then `shape c4:database`). `diadraw lib`
 creates, builds, packs and installs them, pinning versions in `diadraw-lock.json`; rendering
 never fetches. See [docs/libraries.md](docs/libraries.md).
 
@@ -161,6 +230,9 @@ the version to X.Y.Z", leaving any other change in the working tree or the index
 commit. It stops before changing anything when one of those files already has uncommitted changes.
 Pass `--no-commit` to only update the files. It does not tag.
 
+The release itself, from the tag to the packages on GitHub Releases, is in
+[docs/releasing.md](docs/releasing.md).
+
 ## Website and GitHub Pages
 
 The website (`site/`) and the web app are published together on GitHub Pages: the site at the
@@ -198,12 +270,12 @@ build. Set Settings → Pages → Source to **Deploy from a branch**, `gh-pages`
 DiaDraw's own code, documentation and assets are under the [MIT License](LICENSE), except:
 
 - `assets/drawio/`: draw.io's stencil sets, converted. Apache-2.0, with draw.io's restriction on
-  using them in Atlassian products; see [assets/NOTICE](assets/NOTICE).
+  using them in Atlassian products. They are used only to build and test DiaDraw: no app, package
+  or binding ships or fetches them, and they are read at run time only from a copy the user points
+  at with `$DIADRAW_DRAWIO`. See [assets/NOTICE](assets/NOTICE).
 - `third_party/`: vendored code under its own licence (C4-PlantUML, MIT).
 - `corpus/` other than its own `*.draw` examples: diagrams from other projects, used only as test
   data, each folder under the licence of its source (see the READMEs there).
-- `src/apps/confluence-drawio`: the draw.io editor it bundles is fetched at build time and keeps
-  draw.io's Apache-2.0 licence.
 
 [docs/credits.md](docs/credits.md) lists every third-party library and asset the apps ship, with
 its licence; it is the website's Credits page, and the apps show their part of it in their About

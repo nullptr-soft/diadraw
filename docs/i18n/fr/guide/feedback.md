@@ -7,7 +7,7 @@ Dans chaque application DiaDraw, le bouton **Give Feedback** est toujours visibl
 | macOS                 | à droite de la barre d’outils             | menu Aide                             |
 | Linux (GTK)           | barre d’en-tête, à côté du menu principal | menu principal (☰), en haut à droite |
 | Windows               | à droite de la barre d’outils             | menu Aide                             |
-| Web et bureau (Tauri) | à droite de la barre d’outils             | à côté de Give Feedback               |
+| Web et bureau (Tauri) | à droite de la rangée du haut du ruban    | onglet Help du ruban                  |
 
 Le site propose aussi un lien pour donner votre avis en haut de chaque page.
 

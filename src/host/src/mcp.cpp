@@ -196,7 +196,7 @@ Json tools_list() {
   {
     Json p = Json::object();
     p.set("library", prop("string",
-                          "A library's name (such as `c4`, `bpmn` or `plantuml-aws`): list its kinds, shapes and "
+                          "A library's name (such as `c4`, `bpmn` or `aws`): list its kinds, shapes and "
                           "themes, and the `use` line that brings it in."));
     p.set("search", prop("string", "Only entries containing this text (case-insensitive)."));
     tools.push(tool("reference", "DiaDraw reference",
@@ -502,9 +502,9 @@ class Tools {
       out += "use \"" + spec.name + (major.empty() ? "" : "@^" + major) + "\"" +
              (lib.use.alias == default_library_alias(spec.name) ? "" : " as " + lib.use.alias) + "\n";
       if (const Json* d = lib.bundle->get("description"); d && d->is_string()) out += d->as_string() + "\n";
-      out += "Refer to its kinds as `x = " + lib.use.alias + ".<kind> \"Name\"`, its shapes in a style block as "
-             "`style x { shape " + lib.use.alias + ".<shape> }` and its relationship kinds as `a -[" + lib.use.alias +
-             ".<kind>]-> b`.\n";
+      out += "Refer to its kinds as `x = " + lib.use.alias + ":<kind> \"Name\"`, its shapes in a style block as "
+             "`style x { shape " + lib.use.alias + ":<shape> }` and its relationship kinds as `a -[" + lib.use.alias +
+             ":<kind>]-> b`.\n";
       std::vector<std::string> kinds, shapes;
       for (const auto& item : resolution.set.palette()) {
         std::string label = item.label.empty() || item.label == item.id ? "" : " (" + item.label + ")";
@@ -526,16 +526,12 @@ class Tools {
       words("Layouts (`layout …`)", layouts);
       words("Directions (`layout layered direction …`)", {"right", "left", "down", "up"});
       out += "Built-in libraries (`use \"name@^1\"`; call `reference` with `library` for their shapes):\n";
-      for (const auto& b : library::builtin_bundles().as_array()) {
-        const Json* n = b.get("name");
-        if (!n || !n->is_string()) continue;
-        const Json* d = b.get("description");
-        std::string description = d && d->is_string() ? d->as_string() : "";
+      for (const library::BuiltinLibraryInfo& b : library::builtin_libraries()) {
+        const std::string lib(b.name), description(b.description);
         // A library with an alias of its own says it (`flowchart`, written `use "flowchart@^1" as fc`).
-        const std::string alias = library::preferred_library_alias(n->as_string());
-        const std::string as = alias == default_library_alias(n->as_string()) ? "" : " (as " + alias + ")";
-        line("  " + n->as_string() + as + (description.empty() ? "" : ": " + description), n->as_string(),
-             description);
+        const std::string alias = library::preferred_library_alias(lib);
+        const std::string as = alias == default_library_alias(lib) ? "" : " (as " + alias + ")";
+        line("  " + lib + as + (description.empty() ? "" : ": " + description), lib, description);
       }
       if (drawio_index())
         out += "draw.io's stencil sets are libraries too: `use \"drawio-<set>\"`, under the set's name "

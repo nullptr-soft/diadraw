@@ -3,7 +3,9 @@
 // rest of the editor only where it uses it.
 
 #include <algorithm>
+#include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -14,26 +16,19 @@
 
 namespace dd::editor {
 
-Result<std::optional<Operation>> change_element_id_operation(const dsl::ParseResult& parsed, const ElementId& id,
-                                                             std::string_view to, ElementId* renamed) {
-  const Model& model = parsed.model;
-  const Element* element = model.elements.find(id);
-  if (!element) return fail("Element \"", id, "\" not found");
-  if (renamed) *renamed = id;
-  if (!dsl::is_identifier(to))
-    return fail("\"", to, "\" is not a name: use letters, digits and _, not starting with a digit");
-  auto dot = id.rfind('.');
-  std::string head = dot == std::string::npos ? std::string() : id.substr(0, dot + 1);
-  if (id.compare(head.size(), std::string::npos, to) == 0) return std::optional<Operation>{};
-  // A kind's name picks the kind, so it cannot be an element's.
-  if (to == kTagKeyword) return fail("\"tag\" starts a tag in a selector: give the element another name");
-  if (is_kind_name(model, to)) return fail("\"", to, "\" is a kind's name: give the element another name");
-  // A line's name picks the line, so it cannot be an element's id (the operation checks scenarios).
-  if (model.relationships.contains(head + std::string(to))) return fail("\"", head, to, "\" already names a line");
-  op::ChangeElementId change{id, head + std::string(to), {}, {}, {}};
+namespace {
 
+/// The ids that follow element `id` when it becomes `to`: those of its descendants (an error when
+/// one is taken), the ids of lines without a name that the text derives from their ends, and group
+/// ids, in declaration order as reading the text back gives them. Groups declared inside the
+/// element follow its path, and any group may renumber (`#2`) as the text numbers repeats.
+std::optional<Error> follow_ids(const dsl::ParseResult& parsed, const ElementId& id, const ElementId& to,
+                                std::map<RelationshipId, RelationshipId>& relationships,
+                                std::map<GroupId, GroupId>& groups_out) {
+  const Model& model = parsed.model;
+  auto decl = parsed.source_map.elements.find(id);
   // New ids of the element and its descendants.
-  auto moved = renamed_ids(model, id, change.to);
+  auto moved = renamed_ids(model, id, to);
   for (const auto& [from, now] : moved)
     if (model.elements.contains(now) && !moved.count(now)) return fail("There is already an element \"", now, "\"");
   auto moved_end = [&](const Endpoint& end) {
@@ -54,13 +49,9 @@ Result<std::optional<Operation>> change_element_id_operation(const dsl::ParseRes
     int index = 1;
     std::string derived = dsl::relationship_id(source, target, index);
     while (taken.contains(derived)) derived = dsl::relationship_id(source, target, ++index);
-    if (derived != r.id) change.relationships[r.id] = derived;
+    if (derived != r.id) relationships[r.id] = derived;
     taken.insert(std::move(derived));
   }
-
-  auto decl = parsed.source_map.elements.find(id);
-  // Without a label the element shows its id, so its name changes with it.
-  if (decl != parsed.source_map.elements.end() && !decl->second.label) change.name = std::string(to);
 
   // Group ids, again in declaration order: a group outside any other is named from the path of
   // the element it is declared in (`shop/web/Edge`), a nested one from its parent's id, and a
@@ -73,7 +64,7 @@ Result<std::optional<Operation>> change_element_id_operation(const dsl::ParseRes
     return s + "/";
   };
   const std::string from = slashes(id);
-  const std::string now = slashes(change.to);
+  const std::string now = slashes(to);
   std::map<GroupId, GroupId, std::less<>> groups;  // every group's id after the rename
   std::set<GroupId, std::less<>> group_ids;
   for (const auto& g : model.groups) {
@@ -96,11 +87,85 @@ Result<std::optional<Operation>> change_element_id_operation(const dsl::ParseRes
     std::string gid = base;
     for (int n = 2; group_ids.contains(gid); ++n) gid = base + "#" + std::to_string(n);
     group_ids.insert(gid);
-    if (gid != g.id) change.groups[g.id] = gid;
+    if (gid != g.id) groups_out[g.id] = gid;
     groups.emplace(g.id, std::move(gid));
   }
+  return std::nullopt;
+}
+
+}  // namespace
+
+Result<std::optional<Operation>> change_element_id_operation(const dsl::ParseResult& parsed, const ElementId& id,
+                                                             std::string_view to, ElementId* renamed) {
+  const Model& model = parsed.model;
+  const Element* element = model.elements.find(id);
+  if (!element) return fail("Element \"", id, "\" not found");
+  if (renamed) *renamed = id;
+  if (!dsl::is_identifier(to))
+    return fail("\"", to, "\" is not a name: use letters, digits and _, not starting with a digit");
+  auto dot = id.rfind('.');
+  std::string head = dot == std::string::npos ? std::string() : id.substr(0, dot + 1);
+  if (id.compare(head.size(), std::string::npos, to) == 0) return std::optional<Operation>{};
+  // A kind's name picks the kind, so it cannot be an element's.
+  if (to == kTagKeyword) return fail("\"tag\" starts a tag in a selector: give the element another name");
+  if (is_kind_name(model, to)) return fail("\"", to, "\" is a kind's name: give the element another name");
+  // A line's name picks the line, so it cannot be an element's id (the operation checks scenarios).
+  if (model.relationships.contains(head + std::string(to))) return fail("\"", head, to, "\" already names a line");
+  op::ChangeElementId change{id, head + std::string(to), {}, {}, {}};
+
+  auto decl = parsed.source_map.elements.find(id);
+  // Without a label the element shows its id, so its name changes with it.
+  if (decl != parsed.source_map.elements.end() && !decl->second.label) change.name = std::string(to);
+  if (auto why = follow_ids(parsed, id, change.to, change.relationships, change.groups)) return *why;
   if (renamed) *renamed = change.to;
   return std::optional<Operation>{std::move(change)};
+}
+
+Result<std::optional<Operation>> move_element_operation(const dsl::ParseResult& parsed, const ElementId& id,
+                                                        const std::optional<ElementId>& parent, ElementId* moved) {
+  const Model& model = parsed.model;
+  const Element* element = model.elements.find(id);
+  if (!element) return fail("Element \"", id, "\" not found");
+  if (moved) *moved = id;
+  if (parent && !model.elements.contains(*parent)) return fail("Element \"", *parent, "\" not found");
+  if (element->parent == parent) return std::optional<Operation>{};
+  if (parent && (is_within(*parent, id) || is_inside(model, *parent, id)))
+    return fail("\"", element->name, "\" cannot go into itself");
+  auto dot = id.rfind('.');
+  const std::string local = dot == std::string::npos ? id : id.substr(dot + 1);
+  // An id that is not its parent's and its own name (a model read from JSON) cannot follow a move.
+  if ((element->parent ? *element->parent + "." + local : local) != id)
+    return fail("\"", element->name, "\" is not named by its place in the model: it cannot move");
+  op::MoveElement move{id, parent, std::nullopt, std::nullopt, {}, {}};
+  const ElementId to = parent ? *parent + "." + local : local;
+  const std::string where = parent ? "in \"" + model.elements.find(*parent)->name + "\"" : "at the top level";
+  if (model.elements.contains(to)) return fail("There is already an element \"", local, "\" ", where);
+  if (model.relationships.contains(to)) return fail("A line is already named \"", local, "\" ", where);
+  if (model.scenarios.contains(to)) return fail("A scenario is already named \"", local, "\" ", where);
+  if (auto why = follow_ids(parsed, id, to, move.relationships, move.groups)) return *why;
+  // The lines declared inside it move with its declaration, last in its new parent's body (or the
+  // model block): in the relationships' order, after the last line declared before that point.
+  const auto& map = parsed.source_map;
+  if (auto decl = map.elements.find(id); decl != map.elements.end()) {
+    std::optional<std::uint32_t> at;
+    if (parent) {
+      if (auto p = map.elements.find(*parent); p != map.elements.end())
+        at = p->second.body ? p->second.body->to : p->second.decl.to;
+    } else if (map.model) {
+      at = map.model->to;
+    }
+    const dsl::Span& span = decl->second.decl;
+    for (const auto& r : model.relationships) {
+      auto source = map.relationships.find(r.id);
+      if (source == map.relationships.end()) continue;
+      const dsl::Span& line = source->second.decl;
+      if (span.from <= line.from && line.to <= span.to) move.lines.push_back(r.id);
+      else if (at && line.from < *at) move.after_line = r.id;
+    }
+    if (move.lines.empty()) move.after_line.reset();
+  }
+  if (moved) *moved = to;
+  return std::optional<Operation>{std::move(move)};
 }
 
 std::optional<RenameTarget> rename_target(const dsl::ParseResult& parsed, std::size_t offset) {

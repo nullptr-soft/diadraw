@@ -14,8 +14,8 @@ model {
 view main {
   include *
   layout layered direction down
-  pin db at 160, 40
-  pin shop at 45, 176
+  pin db at 180, 40
+  pin shop at 45, 189
 }
 --- status
 

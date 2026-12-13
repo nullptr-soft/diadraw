@@ -1,0 +1,18 @@
+use "c4@^1"
+
+model {
+  user = person "Customer"
+  bank = system "Bank" {
+    api = container "API"
+    db = database "Accounts"
+  }
+  live = c4:environment "Live" {
+    n = c4:node "Server" {
+      i = c4:instance of user
+    }
+  }
+}
+
+view main {
+  include *
+}

@@ -94,5 +94,7 @@ std::string js_number_string(double d);
 double js_round(double x);
 /// Rounded to two decimals with js_round, as the TypeScript implementation rounds coordinates.
 [[nodiscard]] double round2(double v);
+/// A coordinate as SVG output writes it: round2, as JavaScript's `String(n)`.
+[[nodiscard]] std::string coordinate_string(double v);
 
 }  // namespace dd

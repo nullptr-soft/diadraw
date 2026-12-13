@@ -1,0 +1,7 @@
+# An instance written of what C4 does not deploy (a person): its pop-up lists that as written, and
+# picking what it can be of changes the pop-up's own entries, so they are rebuilt after the pick:
+# the person is no longer listed, so picking it again is refused.
+select live.n.i
+set fact.of bank.api
+set fact.of user
+set fact.of bank.db

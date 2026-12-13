@@ -32,6 +32,14 @@ TEST(Highlight, NamedRelationshipEndpointsAreNotKinds) {
                                       "-->:operator", "db:variableName"}));
 }
 
+TEST(Highlight, ALibrarysNameIsOneKind) {
+  EXPECT_EQ(show("a = uml:class"),
+            (std::vector<std::string>{"a:definition", "=:operator", "uml:class:typeName"}));
+  EXPECT_EQ(show("a -[uml:inherits]-> b"),
+            (std::vector<std::string>{"a:variableName", "-[:operator", "uml:inherits:typeName", "]->:operator",
+                                      "b:variableName"}));
+}
+
 TEST(Highlight, KindMayFollowOnALaterLine) {
   EXPECT_EQ(show("a =\n\n  process"), (std::vector<std::string>{"a:definition", "=:operator", "process:typeName"}));
 }

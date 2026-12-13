@@ -357,9 +357,9 @@ TEST(Sets, ALibraryKindOrShapeMakesOneTheCheckFinds) {
   ASSERT_TRUE(bundle);
   library::LibrarySet set({{{"lib", "^1", "lib"}, std::make_shared<const Json>(*bundle)}});
   std::string source = R"dd(use "lib@^1"
-kind exclusive = group { shape lib.bar }
+kind exclusive = group { shape lib:bar }
 model {
-  alone = lib.spec "none"
+  alone = lib:spec "none"
   ex = exclusive "e"
 }
 )dd";
@@ -481,21 +481,21 @@ namespace {
 // The er library's kinds, built on `category` and `arc`, with a set's facts.
 const char* const kErSets = R"dd(use "er@^1" as er
 model {
-  customer = er.entity "Customer"
-  individual = er.entity "Person"
-  company = er.entity "Company"
-  byKind = er.category "kind" complete true overlap overlapping
-  individual -[er.subtype]-> customer "P" in byKind
-  company -[er.subtype]-> customer "C" in byKind
+  customer = er:entity "Customer"
+  individual = er:entity "Person"
+  company = er:entity "Company"
+  byKind = er:category "kind" complete true overlap overlapping
+  individual -[er:subtype]-> customer "P" in byKind
+  company -[er:subtype]-> customer "C" in byKind
 
-  account = er.entity "Account"
-  owner = er.arc "owner"
-  account -[er.relates]-> individual "held by" in owner
-  account -[er.relates]-> company "held by" in owner
+  account = er:entity "Account"
+  owner = er:arc "owner"
+  account -[er:relates]-> individual "held by" in owner
+  account -[er:relates]-> company "held by" in owner
 
-  partial = er.category "role"
-  individual -[er.subtype]-> account in partial
-  company -[er.subtype]-> account in partial
+  partial = er:category "role"
+  individual -[er:subtype]-> account in partial
+  company -[er:subtype]-> account in partial
 }
 view schema {
   include *
@@ -550,12 +550,12 @@ double off_circle(Point p, const Box& b) {
 // A set whose lines run between rows: the subtypes' rows and the supertype's.
 const char* const kRowSet = R"dd(use "er@^1" as er
 model {
-  customer = er.entity "Customer" { cid = er.attribute "id" }
-  individual = er.entity "Person" { pid = er.attribute "id" }
-  company = er.entity "Company" { coid = er.attribute "id" }
-  rowset = er.category "kind"
-  individual.pid -[er.subtype]-> customer.cid in rowset
-  company.coid -[er.subtype]-> customer.cid in rowset
+  customer = er:entity "Customer" { cid = er:attribute "id" }
+  individual = er:entity "Person" { pid = er:attribute "id" }
+  company = er:entity "Company" { coid = er:attribute "id" }
+  rowset = er:category "kind"
+  individual.pid -[er:subtype]-> customer.cid in rowset
+  company.coid -[er:subtype]-> customer.cid in rowset
 }
 view layered {
   include *
@@ -604,12 +604,12 @@ TEST(CategorySet, AUnionsStemEndsAtTheRowItsLinesShare) {
   // side of its table, and each line from the circle to a supertype.
   std::string source = R"dd(use "er@^1" as er
 model {
-  owner = er.entity "Owner" { oid = er.attribute "id" }
-  individual = er.entity "Person"
-  company = er.entity "Company"
-  union = er.category "owner"
-  owner.oid -[er.subtype]-> individual in union
-  owner.oid -[er.subtype]-> company in union
+  owner = er:entity "Owner" { oid = er:attribute "id" }
+  individual = er:entity "Person"
+  company = er:entity "Company"
+  union = er:category "owner"
+  owner.oid -[er:subtype]-> individual in union
+  owner.oid -[er:subtype]-> company in union
 }
 view schema {
   include *
@@ -696,13 +696,13 @@ TEST(CategorySet, ItsMarksFollowTheFactsItsKindDeclaresDefaultsIncluded) {
   std::string source = R"dd(use "lib@^1"
 kind specialization = group { shape category }
 model {
-  sup = lib.thing "Sup"
-  a = lib.thing "A"
-  b = lib.thing "B"
-  byDefault = lib.spec "d1"
+  sup = lib:thing "Sup"
+  a = lib:thing "A"
+  b = lib:thing "B"
+  byDefault = lib:spec "d1"
   a -> sup in byDefault
   b -> sup in byDefault
-  stated = lib.spec "d2" complete false overlap disjoint
+  stated = lib:spec "d2" complete false overlap disjoint
   a -> b in stated
   sup -> b in stated
   own = specialization "d3" complete true overlap overlapping
@@ -784,7 +784,7 @@ kind specialization = group { shape category }
 model {
   a = process "A"
   b = process "B"
-  each = fc.loop "For each" {
+  each = fc:loop "For each" {
     step = process "Step"
     inner = specialization "inner"
     c = process "C"

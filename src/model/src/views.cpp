@@ -10,6 +10,10 @@
 #include <unordered_set>
 #include <variant>
 
+#include "diadraw/model/views_dynamic.hpp"
+#include "views_c4.hpp"
+#include "views_instances.hpp"
+
 namespace dd {
 
 namespace {
@@ -123,9 +127,14 @@ bool brings_neighbours(const Model& model, const View& view) {
          std::find(view.include.begin(), view.include.end(), kNeighboursSelector) != view.include.end();
 }
 
-/// The scenario whose participants the view shows, drawn by the sequence layout; else null.
+/// The scenario whose participants the view shows, drawn as a sequence or on the boxes; else null.
+const Scenario* viewed_scenario(const Model& model, const View& view) {
+  return view.scenario ? model.scenarios.find(*view.scenario) : nullptr;
+}
+
+/// The scenario the view draws as a sequence, with a lifeline for each participant; else null.
 const Scenario* drawn_scenario(const Model& model, const View& view) {
-  const Scenario* scenario = view.scenario ? model.scenarios.find(*view.scenario) : nullptr;
+  const Scenario* scenario = viewed_scenario(model, view);
   return scenario && view.layout.algorithm == "sequence" ? scenario : nullptr;
 }
 
@@ -261,12 +270,16 @@ ViewMembers view_members(const Model& model, const View& view, const KindBaseRes
     });
   }
   // A scenario's view also shows every participant its steps use, unless the view excludes it.
-  const Scenario* scenario = drawn_scenario(model, view);
+  // On the boxes a participant is drawn as any element the view names; a sequence (`scenario`)
+  // draws lifelines, not ports.
+  const Scenario* viewed = viewed_scenario(model, view);
+  const Scenario* scenario = viewed && view.layout.algorithm == "sequence" ? viewed : nullptr;
   const std::vector<ElementId> participants =
-      scenario ? sequence_participants(scenario->steps) : std::vector<ElementId>{};
+      viewed ? sequence_participants(viewed->steps) : std::vector<ElementId>{};
   for (const auto& id : participants)
     if (model.elements.contains(id)) included.insert(id);
-  const std::unordered_set<std::string_view> participant(participants.begin(), participants.end());
+  std::unordered_set<std::string_view> participant;
+  if (scenario) participant.insert(participants.begin(), participants.end());
   // A port is drawn on its owner's edge: one the view names brings its owner (a sequence's
   // lifeline is the owner's, unless a step names the port).
   {
@@ -444,7 +457,7 @@ std::vector<ViewMembers::Idle> idle_selectors(const Model& model, const View& vi
       });
   }
   if (!open.empty())
-    if (const Scenario* scenario = drawn_scenario(model, view))
+    if (const Scenario* scenario = viewed_scenario(model, view))
       for (const auto& id : sequence_participants(scenario->steps))
         if (const Element* e = model.elements.find(id); e && !close(*e)) break;
   std::vector<ViewMembers::Idle> excludes;
@@ -474,10 +487,12 @@ Result<ResolvedView> resolve_view(const Model& model, std::string_view view_id, 
   ViewMembers members = view_members(model, *view, library);
   const NameSet& included = members.shown;
   const Scenario* scenario = view->scenario ? model.scenarios.find(*view->scenario) : nullptr;
+  // A box layout draws the scenario's messages as numbered lines, and no other line.
+  const bool on_boxes = scenario && view->layout.algorithm != "sequence";
 
   ResolvedView out;
   out.view = *view;
-  if (scenario) out.sequence = scenario->steps;
+  if (scenario && !on_boxes) out.sequence = scenario->steps;
   out.theme = view->theme ? view->theme : model.theme;
   out.styles = model.styles;
   out.themes = model.themes;
@@ -496,9 +511,12 @@ Result<ResolvedView> resolve_view(const Model& model, std::string_view view_id, 
       std::any_of(model.styles.begin(), model.styles.end(), [](const StyleRule& r) { return r.style.find("shape"); });
   std::optional<RuleIndex> rules;
   if (any_shape_rule) rules.emplace(model.styles, model.kinds, library);
+  const bool c4 = uses_c4(model);  // only then can an element be a c4 instance
+  InstanceTargets targets;
   for (const auto& e : model.elements) {
     if (!included.count(e.id)) continue;
     Element& added = out.elements.emplace_back(e);
+    if (c4 && draw_as_its_instance(model, rules ? &*rules : nullptr, targets, added)) continue;
     if (rules) apply_rule_shape(*rules, added);
     if (model.kinds.empty() || !added.declared_kinds.empty()) continue;
     auto it = drawn.find(added.kind);
@@ -540,37 +558,42 @@ Result<ResolvedView> resolve_view(const Model& model, std::string_view view_id, 
     return false;
   };
 
-  // Direct relationships first, then implied ones; the first relationship for a pair wins.
-  NameSet pairs;
-  auto pair_key = [](const ElementId& s, const ElementId& t) { return s + '\0' + t; };
-  for (const auto& r : model.relationships) {
-    auto source = visible_ancestor(r.source.element);
-    auto target = visible_ancestor(r.target.element);
-    if (!source || !target || *source == *target) continue;
-    if (*source == r.source.element && *target == r.target.element) {
-      out.relationships.push_back(r);
-      pairs.insert(pair_key(*source, *target));
+  if (on_boxes) {
+    // On the boxes, the scenario's messages are the lines (views_dynamic.cpp), and no other.
+    out.relationships = scenario_message_lines(model, members, *scenario).lines;
+  } else {
+    // Direct relationships first, then implied ones; the first relationship for a pair wins.
+    NameSet pairs;
+    auto pair_key = [](const ElementId& s, const ElementId& t) { return s + '\0' + t; };
+    for (const auto& r : model.relationships) {
+      auto source = visible_ancestor(r.source.element);
+      auto target = visible_ancestor(r.target.element);
+      if (!source || !target || *source == *target) continue;
+      if (*source == r.source.element && *target == r.target.element) {
+        out.relationships.push_back(r);
+        pairs.insert(pair_key(*source, *target));
+      }
+    }
+    for (const auto& r : model.relationships) {
+      auto source = visible_ancestor(r.source.element);
+      auto target = visible_ancestor(r.target.element);
+      if (!source || !target || *source == *target) continue;
+      if (*source == r.source.element && *target == r.target.element) continue;
+      // An edge between an element and its own ancestor says nothing at this level.
+      if (is_ancestor(*source, *target) || is_ancestor(*target, *source)) continue;
+      auto key = pair_key(*source, *target);
+      if (pairs.count(key)) continue;
+      pairs.insert(key);
+      Relationship lifted = r;
+      lifted.source = Endpoint{*source};
+      lifted.target = Endpoint{*target};
+      lifted.implied = true;
+      out.relationships.push_back(std::move(lifted));
     }
   }
-  for (const auto& r : model.relationships) {
-    auto source = visible_ancestor(r.source.element);
-    auto target = visible_ancestor(r.target.element);
-    if (!source || !target || *source == *target) continue;
-    if (*source == r.source.element && *target == r.target.element) continue;
-    // An edge between an element and its own ancestor says nothing at this level.
-    if (is_ancestor(*source, *target) || is_ancestor(*target, *source)) continue;
-    auto key = pair_key(*source, *target);
-    if (pairs.count(key)) continue;
-    pairs.insert(key);
-    Relationship lifted = r;
-    lifted.source = Endpoint{*source};
-    lifted.target = Endpoint{*target};
-    lifted.implied = true;
-    out.relationships.push_back(std::move(lifted));
-  }
   // Lines drawn as connectors: the last `connector` for a line wins. A sequence view draws steps,
-  // not lines, so it has none.
-  if (view->layout.algorithm != "sequence") {
+  // not lines, so it has none, and neither has a scenario on the boxes.
+  if (view->layout.algorithm != "sequence" && !on_boxes) {
     std::vector<const ConnectorHint*> cuts;
     for (const auto& h : view->hints)
       if (const auto* c = std::get_if<ConnectorHint>(&h)) {
@@ -608,7 +631,8 @@ Result<ResolvedView> resolve_view(const Model& model, std::string_view view_id, 
   // A line on a line (a note on an extend line) is drawn where the line it ends on is, and its
   // other end shows; lines on those, in turn, after them.
   bool any_on_line = false;
-  for (const auto& r : model.relationships) any_on_line = any_on_line || r.source.relationship || r.target.relationship;
+  if (!on_boxes)
+    for (const auto& r : model.relationships) any_on_line = any_on_line || r.source.relationship || r.target.relationship;
   if (any_on_line) {
     NameSet shown;
     for (const auto& r : out.relationships) shown.insert(r.id);
@@ -645,6 +669,9 @@ Result<ResolvedView> resolve_view(const Model& model, std::string_view view_id, 
     }
   }
 
+  // Lines between c4 instances, drawn from the lines between what they are of.
+  add_instance_lines(model, members, out);
+
   // An imported item's look is in its blocks and its own style (ImportedLooks): the view draws
   // it as its draw.io style. A view with no imported item pays one pass over its items.
   auto imported = [](const auto& item) { return keeps_inline_look(item.properties); };
@@ -652,7 +679,7 @@ Result<ResolvedView> resolve_view(const Model& model, std::string_view view_id, 
       std::any_of(out.relationships.begin(), out.relationships.end(), imported) ||
       std::any_of(out.connectors.begin(), out.connectors.end(),
                   [](const ResolvedConnector& c) { return keeps_inline_look(c.relationship.properties); })) {
-    ImportedLooks looks(model.styles, model.kinds, library);
+    ImportedLooks looks(out.styles, model.kinds, library);  // with the rules naming drawn lines
     // The own style is taken out first: the call reads the item's other members.
     for (auto& e : out.elements)
       if (imported(e)) {

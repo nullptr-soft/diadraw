@@ -65,28 +65,28 @@ TEST(DrawioFlowchart, ReadsEveryPaletteStencilAsItsKind) {
   const std::pair<const char*, const char*> cases[] = {
       {"process", "process"},
       {"decision", "decision"},
-      {"data", "fc.data"},
-      {"document2", "fc.document"},
-      {"multi-document", "fc.documents"},
-      {"predefined_process", "fc.predefined"},
-      {"preparation", "fc.preparation"},
-      {"manual_input", "fc.manualinput"},
-      {"manual_operation", "fc.manual"},
-      {"delay", "fc.delay"},
-      {"display", "fc.display"},
-      {"card", "fc.card"},
-      {"paper_tape", "fc.papertape"},
-      {"sequential_data", "fc.tape"},
-      {"direct_data", "fc.drum"},
-      {"database", "fc.disk"},
-      {"stored_data", "fc.stored"},
-      {"internal_storage", "fc.internal"},
-      {"merge_or_storage", "fc.merge"},
-      {"extract_or_measurement", "fc.extract"},
-      {"collate", "fc.collate"},
-      {"sort", "fc.sort"},
-      {"parallel_mode", "fc.parallel"},
-      {"annotation_2", "fc.comment"},
+      {"data", "fc:data"},
+      {"document2", "fc:document"},
+      {"multi-document", "fc:documents"},
+      {"predefined_process", "fc:predefined"},
+      {"preparation", "fc:preparation"},
+      {"manual_input", "fc:manualinput"},
+      {"manual_operation", "fc:manual"},
+      {"delay", "fc:delay"},
+      {"display", "fc:display"},
+      {"card", "fc:card"},
+      {"paper_tape", "fc:papertape"},
+      {"sequential_data", "fc:tape"},
+      {"direct_data", "fc:drum"},
+      {"database", "fc:disk"},
+      {"stored_data", "fc:stored"},
+      {"internal_storage", "fc:internal"},
+      {"merge_or_storage", "fc:merge"},
+      {"extract_or_measurement", "fc:extract"},
+      {"collate", "fc:collate"},
+      {"sort", "fc:sort"},
+      {"parallel_mode", "fc:parallel"},
+      {"annotation_2", "fc:comment"},
   };
   std::string cells;
   int n = 0;
@@ -99,7 +99,7 @@ TEST(DrawioFlowchart, ReadsEveryPaletteStencilAsItsKind) {
     EXPECT_EQ(e.kind, kind) << stencil;
     // A library kind draws its own symbol; a built-in keeps draw.io's shape as
     // its look.
-    if (std::string_view(kind).starts_with("fc.")) {
+    if (std::string_view(kind).starts_with("fc:")) {
       EXPECT_FALSE(e.shape) << stencil;
     }
   }
@@ -131,9 +131,9 @@ TEST(DrawioFlowchart, ReadsGenericShapesOnlyOnAFlowchartPage) {
                              vertex("h", "Init", "shape=hexagon;") + vertex("m", "Sign", "shape=trapezoid;flipV=1;");
   // A diamond beside a parallelogram is a flowchart.
   ImportResult flow = import_drawio(page(shapes + vertex("q", "Ok?", "rhombus;")));
-  EXPECT_EQ(by_drawio_id(flow.model, "d").kind, "fc.data");
-  EXPECT_EQ(by_drawio_id(flow.model, "h").kind, "fc.preparation");
-  EXPECT_EQ(by_drawio_id(flow.model, "m").kind, "fc.manual");
+  EXPECT_EQ(by_drawio_id(flow.model, "d").kind, "fc:data");
+  EXPECT_EQ(by_drawio_id(flow.model, "h").kind, "fc:preparation");
+  EXPECT_EQ(by_drawio_id(flow.model, "m").kind, "fc:manual");
   // Without one, the same shapes keep the kinds they had.
   ImportResult other = import_drawio(page(shapes));
   EXPECT_EQ(by_drawio_id(other.model, "d").kind, "process");
@@ -150,7 +150,7 @@ TEST(DrawioFlowchart, LeavesConnectorsLoopsAndLogicJunctionsAlone) {
   EXPECT_EQ(by_drawio_id(r.model, "l").kind, "process");
   EXPECT_EQ(by_drawio_id(r.model, "o").kind, "process");
   // Only a flowchart draws them, so beside them a parallelogram is data.
-  EXPECT_EQ(by_drawio_id(r.model, "d").kind, "fc.data");
+  EXPECT_EQ(by_drawio_id(r.model, "d").kind, "fc:data");
 }
 
 TEST(DrawioFlowchart, ShapesOnlyAFlowchartDrawsMarkItsPage) {
@@ -159,7 +159,7 @@ TEST(DrawioFlowchart, ShapesOnlyAFlowchartDrawsMarkItsPage) {
                                     std::string(kStencil) + "off-page_reference", std::string("shape=loopLimit;"),
                                     std::string("shape=offPageConnector;")}) {
     ImportResult r = import_drawio(page(vertex("m", "", marker) + vertex("d", "In", "shape=parallelogram;")));
-    EXPECT_EQ(by_drawio_id(r.model, "d").kind, "fc.data") << marker;
+    EXPECT_EQ(by_drawio_id(r.model, "d").kind, "fc:data") << marker;
   }
 }
 
@@ -173,11 +173,11 @@ TEST(DrawioFlowchart, ReadsLineKindsFromArrowheadsAndEnds) {
   EXPECT_FALSE(line_by_drawio_id(r.model, "plain").kind);
   // An annotation runs from its comment, though drawn from the step.
   const Relationship& note = line_by_drawio_id(r.model, "note");
-  EXPECT_EQ(note.kind, std::optional<std::string>("fc.annotates"));
+  EXPECT_EQ(note.kind, std::optional<std::string>("fc:annotates"));
   EXPECT_EQ(note.source.element, by_drawio_id(r.model, "n").id);
   EXPECT_EQ(note.target.element, by_drawio_id(r.model, "b").id);
-  EXPECT_EQ(line_by_drawio_id(r.model, "carry").kind, std::optional<std::string>("fc.transport"));
-  EXPECT_EQ(line_by_drawio_id(r.model, "later").kind, std::optional<std::string>("fc.deferred"));
+  EXPECT_EQ(line_by_drawio_id(r.model, "carry").kind, std::optional<std::string>("fc:transport"));
+  EXPECT_EQ(line_by_drawio_id(r.model, "later").kind, std::optional<std::string>("fc:deferred"));
   EXPECT_FALSE(line_by_drawio_id(r.model, "dash").kind);  // dashed, but no flow: no arrowhead
 }
 
@@ -185,7 +185,7 @@ TEST(DrawioFlowchart, KeepsTheDrawioStyleForTheRoundTrip) {
   const std::string style = std::string(kStencil) + "sort;fillColor=#ffcc00;";
   ImportResult r = import_drawio(page(vertex("s", "Sort", style)));
   const Element& e = by_drawio_id(r.model, "s");
-  EXPECT_EQ(e.kind, "fc.sort");
+  EXPECT_EQ(e.kind, "fc:sort");
   ASSERT_TRUE(e.properties.find("drawio.style"));
   EXPECT_EQ(*e.properties.find("drawio.style"), style);
 }
@@ -195,7 +195,7 @@ TEST(DrawioFlowchart, ALibraryKindTakesNoneOfTheShapesKeys) {
   ImportResult r = import_drawio(page(vertex("m", "Sign", "shape=trapezoid;flipV=1;size=0.2;fillColor=#eeeeee;") +
                                       vertex("q", "Ok?", "rhombus;") + vertex("d", "In", "shape=parallelogram;")));
   const Element& e = by_drawio_id(r.model, "m");
-  EXPECT_EQ(e.kind, "fc.manual");
+  EXPECT_EQ(e.kind, "fc:manual");
   EXPECT_FALSE(e.shape);
   ASSERT_TRUE(e.style);
   EXPECT_FALSE(e.style->find("size"));
@@ -209,7 +209,7 @@ TEST(DrawioFlowchart, ReadsEachCellOnceWhenTwoShareAnId) {
   // A line to it is a flow into the sort, not an annotation of the dropped comment.
   ImportResult r = import_drawio(page(vertex("p", "Step", "rounded=1;") + vertex("v", "Sort", s + "sort") +
                                       vertex("v", "Note", s + "annotation_1") + edge("l", "p", "v", "")));
-  EXPECT_EQ(by_drawio_id(r.model, "v").kind, "fc.sort");
+  EXPECT_EQ(by_drawio_id(r.model, "v").kind, "fc:sort");
   const Relationship& line = line_by_drawio_id(r.model, "l");
   EXPECT_FALSE(line.kind);
   EXPECT_EQ(line.source.element, by_drawio_id(r.model, "p").id);
@@ -231,7 +231,7 @@ TEST(DrawioFlowchart, NamesTheLibraryAroundAnElementCalledFc) {
   ASSERT_EQ(r.model.libraries->size(), 1u);
   const std::string alias = (*r.model.libraries)[0].alias;
   EXPECT_NE(alias, "fc");
-  EXPECT_EQ(by_drawio_id(r.model, "d").kind, alias + ".data");
+  EXPECT_EQ(by_drawio_id(r.model, "d").kind, alias + ":data");
   EXPECT_TRUE(r.model.elements.contains("fc"));
 }
 
@@ -325,10 +325,10 @@ TEST(DrawioFlowchart, AFlowchartLineHasNoUmlEnds) {
                                       vertex("d", "Disk", s + "database") + near_end +
                                       edge("m", "d", "p", "endArrow=doubleBlock;startArrow=diamond;")));
   const Relationship& note = line_by_drawio_id(r.model, "l");
-  EXPECT_EQ(note.kind, std::optional<std::string>("fc.annotates"));
+  EXPECT_EQ(note.kind, std::optional<std::string>("fc:annotates"));
   EXPECT_EQ(note.label, std::optional<std::string>("1"));
   const Relationship& carry = line_by_drawio_id(r.model, "m");
-  EXPECT_EQ(carry.kind, std::optional<std::string>("fc.transport"));
+  EXPECT_EQ(carry.kind, std::optional<std::string>("fc:transport"));
   ASSERT_TRUE(carry.style && carry.style->find("startArrow"));
   EXPECT_EQ(*carry.style->find("startArrow"), "diamond");
 }
@@ -338,7 +338,7 @@ TEST(DrawioFlowchart, LeavesAUmlPageToTheUmlRules) {
   ImportResult r = import_drawio(page(vertex("a", "Clerk", "shape=umlActor;verticalLabelPosition=bottom;") +
                                       vertex("q", "Ok?", s + "decision") + vertex("p", "File", s + "process") +
                                       vertex("d", "In", "shape=parallelogram;") + edge("x", "a", "p", "")));
-  EXPECT_EQ(by_drawio_id(r.model, "a").kind, "uml.actor");
+  EXPECT_EQ(by_drawio_id(r.model, "a").kind, "uml:actor");
   EXPECT_EQ(by_drawio_id(r.model, "q").kind, "decision");
   EXPECT_EQ(by_drawio_id(r.model, "d").kind, "process");  // not data: the page is not read as a flowchart
   if (r.model.libraries) {
@@ -353,13 +353,13 @@ TEST(DrawioFlowchart, KeepsDrawiosLookWhereTheKindsDiffers) {
                                       edge("t", "d", "p", "dashed=1;")));
   // A solid comment line drawn with draw.io's classic arrowhead stays so.
   const Relationship& note = line_by_drawio_id(r.model, "a");
-  EXPECT_EQ(note.kind, std::optional<std::string>("fc.annotates"));
+  EXPECT_EQ(note.kind, std::optional<std::string>("fc:annotates"));
   ASSERT_TRUE(note.style && note.style->find("dashed") && note.style->find("endArrow"));
   EXPECT_EQ(*note.style->find("dashed"), "0");
   EXPECT_EQ(*note.style->find("endArrow"), "classic");
   // A dashed flow keeps draw.io's dashes, not the deferred kind's dots.
   const Relationship& later = line_by_drawio_id(r.model, "t");
-  EXPECT_EQ(later.kind, std::optional<std::string>("fc.deferred"));
+  EXPECT_EQ(later.kind, std::optional<std::string>("fc:deferred"));
   ASSERT_TRUE(later.style && later.style->find("dashPattern"));
   EXPECT_EQ(*later.style->find("dashPattern"), "3 3");
   // A comment's label stays where draw.io put it.
@@ -511,7 +511,7 @@ TEST(DrawioFlowchart, PairsLoopLimitsIntoALoopThatOwnsItsBody) {
            placed("t", "After", s + "process", 200, 500) + edge("f1", "s", "b", "") + edge("f2", "b", "x", "") +
            edge("f3", "x", "y", "") + edge("f4", "y", "e", "") + edge("f5", "e", "t", "") + edge("f6", "y", "s", "")));
   const Element& loop = by_drawio_id(r.model, "b");
-  EXPECT_EQ(loop.kind, "fc.loop");
+  EXPECT_EQ(loop.kind, "fc:loop");
   EXPECT_EQ(loop.name, "Each line");
   EXPECT_FALSE(loop.properties.find("drawio.style"));  // the export writes both limits again
   EXPECT_FALSE(has_drawio_id(r.model, "e"));           // the end limit is the loop's
@@ -575,10 +575,10 @@ TEST(DrawioFlowchart, ReadsTheExportsLoopBack) {
   // and out of the loop to its limits.
   const std::string drawio = exported(
       "use \"flowchart@^1\" as fc\n"
-      "model {\n  Start = start\n  Each = fc.loop \"Each line\" {\n    Read = process\n  }\n  End = end\n"
+      "model {\n  Start = start\n  Each = fc:loop \"Each line\" {\n    Read = process\n  }\n  End = end\n"
       "  Start -> Each\n  Each -> End\n  Each.Read -> End \"stop\"\n}\nview Main { include ** }\n");
   ImportResult r = import_drawio(drawio);
-  const Element& loop = by_kind(r.model, "fc.loop");
+  const Element& loop = by_kind(r.model, "fc:loop");
   EXPECT_EQ(loop.name, "Each line") << drawio;
   EXPECT_EQ(by_drawio_id(r.model, "Each.Read").parent, std::optional<ElementId>(loop.id));
   EXPECT_EQ(std::ranges::count_if(r.model.elements, [](const Element& e) { return e.name == "Each line"; }), 1);
@@ -678,7 +678,7 @@ TEST(DrawioFlowchart, AGroupDrawnRoundAChartIsNotTheLoop) {
            placed("t", "End", s + "terminator", 200, 500, "g") + edge("f1", "s", "b", "") + edge("f2", "b", "x", "") +
            edge("f3", "x", "e", "") + edge("f4", "e", "t", "")));
   const Element& loop = by_drawio_id(r.model, "b");
-  EXPECT_EQ(loop.kind, "fc.loop");
+  EXPECT_EQ(loop.kind, "fc:loop");
   EXPECT_EQ(by_drawio_id(r.model, "x").parent, std::optional<ElementId>(loop.id));
   EXPECT_NE(by_drawio_id(r.model, "s").parent, std::optional<ElementId>(loop.id));
   EXPECT_TRUE(has_line(r.model, "s", "b"));
@@ -695,7 +695,7 @@ TEST(DrawioFlowchart, LoopsInEachOthersBodiesDoNotHang) {
            placed("e3", "Three", s + "loop_limit;flipV=1", 300, 200) + edge("f1", "b1", "b2", "") +
            edge("f2", "b2", "e1", "") + edge("f3", "b2", "b1", "") + edge("f4", "b1", "e2", "") +
            edge("f5", "b3", "x", "") + edge("f6", "x", "e3", "") + edge("f7", "e3", "b1", "")));
-  EXPECT_EQ(by_drawio_id(r.model, "b3").kind, "fc.loop");
+  EXPECT_EQ(by_drawio_id(r.model, "b3").kind, "fc:loop");
 }
 
 TEST(DrawioFlowchart, NestsALoopInsideALoop) {
@@ -707,7 +707,7 @@ TEST(DrawioFlowchart, NestsALoopInsideALoop) {
            edge("f2", "c", "x", "") + edge("f3", "x", "d", "") + edge("f4", "d", "e", "")));
   const Element& outer = by_drawio_id(r.model, "b");
   const Element& inner = by_drawio_id(r.model, "c");
-  EXPECT_EQ(inner.kind, "fc.loop");
+  EXPECT_EQ(inner.kind, "fc:loop");
   EXPECT_EQ(inner.parent, std::optional<ElementId>(outer.id));
   EXPECT_EQ(by_drawio_id(r.model, "x").parent, std::optional<ElementId>(inner.id));
 }
@@ -720,7 +720,7 @@ TEST(DrawioFlowchart, ReportsALineTheLoopCannotKeep) {
                 "<mxCell id=\"f1\" value=\"i &lt; n\" style=\"\" edge=\"1\" parent=\"1\" source=\"b\" target=\"x\">"
                 "<mxGeometry relative=\"1\" as=\"geometry\"/></mxCell>" +
                 edge("f2", "x", "q", "") + edge("f3", "q", "x", "") + edge("f4", "q", "e", ""))));
-  EXPECT_EQ(by_drawio_id(r.model, "b").kind, "fc.loop");
+  EXPECT_EQ(by_drawio_id(r.model, "b").kind, "fc:loop");
   EXPECT_TRUE(dropped(r, "Line f1 ")) << "a labelled line is reported";
   EXPECT_TRUE(dropped(r, "Line f4 ")) << "a break from a step that goes on in the loop is reported";
   EXPECT_FALSE(has_line(r.model, "b", "x"));
@@ -736,7 +736,7 @@ TEST(DrawioFlowchart, KeepsALoopInALane) {
                                       edge("f1", "b", "x", "") + edge("f2", "x", "e", "")));
   const Element& loop = by_drawio_id(r.model, "b");
   const Element& lane = by_drawio_id(r.model, "l");
-  EXPECT_EQ(loop.kind, "fc.loop");
+  EXPECT_EQ(loop.kind, "fc:loop");
   EXPECT_EQ(loop.parent, std::optional<ElementId>(by_drawio_id(r.model, "pool").id));
   EXPECT_EQ(loop.member_of, std::vector<ElementId>{lane.id});
   EXPECT_EQ(by_drawio_id(r.model, "x").parent, std::optional<ElementId>(loop.id));
@@ -771,7 +771,7 @@ TEST(DrawioFlowchart, AJoinedLineKeepsItsKindAndReportsWhatItDrops) {
     return l.source.element == by_drawio_id(m, "a").id && l.target.element == by_drawio_id(m, "b").id;
   });
   ASSERT_NE(line, m.relationships.end());
-  EXPECT_EQ(line->kind, std::optional<std::string>("fc.deferred"));  // dashed between two steps
+  EXPECT_EQ(line->kind, std::optional<std::string>("fc:deferred"));  // dashed between two steps
   EXPECT_EQ(line->label, std::optional<std::string>("arrive"));
   EXPECT_TRUE(dropped(r, "line f2 "));  // drawn otherwise than the first half
   EXPECT_TRUE(dropped(r, "Line f3 "));  // a comment's line to a connector
@@ -871,7 +871,7 @@ TEST(Cost, FlowchartConnectorsAndLoopsImportInLinearTime) {
     const ImportResult few = import_drawio(connectors(20));
     EXPECT_TRUE(has_line(few.model, "a1", "t"));
     EXPECT_TRUE(has_drawio_id(few.model, "bi10"));
-    EXPECT_EQ(by_drawio_id(import_drawio(loops(2)).model, "b1").kind, "fc.loop");
+    EXPECT_EQ(by_drawio_id(import_drawio(loops(2)).model, "b1").kind, "fc:loop");
   }
   for (auto [name, make] : {std::pair{"connectors", std::function<std::string(int)>(connectors)},
                             std::pair{"loops", std::function<std::string(int)>(loops)}}) {
@@ -963,7 +963,7 @@ TEST(DrawioFlowchart, ALaneDrawnByAStyleBlockHoldsItsSteps) {
   const std::string drawio = exported(
       "use \"flowchart@^1\" as fc\n"
       "model {\n  Orders = system {\n    Customer = group\n    Sales = group\n"
-      "    A = fc.data \"Place order\" in Customer\n    B = decision \"In stock?\" in Sales\n  }\n"
+      "    A = fc:data \"Place order\" in Customer\n    B = decision \"In stock?\" in Sales\n  }\n"
       "  Orders.A -> Orders.B\n}\nstyle Orders { shape swimlane }\nstyle Orders.Customer { shape swimlane }\n"
       "style Orders.Sales { shape swimlane }\nview Main { include ** }\n");
   ImportResult r = import_drawio(drawio);
@@ -976,8 +976,8 @@ TEST(DrawioFlowchart, LanesInLanesAreNotNested) {
   // draw.io's lanes are one level inside a pool: a lane in a lane, or a ring of them, is written
   // as the pool's child, each cell keeps a parent written before it, and a step comes back in
   // its own lane.
-  for (const char* members : {"    X = group\n    Y = group in X\n    S = fc.data \"S\" in Y\n",
-                              "    X = group in Y\n    Y = group in X\n    S = fc.data \"S\" in Y\n"}) {
+  for (const char* members : {"    X = group\n    Y = group in X\n    S = fc:data \"S\" in Y\n",
+                              "    X = group in Y\n    Y = group in X\n    S = fc:data \"S\" in Y\n"}) {
     const std::string drawio = exported(std::string("use \"flowchart@^1\" as fc\nmodel {\n  P = system {\n") + members +
                                         "    T = decision \"T\" in X\n  }\n}\nstyle P { shape swimlane }\n"
                                         "style P.X { shape swimlane }\nstyle P.Y { shape swimlane }\n"
@@ -1008,10 +1008,10 @@ TEST(DrawioFlowchart, AnExportedLoopWithALineToItsBodyReadsBack) {
   // from the begin limit and the second to the end limit.
   const std::string drawio = exported_with_warnings(
       "use \"flowchart@^1\" as fc\n"
-      "model {\n  Each = fc.loop \"Each line\" {\n    Read = process\n  }\n  Each -> Each.Read \"first\"\n"
+      "model {\n  Each = fc:loop \"Each line\" {\n    Read = process\n  }\n  Each -> Each.Read \"first\"\n"
       "  Each.Read -> Each \"again\"\n}\nview Main { include ** }\n");
   ImportResult r = import_drawio(drawio);
-  const Element& loop = by_kind(r.model, "fc.loop");
+  const Element& loop = by_kind(r.model, "fc:loop");
   EXPECT_EQ(by_drawio_id(r.model, "Each.Read").parent, std::optional<ElementId>(loop.id)) << drawio;
   EXPECT_EQ(std::ranges::count_if(
                 r.report.dropped,
@@ -1030,7 +1030,7 @@ TEST(DrawioFlowchart, ALoopsStepOverAnotherLaneKeepsIt) {
                                       placed("e", "Each", s + "loop_limit;flipV=1", 400, 400, "pool") +
                                       edge("f1", "b", "x", "") + edge("f2", "x", "y", "") + edge("f3", "y", "e", "")));
   const Element& loop = by_drawio_id(r.model, "b");
-  ASSERT_EQ(loop.kind, "fc.loop");
+  ASSERT_EQ(loop.kind, "fc:loop");
   EXPECT_EQ(by_drawio_id(r.model, "y").parent, std::optional<ElementId>(loop.id));
   EXPECT_EQ(loop.member_of, std::vector<ElementId>{by_drawio_id(r.model, "l1").id});
   EXPECT_TRUE(by_drawio_id(r.model, "x").member_of.empty());  // in Customer through the loop
@@ -1090,7 +1090,7 @@ TEST(DrawioFlowchart, StepsInATopLevelPartitionStayAtTheTop) {
   // cell of a partition drawn at the top.
   const std::string drawio = exported(
       "use \"flowchart@^1\" as fc\n"
-      "model {\n  finance = group\n  bill = fc.data \"Bill\" in finance\n  ok = decision \"Ok?\" in finance\n"
+      "model {\n  finance = group\n  bill = fc:data \"Bill\" in finance\n  ok = decision \"Ok?\" in finance\n"
       "  bill -> ok\n}\nstyle finance { shape swimlane }\nview Main { include ** }\n");
   ImportResult r = import_drawio(drawio);
   EXPECT_EQ(by_drawio_id(r.model, "bill").parent, std::nullopt) << drawio;
@@ -1099,7 +1099,7 @@ TEST(DrawioFlowchart, StepsInATopLevelPartitionStayAtTheTop) {
 TEST(DrawioFlowchart, AnEmptyLaneInALaneIsNotNested) {
   const std::string drawio = exported(
       "use \"flowchart@^1\" as fc\nmodel {\n  P = system {\n    X = group\n    Y = group in X\n"
-      "    T = decision \"T\" in X\n    S = fc.data \"S\" in X\n  }\n}\nstyle P { shape swimlane }\n"
+      "    T = decision \"T\" in X\n    S = fc:data \"S\" in X\n  }\n}\nstyle P { shape swimlane }\n"
       "style P.X { shape swimlane }\nstyle P.Y { shape swimlane }\nview Main { include ** }\n");
   ImportResult r = import_drawio(drawio);
   EXPECT_EQ(by_drawio_id(r.model, "P.Y").parent, std::optional<ElementId>(by_drawio_id(r.model, "P").id)) << drawio;
@@ -1203,7 +1203,7 @@ TEST(DrawioFlowchart, TheExportNestsStepsOnlyWhereTheImportReadsALane) {
   // A lane that holds a swimlane is read as a pool: its steps stay the outer pool's children.
   const std::string holds = exported(
       "use \"flowchart@^1\" as fc\nmodel {\n  P = system {\n    X = group {\n      Z = system\n    }\n"
-      "    T = decision \"T\" in X\n    S = fc.data \"S\" in X\n  }\n}\nstyle P { shape swimlane }\n"
+      "    T = decision \"T\" in X\n    S = fc:data \"S\" in X\n  }\n}\nstyle P { shape swimlane }\n"
       "style P.X { shape swimlane }\nstyle P.X.Z { shape swimlane }\nview Main { include ** }\n");
   for (const char* step : {"P.T", "P.S"}) {
     const std::size_t at = holds.find(std::string("id=\"") + step + "\"");
@@ -1245,7 +1245,7 @@ TEST(DrawioFlowchart, AKindBuiltOnAUmlKindKeepsPartitionsHoldingSteps) {
   // The import reads class boxes as UML, whose partitions hold their steps, so the export does
   // not nest a lane's steps on a page with a uml kind, even one a document kind builds on.
   const std::string drawio = exported(
-      "use \"uml@^1\" as uml\nkind entity = uml.class { }\nmodel {\n  Shop = system {\n    Sales = group\n"
+      "use \"uml@^1\" as uml\nkind entity = uml:class { }\nmodel {\n  Shop = system {\n    Sales = group\n"
       "    Order = entity in Sales\n  }\n}\nstyle Shop {\n  shape swimlane\n  horizontal false\n}\n"
       "style Shop.Sales {\n  shape swimlane\n  horizontal false\n}\nview Main { include ** }\n");
   EXPECT_EQ(drawio.find("parent=\"Shop.Sales\""), std::string::npos) << drawio;

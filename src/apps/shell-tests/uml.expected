@@ -14,10 +14,10 @@ model {
   shop = system "Shop"
   db = database "Orders"
   user -> shop "browses"
-  state1 = uml.state "New state"
-  initial1 = uml.initial
+  state1 = uml:state "New state"
+  initial1 = uml:initial
   initial1 -> state1
-  acceptevent1 = uml.acceptevent "New accept event action"
+  acceptevent1 = uml:acceptevent "New accept event action"
 }
 
 view main {

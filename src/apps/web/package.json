@@ -1,6 +1,6 @@
 {
   "name": "@diadraw/web",
-  "version": "0.0.12",
+  "version": "0.0.13",
   "description": "DiaDraw web app built with Web Components on the C++ core (WebAssembly): text pane beside an editable canvas.",
   "type": "module",
   "private": true,
@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:e2e": "vite build --mode e2e --outDir dist-e2e",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests"
@@ -22,10 +23,12 @@
     "@tauri-apps/api": "^2.5.0",
     "@tauri-apps/plugin-dialog": "^2.2.0",
     "@tauri-apps/plugin-fs": "^2.2.0",
-    "codemirror": "^6.0.1"
+    "codemirror": "^6.0.1",
+    "lit": "^3.3.3"
   },
   "devDependencies": {
     "fake-indexeddb": "^6.2.8",
+    "happy-dom": "^21.0.4",
     "vite": "^7.0.0"
   }
 }

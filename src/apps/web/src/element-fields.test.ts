@@ -4,10 +4,12 @@ import {
   applyFields,
   compartmentsFromText,
   compartmentsProblem,
+  factValue,
   factsProblem,
   fieldsOf,
   parseStyleText,
   printStyleText,
+  withFact,
 } from './element-fields';
 
 const db: Element = {
@@ -25,7 +27,7 @@ describe('inspector fields', () => {
   it('shows and takes a named line in the on field', () => {
     const enrolment: Element = {
       id: 'enrolment',
-      kind: 'uml.class',
+      kind: 'uml:class',
       name: 'Enrolment',
       tags: [],
       properties: {},
@@ -110,7 +112,7 @@ describe('compartment and attachment fields', () => {
   const order: Element = {
     ...topLevel,
     id: 'Order',
-    kind: 'uml.class',
+    kind: 'uml:class',
     compartments: [{ name: 'attribute', lines: ['+ id: Int'] }],
     on: 'shop',
   };
@@ -218,5 +220,25 @@ describe('groups field', () => {
       'europe',
     ]);
     expect('in' in applyFields(bill, { ...fields, in: ' ' })).toBe(false);
+  });
+});
+
+describe("a fact's picker", () => {
+  it("sets the fact's line, as the native apps do", () => {
+    expect(withFact('', 'of', 'bank.api')).toBe('of bank.api');
+    expect(withFact('of bank.web', 'of', 'bank.api')).toBe('of bank.api');
+    expect(withFact('note "x"\n  of bank.web\nof bank.db\n\nother 1', 'of', 'bank.api')).toBe(
+      'note "x"\nof bank.api\nother 1',
+    );
+    expect(withFact('note "x"', 'of', 'bank.api')).toBe('note "x"\nof bank.api');
+    // Unsaid: its lines go.
+    expect(withFact('of bank.web\nnote "x"\nof bank.db', 'of', '')).toBe('note "x"');
+    // A fact whose name starts another's is not it.
+    expect(withFact('offset 2', 'of', 'a')).toBe('offset 2\nof a');
+  });
+
+  it('reads what the field says of the fact', () => {
+    expect(factValue('offset 2\n of  bank.api \n', 'of')).toBe('bank.api');
+    expect(factValue('offset 2', 'of')).toBe('');
   });
 });

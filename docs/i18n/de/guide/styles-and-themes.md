@@ -55,7 +55,7 @@ Das Feld akzeptiert nur Selektoren, die auf das ausgewählte Element zutreffen: 
 
 Klicke auf eine leere Stelle der Zeichenfläche. Solange nichts ausgewählt ist, zeigt der Eigenschaftenbereich daneben das Dokument:
 
-- **Theme**: die `theme`-Anweisung des Dokuments. Gib ein eingebautes Design (etwa `default`, `dark`, `ocean`), ein selbst deklariertes Design oder ein Bibliotheksdesign (`acme.corporate`) ein. Leeren des Feldes entfernt die Anweisung.
+- **Theme**: die `theme`-Anweisung des Dokuments. Gib ein eingebautes Design (etwa `default`, `dark`, `ocean`), ein selbst deklariertes Design oder ein Bibliotheksdesign (`acme:corporate`) ein. Leeren des Feldes entfernt die Anweisung.
 - **This view's theme**: das `theme` in der aktuellen Ansicht, das nur für diese Ansicht Vorrang vor dem Dokumentdesign hat. Leer bedeutet, dass die Ansicht das Dokumentdesign verwendet.
 - **Style blocks**: alle Stilblöcke im Dokument, auch Beziehungsstile wie `relationship tag "legacy": dashed=1`, einer pro Zeile wie oben.
 

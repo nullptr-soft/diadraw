@@ -1,6 +1,6 @@
 # Linienenden und Linienstile
 
-Der Pfeil einer Beziehung (`->`, `->>`, `<->`) bestimmt ihr übliches Aussehen: eine durchgezogene oder gestrichelte Linie mit gefüllter Pfeilspitze. In Notationen wie UML, einem Entity-Relationship-Modell oder einem Datenflussdiagramm haben die Enden und die Linie selbst eine Bedeutung. Eine Beziehungsart bringt ihre Notation mit (`book -[uml.inherits]-> item`, siehe [Beziehungsarten](../dsl.md#beziehungsarten)); für alles andere wählst du sie mit einem Beziehungsstil, für eine einzelne Linie oder für alle Linien einer Art oder mit einem bestimmten Tag.
+Der Pfeil einer Beziehung (`->`, `->>`, `<->`) bestimmt ihr übliches Aussehen: eine durchgezogene oder gestrichelte Linie mit gefüllter Pfeilspitze. In Notationen wie UML, einem Entity-Relationship-Modell oder einem Datenflussdiagramm haben die Enden und die Linie selbst eine Bedeutung. Eine Beziehungsart bringt ihre Notation mit (`book -[uml:inherits]-> item`, siehe [Beziehungsarten](../dsl.md#beziehungsarten)); für alles andere wählst du sie mit einem Beziehungsstil, für eine einzelne Linie oder für alle Linien einer Art oder mit einem bestimmten Tag.
 
 ## Auswahl in der App
 

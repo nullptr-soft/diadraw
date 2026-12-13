@@ -20,6 +20,3 @@ set_target_properties(diadraw_python PROPERTIES OUTPUT_NAME _core)
 target_link_libraries(diadraw_python PRIVATE diadraw diadraw_host diadraw_export diadraw_warnings)
 install(TARGETS diadraw_python LIBRARY DESTINATION diadraw COMPONENT python)
 
-# draw.io's converted stencil sets, so imported draw.io diagrams keep their artwork once the
-# package is installed away from this tree (the package points the core at them on import).
-install(DIRECTORY "${PROJECT_SOURCE_DIR}/assets/drawio/" DESTINATION diadraw/drawio COMPONENT python)

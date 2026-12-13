@@ -75,7 +75,7 @@ TEST(FactsFields, AnEditWritesOnlyTheFactsClauses) {
   EXPECT_EQ(messages(doc.problems(f)),
             (Lines{"facts: An element's look goes in a style rule that names it: write style a { fill \"red\" }"}));
   // A look is reported whatever library the kind is from, known or not.
-  Document unknown("use \"nope@^1\"\nmodel {\n  n = nope.task\n}\n", "test.draw");
+  Document unknown("use \"nope@^1\"\nmodel {\n  n = nope:task\n}\n", "test.draw");
   unknown.refresh();
   ASSERT_TRUE(unknown.fields("n"));
   ElementFields nf = *unknown.fields("n");
@@ -101,7 +101,7 @@ TEST(FactsFields, AHintAndProblemsFromALibraryOnDisk) {
       << R"("plainRelationship":{"facts":{"condition":{"type":"text"}}}})";
   const test::RemoveDirectory remove(cache);
   test::ScopedEnv env("DIADRAW_CACHE", cache.string());
-  Document doc("use \"flowy@^1\"\nmodel {\n  e = flowy.event trigger timer\n  u = person\n  e -> u\n}\n",
+  Document doc("use \"flowy@^1\"\nmodel {\n  e = flowy:event trigger timer\n  u = person\n  e -> u\n}\n",
                (cache / "x.draw").string());
   doc.refresh();
   ASSERT_TRUE(doc.fields("e"));
@@ -123,7 +123,7 @@ TEST(FactsFields, AHintAndProblemsFromALibraryOnDisk) {
   EXPECT_EQ(f.facts_hint,
             "trigger: none, message or timer; interrupting: true or false; note: a text in quotes; by: an element");
   EXPECT_EQ(line.facts_hint, "condition: a text in quotes");
-  EXPECT_EQ(unknown, (Lines{"facts: Kind flowy.event has no fact \"trigerr\"; did you mean trigger?; its facts are "
+  EXPECT_EQ(unknown, (Lines{"facts: Kind flowy:event has no fact \"trigerr\"; did you mean trigger?; its facts are "
                             "trigger, interrupting, note or by"}));
   EXPECT_EQ(value, (Lines{"facts: \"trigger\" is none, message or timer, not signal"}));
   EXPECT_EQ(text, (Lines{"facts: \"note\" is a text in quotes: note \"plain\""}));
@@ -133,8 +133,8 @@ TEST(FactsFields, AHintAndProblemsFromALibraryOnDisk) {
 
   // A declared fact on a line of its own is one, whatever its value; an undeclared one whose value
   // is a kind is a declaration missing its `=`.
-  const Analysis analysis = analyze("use \"flowy@^1\"\nmodel {\n  s = flowy.step \"S\"\n    stage end\n"
-                                    "  t = flowy.event \"T\"\n    other person\n}\n",
+  const Analysis analysis = analyze("use \"flowy@^1\"\nmodel {\n  s = flowy:step \"S\"\n    stage end\n"
+                                    "  t = flowy:event \"T\"\n    other person\n}\n",
                                     (cache / "y.draw").string());
   Lines diagnostics;
   for (const auto& d : analysis.parse.diagnostics) diagnostics.push_back(d.message);
@@ -164,8 +164,8 @@ TEST(FactsFields, ATextFactOfALibraryOnDiskIsReadAsAFact) {
     return out;
   };
 
-  const Analysis analysis = analyze("use \"flowy@^1\"\nmodel {\n  e = flowy.event \"E\" note \"n\"\n"
-                                    "  c = flowy.card \"C\" detail \"d\"\n  u = person\n  e -> u condition \"paid\"\n}\n",
+  const Analysis analysis = analyze("use \"flowy@^1\"\nmodel {\n  e = flowy:event \"E\" note \"n\"\n"
+                                    "  c = flowy:card \"C\" detail \"d\"\n  u = person\n  e -> u condition \"paid\"\n}\n",
                                     file);
   EXPECT_TRUE(analysis.parse.diagnostics.empty()) << analysis.parse.diagnostics[0].message;
   const Element& e = *analysis.parse.model.elements.find("e");
@@ -180,8 +180,8 @@ TEST(FactsFields, ATextFactOfALibraryOnDiskIsReadAsAFact) {
 
   // A kind with facts and compartments, its own and its base's: each clause is what the kind
   // makes it, and the lines are drawn.
-  const Analysis both = analyze("use \"flowy@^1\"\nmodel {\n  e = flowy.event \"E\" note \"n\" detail \"d\"\n"
-                                "  a = flowy.alarm \"A\" note \"m\" detail \"x\" when \"y\"\n}\n",
+  const Analysis both = analyze("use \"flowy@^1\"\nmodel {\n  e = flowy:event \"E\" note \"n\" detail \"d\"\n"
+                                "  a = flowy:alarm \"A\" note \"m\" detail \"x\" when \"y\"\n}\n",
                                 file);
   EXPECT_TRUE(both.parse.diagnostics.empty()) << both.parse.diagnostics[0].message;
   for (const char* id : {"e", "a"}) {
@@ -192,31 +192,31 @@ TEST(FactsFields, ATextFactOfALibraryOnDiskIsReadAsAFact) {
   }
   EXPECT_EQ(test::compartment_lines_of(*both.parse.model.elements.find("a"), "when"), Lines{"y"});
   // A shape that draws the kind has its compartments, for lowering and for the host's check.
-  const Analysis shape = analyze("use \"flowy@^1\"\nmodel {\n  t = flowy.tev \"T\" note \"n\" detail \"d\"\n}\n", file);
+  const Analysis shape = analyze("use \"flowy@^1\"\nmodel {\n  t = flowy:tev \"T\" note \"n\" detail \"d\"\n}\n", file);
   EXPECT_TRUE(shape.parse.diagnostics.empty()) << shape.parse.diagnostics[0].message;
   EXPECT_TRUE(shape.library_warnings.empty()) << shape.library_warnings[0];
   EXPECT_EQ(test::compartment_lines_of(*shape.parse.model.elements.find("t"), "detail"), Lines{"d"});
   EXPECT_EQ(shape.parse.model.elements.find("t")->facts.size(), 1U);
   // On a line, a compartment's word says it belongs on an element.
-  EXPECT_EQ(diagnostics("  e = flowy.event\n  e -> u detail \"x\"\n"),
+  EXPECT_EQ(diagnostics("  e = flowy:event\n  e -> u detail \"x\"\n"),
             (Lines{"A line has no compartments: \"detail\" adds a line to an element's compartment"}));
 
   // What is not a fact of the kind says what is, or what it is close to.
-  EXPECT_EQ(diagnostics("  e = flowy.event owner \"x\"\n"),
-            (Lines{"Kind flowy.event has no fact \"owner\"; its facts are trigger or note; its compartments are "
+  EXPECT_EQ(diagnostics("  e = flowy:event owner \"x\"\n"),
+            (Lines{"Kind flowy:event has no fact \"owner\"; its facts are trigger or note; its compartments are "
                    "detail"}));
-  EXPECT_EQ(diagnostics("  e = flowy.event \"E\" notr \"x\"\n"),
-            (Lines{"Kind flowy.event has no fact \"notr\"; did you mean note?; its facts are trigger or note; its "
+  EXPECT_EQ(diagnostics("  e = flowy:event \"E\" notr \"x\"\n"),
+            (Lines{"Kind flowy:event has no fact \"notr\"; did you mean note?; its facts are trigger or note; its "
                    "compartments are detail"}));
-  EXPECT_EQ(diagnostics("  e = flowy.event \"E\" detial \"x\"\n"),
-            (Lines{"Kind flowy.event has no fact \"detial\"; its facts are trigger or note; its compartments are "
+  EXPECT_EQ(diagnostics("  e = flowy:event \"E\" detial \"x\"\n"),
+            (Lines{"Kind flowy:event has no fact \"detial\"; its facts are trigger or note; its compartments are "
                    "detail"}));
-  EXPECT_EQ(diagnostics("  e = flowy.event\n  e -> u conditon \"x\"\n"),
-            (Lines{"A plain line from flowy.event has no fact \"conditon\"; did you mean condition?; its facts are "
+  EXPECT_EQ(diagnostics("  e = flowy:event\n  e -> u conditon \"x\"\n"),
+            (Lines{"A plain line from flowy:event has no fact \"conditon\"; did you mean condition?; its facts are "
                    "condition; a plain line takes the facts of its source's library"}));
 
   // An edit in the inspector writes the text fact, which reads back as the fact it is.
-  Document doc("use \"flowy@^1\"\nmodel {\n  e = flowy.event \"E\"\n  u = person\n  e -> u\n}\n", file);
+  Document doc("use \"flowy@^1\"\nmodel {\n  e = flowy:event \"E\"\n  u = person\n  e -> u\n}\n", file);
   doc.refresh();
   ElementFields f = *doc.fields("e");
   f.facts = "note \"n\"";
@@ -224,7 +224,7 @@ TEST(FactsFields, ATextFactOfALibraryOnDiskIsReadAsAFact) {
   RelationshipFields line = *doc.relationship_fields("e->u");
   line.facts = "condition \"paid\"";
   ASSERT_TRUE(doc.update(line));
-  EXPECT_NE(doc.text().find("e = flowy.event \"E\" note \"n\""), std::string::npos) << doc.text();
+  EXPECT_NE(doc.text().find("e = flowy:event \"E\" note \"n\""), std::string::npos) << doc.text();
   EXPECT_NE(doc.text().find("e -> u condition \"paid\""), std::string::npos) << doc.text();
   Document again(doc.text(), file);
   again.refresh();

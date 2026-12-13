@@ -4,7 +4,7 @@
 use "uml@^1"
 
 model {
-  shopper = uml.actor "Shopper"
+  shopper = uml:actor "Shopper"
   web     = component "Web shop"
   orders  = component "Order service"
   pay     = system "Payment provider" tag "external"

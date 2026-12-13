@@ -1,4 +1,4 @@
-${task} = ${alias}.usertask "${task_name}"
-${timer} = ${alias}.boundary "${timeout}" on ${task} trigger timer
-${escalate} = ${alias}.task "Escalate"
+${task} = ${alias}:usertask "${task_name}"
+${timer} = ${alias}:boundary "${timeout}" on ${task} trigger timer
+${escalate} = ${alias}:task "Escalate"
 ${timer} -> ${escalate}

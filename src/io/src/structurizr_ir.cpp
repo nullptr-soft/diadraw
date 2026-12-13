@@ -8,6 +8,9 @@
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/layout/types.hpp"
+#include "aws_import.hpp"
+#include "gcp_import.hpp"
+#include "structurizr_deployment.hpp"
 #include "structurizr_ir.hpp"
 
 namespace dd::io {
@@ -67,7 +70,7 @@ Kind kind_of(ElementType type) {
     case ElementType::Container: return {"container", nullptr, "Container"};
     case ElementType::Component: return {"component", nullptr, "Component"};
     case ElementType::Element: return {"process", nullptr, "Element"};
-    case ElementType::DeploymentNode: return {"system", "cube", "Deployment Node"};
+    case ElementType::DeploymentNode: return {"system", nullptr, "Deployment Node"};
     case ElementType::InfrastructureNode: return {"component", nullptr, "Infrastructure Node"};
     case ElementType::ContainerInstance: return {"container", nullptr, "Container Instance"};
     case ElementType::SoftwareSystemInstance: return {"system", nullptr, "Software System Instance"};
@@ -195,7 +198,7 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
   };
   Counts unknown_styles;
   std::vector<std::pair<std::string, double>> stats{
-      {"elements", 0}, {"relationships", 0}, {"views", 0}, {"instanceRelationships", 0}};
+      {"elements", 0}, {"relationships", 0}, {"views", 0}, {"copiedInstanceRelationships", 0}};
   auto stat = [&](std::string_view key) -> double& {
     for (auto& [k, v] : stats)
       if (k == key) return v;
@@ -236,19 +239,20 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
     return p ? 1 + depth(*p) : 0;
   };
   std::map<std::string, Box, std::less<>> sizes;
+  Deployment deployment(ws, by_key, b);
+  GcpKinds gcp(b);
+  AwsKinds aws(b);
   std::vector<const IrElement*> sorted;
   for (const auto& e : ws.elements) sorted.push_back(e.get());
   std::stable_sort(sorted.begin(), sorted.end(),
                    [&](const IrElement* a, const IrElement* c) { return depth(*a) < depth(*c); });
   for (const IrElement* e : sorted) {
     Kind spec = kind_of(e->type);
-    Record props = style_for(all_tags(*e));
+    Record props = style_for(deployment.style_tags(*e, all_tags(*e)));
     MappedStyle mapped = map_element_style(props, unknown_styles);
     Properties properties;
     for (const auto& [k, v] : e->properties.items) properties.set(k, v);
     if (mapped.icon) properties.set("icon", *mapped.icon);
-    if (truthy(e->environment)) properties.set("environment", *e->environment);
-    if (truthy(e->instance_of)) properties.set("instanceOf", *e->instance_of);
     if (!props.empty()) {
       Json::Object o;
       for (const auto& [k, v] : props.items) o.emplace_back(k, Json(v));
@@ -256,7 +260,7 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
     }
     std::optional<std::string> shape = mapped.shape;
     if (!shape && spec.shape) shape = spec.shape;
-    if (!shape)
+    if (!shape && !Deployment::is_instance(e->type))
       for (const auto& t : e->tags)
         if (ascii_lower(t).find("database") != std::string::npos) {
           shape = "cylinder";
@@ -265,9 +269,8 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
     ElementInit init;
     init.kind = spec.kind;
     // A cylinder (or bucket) is a database and a pipe a queue, whatever the C4 level: kinds, not
-    // outlines. A person or a deployment or infrastructure node keeps its kind and the outline.
-    const bool c4_element = e->type != ElementType::Person && e->type != ElementType::DeploymentNode &&
-                            e->type != ElementType::InfrastructureNode;
+    // outlines. A person or a deployment element keeps its kind and the outline.
+    const bool c4_element = e->type != ElementType::Person && !Deployment::is_deployment(e->type);
     if (c4_element && (shape == "cylinder" || shape == "queue")) {
       init.kind = *shape == "cylinder" ? "database" : "queue";
       shape.reset();
@@ -285,6 +288,9 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
     if (!mapped.style.empty()) init.style = mapped.style;
     if (truthy(e->parent) && by_key.count(*e->parent)) init.parent = e->parent;
     if (truthy(e->group)) init.group = group_id(*e->group);
+    deployment.write(*e, init);
+    // An element tagged by both is what its Google Cloud tag says, as in a PlantUML diagram.
+    if (!gcp.write(*e, init)) aws.write(*e, init);
     b.add_element(e->key, std::move(init));
     ++stat("elements");
     Box size = e->type == ElementType::Person ? Box{0, 0, 400, 400} : Box{0, 0, 450, 300};
@@ -293,7 +299,12 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
     sizes[e->key] = size;
   }
 
-  // Relationships, then the ones deployment instances inherit from what they are instances of.
+  deployment.finish();
+  gcp.finish();
+  aws.finish();
+
+  // Relationships. The ones deployment instances inherit from what they are instances of are
+  // drawn by the view (views_instances.cpp), not written.
   std::map<std::string, RelationshipId, std::less<>> rel_keys;
   auto rel_style = [&](const std::vector<std::string>& tags) {
     Record props;
@@ -302,8 +313,7 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
         for (const auto& [k, v] : s->props.items) props.set(k, v);
     return props;
   };
-  auto add_rel = [&](const IrRelationship& r, const std::string& source, const std::string& destination,
-                     bool keyed, bool replicated) {
+  auto add_rel = [&](const IrRelationship& r, const std::string& source, const std::string& destination) {
     Record props = rel_style(r.tags);
     Style style = map_relationship_style(props, unknown_styles);
     RelationshipInit init;
@@ -317,25 +327,19 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
       for (std::size_t i = 0; i < r.tags.size(); ++i) joined += (i ? "," : "") + r.tags[i];
       properties.set("tags", joined);
     }
-    if (replicated) properties.set("replicated", "true");
     init.properties = std::move(properties);
     auto id = b.add_relationship(source, destination, std::move(init), r.line);
-    if (id && keyed && truthy(r.key)) rel_keys[*r.key] = *id;
+    if (id && truthy(r.key)) rel_keys[*r.key] = *id;
     return id;
   };
-  for (const auto& r : ws.relationships)
-    if (add_rel(*r, r->source, r->destination, true, false)) ++stat("relationships");
-  std::vector<const IrElement*> instances;
-  if (ws.replicate_instances != false)
-    for (const auto& e : ws.elements)
-      if (truthy(e->instance_of)) instances.push_back(e.get());
-  for (const auto& r : ws.relationships)
-    for (const IrElement* s : instances) {
-      if (*s->instance_of != r->source) continue;
-      for (const IrElement* d : instances)
-        if (*d->instance_of == r->destination && d->environment == s->environment)
-          if (add_rel(*r, s->key, d->key, false, true)) ++stat("instanceRelationships");
+  for (const auto& r : ws.relationships) {
+    if (deployment.left_out(*r)) {
+      ++stat("copiedInstanceRelationships");
+      continue;
     }
+    if (add_rel(*r, r->source, r->destination)) ++stat("relationships");
+  }
+  if (keep) deployment.note_lost_bends();
 
   // Views.
   auto relations_of = [&](const std::string& key) {
@@ -538,10 +542,16 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
         const Box& size = sizes[k];
         hints.emplace_back(PinAtHint{*el, p->second.x, p->second.y, size.width, size.height});
       }
-      for (const auto& [rk, pts] : v.vertices) {
-        auto rel = rel_keys.find(rk);
-        if (rel != rel_keys.end() && !pts.empty()) hints.emplace_back(RouteHint{rel->second, pts, std::nullopt, std::nullopt});
-      }
+      // A dynamic view's lines are its steps, drawn from the scenario: no written line to route.
+      if (v.type == ViewType::Dynamic && !v.vertices.empty())
+        b.drop("Dynamic view \"" + v.key + "\": its lines are drawn from the steps, so their bends were not kept",
+               v.line, "dynamic view vertices");
+      if (v.type != ViewType::Dynamic)
+        for (const auto& [rk, pts] : v.vertices) {
+          auto rel = rel_keys.find(rk);
+          if (rel != rel_keys.end() && !pts.empty())
+            hints.emplace_back(RouteHint{rel->second, pts, std::nullopt, std::nullopt});
+        }
     }
     std::optional<std::vector<SequenceItem>> sequence;
     if (v.type == ViewType::Dynamic) {
@@ -580,7 +590,8 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
       continue;
     }
     ViewInit init;
-    init.algorithm = v.type == ViewType::Dynamic ? "sequence" : positioned ? "fixed" : "layered";
+    // A dynamic view is drawn as C4 draws it: its steps as numbered lines between the boxes.
+    init.algorithm = positioned ? "fixed" : "layered";
     init.direction = v.auto_layout ? v.auto_layout->direction : Direction::Down;
     const bool scoped = truthy(scope) && b.has(*scope);
     if (scoped && v.type != ViewType::Dynamic) init.scope = scope;
@@ -595,10 +606,7 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
       init.include = keys;
     }
     init.hints = std::move(hints);
-    if (sequence) {
-      init.sequence = std::move(sequence);
-      init.autonumber = true;
-    }
+    if (sequence) init.sequence = std::move(sequence);
     ViewId view_id = b.add_view(v.key, std::move(init));
     if (v.auto_layout && v.auto_layout->node_separation && *v.auto_layout->node_separation != 0 &&
         !std::isnan(*v.auto_layout->node_separation))

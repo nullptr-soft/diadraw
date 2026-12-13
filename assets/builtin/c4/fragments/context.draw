@@ -1,5 +1,5 @@
-${user} = ${alias}.person "${user_name}"
-${system} = ${alias}.software_system "${system_name}"
-${external} = ${alias}.software_system_ext "${external_name}"
+${user} = person "${user_name}"
+${system} = system "${system_name}"
+${external} = system "${external_name}" tag "external"
 ${user} -> ${system} "Uses"
 ${system} -> ${external} "Calls"

@@ -7,7 +7,7 @@ W każdej aplikacji DiaDraw na pasku narzędzi jest zawsze widoczny przycisk **G
 | macOS                             | Na prawym końcu paska narzędzi        | W menu Help                              |
 | Linux (GTK)                       | Na pasku nagłówka, obok menu głównego | W menu głównym (☰) w prawym górnym rogu |
 | Windows                           | Na prawym końcu paska narzędzi        | W menu Help                              |
-| Internetowa i komputerowa (Tauri) | Na prawym końcu paska narzędzi        | Obok przycisku Give feedback             |
+| Internetowa i komputerowa (Tauri) | Na prawym końcu górnego rzędu wstążki | Na karcie Help wstążki                   |
 
 W witrynie opcję Give feedback znajdziesz również u góry każdej strony.
 

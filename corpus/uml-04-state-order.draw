@@ -3,17 +3,17 @@
 use "uml@^1" as uml
 
 model {
-  initial = uml.initial
-  created = uml.state "Created"
-  paid    = uml.state "Paid" description "entry / reserve stock"
+  initial = uml:initial
+  created = uml:state "Created"
+  paid    = uml:state "Paid" description "entry / reserve stock"
   fulfil  = group "Fulfilment" {
-    packing = uml.state "Packing"
-    shipped = uml.state "Shipped"
+    packing = uml:state "Packing"
+    shipped = uml:state "Shipped"
     packing -> shipped "handed to carrier"
   }
-  delivered = uml.state "Delivered"
-  cancelled = uml.state "Cancelled"
-  final     = uml.final
+  delivered = uml:state "Delivered"
+  cancelled = uml:state "Cancelled"
+  final     = uml:final
 
   initial -> created
   created -> paid "pay [amount ok] / send receipt"

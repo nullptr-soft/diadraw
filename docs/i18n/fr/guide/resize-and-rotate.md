@@ -23,7 +23,7 @@ Maintenez **Maj** pendant le geste pour conserver les proportions du bloc : larg
 
 ## Ajuster un bloc à son contenu
 
-Pour annuler un redimensionnement et rendre au bloc la taille requise par son nom et sa forme, **double-cliquez sur une poignée d’angle** ou choisissez **Size to Fit Content** dans le menu Edit sur Mac (⌥⌘=) et sous Windows, ou dans le menu principal de l’application Linux (Ctrl+Alt+=). Dans l’application web, c’est le bouton **Fit** de la barre d’outils (⌥⌘= sur Mac, Ctrl+Alt+= ailleurs). La commande agit sur tous les blocs sélectionnés en une fois et s’annule en une étape.
+Pour annuler un redimensionnement et rendre au bloc la taille requise par son étiquette et sa forme, **double-cliquez sur une poignée d’angle** ou choisissez **Size to Fit Content** dans le menu Edit sur Mac (⌥⌘=) et sous Windows, ou dans le menu principal de l’application Linux (Ctrl+Alt+=). Dans l’application web, c’est **Fit** dans l’onglet **Edit** du ruban (⌥⌘= sur Mac, Ctrl+Alt+= ailleurs). La commande agit sur tous les blocs sélectionnés en une fois et s’annule en une étape.
 
 L’ajustement retire la taille du texte au lieu d’en écrire une nouvelle. Dès lors, le bloc suit son contenu : renommez-le et il s’agrandit ou rétrécit en conséquence.
 

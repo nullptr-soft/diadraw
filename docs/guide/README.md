@@ -6,6 +6,8 @@ the [DSL reference](../dsl.md); the guide links to it rather than repeating it.
 
 ## Chapters
 
+- [Finding help](help.md): the Help tab and the Help menus, the concepts, the tutorial, the
+  reference and the mouse and keyboard list they open.
 - [Examples](examples.md): the example diagrams every app ships (C4, flowcharts, UML class,
   sequence, activity, state, use case and component diagrams, and BPMN), and how they are drawn.
 - [Relationships](relationships.md): connecting elements, arrows and labels, ports,
@@ -30,8 +32,8 @@ the [DSL reference](../dsl.md); the guide links to it rather than repeating it.
 - [Styles and themes on the canvas](styles-and-themes.md): style blocks for kinds, tags and
   relationships, picking and making themes, and how those edits land in your text.
 - [Moving boxes](moving.md): dragging a box to where you want it in any view, the `pin … at`
-  line that keeps, Option-drag to place it by its neighbours instead, and selecting several
-  boxes to move or delete them together.
+  line that keeps, Option-drag to place it by its neighbours instead, dragging it into or out of
+  a container, and selecting several boxes to move or delete them together.
 - [Resizing and rotating](resize-and-rotate.md): making a box bigger or smaller and turning it,
   in any view, and the `size` and `rotate` lines that keeps.
 - [The grid](grid.md): showing a grid on the canvas, and how moves, resizes and bends line up

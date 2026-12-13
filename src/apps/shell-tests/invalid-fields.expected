@@ -15,8 +15,8 @@ ok   invalid
 ok   enter kind web app
 ok   enter shape round box
 invalid: kind shape
-  kind: "web app" is not a kind: use letters, digits and _, or alias.name from a library
-  shape: "round box" is not a shape: use letters, digits and _, or alias.name from a library
+  kind: "web app" is not a kind: use letters, digits and _, or alias:name from a library
+  shape: "round box" is not a shape: use letters, digits and _, or alias:name from a library
 ok   invalid
 ok   enter kind system
 ok   enter shape

@@ -21,6 +21,23 @@ import type {
   StepEdit,
 } from '@diadraw/wasm';
 import { DiaDrawError } from '@diadraw/wasm';
+import { html, nothing } from 'lit';
+import type { PropertyDeclarations } from 'lit';
+import { unsafeHTML } from 'lit/directives/unsafe-html.js';
+import {
+  actionId,
+  ADD_ID,
+  GRID_SIZE_ID,
+  tabId,
+  VIEW_ACTIONS_ID,
+  CANVAS_ID,
+  INSPECTOR_ID,
+  STATUS_ID,
+  STEPS_ID,
+  STYLES_ID,
+  VIEWS_ID,
+} from './automation-ids';
+import { LightElement } from './lit-field';
 import { compartmentsProblem, localId } from './element-fields';
 import type { AboutDialog } from './about';
 import './about';
@@ -34,7 +51,8 @@ import type { FileHandle } from './files';
 import { download, isTauri, openFile, saveFileAs, svgToPng } from './files';
 import type { FeedbackKind } from './feedback';
 import { describeSystem, feedbackUrl } from './feedback';
-import { drawioIndex, drawioSetRequested, isDrawioLibrary, loadDrawioSet } from './drawio';
+import type { HelpPageId } from './help-pages';
+import { helpPage, helpPageUrl } from './help-pages';
 import type { FieldChoices } from './field-editors';
 import { fieldChoices, selectorChoices } from './field-editors';
 import type { ElementInspector } from './inspector';
@@ -67,91 +85,80 @@ import './palette';
 import { ADD_LIBRARIES, ADD_PORT, insideView } from './add-menu';
 import { decodeSource, encodeSource } from './share';
 import { attachSplitter } from './splitter';
+import { icon, wireRibbon } from './ribbon';
+import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, zoomLabel } from './zoom';
 import { GRID_SIZES, readGrid, shownStep, writeGrid } from './grid-settings';
 import type { TextPane } from './text-pane';
 import './text-pane';
 
 const FALLBACK = examples.find((e) => e.name.startsWith('c4-01'))?.source ?? 'model {\n}\n';
 
-const TEMPLATE = `
-  <header>
-    <h1>DiaDraw<small class="app-version" title="DiaDraw version"></small><span class="file-name"></span></h1>
-    <button type="button" data-action="open" title="Open (⌘O)">Open</button>
-    <button type="button" data-action="save" title="Save (⌘S)">Save</button>
-    <button type="button" data-action="storage" title="Open or save diagrams in this browser, Google Drive or OneDrive">Storage…</button>
-    <select aria-label="Import" data-role="import" title="Import Mermaid, PlantUML, Structurizr, draw.io or BPMN">
-      <option value="">Import…</option>
-      <option value="keep">File…</option>
-      <option value="drop" title="Leave out the drawio.* properties (draw.io's style string, layers…); drawio.id stays">File without draw.io properties…</option>
-    </select>
-    <select aria-label="Export" data-role="export" title="Export the view as SVG or PNG, or all views as draw.io or BPMN">
-      <option value="">Export…</option>
-      <option value="svg">SVG</option>
-      <option value="png">PNG</option>
-      <option value="drawio" title="Export all views as a draw.io file">draw.io</option>
-      <option value="bpmn" title="Export all views as BPMN 2.0">BPMN</option>
-    </select>
-    <select aria-label="Example" data-role="examples"><option value="">Examples…</option></select>
-    <select aria-label="View" data-role="views"></select>
-    <select aria-label="View actions" data-role="view-actions" title="Add, rename or remove views, or open what the selected element holds">
-      <option value="">⋯</option>
-      <option value="new">New view…</option>
-      <option value="rename">Rename view…</option>
-      <option value="remove">Remove view</option>
-      <option value="open">Open inside</option>
-    </select>
-    <span class="divider"></span>
-    <button type="button" data-action="add" aria-pressed="false" title="Show the kinds, shapes and fragments to add, with their pictures">Add</button>
-    <button type="button" data-action="grid" aria-pressed="false" title="Show the grid (⌘'); dragged elements line up with it">Grid</button>
-    <select aria-label="Grid size" data-role="grid-size" title="Grid size (choosing one shows the grid)"></select>
-    <button type="button" data-action="fit" title="Size the selected elements to fit their content (⌥⌘=)" disabled>Fit</button>
-    <button type="button" data-action="connectors" title="Draw the selected line as a pair of labelled connectors, or as a line again" disabled>Connectors…</button>
-    <button type="button" data-action="undo" title="Undo (⌘Z)">Undo</button>
-    <button type="button" data-action="redo" title="Redo (⇧⌘Z)">Redo</button>
-    <button type="button" data-action="clear" title="Clear the canvas: start again from an empty diagram (Undo brings it back)">Clear</button>
-    <span class="divider"></span>
-    <button type="button" data-action="text-pane" aria-pressed="true" title="Show or hide the text pane (⌘B)">Text</button>
-    <button type="button" data-action="properties-panel" aria-pressed="true" title="Show or hide the properties panel (⌥⌘B)">Properties</button>
-    <span class="spacer"></span>
-    <span class="status" role="status"></span>
-    <button type="button" data-action="share">Share link</button>
-    <span class="feedback-group">
-      <button type="button" data-action="report-bug" title="Report a bug (opens a form on GitHub)">Report a bug</button>
-      <button type="button" class="feedback" data-action="feedback" title="Send an idea, a wish or anything that could be easier (opens a form on GitHub)">Give feedback</button>
-      <button type="button" data-action="about" title="Version, licence and the open-source software DiaDraw uses">About</button>
-      <button type="button" data-action="help" title="What the canvas does with the mouse and the keyboard">Help</button>
-    </span>
-  </header>
-  <section class="panes">
-    <dd-text></dd-text>
-    <div class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the text pane" tabindex="0" data-splitter="text"></div>
-    <div class="canvas-pane">
-      <div class="report-slot"></div>
-      <div class="messages"></div>
-      <div class="canvas-row">
-        <dd-palette hidden></dd-palette>
-        <dd-canvas></dd-canvas>
-        <div class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the properties panel" tabindex="0" data-splitter="properties"></div>
-        <aside class="properties">
-          <dd-inspector></dd-inspector>
-          <dd-style-panel></dd-style-panel>
-          <p class="properties-note" hidden></p>
-          <dd-steps hidden></dd-steps>
-        </aside>
-      </div>
-      <dd-storage></dd-storage>
-      <dd-about></dd-about>
-      <dd-help></dd-help>
-    </div>
-  </section>
-`;
+/** A ribbon icon's `<svg>`, from ribbon.ts. */
+const i = (name: string) => unsafeHTML(icon(name));
+
+/** A Help tab button that opens one of Help's pages on the website in a new tab. */
+const helpButton = (id: HelpPageId) => {
+  const page = helpPage(id);
+  return html`<button
+    type="button"
+    class="rb-big"
+    data-action="help-page"
+    data-value=${id}
+    id=${actionId(`help-${id}`)}
+    title=${`${page.about} (opens the DiaDraw website)`}
+  >
+    ${i(id)}<span>${page.label}</span>
+  </button>`;
+};
+
+/** The grid sizes offered, with `size` among them when it is another (one stored before). */
+const gridSizes = (size: number): number[] =>
+  (GRID_SIZES as readonly number[]).includes(size) ? [...GRID_SIZES] : [...GRID_SIZES, size];
 
 /**
  * `<dd-app>`: the editor shell. It owns the core session; the text pane owns the text. Typing
  * updates the session; canvas gestures go to the session, whose text updates are applied to the
  * editor as transactions, so the text stays the source of truth and one undo history covers both.
  */
-export class DiaDrawApp extends HTMLElement {
+export class DiaDrawApp extends LightElement {
+  static override properties: PropertyDeclarations = {
+    version: { state: true },
+    fileLabel: { state: true },
+    fileTitle: { state: true },
+    status: { state: true },
+    selection: { state: true },
+    views: { state: true },
+    grid: { state: true },
+    zoom: { state: true },
+    messages: { state: true },
+    report: { state: true },
+    note: { state: true },
+  };
+
+  /** The core's version, beside the app's name. */
+  declare private version: string;
+  /** The file's name, where it is saved and whether it has changes, after the app's name. */
+  declare private fileLabel: string;
+  declare private fileTitle: string;
+  /** A short message on the toolbar (`#flash`). */
+  declare private status: string;
+  /** How many elements and relationships are selected, for the Selection group. */
+  declare private selection: { readonly elements: number; readonly relationships: number };
+  /** The document's views, for the View group. */
+  declare private views: readonly string[];
+  declare private grid: { readonly show: boolean; readonly size: number };
+  declare private zoom: number;
+  /** What the text's errors and the layout say above the canvas. */
+  declare private messages: {
+    readonly errors: readonly Diagnostic[];
+    readonly layoutError: string | undefined;
+    readonly ignoredHints: number;
+  };
+  /** What the last import could not carry over, until dismissed. */
+  declare private report: (ImportReport & { file: string }) | undefined;
+  /** The properties panel's note when it has nothing to edit, or undefined to hide it. */
+  declare private note: string | undefined;
+
   dd: DiaDraw | undefined;
   #session: Session | undefined;
   /** The Id problem the inspector last asked about, for the model, element and Id it was for. */
@@ -181,7 +188,6 @@ export class DiaDrawApp extends HTMLElement {
   #inspector!: ElementInspector;
   #stylePanel!: StylePanel;
   #steps!: StepsPanel;
-  #report: (ImportReport & { file: string }) | undefined;
   /** Diagrams in the browser's IndexedDB; undefined where IndexedDB is unavailable. */
   #library: DiagramLibrary | undefined;
   /** This browser (when IndexedDB works), Google Drive and OneDrive. */
@@ -189,10 +195,27 @@ export class DiaDrawApp extends HTMLElement {
   #storagePanel!: StoragePanel;
   #draftTimer: ReturnType<typeof setTimeout> | undefined;
 
-  connectedCallback(): void {
+  constructor() {
+    super();
+    this.version = '';
+    this.fileLabel = '';
+    this.fileTitle = '';
+    this.status = '';
+    this.selection = { elements: 0, relationships: 0 };
+    this.views = [];
+    this.grid = readGrid();
+    this.zoom = 1;
+    this.messages = { errors: [], layoutError: undefined, ignoredHints: 0 };
+    this.report = undefined;
+    this.note = undefined;
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
     if (this.#text) return;
     this.classList.add('app');
-    this.innerHTML = TEMPLATE;
+    // The panes are wired to at once: render the shell now rather than on the next microtask.
+    this.performUpdate();
     this.#text = this.querySelector('dd-text')!;
     this.#canvas = this.querySelector('dd-canvas')!;
     this.#palette = this.querySelector('dd-palette')!;
@@ -213,20 +236,15 @@ export class DiaDrawApp extends HTMLElement {
       'after',
       this.#canvas,
     );
-    this.#select<HTMLSelectElement>('examples').append(
-      ...examples.map((e) =>
-        Object.assign(document.createElement('option'), { value: e.name, textContent: e.name }),
-      ),
-    );
     this.#wire();
   }
 
   /** Starts the app once the core is loaded. */
   async start(dd: DiaDraw): Promise<void> {
     this.dd = dd;
-    this.querySelector('.app-version')!.textContent = dd.version;
+    this.version = dd.version;
     this.#palette.dd = dd;
-    // The libraries whose kinds the Add panel adds as the native apps' Add does.
+    // The libraries whose kinds the Add tab adds as the native apps' Add does.
     this.#addLibraries = new Map(
       dd
         .libraries()
@@ -255,12 +273,8 @@ export class DiaDrawApp extends HTMLElement {
 
   // ── Wiring ──
 
-  #select<T extends Element>(role: string): T {
-    return this.querySelector<T>(`[data-role="${role}"]`)!;
-  }
-
   #wire(): void {
-    const actions: Record<string, () => void | Promise<void>> = {
+    const actions: Record<string, (value: string) => void | Promise<void>> = {
       open: () => this.#open(),
       save: () => this.#save(),
       storage: () => this.#showStorage(),
@@ -270,7 +284,25 @@ export class DiaDrawApp extends HTMLElement {
       redo: () => this.#text.redo(),
       clear: () => this.#clearCanvas(),
       share: () => this.#share(),
-      add: () => this.#togglePalette(),
+      'open-inside': () => this.#openInside(),
+      'zoom-in': () => {
+        this.#canvas.zoom *= ZOOM_STEP;
+      },
+      'zoom-out': () => {
+        this.#canvas.zoom /= ZOOM_STEP;
+      },
+      'zoom-actual': () => {
+        this.#canvas.zoom = 1;
+      },
+      import: (value) => {
+        if (value === 'keep' || value === 'drop') void this.#import(value);
+      },
+      // Choosing a format saves the diagram in it.
+      export: (value) => {
+        if (value === 'svg' || value === 'png') void this.#export(value);
+        else if (value === 'drawio' || value === 'bpmn') this.#exportPages(value);
+      },
+      example: (value) => this.#openExample(value),
       'text-pane': () => this.#togglePane('text'),
       'properties-panel': () => this.#togglePane('properties'),
       grid: () => {
@@ -285,6 +317,10 @@ export class DiaDrawApp extends HTMLElement {
           isTauri() ? 'desktop' : 'web',
         ),
       help: () => this.querySelector<HelpDialog>('dd-help')!.show(),
+      'help-page': (value) => {
+        const url = helpPageUrl(value);
+        if (url) window.open(url, '_blank', 'noopener');
+      },
     };
     this.addEventListener('dd-insert', (e) =>
       this.#insert((e as CustomEvent<InsertDetail>).detail),
@@ -294,63 +330,15 @@ export class DiaDrawApp extends HTMLElement {
       if (kind === ADD_PORT) this.#addPort();
       else this.#addElement(kind);
     });
-    this.addEventListener('dd-close', () => this.#togglePalette(false));
     this.#wireStorage();
-    this.querySelector('header')!.addEventListener('click', (e) => {
-      const action = (e.target as Element).closest('[data-action]')?.getAttribute('data-action');
-      if (action) void actions[action]?.();
+    const header = this.querySelector('header')!;
+    wireRibbon(header);
+    header.addEventListener('click', (e) => {
+      const button = (e.target as Element).closest<HTMLElement>('[data-action]');
+      const action = button?.dataset.action;
+      if (action) void actions[action]?.(button.dataset.value ?? '');
     });
-    const gridSize = this.#select<HTMLSelectElement>('grid-size');
-    gridSize.append(
-      ...GRID_SIZES.map((n) =>
-        Object.assign(document.createElement('option'), {
-          value: String(n),
-          textContent: `${n}`,
-        }),
-      ),
-    );
-    // Choosing a size is asking for the grid.
-    gridSize.addEventListener('change', () =>
-      this.#setGrid({ show: true, size: Number(gridSize.value) }),
-    );
     this.#setGrid(readGrid());
-    this.#select<HTMLSelectElement>('examples').addEventListener('change', (e) => {
-      const select = e.target as HTMLSelectElement;
-      const example = examples.find((x) => x.name === select.value);
-      select.value = '';
-      if (!example) return;
-      this.#file = undefined;
-      this.#watchFile();
-      this.#viewId = undefined;
-      history.replaceState(null, '', location.pathname);
-      this.#load(example.source);
-    });
-    // One Import menu: a file, or a draw.io file without the drawio.* properties beyond drawio.id.
-    this.#select<HTMLSelectElement>('import').addEventListener('change', (e) => {
-      const select = e.target as HTMLSelectElement;
-      const choice = select.value;
-      select.value = '';
-      if (choice === 'keep' || choice === 'drop') void this.#import(choice);
-    });
-    // One Export menu: choosing a format saves the diagram in it.
-    this.#select<HTMLSelectElement>('export').addEventListener('change', (e) => {
-      const select = e.target as HTMLSelectElement;
-      const format = select.value;
-      select.value = '';
-      if (format === 'svg' || format === 'png') void this.#export(format);
-      else if (format === 'drawio' || format === 'bpmn') this.#exportPages(format);
-    });
-    this.#select<HTMLSelectElement>('view-actions').addEventListener('change', (e) => {
-      const select = e.target as HTMLSelectElement;
-      const action = select.value;
-      select.value = '';
-      if (action === 'new' || action === 'rename' || action === 'remove') this.#viewAction(action);
-      else if (action === 'open') this.#openInside();
-    });
-    this.#select<HTMLSelectElement>('views').addEventListener('change', (e) => {
-      this.#viewId = (e.target as HTMLSelectElement).value;
-      this.#render();
-    });
 
     this.#text.addEventListener('dd-change', (e) => {
       this.#sync((e as CustomEvent<{ text: string }>).detail.text);
@@ -516,6 +504,24 @@ export class DiaDrawApp extends HTMLElement {
     on<{ id: string; box: Box; freeform: boolean }>('dd-drop', ({ id, box, freeform }) =>
       this.#change(() => this.#session!.drop(this.#viewId!, id, box, freeform)),
     );
+    on<{ id: string; parent: string; box: Box; freeform: boolean }>(
+      'dd-reparent',
+      ({ id, parent, box, freeform }) => {
+        let after: string | undefined;
+        this.#change(() => {
+          after = this.#session!.reparent(
+            this.#viewId!,
+            id,
+            parent || undefined,
+            box,
+            freeform,
+          )?.id;
+        });
+        // The element stays selected under its new id (`edge.web` for `shop.web` moved into `edge`).
+        if (after !== undefined) this.#canvas.selection = { elements: [after], relationships: [] };
+        this.#inspect();
+      },
+    );
     on<{ ids: string[]; offset: Point }>('dd-move', ({ ids, offset }) =>
       this.#change(() => this.#session!.move(this.#viewId!, ids, offset)),
     );
@@ -563,6 +569,7 @@ export class DiaDrawApp extends HTMLElement {
     on<{ selection: Selection }>('dd-delete', ({ selection }) =>
       this.#change(() => this.#session!.remove(selection)),
     );
+    on<{ zoom: number }>('dd-zoom', ({ zoom }) => this.#showZoom(zoom));
     on('dd-undo', () => this.#text.undo());
     on('dd-redo', () => this.#text.redo());
 
@@ -580,6 +587,14 @@ export class DiaDrawApp extends HTMLElement {
         // VS Code does its side bars and as the native apps' View menus do.
         e.preventDefault();
         this.#togglePane(e.altKey ? 'properties' : 'text');
+        return;
+      }
+      // ⌘+ / ⌘- / ⌘0 (Ctrl elsewhere) zoom the canvas as the native apps' View menus do, not the page.
+      if (!e.altKey && (e.key === '+' || e.key === '=' || e.key === '-' || e.key === '0')) {
+        e.preventDefault();
+        const canvas = this.#canvas;
+        canvas.zoom =
+          e.key === '0' ? 1 : e.key === '-' ? canvas.zoom / ZOOM_STEP : canvas.zoom * ZOOM_STEP;
         return;
       }
       if (e.key === "'") {
@@ -661,7 +676,6 @@ export class DiaDrawApp extends HTMLElement {
     this.#views = state.views.map((v) => v.id);
     this.#synced = this.#session?.source;
     this.#inspect();
-    void this.#loadLibraries();
   }
 
   /**
@@ -671,9 +685,11 @@ export class DiaDrawApp extends HTMLElement {
    */
   #inspect(): void {
     const { elements, relationships } = this.#canvas.selection;
-    this.querySelector<HTMLButtonElement>('[data-action="fit"]')!.disabled = elements.length === 0;
-    this.querySelector<HTMLButtonElement>('[data-action="connectors"]')!.disabled =
-      relationships.length !== 1 || elements.length !== 0;
+    if (
+      elements.length !== this.selection.elements ||
+      relationships.length !== this.selection.relationships
+    )
+      this.selection = { elements: elements.length, relationships: relationships.length };
     const model = this.#model;
     const [line] = relationships;
     const relationship =
@@ -690,6 +706,9 @@ export class DiaDrawApp extends HTMLElement {
       this.#inspector.factsHint = element
         ? (this.#session?.elementFactsHint(element.id) ?? '')
         : '';
+      this.#inspector.factPickers = element
+        ? (this.#session?.elementFactPickers(element.id) ?? [])
+        : [];
       this.#inspector.port = element !== undefined && (this.#session?.isPort(element.id) ?? false);
       this.#inspector.element = model && element ? withOwnLook(model, element) : element;
     }
@@ -710,15 +729,12 @@ export class DiaDrawApp extends HTMLElement {
     } else {
       this.#steps.rows = undefined;
     }
-    const note = this.querySelector<HTMLElement>('.properties-note')!;
-    note.hidden =
-      !this.#inspector.hidden ||
-      !this.#stylePanel.hidden ||
-      (selected === 0 && !this.#steps.hidden);
-    note.textContent =
-      selected > 1
-        ? `${selected} items selected. Select one element or relationship to edit its properties.`
-        : 'Nothing to edit here.';
+    this.note =
+      !this.#inspector.hidden || !this.#stylePanel.hidden || (selected === 0 && !this.#steps.hidden)
+        ? undefined
+        : selected > 1
+          ? `${selected} items selected. Select one element or relationship to edit its properties.`
+          : 'Nothing to edit here.';
   }
 
   /** The scenario the current view draws, if it draws one. */
@@ -782,6 +798,16 @@ export class DiaDrawApp extends HTMLElement {
         ...(before.style !== undefined && { style: before.style }),
       };
     }
+    // A value written for a fact that names an element (picked, or typed) is marked as one, as
+    // the native apps' update does, so the text writes the shortest name that reaches it.
+    if (this.#session) {
+      try {
+        element = this.#session.markElementFacts(element);
+      } catch (error) {
+        // An element the core cannot read back: apply refuses it below, with the reason.
+        if (!(error instanceof DiaDrawError)) throw error;
+      }
+    }
     const operations: Operation[] = [];
     if (JSON.stringify(element) !== JSON.stringify(before))
       operations.push({ type: 'updateElement', element });
@@ -817,18 +843,6 @@ export class DiaDrawApp extends HTMLElement {
         this.#flash((error as Error).message);
       }
     }
-  }
-
-  /** draw.io stencil sets the document uses are fetched, then the canvas draws them. */
-  async #loadLibraries(): Promise<void> {
-    const dd = this.dd;
-    const wanted = (this.#model?.libraries ?? [])
-      .map((u) => u.name)
-      .filter((name) => isDrawioLibrary(name) && !drawioSetRequested(name));
-    if (!dd || wanted.length === 0) return;
-    const loaded = await Promise.all(wanted.map((name) => loadDrawioSet(dd, name)));
-    // The session reports `libraries`, and the canvas draws them.
-    if (loaded.some(Boolean)) this.#session?.refreshLibraries();
   }
 
   /** Runs a session change; the editor follows through the session's `change` event. */
@@ -935,12 +949,12 @@ export class DiaDrawApp extends HTMLElement {
       // Two steps here (the WASM session has no create operation to batch with the use line):
       // the use goes away again when the element is refused.
       const before = Object.keys(this.#model?.elements ?? {}).length;
-      this.#addElement(`${alias}.${id}`);
+      this.#addElement(`${alias}:${id}`);
       if (Object.keys(this.#model?.elements ?? {}).length === before)
         this.#apply({ type: 'unuseLibrary', alias: free });
       return;
     }
-    this.#addElement(`${alias}.${id}`);
+    this.#addElement(`${alias}:${id}`);
   }
 
   /**
@@ -1049,17 +1063,10 @@ export class DiaDrawApp extends HTMLElement {
     if (!session) return;
     const views = this.#views;
     if (this.#viewId === undefined || !views.includes(this.#viewId)) this.#viewId = views[0];
-    const picker = this.#select<HTMLSelectElement>('views');
-    const options = views
-      .map((v) => `<option value="${v}"${v === this.#viewId ? ' selected' : ''}>view ${v}</option>`)
-      .join('');
-    if (picker.innerHTML !== options) picker.innerHTML = options;
-    picker.disabled = views.length <= 1; // nothing to choose between with one view
-    const remove =
-      this.#select<HTMLSelectElement>('view-actions').querySelector<HTMLOptionElement>(
-        'option[value="remove"]',
-      );
-    if (remove) remove.disabled = views.length <= 1; // a document keeps one view
+    // With one view, the picker has nothing to choose between and Remove is off: a document keeps one.
+    if (views !== this.views) this.views = views;
+    // The picker shows the view drawn once its options are there (`updated`).
+    this.requestUpdate();
     let layoutError: string | undefined;
     if (this.#viewId !== undefined) {
       try {
@@ -1074,43 +1081,591 @@ export class DiaDrawApp extends HTMLElement {
   }
 
   #showMessages(layoutError?: string): void {
-    const errors = this.#diagnostics.filter((d) => d.severity === 'error');
-    const messages: string[] = [];
-    if (errors.length > 0) {
-      const first = errors[0]!;
-      messages.push(
-        `<p class="error" role="alert">${errors.length} error${errors.length > 1 ? 's' : ''}, first on line ${first.line}: ${escape(first.message)}. The diagram shows what could be read.</p>`,
-      );
-    }
-    if (layoutError) messages.push(`<p class="error">Layout failed: ${escape(layoutError)}</p>`);
-    const ignored = this.#rendered?.ignoredHints.length ?? 0;
-    if (ignored > 0)
-      messages.push(
-        `<p class="warning">${ignored} layout hint${ignored > 1 ? 's' : ''} could not be honoured.</p>`,
-      );
-    this.querySelector('.messages')!.innerHTML = messages.join('');
+    this.messages = {
+      errors: this.#diagnostics.filter((d) => d.severity === 'error'),
+      layoutError,
+      ignoredHints: this.#rendered?.ignoredHints.length ?? 0,
+    };
+  }
+
+  #messagesTemplate() {
+    const { errors, layoutError, ignoredHints } = this.messages;
+    const first = errors[0];
+    return html`${
+      first
+        ? html`<p class="error" role="alert">
+            ${errors.length} error${errors.length > 1 ? 's' : ''}, first on line ${first.line}:
+            ${first.message}. The diagram shows what could be read.
+          </p>`
+        : nothing
+    }${layoutError ? html`<p class="error">Layout failed: ${layoutError}</p>` : nothing}${
+      ignoredHints > 0
+        ? html`<p class="warning">
+            ${ignoredHints} layout hint${ignoredHints > 1 ? 's' : ''} could not be honoured.
+          </p>`
+        : nothing
+    }`;
   }
 
   /** What the last import could not carry over, until dismissed. */
-  #showReport(): void {
-    const slot = this.querySelector('.report-slot')!;
-    const r = this.#report;
-    if (!r || (r.dropped.length === 0 && r.notes.length === 0)) {
-      slot.innerHTML = '';
-      return;
-    }
-    const items = [
-      ...r.dropped.map(
-        (d) => `<li>${d.line === undefined ? '' : `line ${d.line}: `}${escape(d.message)}</li>`,
-      ),
-      ...r.notes.map((n) => `<li>${escape(n)}</li>`),
-    ];
-    slot.innerHTML = `<details class="report"><summary>Imported ${escape(r.file)}: ${r.dropped.length} item${r.dropped.length === 1 ? '' : 's'} not carried over <button type="button" data-dismiss>Dismiss</button></summary><ul>${items.join('')}</ul></details>`;
-    slot.querySelector('[data-dismiss]')!.addEventListener('click', (e) => {
-      e.preventDefault();
-      this.#report = undefined;
-      this.#showReport();
-    });
+  #reportTemplate() {
+    const r = this.report;
+    if (!r || (r.dropped.length === 0 && r.notes.length === 0)) return nothing;
+    return html`<details class="report">
+      <summary>
+        Imported ${r.file}: ${r.dropped.length} item${r.dropped.length === 1 ? '' : 's'} not carried
+        over <button type="button" data-dismiss @click=${this.#dismissReport}>Dismiss</button>
+      </summary>
+      <ul>
+        ${r.dropped.map(
+          (d) => html`<li>${d.line === undefined ? '' : `line ${d.line}: `}${d.message}</li>`,
+        )}${r.notes.map((n) => html`<li>${n}</li>`)}
+      </ul>
+    </details>`;
+  }
+
+  #dismissReport(e: Event): void {
+    e.preventDefault();
+    this.report = undefined;
+  }
+
+  protected override render() {
+    return html` <header class="ribbon">
+        <div class="ribbon-bar">
+          <h1>
+            DiaDraw<small class="app-version" title="DiaDraw version">${this.version}</small
+            ><span class="file-name" title=${this.fileTitle}>${this.fileLabel}</span>
+          </h1>
+          <button
+            type="button"
+            class="ribbon-tabs-toggle"
+            data-menu="tabs"
+            aria-haspopup="true"
+            aria-expanded="false"
+            title="Tabs"
+          >
+            ${i('menu')}<span class="current-tab">Edit</span>
+          </button>
+          <div class="ribbon-tabs" role="tablist" aria-label="Toolbar" data-menu-for="tabs">
+            <button
+              type="button"
+              role="tab"
+              data-tab="file"
+              id=${tabId('file')}
+              aria-selected="false"
+            >
+              File
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-tab="edit"
+              id=${tabId('edit')}
+              aria-selected="true"
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-tab="view"
+              id=${tabId('view')}
+              aria-selected="false"
+            >
+              View
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-tab="help"
+              id=${tabId('help')}
+              aria-selected="false"
+            >
+              Help
+            </button>
+          </div>
+          <span class="spacer"></span>
+          <span class="status" role="status" id=${STATUS_ID}>${this.status}</span>
+          <span class="quick">
+            <button
+              type="button"
+              data-action="share"
+              id=${actionId('share')}
+              title="Copy a link that opens this diagram"
+            >
+              ${i('share')}<span class="label">Share link</span>
+            </button>
+            <button
+              type="button"
+              class="feedback"
+              data-action="feedback"
+              title="Send an idea, a wish or anything that could be easier (opens a form on GitHub)"
+            >
+              ${i('feedback')}<span class="label">Give feedback</span>
+            </button>
+          </span>
+        </div>
+        <div class="ribbon-panel" role="tabpanel" data-panel="file" hidden>
+          <div class="rb-group">
+            <div class="rb-items">
+              <button
+                type="button"
+                class="rb-big"
+                data-action="open"
+                id=${actionId('open')}
+                title="Open (⌘O)"
+              >
+                ${i('open')}<span>Open</span>
+              </button>
+              <button
+                type="button"
+                class="rb-big"
+                data-action="save"
+                id=${actionId('save')}
+                title="Save (⌘S)"
+              >
+                ${i('save')}<span>Save</span>
+              </button>
+              <button
+                type="button"
+                class="rb-big"
+                data-action="storage"
+                id=${actionId('storage')}
+                title="Open or save diagrams in this browser, Google Drive or OneDrive"
+              >
+                ${i('storage')}<span>Storage…</span>
+              </button>
+            </div>
+            <div class="rb-label">Document</div>
+          </div>
+          <div class="rb-group foldable">
+            <button type="button" class="rb-fold" aria-expanded="false">
+              ${i('import')}<span>Import</span>
+            </button>
+            <div class="rb-items">
+              <button
+                type="button"
+                class="rb-big"
+                data-action="import"
+                data-value="keep"
+                title="Import Mermaid, PlantUML, Structurizr, draw.io or BPMN"
+              >
+                ${i('import')}<span>Import…</span>
+              </button>
+              <div class="rb-column">
+                <button
+                  type="button"
+                  class="rb-small"
+                  data-action="import"
+                  data-value="drop"
+                  title="Leave out the drawio.* properties (draw.io's style string, layers…); drawio.id stays"
+                >
+                  ${i('import')}<span>Without draw.io properties…</span>
+                </button>
+              </div>
+            </div>
+            <div class="rb-label">Import</div>
+          </div>
+          <div class="rb-group foldable">
+            <button type="button" class="rb-fold" aria-expanded="false">
+              ${i('export')}<span>Export</span>
+            </button>
+            <div class="rb-items">
+              <div class="rb-column">
+                <button
+                  type="button"
+                  class="rb-small"
+                  data-action="export"
+                  data-value="svg"
+                  title="Export the view as SVG"
+                >
+                  ${i('export')}<span>SVG</span>
+                </button>
+                <button
+                  type="button"
+                  class="rb-small"
+                  data-action="export"
+                  data-value="png"
+                  title="Export the view as PNG"
+                >
+                  ${i('export')}<span>PNG</span>
+                </button>
+              </div>
+              <div class="rb-column">
+                <button
+                  type="button"
+                  class="rb-small"
+                  data-action="export"
+                  data-value="drawio"
+                  title="Export all views as a draw.io file"
+                >
+                  ${i('export')}<span>draw.io</span>
+                </button>
+                <button
+                  type="button"
+                  class="rb-small"
+                  data-action="export"
+                  data-value="bpmn"
+                  title="Export all views as BPMN 2.0"
+                >
+                  ${i('export')}<span>BPMN</span>
+                </button>
+              </div>
+            </div>
+            <div class="rb-label">Export</div>
+          </div>
+        </div>
+        <div class="ribbon-panel" role="tabpanel" data-panel="edit">
+          <div class="rb-group">
+            <div class="rb-items">
+              <button
+                type="button"
+                class="rb-big"
+                data-action="undo"
+                id=${actionId('undo')}
+                title="Undo (⌘Z)"
+              >
+                ${i('undo')}<span>Undo</span>
+              </button>
+              <button
+                type="button"
+                class="rb-big"
+                data-action="redo"
+                id=${actionId('redo')}
+                title="Redo (⇧⌘Z)"
+              >
+                ${i('redo')}<span>Redo</span>
+              </button>
+            </div>
+            <div class="rb-label">History</div>
+          </div>
+          <dd-palette id=${ADD_ID}></dd-palette>
+          <div class="rb-group foldable">
+            <button type="button" class="rb-fold" aria-expanded="false">
+              ${i('fit')}<span>Selection</span>
+            </button>
+            <div class="rb-items">
+              <button
+                type="button"
+                class="rb-big"
+                data-action="fit"
+                id=${actionId('fit')}
+                title="Size the selected elements to fit their content (⌥⌘=)"
+                ?disabled=${this.selection.elements === 0}
+              >
+                ${i('fit')}<span>Fit</span>
+              </button>
+              <div class="rb-column">
+                <button
+                  type="button"
+                  class="rb-small"
+                  data-action="connectors"
+                  id=${actionId('connectors')}
+                  title="Draw the selected line as a pair of labelled connectors, or as a line again"
+                  ?disabled=${this.selection.relationships !== 1 || this.selection.elements !== 0}
+                >
+                  ${i('connectors')}<span>Connectors…</span>
+                </button>
+                <button
+                  type="button"
+                  class="rb-small"
+                  data-action="open-inside"
+                  id=${actionId('open-inside')}
+                  title="Open the view that shows what the selected element holds"
+                  ?disabled=${this.selection.elements !== 1}
+                >
+                  ${i('inside')}<span>Open inside</span>
+                </button>
+              </div>
+            </div>
+            <div class="rb-label">Selection</div>
+          </div>
+          <div class="rb-group foldable">
+            <button type="button" class="rb-fold" aria-expanded="false">
+              ${i('view')}<span>View</span>
+            </button>
+            <div class="rb-items">
+              <div class="rb-column">
+                <select
+                  aria-label="View"
+                  data-role="views"
+                  id=${VIEWS_ID}
+                  ?disabled=${this.views.length <= 1}
+                  @change=${this.#pickView}
+                >
+                  ${this.views.map((v) => html`<option value=${v}>view ${v}</option>`)}
+                </select>
+                <select
+                  aria-label="View actions"
+                  data-role="view-actions"
+                  id=${VIEW_ACTIONS_ID}
+                  title="Add, rename or remove views"
+                  @change=${this.#viewActionChosen}
+                >
+                  <option value="">View actions…</option>
+                  <option value="new">New view…</option>
+                  <option value="rename">Rename view…</option>
+                  <option value="remove" ?disabled=${this.views.length <= 1}>Remove view</option>
+                </select>
+              </div>
+            </div>
+            <div class="rb-label">View</div>
+          </div>
+          <div class="rb-group foldable">
+            <button type="button" class="rb-fold" aria-expanded="false">
+              ${i('clear')}<span>Canvas</span>
+            </button>
+            <div class="rb-items">
+              <button
+                type="button"
+                class="rb-big"
+                data-action="clear"
+                id=${actionId('clear')}
+                title="Clear the canvas: start again from an empty diagram (Undo brings it back)"
+              >
+                ${i('clear')}<span>Clear</span>
+              </button>
+            </div>
+            <div class="rb-label">Canvas</div>
+          </div>
+        </div>
+        <div class="ribbon-panel" role="tabpanel" data-panel="view" hidden>
+          <div class="rb-group">
+            <div class="rb-items">
+              <div class="rb-column">
+                <label class="rb-check" title="Show or hide the text pane (⌘B)"
+                  ><input
+                    type="checkbox"
+                    data-action="text-pane"
+                    id=${actionId('text-pane')}
+                    checked
+                  />
+                  Text pane</label
+                >
+                <label class="rb-check" title="Show or hide the properties panel (⌥⌘B)"
+                  ><input
+                    type="checkbox"
+                    data-action="properties-panel"
+                    id=${actionId('properties-panel')}
+                    checked
+                  />
+                  Properties panel</label
+                >
+              </div>
+            </div>
+            <div class="rb-label">Panes</div>
+          </div>
+          <div class="rb-group foldable">
+            <button type="button" class="rb-fold" aria-expanded="false">
+              ${i('grid')}<span>Grid</span>
+            </button>
+            <div class="rb-items">
+              <button
+                type="button"
+                class="rb-big"
+                data-action="grid"
+                id=${actionId('grid')}
+                aria-pressed=${String(this.grid.show)}
+                title="Show the grid (⌘'); dragged elements line up with it"
+              >
+                ${i('grid')}<span>Grid</span>
+              </button>
+              <div class="rb-column">
+                <label class="rb-field"
+                  >Size
+                  <select
+                    aria-label="Grid size"
+                    data-role="grid-size"
+                    id=${GRID_SIZE_ID}
+                    title="Grid size (choosing one shows the grid)"
+                    @change=${this.#pickGridSize}
+                  >
+                    ${gridSizes(this.grid.size).map((n) => html`<option value=${n}>${n}</option>`)}
+                  </select></label
+                >
+              </div>
+            </div>
+            <div class="rb-label">Grid</div>
+          </div>
+          <div class="rb-group foldable">
+            <button type="button" class="rb-fold" aria-expanded="false">
+              ${i('zoom-in')}<span>Zoom</span>
+            </button>
+            <div class="rb-items">
+              <button
+                type="button"
+                class="rb-big"
+                data-action="zoom-in"
+                id=${actionId('zoom-in')}
+                title="Zoom in (⌘+)"
+                ?disabled=${this.zoom >= MAX_ZOOM}
+              >
+                ${i('zoom-in')}<span>Zoom In</span>
+              </button>
+              <button
+                type="button"
+                class="rb-big"
+                data-action="zoom-out"
+                id=${actionId('zoom-out')}
+                title="Zoom out (⌘−)"
+                ?disabled=${this.zoom <= MIN_ZOOM}
+              >
+                ${i('zoom-out')}<span>Zoom Out</span>
+              </button>
+              <div class="rb-column">
+                <button
+                  type="button"
+                  class="rb-small"
+                  data-action="zoom-actual"
+                  id=${actionId('zoom-actual')}
+                  title="Actual size (⌘0)"
+                >
+                  ${i('zoom-actual')}<span>Actual Size</span>
+                </button>
+                <output class="zoom-level" aria-label="Zoom">${zoomLabel(this.zoom)}</output>
+              </div>
+            </div>
+            <div class="rb-label">Zoom</div>
+          </div>
+        </div>
+        <div class="ribbon-panel" role="tabpanel" data-panel="help" hidden>
+          <div class="rb-group">
+            <div class="rb-items">
+              ${helpButton('concepts')} ${helpButton('tutorial')}
+              <button
+                type="button"
+                class="rb-big"
+                data-menu="examples"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                title="Open an example diagram as a new, untitled document"
+              >
+                ${i('examples')}<span>Examples ▾</span>
+              </button>
+            </div>
+            <div class="rb-label">Learn</div>
+          </div>
+          <div class="rb-group">
+            <div class="rb-items">
+              ${helpButton('language')} ${helpButton('guide')} ${helpButton('libraries')}
+              <button
+                type="button"
+                class="rb-big"
+                data-action="help"
+                id=${actionId('help')}
+                title="What the canvas does with the mouse and the keyboard"
+              >
+                ${i('keyboard')}<span class="rb-lines">Mouse and <br />keyboard</span>
+              </button>
+            </div>
+            <div class="rb-label">Reference</div>
+          </div>
+          <div class="rb-group">
+            <div class="rb-items">
+              <button
+                type="button"
+                class="rb-big"
+                data-action="report-bug"
+                id=${actionId('report-bug')}
+                title="Report a bug (opens a form on GitHub)"
+              >
+                ${i('bug')}<span class="rb-lines">Report <br />a bug</span>
+              </button>
+              <button
+                type="button"
+                class="rb-big"
+                data-action="feedback"
+                title="Send an idea, a wish or anything that could be easier (opens a form on GitHub)"
+              >
+                ${i('feedback')}<span class="rb-lines">Give <br />feedback</span>
+              </button>
+              <button
+                type="button"
+                class="rb-big"
+                data-action="about"
+                id=${actionId('about')}
+                title="Version, licence and the open-source software DiaDraw uses"
+              >
+                ${i('about')}<span>About</span>
+              </button>
+            </div>
+            <div class="rb-label">DiaDraw</div>
+          </div>
+        </div>
+        <div
+          class="menu examples-menu"
+          role="menu"
+          data-role="examples"
+          data-menu-for="examples"
+          hidden
+        >
+          ${examples.map(
+            (e) =>
+              html`<button type="button" role="menuitem" data-action="example" data-value=${e.name}>
+                ${e.name}
+              </button>`,
+          )}
+        </div>
+      </header>
+      <section class="panes">
+        <dd-text></dd-text>
+        <div
+          class="splitter"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize the text pane"
+          tabindex="0"
+          data-splitter="text"
+        ></div>
+        <div class="canvas-pane">
+          <div class="report-slot">${this.#reportTemplate()}</div>
+          <div class="messages">${this.#messagesTemplate()}</div>
+          <div class="canvas-row">
+            <dd-canvas id=${CANVAS_ID}></dd-canvas>
+            <div
+              class="splitter"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize the properties panel"
+              tabindex="0"
+              data-splitter="properties"
+            ></div>
+            <aside class="properties">
+              <dd-inspector id=${INSPECTOR_ID}></dd-inspector>
+              <dd-style-panel id=${STYLES_ID}></dd-style-panel>
+              <p class="properties-note" ?hidden=${this.note === undefined}>${this.note}</p>
+              <dd-steps hidden id=${STEPS_ID}></dd-steps>
+            </aside>
+          </div>
+          <dd-storage></dd-storage>
+          <dd-about></dd-about>
+          <dd-help></dd-help>
+        </div>
+      </section>`;
+  }
+
+  protected override updated(): void {
+    const views = this.querySelector<HTMLSelectElement>('[data-role="views"]');
+    if (views && this.#viewId !== undefined) views.value = this.#viewId;
+    const sizes = this.querySelector<HTMLSelectElement>('[data-role="grid-size"]');
+    if (sizes) sizes.value = String(this.grid.size);
+  }
+
+  #pickView(e: Event): void {
+    this.#viewId = (e.target as HTMLSelectElement).value;
+    this.#render();
+  }
+
+  #viewActionChosen(e: Event): void {
+    const select = e.target as HTMLSelectElement;
+    const action = select.value;
+    select.value = '';
+    if (action === 'new' || action === 'rename' || action === 'remove') this.#viewAction(action);
+  }
+
+  /** Choosing a size is asking for the grid. */
+  #pickGridSize(e: Event): void {
+    this.#setGrid({ show: true, size: Number((e.target as HTMLSelectElement).value) });
   }
 
   // ── Files, sharing, export ──
@@ -1121,20 +1676,18 @@ export class DiaDrawApp extends HTMLElement {
     const stored = this.#stored;
     const where = stored && this.#locationOf(stored.location);
     const place = where ? (where.id === 'browser' ? 'this browser' : where.label) : '';
-    const label = this.querySelector('.file-name')!;
-    label.textContent = file
+    this.fileLabel = file
       ? ` · ${file.name}${place ? ` (in ${place})` : ''}${dirty ? ' •' : ''}`
       : '';
-    label.setAttribute('title', place ? `Saved in ${place}; ⌘S saves it there` : '');
+    this.fileTitle = place ? `Saved in ${place}; ⌘S saves it there` : '';
     // Every change of text or file ends here: keep the working copy for the next visit.
     this.#scheduleDraft();
   }
 
   #flash(text: string): void {
-    const status = this.querySelector('.status')!;
-    status.textContent = text;
+    this.status = text;
     clearTimeout(this.#statusTimer);
-    this.#statusTimer = setTimeout(() => (status.textContent = ''), 2500);
+    this.#statusTimer = setTimeout(() => (this.status = ''), 2500);
   }
 
   async #open(): Promise<void> {
@@ -1148,8 +1701,7 @@ export class DiaDrawApp extends HTMLElement {
     this.#watchFile();
     history.replaceState(null, '', location.pathname);
     this.#viewId = undefined;
-    this.#report = undefined;
-    this.#showReport();
+    this.report = undefined;
     this.#load(opened.text);
   }
 
@@ -1172,27 +1724,20 @@ export class DiaDrawApp extends HTMLElement {
       '.bpmn',
     ]);
     if (!opened) return;
-    // draw.io files draw their stencils with the drawio-* libraries' artwork once the index is in.
+    // draw.io's stencils import as icon boxes: the web app does not ship the drawio-* sets.
     const binary = /\.(png|svg|vsdx)$/i.test(opened.name);
-    const stencils =
-      /\.(drawio|dio|xml|svg|png|vsdx)$/i.test(opened.name) &&
-      (await drawioIndex(dd)) !== undefined;
     try {
       const { source, report } = dd.importDiagram(
         binary ? opened.bytes : opened.text,
         opened.name,
-        {
-          stencils,
-          drawioProperties,
-        },
+        { drawioProperties },
       );
       this.#file = { name: opened.name.replace(/\.[^.]+$/, '.draw'), saved: '' };
       this.#watchFile();
-      this.#report = { ...report, file: opened.name };
+      this.report = { ...report, file: opened.name };
       this.#viewId = undefined;
       history.replaceState(null, '', location.pathname);
       this.#load(source);
-      this.#showReport();
     } catch (error) {
       if (error instanceof DiaDrawError) this.#flash(error.message);
       else throw error;
@@ -1213,16 +1758,7 @@ export class DiaDrawApp extends HTMLElement {
   #setGrid(grid: { show: boolean; size: number }): void {
     writeGrid(grid);
     this.#canvas.grid = shownStep(grid);
-    this.querySelector('[data-action="grid"]')!.setAttribute('aria-pressed', String(grid.show));
-    const sizes = this.#select<HTMLSelectElement>('grid-size');
-    if (![...sizes.options].some((o) => o.value === String(grid.size)))
-      sizes.append(
-        Object.assign(document.createElement('option'), {
-          value: String(grid.size),
-          textContent: `${grid.size}`,
-        }),
-      );
-    sizes.value = String(grid.size);
+    this.grid = grid;
   }
 
   /**
@@ -1234,18 +1770,27 @@ export class DiaDrawApp extends HTMLElement {
     const shown = show ?? panel.hidden;
     panel.hidden = !shown;
     this.querySelector<HTMLElement>(`[data-splitter="${pane}"]`)!.hidden = !shown;
-    const button = this.querySelector(
+    this.querySelector<HTMLInputElement>(
       `[data-action="${pane === 'text' ? 'text-pane' : 'properties-panel'}"]`,
-    )!;
-    button.setAttribute('aria-pressed', String(shown));
+    )!.checked = shown;
     // Focus left in a hidden pane would take the keys with it: hand it to the canvas.
     if (!shown && panel.contains(document.activeElement)) this.#canvas.focus();
   }
 
-  #togglePalette(open = this.#palette.hidden): void {
-    this.#palette.hidden = !open;
-    this.querySelector('[data-action="add"]')!.setAttribute('aria-pressed', String(open));
-    if (open) this.#palette.querySelector('input')?.focus();
+  /** Shows the zoom on the View tab, and which way it can still go. */
+  #showZoom(zoom: number): void {
+    this.zoom = zoom;
+  }
+
+  /** Opens an example as a new, untitled document. */
+  #openExample(name: string): void {
+    const example = examples.find((x) => x.name === name);
+    if (!example) return;
+    this.#file = undefined;
+    this.#watchFile();
+    this.#viewId = undefined;
+    history.replaceState(null, '', location.pathname);
+    this.#load(example.source);
   }
 
   /** Adds a palette item: its library's `use` if missing, then the shape, the kind or the fragment's text. */
@@ -1353,7 +1898,8 @@ export class DiaDrawApp extends HTMLElement {
       });
   }
 
-  disconnectedCallback(): void {
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
     this.#stopWatching?.();
   }
 
@@ -1481,8 +2027,7 @@ export class DiaDrawApp extends HTMLElement {
       this.#setStored(location, id, diagram.file.name, diagram.text);
       history.replaceState(null, '', window.location.pathname);
       this.#viewId = undefined;
-      this.#report = undefined;
-      this.#showReport();
+      this.report = undefined;
       panel.close();
       this.#load(diagram.text);
     });
@@ -1604,10 +2149,6 @@ interface OpenDocument {
 /** A file handle for a diagram in this browser, Google Drive or OneDrive. */
 interface StoredHandle extends FileHandle {
   readonly stored: { readonly location: LocationId; readonly id: string };
-}
-
-function escape(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 customElements.define('dd-app', DiaDrawApp);

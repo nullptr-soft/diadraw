@@ -16,6 +16,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "field_controls.hpp"
@@ -67,6 +68,14 @@ class Inspector : public Gtk::Box {
     std::string list;
     /// Under the Facts field: what the item's kind declares (`facts_hint`), hidden when nothing.
     Gtk::Label* hint = nullptr;
+    /// Under the Facts field: a pop-up for each fact that names an element (fact_pickers).
+    Gtk::Box* pickers = nullptr;
+  };
+  /// One of those pop-ups: the fact it sets and the element ids its entries stand for.
+  struct FactPopUp {
+    std::string fact;
+    std::vector<std::string> values;
+    Gtk::DropDown* choice = nullptr;
   };
   /// The fields of one kind of item, in a box of their own.
   template <class Fields>
@@ -98,6 +107,14 @@ class Inspector : public Gtk::Box {
   [[nodiscard]] bool has_focus_in(const Field& field) const;
   void commit_shown();
   void revert(const Field& field);
+  /// Shows the pickers a pick left for later (pending_pickers_), if any.
+  void show_pending_pickers();
+  /// Shows the pickers of the element shown under its Facts field, set to what `facts` says.
+  void show_fact_pickers(Field& facts_field, const std::vector<dd::host::FactPicker>& pickers,
+                         const std::string& facts);
+  /// Sets `fact` in the Facts field to `value` and commits. By value: the commit can rebuild the
+  /// pop-ups.
+  void pick_fact(std::string fact, std::string value);
 
   Gtk::Label title_;
   Panel<dd::host::ElementFields> element_;
@@ -106,6 +123,14 @@ class Inspector : public Gtk::Box {
   std::vector<dd::editor::FieldProblem> invalid_;
   /// The last choices given, for the multiplicities of the line shown.
   dd::host::FieldChoices choices_;
+  /// The pickers under the element's Facts field, as last built.
+  std::vector<dd::host::FactPicker> pickers_shown_;
+  std::vector<FactPopUp> fact_pop_ups_;
+  /// While a pick commits: the pop-up that picked is still handling its change, so pop-ups whose
+  /// entries changed are rebuilt once it returns, from the last pickers asked for
+  /// (pending_pickers_).
+  bool picking_ = false;
+  std::optional<std::pair<std::vector<dd::host::FactPicker>, std::string>> pending_pickers_;
 };
 
 }  // namespace dd::gtk

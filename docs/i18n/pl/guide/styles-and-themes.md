@@ -55,7 +55,7 @@ Pole przyjmuje tylko selektory pasujące do zaznaczonego elementu: jego rodzaj, 
 
 Kliknij puste miejsce na płótnie. Gdy nic nie jest zaznaczone, panel właściwości obok płótna pokazuje ustawienia dokumentu:
 
-- **Motyw**: instrukcja `theme` dokumentu. Wpisz wbudowany motyw (np. `default`, `dark`, `ocean`), nazwę zadeklarowanego przez siebie motywu lub nazwę motywu z biblioteki (`acme.corporate`). Wyczyszczenie pola usuwa instrukcję.
+- **Motyw**: instrukcja `theme` dokumentu. Wpisz wbudowany motyw (np. `default`, `dark`, `ocean`), nazwę zadeklarowanego przez siebie motywu lub nazwę motywu z biblioteki (`acme:corporate`). Wyczyszczenie pola usuwa instrukcję.
 - **Motyw tego widoku**: instrukcja `theme` wewnątrz bieżącego widoku. Zastępuje motyw dokumentu tylko w tym widoku. Puste pole oznacza, że widok używa motywu dokumentu.
 - **Bloki stylów**: wszystkie bloki stylów w dokumencie, także te dotyczące relacji, np. `relationship tag "legacy": dashed=1`. Podobnie jak wyżej, każdy blok zajmuje jeden wiersz.
 

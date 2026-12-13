@@ -2,6 +2,12 @@
 
 #include <algorithm>
 #include <string_view>
+#include <type_traits>
+
+#include <sigc++/adaptors/track_obj.h>
+
+#include "automation.hpp"
+#include "host/automation_ids.hpp"
 
 namespace dd::gtk {
 
@@ -126,6 +132,19 @@ template <class Fields>
 void Inspector::build(Panel<Fields>& panel, const std::vector<std::pair<Spec, std::string Fields::*>>& specs) {
   panel.box = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 2);
   append(*panel.box);
+  // Keeps a field, after giving its control the id the end-to-end tests find it by
+  // (host/automation_ids.hpp): the box typed into where there is one, else the pop-up or the
+  // field's own control.
+  auto keep = [&panel](Field&& field, std::string Fields::*member) {
+    namespace ids = dd::host::automation_id;
+    std::string id = std::is_same_v<Fields, dd::host::ElementFields> ? ids::element(field.key)
+                                                                      : ids::relationship(field.key);
+    if (field.entry) set_automation_id(*field.entry, id);
+    else if (field.view) set_automation_id(*field.view, id);
+    else if (field.choice) set_automation_id(*field.choice, id);
+    else if (field.control) set_automation_id(*field.control, id);
+    panel.fields.emplace_back(std::move(field), member);
+  };
   for (const auto& [spec, member] : specs) {
     auto label = Gtk::make_managed<Gtk::Label>(spec.label);
     label->set_xalign(0);
@@ -154,7 +173,7 @@ void Inspector::build(Panel<Fields>& panel, const std::vector<std::pair<Spec, st
       field.control->changed = [this] { commit_shown(); };
       field.control->set_margin_bottom(6);
       panel.box->append(*field.control);
-      panel.fields.emplace_back(std::move(field), member);
+      keep(std::move(field), member);
       continue;
     } else if (!spec.choices.empty()) {
       field.choices = spec.choices;
@@ -193,6 +212,12 @@ void Inspector::build(Panel<Fields>& panel, const std::vector<std::pair<Spec, st
         field.hint->set_margin_bottom(6);
         frame->set_margin_bottom(2);
         panel.box->append(*field.hint);
+        if constexpr (std::is_same_v<Fields, dd::host::ElementFields>) {
+          field.pickers = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 4);
+          field.pickers->set_visible(false);
+          field.pickers->set_margin_bottom(6);
+          panel.box->append(*field.pickers);
+        }
       }
     } else {
       field.entry = Gtk::make_managed<Gtk::Entry>();
@@ -218,7 +243,7 @@ void Inspector::build(Panel<Fields>& panel, const std::vector<std::pair<Spec, st
           false);
       field.entry->add_controller(keys);
     }
-    panel.fields.emplace_back(std::move(field), member);
+    keep(std::move(field), member);
   }
   panel.box->set_visible(false);
 }
@@ -274,6 +299,8 @@ void Inspector::show(Panel<Fields>& panel, const std::optional<Fields>& fields, 
       field.hint->set_text(fields->facts_hint);
       field.hint->set_visible(!fields->facts_hint.empty());
     }
+    if constexpr (std::is_same_v<Fields, dd::host::ElementFields>)
+      if (field.pickers) show_fact_pickers(field, fields->fact_pickers, fields->facts);
     if (same && has_focus_in(field)) {
       // A control keeps what is being typed, and shows the rest.
       if (field.control && !field.entry) field.control->show_text((*fields).*member, true);
@@ -329,7 +356,7 @@ void Inspector::show_fields(const std::optional<RelationshipFields>& fields) {
   for (auto& [field, member] : relationship_.fields) {
     // Without a name, the field shows the id derived from the ends, greyed.
     if (field.key == "name" && fields) field.entry->set_placeholder_text(fields->name.empty() ? fields->id : "");
-    // An end offers the multiplicities its line's kind draws (er.relates' crow's feet).
+    // An end offers the multiplicities its line's kind draws (er:relates' crow's feet).
     if (field.list == "multiplicities" && fields)
       if (auto* choice = dynamic_cast<ChoiceEntry*>(field.control))
         choice->set_choices(dd::host::multiplicity_choices(choices_, fields->kind));
@@ -409,6 +436,25 @@ void Inspector::revert(const Field& field) {
 
 template <class Fields>
 bool Inspector::set(Panel<Fields>& panel, const std::string& key, const std::string& value) {
+  if (key.rfind("fact.", 0) == 0) {
+    // As its picker under the Facts field sets it; a value it does not list is refused.
+    if constexpr (std::is_same_v<Fields, dd::host::ElementFields>) {
+      for (const auto& pop_up : fact_pop_ups_) {
+        if (pop_up.fact != key.substr(5)) continue;
+        auto it = std::ranges::find(pop_up.values, value);
+        if (it == pop_up.values.end()) return false;
+        const auto at = static_cast<guint>(it - pop_up.values.begin());
+        // Through the pop-up, as a click picks: it commits when its entry changes.
+        if (pop_up.choice->get_selected() == at) return true;
+        pop_up.choice->set_selected(at);
+        // The pop-up has returned, so its entries are rebuilt now rather than when idle: the next
+        // step sees them as a person would. That frees `pop_up`, so nothing follows but return.
+        show_pending_pickers();
+        return true;
+      }
+    }
+    return false;
+  }
   if (key.rfind("style.", 0) == 0) {
     for (auto& [field, member] : panel.fields)
       if (auto* editor = dynamic_cast<StyleEditor*>(field.control)) return editor->set_key(key.substr(6), value);
@@ -425,6 +471,81 @@ bool Inspector::set(Panel<Fields>& panel, const std::string& key, const std::str
     return true;
   }
   return false;
+}
+
+void Inspector::show_pending_pickers() {
+  if (!pending_pickers_) return;
+  auto [later, text] = std::move(*pending_pickers_);
+  pending_pickers_.reset();
+  for (auto& [field, member] : element_.fields)
+    if (field.pickers) show_fact_pickers(field, later, text);
+}
+
+void Inspector::show_fact_pickers(Field& facts_field, const std::vector<dd::host::FactPicker>& pickers,
+                                  const std::string& facts) {
+  if (pickers != pickers_shown_ && picking_) {
+    // Not under the pop-up that picked, which would be freed while it notifies: once it returns.
+    const bool scheduled = pending_pickers_.has_value();
+    pending_pickers_.emplace(pickers, facts);
+    if (!scheduled)
+      // Tracked, so a window closed before then drops the call rather than reach a freed inspector.
+      Glib::signal_idle().connect_once(sigc::track_object([this] { show_pending_pickers(); }, *this));
+    return;
+  }
+  pending_pickers_.reset();  // shown now, so nothing older is left to show
+  if (pickers != pickers_shown_) {
+    while (auto* child = facts_field.pickers->get_first_child()) facts_field.pickers->remove(*child);
+    fact_pop_ups_.clear();
+    for (const auto& picker : pickers) {
+      auto row = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 6);
+      auto label = Gtk::make_managed<Gtk::Label>(picker.fact);
+      label->add_css_class("caption");
+      std::vector<Glib::ustring> labels;
+      FactPopUp pop_up{picker.fact, {}, nullptr};
+      for (const auto& c : picker.choices) {
+        labels.emplace_back(c.label);
+        pop_up.values.push_back(c.value);
+      }
+      pop_up.choice = Gtk::make_managed<Gtk::DropDown>(Gtk::StringList::create(labels));
+      pop_up.choice->set_hexpand(true);
+      pop_up.choice->set_tooltip_text(picker.description);
+      row->append(*label);
+      row->append(*pop_up.choice);
+      facts_field.pickers->append(*row);
+      fact_pop_ups_.push_back(std::move(pop_up));
+    }
+    // Connected once every pop-up is in place, so each finds its own by position.
+    for (std::size_t i = 0; i < fact_pop_ups_.size(); ++i)
+      fact_pop_ups_[i].choice->property_selected().signal_changed().connect([this, i] {
+        if (filling_ || i >= fact_pop_ups_.size()) return;
+        const auto at = fact_pop_ups_[i].choice->get_selected();
+        if (at < fact_pop_ups_[i].values.size()) pick_fact(fact_pop_ups_[i].fact, fact_pop_ups_[i].values[at]);
+      });
+    pickers_shown_ = pickers;
+  }
+  facts_field.pickers->set_visible(!fact_pop_ups_.empty());
+  const bool was_filling = filling_;
+  filling_ = true;
+  for (const auto& pop_up : fact_pop_ups_) {
+    // Selects the value written (the list always has it), or none when nothing is.
+    auto it = std::ranges::find(pop_up.values, dd::host::facts_field_value(facts, pop_up.fact));
+    pop_up.choice->set_selected(it == pop_up.values.end() ? GTK_INVALID_LIST_POSITION
+                                                          : static_cast<guint>(it - pop_up.values.begin()));
+  }
+  filling_ = was_filling;
+}
+
+void Inspector::pick_fact(std::string fact, std::string value) {
+  for (auto& [field, member] : element_.fields) {
+    if (!field.pickers) continue;
+    filling_ = true;
+    set_text(field, dd::host::with_fact(text_of(field), fact, value));
+    filling_ = false;
+    picking_ = true;
+    commit_shown();
+    picking_ = false;
+    return;
+  }
 }
 
 bool Inspector::type_field(const std::string& key, const std::string& value) {

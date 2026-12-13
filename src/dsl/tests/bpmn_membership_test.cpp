@@ -33,16 +33,16 @@ std::vector<std::string> groups(const std::vector<ElementId>& member_of) {
 
 const char* const kShop = R"(use "bpmn@^1" as bpmn
 model {
-  shop = bpmn.pool "Shop" {
-    sales = bpmn.lane "Sales" {
-      desk = bpmn.lane "Desk"
-      phone = bpmn.lane "Phone"
+  shop = bpmn:pool "Shop" {
+    sales = bpmn:lane "Sales" {
+      desk = bpmn:lane "Desk"
+      phone = bpmn:lane "Phone"
     }
-    billing = bpmn.lane "Billing"
-    take = bpmn.usertask "Take order" in sales.desk
-    call = bpmn.task "Call back" in sales.phone
-    charge = bpmn.servicetask "Charge card" in billing audited
-    late = bpmn.boundary "2 days" on charge trigger timer in billing
+    billing = bpmn:lane "Billing"
+    take = bpmn:usertask "Take order" in sales.desk
+    call = bpmn:task "Call back" in sales.phone
+    charge = bpmn:servicetask "Charge card" in billing audited
+    late = bpmn:boundary "2 days" on charge trigger timer in billing
     take -> call
     paid = call -> charge in audited
   }
@@ -84,18 +84,18 @@ TEST(BpmnMembership, AFlowNodeStaysInItsPoolAndIsInItsLane) {
 
 TEST(BpmnMembership, ALaneOwnsOnlyItsChildLanes) {
   auto r = parse(R"(use "bpmn@^1" as bpmn
-kind team = bpmn.lane { }
+kind team = bpmn:lane { }
 model {
-  shop = bpmn.pool "Shop" {
-    sales = bpmn.lane "Sales" {
+  shop = bpmn:pool "Shop" {
+    sales = bpmn:lane "Sales" {
       desk = team "Desk" {
-        call = bpmn.task "Call back"
+        call = bpmn:task "Call back"
       }
-      take = bpmn.task "Take order"
+      take = bpmn:task "Take order"
     }
   }
-  loose = bpmn.lane "Loose" {
-    why = bpmn.annotation "Why"
+  loose = bpmn:lane "Loose" {
+    why = bpmn:annotation "Why"
   }
 }
 )");
@@ -103,11 +103,11 @@ model {
   // names the lane from there.
   EXPECT_EQ(test::errors(r),
             (std::vector<std::string>{
-                "A team (a bpmn.lane) owns only bpmn.lane, so call cannot be inside desk: declare it in shop and "
+                "A team (a bpmn:lane) owns only bpmn:lane, so call cannot be inside desk: declare it in shop and "
                 "write `call = \xE2\x80\xA6 in sales.desk`",
-                "A bpmn.lane owns only bpmn.lane, so take cannot be inside sales: declare it in shop and write "
+                "A bpmn:lane owns only bpmn:lane, so take cannot be inside sales: declare it in shop and write "
                 "`take = \xE2\x80\xA6 in sales`",
-                "A bpmn.lane owns only bpmn.lane, so why cannot be inside loose: declare it at the top of the model "
+                "A bpmn:lane owns only bpmn:lane, so why cannot be inside loose: declare it at the top of the model "
                 "and write `why = \xE2\x80\xA6 in loose`"}))
       << testing::PrintToString(test::summary(r));
   // The message is at the element's name, as every declaration's is.
@@ -115,17 +115,17 @@ model {
   EXPECT_TRUE(test::summary(r)[0].starts_with("7:9 error")) << test::summary(r)[0];
   // Following the advice gives a file without messages.
   auto fixed = parse(R"(use "bpmn@^1" as bpmn
-kind team = bpmn.lane { }
+kind team = bpmn:lane { }
 model {
-  shop = bpmn.pool "Shop" {
-    sales = bpmn.lane "Sales" {
+  shop = bpmn:pool "Shop" {
+    sales = bpmn:lane "Sales" {
       desk = team "Desk"
     }
-    call = bpmn.task "Call back" in sales.desk
-    take = bpmn.task "Take order" in sales
+    call = bpmn:task "Call back" in sales.desk
+    take = bpmn:task "Take order" in sales
   }
-  loose = bpmn.lane "Loose"
-  why = bpmn.annotation "Why" in loose
+  loose = bpmn:lane "Loose"
+  why = bpmn:annotation "Why" in loose
 }
 )");
   EXPECT_TRUE(fixed.diagnostics.empty()) << testing::PrintToString(test::summary(fixed));
@@ -133,41 +133,41 @@ model {
 
 TEST(BpmnMembership, ADeclaredLaneOwnsWhatItsBaseOwns) {
   auto r = parse(R"(use "bpmn@^1" as b
-kind team = b.lane { }
+kind team = b:lane { }
 model {
-  shop = b.pool "Shop" {
+  shop = b:pool "Shop" {
     sales = team "Sales" {
-      take = b.task "Take order"
+      take = b:task "Take order"
     }
   }
 }
 )");
   ASSERT_EQ(test::errors(r).size(), 1u) << testing::PrintToString(test::summary(r));
-  EXPECT_TRUE(test::errors(r)[0].starts_with("A team (a b.lane) owns only b.lane, so take")) << test::errors(r)[0];
+  EXPECT_TRUE(test::errors(r)[0].starts_with("A team (a b:lane) owns only b:lane, so take")) << test::errors(r)[0];
 }
 
 TEST(BpmnMembership, AMembershipALaneCannotListIsAWarning) {
   auto r = parse(R"(use "bpmn@^1" as bpmn
 model {
-  shop = bpmn.pool "Shop" {
-    sales = bpmn.lane "Sales" {
-      desk = bpmn.lane "Desk"
+  shop = bpmn:pool "Shop" {
+    sales = bpmn:lane "Sales" {
+      desk = bpmn:lane "Desk"
     }
-    billing = bpmn.lane "Billing"
-    a = bpmn.task "A" in sales billing
-    b = bpmn.task "B" in sales.desk sales
-    c = bpmn.task "C" in sales.desk billing
+    billing = bpmn:lane "Billing"
+    a = bpmn:task "A" in sales billing
+    b = bpmn:task "B" in sales.desk sales
+    c = bpmn:task "C" in sales.desk billing
   }
-  other = bpmn.pool "Other" {
-    ol = bpmn.lane "Other lane"
+  other = bpmn:pool "Other" {
+    ol = bpmn:lane "Other lane"
   }
-  loose = bpmn.task "Loose" in other.ol
-  top = bpmn.lane "Top"
-  shop2 = bpmn.pool "Shop 2" {
-    s2 = bpmn.lane "S2"
-    t1 = bpmn.task "T1" in top
-    sub = bpmn.subprocess "Sub" in s2 {
-      inner = bpmn.task "Inner" in s2
+  loose = bpmn:task "Loose" in other.ol
+  top = bpmn:lane "Top"
+  shop2 = bpmn:pool "Shop 2" {
+    s2 = bpmn:lane "S2"
+    t1 = bpmn:task "T1" in top
+    sub = bpmn:subprocess "Sub" in s2 {
+      inner = bpmn:task "Inner" in s2
     }
   }
 }
@@ -305,24 +305,24 @@ TEST(BpmnMembership, TheImportPutsFlowNodesInTheirPoolAndInTheirLane) {
 TEST(BpmnMembership, TheExportListsOnlyWhatBpmnCanSay) {
   auto r = parse(R"(use "bpmn@^1" as bpmn
 model {
-  shop = bpmn.pool "Shop" {
-    sales = bpmn.lane "Sales" {
-      desk = bpmn.lane "Desk"
+  shop = bpmn:pool "Shop" {
+    sales = bpmn:lane "Sales" {
+      desk = bpmn:lane "Desk"
     }
-    take = bpmn.task "Take order" in sales.desk sales
-    sub = bpmn.subprocess "Pack" in sales {
-      inner = bpmn.task "Wrap" in sales
+    take = bpmn:task "Take order" in sales.desk sales
+    sub = bpmn:subprocess "Pack" in sales {
+      inner = bpmn:task "Wrap" in sales
     }
     box = rectangle "Box" {
-      d = bpmn.task "D" in sales
+      d = bpmn:task "D" in sales
     }
   }
-  bank = bpmn.pool "Bank" {
-    clerk = bpmn.lane "Clerk"
+  bank = bpmn:pool "Bank" {
+    clerk = bpmn:lane "Clerk"
   }
-  pay = bpmn.task "Pay" in bank.clerk
-  note = bpmn.message "Order" in audited
-  audited = bpmn.group "Audited"
+  pay = bpmn:task "Pay" in bank.clerk
+  note = bpmn:message "Order" in audited
+  audited = bpmn:group "Audited"
 }
 view v {
   include **
@@ -343,10 +343,10 @@ view v {
 TEST(BpmnMembership, AGroupTheProcessDoesNotListStillDeclaresItsValue) {
   auto r = parse(R"(use "bpmn@^1" as bpmn
 model {
-  t = bpmn.task "T" {
-    g = bpmn.group "G"
+  t = bpmn:task "T" {
+    g = bpmn:group "G"
   }
-  a = bpmn.task "A" in t.g
+  a = bpmn:task "A" in t.g
 }
 view v {
   include **

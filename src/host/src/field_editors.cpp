@@ -1,6 +1,8 @@
 #include "host/field_editors.hpp"
 
 #include <algorithm>
+#include <string>
+#include <string_view>
 #include <set>
 
 #include "diadraw/render/svg.hpp"
@@ -91,19 +93,19 @@ FieldChoices library_choices(const library::LibrarySet& libraries) {
     if (item.type == "shape" || item.type == "composite") out.shapes.push_back(choice(item));
   for (const auto& name : dd::theme_names()) out.themes.push_back({name, name, ""});
   for (const auto& ref : libraries.theme_refs()) {
-    auto dot = ref.find('.');
+    auto dot = ref.find(':');
     out.themes.push_back({ref, ref, dot == std::string::npos ? "" : ref.substr(0, dot)});
   }
   out.relationship_kinds.push_back({std::string(kAsyncKind), "Asynchronous", ""});
   for (const auto& [ref, label] : libraries.relationship_kinds()) {
-    out.relationship_kinds.push_back({ref, label, ref.substr(0, ref.find('.'))});
+    out.relationship_kinds.push_back({ref, label, ref.substr(0, ref.find(':'))});
     if (auto offered = libraries.end_multiplicities(ref); !offered.empty()) {
       std::vector<Choice> ends;
       for (auto& [multiplicity, shown] : offered) ends.push_back({std::move(multiplicity), std::move(shown), ""});
       out.end_multiplicities.emplace_back(ref, std::move(ends));
     }
   }
-  for (const auto& n : libraries.notations()) out.notations.push_back({n.ref, n.label, n.ref.substr(0, n.ref.find('.'))});
+  for (const auto& n : libraries.notations()) out.notations.push_back({n.ref, n.label, n.ref.substr(0, n.ref.find(':'))});
   return out;
 }
 
@@ -126,11 +128,11 @@ void add_model_choices(FieldChoices& out, const Model& model) {
   // The kinds the document declares (`kind state = process { … }`), a relationship kind's
   // (`kind weak = relationship { … }`) apart.
   for (const auto& k : model.kinds) {
-    // A relationship kind of its own, or one standing for a library's (`kind weak = uml.aggregates {}`).
+    // A relationship kind of its own, or one standing for a library's (`kind weak = uml:aggregates {}`).
     const std::string root = relationship_kind_root(model.kinds, k.name);
     if (is_relationship_kind(model.kinds, k.name) || line_kinds.contains(root)) {
       if (line_kinds.insert(k.name).second) out.relationship_kinds.push_back({k.name, k.name, "Declared"});
-      // A kind standing for a library's offers its multiplicities (`kind fk = er.relates`).
+      // A kind standing for a library's offers its multiplicities (`kind fk = er:relates`).
       // A copy: `ends` is in the vector the new entry goes into.
       if (std::vector<Choice> ends = multiplicity_choices(out, root);
           !ends.empty() && multiplicity_choices(out, k.name).empty())
@@ -215,6 +217,38 @@ std::string join_tags(const std::vector<std::string>& tags) {
     if (!out.empty()) out += ", ";
     out += tag;
   }
+  return out;
+}
+
+// ── Element facts ────────────────────────────────────────────────────────────────────────────
+
+std::string facts_field_value(std::string_view facts, std::string_view fact) {
+  for (std::string_view rest = facts; !rest.empty();) {
+    const auto [stated, value] = detail::fact_line(detail::take(rest, '\n'));
+    if (stated == fact) return std::string(value);
+  }
+  return {};
+}
+
+std::string with_fact(std::string_view facts, std::string_view fact, std::string_view value) {
+  const std::string set_line = std::string(fact) + " " + std::string(value);
+  std::string out;
+  auto add = [&](std::string_view line) {
+    if (!out.empty()) out += '\n';
+    out += line;
+  };
+  bool set = value.empty();  // nothing to add when the fact goes
+  for (std::string_view rest = facts; !rest.empty();) {
+    const std::string_view line = detail::take(rest, '\n');
+    const auto [stated, written] = detail::fact_line(line);
+    if (stated == fact) {
+      if (!set) add(set_line);  // in place of its first line; a further one, or every one when it goes, is dropped
+      set = true;
+    } else if (!stated.empty()) {
+      add(line);
+    }
+  }
+  if (!set) add(set_line);
   return out;
 }
 

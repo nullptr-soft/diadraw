@@ -1,8 +1,8 @@
-${received} = ${alias}.start "Request received" trigger message
-${review} = ${alias}.usertask "Review request"
-${decide} = ${alias}.exclusive "Approved?"
-${notify} = ${alias}.sendtask "Notify requester"
-${done} = ${alias}.end "Done"
+${received} = ${alias}:start "Request received" trigger message
+${review} = ${alias}:usertask "Review request"
+${decide} = ${alias}:exclusive "Approved?"
+${notify} = ${alias}:sendtask "Notify requester"
+${done} = ${alias}:end "Done"
 ${received} -> ${review}
 ${review} -> ${decide}
 ${decide} -> ${notify} "yes" condition "approved"

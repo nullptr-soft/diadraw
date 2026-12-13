@@ -1,0 +1,32 @@
+ok   drag shop.web 420 100
+selected: edge.web
+ok   selection
+ok   drag edge.web 0 300
+selected: web
+ok   selection
+ok   undo
+--- text
+// moving elements between containers: comments stay
+model {
+  shop = system "Shop" {
+    db = database "Orders"
+  }
+  edge = system "Edge" {
+    cdn = container "CDN"
+    web = container "Web app"  // the storefront
+  }
+  edge.web -> shop.db "writes"
+  edge.cdn -> edge.web "serves"
+}
+
+view main {
+  include *
+  layout fixed
+  pin shop at 0, 0 size 320, 200
+  pin edge.web at 450, 160 size 110, 60
+  pin shop.db at 180, 60 size 110, 60
+  pin edge at 420, 0 size 320, 240
+  pin edge.cdn at 450, 60 size 110, 60
+}
+--- status
+

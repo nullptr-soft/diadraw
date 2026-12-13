@@ -43,9 +43,9 @@ std::string drawio(const Model& model, std::string_view view_id = "default") {
 
 const char* const kPool = R"(use "bpmn@^1" as bpmn
 model {
-  shop = bpmn.pool "Shop" {
-    sales = bpmn.lane "Sales"
-    t = bpmn.task "Take order" in sales
+  shop = bpmn:pool "Shop" {
+    sales = bpmn:lane "Sales"
+    t = bpmn:task "Take order" in sales
   }
 }
 )";
@@ -100,7 +100,7 @@ TEST(KindNotation, APoolOrALaneHasItsNameDownTheSide) {
 
 TEST(KindNotation, HorizontalOnePutsAPoolsNameBackOnTop) {
   Model model = test::parsed_model(std::string(kPool) +
-                                   "style bpmn.pool { horizontal true }\nview v {\n  include **\n  layout layered direction right\n}\n");
+                                   "style bpmn:pool { horizontal true }\nview v {\n  include **\n  layout layered direction right\n}\n");
   std::string svg = test::render_with_libraries(model, "v");
   EXPECT_FALSE(test::contains(test::item_svg(svg, "dd-node", "shop"), "rotate(-90")) << svg;
   EXPECT_TRUE(test::contains(test::item_svg(svg, "dd-node", "shop.sales"), "rotate(-90")) << svg;
@@ -115,14 +115,14 @@ TEST(KindNotation, HorizontalOnePutsAPoolsNameBackOnTop) {
 
 TEST(KindNotation, ARelationshipsClassifiersAreDrawnWithoutALabel) {
   Model model = test::parsed_model(R"(use "uml@^1" as uml
-kind uses = uml.depends { }
+kind uses = uml:depends { }
 model {
-  a = uml.usecase "A"
-  b = uml.usecase "B"
-  c = uml.usecase "C"
+  a = uml:usecase "A"
+  b = uml:usecase "B"
+  c = uml:usecase "C"
   d = container "D"
-  a -[uml.depends]-> b classifier "call"
-  c -[uml.depends]-> a "when needed" classifier "create"
+  a -[uml:depends]-> b classifier "call"
+  c -[uml:depends]-> a "when needed" classifier "create"
   b -> d classifier "HTTPS"
   c -[uses]-> d classifier "use"
 }
@@ -144,9 +144,9 @@ model {
 TEST(KindNotation, TheAngleQuotesGoByTheLibraryWhateverItsAlias) {
   Model model = test::parsed_model(R"(use "uml@^1" as u
 model {
-  a = u.usecase "A"
-  b = u.usecase "B"
-  a -[u.includes]-> b
+  a = u:usecase "A"
+  b = u:usecase "B"
+  a -[u:includes]-> b
 }
 view v {
   include *
@@ -182,11 +182,11 @@ view v {
 TEST(KindNotation, ALibraryKindHasItsOwnSize) {
   Model model = test::parsed_model(R"(use "uml@^1" as uml
 model {
-  api = uml.interface "API"
-  user = uml.actor "User"
-  begin = uml.initial
-  done = uml.final
-  big = uml.interface "Big"
+  api = uml:interface "API"
+  user = uml:actor "User"
+  begin = uml:initial
+  done = uml:final
+  big = uml:interface "Big"
 }
 view v {
   include *
@@ -205,10 +205,10 @@ view v {
 TEST(KindNotation, ActivityNodesDrawNoNameUnlessGivenOne) {
   Model model = test::parsed_model(R"(use "uml@^1" as uml
 model {
-  begin = uml.initial
-  named = uml.initial "Start"
-  split = uml.fork
-  done = uml.final
+  begin = uml:initial
+  named = uml:initial "Start"
+  split = uml:fork
+  done = uml:final
   begin -> split
   split -> done
 }
@@ -278,10 +278,10 @@ TEST(KindNotation, ABpmnFilesHorizontalPoolStaysHorizontal) {
 
 TEST(KindNotation, ADeclaredKindsHorizontalReachesTheBpmnExport) {
   Model model = test::parsed_model(R"(use "bpmn@^1" as bpmn
-kind team = bpmn.pool { horizontal true }
+kind team = bpmn:pool { horizontal true }
 model {
   shop = team "Shop" {
-    t = bpmn.task "Take order"
+    t = bpmn:task "Take order"
   }
 }
 )");
@@ -295,7 +295,7 @@ model {
 
 TEST(KindNotation, ADeclaredKindOnAnInitialNodeDrawsNoNameEither) {
   Model model = test::parsed_model(R"(use "uml@^1" as uml
-kind go = uml.initial { }
+kind go = uml:initial { }
 model {
   begin = go
 }
@@ -309,10 +309,10 @@ TEST(KindNotation, AMovedTaskRefitsItsPoolRoundItsSideHeader) {
   // the pool round their children, leaving room for the names down their sides.
   Model model = test::parsed_model(R"(use "bpmn@^1" as bpmn
 model {
-  shop = bpmn.pool "Shop" {
-    sales = bpmn.lane "Sales"
-    a = bpmn.task "A" in sales
-    b = bpmn.task "B" in sales
+  shop = bpmn:pool "Shop" {
+    sales = bpmn:lane "Sales"
+    a = bpmn:task "A" in sales
+    b = bpmn:task "B" in sales
     a -> b
   }
 }

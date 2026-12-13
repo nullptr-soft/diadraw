@@ -26,7 +26,6 @@ const APPS = {
   cli: 'CLI',
   vscode: 'VS Code extension',
   confluence: 'Confluence app',
-  'confluence-drawio': 'Confluence draw.io app',
   markdown: '@diadraw/markdown',
   node: '@diadraw/node',
   python: 'Python package',
@@ -45,7 +44,6 @@ const WORKSPACES = {
   'src/apps/web': ['web', 'desktop'],
   'src/apps/vscode': ['vscode'],
   'src/apps/confluence': ['confluence'],
-  'src/apps/confluence-drawio': ['confluence-drawio'],
   'src/markdown': ['markdown'],
   'bindings/node': ['node'],
 };

@@ -9,22 +9,22 @@ model {
     catalog  = component "Catalog"
     cart     = component "Cart"
     checkout = component "Checkout"
-    rest     = uml.interface "REST API"
-    catalogApi = uml.interface "ICatalog"
+    rest     = uml:interface "REST API"
+    catalogApi = uml:interface "ICatalog"
     db       = database "Shop DB"
   }
   psp = system "Payment provider" tag "external"
-  paymentApi = uml.interface "IPayment"
+  paymentApi = uml:interface "IPayment"
 
-  platform.gateway -[uml.provides]-> platform.rest
-  platform.catalog -[uml.provides]-> platform.catalogApi
-  psp -[uml.provides]-> paymentApi
-  spa -[uml.requires]-> platform.rest "HTTPS / JSON"
-  platform.gateway -[uml.requires]-> platform.catalogApi
+  platform.gateway -[uml:provides]-> platform.rest
+  platform.catalog -[uml:provides]-> platform.catalogApi
+  psp -[uml:provides]-> paymentApi
+  spa -[uml:requires]-> platform.rest "HTTPS / JSON"
+  platform.gateway -[uml:requires]-> platform.catalogApi
   platform.gateway -> platform.cart "routes"
   platform.gateway -> platform.checkout "routes"
   platform.checkout -> platform.cart "reads cart"
-  platform.checkout -[uml.requires]-> paymentApi
+  platform.checkout -[uml:requires]-> paymentApi
   platform.catalog -> platform.db "SQL"
   platform.cart -> platform.db "SQL"
 }

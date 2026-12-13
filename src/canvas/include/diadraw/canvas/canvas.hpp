@@ -4,8 +4,13 @@
 // WinUI) shares. It began as a port of the interaction in src/apps/web/src/canvas.ts, which has
 // the same gestures (its geometry is in canvas-geometry.ts). Select (Shift adds), drag to move
 // (to the exact spot; with snap, placed by its neighbours), drag the handle to connect, drag an
-// end of a selected line to reconnect it, double-click to rename or relabel, Delete to remove,
-// Escape to clear.
+// end of a selected line onto an element or a port to reconnect it, double-click to rename or
+// relabel, Delete to remove, Escape to clear. Dropping a node with the pointer over another
+// container moves it into that container, and dropping it on no container, outside the one it is
+// drawn in, takes it out to the view's scope (the top level in a view of everything); the
+// container it goes into is outlined while dragging. Not in sequence views, nor for ports, a
+// table's rows, adornments, elements drawn on another one's edge or on a line, boxes a notation
+// draws for a line, or several nodes dragged together.
 // Shift-click (or Command-click on macOS, Ctrl-click elsewhere) adds an item to the selection or
 // takes it out; dragging over empty canvas selects what the band encloses (with Shift or
 // Command/Ctrl, adds it); `select_all` selects everything. Dragging one of several selected nodes
@@ -30,6 +35,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,6 +58,11 @@ struct Callbacks {
   /// Several selected nodes dragged together: each moves by `offset` (diagram units) and is pinned
   /// where it lands. One node dragged alone is `dropped`.
   std::function<void(const std::vector<std::string>& elements, const Point& offset)> moved;
+  /// A node dropped into another container, or out of the one it is in: `parent` is the element it
+  /// goes into, empty for the top level. `box` and `freeform` are as for `dropped`, which is not
+  /// reported then.
+  std::function<void(const std::string& element, const std::string& parent, const Box& box, bool freeform)>
+      reparented;
   std::function<void(const std::string& source, const std::string& target)> connected;
   /// An end of a relationship was dropped on another element.
   std::function<void(const std::string& relationship, editor::End end, const std::string& element)> reconnected;
@@ -152,6 +163,10 @@ class Canvas {
   [[nodiscard]] double units_per_pixel() const;
   [[nodiscard]] std::optional<std::string> node_at(draw::Point user, bool leaves_only) const;
   [[nodiscard]] std::optional<std::string> edge_at(draw::Point user) const;
+  /// Where a node dragged with the pointer at `user` would go: the container under the pointer
+  /// (empty for the top level) when that is not the container it is in; nothing when it stays.
+  /// See the class comment for the nodes that never move into another container.
+  [[nodiscard]] std::optional<std::string> reparent_target(const std::string& element, draw::Point user) const;
   /// True when the view is laid out `fixed`, so nodes move exactly and bend points move.
   [[nodiscard]] bool fixed() const { return fixed_; }
   /// Resize handles of the one selected node: top-left, top-right, bottom-right, bottom-left of
@@ -181,12 +196,14 @@ class Canvas {
     std::string id;
     draw::Point start, current;
     bool freeform = false;
+    /// Connect, Reconnect: the element the line would go to. Move: the container the node would go
+    /// into (empty for the top level), when it leaves its own.
     std::optional<std::string> target;
     /// Resize: the corner held (0 top-left, clockwise). Bend: the route point held, or with
     /// `insert`, the segment whose middle was held.
     std::size_t handle = 0;
     bool insert = false;
-    bool moved = false;  ///< a resize, bend or band drag passed the drag threshold
+    bool moved = false;  ///< a resize, bend, reconnect or band drag passed the drag threshold
     bool extend = false;  ///< Band: Shift or Command/Ctrl was held, so the band adds to the selection
     /// Press: a plain press on one of several selected items; let go without a drag, it selects
     /// that node alone (a drag moves them all).
@@ -203,7 +220,11 @@ class Canvas {
   /// The relationship whose ends can be dragged: the only selected item, drawn, not implied.
   [[nodiscard]] const EdgeRoute* reconnectable() const;
   [[nodiscard]] std::optional<Box> end_box(editor::End end) const;
-  /// The element an end may be dropped on at `p`: not the one it is on, nor the other end's.
+  /// The port at `p`, or within a few view pixels of it (a port is small): the nearest one.
+  [[nodiscard]] std::optional<std::string> port_at(draw::Point p) const;
+  /// The element or port an end may be dropped on at `p`: a port near `p` first, over whatever
+  /// else is drawn there. Not the one the end is on, nor the element whose port it is on (that
+  /// keeps the port), nor the other end's element or any of its ports (no line to itself).
   [[nodiscard]] std::optional<std::string> reconnect_target(draw::Point p) const;
   [[nodiscard]] std::optional<Box> moved_box() const;
   /// Whether a Move carries the selection along: the grabbed node is one of several selected
@@ -235,6 +256,17 @@ class Canvas {
   Geometry geometry_;
   std::vector<std::string> elements_;
   std::vector<std::string> containers_;
+  /// Each drawn element's parent in the model (none at the top level), and the view's scope.
+  std::map<std::string, std::optional<std::string>, std::less<>> parent_;
+  std::optional<std::string> scope_;
+  /// Elements that stay where they are: drawn on another element's edge or on a line (`on`), or
+  /// anchored on their parent (an adornment).
+  std::set<std::string, std::less<>> attached_;
+  /// The containers a node can be dropped into: each parent of a drawn child other than a port,
+  /// an adornment or a table's row.
+  std::set<std::string, std::less<>> holders_;
+  /// Each port of the view with its owner.
+  std::map<std::string, std::string, std::less<>> port_owner_;
   bool fixed_ = false;
   bool sequence_ = false;
   /// Relationships of the view, lines drawn as connectors among them, with their ends; implied

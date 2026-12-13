@@ -210,7 +210,8 @@ TEST(Scenarios, AViewOfOneWithoutALayoutDrawsItAsASequence) {
   EXPECT_NE(print(r.model).find("layout sequence"), std::string::npos);
   auto layered = parse("model {\n  u = person\n  w = system\n  s = scenario { u -> w \"hi\" }\n}\n"
                        "view v of s {\n  layout layered\n}");
-  EXPECT_EQ(messages(layered), (Ids{"A scenario's steps are drawn only by `layout sequence`; this view uses layered"}));
+  // A box layout draws it on the boxes (scenario_on_boxes_test.cpp).
+  EXPECT_TRUE(messages(layered).empty()) << testing::PrintToString(messages(layered));
 }
 
 TEST(Scenarios, ParticipantsTheStepsUseAreShownUnlessExcluded) {
@@ -557,7 +558,7 @@ TEST(Selectors, AKindsNameIsNoElementsAndPrintingKeepsTheSelectors) {
   EXPECT_EQ(print(parse(print(selectors.model)).model), print(selectors.model));
   EXPECT_NE(print(selectors.model).find("  include person tag \"legacy\" container tag \"legacy\"\n"), std::string::npos);
   EXPECT_EQ(print_selector(make_selector({std::nullopt, std::string("a b")})), "tag \"a b\"");
-  EXPECT_EQ(parse_kind_selector("kind:c4.container tag:x y"), (KindSelector{"c4.container", "x y"}));
+  EXPECT_EQ(parse_kind_selector("kind:c4:container tag:x y"), (KindSelector{"c4:container", "x y"}));
   EXPECT_FALSE(parse_kind_selector("shop.web"));
 }
 
@@ -621,9 +622,9 @@ TEST(Kinds, AShapeUsedAsAKindOrAMisspeltKindGetsAHint) {
   EXPECT_EQ(messages(parse("model { a = Person \"P\" }")), (Ids{"Unknown element kind \"Person\"; did you mean person?"}));
   // UML's and BPMN's kinds say which library has them, and with which alias.
   EXPECT_EQ(messages(parse("model { a = class \"A\" }")),
-            (Ids{"Unknown element kind \"class\": it is the uml library's; add use \"uml@^1\" and write uml.class"}));
+            (Ids{"Unknown element kind \"class\": it is the uml library's; add use \"uml@^1\" and write uml:class"}));
   EXPECT_EQ(messages(parse("use \"bpmn@^1\" as b\nmodel { a = task \"A\" }")),
-            (Ids{"Unknown element kind \"task\"; write b.task"}));
+            (Ids{"Unknown element kind \"task\"; write b:task"}));
 }
 
 TEST(Kinds, AShapeThatContradictsItsKindIsReported) {
@@ -653,16 +654,16 @@ style gate { shape rect }
 style begin { shape ellipse }
 style ok { shape rect }
 model {
-  paid = uml.state "Paid"
-  who = uml.actor "Who"
-  gate = bpmn.gateway "?"
-  begin = uml.initial
-  ok = uml.state "Ok"
+  paid = uml:state "Paid"
+  who = uml:actor "Who"
+  gate = bpmn:gateway "?"
+  begin = uml:initial
+  ok = uml:state "Ok"
 }
 )");
-  EXPECT_EQ(messages(r), (Ids{"shape person contradicts kind uml.state, which draws as rounded: the kind still says what "
+  EXPECT_EQ(messages(r), (Ids{"shape person contradicts kind uml:state, which draws as rounded: the kind still says what "
                               "the element is (as in BPMN export)",
-                              "shape rhombus contradicts kind uml.actor, which draws as actor: the kind still says what "
+                              "shape rhombus contradicts kind uml:actor, which draws as actor: the kind still says what "
                               "the element is (as in BPMN export)"}))
       << testing::PrintToString(messages(r));
 }

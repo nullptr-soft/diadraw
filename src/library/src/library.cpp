@@ -23,6 +23,7 @@
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/library/builtin.hpp"
 #include "diadraw/model/json.hpp"
+#include "c4.hpp"
 #include "svg_sanitize.hpp"
 
 namespace dd::library {
@@ -33,6 +34,16 @@ namespace {
 
 
 std::string trim(std::string_view s) { return std::string(js_trim(s)); }
+
+/// For a dependency's name written with a dot (`c4.database`, the old spelling): how it is written
+/// now, `c4:database`, as a clause to add to the message; empty for any other name.
+std::string dotted_ref_hint(std::string_view name) {
+  const auto dot = name.find('.');
+  if (dot == std::string_view::npos || name.find(':') != std::string_view::npos) return {};
+  std::string now(name);
+  now[dot] = ':';
+  return "; a dependency's is written " + now;
+}
 
 /// JavaScript `String(v)` of a JSON value; `undefined` when missing.
 std::string js_string(const Json* v) {
@@ -234,10 +245,10 @@ std::vector<std::string> split_on(std::string_view s, std::string_view sep) {
   }
 }
 
-/// The notation `alias.name` of the library under `alias`: its manifest entry, or null for a
+/// The notation `alias:name` of the library under `alias`: its manifest entry, or null for a
 /// notation of another library, or one the library does not have.
 const Json* notation_entry(const Json* lib, std::string_view alias, std::string_view notation) {
-  auto dot = notation.find('.');
+  auto dot = notation.find(':');
   if (!lib || dot == std::string_view::npos || notation.substr(0, dot) != alias) return nullptr;
   const Json* notations = lib->get("notations");
   const Json* entry = notations && notations->is_object() ? notations->get(notation.substr(dot + 1)) : nullptr;
@@ -583,9 +594,9 @@ std::vector<ManifestIssue> validate_manifest(const Json& m) {
           for (const char* key : {"kind", "tag"})
             if (const Json* value = rule.get(key); value && !value->is_string())
               error(std::string("A rule's ") + key + " is a string", at + "." + key);
-          // A kind without a dot is built in or the library's own; one with a dot is a
+          // A kind without a colon is built in or the library's own; `alias:kind` is a
           // dependency's, which is checked where the library is used.
-          if (const std::string* kind = string_of(rule.get("kind")); kind && kind->find('.') == std::string::npos) {
+          if (const std::string* kind = string_of(rule.get("kind")); kind && kind->find(':') == std::string::npos) {
             std::vector<std::string> known;
             if (for_lines) {
               known.emplace_back(kAsyncKind);
@@ -599,7 +610,8 @@ std::vector<ManifestIssue> validate_manifest(const Json& m) {
             if (std::find(known.begin(), known.end(), *kind) == known.end()) {
               auto near = closest(*kind, known);
               warn(std::string("No ") + (for_lines ? "relationship kind" : "kind") + " \"" + *kind +
-                       "\" in this library or built in" + (near ? "; did you mean " + *near + "?" : ""),
+                       "\" in this library or built in" + (near ? "; did you mean " + *near + "?" : "") +
+                       dotted_ref_hint(*kind),
                    at + ".kind");
             }
           }
@@ -630,29 +642,91 @@ std::vector<ManifestIssue> validate_manifest(const Json& m) {
       for (std::size_t i = 0; i < parts->as_array().size(); ++i) {
         const Json& part = parts->as_array()[i];
         std::string shape = js_string(part.get("shape"));
-        bool local = shape.find('.') == std::string::npos;
+        bool local = shape.find(':') == std::string::npos;
         std::string path = "composites." + id + ".parts." + std::to_string(i);
         if (local && !truthy(shapes ? shapes->get(shape) : nullptr))
-          error("Part \"" + shape + "\" is not a shape of this library", path);
-        std::string alias = shape.substr(0, shape.find('.'));
+          error("Part \"" + shape + "\" is not a shape of this library" + dotted_ref_hint(shape), path);
+        std::string alias = shape.substr(0, shape.find(':'));
         bool known = false;
         for (const auto& [dep, _] : members(dependencies)) known = known || default_library_alias(dep) == alias;
         if (!local && !known) warn("Part \"" + shape + "\" refers to a library that is not a dependency", path);
       }
   }
-  // Whether the kind `kind_id` of this manifest, or a kind it is built on, declares the fact.
-  auto declares_fact = [&](const std::string& kind_id, std::string_view fact) {
+  // The first answer `look(entry, id)` gives, from the kind `kind_id` of this manifest up the
+  // library's kinds it is built on (nullopt to go on up); false when none answers.
+  auto nearest_up = [&](const std::string& kind_id, const auto& look) {
     std::set<std::string, std::less<>> seen;
     for (std::string at = kind_id; kinds && seen.insert(at).second;) {
       const Json* k = kinds->get(at);
       if (!k || !k->is_object()) return false;
-      const Json* facts = k->get("facts");
-      if (facts && facts->is_object() && facts->get(std::string(fact))) return true;
+      if (std::optional<bool> answer = look(*k, at)) return *answer;
       const std::string* base = string_of(k->get("kind"));
       if (!base) return false;
       at = *base;
     }
     return false;
+  };
+  // Whether the kind draws its label: its own `kindLabel`, else the nearest, as LibrarySet::kind
+  // reads it.
+  auto draws_kind_label = [&](const std::string& kind_id) {
+    return nearest_up(kind_id, [](const Json& k, const std::string&) -> std::optional<bool> {
+      if (const Json* v = k.get("kindLabel"); v && v->is_bool()) return v->as_bool();
+      return std::nullopt;
+    });
+  };
+  // The same in notation `n`, whose drawing of each kind on the way up is laid over it
+  // (LibrarySet::kind_entry), so a drawing's kindLabel wins over the kind's own.
+  auto draws_kind_label_in = [&](const Json& n, const std::string& kind_id) {
+    const Json* drawings = n.get("kinds");
+    return nearest_up(kind_id, [&](const Json& k, const std::string& at) -> std::optional<bool> {
+      const Json* drawing = drawings && drawings->is_object() ? drawings->get(at) : nullptr;
+      if (const Json* v = drawing && drawing->is_object() ? drawing->get("kindLabel") : nullptr; v && v->is_bool())
+        return v->as_bool();
+      if (const Json* v = k.get("kindLabel"); v && v->is_bool()) return v->as_bool();
+      return std::nullopt;
+    });
+  };
+  // Whether the kind, or a kind it is built on, declares the fact.
+  auto declares_fact = [&](const std::string& kind_id, std::string_view fact) {
+    return nearest_up(kind_id, [&](const Json& k, const std::string&) -> std::optional<bool> {
+      const Json* facts = k.get("facts");
+      if (facts && facts->is_object() && facts->get(fact)) return true;
+      return std::nullopt;
+    });
+  };
+  // Whether the kind, or a kind it is built on, has compartments.
+  auto has_compartments = [&](const std::string& kind_id) {
+    return nearest_up(kind_id, [](const Json& k, const std::string&) -> std::optional<bool> {
+      if (const Json* v = k.get("compartments"); v && v->is_array() && !v->as_array().empty()) return true;
+      return std::nullopt;
+    });
+  };
+  // Whether the kind shows a stereotype: its own, else its base's (one step, as the renderer reads
+  // it).
+  auto has_stereotype = [&](const std::string& kind_id) {
+    auto own = [&](const Json* k) {
+      const std::string* v = k && k->is_object() ? string_of(k->get("stereotype")) : nullptr;
+      return v && !v->empty();
+    };
+    const Json* k = kinds ? kinds->get(kind_id) : nullptr;
+    if (own(k)) return true;
+    const std::string* base = k && k->is_object() ? string_of(k->get("kind")) : nullptr;
+    return base && *base != kind_id && own(kinds->get(*base));
+  };
+  // What the label line of the kind `kind_id`, which draws its label, takes the place of, reported
+  // at `path` (the kind's, or a notation's drawing of it that turns the label on).
+  auto check_label_line = [&](const std::string& kind_id, const std::string& path, bool in_notation) {
+    auto at = [&](const char* key) { return in_notation ? path : path + "." + key; };
+    const Json* own = kinds ? kinds->get(kind_id) : nullptr;
+    // A label is a kind's own (LibrarySet::kind falls back to its id); an abstract kind is not drawn.
+    const Json* abstract = own ? own->get("abstract") : nullptr;
+    if (!(abstract && abstract->is_bool() && abstract->as_bool()) && !(own && truthy(own->get("label"))))
+      warn("A kind that draws its label needs a label; without one its id is drawn, capitalised", at("label"));
+    if (has_stereotype(kind_id))
+      warn("A kind that draws its label shows no stereotype beside a written name: the label takes its place",
+           at("stereotype"));
+    if (has_compartments(kind_id))
+      warn("A kind that draws its label does not draw it on an element with compartment lines", at("compartments"));
   };
   // A kind's drawing keys, in a kind (`whole` is the kind) or in a notation's drawing of it
   // (`whole` is the kind with the drawing laid over it, which the checks that need the whole kind
@@ -688,11 +762,12 @@ std::vector<ManifestIssue> validate_manifest(const Json& m) {
       }
     }
     if (const std::string* shape = string_of(k.get("shape"))) {
-      if (shape->find('.') == std::string::npos) {
+      if (shape->find(':') == std::string::npos) {
         if (!truthy(shapes ? shapes->get(*shape) : nullptr) && !truthy(composites ? composites->get(*shape) : nullptr))
-          error("Shape \"" + *shape + "\" is not a shape or composite of this library", path + ".shape");
+          error("Shape \"" + *shape + "\" is not a shape or composite of this library" + dotted_ref_hint(*shape),
+                path + ".shape");
       } else {
-        std::string alias = shape->substr(0, shape->find('.'));
+        std::string alias = shape->substr(0, shape->find(':'));
         bool known = false;
         for (const auto& [dep, _] : members(dependencies)) known = known || default_library_alias(dep) == alias;
         if (!known) warn("Shape \"" + *shape + "\" refers to a library that is not a dependency", path + ".shape");
@@ -705,10 +780,15 @@ std::vector<ManifestIssue> validate_manifest(const Json& m) {
         error(std::string(key) + " must be a positive number", path + "." + key);
     if (truthy(k.get("width")) != truthy(k.get("height"))) error("width and height go together", path);
     // Outside a notation, `attached` and `hidden` are reported as a notation's drawing below.
-    static constexpr std::array<std::string_view, 4> kFlags{"hideName", "closed", "attached", "hidden"};
-    for (std::string_view key : std::span(kFlags).first(in_notation ? 4 : 2))
+    static constexpr std::array<std::string_view, 5> kFlags{"hideName", "kindLabel", "closed", "attached", "hidden"};
+    for (std::string_view key : std::span(kFlags).first(in_notation ? 5 : 3))
       if (const Json* v = k.get(key); v && !v->is_null() && !v->is_bool() && !(in_notation && kinds_own(key)))
         error(std::string(key) + " must be true or false", path + "." + std::string(key));
+    // A kind that draws its label: what the label line takes the place of. (A notation that turns
+    // it on is checked with the notations.)
+    if (!in_notation && draws_kind_label(id)) {
+      check_label_line(id, path, false);
+    }
     // Where a notation draws the kind's elements: the library's own drawing is the model's.
     if (!in_notation)
       for (const char* key : {"attached", "hidden", "keyArea"})
@@ -1090,6 +1170,11 @@ std::vector<ManifestIssue> validate_manifest(const Json& m) {
       error("A notation is an object", path);
       continue;
     }
+    // Each kind that draws its label only in this notation, whether its own drawing or one of a
+    // kind it is built on turns it on.
+    for (const auto& [kind_id, _] : members(kinds))
+      if (draws_kind_label_in(n, kind_id) && !draws_kind_label(kind_id))
+        check_label_line(kind_id, path + ".kinds." + kind_id, true);
     for (const char* key : {"label", "description"})
       if (const Json* v = n.get(key); v && !v->is_null() && !v->is_string())
         error(std::string(key) + " must be a string", path + "." + key);
@@ -1232,6 +1317,25 @@ LicenseCheck check_license(const Json& m) {
   const std::string* kind = source ? string_of(source->get("kind")) : nullptr;
   if (kind && *kind == "original" && kUnlicensed.test(expr))
     return {LicenseStatus::Allowed, "Original work of this project"};
+  // The vendor exceptions: Google and AWS publish their cloud icons for diagrams with no licence of
+  // their own, and the built-in gcp and aws libraries ship them as published (their NOTICE files,
+  // docs/decisions/the-gcp-library.md, docs/decisions/the-aws-library.md). Only a manifest that
+  // names that library and the vendor's page, without extra terms.
+  struct VendorIcons {
+    std::string_view license, library, url, reason;
+  };
+  static constexpr VendorIcons kVendorIcons[] = {
+      {"LicenseRef-AWS-Architecture-Icons", "aws", "https://aws.amazon.com/architecture/icons/",
+       "AWS's architecture icons, as AWS publishes them for diagrams"},
+      {"LicenseRef-Google-Cloud-Icons", "gcp", "https://cloud.google.com/icons",
+       "Google's Google Cloud icons, as Google publishes them for diagrams"},
+  };
+  const std::string* vendor_notes = string_of(m.get("licenseNotes"));
+  if (source && (!vendor_notes || js_trim(*vendor_notes).empty())) {
+    const std::string name = js_string(m.get("name")), url = js_string(source->get("url"));
+    for (const VendorIcons& v : kVendorIcons)
+      if (expr == v.license && name == v.library && url == v.url) return {LicenseStatus::Allowed, std::string(v.reason)};
+  }
   static const Regex kParens("[()]", "g");
   static const Regex kOr("\\s+OR\\s+", "i");
   static const Regex kAnd("\\s+AND\\s+", "i");
@@ -1578,7 +1682,7 @@ const Json* LibrarySet::library(std::string_view alias) const {
 }
 
 std::string LibrarySet::dependency_ref(const Json& lib, std::string_view ref) const {
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   std::string dep_alias(ref.substr(0, dot));
   std::string id(dot == std::string_view::npos ? std::string_view() : ref.substr(dot + 1));
   std::optional<std::string> name;
@@ -1596,11 +1700,11 @@ std::string LibrarySet::dependency_ref(const Json& lib, std::string_view ref) co
         break;
       }
     }
-  return alias + "." + id;
+  return alias + ':' + id;
 }
 
 std::optional<Art> LibrarySet::art(std::string_view ref, int depth) const {
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   if (dot == std::string_view::npos || dot == 0 || depth > 4) return std::nullopt;
   std::string alias(ref.substr(0, dot));
   std::string id(ref.substr(dot + 1));
@@ -1638,7 +1742,7 @@ std::optional<Art> LibrarySet::art(std::string_view ref, int depth) const {
     if (parts && parts->is_array())
       for (const auto& part : parts->as_array()) {
         std::string shape = js_string(part.get("shape"));
-        auto inner = art(shape.find('.') != std::string::npos ? dependency_ref(*lib, shape) : alias + "." + shape, depth + 1);
+        auto inner = art(shape.find(':') != std::string::npos ? dependency_ref(*lib, shape) : alias + ':' + shape, depth + 1);
         if (!inner || !inner->shape.body || inner->shape.body->empty()) continue;
         std::string view_box = inner->shape.view_box
                                    ? *inner->shape.view_box
@@ -1691,7 +1795,7 @@ std::vector<std::pair<std::string, Style>> fact_styles(const Json* entry) {
 // analysis call it per element. Facts are kind_facts(), computed where they are read.
 std::optional<KindArt> LibrarySet::kind(std::string_view ref, std::string_view notation) const {
   if (!kind_cache_) return kind_entry(ref, notation);  // a moved-from set
-  // Kept by the kind and the notation it is drawn in (none, or `alias.name`).
+  // Kept by the kind and the notation it is drawn in (none, or `alias:name`).
   std::string key(ref);
   if (!notation.empty()) {
     key += '\n';
@@ -1710,7 +1814,7 @@ std::optional<KindArt> LibrarySet::kind(std::string_view ref, std::string_view n
 }
 
 bool LibrarySet::has_kind(std::string_view ref) const {
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   if (dot == std::string_view::npos || dot == 0) return false;
   const Json* lib = library(ref.substr(0, dot));
   if (!lib) return false;
@@ -1723,7 +1827,7 @@ bool LibrarySet::has_kind(std::string_view ref) const {
 }
 
 std::optional<std::string> LibrarySet::kind_base(std::string_view ref) const {
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   if (dot == std::string_view::npos || dot == 0) return std::nullopt;
   std::string alias(ref.substr(0, dot));
   const Json* lib = library(alias);
@@ -1748,7 +1852,7 @@ std::vector<FactSpec> LibrarySet::kind_facts(std::string_view ref) const {
 }
 
 std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_view notation) const {
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   if (dot == std::string_view::npos || dot == 0) return std::nullopt;
   std::string alias(ref.substr(0, dot));
   std::string id(ref.substr(dot + 1));
@@ -1770,8 +1874,8 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
   const Json* const own_entry = k;  // the manifest's own, for telling a cycle
   k = drawn(k, id);
   if (!truthy(k) || !k->is_object()) {
-    // A shape that says which kind of element it draws is a kind too: `c4.database "Orders"`
-    // draws the shape, as `database "Orders" shape c4.database` does.
+    // A shape that says which kind of element it draws is a kind too: `team.store "Orders"`
+    // draws the shape, as `database "Orders" shape team.store` does.
     const Json* shapes = lib ? lib->get("shapes") : nullptr;
     const Json* shape = shapes && shapes->is_object() ? shapes->get(id) : nullptr;
     if (!shape || !shape->is_object() || !truthy(shape->get("kind"))) return std::nullopt;
@@ -1779,19 +1883,19 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
     out.shape = std::string(ref);
     out.base = kind_ref(*lib, alias, shape->get("kind"));
     out.notation = js_string(lib->get("name"));
-    out.notation += '.';
+    out.notation += ':';
     out.notation += id;
     // Its outline is that of the kind it draws: a user task's is a task's.
     // kind_ref qualified it, so it is this library's own: read its `base` without building a
     // second KindArt (this runs for every BPMN element on every re-layout).
-    if (out.base && out.base->find('.') != std::string::npos && kinds)
+    if (out.base && out.base->find(':') != std::string::npos && kinds)
       if (const std::string* drawn_id = string_of(shape->get("kind")))
         if (const Json* drawn_kind = kinds->get(*drawn_id))
           if (const std::string* b = string_of(drawn_kind->get("base")); b && !b->empty()) out.outline = *b;
     if (!out.outline && out.base) out.outline = kind_shape(*out.base);  // a built-in kind's
     // And its compartments, as lowering reads them (manifest_kind_compartments): the drawn kind's
     // whole KindArt only when it has any, which most shapes' kinds do not.
-    if (out.base && out.base->find('.') != std::string::npos)
+    if (out.base && out.base->find(':') != std::string::npos)
       if (const std::string* drawn_id = string_of(shape->get("kind")))
         if (auto names = manifest_kind_compartments(*lib, *drawn_id); names && !names->empty())
           if (auto drawn_art = this->kind(*out.base)) out.compartments = std::move(drawn_art->compartments);
@@ -1808,9 +1912,9 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
   // exporters use for a kind drawn by a library shape.
   out.outline = text("base");
   const std::optional<std::string> own_shape = text("shape");
-  // A shape of this library, or a dependency's (`dep.shape`).
+  // A shape of this library, or a dependency's (`dep:shape`).
   auto qualify_shape = [&](const std::string& shape) {
-    return shape.find('.') == std::string::npos ? alias + "." + shape : dependency_ref(*lib, shape);
+    return shape.find(':') == std::string::npos ? alias + ':' + shape : dependency_ref(*lib, shape);
   };
   if (own_shape)
     out.shape = qualify_shape(*own_shape);
@@ -1829,6 +1933,8 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
   out.height = size(*k, "height");
   const Json* hide = k->get("hideName");
   out.hide_name = hide && hide->is_bool() && hide->as_bool();
+  const Json* kind_label = k->get("kindLabel");
+  out.kind_label = kind_label && kind_label->is_bool() && kind_label->as_bool();
   const Json* closed = k->get("closed");
   out.closed = closed && closed->is_bool() && closed->as_bool();
   const Json* attached = k->get("attached");
@@ -1865,9 +1971,9 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
   }
   out.fact_styles = fact_styles(k->get("factStyles"));
   out.notation = js_string(lib->get("name"));
-  out.notation += '.';
+  out.notation += ':';
   out.notation += id;
-  // The kind it is built on (`process` for `fc.merge`, `fc.data` for `fc.tape`), so that a style
+  // The kind it is built on (`process` for `fc:merge`, `fc:data` for `fc:tape`), so that a style
   // block or a selector for that kind reaches it; a kind without an outline of its own draws that
   // kind's.
   if (const std::string* built_on = string_of(k->get("kind")); built_on && *built_on != id)
@@ -1903,6 +2009,7 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
     // before its own (one it repeats keeps the base's place, which validate_manifest warns about).
     // Bounded by the number of kinds, so a cycle ends.
     bool hide_set = hide && hide->is_bool();
+    bool kind_label_set = kind_label && kind_label->is_bool();
     const Json* at = own_entry;  // the manifest's own entries, compared to stop at a cycle
     for (std::size_t steps = kinds->as_object().size(); steps > 0; --steps) {
       const std::string* up = string_of(at->get("kind"));
@@ -1918,6 +2025,10 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
       if (const Json* h = parent->get("hideName"); !hide_set && h && h->is_bool()) {
         out.hide_name = h->as_bool();
         hide_set = true;
+      }
+      if (const Json* l = parent->get("kindLabel"); !kind_label_set && l && l->is_bool()) {
+        out.kind_label = l->as_bool();
+        kind_label_set = true;
       }
       std::vector<KindCompartment> theirs = compartments_of(*parent);
       std::erase_if(out.compartments, [&](const KindCompartment& o) {
@@ -2019,12 +2130,12 @@ std::optional<std::string> LibrarySet::kind_ref(const Json& lib, const std::stri
   std::string id = js_string(kind);
   const Json* kinds = lib.get("kinds");
   // A library's own kind wins over a built-in kind of the same name.
-  if (truthy(kinds ? kinds->get(id) : nullptr)) return alias + "." + id;
+  if (truthy(kinds ? kinds->get(id) : nullptr)) return alias + ':' + id;
   return id;
 }
 
 std::optional<std::string> LibrarySet::renamed(std::string_view ref, bool relationship, bool kind_only) const {
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   if (dot == std::string_view::npos) return std::nullopt;
   const Json* lib = library(ref.substr(0, dot));
   if (!lib) return std::nullopt;
@@ -2033,7 +2144,7 @@ std::optional<std::string> LibrarySet::renamed(std::string_view ref, bool relati
 
 std::vector<std::string> LibrarySet::kinds_built_on(std::string_view ref) const {
   std::vector<std::string> out;
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   if (dot == std::string_view::npos) return out;
   const std::string alias(ref.substr(0, dot));
   const Json* lib = library(alias);
@@ -2044,8 +2155,8 @@ std::vector<std::string> LibrarySet::kinds_built_on(std::string_view ref) const 
     // Built on it directly or through other kinds of the library.
     std::set<std::string, std::less<>> seen;
     for (const std::string* base = string_of(k.get("kind")); base && seen.insert(*base).second;) {
-      if (alias + "." + *base == ref) {
-        out.push_back(alias + "." + id);
+      if (alias + ':' + *base == ref) {
+        out.push_back(alias + ':' + id);
         break;
       }
       const Json* next = kinds->get(*base);
@@ -2082,7 +2193,7 @@ const Json* theme_entry(const Json* lib, std::string_view id) {
 }  // namespace
 
 std::optional<std::string> LibrarySet::theme_problem(std::string_view ref) const {
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   if (dot == std::string_view::npos) return std::nullopt;
   const Json* lib = library(ref.substr(0, dot));
   if (!lib) return std::nullopt;  // the `use` is what is reported
@@ -2094,7 +2205,7 @@ std::optional<std::string> LibrarySet::theme_problem(std::string_view ref) const
 }
 
 std::optional<ThemeDef> LibrarySet::theme(std::string_view ref) const {
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   if (dot == std::string_view::npos) return std::nullopt;
   std::string alias(ref.substr(0, dot));
   std::string id(ref.substr(dot + 1));
@@ -2110,28 +2221,28 @@ std::optional<ThemeDef> LibrarySet::theme(std::string_view ref) const {
   auto def = theme_from_json(named);
   if (!def) return std::nullopt;
   // A rule names a built-in kind, the library's own kind or line (`task`, which the document reads
-  // as `alias.task`), or `dep.kind` of a dependency.
+  // as `alias:task`), or `dep:kind` of a dependency.
   // A library's own kind is one of its `kinds` or a shape that names the kind it draws.
   const Json* own_lines = lib->get("relationships");
   for (auto& rule : def->rules) {
     if (!rule.kind) continue;
-    if (rule.kind->find('.') != std::string::npos) {
+    if (rule.kind->find(':') != std::string::npos) {
       rule.kind = dependency_ref(*lib, *rule.kind);
       continue;
     }
-    std::string own_ref = alias + "." + *rule.kind;
+    std::string own_ref = alias + ':' + *rule.kind;
     bool own = rule.target == StyleTarget::Relationships ? own_lines && own_lines->is_object() && own_lines->get(*rule.kind)
                                                           : has_kind(own_ref);
     if (own) rule.kind = std::move(own_ref);
   }
-  // `extends` names another theme of this library, a built-in, or `dep.theme` of a dependency.
+  // `extends` names another theme of this library, a built-in, or `dep:theme` of a dependency.
   // The library's own theme wins over a built-in of the same name, so a library written before
   // that built-in existed keeps its meaning; a theme extending its own name means the built-in.
   if (def->base) {
-    if (def->base->find('.') != std::string::npos)
+    if (def->base->find(':') != std::string::npos)
       def->base = dependency_ref(*lib, *def->base);
     else if (*def->base != id && themes->get(*def->base))
-      def->base = alias + "." + *def->base;
+      def->base = alias + ':' + *def->base;
   }
   return std::move(*def);
 }
@@ -2139,7 +2250,7 @@ std::optional<ThemeDef> LibrarySet::theme(std::string_view ref) const {
 std::vector<std::string> LibrarySet::theme_refs() const {
   std::vector<std::string> out;
   for (const auto& [alias, bundle] : by_alias_)
-    for (const auto& [id, _] : members(bundle->get("themes"))) out.push_back(alias + "." + id);
+    for (const auto& [id, _] : members(bundle->get("themes"))) out.push_back(alias + ':' + id);
   return out;
 }
 
@@ -2150,7 +2261,7 @@ std::optional<std::string> LibrarySet::two_way(std::string_view ref) const {
 }
 
 const Json* LibrarySet::relationship_entry(std::string_view ref) const {
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   if (dot == std::string_view::npos || dot == 0) return nullptr;
   const Json* lib = library(ref.substr(0, dot));
   const Json* kinds = lib ? lib->get("relationships") : nullptr;
@@ -2162,7 +2273,7 @@ const Json* LibrarySet::relationship_entry(std::string_view ref, std::string_vie
                                           std::optional<Json>& drawn) const {
   const Json* entry = relationship_entry(ref);
   if (!entry || notation.empty()) return entry;
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   const Json* n = notation_entry(library(ref.substr(0, dot)), ref.substr(0, dot), notation);
   return (drawn = drawn_by(*entry, n, "relationships", ref.substr(dot + 1))) ? &*drawn : entry;
 }
@@ -2209,9 +2320,9 @@ std::optional<LineNotation> LibrarySet::line_notation(std::string_view ref, std:
   out.nest = flag(*entry, "nest");
   for (const auto& [fact, target] : members(entry->get("targetFacts")))
     if (const std::string* t = string_of(&target); t && !t->empty()) out.target_facts.emplace_back(fact, *t);
-  // The node names a kind of the same library: `alias.kind`, drawn as the notation draws it.
+  // The node names a kind of the same library: `alias:kind`, drawn as the notation draws it.
   if (const std::string* node = string_of(entry->get("node")); node && !node->empty())
-    out.node = std::string(ref.substr(0, ref.find('.') + 1)) + *node;
+    out.node = std::string(ref.substr(0, ref.find(':') + 1)) + *node;
   if (out == LineNotation{}) return std::nullopt;
   return out;
 }
@@ -2243,12 +2354,12 @@ std::vector<LineConnection> LibrarySet::line_connections() const {
       const Json* connects = entry.get("connects");
       if (!connects || !connects->is_array()) continue;
       for (const auto& pair : connects->as_array()) {
-        LineConnection c{alias + "." + id, {}, {}};
+        LineConnection c{alias + ':' + id, {}, {}};
         auto read = [&](const char* side, std::vector<std::string>& into) {
           const Json* list = pair.is_object() ? pair.get(side) : nullptr;
           if (!list || !list->is_array()) return;
           for (const auto& kind : list->as_array())
-            if (kind.is_string()) into.push_back(alias + "." + kind.as_string());
+            if (kind.is_string()) into.push_back(alias + ':' + kind.as_string());
         };
         read("source", c.source);
         read("target", c.target);
@@ -2263,7 +2374,7 @@ std::vector<std::pair<std::string, std::string>> LibrarySet::relationship_kinds(
   for (const auto& [alias, bundle] : by_alias_)
     for (const auto& [id, entry] : members(bundle->get("relationships"))) {
       const std::string* label = string_of(entry.get("label"));
-      out.emplace_back(alias + "." + id, label && !label->empty() ? *label : title_case(id));
+      out.emplace_back(alias + ':' + id, label && !label->empty() ? *label : title_case(id));
     }
   return out;
 }
@@ -2279,7 +2390,7 @@ ThemeResolver LibrarySet::theme_resolver() const {
 }
 
 std::optional<NotationInfo> LibrarySet::notation(std::string_view ref) const {
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   if (dot == std::string_view::npos) return std::nullopt;
   const Json* entry = notation_entry(library(ref.substr(0, dot)), ref.substr(0, dot), ref);
   if (!entry) return std::nullopt;
@@ -2295,17 +2406,17 @@ std::vector<NotationInfo> LibrarySet::notations() const {
   std::vector<NotationInfo> out;
   for (const auto& [alias, bundle] : by_alias_)
     for (const auto& [id, _] : members(bundle->get("notations")))
-      if (auto n = notation(alias + "." + id)) out.push_back(std::move(*n));
+      if (auto n = notation(alias + ':' + id)) out.push_back(std::move(*n));
   return out;
 }
 
 std::optional<std::string> LibrarySet::notation_problem(std::string_view ref) const {
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   if (dot == std::string_view::npos || !library(ref.substr(0, dot))) return std::nullopt;  // the `use` is reported
   if (notation(ref)) return std::nullopt;
   std::string known;
   for (const auto& [id, _] : members(library(ref.substr(0, dot))->get("notations")))
-    known += (known.empty() ? "" : ", ") + std::string(ref.substr(0, dot)) + "." + id;
+    known += (known.empty() ? "" : ", ") + std::string(ref.substr(0, dot)) + ':' + id;
   return "No notation \"" + std::string(ref) + "\" in its library" +
          (known.empty() ? std::string(" (it has none)") : " (notations: " + known + ")");
 }
@@ -2340,7 +2451,7 @@ LibraryArt LibrarySet::renderer() const {
     std::lock_guard lock(notations->mutex);
     if (auto it = notations->arts.find(notation); it != notations->arts.end()) return it->second;
     // Only notations the libraries have are kept: a view may name any.
-    auto dot = notation.find('.');
+    auto dot = notation.find(':');
     const std::string_view alias = std::string_view(notation).substr(0, dot == std::string::npos ? 0 : dot);
     const Json* lib = dot == std::string::npos ? nullptr : self->library(alias);
     const Json* entry = notation_entry(lib, alias, notation);
@@ -2408,7 +2519,7 @@ std::vector<PaletteItem> LibrarySet::palette() const {
         item.alias = use.alias;
         item.library = library_name;
         item.id = id;
-        item.ref = use.alias + "." + id;
+        item.ref = use.alias + ':' + id;
         item.label = label_of(s, id);
         item.category = category_of(s, library_name);
         item.kind = kind_ref(*bundle, use.alias, s.get("kind"));
@@ -2418,14 +2529,14 @@ std::vector<PaletteItem> LibrarySet::palette() const {
       }
     }
     for (const auto& [id, k] : members(bundle->get("kinds"))) {
-      auto kind = this->kind(use.alias + "." + id);
+      auto kind = this->kind(use.alias + ':' + id);
       if (!kind || kind->abstract) continue;  // no element is of a kind only built on
       PaletteItem item;
       item.type = "kind";
       item.alias = use.alias;
       item.library = library_name;
       item.id = id;
-      item.ref = use.alias + "." + id;
+      item.ref = use.alias + ':' + id;
       item.label = kind->label;
       item.category = category_of(k, "Kinds");
       item.kind = item.ref;
@@ -2457,7 +2568,7 @@ std::vector<PaletteItem> LibrarySet::palette() const {
       item.alias = use.alias;
       item.library = library_name;
       item.id = id;
-      item.ref = use.alias + "." + id;
+      item.ref = use.alias + ':' + id;
       item.label = label_of(f, id);
       item.category = category_of(f, "Fragments");
       if (truthy(f.get("description"))) item.description = js_string(f.get("description"));
@@ -2486,7 +2597,7 @@ std::vector<std::pair<std::string, std::string>> LibrarySet::mapping(std::string
     const Json* mappings = bundle->get("mappings");
     for (const auto& [foreign, id] : members(mappings ? mappings->get(format) : nullptr)) {
       bool seen = std::any_of(out.begin(), out.end(), [&](const auto& p) { return p.first == foreign; });
-      if (!seen) out.emplace_back(foreign, use.alias + "." + js_string(&id));
+      if (!seen) out.emplace_back(foreign, use.alias + ':' + js_string(&id));
     }
   }
   return out;
@@ -2534,9 +2645,9 @@ Json to_json(const PaletteItem& item) {
 
 namespace {
 
-/// `alias.id` split at its first dot; nullopt without one.
+/// `alias:id` split at its first colon; nullopt without one.
 std::optional<std::pair<std::string_view, std::string_view>> split_ref(std::string_view ref) {
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   if (dot == std::string_view::npos || dot == 0 || dot + 1 == ref.size()) return std::nullopt;
   return std::pair{ref.substr(0, dot), ref.substr(dot + 1)};
 }
@@ -2547,7 +2658,7 @@ void add_specs(std::vector<FactSpec>& specs, std::vector<FactSpec> more) {
     if (!find_fact_spec(specs, spec.name)) specs.push_back(std::move(spec));
 }
 
-/// The facts of the manifest entry `alias.id` in `member` (`kinds`, `shapes` or `relationships`).
+/// The facts of the manifest entry `alias:id` in `member` (`kinds`, `shapes` or `relationships`).
 std::vector<FactSpec> entry_facts(const LibraryLookup& library, std::string_view ref, const char* member) {
   auto parts = split_ref(ref);
   if (!parts || !library) return {};
@@ -2652,7 +2763,7 @@ std::vector<FactSpec> element_fact_specs(const std::vector<KindDef>& kinds, std:
                                          const LibraryLookup& library, const KindBaseResolver& bases) {
   std::vector<FactSpec> out;
   for (const auto& k : kind_lineage(kinds, kind, bases)) {
-    // A library kind, or a library shape that says which kind it draws (`c4.database`).
+    // A library kind, or a library shape that says which kind it draws (`team.store`).
     add_specs(out, entry_facts(library, k, "kinds"));
     add_specs(out, entry_facts(library, k, "shapes"));
   }
@@ -2926,6 +3037,46 @@ std::string facts_hint(std::span<const FactSpec> specs) {
   return out;
 }
 
+std::vector<ElementFactChoices> element_fact_choices(const Model& model, const Element& element,
+                                                     const LibrarySet& set) {
+  std::vector<ElementFactChoices> out;
+  const KindBaseResolver bases = set.kind_bases();
+  auto label = [](const Element& e) {
+    const bool named = !e.name.empty() && e.name != last_name(e.id);
+    return named ? e.name + " (" + e.id + ")" : e.id;
+  };
+  for (const auto& spec : element_fact_specs(model.kinds, element.written_kind(), set.lookup(), bases)) {
+    if (spec.type != FactType::Element) continue;
+    ElementFactChoices& choices = out.emplace_back();
+    choices.fact = spec.name;
+    choices.description = spec.description;
+    const bool deployed_only = c4_offers_deployed_only(model, element, spec.name);
+    for (const auto& e : model.elements)
+      if (e.id != element.id && (!deployed_only || c4_deployable(model, bases, e)))
+        choices.elements.push_back({e.id, label(e)});
+    // What is written, when it is not offered, so a picker does not show the fact as unsaid.
+    const Fact* written = find_fact(element.facts, spec.name);
+    if (!written || written->values.empty()) continue;
+    const std::string& value = written->values.front();
+    if (std::ranges::find(choices.elements, value, &ElementFactChoices::Option::id) != choices.elements.end()) continue;
+    const Element* named = model.elements.find(value);
+    choices.elements.push_back({value, named ? label(*named) : value, false});
+  }
+  return out;
+}
+
+void mark_element_facts(const Model& model, const Element& existing, Element& updated, const LibrarySet& set) {
+  if (updated.facts == existing.facts) return;
+  const auto specs = element_fact_specs(model.kinds, updated.written_kind(), set.lookup(), set.kind_bases());
+  for (auto& fact : updated.facts) {
+    const FactSpec* spec = find_fact_spec(specs, fact.name);
+    if (!spec || (spec->type != FactType::Element && spec->type != FactType::Elements)) continue;
+    if (fact.value_kind != FactValueKind::Word || fact.values.empty()) continue;
+    if (std::ranges::all_of(fact.values, [&](const std::string& v) { return model.elements.contains(v); }))
+      fact.value_kind = FactValueKind::Element;
+  }
+}
+
 std::string_view table_drawn(const std::vector<KindDef>& kinds, const std::string& kind,
                              const KindResolver& library_kinds) {
   auto as_table = [](std::string_view shape) -> std::string_view {
@@ -2941,7 +3092,7 @@ std::string_view table_drawn(const std::vector<KindDef>& kinds, const std::strin
     step = find_kind(kinds, *step->base);
   }
   const std::string root = kind_root(kinds, kind);
-  if (root.find('.') == std::string::npos || !library_kinds) return {};
+  if (root.find(':') == std::string::npos || !library_kinds) return {};
   const std::optional<KindArt> art = library_kinds(root);
   if (!art) return {};
   // The base shape it is drawn on: its outline, which its own library shape may give, else its shape.
@@ -2994,7 +3145,7 @@ std::optional<std::vector<std::string>> kind_compartments(const std::vector<Kind
     root = *def->base;
   }
   if (find_kind(kinds, root)) return out;  // a cycle of bases
-  if (root.find('.') == std::string::npos) {
+  if (root.find(':') == std::string::npos) {
     if (!kind_shape(root)) return std::nullopt;  // not a built-in kind
     return out;
   }
@@ -3033,7 +3184,7 @@ class SetShapes {
 
   std::string_view of(const Element& written) {
     // An own base shape is what it is drawn as: no style block or kind changes it.
-    if (written.shape && written.shape->find('.') == std::string::npos) return as_set(*written.shape);
+    if (written.shape && written.shape->find(':') == std::string::npos) return as_set(*written.shape);
     if (rules_) {
       Element e = written;
       apply_rule_shape(*rules_, e);  // a style block's shape, before the kind's
@@ -3054,7 +3205,7 @@ class SetShapes {
   std::string_view resolve(Element& e) {
     apply_declared_kind(model_.kinds, e);
     if (e.shape) return shape_base(*e.shape);
-    if (e.kind.find('.') == std::string::npos) return "";
+    if (e.kind.find(':') == std::string::npos) return "";
     auto it = library_kinds_.find(e.kind);
     if (it == library_kinds_.end()) {
       std::string_view found;
@@ -3067,7 +3218,7 @@ class SetShapes {
 
   // A base shape as it is, a library shape by the base shape it is drawn on.
   std::string_view shape_base(const std::string& shape) {
-    if (shape.find('.') == std::string::npos) return as_set(shape);
+    if (shape.find(':') == std::string::npos) return as_set(shape);
     auto it = library_shapes_.find(shape);
     if (it == library_shapes_.end()) {
       const auto art = set_.art(shape);
@@ -3180,14 +3331,14 @@ void set_problems(const Model& model, const LibrarySet& set, std::vector<Unknown
 std::vector<UnknownReference> unknown_references(const Model& model, const LibrarySet& set) {
   std::vector<UnknownReference> out;
   auto in_used_library = [&](const std::string& ref) {
-    auto dot = ref.find('.');
+    auto dot = ref.find(':');
     return dot != std::string::npos && set.library(std::string_view(ref).substr(0, dot));
   };
   // An old spelling the library renamed is an error that shows the new one.
   // A style selector or a `kind` declaration names a kind and takes no facts, so it is shown the
   // kind alone.
   auto with_rename = [&](UnknownReference u) {
-    const auto dot = u.ref.find('.');
+    const auto dot = u.ref.find(':');
     const Json* lib = dot == std::string::npos ? nullptr : set.library(std::string_view(u.ref).substr(0, dot));
     if (!lib) return u;
     const std::string_view alias = std::string_view(u.ref).substr(0, dot), id = std::string_view(u.ref).substr(dot + 1);
@@ -3196,7 +3347,7 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
       now = set.renamed(u.ref, u.relationship);
       if (now && !u.kind && !u.relationship) *now += " as the element's kind";
     } else if (u.style_rule) {
-      now = renamed_kind_only(*lib, id, alias, "a style rule");
+      now = renamed_kind_only(*lib, id, alias, "a style rule", true);
     } else if (u.kind) {
       now = renamed_kind_only(*lib, id, alias, "a kind declaration");
     } else if ((now = set.renamed(u.ref, false, true))) {
@@ -3215,7 +3366,7 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
   auto check = [&](const std::string& element, const std::string& declared, const std::string& ref, bool kind) {
     if (!in_used_library(ref)) return;
     if (kind ? set.has_kind(ref) : set.has(ref)) {
-      // A kind that is only built on, such as `bpmn.event`.
+      // A kind that is only built on, such as `bpmn:event`.
       if (std::optional<KindArt> k = kind ? set.kind(ref) : std::nullopt; k && k->abstract && declared.empty()) {
         UnknownReference u{element, true, ref, declared};
         u.error = true;
@@ -3232,6 +3383,12 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
     if (!kind && !u.error && set.has_kind(ref)) {
       u.note = "\"" + ref + "\" is a kind, not a shape: write it as the element's kind";
     }
+    // A kind naming what is only another look of a kind (aws's `internetalt1`, `users`).
+    if (kind && u.note.empty() && set.has(ref)) {
+      u.note = "\"" + ref + "\" is a shape, not a kind: " +
+               (element.empty() ? "build `kind " + declared + " = <the kind it draws> { shape " + ref + " }`"
+                                : "write the kind it draws, and `style " + element + " { shape " + ref + " }`");
+    }
     out.push_back(std::move(u));
   };
   for (const auto& k : model.kinds) {
@@ -3240,8 +3397,8 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
     if (k.shape) check({}, k.name, *k.shape, false);
   }
   // A kind whose elements sit on another element needs `on`, and an element of another kind
-  // built on the same base that does sit on one is of that kind: `bpmn.catch … on review` is a
-  // `bpmn.boundary`.
+  // built on the same base that does sit on one is of that kind: `bpmn:catch … on review` is a
+  // `bpmn:boundary`.
   auto check_on = [&](const Element& e) {
     if (!in_used_library(e.kind) || !set.has_kind(e.kind)) return;
     const std::optional<KindArt> k = set.kind(e.kind);
@@ -3279,7 +3436,7 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
       auto it = compartments_of.find(e.kind);
       if (it == compartments_of.end()) {
         std::optional<std::vector<std::string>> names;
-        const auto dot = root.find('.');
+        const auto dot = root.find(':');
         const ResolvedLibrary* lib = nullptr;
         if (dot != std::string::npos)
           for (const auto& l : set.libraries())
@@ -3306,7 +3463,7 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
   }
   for (const auto& r : model.relationships) {
     if (!r.kind) continue;
-    // A declared kind's root is the library kind it stands for (`kind weak = uml.aggregates {}`).
+    // A declared kind's root is the library kind it stands for (`kind weak = uml:aggregates {}`).
     std::string root = relationship_kind_root(model.kinds, *r.kind);
     if (!in_used_library(root)) continue;
     if (set.has_relationship_kind(root)) {
@@ -3323,10 +3480,11 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
     out.push_back(with_rename({r.id, false, root, {}, true}));
   }
   set_problems(model, set, out);
+  c4_problems(model, set, out);
   // The kind a style rule names, in a library on disk: the core checks the built-in libraries'
   // with what it knows of them, and reports these the same way.
   auto on_disk = [&](const std::string& ref) {
-    const auto alias = std::string_view(ref).substr(0, ref.find('.'));
+    const auto alias = std::string_view(ref).substr(0, ref.find(':'));
     for (const auto& l : set.libraries())
       if (l.use.alias == alias) return !builtin_bundle(l.use.name);
     return false;
@@ -3345,14 +3503,17 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
     };
     if (rule.target == StyleTarget::Elements && !set.has_relationship_kind(root)) {
       // A kind the library lacks styles nothing; the core cannot tell, not knowing the library.
-      if (root == *rule.kind && !set.has_kind(root) && !set.has(root)) {
+      // A shape that was a kind once (`c4:container`) is reported with its new spelling.
+      if (root == *rule.kind && !set.has_kind(root) && (!set.has(root) || set.renamed(root))) {
         UnknownReference u{*rule.kind, true, root, {}, false, i};
-        const std::string alias = root.substr(0, root.find('.') + 1);
-        // The library's kinds, and its shapes, which work as kinds.
+        const std::string alias = root.substr(0, root.find(':') + 1);
+        // The library's kinds, and its shapes that say a kind, which work as kinds.
         std::vector<std::string> ids;
-        if (const Json* lib = set.library(std::string_view(alias).substr(0, alias.size() - 1)))
-          for (const char* member : {"kinds", "shapes"})
-            for (const auto& [id, _] : members(lib->get(member))) ids.push_back(id);
+        if (const Json* lib = set.library(std::string_view(alias).substr(0, alias.size() - 1))) {
+          for (const auto& [id, _] : members(lib->get("kinds"))) ids.push_back(id);
+          for (const auto& [id, shape] : members(lib->get("shapes")))
+            if (shape.is_object() && truthy(shape.get("kind"))) ids.push_back(id);
+        }
         if (auto near = closest(std::string_view(root).substr(alias.size()), ids))
           u.note = "No kind \"" + root + "\" in its library; did you mean " + alias + *near + "?";
         add(with_rename(std::move(u)));
@@ -3369,7 +3530,7 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
         u.note = "\"" + *rule.kind + "\" is an element kind, not a relationship kind";
       } else {
         // The closest of the library's own lines, as the core suggests for a built-in library.
-        const std::string alias = root.substr(0, root.find('.') + 1);
+        const std::string alias = root.substr(0, root.find(':') + 1);
         std::vector<std::string> ids;
         for (const auto& [ref, label] : set.relationship_kinds())
           if (ref.starts_with(alias)) ids.push_back(ref.substr(alias.size()));
@@ -3388,7 +3549,7 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
   for (std::size_t i = 0; i < model.styles.size(); ++i) check_rule(model.styles[i], i, std::nullopt);
   for (std::size_t t = 0; t < model.themes.size(); ++t)
     for (std::size_t i = 0; i < model.themes[t].rules.size(); ++i) check_rule(model.themes[t].rules[i], i, t);
-  // A shape a style block draws (`style shop.db { shape c4.database }`).
+  // A shape a style block draws (`style shop.db { shape c4:database }`).
   for (std::size_t i = 0; i < model.styles.size(); ++i) {
     const std::string* shape = model.styles[i].style.find("shape");
     if (!shape || !in_used_library(*shape) || set.has(*shape)) continue;
@@ -3425,12 +3586,20 @@ LibrarySource memory_source(std::vector<std::shared_ptr<const Json>> bundles) {
 }
 
 LibrarySource builtin_source() {
-  static const std::vector<std::shared_ptr<const Json>> kBundles = [] {
-    std::vector<std::shared_ptr<const Json>> out;
-    for (const auto& b : builtin_bundles().as_array()) out.push_back(std::make_shared<const Json>(b));
+  // Versions from the table of built-in libraries; a library is parsed only when it is loaded.
+  LibrarySource s;
+  s.versions = [](const std::string& name) {
+    std::vector<std::string> out;
+    for (const BuiltinLibraryInfo& b : builtin_libraries())
+      if (b.name == name) out.emplace_back(b.version);
     return out;
-  }();
-  return memory_source(kBundles);
+  };
+  s.load = [](const std::string& name, const std::string& version) -> std::shared_ptr<const Json> {
+    for (const BuiltinLibraryInfo& b : builtin_libraries())
+      if (b.name == name && b.version == version) return builtin_bundle_shared(name);
+    return nullptr;
+  };
+  return s;
 }
 
 std::optional<Lockfile> parse_lockfile(std::string_view text) {
@@ -3449,6 +3618,19 @@ std::optional<Lockfile> parse_lockfile(std::string_view text) {
   }
   return lock;
 }
+
+namespace {
+/// Why a built-in library DiaDraw no longer ships is missing, naming the one that replaced it.
+std::optional<std::string> retired_builtin(std::string_view name) {
+  if (name == "plantuml-gcp")
+    return "Library plantuml-gcp was retired: Google Cloud's products are the kinds of the built-in gcp library; "
+           "write `use \"gcp@^1\"` (`gcp:cloudrun`, `gcp:cloudsql`, …)";
+  if (name == "plantuml-aws")
+    return "Library plantuml-aws was retired: AWS's services and resources are the kinds of the built-in aws library; "
+           "write `use \"aws@^1\"` (`aws:lambda`, `aws:s3`, …)";
+  return std::nullopt;
+}
+}  // namespace
 
 Resolution resolve_uses(const std::vector<LibraryUse>& uses, const std::vector<LibrarySource>& sources,
                         const Lockfile* lock) {
@@ -3474,6 +3656,10 @@ Resolution resolve_uses(const std::vector<LibraryUse>& uses, const std::vector<L
     std::vector<std::string> known;
     for (const auto& s : sources)
       for (auto& v : s.versions(use.name)) known.push_back(std::move(v));
+    if (auto retired = known.empty() ? retired_builtin(use.name) : std::nullopt) {
+      unresolved.push_back({use, std::move(*retired)});
+      continue;
+    }
     std::string list;
     for (std::size_t i = 0; i < known.size(); ++i) list += (i ? ", " : "") + known[i];
     unresolved.push_back(
@@ -3492,8 +3678,17 @@ std::optional<BuiltinKindName> builtin_kind_name(std::string_view name, std::str
   // As LibrarySet::kind reads them (an empty label counts as none), so Add and a document's resolved kinds agree.
   const Json* label = kind->get("label");
   const Json* hide = kind->get("hideName");
+  // kindLabel is inherited from the library's own kind it is built on, as KindArt's is.
+  const Json* kind_label = nullptr;
+  const Json* k = kind;
+  for (int depth = 0; k && k->is_object() && !kind_label && depth < 32; ++depth) {  // a cycle ends
+    kind_label = k->get("kindLabel");
+    const Json* base = k->get("kind");
+    k = base && base->is_string() ? kinds->get(base->as_string()) : nullptr;
+  }
   return BuiltinKindName{label && label->is_string() && !label->as_string().empty() ? label->as_string() : title_case(id),
-                         hide && hide->is_bool() && hide->as_bool()};
+                         hide && hide->is_bool() && hide->as_bool(),
+                         kind_label && kind_label->is_bool() && kind_label->as_bool()};
 }
 
 }  // namespace dd::library

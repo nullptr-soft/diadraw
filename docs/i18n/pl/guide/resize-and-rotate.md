@@ -23,7 +23,7 @@ Przytrzymaj **Shift** podczas przeciągania, aby zachować proporcje elementu: s
 
 ## Dopasowanie rozmiaru elementu do zawartości
 
-Aby cofnąć zmianę rozmiaru i przywrócić wymiary wynikające z nazwy i kształtu elementu, **kliknij dwukrotnie jeden z uchwytów narożnych** albo wybierz **Size to Fit Content**. Na Macu (⌥⌘=) i na Windows polecenie znajduje się w menu Edit, a w aplikacji na Linux — w menu głównym (Ctrl+Alt+=). W aplikacji webowej to przycisk **Fit** na pasku narzędzi (⌥⌘= na Macu, Ctrl+Alt+= w innych systemach). Polecenie działa na wszystkie zaznaczone elementy naraz i można je cofnąć w jednym kroku.
+Aby cofnąć zmianę rozmiaru i przywrócić wymiary wynikające z etykiety i kształtu elementu, **kliknij dwukrotnie jeden z uchwytów narożnych** albo wybierz **Size to Fit Content**. Na Macu (⌥⌘=) i na Windows polecenie znajduje się w menu Edit, a w aplikacji na Linux — w menu głównym (Ctrl+Alt+=). W aplikacji webowej to polecenie **Fit** na karcie **Edit** wstążki (⌥⌘= na Macu, Ctrl+Alt+= w innych systemach). Polecenie działa na wszystkie zaznaczone elementy naraz i można je cofnąć w jednym kroku.
 
 Dopasowanie usuwa rozmiar z tekstu, zamiast zapisywać nową wartość. Od tej chwili wymiary elementu zależą od jego zawartości: jeśli zmienisz nazwę, element odpowiednio się powiększy lub zmniejszy.
 

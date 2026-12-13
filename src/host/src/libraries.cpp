@@ -88,23 +88,13 @@ std::string& drawio_override() {
   return dir;
 }
 
-/// Where draw.io's converted stencil sets live: set by the host, `$DIADRAW_DRAWIO`, else next to
-/// the sources.
+/// Where draw.io's converted stencil sets live: set by the host, else `$DIADRAW_DRAWIO`, else
+/// nowhere. DiaDraw does not ship them (docs/decisions/drawio-stencils-are-not-shipped.md), so
+/// there is no default: only a copy the user converted and pointed at is read.
 fs::path drawio_dir() {
   if (!drawio_override().empty()) return utf8_path(drawio_override());
   if (std::string d = env("DIADRAW_DRAWIO"); !d.empty()) return utf8_path(d);
-  // Installed on Linux: <prefix>/bin/<program> and <prefix>/share/diadraw/drawio.
-  std::error_code ec;
-  fs::path exe = fs::read_symlink("/proc/self/exe", ec);
-  if (!ec) {
-    fs::path installed = exe.parent_path().parent_path() / "share" / "diadraw" / "drawio";
-    if (fs::exists(installed / "index.json.gz", ec)) return installed;
-  }
-#ifdef DIADRAW_DRAWIO_DIR
-  return DIADRAW_DRAWIO_DIR;
-#else
   return {};
-#endif
 }
 
 /// The host file system, for offline library resolution in the core. Paths are UTF-8 strings
@@ -279,7 +269,7 @@ std::vector<std::string> init_library(const fs::path& dir, const std::string& na
       "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 48 48\"><rect x=\"4\" y=\"4\" width=\"40\" height=\"40\" "
       "rx=\"8\" fill=\"#dbeafe\" stroke=\"#1d4ed8\" stroke-width=\"2\"/></svg>\n");
   put("fragments/pair.draw",
-      "${from} = component \"${from}\" shape ${alias}.example\n${to} = component \"${to}\" shape ${alias}.example\n"
+      "${from} = component \"${from}\" shape ${alias}:example\n${to} = component \"${to}\" shape ${alias}:example\n"
       "${from} -> ${to}\n");
   static const Regex kNonId("[^a-z0-9_]", "gi");
   std::string base = name.substr(name.find('/') == std::string::npos ? 0 : name.rfind('/') + 1);
@@ -534,8 +524,9 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options) {
   }
   if (sub == "list") {
     std::cout << "built in:\n";
-    for (const auto& b : library::builtin_bundles().as_array())
-      std::cout << "  " << str(b, "name") << "@" << str(b, "version") << "  " << counts(b) << "\n";
+    for (const library::BuiltinLibraryInfo& info : library::builtin_libraries())
+      if (const Json* b = library::builtin_bundle(info.name))
+        std::cout << "  " << info.name << "@" << info.version << "  " << counts(*b) << "\n";
     if (const Json* index = drawio_index()) {
       const Json* drawio = index->get("drawio");
       std::cout << "draw.io stencils (draw.io " << (drawio ? str(*drawio, "version") : "")

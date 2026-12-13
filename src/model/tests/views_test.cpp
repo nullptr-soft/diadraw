@@ -181,9 +181,9 @@ namespace {
 Model flowchart_model() {
   Model m;
   m.elements.set("read", make_element("read", "process"));
-  m.elements.set("each", make_element("each", "fc.loop"));
+  m.elements.set("each", make_element("each", "fc:loop"));
   m.elements.set("each.price", make_element("each.price", "process", {}, "each"));
-  m.elements.set("each.post", make_element("each.post", "fc.predefined", {}, "each"));
+  m.elements.set("each.post", make_element("each.post", "fc:predefined", {}, "each"));
   m.elements.set("each.post.check", make_element("each.post.check", "decision", {}, "each.post"));
   m.elements.set("each.post.write", make_element("each.post.write", "process", {}, "each.post"));
   m.relationships.set("r1", make_relationship("r1", {"read", {}}, {"each.post.check", {}}));
@@ -193,10 +193,10 @@ Model flowchart_model() {
   return m;
 }
 
-/// The flowchart library as the model sees it: `fc.predefined` is closed.
+/// The flowchart library as the model sees it: `fc:predefined` is closed.
 KindBaseResolver flowchart_kinds() {
   return {[](const std::string&) { return std::optional<std::string>(); },
-          [](const std::string& kind) { return kind == "fc.predefined"; }};
+          [](const std::string& kind) { return kind == "fc:predefined"; }};
 }
 
 }  // namespace
@@ -250,7 +250,7 @@ TEST(ClosedKinds, AKindBuiltOnAClosedKindIsClosed) {
   Model m = flowchart_model();
   KindDef sub;
   sub.name = "sub";
-  sub.base = "fc.predefined";
+  sub.base = "fc:predefined";
   m.kinds.push_back(sub);
   Element called = make_element("each.post", "sub", {}, "each");
   m.elements.set("each.post", called);
@@ -260,11 +260,11 @@ TEST(ClosedKinds, AKindBuiltOnAClosedKindIsClosed) {
 
 TEST(ClosedKinds, AFunctionIsAResolverThatKnowsNoClosedKinds) {
   const KindBaseResolver bases = [](const std::string& kind) -> std::optional<std::string> {
-    return kind == "fc.predefined" ? std::optional<std::string>("process") : std::nullopt;
+    return kind == "fc:predefined" ? std::optional<std::string>("process") : std::nullopt;
   };
   EXPECT_TRUE(bases);
-  EXPECT_EQ(bases("fc.predefined"), "process");
-  EXPECT_FALSE(bases.is_closed("fc.predefined"));
+  EXPECT_EQ(bases("fc:predefined"), "process");
+  EXPECT_FALSE(bases.is_closed("fc:predefined"));
   EXPECT_FALSE(KindBaseResolver{});
 }
 

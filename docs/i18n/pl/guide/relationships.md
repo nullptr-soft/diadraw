@@ -21,7 +21,7 @@ model {
 | `->`                | linia ciągła z jednym grotem      | wywołanie, żądanie, zależność |
 | `->>`               | linia kreskowana (rodzaj `async`) | przepływ asynchroniczny       |
 | `<->`               | groty na obu końcach              | wymiana dwukierunkowa         |
-| `-[uml.inherits]->` | w notacji rodzaju relacji         | co linia znaczy w UML         |
+| `-[uml:inherits]->` | w notacji rodzaju relacji         | co linia znaczy w UML         |
 
 Rodzaj w `-[…]->` mówi, co znaczy linia, i wnosi swoją notację: `inherits` z biblioteki uml rysuje pusty trójkąt, `composes` wypełniony romb. `->>` to skrót od `-[async]->`, a `<-[rodzaj]->` ma groty na obu końcach. Zob. [Rodzaje relacji](../dsl.md#rodzaje-relacji). W modelu `-->` jest błędem: napisz `->>` dla przepływu asynchronicznego albo `->` dla zwykłej strzałki. W scenariuszu `-->` oznacza odpowiedź (zob. [Scenariusze](../dsl.md#scenariusze)).
 
@@ -35,11 +35,11 @@ Strzałka określa domyślny wygląd linii. Aby uzyskać inny efekt, np. otwarty
 
 Punktem końcowym jest element. Zapisz odwołanie do niego tak, jak wymaga tego miejsce deklaracji relacji: `web` wewnątrz `shop { … }`, a `shop.web` w dowolnym miejscu. Port jest dzieckiem rodzaju `port` (`api = container { http = port }`), więc zapis `api.http` przyłącza linię do tego portu, małego kwadratu na krawędzi `api`. Blok stylu umieszcza go na wybranej stronie: `style api.http { side north }` (zob. [Porty](../dsl.md#porty)).
 
-Aby dodać port na kanwie, zaznacz element i wybierz **Edycja > Dodaj port** (w aplikacji webowej **Dodaj… > port na zaznaczonym elemencie**). Nowy port zostaje zapisany w treści elementu (`port1 = port "New port"`) i zaznaczony, więc można zmienić jego nazwę w inspektorze. Port niczego nie zawiera, dlatego port nie może dostać własnego portu. Edytor stylów portu ma pole **Strona**: stronę właściciela, po której leży port, albo **Według linii**, by zdecydowała jego pierwsza linia (zachodnia, gdy nie ma linii).
+Aby dodać port na kanwie, zaznacz element i wybierz **Edycja > Dodaj port** (w aplikacji webowej **Port on selected** na karcie **Edit** wstążki). Nowy port zostaje zapisany w treści elementu (`port1 = port "New port"`) i zaznaczony, więc można zmienić jego nazwę w inspektorze. Port niczego nie zawiera, dlatego port nie może dostać własnego portu. Edytor stylów portu ma pole **Strona**: stronę właściciela, po której leży port, albo **Według linii**, by zdecydowała jego pierwsza linia (zachodnia, gdy nie ma linii).
 
 ## Przepinanie linii
 
-Aby skierować linię do innego elementu, kliknij ją. Na każdym końcu zaznaczonej linii pojawi się małe kółko. Przeciągnij jedno z nich na inny element i upuść. Podczas przeciągania element pod wskaźnikiem jest podświetlony. Jeśli upuścisz kółko w pustym miejscu lub na elemencie, którego linia już dotyka, nic się nie zmieni.
+Aby skierować linię do innego elementu lub portu, kliknij ją. Na każdym końcu zaznaczonej linii pojawi się małe kółko. Przeciągnij jedno z nich na inny element lub port i upuść. Podczas przeciągania element lub port pod wskaźnikiem jest podświetlony. Jeśli upuścisz kółko w pustym miejscu lub na elemencie, którego linia już dotyka, nic się nie zmieni.
 
 Tekst zmienia się tylko w miejscu, w którym zapisano ten koniec:
 
@@ -57,9 +57,9 @@ Etykieta, `classifier`, tagi, komentarze i strzałka pozostają bez zmian. Nowy 
 
 Warto pamiętać o kilku zasadach:
 
-- **Tylko elementy, nie porty.** Upuszczenie końca na element przyłącza go do samego elementu. Aby przyłączyć linię do portu (`api.http`), edytuj tekst. Jeśli koniec jest już przyłączony do portu, upuszczenie go z powrotem na ten sam element zachowuje port.
+- **Porty.** Upuszczenie końca na port (`api.http`) lub kilka pikseli od niego przyłącza linię do tego portu; w innym miejscu na `api` linia przyłącza się do samego `api`. Koniec przyłączony do portu przechodzi w ten sam sposób na inny port tego samego elementu. Upuszczenie go na element, do którego należy port, zachowuje port: aby odłączyć linię od portu, edytuj tekst.
 - **Możesz też wskazać kontener.** Upuszczenie końca na obramowanie kontenera, z dala od elementów w środku, przyłącza linię do kontenera.
-- **Bez pętli własnych.** Nie możesz upuścić jednego końca na element, do którego przyłączony jest drugi.
+- **Bez pętli własnych.** Nie możesz upuścić jednego końca na element, do którego przyłączony jest drugi, ani na żaden z jego portów.
 - **Nie można przepiąć linii narysowanych przez sam widok.** Gdy widok ukrywa element, jego linie prowadzą do najbliższego widocznego przodka (jest to relacja domniemana). W takiej postaci nie są zapisane w tekście, więc nie mają uchwytów. Przepnij rzeczywistą linię w widoku pokazującym oba końce lub zmień tekst.
 - **Cofnij** (⌘Z lub Ctrl+Z) przywraca poprzedni koniec zarówno w tekście, jak i na płótnie, podobnie jak przy innych zmianach dokonanych na płótnie.
 
@@ -67,7 +67,7 @@ To, co stanie się z identyfikatorem linii i odwołaniami do niego, zależy od t
 
 ## Rysowanie linii jako łączników
 
-Długą linię, albo taką, która przecina cały diagram, można narysować jako parę małych opisanych kółek: jedno przy źródle, do którego wchodzi krótka linia, i drugie przy celu, z którego krótka linia wychodzi. Zaznacz linię i wybierz **Edycja > Rysuj jako łączniki…** (w aplikacji webowej przycisk **Łączniki…**). Wpisz etykietę wspólną dla obu kółek, na przykład `A`; okno podpowiada taką, której nie ma żaden inny łącznik w widoku. Widok dostaje `connector "A" a -> b`, a `route` tej linii w widoku znika, bo łączniki nie mają punktów załamania. Ponowny wybór polecenia zmienia etykietę. **Edycja > Rysuj jako linię** (w aplikacji webowej pusta etykieta) znów rysuje ją jako jedną linię.
+Długą linię, albo taką, która przecina cały diagram, można narysować jako parę małych opisanych kółek: jedno przy źródle, do którego wchodzi krótka linia, i drugie przy celu, z którego krótka linia wychodzi. Zaznacz linię i wybierz **Edycja > Rysuj jako łączniki…** (w aplikacji webowej **Connectors…** na karcie **Edit** wstążki). Wpisz etykietę wspólną dla obu kółek, na przykład `A`; okno podpowiada taką, której nie ma żaden inny łącznik w widoku. Widok dostaje `connector "A" a -> b`, a `route` tej linii w widoku znika, bo łączniki nie mają punktów załamania. Ponowny wybór polecenia zmienia etykietę. **Edycja > Rysuj jako linię** (w aplikacji webowej pusta etykieta) znów rysuje ją jako jedną linię.
 
 Łączniki należą do widoku: linia pozostaje bez zmian w modelu i w każdym innym widoku. Widok sekwencji rysuje kroki, a nie linie, więc nie rysuje łączników. Zob. [Łączniki](../dsl.md#łączniki).
 

@@ -1,0 +1,6 @@
+# AWS kinds from Add: the aws library's `use` comes with the first, a service is named after it,
+# and a group is added as one.
+add aws:dynamodb
+add aws:s3bucket
+add aws:region
+add aws:nosuchkind

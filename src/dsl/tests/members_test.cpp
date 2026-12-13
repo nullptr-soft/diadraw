@@ -190,13 +190,13 @@ TEST(Members, TheOldBpmnKeysShowTheFact) {
   EXPECT_EQ(element("bpmn.initiatingParticipantRef", "buyer"),
             "\"bpmn.initiatingParticipantRef\" is the initiator fact now: write initiator buyer");
   EXPECT_EQ(element("bpmn.triggeredByEvent", "true"),
-            "\"bpmn.triggeredByEvent\" is the kind now: write the sub-process as a bpmn.eventsubprocess");
+            "\"bpmn.triggeredByEvent\" is the kind now: write the sub-process as a bpmn:eventsubprocess");
   EXPECT_EQ(element("bpmn.default", "f2"),
             "\"bpmn.default\" is the default fact of the line it names now: write default true on that line");
   EXPECT_EQ(element("bpmn.type", "userTask"),
-            "\"bpmn.type\" is the element's kind now: write it as a bpmn.usertask");
+            "\"bpmn.type\" is the element's kind now: write it as a bpmn:usertask");
   EXPECT_EQ(element("bpmn.type", "bpmn:exclusiveGateway"),
-            "\"bpmn.type\" is the element's kind now: write it as a bpmn.exclusive");
+            "\"bpmn.type\" is the element's kind now: write it as a bpmn:exclusive");
   EXPECT_EQ(line("bpmn.condition", "ok"), "\"bpmn.condition\" is the condition fact now: write condition \"ok\"");
   EXPECT_EQ(line("bpmn.isDefault", "true"), "\"bpmn.isDefault\" is the default fact now: write default true");
   EXPECT_EQ(element("bpmn.isDefault", "true"),
@@ -207,104 +207,104 @@ TEST(Members, TheOldBpmnKeysShowTheFact) {
             "\"bpmn.associationDirection\" is the towards fact now: write towards target or towards both, or nothing "
             "for its default");
   EXPECT_EQ(line("bpmn.type", "messageFlow"),
-            "\"bpmn.type\" is the line's kind now: write the line as -[bpmn.messageflow]->");
+            "\"bpmn.type\" is the line's kind now: write the line as -[bpmn:messageflow]->");
   EXPECT_EQ(line("bpmn.type", "sequenceFlow"),
             "\"bpmn.type\" is the line's kind now, and a plain -> is a sequence flow: remove it");
   // On a bpmn kind without the fact, the attribute is kept as written, as the importer keeps it.
   auto bpmn = [](std::string_view decl) {
     return first_error("use \"bpmn@^1\" as bpmn\nmodel {\n  " + std::string(decl) + "\n}\n");
   };
-  EXPECT_EQ(bpmn("ah = bpmn.adhocsubprocess prop \"bpmn.triggeredByEvent\" \"true\""),
-            "\"bpmn.triggeredByEvent\" is the kind of a sub-process now, and a bpmn.adhocsubprocess is not one: "
+  EXPECT_EQ(bpmn("ah = bpmn:adhocsubprocess prop \"bpmn.triggeredByEvent\" \"true\""),
+            "\"bpmn.triggeredByEvent\" is the kind of a sub-process now, and a bpmn:adhocsubprocess is not one: "
             "keep the attribute as prop \"bpmn.attr.triggeredByEvent\" \"true\"");
-  EXPECT_EQ(bpmn("t = bpmn.task prop \"bpmn.triggeredByEvent\" \"false\""),
-            "\"bpmn.triggeredByEvent\" is the kind of a sub-process now, and a bpmn.task is not one: remove it");
-  EXPECT_EQ(bpmn("es = bpmn.eventsubprocess prop \"bpmn.triggeredByEvent\" \"true\""),
-            "\"bpmn.triggeredByEvent\" is the kind now, and this is a bpmn.eventsubprocess: remove it");
+  EXPECT_EQ(bpmn("t = bpmn:task prop \"bpmn.triggeredByEvent\" \"false\""),
+            "\"bpmn.triggeredByEvent\" is the kind of a sub-process now, and a bpmn:task is not one: remove it");
+  EXPECT_EQ(bpmn("es = bpmn:eventsubprocess prop \"bpmn.triggeredByEvent\" \"true\""),
+            "\"bpmn.triggeredByEvent\" is the kind now, and this is a bpmn:eventsubprocess: remove it");
   // An attribute the type does not have, or a key that was never one, is removed.
-  EXPECT_EQ(bpmn("g = bpmn.exclusive prop \"bpmn.isForCompensation\" \"true\""),
-            "\"bpmn.isForCompensation\" is the compensation fact now, and a bpmn.exclusive has none: remove it");
-  EXPECT_EQ(bpmn("g = bpmn.exclusive prop \"bpmn.loop\" \"standard\""),
-            "\"bpmn.loop\" is the loop fact now, and a bpmn.exclusive has none: remove it");
+  EXPECT_EQ(bpmn("g = bpmn:exclusive prop \"bpmn.isForCompensation\" \"true\""),
+            "\"bpmn.isForCompensation\" is the compensation fact now, and a bpmn:exclusive has none: remove it");
+  EXPECT_EQ(bpmn("g = bpmn:exclusive prop \"bpmn.loop\" \"standard\""),
+            "\"bpmn.loop\" is the loop fact now, and a bpmn:exclusive has none: remove it");
   // A kept attribute is no second spelling of a fact the kind has.
-  EXPECT_EQ(bpmn("u = bpmn.usertask prop \"bpmn.attr.isForCompensation\" \"true\""),
+  EXPECT_EQ(bpmn("u = bpmn:usertask prop \"bpmn.attr.isForCompensation\" \"true\""),
             "\"bpmn.attr.isForCompensation\" is the compensation fact now: write compensation true");
-  EXPECT_EQ(bpmn("s = bpmn.start prop \"bpmn.attr.isInterrupting\" \"true\""),
+  EXPECT_EQ(bpmn("s = bpmn:start prop \"bpmn.attr.isInterrupting\" \"true\""),
             "\"bpmn.attr.isInterrupting\" is the interrupting fact now, and this is its default: remove it");
-  EXPECT_EQ(bpmn("ah = bpmn.adhocsubprocess prop \"bpmn.attr.triggeredByEvent\" \"true\""), "");
+  EXPECT_EQ(bpmn("ah = bpmn:adhocsubprocess prop \"bpmn.attr.triggeredByEvent\" \"true\""), "");
   // Only where the kind's facts say the attribute on its BPMN type, the rule the export follows.
-  EXPECT_EQ(bpmn("s = bpmn.start prop \"bpmn.attr.cancelActivity\" \"false\""), "");
-  EXPECT_EQ(bpmn("u = bpmn.usertask prop \"bpmn.attr.loopType\" \"Standard\""), "");
-  EXPECT_EQ(bpmn("g = bpmn.exclusive prop \"bpmn.attr.default\" \"f9\""),
+  EXPECT_EQ(bpmn("s = bpmn:start prop \"bpmn.attr.cancelActivity\" \"false\""), "");
+  EXPECT_EQ(bpmn("u = bpmn:usertask prop \"bpmn.attr.loopType\" \"Standard\""), "");
+  EXPECT_EQ(bpmn("g = bpmn:exclusive prop \"bpmn.attr.default\" \"f9\""),
             "\"bpmn.attr.default\" is the default fact of the line it names now: write default true on that line");
-  EXPECT_EQ(bpmn("n = bpmn.annotation\n  t = bpmn.task\n  n -[bpmn.association]-> t prop "
+  EXPECT_EQ(bpmn("n = bpmn:annotation\n  t = bpmn:task\n  n -[bpmn:association]-> t prop "
                  "\"bpmn.attr.associationDirection\" \"Both\""),
             "\"bpmn.attr.associationDirection\" is the towards fact now: write towards both");
   // What the export writes itself is not kept.
-  EXPECT_EQ(bpmn("g = bpmn.exclusive prop \"bpmn.attr.name\" \"N\""),
-            "\"bpmn.attr.name\" is what the BPMN export writes itself: write it as the name: g = bpmn.exclusive "
+  EXPECT_EQ(bpmn("g = bpmn:exclusive prop \"bpmn.attr.name\" \"N\""),
+            "\"bpmn.attr.name\" is what the BPMN export writes itself: write it as the name: g = bpmn:exclusive "
             "\"N\"");
-  EXPECT_EQ(bpmn("a = bpmn.annotation\n  b = bpmn.task\n  a -[bpmn.association]-> b prop \"bpmn.attr.name\" \"N\""),
+  EXPECT_EQ(bpmn("a = bpmn:annotation\n  b = bpmn:task\n  a -[bpmn:association]-> b prop \"bpmn.attr.name\" \"N\""),
             "\"bpmn.attr.name\" is what the BPMN export writes itself: write it as the line's label");
   // A plain line's type comes from its ends at export (a data association has no name).
-  EXPECT_EQ(bpmn("a = bpmn.task\n  b = bpmn.task\n  a -> b prop \"bpmn.attr.name\" \"N\""),
+  EXPECT_EQ(bpmn("a = bpmn:task\n  b = bpmn:task\n  a -> b prop \"bpmn.attr.name\" \"N\""),
             "\"bpmn.attr.name\" is what the BPMN export writes itself: remove it");
   // Where the export reads the key for something else, the kept spelling.
-  EXPECT_EQ(bpmn("t = bpmn.task \"T\" prop \"bpmn.isExecutable\" \"true\""),
+  EXPECT_EQ(bpmn("t = bpmn:task \"T\" prop \"bpmn.isExecutable\" \"true\""),
             "\"bpmn.isExecutable\" is read only on a pool, as its process's: write prop \"bpmn.attr.isExecutable\" "
             "\"true\"");
-  EXPECT_EQ(bpmn("c = bpmn.catch \"C\" trigger timer prop \"bpmn.messageRef\" \"Q2\""),
+  EXPECT_EQ(bpmn("c = bpmn:catch \"C\" trigger timer prop \"bpmn.messageRef\" \"Q2\""),
             "\"bpmn.messageRef\" is read only with a message trigger, as its definition's: write prop "
             "\"bpmn.attr.messageRef\" \"Q2\"");
-  EXPECT_EQ(bpmn("c = bpmn.catch \"C\" trigger message prop \"bpmn.messageRef\" \"Q2\""), "");
+  EXPECT_EQ(bpmn("c = bpmn:catch \"C\" trigger message prop \"bpmn.messageRef\" \"Q2\""), "");
   // As the export reads triggers: a multiple one combines a message unless its list says not.
-  EXPECT_EQ(bpmn("c = bpmn.catch \"C\" trigger multiple prop \"bpmn.messageRef\" \"Q2\""), "");
-  EXPECT_EQ(bpmn("c = bpmn.catch \"C\" trigger multiple prop \"bpmn.triggers\" \"signal,timer\" prop "
+  EXPECT_EQ(bpmn("c = bpmn:catch \"C\" trigger multiple prop \"bpmn.messageRef\" \"Q2\""), "");
+  EXPECT_EQ(bpmn("c = bpmn:catch \"C\" trigger multiple prop \"bpmn.triggers\" \"signal,timer\" prop "
                  "\"bpmn.messageRef\" \"Q2\""),
             "\"bpmn.messageRef\" is read only with a message trigger, as its definition's: write prop "
             "\"bpmn.attr.messageRef\" \"Q2\"");
-  EXPECT_EQ(bpmn("c = bpmn.catch \"C\" trigger timer prop \"bpmn.triggers\" \"message,timer\" prop "
+  EXPECT_EQ(bpmn("c = bpmn:catch \"C\" trigger timer prop \"bpmn.triggers\" \"message,timer\" prop "
                  "\"bpmn.messageRef\" \"Q2\""),
             "\"bpmn.messageRef\" is read only with a message trigger, as its definition's: write prop "
             "\"bpmn.attr.messageRef\" \"Q2\"");
-  EXPECT_EQ(bpmn("c = bpmn.catch \"C\" prop \"bpmn.messageRef\" \"Q2\""),
+  EXPECT_EQ(bpmn("c = bpmn:catch \"C\" prop \"bpmn.messageRef\" \"Q2\""),
             "\"bpmn.messageRef\" is read only with a message trigger, as its definition's: write trigger "
             "message, or prop \"bpmn.attr.messageRef\" \"Q2\"");
-  EXPECT_EQ(bpmn("c = bpmn.end \"C\" trigger none prop \"bpmn.messageRef\" \"Q2\""),
+  EXPECT_EQ(bpmn("c = bpmn:end \"C\" trigger none prop \"bpmn.messageRef\" \"Q2\""),
             "\"bpmn.messageRef\" is read only with a message trigger, as its definition's: write trigger "
             "message, or prop \"bpmn.attr.messageRef\" \"Q2\"");
   EXPECT_EQ(bpmn("e = end \"E\" prop \"bpmn.messageRef\" \"Q2\""),
             "\"bpmn.messageRef\" is read only with a message trigger, as its definition's: write prop "
             "\"bpmn.attr.messageRef\" \"Q2\"");
-  EXPECT_EQ(bpmn("c = bpmn.catch \"C\" trigger parallelmultiple prop \"bpmn.triggers\" \"signal,message\" prop "
+  EXPECT_EQ(bpmn("c = bpmn:catch \"C\" trigger parallelmultiple prop \"bpmn.triggers\" \"signal,message\" prop "
                  "\"bpmn.messageRef\" \"Q2\""),
             "");
-  EXPECT_EQ(bpmn("c = bpmn.catch \"C\" trigger multiple prop \"bpmn.triggers\" \"\" prop \"bpmn.messageRef\" \"Q2\""),
+  EXPECT_EQ(bpmn("c = bpmn:catch \"C\" trigger multiple prop \"bpmn.triggers\" \"\" prop \"bpmn.messageRef\" \"Q2\""),
             "");
-  EXPECT_EQ(bpmn("c = bpmn.catch \"C\" trigger timer trigger message prop \"bpmn.messageRef\" \"Q2\""),
+  EXPECT_EQ(bpmn("c = bpmn:catch \"C\" trigger timer trigger message prop \"bpmn.messageRef\" \"Q2\""),
             "\"bpmn.messageRef\" is read only with a message trigger, as its definition's: write prop "
             "\"bpmn.attr.messageRef\" \"Q2\"");
-  EXPECT_EQ(bpmn("a = bpmn.task\n  b = bpmn.task\n  a -> b prop \"bpmn.isExecutable\" \"true\""),
+  EXPECT_EQ(bpmn("a = bpmn:task\n  b = bpmn:task\n  a -> b prop \"bpmn.isExecutable\" \"true\""),
             "\"bpmn.isExecutable\" is read only on a pool, as its process's: write prop "
             "\"bpmn.attr.isExecutable\" \"true\"");
   EXPECT_EQ(bpmn("t = process prop \"bpmn.attr.id\" \"T1\""),
             "\"bpmn.attr.id\" is what the BPMN export writes itself: write prop \"bpmn.id\" \"T1\"");
   EXPECT_EQ(bpmn("t = process prop \"bpmn.id\" \"T0\" prop \"bpmn.attr.id\" \"T1\""),
             "\"bpmn.attr.id\" is what the BPMN export writes itself: remove it");
-  EXPECT_EQ(bpmn("g = bpmn.group \"G\" prop \"bpmn.attr.categoryValueRef\" \"CV1\""),
+  EXPECT_EQ(bpmn("g = bpmn:group \"G\" prop \"bpmn.attr.categoryValueRef\" \"CV1\""),
             "\"bpmn.attr.categoryValueRef\" is what the BPMN export writes itself: remove it");
   // On the other types a BPMN attribute is the import's `bpmn.<name>`, which the export writes
   // back out: one spelling.
-  EXPECT_EQ(bpmn("r = bpmn.receivetask \"Wait\" prop \"bpmn.attr.messageRef\" \"Msg\""),
+  EXPECT_EQ(bpmn("r = bpmn:receivetask \"Wait\" prop \"bpmn.attr.messageRef\" \"Msg\""),
             "\"bpmn.attr.messageRef\" is a BPMN attribute, which the BPMN import writes as prop "
             "\"bpmn.messageRef\": write prop \"bpmn.messageRef\" \"Msg\"");
-  EXPECT_EQ(bpmn("t = bpmn.task prop \"bpmn.calledElement\" \"A\" prop \"bpmn.attr.calledElement\" \"B\""),
+  EXPECT_EQ(bpmn("t = bpmn:task prop \"bpmn.calledElement\" \"A\" prop \"bpmn.attr.calledElement\" \"B\""),
             "\"bpmn.attr.calledElement\" is a BPMN attribute, which the BPMN import writes as prop "
             "\"bpmn.calledElement\": remove it");
-  EXPECT_EQ(bpmn("t = bpmn.task prop \"bpmn.attr.vendor\" \"V\" prop \"bpmn.attr.cancelActivity\" \"true\""), "");
+  EXPECT_EQ(bpmn("t = bpmn:task prop \"bpmn.attr.vendor\" \"V\" prop \"bpmn.attr.cancelActivity\" \"true\""), "");
   // Not where the export reads `bpmn.<name>` for something else, nor on a kind with no facts.
-  EXPECT_EQ(bpmn("e = bpmn.catch \"T\" trigger timer prop \"bpmn.attr.messageRef\" \"M1\""), "");
-  EXPECT_EQ(bpmn("t = bpmn.task prop \"bpmn.attr.isExecutable\" \"true\""), "");
+  EXPECT_EQ(bpmn("e = bpmn:catch \"T\" trigger timer prop \"bpmn.attr.messageRef\" \"M1\""), "");
+  EXPECT_EQ(bpmn("t = bpmn:task prop \"bpmn.attr.isExecutable\" \"true\""), "");
   EXPECT_EQ(bpmn("s = start \"S\" prop \"bpmn.attr.isInterrupting\" \"false\""), "");
   // A kind declared on a kind from no library is the type the export gives its base.
   EXPECT_EQ(first_error("kind mystart = start { }\nmodel {\n  e = mystart \"E\" prop "
@@ -313,47 +313,47 @@ TEST(Members, TheOldBpmnKeysShowTheFact) {
   EXPECT_EQ(first_error("kind box = group { }\nmodel {\n  g = box \"G\" prop \"bpmn.attr.categoryValueRef\" \"CV1\"\n}\n"),
             "\"bpmn.attr.categoryValueRef\" is what the BPMN export writes itself: remove it");
   // A name, a line's end or a group's categoryValueRef, whichever key holds it.
-  EXPECT_EQ(bpmn("g = bpmn.exclusive \"Other\" prop \"bpmn.attr.name\" \"N\""),
+  EXPECT_EQ(bpmn("g = bpmn:exclusive \"Other\" prop \"bpmn.attr.name\" \"N\""),
             "\"bpmn.attr.name\" is what the BPMN export writes itself: remove it");
-  EXPECT_EQ(bpmn("g = bpmn.group \"G\" prop \"bpmn.categoryValueRef\" \"CV1\""),
+  EXPECT_EQ(bpmn("g = bpmn:group \"G\" prop \"bpmn.categoryValueRef\" \"CV1\""),
             "\"bpmn.categoryValueRef\" is what the BPMN export writes itself: remove it");
   EXPECT_EQ(bpmn("g = group \"G\" prop \"bpmn.attr.categoryValueRef\" \"CV1\""),
             "\"bpmn.attr.categoryValueRef\" is what the BPMN export writes itself: remove it");
-  EXPECT_EQ(bpmn("a = bpmn.task\n  b = bpmn.task\n  a -> b prop \"bpmn.sourceRef\" \"zz\""),
+  EXPECT_EQ(bpmn("a = bpmn:task\n  b = bpmn:task\n  a -> b prop \"bpmn.sourceRef\" \"zz\""),
             "\"bpmn.sourceRef\" is what the BPMN export writes itself: remove it");
-  EXPECT_EQ(bpmn("d = bpmn.dataobject\n  t = bpmn.task\n  d -[bpmn.dataassociation]-> t prop \"bpmn.attr.name\" "
+  EXPECT_EQ(bpmn("d = bpmn:dataobject\n  t = bpmn:task\n  d -[bpmn:dataassociation]-> t prop \"bpmn.attr.name\" "
                  "\"DA\""),
             "\"bpmn.attr.name\" is what the BPMN export writes itself: remove it");
   // A message flow's message fact is the messageRef the export writes.
-  EXPECT_EQ(bpmn("p = bpmn.pool { a = bpmn.task }\n  q = bpmn.pool { b = bpmn.task }\n  m = bpmn.message\n  "
-                 "p.a -[bpmn.messageflow]-> q.b message m prop \"bpmn.attr.messageRef\" \"M9\""),
+  EXPECT_EQ(bpmn("p = bpmn:pool { a = bpmn:task }\n  q = bpmn:pool { b = bpmn:task }\n  m = bpmn:message\n  "
+                 "p.a -[bpmn:messageflow]-> q.b message m prop \"bpmn.attr.messageRef\" \"M9\""),
             "\"bpmn.attr.messageRef\" is what the BPMN export writes itself: remove it");
-  EXPECT_EQ(bpmn("p = bpmn.pool { a = bpmn.task }\n  q = bpmn.pool { b = bpmn.task }\n  m = bpmn.message\n  "
-                 "p.a -[bpmn.messageflow]-> q.b message m prop \"bpmn.messageRef\" \"M9\""),
+  EXPECT_EQ(bpmn("p = bpmn:pool { a = bpmn:task }\n  q = bpmn:pool { b = bpmn:task }\n  m = bpmn:message\n  "
+                 "p.a -[bpmn:messageflow]-> q.b message m prop \"bpmn.messageRef\" \"M9\""),
             "\"bpmn.messageRef\" is what the message fact says: remove it");
-  EXPECT_EQ(bpmn("c = bpmn.callactivity calls usertask prop \"bpmn.attr.calledElement\" \"Other\""),
+  EXPECT_EQ(bpmn("c = bpmn:callactivity calls usertask prop \"bpmn.attr.calledElement\" \"Other\""),
             "\"bpmn.attr.calledElement\" is what the BPMN export writes itself: write prop \"bpmn.calledElement\" "
             "\"Other\"");
   // The BPMN type is the one `bpmn.element` names, as the export reads it.
-  EXPECT_EQ(bpmn("d = bpmn.dataobject prop \"bpmn.element\" \"dataObject\" prop \"bpmn.attr.isCollection\" \"true\""),
+  EXPECT_EQ(bpmn("d = bpmn:dataobject prop \"bpmn.element\" \"dataObject\" prop \"bpmn.attr.isCollection\" \"true\""),
             "\"bpmn.attr.isCollection\" is the collection fact now: write collection true");
-  EXPECT_EQ(bpmn("d = bpmn.dataobject prop \"bpmn.attr.isCollection\" \"true\""), "");
+  EXPECT_EQ(bpmn("d = bpmn:dataobject prop \"bpmn.attr.isCollection\" \"true\""), "");
   EXPECT_EQ(bpmn("a = process\n  b = process\n  a -> b prop \"bpmn.attr.sourceRef\" \"zz\""),
             "\"bpmn.attr.sourceRef\" is what the BPMN export writes itself: remove it");
-  EXPECT_EQ(bpmn("a = bpmn.task\n  b = bpmn.task\n  a -> b prop \"bpmn.attr.targetRef\" \"zz\""),
+  EXPECT_EQ(bpmn("a = bpmn:task\n  b = bpmn:task\n  a -> b prop \"bpmn.attr.targetRef\" \"zz\""),
             "\"bpmn.attr.targetRef\" is what the BPMN export writes itself: remove it");
-  EXPECT_EQ(first_error("use \"bpmn@^1\" as flow\nmodel {\n  s = flow.subprocess prop \"bpmn.triggeredByEvent\" "
+  EXPECT_EQ(first_error("use \"bpmn@^1\" as flow\nmodel {\n  s = flow:subprocess prop \"bpmn.triggeredByEvent\" "
                         "\"true\"\n}\n"),
-            "\"bpmn.triggeredByEvent\" is the kind now: write the sub-process as a flow.eventsubprocess");
+            "\"bpmn.triggeredByEvent\" is the kind now: write the sub-process as a flow:eventsubprocess");
   // The messages name the kind as the document's alias does, through a declared kind too.
-  EXPECT_EQ(first_error("use \"bpmn@^1\" as flow\nkind gate = flow.exclusive { }\nmodel {\n  g = gate prop "
+  EXPECT_EQ(first_error("use \"bpmn@^1\" as flow\nkind gate = flow:exclusive { }\nmodel {\n  g = gate prop "
                         "\"bpmn.instantiate\" \"true\"\n}\n"),
-            "\"bpmn.instantiate\" is the instantiate fact now, and a flow.exclusive has none: remove it");
-  EXPECT_EQ(bpmn("s = bpmn.subprocess prop \"bpmn.triggeredByEvent\" \"true\""),
-            "\"bpmn.triggeredByEvent\" is the kind now: write the sub-process as a bpmn.eventsubprocess");
-  EXPECT_EQ(bpmn("u = bpmn.usertask prop \"bpmn.isForCompensation\" \"true\""),
+            "\"bpmn.instantiate\" is the instantiate fact now, and a flow:exclusive has none: remove it");
+  EXPECT_EQ(bpmn("s = bpmn:subprocess prop \"bpmn.triggeredByEvent\" \"true\""),
+            "\"bpmn.triggeredByEvent\" is the kind now: write the sub-process as a bpmn:eventsubprocess");
+  EXPECT_EQ(bpmn("u = bpmn:usertask prop \"bpmn.isForCompensation\" \"true\""),
             "\"bpmn.isForCompensation\" is the compensation fact now: write compensation true");
-  EXPECT_EQ(bpmn("r = bpmn.receivetask prop \"bpmn.instantiate\" \"true\""),
+  EXPECT_EQ(bpmn("r = bpmn:receivetask prop \"bpmn.instantiate\" \"true\""),
             "\"bpmn.instantiate\" is the instantiate fact now: write instantiate true");
   // What a trigger names is not a fact yet: a conditional event's condition stays a property.
   EXPECT_EQ(first_error("model {\n  e = event prop \"bpmn.condition\" \"stock < 10\"\n}\n"), "");
@@ -379,18 +379,18 @@ TEST(Members, EveryRetiredBpmnKeyIsAnError) {
 
 // A bpmn.element the kind cannot be is a warning: the export writes the kind's own type.
 TEST(Members, ABpmnElementTheKindCannotBeIsAWarning) {
-  auto r = parse("use \"bpmn@^1\" as bpmn\nmodel {\n  t = bpmn.throw prop \"bpmn.element\" \"userTask\"\n"
-                 "  i = bpmn.throw prop \"bpmn.element\" \"implicitThrowEvent\"\n"
-                 "  e = bpmn.throw prop \"bpmn.element\" \"\"\n"
+  auto r = parse("use \"bpmn@^1\" as bpmn\nmodel {\n  t = bpmn:throw prop \"bpmn.element\" \"userTask\"\n"
+                 "  i = bpmn:throw prop \"bpmn.element\" \"implicitThrowEvent\"\n"
+                 "  e = bpmn:throw prop \"bpmn.element\" \"\"\n"
                  "  s = process prop \"bpmn.element\" \"userTask\"\n}\n");
   ASSERT_EQ(r.diagnostics.size(), 2u);
   EXPECT_EQ(r.diagnostics[0].severity, Severity::Warning);
   EXPECT_EQ(r.diagnostics[0].message,
-            "\"bpmn.element\" says a userTask, which a bpmn.throw is not: the BPMN export writes "
+            "\"bpmn.element\" says a userTask, which a bpmn:throw is not: the BPMN export writes "
             "intermediateThrowEvent; remove it");
   EXPECT_EQ(r.diagnostics[1].severity, Severity::Warning);
   EXPECT_EQ(r.diagnostics[1].message,
-            "\"bpmn.element\" is read only on a kind of the bpmn library: write s as a bpmn.usertask");
+            "\"bpmn.element\" is read only on a kind of the bpmn library: write s as a bpmn:usertask");
 }
 
 TEST(Members, OnNamesAnotherElementThatExists) {

@@ -3,51 +3,51 @@
 use "er@^1"
 
 model {
-  employee = er.entity "Employee" {
-    ssn = er.attribute "SSN" key true
-    name = er.attribute "Name" {
-      first = er.attribute "First"
-      last = er.attribute "Last"
+  employee = er:entity "Employee" {
+    ssn = er:attribute "SSN" key true
+    name = er:attribute "Name" {
+      first = er:attribute "First"
+      last = er:attribute "Last"
     }
-    phones = er.attribute "Phones" multivalued true
-    age = er.attribute "Age" derived true
-    dept_id = er.attribute foreign true optional true
+    phones = er:attribute "Phones" multivalued true
+    age = er:attribute "Age" derived true
+    dept_id = er:attribute foreign true optional true
   }
-  dept = er.entity "Department" {
-    number = er.attribute "Number" key true
-    dname = er.attribute "Name"
+  dept = er:entity "Department" {
+    number = er:attribute "Number" key true
+    dname = er:attribute "Name"
   }
-  dependent = er.entity "Dependent" {
-    dname = er.attribute "Name" partial true
+  dependent = er:entity "Dependent" {
+    dname = er:attribute "Name" partial true
   }
-  project = er.entity "Project" {
-    pnum = er.attribute "Number" key true
+  project = er:entity "Project" {
+    pnum = er:attribute "Number" key true
   }
-  works = er.relationship "Works on" {
-    hours = er.attribute "Hours"
+  works = er:relationship "Works on" {
+    hours = er:attribute "Hours"
   }
-  employs = dept -[er.relates]-> employee "employs"
+  employs = dept -[er:relates]-> employee "employs"
     source multiplicity "1"
     target multiplicity "0..*"
-  manages = employee -[er.relates]-> dept "manages"
+  manages = employee -[er:relates]-> dept "manages"
     source multiplicity "0..1"
     target multiplicity "1"
-  has = employee -[er.relates]-> dependent "has" identifying true
+  has = employee -[er:relates]-> dependent "has" identifying true
     source multiplicity "1"
     target multiplicity "1..*"
-  employee -[er.participates]-> works
+  employee -[er:participates]-> works
     source multiplicity "N"
     target multiplicity "1..*"
-  project -[er.participates]-> works
+  project -[er:participates]-> works
     source multiplicity "M"
     target multiplicity "0..*"
 
-  human = er.entity "Person"
-  kinds = er.category "kind" complete true
-  student = er.entity "Student"
-  staff = er.entity "Staff"
-  student -[er.subtype]-> human in kinds
-  staff -[er.subtype]-> human in kinds
+  human = er:entity "Person"
+  kinds = er:category "kind" complete true
+  student = er:entity "Student"
+  staff = er:entity "Staff"
+  student -[er:subtype]-> human in kinds
+  staff -[er:subtype]-> human in kinds
 }
 
 view crows_foot {
@@ -56,15 +56,15 @@ view crows_foot {
 
 view chen {
   include *
-  notation er.chen
+  notation er:chen
 }
 
 view idef1x {
   include *
-  notation er.idef1x
+  notation er:idef1x
 }
 
 view barker {
   include *
-  notation er.barker
+  notation er:barker
 }

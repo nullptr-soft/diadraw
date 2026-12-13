@@ -1,0 +1,641 @@
+{
+  "comment": "What each Google Cloud icon file of PlantUML's gcp2026 and gcp1 sets is in the gcp library: a product's kind id, or, for a category icon or a retired product, gcp:product's category (and the retired product's name). Products come from the design's catalog; retired products are placed by hand. tools/gen/gcp_import_names.mjs reads it.",
+  "gcp2026": {
+    "AIHub": "aihub",
+    "AIHypercomputer": "aihypercomputer",
+    "AIMachineLearning": {
+      "category": "aiml"
+    },
+    "AIPlatform": "aiplatform",
+    "AIPlatformUnified": "aiplatformunified",
+    "API": {
+      "category": "integrationservices",
+      "label": "API"
+    },
+    "APIAnalytics": "apianalytics",
+    "APIMonetization": {
+      "category": "integrationservices",
+      "label": "API Monetization"
+    },
+    "AccessContextManager": "accesscontextmanager",
+    "Administration": {
+      "category": "managementtools",
+      "label": "Administration"
+    },
+    "AdvancedAgentModeling": "advancedagentmodeling",
+    "AdvancedSolutionsLab": {
+      "category": "aiml",
+      "label": "Advanced Solutions Lab"
+    },
+    "AgentAssist": "agentassist",
+    "Agents": {
+      "category": "agents"
+    },
+    "AlloyDB": "alloydb",
+    "AnalyticsHub": "analyticshub",
+    "Anthos": "anthos",
+    "AnthosConfigManagement": {
+      "category": "hybridmulticloud",
+      "label": "Anthos Config Management"
+    },
+    "AnthosServiceMesh": "servicemesh",
+    "Apigee": "apigee",
+    "ApigeeAPIPlatform": "apigee",
+    "ApigeeSense": {
+      "category": "integrationservices",
+      "label": "Apigee Sense"
+    },
+    "AppEngine": "appengine",
+    "ArtifactRegistry": "artifactregistry",
+    "AssetInventory": "assetinventory",
+    "AssuredWorkloads": "assuredworkloads",
+    "Automl": "automl",
+    "AutomlNaturalLanguage": "automlnaturallanguage",
+    "AutomlTables": "automltables",
+    "AutomlTranslation": "automltranslation",
+    "AutomlVideoIntelligence": "automlvideointelligence",
+    "AutomlVision": "automlvision",
+    "BareMetalSolutions": "baremetalsolution",
+    "Batch": "batch",
+    "Beyondcorp": "beyondcorp",
+    "BigQuery": "bigquery",
+    "Bigtable": "bigtable",
+    "Billing": {
+      "category": "managementtools",
+      "label": "Billing"
+    },
+    "BinaryAuthorization": "binaryauthorization",
+    "BusinessIntelligence": {
+      "category": "businessintelligence"
+    },
+    "Catalog": {
+      "category": "managementtools",
+      "label": "Catalog"
+    },
+    "CertificateAuthorityService": "certificateauthorityservice",
+    "CertificateManager": "certificatemanager",
+    "CloudAPIGateway": "cloudapigateway",
+    "CloudAPIs": "cloudapis",
+    "CloudArmor": "cloudarmor",
+    "CloudAssetInventory": "cloudassetinventory",
+    "CloudAuditLogs": "cloudauditlogs",
+    "CloudBuild": "cloudbuild",
+    "CloudCDN": "cloudcdn",
+    "CloudCode": "cloudcode",
+    "CloudComposer": "cloudcomposer",
+    "CloudDNS": "clouddns",
+    "CloudDataFusion": "clouddatafusion",
+    "CloudDeploy": "clouddeploy",
+    "CloudDeploymentManager": "clouddeploymentmanager",
+    "CloudDomains": "clouddomains",
+    "CloudEKM": "cloudexternalkeymanager",
+    "CloudEndpoints": "cloudendpoints",
+    "CloudExternalIPAddresses": {
+      "category": "networking",
+      "label": "Cloud External IP Addresses"
+    },
+    "CloudFirewallRules": "cloudfirewallrules",
+    "CloudForMarketing": {
+      "category": "other",
+      "label": "Cloud for Marketing"
+    },
+    "CloudFunctions": "cloudfunctions",
+    "CloudGPU": "cloudgpu",
+    "CloudGeneric": {
+      "category": "other",
+      "label": "Cloud Generic"
+    },
+    "CloudHSM": "cloudhsm",
+    "CloudHealthcareAPI": "cloudhealthcareapi",
+    "CloudHealthcareMarketplace": {
+      "category": "marketplace",
+      "label": "Cloud Healthcare Marketplace"
+    },
+    "CloudIDS": "cloudids",
+    "CloudInferenceAPI": {
+      "category": "aiml",
+      "label": "Cloud Inference API"
+    },
+    "CloudInterconnect": "cloudinterconnect",
+    "CloudJobsAPI": {
+      "category": "aiml",
+      "label": "Cloud Jobs API"
+    },
+    "CloudLoadBalancing": "cloudloadbalancing",
+    "CloudLogging": "cloudlogging",
+    "CloudMediaEdge": {
+      "category": "mediaservices",
+      "label": "Cloud Media Edge"
+    },
+    "CloudMonitoring": "cloudmonitoring",
+    "CloudNAT": "cloudnat",
+    "CloudNaturalLanguageAPI": "cloudnaturallanguageapi",
+    "CloudNetwork": "cloudnetwork",
+    "CloudOps": "observability",
+    "CloudOptimizationAI": "cloudoptimizationai",
+    "CloudOptimizationAIFleetRoutingAPI": "fleetrouting",
+    "CloudRouter": "cloudrouter",
+    "CloudRoutes": "routes",
+    "CloudRun": "cloudrun",
+    "CloudRunForAnthos": {
+      "category": "serverless",
+      "label": "Cloud Run for Anthos"
+    },
+    "CloudSQL": "cloudsql",
+    "CloudScheduler": "cloudscheduler",
+    "CloudSecurityScanner": "cloudsecurityscanner",
+    "CloudShell": "cloudshell",
+    "CloudSpanner": "spanner",
+    "CloudStorage": "cloudstorage",
+    "CloudTPU": "cloudtpu",
+    "CloudTasks": "cloudtasks",
+    "CloudTestLab": {
+      "category": "developertools",
+      "label": "Cloud Test Lab"
+    },
+    "CloudTranslationAPI": "cloudtranslationapi",
+    "CloudVPN": "cloudvpn",
+    "CloudVisionAPI": "cloudvisionapi",
+    "Collaboration": {
+      "category": "collaboration"
+    },
+    "Compute": {
+      "category": "compute"
+    },
+    "ComputeEngine": "computeengine",
+    "ConfigurationManagement": "osconfigmanagement",
+    "ConnectivityTest": "connectivitytest",
+    "Connectors": "connectors",
+    "ContactCenterAI": "contactcenterasaservice",
+    "ContainerOptimizedOS": "containeroptimizedos",
+    "ContainerRegistry": "containerregistry",
+    "Containers": {
+      "category": "containers"
+    },
+    "DataAnalytics": {
+      "category": "dataanalytics"
+    },
+    "DataCatalog": "datacatalog",
+    "DataLabeling": "datalabeling",
+    "DataLayers": "datalayers",
+    "DataLossPreventionAPI": "datalosspreventionapi",
+    "DataQnA": {
+      "category": "dataanalytics",
+      "label": "Data QnA"
+    },
+    "DataStudio": "lookerstudio",
+    "DataTransfer": "datatransfer",
+    "DatabaseMigrationService": "databasemigrationservice",
+    "Databases": {
+      "category": "databases"
+    },
+    "Dataflow": "dataflow",
+    "Datalab": {
+      "category": "dataanalytics",
+      "label": "Datalab"
+    },
+    "Dataplex": "dataplex",
+    "Datapol": "datapol",
+    "Dataprep": "dataprep",
+    "Dataproc": "dataproc",
+    "DataprocMetastore": "dataprocmetastore",
+    "Datashare": "datashare",
+    "Datastore": "datastore",
+    "Datastream": "datastream",
+    "Debugger": {
+      "category": "observability",
+      "label": "Debugger"
+    },
+    "DevOps": {
+      "category": "devops"
+    },
+    "DeveloperPortal": "developerportal",
+    "DeveloperTools": {
+      "category": "developertools"
+    },
+    "Dialogflow": "dialogflowes",
+    "DialogflowCx": "dialogflowes",
+    "DialogflowInsights": {
+      "category": "aiml",
+      "label": "Dialogflow Insights"
+    },
+    "DistributedCloud": "distributedcloud",
+    "DocumentAI": "documentai",
+    "EarlyAccessCenter": {
+      "category": "managementtools",
+      "label": "Early Access Center"
+    },
+    "ErrorReporting": "errorreporting",
+    "Eventarc": "eventarc",
+    "Filestore": "filestore",
+    "FinancialServicesMarketplace": {
+      "category": "marketplace",
+      "label": "Financial Services Marketplace"
+    },
+    "Firestore": "firestore",
+    "FleetEngine": {
+      "category": "mapsgeospatial",
+      "label": "Fleet Engine"
+    },
+    "FreeTrial": {
+      "category": "managementtools",
+      "label": "Free Trial"
+    },
+    "GCESystemsManagement": "gcesystemsmanagement",
+    "GKE": "gke",
+    "GKEOnPrem": {
+      "category": "containers",
+      "label": "GKE On-Prem"
+    },
+    "GameServers": {
+      "category": "containers",
+      "label": "Game Servers"
+    },
+    "Genomics": "genomics",
+    "GoogleCloudMarketplace": "marketplace",
+    "GoogleKubernetesEngine": "gke",
+    "GoogleMapsPlatform": "mapsplatform",
+    "HealthcareNLPAPI": "healthcarenlpapi",
+    "Home": {
+      "category": "other",
+      "label": "Home"
+    },
+    "HybridAndMulticloud": {
+      "category": "hybridmulticloud"
+    },
+    "Hyperdisk": "hyperdisk",
+    "IdentityAndAccessManagement": "iam",
+    "IdentityAwareProxy": "identityawareproxy",
+    "IdentityPlatform": "identityplatform",
+    "IntegrationServices": {
+      "category": "integrationservices"
+    },
+    "IoTCore": {
+      "category": "other",
+      "label": "IoT Core"
+    },
+    "IoTEdge": {
+      "category": "other",
+      "label": "IoT Edge"
+    },
+    "KeyAccessJustifications": "keyaccessjustifications",
+    "KeyManagementService": "kms",
+    "Kuberun": {
+      "category": "serverless",
+      "label": "KubeRun"
+    },
+    "Launcher": "marketplace",
+    "LocalSSD": "localssd",
+    "Looker": "looker",
+    "ManagedServiceForMicrosoftActiveDirectory": "managedad",
+    "ManagementTools": {
+      "category": "managementtools"
+    },
+    "Mandiant": "mandiant",
+    "MapsAndGeospatial": {
+      "category": "mapsgeospatial"
+    },
+    "Marketplace": "marketplace",
+    "MediaServices": {
+      "category": "mediaservices"
+    },
+    "MediaTranslationAPI": "mediatranslationapi",
+    "Memorystore": "memorystore",
+    "MigrateForAnthos": "migratetocontainers",
+    "MigrateForComputeEngine": "migrateforcomputeengine",
+    "Migration": {
+      "category": "migration"
+    },
+    "MixedReality": {
+      "category": "mixedreality"
+    },
+    "MyCloud": {
+      "category": "other",
+      "label": "My Cloud"
+    },
+    "NetworkConnectivityCenter": "networkconnectivitycenter",
+    "NetworkIntelligenceCenter": "networkintelligencecenter",
+    "NetworkSecurity": "networksecurity",
+    "NetworkTiers": "networktiers",
+    "NetworkTopology": "networktopology",
+    "Networking": {
+      "category": "networking"
+    },
+    "OSConfigurationManagement": "osconfigmanagement",
+    "OSInventoryManagement": "osinventorymanagement",
+    "OSPatchManagement": "ospatchmanagement",
+    "Observability": "observability",
+    "Onboarding": {
+      "category": "managementtools",
+      "label": "Onboarding"
+    },
+    "Operations": {
+      "category": "operations"
+    },
+    "PartnerInterconnect": "partnerinterconnect",
+    "PartnerPortal": {
+      "category": "marketplace",
+      "label": "Partner Portal"
+    },
+    "PerformanceDashboard": "performancedashboard",
+    "Permissions": {
+      "category": "securityidentity",
+      "label": "Permissions"
+    },
+    "PersistentDisk": "persistentdisk",
+    "PhishingProtection": "phishingprotection",
+    "PolicyAnalyzer": "policyanalyzer",
+    "PremiumNetworkTier": "premiumnetworktier",
+    "PrivateConnectivity": "privateconnectivity",
+    "PrivateServiceConnect": "privateserviceconnect",
+    "ProducerPortal": "producerportal",
+    "Profiler": "profiler",
+    "Project": {
+      "category": "managementtools",
+      "label": "Project"
+    },
+    "Pubsub": "pubsub",
+    "QuantumEngine": {
+      "category": "compute",
+      "label": "Quantum Engine"
+    },
+    "Quotas": {
+      "category": "managementtools",
+      "label": "Quotas"
+    },
+    "RealWorldInsights": {
+      "category": "mapsgeospatial",
+      "label": "Real World Insights"
+    },
+    "RecommendationsAI": "recommendationsai",
+    "ReleaseNotes": {
+      "category": "other",
+      "label": "Release Notes"
+    },
+    "RetailAPI": {
+      "category": "aiml",
+      "label": "Retail API"
+    },
+    "RiskManager": "riskmanager",
+    "RuntimeConfig": "runtimeconfig",
+    "SecretManager": "secretmanager",
+    "Security": {
+      "category": "securityidentity",
+      "label": "Security"
+    },
+    "SecurityCommandCenter": "securitycommandcenter",
+    "SecurityHealthAdvisor": {
+      "category": "securityidentity",
+      "label": "Security Health Advisor"
+    },
+    "SecurityIdentity": {
+      "category": "securityidentity"
+    },
+    "SecurityKeyEnforcement": "securitykeyenforcement",
+    "SecurityOperations": "secops",
+    "ServerlessComputing": {
+      "category": "serverless"
+    },
+    "ServiceDiscovery": {
+      "category": "networking",
+      "label": "Service Discovery"
+    },
+    "SpeechToText": "speechtotext",
+    "Stackdriver": "observability",
+    "StandardNetworkTier": {
+      "category": "networking",
+      "label": "Standard Network Tier"
+    },
+    "Storage": {
+      "category": "storage"
+    },
+    "StreamSuite": {
+      "category": "mediaservices",
+      "label": "Stream Suite"
+    },
+    "Support": {
+      "category": "managementtools",
+      "label": "Support"
+    },
+    "TensorflowEnterprise": "tensorflowenterprise",
+    "TextToSpeech": "texttospeech",
+    "ThreatIntelligence": "threatintelligence",
+    "ToolsForPowershell": "toolsforpowershell",
+    "Trace": "trace",
+    "TrafficDirector": {
+      "category": "networking",
+      "label": "Traffic Director"
+    },
+    "Transfer": {
+      "category": "migration",
+      "label": "Transfer"
+    },
+    "TransferAppliance": "transferappliance",
+    "UserPreferences": {
+      "category": "managementtools",
+      "label": "User Preferences"
+    },
+    "VMwareEngine": "vmwareengine",
+    "VertexAI": "vertexai",
+    "VideoIntelligenceAPI": {
+      "category": "aiml",
+      "label": "Video Intelligence API"
+    },
+    "VirtualPrivateCloud": "vpc",
+    "VisualInspection": "visualinspectionai",
+    "Web3": {
+      "category": "web3"
+    },
+    "WebAndMobile": {
+      "category": "webmobile"
+    },
+    "WebRisk": "webrisk",
+    "WebSecurityScanner": "websecurityscanner",
+    "Workflows": "workflows",
+    "WorkloadIdentityPool": "workloadidentityfederation"
+  },
+  "gcp1": {
+    "AI_Hub": "aihub",
+    "AI_Platform": "aiplatform",
+    "AI_Platform_Data_Labeling_Service": "datalabeling",
+    "Advanced_Solutions_Lab": {
+      "category": "aiml",
+      "label": "Advanced Solutions Lab"
+    },
+    "AutoML_Natural_Language": "automlnaturallanguage",
+    "AutoML_Tables": "automltables",
+    "AutoML_Translation": "automltranslation",
+    "AutoML_Video_Intelligence": "automlvideointelligence",
+    "AutoML_Vision": "automlvision",
+    "Cloud_AutoML": "automl",
+    "Cloud_Inference_API": {
+      "category": "aiml",
+      "label": "Cloud Inference API"
+    },
+    "Cloud_Jobs_API": {
+      "category": "aiml",
+      "label": "Cloud Jobs API"
+    },
+    "Cloud_Natural_Language_API": "cloudnaturallanguageapi",
+    "Cloud_Speech_to_Text": "speechtotext",
+    "Cloud_TPU": "cloudtpu",
+    "Cloud_Text_to_Speech": "texttospeech",
+    "Cloud_Translation_API": "cloudtranslationapi",
+    "Cloud_Video_Intelligence_API": {
+      "category": "aiml",
+      "label": "Cloud Video Intelligence API"
+    },
+    "Cloud_Vision_API": "cloudvisionapi",
+    "Dialog_Flow_Enterprise_Edition": "dialogflowes",
+    "Recommendations_AI": "recommendationsai",
+    "API_Analytics": "apianalytics",
+    "API_Monetization": {
+      "category": "integrationservices",
+      "label": "API Monetization"
+    },
+    "Apigee_API_Platform": "apigee",
+    "Apigee_Sense": {
+      "category": "integrationservices",
+      "label": "Apigee Sense"
+    },
+    "Cloud_Endpoints": "cloudendpoints",
+    "Developer_Portal": "developerportal",
+    "App_Engine": "appengine",
+    "Cloud_Functions": "cloudfunctions",
+    "Cloud_Run": "cloudrun",
+    "Compute_Engine": "computeengine",
+    "Container_Optimized_OS": "containeroptimizedos",
+    "GKE_On_Prem": {
+      "category": "containers",
+      "label": "GKE On-Prem"
+    },
+    "GPU": "cloudgpu",
+    "Kubernetes_Engine": "gke",
+    "BigQuery": "bigquery",
+    "Cloud_Composer": "cloudcomposer",
+    "Cloud_Data_Catalog": "datacatalog",
+    "Cloud_Data_Fusion": "clouddatafusion",
+    "Cloud_Dataflow": "dataflow",
+    "Cloud_Datalab": {
+      "category": "dataanalytics",
+      "label": "Cloud Datalab"
+    },
+    "Cloud_Dataprep": "dataprep",
+    "Cloud_Dataproc": "dataproc",
+    "Cloud_PubSub": "pubsub",
+    "Genomics": "genomics",
+    "Cloud_Bigtable": "bigtable",
+    "Cloud_Datastore": "datastore",
+    "Cloud_Firestore": "firestore",
+    "Cloud_Memorystore": "memorystore",
+    "Cloud_SQL": "cloudsql",
+    "Cloud_Spanner": "spanner",
+    "Cloud_Build": "cloudbuild",
+    "Cloud_Code": "cloudcode",
+    "Cloud_Code_for_IntelliJ": "cloudcode",
+    "Cloud_SDK": {
+      "category": "developertools",
+      "label": "Cloud SDK"
+    },
+    "Cloud_Scheduler": "cloudscheduler",
+    "Cloud_Source_Repositories": {
+      "category": "developertools",
+      "label": "Cloud Source Repositories"
+    },
+    "Cloud_Tasks": "cloudtasks",
+    "Cloud_Test_Lab": {
+      "category": "developertools",
+      "label": "Cloud Test Lab"
+    },
+    "Cloud_Tools_for_Eclipse": {
+      "category": "developertools",
+      "label": "Cloud Tools for Eclipse"
+    },
+    "Cloud_Tools_for_PowerShell": "toolsforpowershell",
+    "Cloud_Tools_for_Visual_Studio": {
+      "category": "developertools",
+      "label": "Cloud Tools for Visual Studio"
+    },
+    "Container_Registry": "containerregistry",
+    "Gradle_App_Engine_Plugin": {
+      "category": "developertools",
+      "label": "Gradle App Engine Plugin"
+    },
+    "IDE_Plugins": {
+      "category": "developertools",
+      "label": "IDE Plugins"
+    },
+    "Maven_App_Engine_Plugin": {
+      "category": "developertools",
+      "label": "Maven App Engine Plugin"
+    },
+    "Stackdriver": "observability",
+    "Traffic_Director": {
+      "category": "networking",
+      "label": "Traffic Director"
+    },
+    "Cloud_IoT_Core": {
+      "category": "other",
+      "label": "Cloud IoT Core"
+    },
+    "Cloud_APIs": "cloudapis",
+    "Cloud_Billing_API": {
+      "category": "managementtools",
+      "label": "Cloud Billing API"
+    },
+    "Cloud_Console": {
+      "category": "managementtools",
+      "label": "Cloud Console"
+    },
+    "Cloud_Deployment_Manager": "clouddeploymentmanager",
+    "Cloud_Mobile_App": {
+      "category": "managementtools",
+      "label": "Cloud Mobile App"
+    },
+    "Cloud_Service_Mesh": "servicemesh",
+    "Cloud_Shell": "cloudshell",
+    "Debugger": {
+      "category": "observability",
+      "label": "Debugger"
+    },
+    "Error_Reporting": "errorreporting",
+    "Logging": "cloudlogging",
+    "Monitoring": "cloudmonitoring",
+    "Profiler": "profiler",
+    "Trace": "trace",
+    "Transfer_Appliance": "transferappliance",
+    "Cloud_Armor": "cloudarmor",
+    "Cloud_CDN": "cloudcdn",
+    "Cloud_DNS": "clouddns",
+    "Cloud_External_IP_Addresses": {
+      "category": "networking",
+      "label": "Cloud External IP Addresses"
+    },
+    "Cloud_Firewall_Rules": "cloudfirewallrules",
+    "Cloud_Load_Balancing": "cloudloadbalancing",
+    "Cloud_NAT": "cloudnat",
+    "Cloud_Network": "cloudnetwork",
+    "Cloud_Router": "cloudrouter",
+    "Cloud_Routes": "routes",
+    "Cloud_VPN": "cloudvpn",
+    "Dedicated_Interconnect": "cloudinterconnect",
+    "Partner_Interconnect": "partnerinterconnect",
+    "Premium_Network_Tier": "premiumnetworktier",
+    "Standard_Network_Tier": {
+      "category": "networking",
+      "label": "Standard Network Tier"
+    },
+    "Virtual_Private_Cloud": "vpc",
+    "Cloud_IAM": "iam",
+    "Cloud_Resource_Manager": {
+      "category": "managementtools",
+      "label": "Cloud Resource Manager"
+    },
+    "Cloud_Security_Command_Center": "securitycommandcenter",
+    "Cloud_Security_Scanner": "cloudsecurityscanner",
+    "Key_Management_Service": "kms",
+    "Cloud_Filestore": "filestore",
+    "Cloud_Storage": "cloudstorage",
+    "Persistent_Disk": "persistentdisk"
+  }
+}

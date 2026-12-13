@@ -1,0 +1,135 @@
+---
+title: DiaDraw in nine ideas
+description: What a DiaDraw document is made of, in nine ideas, each drawn from text.
+---
+
+import TryIt from '../../components/TryIt.astro';
+import concepts from '../../tutorial/concepts.draw?raw';
+
+A `.draw` file has one **model**, which defines things once, and **views**, which pick, arrange
+and draw them. Every picture on this page is drawn from one such file: open it in DiaDraw to see
+the text behind each card.
+
+<TryIt
+  code={concepts}
+  name="concepts"
+  views={['concepts']}
+  showCode={false}
+  label="diadraw.openDiagram"
+/>
+
+## 1. Element
+
+```diadraw
+web = container "Web app" classifier "React" description "the shop's storefront"
+```
+
+A thing in the model, which the canvas draws as a box. Its name is `web`, its label "Web app",
+its kind `container`, and its classifier says what it is built with.
+
+## 2. Kind and library
+
+```diadraw
+use "bpmn@^1" as bpmn
+
+buyer = person "Buyer"
+approve = bpmn:usertask "Approve"
+```
+
+A kind says what an element is, and the kind draws it. Some kinds are built in (`person`,
+`database`, `queue`, …); libraries add more, such as `uml:class`, `bpmn:usertask`, `aws:lambda`
+and `er:entity`. See [element kinds from libraries](../reference/dsl/#element-kinds-from-libraries)
+and the [libraries](../reference/libraries/).
+
+## 3. Nesting and ids
+
+```diadraw
+shop = system "Shop" {
+  api = container "API"
+  store = database "Store"
+}
+```
+
+Elements nest, and a parent draws as a boundary round its children. An id is the dotted path of
+names, `shop.api`. A kind's name is never an id, so a word means one thing. See
+[references](../reference/dsl/#references).
+
+## 4. Relationship
+
+```diadraw
+places = client -> server "places order"
+server ->> bus "order placed"
+order -[uml:composes]-> item
+```
+
+A relationship connects two elements, and the canvas draws it as a line. `->`, `<->` and `->>`
+are a plain line, one with both ends and an asynchronous one; a relationship kind brings its own
+drawing. A name lets a style block pick the line. See
+[relationships](../reference/guide/relationships/).
+
+## 5. Port
+
+```diadraw
+billing = component "Billing" {
+  http = port
+}
+caller -> billing.http "POST /pay"
+```
+
+A point on an element's edge where lines end. It is a child of the built-in kind `port`, and
+where it sits is a style: `style billing.http { side west }`. See [ports](../reference/dsl/#ports).
+
+## 6. Compartments
+
+```diadraw
+order = uml:class "Order"
+  attribute "id: UUID"
+  method "submit()"
+```
+
+A kind declares compartments, and each one's word adds a line of text to it: `uml:class` draws
+its attributes, then its methods. Your own kinds declare their own. See
+[compartments](../reference/dsl/#compartments).
+
+## 7. View
+
+```diadraw
+view checkout of shop {
+  include *
+  layout layered direction right
+}
+```
+
+A view picks (`include`, `exclude`), arranges (`layout`, `pin`, `route`) and draws part of the
+model. One model, many views: a context diagram, a container diagram, a sequence. See
+[views and selectors](../reference/dsl/#views-and-selectors) and
+[layouts](../reference/guide/layouts/).
+
+## 8. Style and theme
+
+```diadraw
+style container { fill "#438dd5" }
+style tag "external" { dashed true }
+style highlighted { fill "#fde68a" }
+```
+
+Looks live in style blocks, never on the element itself: by kind, by tag or by id. A theme
+(`default`, `dark`, `mono`, …) lies underneath them all. See
+[styles and themes](../reference/dsl/#styles-and-themes).
+
+## 9. Notes and decorations
+
+```diadraw
+note "Check the cache TTL" right of cache
+box "PCI scope" around api db
+legend below db
+```
+
+Notes, free text, boxes and legends belong to one view, not to the model, so other views stay
+clean. The numbered frames on this page are boxes. See
+[notes and decorations](../reference/dsl/#notes-and-decorations).
+
+## Next
+
+Try the ideas one at a time in the [tutorial](../tutorial/), or look a word up in the
+[language reference](../reference/dsl/).

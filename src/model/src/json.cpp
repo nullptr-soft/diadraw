@@ -38,7 +38,7 @@ constexpr EnumNames<MessageStyle, 3> kMessageStyle{kMessageStyleNames};
 constexpr EnumNames<FrameKind, 13> kFrameKind{kFrameKindNames};
 constexpr EnumNames<MessageEnd, 4> kMessageEnd{kMessageEndNames};
 constexpr EnumNames<NotePosition, 3> kNotePosition{{"over", "left", "right"}};
-constexpr EnumNames<DecorationKind, 3> kDecorationKind{{"note", "text", "box"}};
+constexpr EnumNames<DecorationKind, 4> kDecorationKind{{"note", "text", "box", "legend"}};
 
 // ── Writing ────────────────────────────────────────────────────────────────────────────────────
 
@@ -421,7 +421,7 @@ Result<Relationship> relationship_from_json(const Json& j) {
   rel.classifiers = r.strings("classifiers");
   rel.kind = r.opt_str("kind");
   if (rel.kind && rel.kind->empty()) rel.kind.reset();
-  if (rel.kind && !is_dotted_name(*rel.kind)) r.problem("\"kind\" is not a name: \"" + *rel.kind + "\"");
+  if (rel.kind && !is_qualified_name(*rel.kind)) r.problem("\"kind\" is not a name: \"" + *rel.kind + "\"");
   rel.bidirectional = r.opt_bool("bidirectional").value_or(false);
   rel.tags = r.strings("tags");
   rel.source_end = read_end(r, r.object("sourceEnd"), "sourceEnd");
@@ -1019,6 +1019,38 @@ Result<Model> model_from_json(const Json& j) {
 
 // ── Operations ─────────────────────────────────────────────────────────────────────────────────
 
+namespace {
+
+/// The ids a change gives relationships and groups, old → new, as `[{ from, to }]` lists, as
+/// renameRelationships writes its renames; an empty map is left out.
+void write_renames(Json& j, const std::map<RelationshipId, RelationshipId>& relationships,
+                   const std::map<GroupId, GroupId>& groups) {
+  for (const auto& [key, renames] : {std::pair{"relationships", &relationships}, std::pair{"groups", &groups}}) {
+    if (renames->empty()) continue;
+    Json list = Json::array();
+    for (const auto& [from, to] : *renames) list.push(Json(Json::Object{{"from", from}, {"to", to}}));
+    j.set(key, std::move(list));
+  }
+}
+
+/// Reads what write_renames writes; the error of the first rename that cannot be read.
+std::optional<Error> read_renames(Reader& r, std::map<RelationshipId, RelationshipId>& relationships,
+                                  std::map<GroupId, GroupId>& groups) {
+  for (auto [key, into] : {std::pair{"relationships", &relationships}, std::pair{"groups", &groups}}) {
+    const Json* renames = r.array(key);
+    if (!renames) continue;
+    for (const auto& item : renames->as_array()) {
+      Reader ri(item, "rename");
+      std::string from = ri.str("from"), to = ri.str("to");
+      if (!ri.ok()) return ri.error();
+      (*into)[std::move(from)] = std::move(to);
+    }
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
 Json to_json(const Operation& operation) {
   return std::visit(
       overloaded{
@@ -1033,13 +1065,18 @@ Json to_json(const Operation& operation) {
           },
           [](const op::ChangeElementId& o) {
             Json j(Json::Object{{"type", "changeElementId"}, {"id", o.id}, {"to", o.to}});
-            for (const auto& [key, renames] : {std::pair{"relationships", &o.relationships}, std::pair{"groups", &o.groups}}) {
-              if (renames->empty()) continue;
-              Json list = Json::array();
-              for (const auto& [from, to] : *renames) list.push(Json(Json::Object{{"from", from}, {"to", to}}));
-              j.set(key, std::move(list));
-            }
+            write_renames(j, o.relationships, o.groups);
             set_opt(j, "name", o.name);
+            return j;
+          },
+          [](const op::MoveElement& o) {
+            Json j(Json::Object{{"type", "moveElement"}, {"id", o.id}});
+            set_opt(j, "parent", o.parent);
+            set_opt(j, "before", o.before);
+            set_opt(j, "group", o.group);
+            write_renames(j, o.relationships, o.groups);
+            if (!o.lines.empty()) j.set("lines", strings(o.lines));
+            set_opt(j, "afterLine", o.after_line);
             return j;
           },
           [](const op::UpdateElement& o) {
@@ -1201,17 +1238,15 @@ Result<Operation> operation_from_json(const Json& j) {
   }
   if (type == "changeElementId") {
     op::ChangeElementId o{r.str("id"), r.str("to"), {}, {}, r.opt_str("name")};
-    // `[{ from, to }]`, as renameRelationships writes its renames.
-    for (auto [key, into] : {std::pair{"relationships", &o.relationships}, std::pair{"groups", &o.groups}}) {
-      const Json* renames = r.array(key);
-      if (!renames) continue;
-      for (const auto& item : renames->as_array()) {
-        Reader ri(item, "rename");
-        std::string from = ri.str("from"), to = ri.str("to");
-        if (!ri.ok()) return ri.error();
-        (*into)[std::move(from)] = std::move(to);
-      }
-    }
+    if (auto failed = read_renames(r, o.relationships, o.groups)) return *failed;
+    if (!r.ok()) return r.error();
+    return Operation{std::move(o)};
+  }
+  if (type == "moveElement") {
+    op::MoveElement o{r.str("id"), r.opt_str("parent"), r.opt_str("before"), r.opt_str("group"), {}, {}};
+    if (auto failed = read_renames(r, o.relationships, o.groups)) return *failed;
+    o.lines = r.strings("lines");
+    o.after_line = r.opt_str("afterLine");
     if (!r.ok()) return r.error();
     return Operation{std::move(o)};
   }

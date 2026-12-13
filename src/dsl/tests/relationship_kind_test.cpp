@@ -51,12 +51,12 @@ library::LibrarySet builtin(const std::vector<LibraryUse>& uses) {
 TEST(RelationshipKinds, ArrowsCarryTheKind) {
   auto r = dsl::parse(R"(use "uml@^1" as uml
 model {
-  a = uml.class
-  b = uml.class
+  a = uml:class
+  b = uml:class
   a -> b
   a ->> b
-  a -[uml.inherits]-> b
-  a <-[uml.composes]-> b
+  a -[uml:inherits]-> b
+  a <-[uml:composes]-> b
   a <-> b
   a -[ async ]-> b
 }
@@ -64,16 +64,16 @@ model {
   EXPECT_TRUE(summary(r).empty()) << ::testing::PrintToString(summary(r));
   EXPECT_EQ(rel(r, "a->b").kind, std::nullopt);
   EXPECT_EQ(rel(r, "a->b#2").kind, std::optional<std::string>("async"));
-  EXPECT_EQ(rel(r, "a->b#3").kind, std::optional<std::string>("uml.inherits"));
+  EXPECT_EQ(rel(r, "a->b#3").kind, std::optional<std::string>("uml:inherits"));
   EXPECT_FALSE(rel(r, "a->b#3").bidirectional);
-  EXPECT_EQ(rel(r, "a->b#4").kind, std::optional<std::string>("uml.composes"));
+  EXPECT_EQ(rel(r, "a->b#4").kind, std::optional<std::string>("uml:composes"));
   EXPECT_TRUE(rel(r, "a->b#4").bidirectional);
   EXPECT_EQ(rel(r, "a->b#5").kind, std::nullopt);
   EXPECT_TRUE(rel(r, "a->b#5").bidirectional);
   EXPECT_EQ(rel(r, "a->b#6").kind, std::optional<std::string>("async"));
   // The kind's span is the arrow's.
   const auto& src = r.source_map.relationships.at("a->b#3");
-  EXPECT_EQ(src.arrow.to - src.arrow.from, std::string("-[uml.inherits]->").size());
+  EXPECT_EQ(src.arrow.to - src.arrow.from, std::string("-[uml:inherits]->").size());
 }
 
 TEST(RelationshipKinds, DashedArrowInTheModelIsAnErrorThatSaysWhatToWrite) {
@@ -98,7 +98,7 @@ TEST(RelationshipKinds, ARouteFindsItsLineByItsEndsNotItsKind) {
 
 TEST(RelationshipKinds, MalformedArrowsAreErrorsAndHighlightSafely) {
   for (std::string arrow : {"-[]->", "-[uml.]->", "-[x b", "-[x]- b", "<-["}) {
-    std::string text = "use \"uml@^1\" as uml\nmodel {\n  a = uml.class\n  b = uml.class\n  a " + arrow + " b\n}\n";
+    std::string text = "use \"uml@^1\" as uml\nmodel {\n  a = uml:class\n  b = uml:class\n  a " + arrow + " b\n}\n";
     auto r = dsl::parse(text);
     EXPECT_TRUE(std::any_of(r.diagnostics.begin(), r.diagnostics.end(),
                             [](const dsl::Diagnostic& d) { return d.severity == dsl::Severity::Error; }))
@@ -143,7 +143,7 @@ model {
   c = weak
   a -[asyn]-> b
   a -[box2]-> b
-  a -[nolib.x]-> b
+  a -[nolib:x]-> b
   a -[weak]-> b
 }
 )");
@@ -181,11 +181,11 @@ model {
 }
 
 TEST(RelationshipKinds, KindStyleWalksDeclaredKindsDownToALibrary) {
-  std::vector<KindDef> kinds{{"mine", "uml.inherits", std::nullopt, Style{{"stroke", "#999999"}}},
+  std::vector<KindDef> kinds{{"mine", "uml:inherits", std::nullopt, Style{{"stroke", "#999999"}}},
                              {"loop1", "loop2", std::nullopt, {}},
                              {"loop2", "loop1", std::nullopt, {}}};
   auto library = [](const std::string& ref) -> std::optional<Style> {
-    if (ref == "uml.inherits") return Style{{"endArrow", "block"}, {"stroke", "#000000"}};
+    if (ref == "uml:inherits") return Style{{"endArrow", "block"}, {"stroke", "#000000"}};
     return std::nullopt;
   };
   Style mine = relationship_kind_style(kinds, std::string("mine"), library);
@@ -204,11 +204,11 @@ kind weak = relationship {
 }
 
 model {
-  a = uml.class
-  b = uml.class
+  a = uml:class
+  b = uml:class
   a -> b
   a ->> b
-  a -[uml.inherits]-> b
+  a -[uml:inherits]-> b
   a <-[weak]-> b
   a <-[async]-> b
 }
@@ -217,7 +217,7 @@ model {
   ASSERT_TRUE(summary(r).empty()) << ::testing::PrintToString(summary(r));
   std::string printed = dsl::print(r.model);
   EXPECT_TRUE(contains(printed, "  a ->> b\n")) << printed;
-  EXPECT_TRUE(contains(printed, "  a -[uml.inherits]-> b\n")) << printed;
+  EXPECT_TRUE(contains(printed, "  a -[uml:inherits]-> b\n")) << printed;
   EXPECT_TRUE(contains(printed, "  a <-[weak]-> b\n")) << printed;
   EXPECT_TRUE(contains(printed, "  a <-[async]-> b\n")) << printed;
   EXPECT_TRUE(contains(printed, "kind weak = relationship {")) << printed;
@@ -241,17 +241,17 @@ TEST(RelationshipKinds, OperationsRefuseAKindThatIsNotAName) {
 }
 
 TEST(RelationshipKinds, FormatKeepsTheKindTightInItsArrow) {
-  EXPECT_EQ(dsl::format_source("model {\na -[ uml.inherits ]->   b\nc  ->>d\n}\n", {}),
-            "model {\n  a -[uml.inherits]-> b\n  c ->> d\n}\n");
+  EXPECT_EQ(dsl::format_source("model {\na -[ uml:inherits ]->   b\nc  ->>d\n}\n", {}),
+            "model {\n  a -[uml:inherits]-> b\n  c ->> d\n}\n");
 }
 
 TEST(RelationshipKinds, HighlightShowsTheKindAsAKind) {
-  std::string text = "model {\n  a -[uml.inherits]-> b\n}\n";
+  std::string text = "model {\n  a -[uml:inherits]-> b\n}\n";
   auto tokens = dsl::highlight(text);
   bool kind = false, open = false, close = false;
   for (const auto& t : tokens) {
     std::string piece = text.substr(t.from, t.to - t.from);
-    if (piece == "uml.inherits" && t.kind == dsl::TokenKind::Kind) kind = true;
+    if (piece == "uml:inherits" && t.kind == dsl::TokenKind::Kind) kind = true;
     if (piece == "-[" && t.kind == dsl::TokenKind::Operator) open = true;
     if (piece == "]->" && t.kind == dsl::TokenKind::Operator) close = true;
   }
@@ -296,7 +296,7 @@ view v {
   // an inheritance's triangle alone.
   std::vector<StyleRule> rules{{StyleTarget::Relationships, std::nullopt, std::nullopt, Style{{"endArrow", "none"}}}};
   Relationship inherits = make_relationship("i", {"a"}, {"b"});
-  inherits.kind = "uml.inherits";
+  inherits.kind = "uml:inherits";
   EXPECT_EQ(*rule_style(rules, inherits, Style{{"endArrow", "block"}}).find("endArrow"), "block");
 }
 
@@ -318,10 +318,10 @@ TEST(RelationshipKinds, ABareRelationshipKindInAStyleBlockShowsTheNewSpelling) {
 kind ping = relationship { dashed true }
 style async { stroke "#00ff00" }
 style ping tag "hot" { strokeWidth 3 }
-style uml.inherits { stroke "#ff0000" }
+style uml:inherits { stroke "#ff0000" }
 model {
-  a = uml.class
-  b = uml.class
+  a = uml:class
+  b = uml:class
   a ->> b
 }
 )");
@@ -329,7 +329,7 @@ model {
             (std::vector<std::string>{
                 "A rule for a relationship kind starts with `relationship`: write `style relationship async { … }`",
                 "A rule for a relationship kind starts with `relationship`: write `style relationship ping { … }`",
-                "A rule for a relationship kind starts with `relationship`: write `style relationship uml.inherits { … }`"}));
+                "A rule for a relationship kind starts with `relationship`: write `style relationship uml:inherits { … }`"}));
   for (const auto& d : r.diagnostics) EXPECT_EQ(d.severity, dsl::Severity::Error);
   // Such a block styles nothing: the line keeps the colour of its notation.
   const Relationship& line = rel(r, "a->b");
@@ -340,24 +340,24 @@ TEST(RelationshipKinds, ARelationshipRuleNamesAKindOfALibraryOrADeclaredOne) {
   auto r = dsl::parse(R"(use "uml@^1" as uml
 use "bpmn@^1" as bpmn
 kind ping = relationship { dashed true }
-style relationship uml.inherits { stroke "#ff0000" }
-style relationship uml.inherit { stroke "#ff0000" }
-style relationship uml.class { stroke "#ff0000" }
+style relationship uml:inherits { stroke "#ff0000" }
+style relationship uml:inherit { stroke "#ff0000" }
+style relationship uml:class { stroke "#ff0000" }
 style relationship ping tag "hot" { strokeWidth 3 }
-style relationship bpmn.message { stroke "#00ff00" }
-style bpmn.message { fill "#ffffff" }
+style relationship bpmn:message { stroke "#00ff00" }
+style bpmn:message { fill "#ffffff" }
 style relationship pay { stroke "#0000ff" }
 model {
-  a = uml.class
-  b = uml.class
+  a = uml:class
+  b = uml:class
   pay = a -[ping]-> b tag "hot"
-  a -[uml.inherits]-> b
+  a -[uml:inherits]-> b
 }
 )");
   EXPECT_EQ(messages(r), (std::vector<std::string>{
-                             "Library \"uml\" has no relationship kind \"inherit\"; did you mean uml.inherits?",
-                             "\"uml.class\" is an element kind, not a relationship kind",
-                             "\"bpmn.message\" was renamed: write bpmn.messageflow",
+                             "Library \"uml\" has no relationship kind \"inherit\"; did you mean uml:inherits?",
+                             "\"uml:class\" is an element kind, not a relationship kind",
+                             "\"bpmn:message\" was renamed: write bpmn:messageflow",
                              "`relationship` takes a relationship kind, and \"pay\" is a line's name: write `style pay { … }`"}));
   const Relationship& pay = rel(r, "pay");
   EXPECT_EQ(*rule_style(r.model.styles, pay, Style{}).find("strokeWidth"), "3");
@@ -365,7 +365,7 @@ model {
   EXPECT_EQ(*rule_style(r.model.styles, inherits, Style{}).find("stroke"), "#ff0000");
   // The printer writes the kind after `relationship`, and the text reads back the same.
   std::string printed = dsl::print(r.model);
-  EXPECT_NE(printed.find("style relationship uml.inherits {\n"), std::string::npos) << printed;
+  EXPECT_NE(printed.find("style relationship uml:inherits {\n"), std::string::npos) << printed;
   EXPECT_NE(printed.find("style relationship ping tag \"hot\" {\n"), std::string::npos) << printed;
   EXPECT_EQ(dsl::parse(printed).model.styles, r.model.styles);
 }
@@ -373,11 +373,11 @@ model {
 TEST(RelationshipKinds, TheRendererDrawsTheNotation) {
   auto r = dsl::parse(R"(use "uml@^1" as uml
 model {
-  a = uml.class
-  b = uml.class
-  c = uml.class
+  a = uml:class
+  b = uml:class
+  c = uml:class
   a ->> b
-  a -[uml.inherits]-> c
+  a -[uml:inherits]-> c
   b -> c
 }
 view v {
@@ -398,29 +398,29 @@ view v {
 
 TEST(RelationshipKinds, LibrariesDeclareThemAndReportMissingOnes) {
   auto set = builtin({{"uml", "^1", "uml"}, {"bpmn", "^1", "bpmn"}});
-  auto inherits = set.relationship_kind("uml.inherits");
+  auto inherits = set.relationship_kind("uml:inherits");
   ASSERT_TRUE(inherits);
   EXPECT_EQ(*inherits->find("endArrow"), "block");
   EXPECT_EQ(*inherits->find("endFill"), "0");
-  EXPECT_TRUE(set.has_relationship_kind("bpmn.messageflow"));
-  EXPECT_TRUE(set.has_relationship_kind("bpmn.dataassociation"));
-  EXPECT_FALSE(set.has_relationship_kind("bpmn.message"));
-  EXPECT_EQ(set.renamed("bpmn.message", true), std::optional<std::string>("bpmn.messageflow"));
-  EXPECT_FALSE(set.has_relationship_kind("uml.nope"));
+  EXPECT_TRUE(set.has_relationship_kind("bpmn:messageflow"));
+  EXPECT_TRUE(set.has_relationship_kind("bpmn:dataassociation"));
+  EXPECT_FALSE(set.has_relationship_kind("bpmn:message"));
+  EXPECT_EQ(set.renamed("bpmn:message", true), std::optional<std::string>("bpmn:messageflow"));
+  EXPECT_FALSE(set.has_relationship_kind("uml:nope"));
   EXPECT_FALSE(set.has_relationship_kind("inherits"));
   auto kinds = set.relationship_kinds();
   ASSERT_FALSE(kinds.empty());
-  EXPECT_NE(std::find(kinds.begin(), kinds.end(), std::pair<std::string, std::string>{"uml.inherits", "Inherits"}),
+  EXPECT_NE(std::find(kinds.begin(), kinds.end(), std::pair<std::string, std::string>{"uml:inherits", "Inherits"}),
             kinds.end());
 
   auto r = dsl::parse(R"(use "uml@^1" as uml
 use "bpmn@^1" as bpmn
-kind mine = uml.depends
-kind task2 = bpmn.task {}
+kind mine = uml:depends
+kind task2 = bpmn:task {}
 model {
-  a = uml.class
-  b = uml.class
-  bad = a -[uml.inherit]-> b
+  a = uml:class
+  b = uml:class
+  bad = a -[uml:inherit]-> b
   a -[mine]-> b
   worse = a -[task2]-> b
 }
@@ -430,19 +430,19 @@ model {
   for (const auto& u : unknown) EXPECT_NE(u.element, "") << u.message();
   EXPECT_TRUE(unknown[0].relationship);
   EXPECT_EQ(unknown[0].element, "bad");
-  EXPECT_EQ(unknown[0].message(), "No relationship kind \"uml.inherit\" in its library");
+  EXPECT_EQ(unknown[0].message(), "No relationship kind \"uml:inherit\" in its library");
   // A declared kind standing for a library's element kind is no relationship kind.
   EXPECT_EQ(unknown[1].element, "worse");
-  EXPECT_EQ(unknown[1].message(), "No relationship kind \"bpmn.task\" in its library");
+  EXPECT_EQ(unknown[1].message(), "No relationship kind \"bpmn:task\" in its library");
 }
 
 TEST(RelationshipKinds, AMisspelledLibraryBaseIsReportedOnceAndElementsCannotUseOne) {
   auto r = dsl::parse(R"(use "uml@^1" as uml
-kind mine = uml.dpends
-kind heir = uml.inherits
+kind mine = uml:dpends
+kind heir = uml:inherits
 model {
-  a = uml.class
-  b = uml.class
+  a = uml:class
+  b = uml:class
   c = heir
   a -[mine]-> b
   b -[mine]-> a
@@ -451,9 +451,9 @@ model {
   auto unknown = library::unknown_references(r.model, builtin(*r.model.libraries));
   ASSERT_EQ(unknown.size(), 2u);
   EXPECT_EQ(unknown[0].declared_kind, "mine");
-  EXPECT_EQ(unknown[0].message(), "No kind \"uml.dpends\" in its library");
+  EXPECT_EQ(unknown[0].message(), "No kind \"uml:dpends\" in its library");
   EXPECT_EQ(unknown[1].element, "c");
-  EXPECT_EQ(unknown[1].message(), "No kind \"uml.inherits\" in its library");
+  EXPECT_EQ(unknown[1].message(), "No kind \"uml:inherits\" in its library");
 }
 
 TEST(RelationshipKinds, ManifestsCheckTheirRelationshipKinds) {
@@ -494,13 +494,13 @@ class Bird extends Animal implements Pet
       if (rel.source.element == from && rel.target.element == to) return rel.kind.value_or("");
     return std::nullopt;
   };
-  EXPECT_EQ(kind_of("Dog", "Animal"), std::optional<std::string>("uml.inherits"));
-  EXPECT_EQ(kind_of("Cat", "Pet"), std::optional<std::string>("uml.realizes"));
+  EXPECT_EQ(kind_of("Dog", "Animal"), std::optional<std::string>("uml:inherits"));
+  EXPECT_EQ(kind_of("Cat", "Pet"), std::optional<std::string>("uml:realizes"));
   // Associations, as the draw.io importer reads them: the plain kind with what each end says.
-  EXPECT_EQ(kind_of("Zoo", "Animal"), std::optional<std::string>("uml.associates"));
-  EXPECT_EQ(kind_of("Zoo", "Cat"), std::optional<std::string>("uml.associates"));
-  EXPECT_EQ(kind_of("Dog", "Zoo"), std::optional<std::string>("uml.depends"));
-  EXPECT_EQ(kind_of("Dog", "Cat"), std::optional<std::string>("uml.associates"));
+  EXPECT_EQ(kind_of("Zoo", "Animal"), std::optional<std::string>("uml:associates"));
+  EXPECT_EQ(kind_of("Zoo", "Cat"), std::optional<std::string>("uml:associates"));
+  EXPECT_EQ(kind_of("Dog", "Zoo"), std::optional<std::string>("uml:depends"));
+  EXPECT_EQ(kind_of("Dog", "Cat"), std::optional<std::string>("uml:associates"));
   auto ends_of = [&](const std::string& from, const std::string& to) {
     for (const auto& rel : r.model.relationships)
       if (rel.source.element == from && rel.target.element == to) return std::pair{rel.source_end, rel.target_end};
@@ -510,15 +510,15 @@ class Bird extends Animal implements Pet
   EXPECT_EQ(ends_of("Zoo", "Cat").first.aggregation, Aggregation::Shared);
   EXPECT_EQ(ends_of("Dog", "Cat").second.navigable, std::optional<bool>(true));
   EXPECT_FALSE(ends_of("Dog", "Cat").first.navigable);
-  EXPECT_EQ(kind_of("Bird", "Animal"), std::optional<std::string>("uml.inherits"));
-  EXPECT_EQ(kind_of("Bird", "Pet"), std::optional<std::string>("uml.realizes"));
+  EXPECT_EQ(kind_of("Bird", "Animal"), std::optional<std::string>("uml:inherits"));
+  EXPECT_EQ(kind_of("Bird", "Pet"), std::optional<std::string>("uml:realizes"));
   ASSERT_TRUE(r.model.libraries);
   EXPECT_EQ(r.model.libraries->size(), 1u);
   EXPECT_EQ(r.model.libraries->front().name, "uml");
   // Read back from the text it prints, with no warnings.
   std::string text = dsl::print(r.model);
   EXPECT_TRUE(contains(text, "use \"uml@^1\"\n")) << text;
-  EXPECT_TRUE(contains(text, "Dog -[uml.inherits]-> Animal")) << text;
+  EXPECT_TRUE(contains(text, "Dog -[uml:inherits]-> Animal")) << text;
   EXPECT_TRUE(summary(dsl::parse(text)).empty()) << ::testing::PrintToString(summary(dsl::parse(text)));
 }
 
@@ -549,9 +549,9 @@ TEST(RelationshipKinds, BpmnFlowsAreKindsBothWays) {
   std::map<std::string, std::string> kinds;
   for (const auto& rel : r.model.relationships)
     if (const std::string* id = rel.properties.find("bpmn.id")) kinds[*id] = rel.kind.value_or("");
-  EXPECT_EQ(kinds["m"], "bpmn.messageflow");
-  EXPECT_EQ(kinds["as"], "bpmn.association");
-  EXPECT_EQ(kinds["di"], "bpmn.dataassociation");
+  EXPECT_EQ(kinds["m"], "bpmn:messageflow");
+  EXPECT_EQ(kinds["as"], "bpmn:association");
+  EXPECT_EQ(kinds["di"], "bpmn:dataassociation");
 
   // The export goes by the kind, with no bpmn.type to go by.
   Model m = r.model;
@@ -574,7 +574,7 @@ TEST(RelationshipKinds, MermaidDottedLinksAreAsync) {
 }
 
 TEST(RelationshipKinds, DrawioExportDrawsTheNotation) {
-  auto r = dsl::parse("use \"uml@^1\" as uml\nmodel {\n  a = uml.class\n  b = uml.class\n  a -[uml.realizes]-> b\n}\n");
+  auto r = dsl::parse("use \"uml@^1\" as uml\nmodel {\n  a = uml:class\n  b = uml:class\n  a -[uml:realizes]-> b\n}\n");
   ASSERT_TRUE(summary(r).empty());
   Model m = with_default_view(r.model);
   auto lib = builtin(*r.model.libraries).renderer();
@@ -587,7 +587,7 @@ TEST(RelationshipKinds, DrawioExportDrawsTheNotation) {
 }
 
 TEST(RelationshipKinds, CompletionOffersKindsInAnArrow) {
-  std::string text = "use \"uml@^1\" as uml\nkind weak = relationship {}\nmodel {\n  a = uml.class\n  b = uml.class\n  a -[";
+  std::string text = "use \"uml@^1\" as uml\nkind weak = relationship {}\nmodel {\n  a = uml:class\n  b = uml:class\n  a -[";
   auto r = dsl::parse(text);
   lsp::LibraryContext lib{builtin(*r.model.libraries), {}};
   std::vector<std::string> labels;
@@ -595,9 +595,9 @@ TEST(RelationshipKinds, CompletionOffersKindsInAnArrow) {
   ASSERT_GE(labels.size(), 3u);
   EXPECT_EQ(labels[0], "async");
   EXPECT_EQ(labels[1], "weak");
-  EXPECT_NE(std::find(labels.begin(), labels.end(), "uml.inherits"), labels.end());
+  EXPECT_NE(std::find(labels.begin(), labels.end(), "uml:inherits"), labels.end());
   // After the closing `]->`, the target.
-  std::string after = text + "uml.inherits]-> ";
+  std::string after = text + "uml:inherits]-> ";
   std::vector<std::string> targets;
   for (const auto& c : lsp::completions(after, after.size(), dsl::parse(after), &lib)) targets.push_back(c.label);
   EXPECT_NE(std::find(targets.begin(), targets.end(), "b"), targets.end());
@@ -610,7 +610,7 @@ TEST(RelationshipKinds, CompletionOffersKindsAfterStyleRelationship) {
   std::vector<std::string> labels;
   for (const auto& c : lsp::completions(text, text.size(), r, &lib)) labels.push_back(c.label);
   auto has = [&](std::string_view l) { return std::find(labels.begin(), labels.end(), l) != labels.end(); };
-  EXPECT_TRUE(has("tag") && has("async") && has("weak") && has("uml.inherits")) << ::testing::PrintToString(labels);
+  EXPECT_TRUE(has("tag") && has("async") && has("weak") && has("uml:inherits")) << ::testing::PrintToString(labels);
   EXPECT_FALSE(has("person"));
   // After a bare `style`, a relationship kind is left out: its rule starts with `relationship`.
   std::string bare = "kind weak = relationship {}\nkind svc = service {}\nstyle ";
@@ -623,9 +623,9 @@ TEST(RelationshipKinds, CompletionOffersKindsAfterStyleRelationship) {
 
 TEST(RelationshipKinds, AKindDeclaredOnALibrarysLineIsARelationshipKindInARule) {
   auto r = dsl::parse(
-      "use \"uml@^1\" as uml\nkind dep = uml.depends { dashed true }\nkind svc = uml.class {}\nstyle dep { stroke "
+      "use \"uml@^1\" as uml\nkind dep = uml:depends { dashed true }\nkind svc = uml:class {}\nstyle dep { stroke "
       "\"#f00\" }\nstyle relationship svc { stroke \"#0f0\" }\nstyle relationship dep { stroke \"#00f\" }\nmodel {\n  "
-      "a = uml.class\n  b = uml.class\n  a -[dep]-> b\n}\n");
+      "a = uml:class\n  b = uml:class\n  a -[dep]-> b\n}\n");
   EXPECT_EQ(messages(r), (std::vector<std::string>{
                              "A rule for a relationship kind starts with `relationship`: write `style relationship dep "
                              "{ … }`",
@@ -643,7 +643,7 @@ TEST(RelationshipKinds, AKindCannotBeCalledTag) {
                                       "\"tag\" starts a tag in a selector, so it cannot name an element: give the "
                                       "element another name"}));
   // A declared kind on a base the library lacks is reported at the declaration only.
-  auto ghost = dsl::parse("use \"uml@^1\" as uml\nkind ghost = uml.nope {}\nstyle relationship ghost { dashed true }\n");
+  auto ghost = dsl::parse("use \"uml@^1\" as uml\nkind ghost = uml:nope {}\nstyle relationship ghost { dashed true }\n");
   for (const auto& m : messages(ghost)) EXPECT_EQ(m.find("element kind"), std::string::npos) << m;
   // Nor a library's alias, which no rule could name either.
   EXPECT_EQ(messages(dsl::parse("use \"uml@^1\" as relationship\n")),

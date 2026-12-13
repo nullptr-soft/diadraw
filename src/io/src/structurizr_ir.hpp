@@ -132,8 +132,9 @@ struct Workspace {
   std::vector<std::shared_ptr<TagStyle>> relationship_styles;
   /// Whether relationships between children imply ones between parents (DSL default: yes).
   bool implied_relationships = true;
-  /// Whether instances inherit the relationships of what they instantiate (DSL: yes; JSON lists them).
-  std::optional<bool> replicate_instances;
+  /// The identifiers deployment environments are declared with (`live = deploymentEnvironment
+  /// "Live"`), by name.
+  std::map<std::string, std::string, std::less<>> environment_identifiers;
 };
 
 Workspace parse_json(std::string_view text, ModelBuilder& b);

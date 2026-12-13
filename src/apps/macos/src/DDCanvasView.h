@@ -35,6 +35,12 @@
 - (void)canvas:(DDCanvasView*)canvas
     didReroute:(const std::string&)relationship
         points:(const std::vector<dd::Point>&)points;
+/// A node dropped into another container, or out of its own (`parent` empty: to the top level).
+- (void)canvas:(DDCanvasView*)canvas
+    didReparent:(const std::string&)element
+           into:(const std::string&)parent
+            box:(const dd::Box&)box
+       freeform:(BOOL)freeform;
 - (void)canvas:(DDCanvasView*)canvas didConnect:(const std::string&)source to:(const std::string&)target;
 - (void)canvas:(DDCanvasView*)canvas
     didReconnect:(const std::string&)relationship
@@ -62,15 +68,9 @@
 - (void)clear;
 @property(nonatomic) dd::editor::Selection selection;
 
-// For scripted tests: where things are, in view coordinates, and finishing an inline edit.
-- (std::optional<NSPoint>)centerOf:(const std::string&)element;
-- (std::optional<NSPoint>)handlePoint;
-- (std::optional<NSPoint>)endPoint:(dd::editor::End)end;
-/// A resize corner of the one selected node: 0 top-left, then clockwise.
-- (std::optional<NSPoint>)resizePoint:(NSUInteger)corner;
-- (std::optional<NSPoint>)labelPointOf:(const std::string&)relationship;
-- (NSPoint)viewPointFor:(double)x y:(double)y;
-- (CGFloat)unitsPerPoint;
+// For scripted tests: the canvas it hosts (its points are the view's), and finishing an inline
+// edit.
+- (dd::canvas::Canvas&)core;
 - (BOOL)commitEditing:(NSString*)text;
 /// While a test script runs: focus changes do not end inline editing.
 @property(nonatomic) BOOL scripted;

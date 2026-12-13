@@ -49,7 +49,8 @@ struct ResolvedView {
   std::vector<KindDef> kinds;
   /// The libraries the document uses, so that a kind's alias can be read as its library names it.
   std::optional<std::vector<LibraryUse>> libraries;
-  /// The steps of the scenario the view draws (`view … of login`); absent for other views.
+  /// The steps of the scenario the view draws as a sequence (`view … of login`); absent for
+  /// other views, and for a scenario drawn on the boxes, whose messages are `relationships`.
   std::optional<std::vector<SequenceItem>> sequence;
   /// The lines drawn as connectors, in the order of their `connector` hints; they are not in
   /// `relationships`.
@@ -106,9 +107,9 @@ struct ViewMembers {
 /// kind built on it (kind_lineage, through the declared kinds and `library`). `**` adds to `*`
 /// the scope itself and its neighbours: the elements outside it with a relationship to or from
 /// anything inside it, each with its parent as an outline; without a scope it is `*`. A view of a
-/// scenario drawn with `layout sequence` also shows the participants its steps name. `exclude`
-/// removes from all of that (a kind or tag from whatever the view would hold), and a parent it
-/// removes is not added for its neighbour.
+/// scenario also shows the participants its steps name: a sequence as lifelines, a box layout as
+/// boxes with their ports, as any element. `exclude` removes from all of that (a kind or tag from
+/// whatever the view would hold), and a parent it removes is not added for its neighbour.
 [[nodiscard]] ViewMembers view_members(const Model& model, const View& view, const KindBaseResolver& library = {});
 
 /// Whether an element's kind, or a kind it is built on (kind_lineage), passes `test`; each kind's

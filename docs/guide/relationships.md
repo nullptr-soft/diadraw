@@ -23,7 +23,7 @@ model {
 | `->`                | solid line, one arrowhead                | a call, a request, a dependency |
 | `->>`               | dashed line (the kind `async`)           | an asynchronous flow            |
 | `<->`               | arrowheads at both ends                  | a two-way exchange              |
-| `-[uml.inherits]->` | in the notation of the relationship kind | what the line means in UML      |
+| `-[uml:inherits]->` | in the notation of the relationship kind | what the line means in UML      |
 
 The kind in `-[…]->` says what the line means and brings its notation: the uml library's
 `inherits` draws a hollow triangle, `composes` a filled diamond. `->>` is short for `-[async]->`.
@@ -49,17 +49,17 @@ on the edge of `api`. A style block puts it on a side: `style api.http { side no
 [Ports](../dsl.md#ports)).
 
 To add a port from the canvas, select the element and choose **Edit > Add Port** (in the web app,
-**Add… > port on the selected element**). The new port is written in the element's body
+**Port on selected** on the ribbon's **Edit** tab). The new port is written in the element's body
 (`port1 = port "New port"`) and selected, so the inspector can rename it. A port holds nothing,
 so a port cannot get one of its own. A port's style editor has a **Side**: the side of its owner
 it sits on, or **From its line** to let its first line decide (the west side when it has none).
 
 ## Reconnecting a line
 
-To point a line at a different element, click the line to select it. A small circle appears on
-each of its ends. Drag one of them onto another element and let go; the element under the
-pointer is highlighted while you drag. Drop it on empty space, or back on an element the line
-already touches, and nothing changes.
+To point a line at a different element or port, click the line to select it. A small circle
+appears on each of its ends. Drag one of them onto another element or port and let go; the
+element or port under the pointer is highlighted while you drag. Drop it on empty space, or back
+on an element the line already touches, and nothing changes.
 
 The text changes only where that end is written:
 
@@ -81,12 +81,14 @@ status line says so.
 
 Some things to know:
 
-- **Only elements, not ports.** Dropping an end on an element attaches it to the element itself.
-  To attach to a port (`api.http`), edit the text. Dropping an end that is on a port back on the
-  same element keeps the port.
+- **Ports.** Dropping an end on a port (`api.http`), or within a few pixels of one, attaches the
+  line to that port; elsewhere on `api` it attaches to `api` itself. An end on a port moves to
+  another port of the same element the same way. Dropping it on the port's own element keeps the
+  port: to take the line off the port, edit the text.
 - **Containers count.** Dropping on a container's frame, away from the elements inside it,
   connects the line to the container.
-- **No self-loops.** You cannot drop an end on the element the other end is on.
+- **No self-loops.** You cannot drop an end on the element the other end is on, nor on one of
+  its ports.
 - **Lines a view draws for you cannot be reconnected.** When a view hides an element, it draws
   its lines to the nearest visible ancestor instead (an implied relationship). Those lines are not
   in your text as drawn, so they have no handles; reconnect the real line in a view that shows
@@ -102,8 +104,8 @@ follows it.
 
 A long line, or one that crosses the whole diagram, can be drawn as a pair of small labelled
 circles instead: one at the source with a short line into it, one at the target with a short
-line out of it. Select the line and choose **Edit > Draw as Connectors…** (in the web app, the
-**Connectors…** button). Type the label the two circles share, such as `A`; the dialog suggests
+line out of it. Select the line and choose **Edit > Draw as Connectors…** (in the web app,
+**Connectors…** on the ribbon's **Edit** tab). Type the label the two circles share, such as `A`; the dialog suggests
 one that no other connector in the view has. The view gets `connector "A" a -> b`, and any
 `route` the line had there goes, since connectors have no bend points. Choosing it again changes
 the label. **Edit > Draw as Line** (in the web app, an empty label) draws it as one line again.

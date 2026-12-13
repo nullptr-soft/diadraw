@@ -105,20 +105,20 @@ view login of login {
 Each member is an `attribute "…"` or `method "…"` line in the class's compartments, and what a
 line says about each end is a `source …` or `target …` clause under it: a role, then facts such as
 `multiplicity "0..*"`, `navigable`, `composite`. The kind of line is the uml library's relationship
-kind (`uml.associates`, `uml.composes`, `uml.inherits`, …), which brings its drawing.
+kind (`uml:associates`, `uml:composes`, `uml:inherits`, …), which brings its drawing.
 
 ```
 use "uml@^1" as uml
 
 model {
-  shape_ = uml.class "Shape" classifier "interface" method "+ area(): double"
-  circle = uml.class "Circle" attribute "- r: double" method "+ area(): double"
-  square = uml.class "Square" attribute "- side: double" method "+ area(): double"
-  canvas = uml.class "Canvas" method "+ add(s: Shape)" method "+ draw()"
+  shape_ = uml:class "Shape" classifier "interface" method "+ area(): double"
+  circle = uml:class "Circle" attribute "- r: double" method "+ area(): double"
+  square = uml:class "Square" attribute "- side: double" method "+ area(): double"
+  canvas = uml:class "Canvas" method "+ add(s: Shape)" method "+ draw()"
 
-  circle -[uml.realizes]-> shape_
-  square -[uml.realizes]-> shape_
-  canvas -[uml.composes]-> shape_ "holds"
+  circle -[uml:realizes]-> shape_
+  square -[uml:realizes]-> shape_
+  canvas -[uml:composes]-> shape_ "holds"
     source multiplicity "1"
     target "shapes" multiplicity "0..*" navigable
 }
@@ -131,18 +131,18 @@ view classes {
 
 ## UML activity and state diagrams
 
-The uml library's kinds carry their drawing: `uml.initial` is a solid dot, `uml.final` a ring,
-`uml.fork` and `uml.join` solid bars, `uml.state` a rounded box.
+The uml library's kinds carry their drawing: `uml:initial` is a solid dot, `uml:final` a ring,
+`uml:fork` and `uml:join` solid bars, `uml:state` a rounded box.
 
 ```
 use "uml@^1" as uml
 
 model {
-  initial = uml.initial ""
-  created = uml.state "Created"
-  paid    = uml.state "Paid" description "entry / reserve stock"
-  shipped = uml.state "Shipped"
-  final   = uml.final ""
+  initial = uml:initial ""
+  created = uml:state "Created"
+  paid    = uml:state "Paid" description "entry / reserve stock"
+  shipped = uml:state "Shipped"
+  final   = uml:final ""
 
   initial -> created
   created -> paid "pay [amount ok] / send receipt"
@@ -177,16 +177,16 @@ model {
 use "uml@^1" as uml
 
 style relationship { endArrow none }
-style uml.actor { fill "#ffffff" fontColor "#1e293b" }   // stick figures, named below
+style uml:actor { fill "#ffffff" fontColor "#1e293b" }   // stick figures, named below
 
 model {
-  customer = uml.actor "Customer"
+  customer = uml:actor "Customer"
   shop = system "Online shop" {
-    order = uml.usecase "Place order"
-    pay   = uml.usecase "Pay"
+    order = uml:usecase "Place order"
+    pay   = uml:usecase "Pay"
   }
   customer -> shop.order
-  shop.order -[uml.includes]-> shop.pay
+  shop.order -[uml:includes]-> shop.pay
 }
 
 view usecases {
@@ -211,17 +211,17 @@ use "bpmn@^1" as bpmn
 style relationship { endArrow block endFill true }
 
 model {
-  shop = bpmn.pool "Shop" {
-    sales = bpmn.lane "Sales"
-    warehouse = bpmn.lane "Warehouse"
+  shop = bpmn:pool "Shop" {
+    sales = bpmn:lane "Sales"
+    warehouse = bpmn:lane "Warehouse"
 
-    received = bpmn.start "Order received" trigger message in sales
-    check    = bpmn.usertask "Check order" in sales
-    valid    = bpmn.exclusive "Valid?" in sales
-    reject   = bpmn.sendtask "Reject" in sales
-    rejected = bpmn.end "Rejected" in sales
-    ship     = bpmn.servicetask "Ship" in warehouse
-    shipped  = bpmn.end "Shipped" in warehouse
+    received = bpmn:start "Order received" trigger message in sales
+    check    = bpmn:usertask "Check order" in sales
+    valid    = bpmn:exclusive "Valid?" in sales
+    reject   = bpmn:sendtask "Reject" in sales
+    rejected = bpmn:end "Rejected" in sales
+    ship     = bpmn:servicetask "Ship" in warehouse
+    shipped  = bpmn:end "Shipped" in warehouse
 
     received -> check
     check -> valid

@@ -48,6 +48,33 @@ struct ChangeElementId {
   std::optional<std::string> name;
   bool operator==(const ChangeElementId&) const = default;
 };
+/// Moves element `id` into another element, `parent`, or with none to the top level, keeping the
+/// last part of its id: `shop.web` moved into `edge` becomes `edge.web`. Its descendants' ids and
+/// every reference follow, as for ChangeElementId, and so do `relationships` and `groups`, the ids
+/// derived from it (old id → new). In the model's order it goes in front of `before` when set (an
+/// element that is not moved), else after the last of `group`'s elements in the new body when there
+/// is one, else after the new parent's last descendant (with no parent, last).
+/// It sits in group `group` afterwards (none: in no group); a group's elements are declared in it.
+/// The lines declared inside it, `lines` (their ids before the move, in the model's order), move
+/// with it in the relationships' order too: after `after_line` (an id before the move), or first.
+/// The parent must exist and be neither the element nor inside it, and the element's id must be
+/// its parent's and its own name (`shop.web` in `shop`), so the move has an inverse. The inverse
+/// puts it back in front of its next sibling in the same body (parent and group), else last in
+/// that body; an
+/// element in front of a `group` block of its parent goes back after it, as `before` names an
+/// element, not a block, and the only element of a group goes back last in its parent, as the
+/// model does not say where the emptied block is.
+struct MoveElement {
+  ElementId id;
+  std::optional<ElementId> parent;
+  std::optional<ElementId> before;
+  std::optional<GroupId> group;
+  std::map<RelationshipId, RelationshipId> relationships;
+  std::map<GroupId, GroupId> groups;
+  std::vector<RelationshipId> lines{};
+  std::optional<RelationshipId> after_line{};
+  bool operator==(const MoveElement&) const = default;
+};
 /// Sets what an element says about itself, as a canvas inspector edits it: kind, name, `classifier`s,
 /// `shape`, `tag`s, `description`, `style` and `prop`s, all taken from `element`. Its id, parent,
 /// group and ports are where it sits in the model and must match the existing element's.
@@ -181,7 +208,7 @@ struct SetTheme {
   std::optional<std::string> theme;
   bool operator==(const SetTheme&) const = default;
 };
-/// Sets or clears a view's `notation` (`alias.name`).
+/// Sets or clears a view's `notation` (`alias:name`).
 struct SetNotation {
   ViewId view;
   std::optional<std::string> notation;
@@ -227,7 +254,8 @@ struct Batch {
 }  // namespace op
 
 struct Operation
-    : std::variant<op::AddElement, op::RemoveElement, op::RenameElement, op::ChangeElementId, op::UpdateElement,
+    : std::variant<op::AddElement, op::RemoveElement, op::RenameElement, op::ChangeElementId, op::MoveElement,
+                   op::UpdateElement,
                    op::AddRelationship, op::RemoveRelationship, op::ReconnectRelationship, op::SetRelationshipLabel,
                    op::UpdateRelationship, op::RenameRelationships, op::AddGroup, op::RemoveGroup,
                    op::AddView, op::RemoveView, op::RenameView, op::ReplaceView, op::SetLayout, op::AddHint,
@@ -248,10 +276,12 @@ struct ApplyResult {
   Operation inverse;
 };
 
-/// `name` or `alias.name`, each `[A-Za-z_][A-Za-z0-9_]*`: how kinds and shapes are written.
+/// `name` or `alias:name`, each `[A-Za-z_][A-Za-z0-9_]*`: how kinds, shapes and themes are written.
 bool is_qualified_name(std::string_view s);
-/// Whether `s` names something of a library: `alias.name`, exactly two names (a notation).
+/// Whether `s` names something of a library: `alias:name`, exactly two names (a notation).
 [[nodiscard]] bool is_library_ref(std::string_view s);
+/// A name written as a word, not a text: an element's (`a.b.c`) or a library's (`alias:name`).
+[[nodiscard]] bool is_word_name(std::string_view s);
 /// A name a line is declared with (`enrol = a -> b`), which an end or an `on` can name: one
 /// `[A-Za-z_][A-Za-z0-9_]*`, unlike a derived id such as `a->b`.
 bool is_line_name(std::string_view s);

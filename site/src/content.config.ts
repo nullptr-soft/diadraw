@@ -15,6 +15,7 @@ export const collections = {
         'diadraw.feedbackTitle': z.string(),
         'diadraw.open': z.string(),
         'diadraw.openStep': z.string(),
+        'diadraw.openDiagram': z.string(),
         'diadraw.viewAlt': z.string(),
       }),
     }),

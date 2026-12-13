@@ -50,7 +50,7 @@ TEST(FieldProblems, ARelationshipKindThatIsNotAName) {
     auto problems = doc.problems(f);
     ASSERT_EQ(fields_of(problems), Fields{"kind"}) << bad;
   }
-  for (std::string good : {"", "async", "uml.inherits"}) {
+  for (std::string good : {"", "async", "uml:inherits"}) {
     f.kind = good;
     EXPECT_TRUE(doc.problems(f).empty()) << good;
   }
@@ -118,9 +118,9 @@ TEST(FieldProblems, AKindAShapeOrAStyleTheUpdateWouldRefuse) {
   f.shape = "";
   f.style = "fill=red";
   EXPECT_EQ(fields_of(doc.problems(f)), Fields{"kind"});
-  // A library's `alias.name` is a kind and a shape.
-  f.kind = "aws.ec2";
-  f.shape = "aws.lambda";
+  // A library's `alias:name` is a kind and a shape.
+  f.kind = "aws:ec2";
+  f.shape = "aws:lambda";
   EXPECT_TRUE(doc.problems(f).empty());
   // Every other field takes any text.
   f.name = "\"quoted\" ; = name";
@@ -180,7 +180,7 @@ TEST(FieldProblems, NoneForAnItemThatIsGone) {
 }
 
 TEST(FieldProblems, AnOnTheUpdateWouldRefuse) {
-  Document doc("model {\n  ship = process\n  t = bpmn.timer on ship\n  c = container {\n    d = process\n  }\n}\n",
+  Document doc("model {\n  ship = process\n  t = bpmn:timer on ship\n  c = container {\n    d = process\n  }\n}\n",
                "test.draw");
   doc.refresh();
   ElementFields t = *doc.fields("t");

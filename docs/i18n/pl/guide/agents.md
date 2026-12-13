@@ -16,7 +16,7 @@ Diagramy DiaDraw to zwykły tekst, więc agent AI pisze je równie łatwo jak ko
 | `reference` | Wymienia rodzaje elementów, kształty, motywy, układy i biblioteki albo rodzaje i kształty jednej biblioteki (`library: "c4"`) |
 | `examples`  | Wymienia [przykładowe diagramy](examples.md) i zwraca dowolny z nich, aby agent mógł zacząć od podobnego                      |
 
-Każde narzędzie przyjmuje dokument jako `source` (jego tekst) albo `path` (plik). Lepiej używać plików w projekcie: diagram trafia wtedy do systemu kontroli wersji jak wszystko inne. Biblioteki są wyszukiwane offline, tak jak w wierszu poleceń: wbudowane, zestawy szablonów draw.io i to, co `diadraw lib install` umieściło w pamięci podręcznej.
+Każde narzędzie przyjmuje dokument jako `source` (jego tekst) albo `path` (plik). Lepiej używać plików w projekcie: diagram trafia wtedy do systemu kontroli wersji jak wszystko inne. Biblioteki są wyszukiwane offline, tak jak w wierszu poleceń: wbudowane i to, co `diadraw lib install` umieściło w pamięci podręcznej.
 
 ## Konfiguracja
 

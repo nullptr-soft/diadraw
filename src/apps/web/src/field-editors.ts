@@ -10,7 +10,7 @@ import { BUILT_IN_THEMES } from './style-fields';
 
 /** One entry of a picker. */
 export interface Choice {
-  /** What the field is set to: `container`, `cylinder`, `aws.lambda`. */
+  /** What the field is set to: `container`, `cylinder`, `aws:lambda`. */
   readonly value: string;
   /** What the picker shows; the value itself for built-in kinds and shapes. */
   readonly label: string;
@@ -19,9 +19,9 @@ export interface Choice {
 }
 
 export interface FieldChoices {
-  /** The built-in kinds, the libraries' (`alias.kind`), the declared ones, then kinds only the model uses. */
+  /** The built-in kinds, the libraries' (`alias:kind`), the declared ones, then kinds only the model uses. */
   readonly kinds: readonly Choice[];
-  /** The base shapes, then the libraries' (`alias.shape`). */
+  /** The base shapes, then the libraries' (`alias:shape`). */
   readonly shapes: readonly Choice[];
   /** Every tag used on an element or a relationship, sorted, without repeats. */
   readonly tags: readonly string[];
@@ -30,13 +30,13 @@ export interface FieldChoices {
   /** The built-in themes, then the ones the document declares (group `Declared`). */
   readonly themes: readonly Choice[];
   /**
-   * The kinds a relationship can have: `async`, the libraries' (`alias.kind`), the document's
+   * The kinds a relationship can have: `async`, the libraries' (`alias:kind`), the document's
    * relationship kinds (group `Declared`), then others relationships use (group `Used`).
    */
   readonly relationshipKinds: readonly Choice[];
   /**
    * The multiplicities a line's ends offer, by its kind: those its library draws in their own way
-   * (`endArrows`: er.relates' crow's feet), for a library's kind and a declared kind standing for
+   * (`endArrows`: er:relates' crow's feet), for a library's kind and a declared kind standing for
    * one. Other kinds offer none.
    */
   readonly endMultiplicities: Readonly<Record<string, readonly Choice[]>>;
@@ -97,7 +97,7 @@ export function fieldChoices(
   const libraryKinds = new Set(palette.filter((p) => p.type === 'kind').map((p) => p.ref));
   for (const item of palette) {
     const choice = { value: item.ref, label: item.label || item.id, group: item.alias };
-    // A shape that says which kind it draws is a kind too (`c4.database "Orders"`), once when a
+    // A shape that says which kind it draws is a kind too (`team.store "Orders"`), once when a
     // kind has its name.
     if (item.type === 'shape' && item.kind && !libraryKinds.has(item.ref)) kinds.push(choice);
     if (item.type === 'kind') kinds.push(choice);
@@ -113,7 +113,7 @@ export function fieldChoices(
     if (k.multiplicities?.length)
       endMultiplicities[k.ref] = k.multiplicities.map((m) => ({ ...m, group: '' }));
   }
-  // A declared kind standing for a library's (`kind fk = er.relates`) offers its multiplicities.
+  // A declared kind standing for a library's (`kind fk = er:relates`) offers its multiplicities.
   const declared = model?.kinds ?? [];
   for (const k of declared) {
     let base: string | undefined = k.base;

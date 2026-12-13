@@ -247,7 +247,7 @@ std::string ModelBuilder::use_library(const std::string& name, const std::string
   if (model_.libraries)
     for (const auto& u : *model_.libraries)
       if (u.name == name) return u.alias;
-  // An alias names the library where an element or scenario name could stand (`fc.data`), so it
+  // An alias names the library where an element or scenario name could stand (`fc:data`), so it
   // takes none of theirs, nor another library's: `fc` taken, the library is `fc2`.
   // The last name of an element at any depth counts, as lowering reads it (`pool.fc`).
   auto taken = [&](const std::string& a) {

@@ -1,4 +1,13 @@
 import type { Box, EdgeRoute, LayoutHint, Point, RenderedView, Selection } from '@diadraw/wasm';
+import { clampZoom, keepAnchor, WHEEL_STEP } from './zoom';
+import {
+  CONNECT_HANDLE_ID,
+  cornerId,
+  itemId,
+  ROTATE_HANDLE_ID,
+  SOURCE_END_ID,
+  TARGET_END_ID,
+} from './automation-ids';
 import {
   center,
   corners,
@@ -6,6 +15,9 @@ import {
   gridLines,
   inside,
   insideTurned,
+  portAt,
+  reconnects,
+  reparentTarget,
   resizedBox,
   rotateHandle,
   rotatedBounds,
@@ -39,6 +51,8 @@ import {
  *   dd-select { selection } · dd-drop { id, box, freeform } · dd-connect { source, target }
  *   dd-move { ids, offset } (several nodes dragged together)
  *   dd-reconnect { id, end, element }
+ *   dd-reparent { id, parent, box, freeform } (a node dropped into another container, or out of its own:
+ *   `parent` '' is the top level; instead of dd-drop). Not for several nodes dragged together.
  *   dd-rename { id, name } · dd-relabel { id, label } · dd-delete { selection } · dd-undo · dd-redo ·
  *   dd-rename-element (F2: rename the selected element's id)
  *   dd-resize { id, box } (unturned; fixed views pin it there, others keep the size) · dd-fit { id }
@@ -51,7 +65,8 @@ type Gesture =
   | { kind: 'press'; id: string; start: Point; narrow: boolean }
   /** A band dragged over empty canvas; `extend`: Shift or ⌘/Ctrl adds what it encloses. */
   | { kind: 'band'; start: Point; at: Point; moved: boolean; extend: boolean }
-  | { kind: 'move'; id: string; start: Point; delta: Point; freeform: boolean }
+  /** `target`: the container the node would go into ('' for the top level), when it leaves its own. */
+  | { kind: 'move'; id: string; start: Point; delta: Point; freeform: boolean; target?: string }
   | { kind: 'connect'; from: string; to: Point; target?: string }
   /** `handle`: the corner held, clockwise from the top left. */
   | {
@@ -74,7 +89,15 @@ type Gesture =
       at: Point;
       moved: boolean;
     }
-  | { kind: 'reconnect'; id: string; end: End; to: Point; target?: string };
+  | {
+      kind: 'reconnect';
+      id: string;
+      end: End;
+      start: Point;
+      to: Point;
+      moved: boolean;
+      target?: string;
+    };
 
 type End = 'source' | 'target';
 
@@ -84,6 +107,7 @@ const DOUBLE_TAP_MS = 500;
 const GRIP = 4.5; // half a resize handle's side
 const ROTATE_REACH = 17; // from a node's top-right corner to its rotate handle (pixels)
 const STRAIGHTEN = 6; // a bend this near its neighbours' line goes
+const PORT_REACH = 5; // pixels around a port that still drop a line's end on it
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const STYLE = `
@@ -97,6 +121,7 @@ const STYLE = `
   .overlay .sel-node { fill: none; stroke: #2563eb; stroke-width: 2; stroke-dasharray: 5 3; pointer-events: none; }
   .overlay .sel-edge { fill: none; stroke: #2563eb; stroke-width: 4; stroke-opacity: 0.45; pointer-events: none; }
   .overlay .ghost, .overlay .connect-target { fill: #2563eb; fill-opacity: 0.12; stroke: #2563eb; stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
+  .overlay .drop-into { fill: #2563eb; fill-opacity: 0.06; stroke: #2563eb; stroke-width: 2.5; pointer-events: none; }
   .overlay .hint-label { font: 600 12px Inter, system-ui, sans-serif; fill: #1d4ed8; pointer-events: none; }
   .overlay .connect-line { stroke: #2563eb; stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
   .overlay .dd-handle, .overlay .dd-end { fill: #ffffff; stroke: #2563eb; stroke-width: 2; cursor: crosshair; }
@@ -125,6 +150,7 @@ export class DiagramCanvas extends HTMLElement {
   #editor: HTMLInputElement | HTMLTextAreaElement | undefined;
   #backdrop: SVGGElement;
   #grid = 0;
+  #zoom = 1;
 
   /** Element names and relationship labels, for inline editing and hint previews. */
   nameOf: (id: string) => string = (id) => id;
@@ -139,6 +165,9 @@ export class DiagramCanvas extends HTMLElement {
     root.innerHTML = `<style>${STYLE}</style>`;
     this.tabIndex = 0;
     this.setAttribute('aria-label', 'Diagram canvas');
+    // Its elements and lines are the tree's items (#describeItems), any number of them selected.
+    this.setAttribute('role', 'tree');
+    this.setAttribute('aria-multiselectable', 'true');
     this.#svg = document.createElementNS(SVG_NS, 'svg');
     this.#scene = document.createElementNS(SVG_NS, 'g');
     this.#overlay = document.createElementNS(SVG_NS, 'g');
@@ -154,6 +183,16 @@ export class DiagramCanvas extends HTMLElement {
     this.#svg.addEventListener('pointerup', (e) => this.#onPointerUp(e));
     this.#svg.addEventListener('dblclick', (e) => this.#startEditing(e));
     this.addEventListener('keydown', (e) => this.#onKeyDown(e));
+    // Ctrl+scroll (and a trackpad's pinch, which browsers report as one) zooms at the pointer.
+    this.addEventListener(
+      'wheel',
+      (e) => {
+        if (!e.ctrlKey && !e.metaKey) return;
+        e.preventDefault();
+        this.zoomAround(this.#zoom * (e.deltaY < 0 ? WHEEL_STEP : 1 / WHEEL_STEP), e);
+      },
+      { passive: false },
+    );
   }
 
   /** Shows a newly rendered view; the selection keeps what still exists. */
@@ -164,11 +203,10 @@ export class DiagramCanvas extends HTMLElement {
       this.#drawBackdrop();
       return;
     }
-    const [, , width, height] = view.viewBox.split(' ').map(Number);
     this.#svg.setAttribute('viewBox', view.viewBox);
-    this.#svg.setAttribute('width', String(width));
-    this.#svg.setAttribute('height', String(height));
+    this.#size();
     this.#scene.innerHTML = view.content;
+    this.#describeItems();
     this.#drawBackdrop();
     const elements = this.#selection.elements.filter((id) => view.nodes[id]);
     const relationships = this.#selection.relationships.filter((id) => routesOf(view, id).length);
@@ -204,10 +242,88 @@ export class DiagramCanvas extends HTMLElement {
     return this.#selection;
   }
 
+  /** How large the diagram is drawn: 1 is a diagram unit to a pixel. */
+  get zoom(): number {
+    return this.#zoom;
+  }
+
+  set zoom(zoom: number) {
+    this.zoomAround(zoom);
+  }
+
+  /**
+   * Zooms, keeping the diagram point at `anchor` (client coordinates) where it is; without one,
+   * the middle of the canvas. Fires `dd-zoom`.
+   */
+  zoomAround(zoom: number, anchor?: { clientX: number; clientY: number }): void {
+    const to = clampZoom(zoom);
+    const from = this.#zoom;
+    if (to === from) return;
+    const box = this.getBoundingClientRect();
+    const at = anchor
+      ? {
+          x: anchor.clientX - box.left - this.clientLeft,
+          y: anchor.clientY - box.top - this.clientTop,
+        }
+      : { x: this.clientWidth / 2, y: this.clientHeight / 2 };
+    // The padding around the drawing does not scale; the drawing does.
+    const pad = parseFloat(getComputedStyle(this).paddingLeft) || 0;
+    const scroll = keepAnchor(
+      { left: this.scrollLeft - pad, top: this.scrollTop - pad },
+      { x: at.x - pad, y: at.y - pad },
+      from,
+      to,
+    );
+    this.#zoom = to;
+    this.#size();
+    this.scrollTo(scroll.left + pad, scroll.top + pad);
+    this.#drawBackdrop();
+    this.#drawOverlay();
+    this.#emit('dd-zoom', { zoom: to });
+  }
+
+  /** Sizes the drawing to its view box at the zoom. */
+  #size(): void {
+    const viewBox = this.#view?.viewBox;
+    if (!viewBox) return;
+    const [, , width = 0, height = 0] = viewBox.split(' ').map(Number);
+    this.#svg.setAttribute('width', String(width * this.#zoom));
+    this.#svg.setAttribute('height', String(height * this.#zoom));
+  }
+
   // ── Events out ──
 
   #emit(type: string, detail?: unknown): void {
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
+  }
+
+  // ── Accessibility ──
+
+  /** The selection the items last showed as selected; unset after the scene is redrawn. */
+  #marked: Selection | undefined;
+
+  /**
+   * Makes the drawing's elements and lines items of the canvas's tree, so the accessibility API
+   * (and the end-to-end tests) find each by its automation id (\`item.<id>\`) and name.
+   */
+  #describeItems(): void {
+    for (const g of this.#scene.querySelectorAll('.dd-node[data-id], .dd-edge[data-id]')) {
+      const id = g.getAttribute('data-id')!;
+      g.id = itemId(id);
+      g.setAttribute('role', 'treeitem');
+      const name = g.classList.contains('dd-node') ? this.nameOf(id) : this.labelOf(id);
+      g.setAttribute('aria-label', name || id);
+    }
+    this.#marked = undefined;
+  }
+
+  /** Says on each item whether it is selected, when the selection has changed. */
+  #markSelection(): void {
+    if (this.#marked === this.#selection) return;
+    this.#marked = this.#selection;
+    const selected = new Set([...this.#selection.elements, ...this.#selection.relationships]);
+    for (const g of this.#scene.querySelectorAll('[role="treeitem"]'))
+      g.setAttribute('aria-selected', String(selected.has(g.getAttribute('data-id')!)));
   }
 
   #select(selection: Selection): void {
@@ -430,6 +546,9 @@ export class DiagramCanvas extends HTMLElement {
 
   // ── Pointer gestures ──
 
+  // A handle's gesture captures the pointer on the drawing, not on the handle: the overlay is
+  // drawn again as the pointer moves, which removes the handle and its capture with it, and the
+  // release outside the drawing was then lost (a resize dragged past its edge did nothing).
   #onPointerDown(e: PointerEvent): void {
     if (this.#editor) return;
     this.focus();
@@ -450,18 +569,18 @@ export class DiagramCanvas extends HTMLElement {
             at: p,
             moved: false,
           };
-      target.setPointerCapture?.(e.pointerId);
+      this.#svg.setPointerCapture?.(e.pointerId);
       return;
     }
     const rotating = target.classList.contains('dd-rotate') && this.#rotatable();
     if (rotating) {
       this.#gesture = { kind: 'rotate', id: rotating, start: p, at: p, moved: false };
-      target.setPointerCapture?.(e.pointerId);
+      this.#svg.setPointerCapture?.(e.pointerId);
       return;
     }
     if (target.classList.contains('dd-handle')) {
       this.#gesture = { kind: 'connect', from: target.getAttribute('data-for')!, to: p };
-      target.setPointerCapture?.(e.pointerId);
+      this.#svg.setPointerCapture?.(e.pointerId);
       this.#drawOverlay();
       return;
     }
@@ -470,9 +589,11 @@ export class DiagramCanvas extends HTMLElement {
         kind: 'reconnect',
         id: target.getAttribute('data-for')!,
         end: target.getAttribute('data-end') as End,
+        start: p,
         to: p,
+        moved: false,
       };
-      target.setPointerCapture?.(e.pointerId);
+      this.#svg.setPointerCapture?.(e.pointerId);
       this.#drawOverlay();
       return;
     }
@@ -529,6 +650,13 @@ export class DiagramCanvas extends HTMLElement {
       // A plain drop stays where it is let go; Alt asks for a placement by the neighbours. A group
       // always lands where it is let go: its nodes keep their places relative to each other.
       next.freeform = !e.altKey || this.#grouped(next);
+      // Over another container it goes in; off the one it is drawn in, out (see reparentTarget).
+      const view = this.#view;
+      const target =
+        view && !this.#grouped(next)
+          ? reparentTarget(view, g.id, p, (id) => this.#rotation(id))
+          : undefined;
+      if (target !== undefined) next.target = target;
       this.#gesture = next;
       this.#drawOverlay();
     } else if (g.kind === 'band') {
@@ -555,15 +683,35 @@ export class DiagramCanvas extends HTMLElement {
       };
       this.#drawOverlay();
     } else if (g.kind === 'reconnect') {
-      // Not onto the element either end is already on.
-      const ends = this.#view?.ends[g.id];
-      const target = this.#elementAt(p);
-      const free = target !== undefined && target !== ends?.source && target !== ends?.target;
+      // As for a bend: a click on an end handle is no drop on what lies under it (a port beside it).
+      if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) < DRAG_THRESHOLD) return;
+      // A port near the pointer first; see reconnects for where an end may not go.
+      const view = this.#view;
+      const ends = view?.ends[g.id];
+      const ports = view?.ports ?? {};
+      const target =
+        (view &&
+          portAt(
+            ports,
+            view.nodes,
+            (id) => this.#rotation(id),
+            p,
+            PORT_REACH * this.#unitsPerPixel(),
+          )) ??
+        this.#elementAt(p);
+      const free =
+        target !== undefined &&
+        ends !== undefined &&
+        (g.end === 'source'
+          ? reconnects(target, ends.source, ends.target, ports)
+          : reconnects(target, ends.target, ends.source, ports));
       this.#gesture = {
         kind: 'reconnect',
         id: g.id,
         end: g.end,
+        start: g.start,
         to: p,
+        moved: true,
         ...(free ? { target } : {}),
       };
       this.#drawOverlay();
@@ -583,7 +731,9 @@ export class DiagramCanvas extends HTMLElement {
         this.#emit('dd-move', { ids, offset: { x: box.x - from.x, y: box.y - from.y } });
     } else if (g.kind === 'move') {
       const box = this.#moved(g);
-      if (box) this.#emit('dd-drop', { id: g.id, box, freeform: g.freeform });
+      if (box && g.target !== undefined)
+        this.#emit('dd-reparent', { id: g.id, parent: g.target, box, freeform: g.freeform });
+      else if (box) this.#emit('dd-drop', { id: g.id, box, freeform: g.freeform });
     } else if (g.kind === 'press' && g.narrow) {
       this.#select({ elements: [g.id], relationships: [] });
     } else if (g.kind === 'band' && g.moved) {
@@ -850,8 +1000,20 @@ export class DiagramCanvas extends HTMLElement {
         const box = this.#moved(g);
         if (box) {
           parts.push(ghost(box, 'ghost', this.#rotation(g.id)));
-          const hint = this.previewDrop(g.id, box, g.freeform);
-          if (hint)
+          const into = g.target ? view.nodes[g.target] : undefined;
+          const from = view.parents[g.id];
+          const hint = g.target === undefined ? this.previewDrop(g.id, box, g.freeform) : undefined;
+          if (into) {
+            // The container it goes into, outlined.
+            parts.push(
+              `<rect class="drop-into" x="${into.x - 3}" y="${into.y - 3}" width="${into.width + 6}" height="${into.height + 6}" rx="8"/>`,
+              `<text class="hint-label" x="${box.x}" y="${box.y - 10}">into ${escape(this.nameOf(g.target!))}</text>`,
+            );
+          } else if (g.target !== undefined && from !== undefined) {
+            parts.push(
+              `<text class="hint-label" x="${box.x}" y="${box.y - 10}">out of ${escape(this.nameOf(from))}</text>`,
+            );
+          } else if (hint)
             parts.push(
               `<text class="hint-label" x="${box.x}" y="${box.y - 10}">${escape(describeHint(hint, this.nameOf))}</text>`,
             );
@@ -916,7 +1078,7 @@ export class DiagramCanvas extends HTMLElement {
         const top = rotatePoint({ x: b.x + b.width, y: b.y }, center(b), this.#rotation(rotate.id));
         parts.push(
           `<line class="stalk" x1="${top.x}" y1="${top.y}" x2="${rotate.at.x}" y2="${rotate.at.y}"/>`,
-          `<circle class="dd-rotate" cx="${rotate.at.x}" cy="${rotate.at.y}" r="${GRIP}"><title>Drag to turn</title></circle>`,
+          `<circle class="dd-rotate" id="${ROTATE_HANDLE_ID}" cx="${rotate.at.x}" cy="${rotate.at.y}" r="${GRIP}"><title>Drag to turn</title></circle>`,
         );
       }
       const resizable = this.#resizable();
@@ -927,7 +1089,7 @@ export class DiagramCanvas extends HTMLElement {
           const c = rotatePoint(corner, center(b), degrees);
           const spin = degrees ? ` transform="rotate(${degrees} ${c.x} ${c.y})"` : '';
           parts.push(
-            `<rect class="dd-resize" data-handle="${i}" x="${c.x - GRIP}" y="${c.y - GRIP}" width="${2 * GRIP}" height="${2 * GRIP}" rx="1"${spin}><title>Drag to resize, double-click to fit the content</title></rect>`,
+            `<rect class="dd-resize" data-handle="${i}" id="${cornerId(String(i))}" x="${c.x - GRIP}" y="${c.y - GRIP}" width="${2 * GRIP}" height="${2 * GRIP}" rx="1"${spin}><title>Drag to resize, double-click to fit the content</title></rect>`,
           );
         });
       }
@@ -957,7 +1119,7 @@ export class DiagramCanvas extends HTMLElement {
           this.#rotation(handleFor!),
         );
         parts.push(
-          `<circle class="dd-handle" data-for="${escape(handleFor!)}" cx="${c.x}" cy="${c.y}" r="7"><title>Drag to another element to connect</title></circle>`,
+          `<circle class="dd-handle" id="${CONNECT_HANDLE_ID}" data-for="${escape(handleFor!)}" cx="${c.x}" cy="${c.y}" r="7"><title>Drag to another element to connect</title></circle>`,
         );
       }
       const line = busy ? undefined : this.#reconnectable();
@@ -970,12 +1132,13 @@ export class DiagramCanvas extends HTMLElement {
         for (const [end, p] of at)
           if (!(g.kind === 'reconnect' && g.end === end))
             parts.push(
-              `<circle class="dd-end" data-for="${escape(line)}" data-end="${end}" cx="${p.x}" cy="${p.y}" r="6"><title>Drag to another element to reconnect</title></circle>`,
+              `<circle class="dd-end" id="${end === 'source' ? SOURCE_END_ID : TARGET_END_ID}" data-for="${escape(line)}" data-end="${end}" cx="${p.x}" cy="${p.y}" r="6"><title>Drag to another element or port to reconnect</title></circle>`,
             );
       }
       this.#svg.classList.toggle('dragging', busy);
     }
     this.#overlay.innerHTML = parts.join('');
+    this.#markSelection();
   }
 }
 

@@ -65,10 +65,10 @@ std::optional<std::string> path_of_uri_impl(const std::string& uri) {
 
 std::vector<LibraryContext::Available> builtin_available() {
   std::vector<LibraryContext::Available> out;
-  for (const auto& b : library::builtin_bundles().as_array()) {
-    LibraryContext::Available a{b.get("name")->as_string(), b.get("version")->as_string(), std::nullopt};
-    if (const Json* d = b.get("description"); d && d->is_string()) a.description = d->as_string();
-    out.push_back(a);
+  for (const library::BuiltinLibraryInfo& b : library::builtin_libraries()) {
+    LibraryContext::Available a{std::string(b.name), std::string(b.version), std::nullopt};
+    if (!b.description.empty()) a.description = std::string(b.description);
+    out.push_back(std::move(a));
   }
   return out;
 }
@@ -254,7 +254,7 @@ void Server::handle(const Json& msg) {
                                         {"documentFormattingProvider", Json(true)},
                                         {"renameProvider", Json(Json::Object{{"prepareProvider", Json(true)}})},
                                         {"completionProvider",
-                                         Json(Json::Object{{"triggerCharacters", Json(Json::Array{Json("."), Json(" "), Json("=")})}})}})},
+                                         Json(Json::Object{{"triggerCharacters", Json(Json::Array{Json("."), Json(":"), Json(" "), Json("=")})}})}})},
                      {"serverInfo", Json(Json::Object{{"name", Json("diadraw-language-server")}, {"version", Json(dd_version())}})}}));
   } else if (method == "shutdown") {
     shutdown_ = true;

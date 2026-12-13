@@ -1,4 +1,4 @@
-// Element kinds that libraries add (`kinds` in a manifest, `x = alias.kind` in a document): from
+// Element kinds that libraries add (`kinds` in a manifest, `x = alias:kind` in a document): from
 // the manifest through parsing, rendering, the editor and the language server.
 
 #include <gtest/gtest.h>
@@ -43,12 +43,12 @@ LibrarySet acme_set(const std::string& alias = "acme") {
 const char* const kDoc = R"(use "acme@^1"
 
 model {
-  api = acme.service "Orders API"
-  jobs = acme.queue "Jobs" {
+  api = acme:service "Orders API"
+  jobs = acme:queue "Jobs" {
     worker = component "Worker"
   }
-  q = acme.queue "Events"
-  odd = acme.nope
+  q = acme:queue "Events"
+  odd = acme:nope
   api -> q
 }
 )";
@@ -59,17 +59,22 @@ using test::issue_lines;
 
 TEST(LibraryKinds, ManifestsAreChecked) {
   auto m = Json::parse(R"({"name":"k","version":"1.0.0","license":"MIT","shapes":{"a":{"base":"rect"}},
-    "kinds":{"ok":{"shape":"a"},"9x":{"base":"rect"},"lost":{"shape":"missing"},"far":{"shape":"other.thing"},
+    "kinds":{"ok":{"shape":"a"},"9x":{"base":"rect"},"lost":{"shape":"missing"},"far":{"shape":"other:thing"},
              "bare":{},"num":{"base":"rect","fill":3},"str":"no"}})");
   EXPECT_EQ(issue_lines(validate_manifest(*m)),
             (std::vector<std::string>{
                 "E kinds.9x: Kind name \"9x\" is not an identifier",
                 "E kinds.lost.shape: Shape \"missing\" is not a shape or composite of this library",
-                "W kinds.far.shape: Shape \"other.thing\" refers to a library that is not a dependency",
+                "W kinds.far.shape: Shape \"other:thing\" refers to a library that is not a dependency",
                 "W kinds.bare: Kind has neither shape nor base; its elements draw as boxes",
                 "E kinds.num.fill: fill must be a string",
                 "E kinds.str: A kind is an object",
             }));
+  // A dependency's shape in the old dotted spelling names the colon.
+  auto dotted = Json::parse(R"({"name":"k","version":"1.0.0","license":"MIT","kinds":{"db":{"shape":"c4.database"}}})");
+  EXPECT_EQ(issue_lines(validate_manifest(*dotted)),
+            (std::vector<std::string>{"E kinds.db.shape: Shape \"c4.database\" is not a shape or composite of this "
+                                      "library; a dependency's is written c4:database"}));
 }
 
 TEST(LibraryKinds, DrawingsAndTheKindsTheyAreBuiltOnAreChecked) {
@@ -123,22 +128,22 @@ TEST(LibraryKinds, ATwoWayClauseIsAFactOfTheRelationshipKind) {
 
 TEST(LibraryKinds, ResolveToAShapeAndColours) {
   auto set = acme_set("a");
-  auto service = set.kind("a.service");
+  auto service = set.kind("a:service");
   ASSERT_TRUE(service);
-  EXPECT_EQ(service->shape, std::optional<std::string>("a.gear"));
+  EXPECT_EQ(service->shape, std::optional<std::string>("a:gear"));
   EXPECT_EQ(service->label, "Service");
-  auto queue = set.kind("a.queue");
+  auto queue = set.kind("a:queue");
   ASSERT_TRUE(queue);
   EXPECT_EQ(queue->shape, std::optional<std::string>("hexagon"));
   EXPECT_EQ(queue->fill, std::optional<std::string>("#fde68a"));
   EXPECT_EQ(queue->text, std::optional<std::string>("#451a03"));
-  EXPECT_EQ(set.kind("a.plain")->label, "Plain");
-  EXPECT_FALSE(set.kind("a.nope"));
+  EXPECT_EQ(set.kind("a:plain")->label, "Plain");
+  EXPECT_FALSE(set.kind("a:nope"));
   EXPECT_FALSE(set.kind("service"));
   EXPECT_FALSE(set.kind("b.service"));
   // A shape's `kind` names the library's kind when it has one, else a built-in kind.
-  EXPECT_EQ(set.art("a.gear")->kind, std::optional<std::string>("a.service"));
-  EXPECT_EQ(set.art("a.box")->kind, std::optional<std::string>("component"));
+  EXPECT_EQ(set.art("a:gear")->kind, std::optional<std::string>("a:service"));
+  EXPECT_EQ(set.art("a:box")->kind, std::optional<std::string>("component"));
 }
 
 TEST(LibraryKinds, ShowInThePalette) {
@@ -146,10 +151,10 @@ TEST(LibraryKinds, ShowInThePalette) {
   std::vector<std::string> kinds;
   for (const auto& p : palette)
     if (p.type == "kind") kinds.push_back(p.ref + " " + p.label + " " + p.category + " " + p.kind.value_or("-"));
-  EXPECT_EQ(kinds, (std::vector<std::string>{"acme.service Service Kinds acme.service", "acme.queue Queue Kinds acme.queue",
-                                             "acme.plain Plain Kinds acme.plain"}));
+  EXPECT_EQ(kinds, (std::vector<std::string>{"acme:service Service Kinds acme:service", "acme:queue Queue Kinds acme:queue",
+                                             "acme:plain Plain Kinds acme:plain"}));
   auto service =
-      std::find_if(palette.begin(), palette.end(), [](const PaletteItem& p) { return p.ref == "acme.service"; });
+      std::find_if(palette.begin(), palette.end(), [](const PaletteItem& p) { return p.ref == "acme:service"; });
   ASSERT_TRUE(service->art && service->art->shape.body);
   EXPECT_EQ(to_json(*service).get("type")->as_string(), "kind");
 }
@@ -166,29 +171,29 @@ TEST(LibraryKinds, ShapesThatNameAKindAreKindsOnceEach) {
   std::vector<std::string> refs;
   for (const auto& p : LibrarySet::kind_items(set.palette())) refs.push_back(p.type + " " + p.ref);
   std::sort(refs.begin(), refs.end());
-  // `lib.x` once, as the kind; `lib.y` as the shape that names a kind; `lib.plain` not at all.
-  EXPECT_EQ(refs, (std::vector<std::string>{"kind lib.x", "shape lib.y"}));
+  // `lib:x` once, as the kind; `lib:y` as the shape that names a kind; `lib:plain` not at all.
+  EXPECT_EQ(refs, (std::vector<std::string>{"kind lib:x", "shape lib:y"}));
   // The completions take that list (as the host's pickers do).
   std::vector<std::string> completed;
   lsp::LibraryContext context{set, {}};
-  const std::string text = "use \"lib@^1\"\nmodel {\n  a = lib.";
+  const std::string text = "use \"lib@^1\"\nmodel {\n  a = lib:";
   auto r = dsl::parse(text);
   for (const auto& c : lsp::completions(text, text.size(), r, &context)) completed.push_back(c.label);
-  EXPECT_EQ(std::count(completed.begin(), completed.end(), "lib.x"), 1);
-  EXPECT_EQ(std::count(completed.begin(), completed.end(), "lib.y"), 1);
+  EXPECT_EQ(std::count(completed.begin(), completed.end(), "lib:x"), 1);
+  EXPECT_EQ(std::count(completed.begin(), completed.end(), "lib:y"), 1);
 }
 
 TEST(LibraryKinds, ParseAsQualifiedKindsAndRoundTrip) {
   auto r = dsl::parse(kDoc);
   EXPECT_TRUE(r.diagnostics.empty()) << r.diagnostics[0].message;
-  EXPECT_EQ(r.model.elements.find("api")->kind, "acme.service");
+  EXPECT_EQ(r.model.elements.find("api")->kind, "acme:service");
   auto& src = r.source_map.elements.at("api");
-  EXPECT_EQ(std::string(kDoc).substr(src.kind.from, src.kind.to - src.kind.from), "acme.service");
+  EXPECT_EQ(std::string(kDoc).substr(src.kind.from, src.kind.to - src.kind.from), "acme:service");
   std::string printed = dsl::print(r.model);
-  EXPECT_NE(printed.find("api = acme.service \"Orders API\""), std::string::npos);
+  EXPECT_NE(printed.find("api = acme:service \"Orders API\""), std::string::npos);
   EXPECT_TRUE(dsl::parse(printed).model == r.model);
 
-  auto missing = dsl::parse("model {\n  a = acme.service\n  b = acme.\n}\n");
+  auto missing = dsl::parse("model {\n  a = acme:service\n  b = acme.\n}\n");
   ASSERT_GE(missing.diagnostics.size(), 2u);
   EXPECT_EQ(missing.diagnostics[0].message, "No library is used as \"acme\"; add `use` for it");
   EXPECT_EQ(missing.diagnostics.back().severity, dsl::Severity::Error);  // `acme.` is incomplete
@@ -199,36 +204,36 @@ TEST(LibraryKinds, UnknownKindsOfAUsedLibraryAreReported) {
   auto unknown = unknown_references(r.model, acme_set());
   ASSERT_EQ(unknown.size(), 1u);
   EXPECT_EQ(unknown[0].element, "odd");
-  EXPECT_EQ(unknown[0].message(), "No kind \"acme.nope\" in its library");
+  EXPECT_EQ(unknown[0].message(), "No kind \"acme:nope\" in its library");
   // A library the set does not have is reported through its `use`, not per element.
   EXPECT_TRUE(unknown_references(r.model, LibrarySet{}).empty());
 }
 
 TEST(LibraryKinds, AStyleRuleForALibraryOnDiskIsCheckedAgainstIt) {
   auto r = dsl::parse(
-      "use \"acme@^1\"\nkind mine = acme.flow {}\nstyle acme.flow { stroke \"#f00\" }\nstyle mine { stroke \"#f00\" }\n"
-      "style relationship acme.flw { stroke \"#f00\" }\nstyle relationship acme.service { stroke \"#f00\" }\n"
-      "style relationship acme.flow { stroke \"#f00\" }\nstyle acme.service { stroke \"#f00\" }\nmodel {\n  a = "
-      "acme.service\n}\n");
+      "use \"acme@^1\"\nkind mine = acme:flow {}\nstyle acme:flow { stroke \"#f00\" }\nstyle mine { stroke \"#f00\" }\n"
+      "style relationship acme:flw { stroke \"#f00\" }\nstyle relationship acme:service { stroke \"#f00\" }\n"
+      "style relationship acme:flow { stroke \"#f00\" }\nstyle acme:service { stroke \"#f00\" }\nmodel {\n  a = "
+      "acme:service\n}\n");
   std::vector<std::string> got;
   for (const auto& u : unknown_references(r.model, acme_set())) got.push_back(u.owner() + ": " + u.message());
   EXPECT_EQ(got, (std::vector<std::string>{
-                     "style acme.flow: A rule for a relationship kind starts with `relationship`: write `style "
-                     "relationship acme.flow { … }`",
+                     "style acme:flow: A rule for a relationship kind starts with `relationship`: write `style "
+                     "relationship acme:flow { … }`",
                      "style mine: A rule for a relationship kind starts with `relationship`: write `style relationship "
                      "mine { … }`",
-                     "style relationship acme.flw: No relationship kind \"acme.flw\" in its library; did you mean "
-                     "acme.flow?",
-                     "style relationship acme.service: \"acme.service\" is an element kind, not a relationship kind"}));
+                     "style relationship acme:flw: No relationship kind \"acme:flw\" in its library; did you mean "
+                     "acme:flow?",
+                     "style relationship acme:service: \"acme:service\" is an element kind, not a relationship kind"}));
   // The bare spelling is an error, as for a built-in library; a base the library lacks is
   // reported once, at the declaration.
   auto u = unknown_references(r.model, acme_set());
   ASSERT_EQ(u.size(), 4u);
   EXPECT_TRUE(u[0].error && u[1].error && !u[2].error && !u[3].error);
-  auto ghost = dsl::parse("use \"acme@^1\"\nkind ghost = acme.nope {}\nstyle relationship ghost { dashed true }\n");
+  auto ghost = dsl::parse("use \"acme@^1\"\nkind ghost = acme:nope {}\nstyle relationship ghost { dashed true }\n");
   std::vector<std::string> once;
   for (const auto& g : unknown_references(ghost.model, acme_set())) once.push_back(g.owner() + ": " + g.message());
-  EXPECT_EQ(once, (std::vector<std::string>{"kind ghost: No kind \"acme.nope\" in its library"}));
+  EXPECT_EQ(once, (std::vector<std::string>{"kind ghost: No kind \"acme:nope\" in its library"}));
 }
 
 TEST(LibraryKinds, DrawWithTheirShapeColoursAndStereotype) {
@@ -258,7 +263,7 @@ TEST(LibraryKinds, AnElementWithItsOwnShapeKeepsIt) {
   auto art = acme_set().renderer();
   Element e;
   e.id = "x";
-  e.kind = "acme.queue";
+  e.kind = "acme:queue";
   EXPECT_EQ(with_kind(e, art.kinds).shape, std::optional<std::string>("hexagon"));
   e.shape = "cylinder";
   EXPECT_EQ(with_kind(e, art.kinds).shape, std::optional<std::string>("cylinder"));
@@ -269,19 +274,19 @@ TEST(LibraryKinds, TheEditorCreatesThemAndRendersThem) {
   editor::Session session("use \"acme@^1\"\nmodel {\n}\n", [bundle](const Model& model) -> LibraryArt {
     return resolve_uses(model.libraries.value_or(std::vector<LibraryUse>{}), {memory_source({bundle})}).set.renderer();
   });
-  auto [id, update] = test::ok(session.create("acme.queue"));
+  auto [id, update] = test::ok(session.create("acme:queue"));
   EXPECT_EQ(id, "queue1");
-  EXPECT_NE(session.source().find("queue1 = acme.queue \"New queue\""), std::string::npos) << session.source();
+  EXPECT_NE(session.source().find("queue1 = acme:queue \"New queue\""), std::string::npos) << session.source();
   auto rendered = test::ok(session.render(session.model().views.keys().front()));
   EXPECT_NE(rendered.scene.content.find("#fde68a"), std::string::npos);
 }
 
 TEST(LibraryKinds, HighlightAsOneKindName) {
   std::vector<std::string> out;
-  std::string_view text = "a = acme.service \"A\"";
+  std::string_view text = "a = acme:service \"A\"";
   for (const auto& t : dsl::highlight(text))
     out.push_back(std::string(text.substr(t.from, t.to - t.from)) + ":" + std::string(dsl::token_kind_name(t.kind)));
-  EXPECT_EQ(out, (std::vector<std::string>{"a:definition", "=:operator", "acme.service:typeName", "\"A\":string"}));
+  EXPECT_EQ(out, (std::vector<std::string>{"a:definition", "=:operator", "acme:service:typeName", "\"A\":string"}));
 }
 
 TEST(LibraryKinds, CompleteAfterEqualsAndAlias) {
@@ -294,14 +299,14 @@ TEST(LibraryKinds, CompleteAfterEqualsAndAlias) {
   };
   auto after_equals = labels("use \"acme@^1\"\nmodel {\n  a = ");
   EXPECT_NE(std::find(after_equals.begin(), after_equals.end(), "container:kind"), after_equals.end());
-  EXPECT_NE(std::find(after_equals.begin(), after_equals.end(), "acme.service:kind"), after_equals.end());
-  EXPECT_EQ(labels("use \"acme@^1\"\nmodel {\n  a = acme."),
+  EXPECT_NE(std::find(after_equals.begin(), after_equals.end(), "acme:service:kind"), after_equals.end());
+  EXPECT_EQ(labels("use \"acme@^1\"\nmodel {\n  a = acme:"),
             // Its shapes that name a kind are kinds too.
-            (std::vector<std::string>{"acme.gear:kind", "acme.box:kind", "acme.service:kind", "acme.queue:kind",
-                                      "acme.plain:kind"}));
+            (std::vector<std::string>{"acme:gear:kind", "acme:box:kind", "acme:service:kind", "acme:queue:kind",
+                                      "acme:plain:kind"}));
   // Kinds are not shapes.
-  auto shapes = labels("use \"acme@^1\"\nmodel {\n  a = component shape acme.");
-  EXPECT_EQ(std::count(shapes.begin(), shapes.end(), "acme.service:value"), 0);
+  auto shapes = labels("use \"acme@^1\"\nmodel {\n  a = component shape acme:");
+  EXPECT_EQ(std::count(shapes.begin(), shapes.end(), "acme:service:value"), 0);
 }
 
 TEST(LibraryKinds, TheLanguageServerWarnsAtTheKind) {
@@ -321,7 +326,7 @@ TEST(LibraryKinds, TheLanguageServerWarnsAtTheKind) {
   server.handle(open);
   const auto& diagnostics = sent.back().get("params")->get("diagnostics")->as_array();
   ASSERT_EQ(diagnostics.size(), 1u);
-  EXPECT_EQ(diagnostics[0].get("message")->as_string(), "No kind \"acme.nope\" in its library");
+  EXPECT_EQ(diagnostics[0].get("message")->as_string(), "No kind \"acme:nope\" in its library");
   EXPECT_EQ(diagnostics[0].get("range")->get("start")->get("line")->as_number(), 8);
   EXPECT_EQ(diagnostics[0].get("range")->get("start")->get("character")->as_number(), 8);
 }
@@ -353,14 +358,14 @@ TEST(LibraryKinds, AKindBuiltOnAnotherDrawsTheNearestOutlineUpItsKinds) {
              "ping":{"kind":"pong"},"pong":{"kind":"ping"}}})");
   ASSERT_TRUE(m);
   LibrarySet set({{{"x", "^1", "x"}, std::make_shared<const Json>(*m)}});
-  auto step = set.kind("x.step");
+  auto step = set.kind("x:step");
   ASSERT_TRUE(step);
-  EXPECT_EQ(step->base, std::optional<std::string>("x.op"));
+  EXPECT_EQ(step->base, std::optional<std::string>("x:op"));
   EXPECT_EQ(step->outline, std::optional<std::string>("rhombus"));
-  EXPECT_EQ(set.kind("x.own")->outline, std::optional<std::string>("hexagon"));
-  EXPECT_EQ(set.kind("x.op")->base, std::optional<std::string>("decision"));
+  EXPECT_EQ(set.kind("x:own")->outline, std::optional<std::string>("hexagon"));
+  EXPECT_EQ(set.kind("x:op")->base, std::optional<std::string>("decision"));
   // A cycle, which validation rejects but a hand-built manifest can still hold, ends the walk.
-  auto ping = set.kind("x.ping");
+  auto ping = set.kind("x:ping");
   ASSERT_TRUE(ping);
   EXPECT_EQ(ping->outline, std::nullopt);
 }
@@ -372,14 +377,14 @@ TEST(LibraryKinds, AKindBuiltOnAKindDrawnByAShapeDrawsThatShape) {
   ASSERT_TRUE(m);
   EXPECT_TRUE(validate_manifest(*m).empty());
   LibrarySet set({{{"t", "^1", "t"}, std::make_shared<const Json>(*m)}});
-  for (const char* id : {"t.b", "t.c"}) {
+  for (const char* id : {"t:b", "t:c"}) {
     auto k = set.kind(id);
     ASSERT_TRUE(k) << id;
-    EXPECT_EQ(k->shape, std::optional<std::string>("t.icon")) << id;
+    EXPECT_EQ(k->shape, std::optional<std::string>("t:icon")) << id;
     // The outline layout and the exports use still comes from further up: a's decision.
     EXPECT_EQ(k->outline, std::optional<std::string>("rhombus")) << id;
   }
-  EXPECT_EQ(set.kind("t.c")->base, std::optional<std::string>("t.b"));
+  EXPECT_EQ(set.kind("t:c")->base, std::optional<std::string>("t:b"));
 }
 
 TEST(LibraryKinds, AKindBuiltOnAnotherTakesItsCompartmentsAndSize) {
@@ -395,14 +400,14 @@ TEST(LibraryKinds, AKindBuiltOnAnotherTakesItsCompartmentsAndSize) {
     for (const auto& c : k.compartments) out.push_back(c.name);
     return out;
   };
-  auto table = set.kind("r.table");
+  auto table = set.kind("r:table");
   ASSERT_TRUE(table);
   // The base's first, then its own.
   EXPECT_EQ(names(*table), (std::vector<std::string>{"key", "field", "index"}));
   EXPECT_TRUE(table->hide_name);  // from entity
   EXPECT_EQ(table->width, std::optional<double>(200));
   EXPECT_EQ(table->height, std::optional<double>(90));
-  auto view = set.kind("r.view");
+  auto view = set.kind("r:view");
   ASSERT_TRUE(view);
   EXPECT_EQ(names(*view), (std::vector<std::string>{"key", "field", "index"}));
   EXPECT_EQ(view->width, std::optional<double>(150));
@@ -422,7 +427,7 @@ TEST(LibraryKinds, ACompartmentItsBaseDeclaresKeepsTheBasesPlace) {
                 "W kinds.table.compartments.1: Compartment \"field\" is already declared by \"entity\"; remove it here",
                 "W kinds.view.compartments.0: Compartment \"field\" is already declared by \"table\"; remove it here"}));
   LibrarySet set({{{"r", "^1", "r"}, std::make_shared<const Json>(*m)}});
-  auto table = set.kind("r.table");
+  auto table = set.kind("r:table");
   ASSERT_TRUE(table);
   std::vector<std::string> names;
   for (const auto& c : table->compartments) names.push_back(c.name);
@@ -441,7 +446,7 @@ TEST(LibraryKinds, AWalkUpTheKindsStopsAtAKindBuiltOnItsOwnName) {
                                                    "declared by \"table\"; remove it here")),
             1);
   LibrarySet set({{{"r", "^1", "r"}, std::make_shared<const Json>(*m)}});
-  auto view = set.kind("r.view");
+  auto view = set.kind("r:view");
   ASSERT_TRUE(view);
   std::vector<std::string> names;
   for (const auto& c : view->compartments) names.push_back(c.name);

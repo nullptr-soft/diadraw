@@ -1,6 +1,6 @@
 // A container's name in a fixed view whose children were placed by hand or by an import: it stays
 // in the header unless a child covers it, then moves along the header row, or below the children
-// (header_clear_of).
+// (header_clear_of). A swimlane's name sits in its header band, whether it holds anything or not.
 
 #include <gtest/gtest.h>
 
@@ -124,17 +124,17 @@ TEST(ContainerHeader, BarkersSupertypeShowsItsNameBesideItsSubtypes) {
   const Model m = test::parse_clean(R"(use "er@^1"
 
 model {
-  party = er.entity "PARTY"
-  per = er.entity "PERSON"
-  org = er.entity "ORGANISATION"
-  per -[er.subtype]-> party
-  org -[er.subtype]-> party
+  party = er:entity "PARTY"
+  per = er:entity "PERSON"
+  org = er:entity "ORGANISATION"
+  per -[er:subtype]-> party
+  org -[er:subtype]-> party
 }
 
 view v {
   include *
   layout fixed
-  notation er.barker
+  notation er:barker
   pin party at 60, 60 size 340, 220
   pin per at 70, 70 size 100, 200
   pin org at 180, 70 size 100, 200
@@ -224,4 +224,164 @@ TEST(ContainerHeader, ASwimlaneWithoutABodyFillFillsItsBodyAsItsHeader) {
   EXPECT_TRUE(test::contains(lane, "x=\"30\" y=\"0\" width=\"370\" height=\"300\" fill=\"none\"")) << lane;
   EXPECT_TRUE(test::contains(lane, "width=\"30\" height=\"300\" fill=\"#ff0000\"")) << lane;
   EXPECT_TRUE(test::contains(lane, "rotate(-90")) << lane;
+}
+
+TEST(ContainerHeader, AnEmptySwimlaneNamesItselfInItsHeaderAsOneThatHoldsSome) {
+  // A swimlane is named in its header band, empty or not, and whatever size the view gives it.
+  const Model m = test::parse_clean(R"(kind partition = group { shape swimlane }
+kind region = group { dashed true }
+
+model {
+  first = partition "First"
+  second = partition "Second"
+  third = partition "Third" {
+    a = region "A"
+    b = region "B"
+    a -> b
+  }
+}
+
+view default {
+  include *
+  size second 100, 100
+}
+)")
+                      .model;
+  const ResolvedView view = test::ok(resolve_view(m, "default"));
+  const Geometry g = test::ok(layout(view, create_measure()));
+  const std::string svg = render_svg(view, g, {});
+  for (const char* id : {"first", "second", "third"}) {
+    const Box* box = g.nodes.find(id);
+    ASSERT_TRUE(box) << id;
+    const auto name = test::text_box(svg, id, 6);
+    ASSERT_TRUE(name) << id;
+    // Inside the 26-deep header, not lower down in the body or on the line under the header.
+    EXPECT_GE(name->y, box->y) << id;
+    EXPECT_LE(name->y + name->height, box->y + 26) << id;
+    EXPECT_NEAR(middle(*name), box->y + 13, 1) << id;
+  }
+}
+
+TEST(ContainerHeader, AnEmptySwimlaneIsCentredAcrossItsHeaderAndDescribedInItsBody) {
+  const Model m = test::parse_clean(R"(kind partition = group { shape swimlane }
+model {
+  lane = partition "Lane" description "Nothing here yet"
+}
+view v {
+  include *
+}
+)")
+                      .model;
+  const ResolvedView view = test::ok(resolve_view(m, "v"));
+  const Geometry g = test::ok(layout(view, create_measure()));
+  const std::string svg = render_svg(view, g, {});
+  const Box* box = g.nodes.find("lane");
+  ASSERT_TRUE(box);
+  const auto name = test::text_box(svg, "lane", 4);
+  ASSERT_TRUE(name);
+  EXPECT_NEAR(name->x + name->width / 2, box->x + box->width / 2, 1);
+  EXPECT_LE(name->y + name->height, box->y + 26);
+  // The description is drawn, under the header.
+  const std::string node = test::item_svg(svg, "dd-node", "lane");
+  const auto at = node.find("Nothing here yet");
+  ASSERT_NE(at, std::string::npos) << node;
+  const auto y = node.rfind(" y=\"", at);
+  ASSERT_NE(y, std::string::npos);
+  EXPECT_GT(std::stod(node.substr(y + 4)), box->y + 26) << node;
+}
+
+TEST(ContainerHeader, AnEmptyPoolTurnsItsNameUpItsSideWithinItsBox) {
+  // A BPMN pool's header runs down its left side: an empty one (a black-box participant) is made
+  // tall enough for its name turned up there.
+  const Model m = test::parse_clean(R"(use "bpmn@^1" as bpmn
+model {
+  customer = bpmn:pool "Customer Service Department"
+}
+view v {
+  include *
+}
+)")
+                      .model;
+  const std::string svg = test::render_with_libraries(m, "v");
+  const Geometry g = test::layout_with_libraries(m, "v");
+  const Box* box = g.nodes.find("customer");
+  ASSERT_TRUE(box);
+  const std::string node = test::item_svg(svg, "dd-node", "customer");
+  EXPECT_TRUE(test::contains(node, "rotate(-90")) << node;
+  EXPECT_GE(box->height, text_width("Customer Service Department", 13));
+  const auto name = test::text_box(svg, "customer", 1);
+  ASSERT_TRUE(name);
+  // Turned, the name runs down the middle of the left band.
+  EXPECT_NEAR(middle(*name), box->y + box->height / 2, 1);
+  EXPECT_LT(name->x + name->width / 2, box->x + 30);
+}
+
+TEST(ContainerHeader, AnEmptyPoolDescribesItselfRightOfItsHeaderWithinItsBox) {
+  std::string words;
+  for (int i = 0; i < 75; ++i) words += "lorem ip ";
+  const Model m = test::parse_clean("use \"bpmn@^1\" as bpmn\nmodel {\n  p = bpmn:pool \"A\" description \"" + words +
+                                    "\"\n}\nview v {\n  include *\n}\n")
+                      .model;
+  const std::string svg = test::render_with_libraries(m, "v");
+  const Geometry g = test::layout_with_libraries(m, "v");
+  const Box* box = g.nodes.find("p");
+  ASSERT_TRUE(box);
+  // The pool's group, to the next node's (item_svg stops at the turned name's group).
+  const auto start = svg.find("<g class=\"dd-node\" data-id=\"p\"");
+  ASSERT_NE(start, std::string::npos);
+  const std::string node = svg.substr(start, svg.find("class=\"dd-", start + 10) - start);
+  // Every line of the description: right of the 30-wide header, and inside the box.
+  std::size_t lines = 0;
+  for (auto at = node.find("lorem"); at != std::string::npos; at = node.find("lorem", at + 1)) {
+    const auto open = node.rfind("<text", at);
+    ASSERT_NE(open, std::string::npos);
+    const std::string tag = node.substr(open, at - open);
+    const auto x = tag.find(" x=\""), y = tag.find(" y=\"");
+    ASSERT_NE(x, std::string::npos);
+    ASSERT_NE(y, std::string::npos);
+    EXPECT_GT(std::stod(tag.substr(x + 4)), box->x + 30) << tag;
+    EXPECT_LT(std::stod(tag.substr(y + 4)), box->y + box->height) << tag;
+    at = node.find("</text>", at);
+    if (at == std::string::npos) break;
+    ++lines;
+  }
+  EXPECT_GT(lines, 3u) << node;
+}
+
+TEST(ContainerHeader, AShortLaneTurnedByAStyleBlockNamesItselfAtTheTop) {
+  // Measure cannot see a style block's horizontal=0, so the box stays a leaf's: too short for the
+  // name turned up its side, which goes in a header at the top instead.
+  const Model m = test::parse_clean(R"(kind partition = group { shape swimlane }
+model {
+  lane = partition "A rather long lane name"
+}
+style lane { horizontal false }
+view v {
+  include *
+}
+)")
+                      .model;
+  const ResolvedView view = test::ok(resolve_view(m, "v"));
+  const Geometry g = test::ok(layout(view, create_measure()));
+  const std::string svg = render_svg(view, g, {});
+  const Box* box = g.nodes.find("lane");
+  ASSERT_TRUE(box);
+  const std::string node = test::item_svg(svg, "dd-node", "lane");
+  EXPECT_FALSE(test::contains(node, "rotate(-90")) << node;
+  const auto name = test::text_box(svg, "lane", 4);
+  ASSERT_TRUE(name);
+  EXPECT_LE(name->y + name->height, box->y + 26) << node;
+  // Given room, the same lane turns its name up its side.
+  const Model tall = test::parse_clean(R"(kind partition = group { shape swimlane }
+model {
+  lane = partition "A rather long lane name"
+}
+style lane { horizontal false }
+view v {
+  include *
+  size lane 120, 300
+}
+)")
+                         .model;
+  EXPECT_TRUE(test::contains(test::item_svg(test::render(tall, "v"), "dd-node", "lane"), "rotate(-90"));
 }

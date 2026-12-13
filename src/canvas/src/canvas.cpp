@@ -172,13 +172,24 @@ void Canvas::show(const editor::ViewRender& render) {
   geometry_ = render.geometry;
   elements_.clear();
   containers_.clear();
+  port_owner_.clear();
   fixed_ = render.view.view.layout.algorithm == "fixed";
   sequence_ = render.view.view.layout.algorithm == "sequence";
   ends_.clear();
+  parent_.clear();
+  attached_.clear();
+  holders_.clear();
+  scope_ = render.view.view.scope;
   for (const auto& e : render.view.elements) {
     elements_.push_back(e.id);
-    if (e.parent && !render.view.is_port(e.id)) containers_.push_back(*e.parent);
+    parent_.emplace(e.id, e.parent);
+    if (!e.parent) continue;
+    if (render.view.is_port(e.id)) port_owner_.emplace(e.id, *e.parent);
+    else containers_.push_back(*e.parent);
   }
+  auto roles = editor::reparent_roles(render);
+  attached_ = std::move(roles.attached);
+  holders_ = std::move(roles.holders);
   for (const auto& r : render.view.relationships)
     if (!r.implied) ends_[r.id] = {r.source.element, r.target.element};
   // A line drawn as connectors is selected, banded and deleted as any line is.
@@ -205,6 +216,10 @@ void Canvas::clear() {
   sequence_ = false;
   elements_.clear();
   containers_.clear();
+  parent_.clear();
+  attached_.clear();
+  holders_.clear();
+  scope_.reset();
   ends_.clear();
   gesture_ = {};
 }
@@ -328,13 +343,74 @@ std::optional<Box> Canvas::end_box(editor::End end) const {
   return Box{p.x - r, p.y - r, 2 * r, 2 * r};
 }
 
+std::optional<std::string> Canvas::port_at(draw::Point p) const {
+  const double reach = kEdgeTolerance * units_per_pixel();
+  const std::string* best = nullptr;
+  double best_distance = 0;
+  for (const auto& [id, owner] : port_owner_) {
+    const Box* b = geometry_.nodes.find(id);
+    if (!b) continue;
+    const Box grown{b->x - reach, b->y - reach, b->width + 2 * reach, b->height + 2 * reach};
+    if (!inside_turned(grown, rotation_of(id), p)) continue;
+    const Point c = mid(*b);
+    const double distance = std::hypot(p.x - c.x, p.y - c.y);
+    if (!best || distance < best_distance) {
+      best = &id;
+      best_distance = distance;
+    }
+  }
+  return best ? std::optional<std::string>(*best) : std::nullopt;
+}
+
 std::optional<std::string> Canvas::reconnect_target(draw::Point p) const {
   auto found = ends_.find(gesture_.id);
   if (found == ends_.end()) return std::nullopt;
   const auto& [source, target] = found->second;
-  auto node = node_at(p, false);
-  if (!node || *node == source || *node == target) return std::nullopt;
+  const std::string& moved = gesture_.end == editor::End::Source ? source : target;
+  const std::string& other = gesture_.end == editor::End::Source ? target : source;
+  auto node = port_at(p);
+  if (!node) node = node_at(p, false);
+  if (!node) return std::nullopt;
+  // A port stands for its owner when it comes to which element a line is on.
+  auto owner = [&](std::string_view id) -> std::string_view {
+    auto o = port_owner_.find(id);
+    return o != port_owner_.end() ? std::string_view(o->second) : id;
+  };
+  if (*node == moved || *node == owner(moved) || owner(*node) == owner(other)) return std::nullopt;
   return node;
+}
+
+std::optional<std::string> Canvas::reparent_target(const std::string& element, draw::Point p) const {
+  // A box a notation draws for a line (`~…`) is no element of the text.
+  if (sequence_ || element.starts_with('~') || !geometry_.nodes.contains(element) || port_owner_.contains(element) ||
+      geometry_.row_tables.contains(element) || attached_.contains(element))
+    return std::nullopt;
+  auto parent = parent_.find(element);
+  if (parent == parent_.end()) return std::nullopt;
+  const std::optional<std::string>& now = parent->second;
+  // The smallest container under the pointer that can take it: not the node itself or one inside it.
+  const std::string* best = nullptr;
+  double best_area = 0;
+  for (const auto& id : holders_) {
+    if (is_within(id, element)) continue;
+    const Box* b = geometry_.nodes.find(id);
+    if (!b || !inside_turned(*b, rotation_of(id), p)) continue;
+    const double area = b->width * b->height;
+    if (!best || area < best_area) {
+      best = &id;
+      best_area = area;
+    }
+  }
+  if (best) {
+    if (now && *now == *best) return std::nullopt;
+    return *best;
+  }
+  // Over no container: out of the one it is drawn in, to the view's scope. A node whose parent the
+  // view does not draw is not in a container here, so it stays.
+  if (!now || !geometry_.nodes.contains(*now)) return std::nullopt;
+  std::string out = scope_.value_or("");
+  if (out == *now) return std::nullopt;
+  return out;
 }
 
 std::optional<Box> Canvas::moved_box() const {
@@ -686,17 +762,20 @@ bool Canvas::press(double x, double y, int clicks, Modifiers modifiers, std::opt
     const auto& route = geometry_.edges.find(*id)->points;
     auto handles = bend_handles(route);
     std::size_t bends = route.size() - 2;
-    // Bend points first: a short segment's middle can sit on one.
+    // Bend points first: a short segment's middle can sit on one. An end of the line wins over
+    // the handle that adds a bend, which sits on it on a short stub, as a line to a port starts.
+    auto on = [&](editor::End end) {
+      auto b = end_box(end);
+      return b && inside(*b, p);
+    };
+    const bool on_end = on(editor::End::Source) || on(editor::End::Target);
     for (std::size_t i = 0; i < handles.size(); ++i)
       if (near(handles[i])) {
         bool insert = i >= bends;
+        if (insert && on_end) break;
         gesture_ = {GestureKind::Bend, *id, p, p, false, std::nullopt, insert ? i - bends : i + 1, insert};
         return true;
       }
-  }
-  if (auto h = handle_box(); h && inside(*h, p)) {
-    gesture_ = {GestureKind::Connect, selection_.elements[0], p, p, false, std::nullopt};
-    return true;
   }
   for (auto end : {editor::End::Target, editor::End::Source})
     if (auto b = end_box(end); b && inside(*b, p)) {
@@ -704,6 +783,10 @@ bool Canvas::press(double x, double y, int clicks, Modifiers modifiers, std::opt
       gesture_.end = end;
       return true;
     }
+  if (auto h = handle_box(); h && inside(*h, p)) {
+    gesture_ = {GestureKind::Connect, selection_.elements[0], p, p, false, std::nullopt};
+    return true;
+  }
   auto [node, edge] = hit(p);
   editor::Selection sel = selection_;
   if (node) {
@@ -750,6 +833,7 @@ bool Canvas::drag(double x, double y, Modifiers modifiers) {
     // A plain drop stays where it is let go; Option/Alt asks for a placement by the neighbours.
     // A group always lands where it is let go: its nodes keep their places relative to each other.
     gesture_.freeform = !modifiers.snap || grouped();
+    gesture_.target = grouped() || !callbacks.reparented ? std::nullopt : reparent_target(gesture_.id, p);
     return true;
   }
   if (gesture_.kind == GestureKind::Band) {
@@ -777,6 +861,11 @@ bool Canvas::drag(double x, double y, Modifiers modifiers) {
     return true;
   }
   if (gesture_.kind == GestureKind::Reconnect) {
+    // As for a bend: a click on an end handle is no drop on what lies under it (a port beside it).
+    if (!gesture_.moved &&
+        std::hypot(p.x - gesture_.start.x, p.y - gesture_.start.y) < kDragThreshold * units_per_pixel())
+      return false;
+    gesture_.moved = true;
     gesture_.current = p;
     gesture_.target = reconnect_target(p);
     return true;
@@ -806,6 +895,8 @@ bool Canvas::release(double x, double y, Modifiers modifiers) {
     // A copy: applying the move renders the view again, which can change the selection.
     std::vector<std::string> members = selection_.elements;
     if ((offset.x != 0 || offset.y != 0) && callbacks.moved) callbacks.moved(members, offset);
+  } else if (g.kind == GestureKind::Move && moved && g.target) {
+    if (callbacks.reparented) callbacks.reparented(g.id, *g.target, *moved, g.freeform);
   } else if (g.kind == GestureKind::Move && moved) {
     if (callbacks.dropped) callbacks.dropped(g.id, *moved, g.freeform);
   } else if (g.kind == GestureKind::Press && g.narrow) {
@@ -825,7 +916,7 @@ bool Canvas::release(double x, double y, Modifiers modifiers) {
     if (callbacks.rerouted) callbacks.rerouted(g.id, std::vector<Point>(bent->begin() + 1, bent->end() - 1));
   } else if (g.kind == GestureKind::Connect && g.target) {
     if (callbacks.connected) callbacks.connected(g.id, *g.target);
-  } else if (g.kind == GestureKind::Reconnect && g.target) {
+  } else if (g.kind == GestureKind::Reconnect && g.moved && g.target) {
     if (callbacks.reconnected) callbacks.reconnected(g.id, g.end, *g.target);
   }
   return true;
@@ -1009,6 +1100,22 @@ draw::DisplayList Canvas::overlay() const {
     label.kind = draw::Item::Label;
     label.text = {std::to_string(drawn) + " elements", box->x, box->y - 10, "start", "", "system-ui", 12, true,
                   {0.114, 0.306, 0.847}, 1};
+    out.items.push_back(std::move(label));
+  } else if (box && gesture_.target) {
+    // Into a container, outlined; or out of the one it is in.
+    ghost(*box, rotation_of(gesture_.id));
+    auto name = [&](const std::string& id) { return callbacks.name_of ? callbacks.name_of(id) : id; };
+    std::string text;
+    if (const Box* into = gesture_.target->empty() ? nullptr : geometry_.nodes.find(*gesture_.target)) {
+      out.items.push_back(stroke(rounded_rect(into->x - 3, into->y - 3, into->width + 6, into->height + 6, 8), 2.5, 1,
+                                 {}, kAccent, 0.06));
+      text = "into " + name(*gesture_.target);
+    } else if (auto from = parent_.find(gesture_.id); from != parent_.end() && from->second) {
+      text = "out of " + name(*from->second);
+    }
+    draw::Item label;
+    label.kind = draw::Item::Label;
+    label.text = {std::move(text), box->x, box->y - 10, "start", "", "system-ui", 12, true, {0.114, 0.306, 0.847}, 1};
     out.items.push_back(std::move(label));
   } else if (box) {
     ghost(*box, rotation_of(gesture_.id));

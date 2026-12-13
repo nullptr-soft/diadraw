@@ -10,6 +10,8 @@
 
 #include "diadraw/base/text.hpp"
 #include "diadraw/library/builtin.hpp"
+#include "../aws_import.hpp"
+#include "../gcp_import.hpp"
 #include "plantuml.hpp"
 
 namespace dd::io::plantuml {
@@ -100,7 +102,7 @@ bool class_like(const ModelBuilder& b, std::string_view source_id) {
   const Element* e = id ? b.model().elements.find(*id) : nullptr;
   if (!e) return false;
   std::string_view k = e->kind;
-  if (auto dot = k.rfind('.'); dot != std::string_view::npos) k.remove_prefix(dot + 1);
+  if (auto dot = k.rfind(':'); dot != std::string_view::npos) k.remove_prefix(dot + 1);
   return k == "class" || k == "object" || k == "datatype" || k == "enumeration" || k == "signal" ||
          k == "stereotype";
 }
@@ -111,7 +113,7 @@ void set_uml_kind(ModelBuilder& b, RelationshipInit& init) {
   if (!init.style) return;
   auto kind = uml_kind(*init.style);
   if (!kind) return;
-  init.kind = b.use_library("uml", "^1", "uml") + "." + std::string(*kind);
+  init.kind = b.use_library("uml", "^1", "uml") + ':' + std::string(*kind);
   init.style.reset();
 }
 
@@ -296,10 +298,10 @@ void parse_structural(Ctx& ctx, const std::string& type) {
     if (const std::string* known = name_of(name); known && !known->empty()) {
       std::string k = *known;
       // A later declaration says what an implicitly created element really is: `enum Colour`
-      // after `Order --> Colour` makes it a uml.enumeration.
+      // after `Order --> Colour` makes it a uml:enumeration.
       if (init.kind != "class")
         if (library::is_uml_keyword_kind(init.kind)) {
-          const std::string uml_kind = b.use_library("uml", "^1", "uml") + "." + init.kind;
+          const std::string uml_kind = b.use_library("uml", "^1", "uml") + ':' + init.kind;
           b.patch(k, [&](Element& e) {
             e.kind = uml_kind;
             e.shape.reset();
@@ -533,10 +535,10 @@ void parse_structural(Ctx& ctx, const std::string& type) {
       } else if (const ClassKeyword* ck = class_keyword(keyword)) {
         kind = ck->kind;
         if (ck->stereotype) stereotypes.insert(stereotypes.begin(), ck->stereotype);
-        // `class Colour <<enumeration>>` is a uml.enumeration, which draws the keyword itself: a
+        // `class Colour <<enumeration>>` is a uml:enumeration, which draws the keyword itself: a
         // stereotype that names a kind makes a class that kind, and one that repeats the kind's
         // own keyword (`enum Colour <<enumeration>>`) is left out. Others stay classifiers.
-        // The keyword's kind wins: `abstract class X <<dataType>>` is a uml.datatype classifier
+        // The keyword's kind wins: `abstract class X <<dataType>>` is a uml:datatype classifier
         // "abstract", so the import has nothing the lowering warns about.
         if (kind == "class")
           for (const auto& st : stereotypes)
@@ -563,7 +565,7 @@ void parse_structural(Ctx& ctx, const std::string& type) {
           std::string to = endpoint(parent, false);
           bool implements = g.view(1) == "implements";
           RelationshipInit init;
-          init.kind = b.use_library("uml", "^1", "uml") + (implements ? ".realizes" : ".inherits");
+          init.kind = b.use_library("uml", "^1", "uml") + (implements ? ":realizes" : ":inherits");
           b.add_relationship(key, to, std::move(init));
         }
       }
@@ -620,17 +622,17 @@ void parse_structural(Ctx& ctx, const std::string& type) {
         if (label) init.label = label;
         const bool cue = source_mult || target_mult || (class_like(b, from) && class_like(b, to));
         if (auto ends = association(arrow, cue)) {
-          init.kind = b.use_library("uml", "^1", "uml") + ".associates";
+          init.kind = b.use_library("uml", "^1", "uml") + ":associates";
           std::tie(init.source_end, init.target_end) = std::move(*ends);
         } else {
           init.style = std::move(style);
           set_uml_kind(b, init);
-          // `a ..> b : <<include>>` is a uml.includes, which writes the keyword itself.
-          if (init.label && init.kind && init.kind->ends_with(".depends"))
+          // `a ..> b : <<include>>` is a uml:includes, which writes the keyword itself.
+          if (init.label && init.kind && init.kind->ends_with(":depends"))
             if (auto keyword = guillemet_word(*init.label))
               // PlantUML diagrams often write the plural: <<includes>>, <<extends>>.
               if (auto own = line_keyword_kind(*keyword)) {
-                init.kind = b.use_library("uml", "^1", "uml") + "." + std::string(*own);
+                init.kind = b.use_library("uml", "^1", "uml") + ':' + std::string(*own);
                 init.label.reset();
               }
         }
@@ -662,6 +664,10 @@ void parse_structural(Ctx& ctx, const std::string& type) {
         std::string tech = part(2);
         b.patch(key, [&](Element& e) { append_classifier(e, tech); });
       }
+      // A gcp or aws macro is its own name (`$Cloud_SQL(db, …) as orders`, whose first argument is
+      // an alias); a wrapper names the icon first (`$AWSIcon(Lambda, …)`).
+      auto icon_kind = [&](std::string_view icon) { return gcp_kind(ctx, key, icon) || aws_kind(ctx, key, icon); };
+      if (!icon_kind(m->str(1)) && !part(0).empty()) icon_kind(part(0));
       continue;
     }
     // An icon-library macro (AWS, Azure, …): `Lambda(fn, "Handler", "Node")`.
@@ -674,12 +680,13 @@ void parse_structural(Ctx& ctx, const std::string& type) {
       b.set_property(key, "icon", icon);
       std::vector<std::string> libs;
       for (const auto& l : ctx.libraries)
-        if (l != "C4") libs.push_back(l);
-      b.set_property(key, "iconLibrary", join(libs, ","));
+        if (l != "C4" && l != kGcpLibrary && l != kAwsLibrary) libs.push_back(l);  // their macros are kinds
+      if (!libs.empty()) b.set_property(key, "iconLibrary", join(libs, ","));
       if (args.size() > 1 && !args[1].empty()) {
         std::string tech = args[1];
         b.patch(key, [&](Element& e) { append_classifier(e, tech); });
       }
+      if (!gcp_kind(ctx, key, icon)) aws_kind(ctx, key, icon, args.empty() || args[0].empty());
       if (m->has(4)) stack.emplace_back(ElementFrame{key, m->str(2)});
       continue;
     }
@@ -694,7 +701,7 @@ void parse_structural(Ctx& ctx, const std::string& type) {
     // writes the library under the alias `uml`.
     std::optional<std::string> without;  // the kind, when it has no compartment for them
     b.patch(key, [&](Element& e) {
-      const std::string_view kind = e.kind.starts_with("uml.") ? std::string_view(e.kind).substr(4) : "class";
+      const std::string_view kind = e.kind.starts_with("uml:") ? std::string_view(e.kind).substr(4) : "class";
       const auto where = library::builtin_member_compartments("uml", kind);
       if (!where) {
         without = std::string(kind);
@@ -706,7 +713,7 @@ void parse_structural(Ctx& ctx, const std::string& type) {
       set_compartment_lines(e, where->attributes, std::move(mem.attributes));
       if (where->attributes != where->operations) set_compartment_lines(e, where->operations, std::move(mem.methods));
     });
-    if (without) ctx.drop(mem.line, "members", "a uml." + *without + " has no compartment for them");
+    if (without) ctx.drop(mem.line, "members", "a uml:" + *without + " has no compartment for them");
   }
 }
 

@@ -20,6 +20,7 @@
 #include "host/document.hpp"
 #include "host/examples.hpp"
 #include "host/feedback.hpp"
+#include "host/help_pages.hpp"
 #include "host/libraries.hpp"
 #include "window.hpp"
 
@@ -97,6 +98,13 @@ class App : public Gtk::Application {
       if (const auto* example = dd::host::find_example(value.raw())) open_window("", std::string(example->source));
     });
     add_action("quit", [this] { quit(); });
+    // Help › DiaDraw in Nine Ideas, Tutorial, Language Reference, User Guide and Libraries: the page on
+    // the website (host/help_pages.hpp), in the browser.
+    add_action_with_parameter("help-page", Glib::VARIANT_TYPE_STRING, [this](const Glib::VariantBase& id) {
+      auto value = Glib::VariantBase::cast_dynamic<Glib::Variant<Glib::ustring>>(id).get();
+      if (const auto* page = dd::host::find_help_page(value.raw()))
+        open_address(dd::host::help_page_url(*page), "Open this address to read it:");
+    });
     add_action("report-bug", [this] { open_feedback(dd::host::FeedbackKind::Bug); });
     add_action("send-feedback", [this] { open_feedback(dd::host::FeedbackKind::Feedback); });
     add_action("about", sigc::mem_fun(*this, &App::show_about));
@@ -155,9 +163,14 @@ class App : public Gtk::Application {
       os = pretty;
       g_free(pretty);
     }
-    std::string url = dd::host::feedback_url(kind, {"Linux (GTK)", os});
+    open_address(dd::host::feedback_url(kind, {"Linux (GTK)", os}), "Open this address to report it:");
+  }
+
+  /// Opens `url` in the browser. When no browser opens, shows it with `why` above it and a button
+  /// that copies it.
+  void open_address(const std::string& url, const std::string& why) {
     auto launcher = Gtk::UriLauncher::create(url);
-    auto done = [this, launcher, url](const Glib::RefPtr<Gio::AsyncResult>& result) {
+    auto done = [this, launcher, url, why](const Glib::RefPtr<Gio::AsyncResult>& result) {
       try {
         if (launcher->launch_finish(result)) return;
       } catch (const Gtk::DialogError& error) {
@@ -166,7 +179,7 @@ class App : public Gtk::Application {
       }
       // No browser opened: show the address, with a button that copies it.
       auto alert = Gtk::AlertDialog::create("Could not open a web browser");
-      alert->set_detail("Open this address to report it:\n" + url);
+      alert->set_detail(why + "\n" + url);
       alert->set_buttons({"Copy Address", "Close"});
       alert->set_default_button(0);
       alert->set_cancel_button(1);
@@ -341,8 +354,6 @@ class App : public Gtk::Application {
 }  // namespace
 
 int main(int argc, char* argv[]) {
-  // draw.io's stencil sets are found by the host code: $DIADRAW_DRAWIO, then
-  // <prefix>/share/diadraw/drawio when installed, then assets/drawio in the repository.
   // The UI is English; keep the C++ global locale as is (macOS's libc++ lacks some locales).
   Glib::set_init_to_users_preferred_locale(false);
   App app;

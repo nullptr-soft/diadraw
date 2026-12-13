@@ -158,9 +158,8 @@ Direction rank_direction(const std::optional<std::string>& v) {
 
 Workspace parse_json(std::string_view text, ModelBuilder& b) {
   Workspace ws;
-  // The JSON already lists implied and instance relationships.
+  // The JSON already lists implied relationships.
   ws.implied_relationships = false;
-  ws.replicate_instances = false;
   auto parsed = Json::parse(text);
   if (!parsed) {
     b.drop("Not valid JSON: " + parsed.error().message, std::nullopt, "json");
@@ -236,6 +235,9 @@ Workspace parse_json(std::string_view text, ModelBuilder& b) {
     std::string environment = str(field(&n, "environment")).value_or("Default");
     add(n, ElementType::DeploymentNode,
         {parent && !parent->empty() ? parent : std::nullopt, environment, std::nullopt, std::nullopt, std::nullopt});
+    // How many there are: a number, or text such as "1..N".
+    if (const Json* count = field(&n, "instances"); count && !count->is_null())
+      ws.elements.back()->properties.set("instances", js_string(count));
     std::string nid = js_string(field(&n, "id"));
     for (const auto& c : arr(field(&n, "children"))) node(c, nid);
     for (const auto& i : arr(field(&n, "infrastructureNodes")))

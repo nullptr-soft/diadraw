@@ -132,21 +132,38 @@ Exceptions on `main`, each with where the core does it by name:
 - **Compartments** are declared by kinds, as data: a kind names its compartments (`compartment`
   in a DSL kind, `compartments` in a library manifest), and an element of it is drawn as a box
   with them (`draws_compartments` in `svg.cpp`). What stays by name is the object's underlined
-  name (`uml.object`), and the importers' choice of where a classifier's operations go: in
+  name (`uml:object`), and the importers' choice of where a classifier's operations go: in
   `method` when the kind declares it (`builtin_member_compartments`), since a manifest does not
   say which compartment holds operations. A compartment's title, `keepEmpty` and corner
   placement are manifest-only for now: a DSL kind declares names, drawn untitled and only when
   they have lines.
 - **Classifier brackets:** a classifier is drawn in square brackets, and in angle quotes for a
   `uml` kind (`svg.cpp`).
-- **BPMN notation no part can draw** (`svg.cpp`): a `bpmn.dataobject`'s, `bpmn.datainput`'s and
-  `bpmn.dataoutput`'s `state` under its name, a `bpmn.pool`'s three bars for `multiple true`, a
+- **BPMN notation no part can draw** (`svg.cpp`): a `bpmn:dataobject`'s, `bpmn:datainput`'s and
+  `bpmn:dataoutput`'s `state` under its name, a `bpmn:pool`'s three bars for `multiple true`, a
   choreography activity's bands named by its `party` facts and shaded by its `initiator`, an
   association's arrowheads by `towards`, and a sequence flow's slash for `default true` and its
   diamond for a `condition` leaving an activity. They read facts a library declares, but what
   they draw is written in the core until a manifest can say "a label taken from a fact" and "a
   line's look by a fact's value". Everything else of BPMN's notation is the library's `drawing`.
-- **A flowchart communication link's zig-zag** is drawn for the `flowchart.link` line kind
+- **C4's notation** (`src/render/src/c4.cpp`, `src/model/src/views_c4.cpp`,
+  `src/library/src/c4.cpp`): the type line C4's kinds write before their classifiers
+  (`[Container: Java]`, by the built-in C4 kinds' names and the `c4` library's labels), a
+  `c4:node`'s `instances` drawn `x3` in its corner, a `c4:instance` drawn and styled as what its
+  `of` names, with its own blocks over that (and labelled so in the draw.io export,
+  `src/io/src/drawio_export.cpp`), while selectors pick it as written, the lines a view
+  draws between instances in one `c4:environment` from the lines between what they are `of`
+  (`src/model/src/views_instances.cpp`), and the warnings for an instance's `of` (and what the
+  inspector's `of` pop-up and completion offer, `c4_offers_deployed_only` in
+  `src/library/src/c4.cpp`); and a legend names the built-in C4 kinds by that type and an
+  instance with a look or shape of its own `… instance` (`… replica` for a kind declared on it;
+  `src/render/src/legend.cpp`). They are written in the core until a manifest can say "a fact
+  drawn in a corner", "drawn as the element a fact names" and "a line drawn between elements
+  whose fact names joined elements, within a container of a kind". A manifest kind can now draw
+  its label as that line (`kindLabel`), but the built-in C4 kinds have no manifest to say it and
+  C4 writes its types capitalised (`Software System`), so the type line stays by name until those
+  are settled.
+- **A flowchart communication link's zig-zag** is drawn for the `flowchart:link` line kind
   (`line_mark` and `zigzag_of` in `svg.cpp`): no line style key says a mark in the middle of a
   line yet.
 - **UML notation** is drawn by the kind's notation name (`svg.cpp`, the UML notation section):
@@ -160,7 +177,7 @@ Exceptions on `main`, each with where the core does it by name:
   `src/library/src/builtin.cpp`, since a manifest's relationship has no keyword field yet. A library manifest has
   no way to say a mark yet, and these are UML's own notation.
 - **A keyword as a classifier warns** in lowering (`src/dsl/src/lower.cpp`), for the `uml`
-  library only: a classifier on a uml element that is a uml kind's `stereotype` (`uml.node …
+  library only: a classifier on a uml element that is a uml kind's `stereotype` (`uml:node …
 classifier "device"`), or on a uml line that is a keyword dependency's keyword, names the kind
   to write, or says that it repeats its own kind's keyword.
 - **A kind's `stereotype` is drawn by library:** a `uml` kind draws it as its keyword, «device»
@@ -174,9 +191,10 @@ classifier "device"`), or on a uml line that is a keyword dependency's keyword, 
   web palette, the draw.io importer and MCP's `reference` write them (`preferred_library_alias` and
   `new_library_use` in `src/library/src/builtin.cpp`): no manifest key gives a library's preferred
   alias yet.
-- **Add's flowchart, uml and er kinds:** the apps' Add offers the flowchart, uml and er libraries'
-  kinds (`kAddLibraries` in `src/host/src/document.cpp`, `ADD_LIBRARIES` in
-  `src/apps/web/src/add-menu.ts`): no manifest key says that Add offers a library's kinds yet.
+- **Add's flowchart, uml, er, c4, gcp and aws kinds:** the apps' Add offers the flowchart, uml, er,
+  c4, gcp and aws libraries' kinds (`kAddLibraries` in `src/host/src/document.cpp`,
+  `ADD_LIBRARIES` in `src/apps/web/src/add-menu.ts`): no manifest key says that Add offers a
+  library's kinds yet.
 - **The thirteen built-in kinds** and the base shapes are defined in the core (the kind table in
   [dsl.md](dsl.md)), not in a library.
 - **A library kind's `owns`** is checked for the built-in libraries only (`check_owned_kinds` in
@@ -202,8 +220,8 @@ classifier "device"`), or on a uml line that is a keyword dependency's keyword, 
   `d` and a single stem. A manifest's `marks` and `factStyles` cannot say this: a mark is text for a
   fact that holds, not a symbol for each of a fact's values (`o` for `overlapping`, `d` for
   `disjoint`), and no style key draws a double stem. The ER library's notations draw these two facts
-  the same way: `er.chen` and `er.idef1x` keep the core's circle (IDEF1X's own complete and
-  incomplete category symbols are not drawn), and `er.barker` leaves the set out (`hidden`) when
+  the same way: `er:chen` and `er:idef1x` keep the core's circle (IDEF1X's own complete and
+  incomplete category symbols are not drawn), and `er:barker` leaves the set out (`hidden`) when
   its subtypes go inside their supertype, and draws it otherwise. A notation that draws IDEF1X's
   symbols needs the marks in its data rather than in the core.
 - **`prop "drawio.id"`** marks an item imported from draw.io (`keeps_inline_look` in
@@ -215,7 +233,11 @@ classifier "device"`), or on a uml line that is a keyword dependency's keyword, 
   two boxes that face each other when they have none (`drawio_bends` in
   `src/layout/src/layout.cpp`). The printer
   knows only the built-in libraries' kinds, so a kind-and-tag block for the base of a kind from
-  a library on disk is not folded when it decides what an item writes inline.
+  a library on disk is not folded when it decides what an item writes inline. An imported item
+  that still keeps draw.io's look or HTML label (`prop "drawio.style"`, `prop "drawio.label"`)
+  draws no label of its kind (`kindLabel`), as its label already says what it is; one the
+  importer read as its kind, its look dropped, draws it (`add_kind_label` in
+  `src/render/src/kind_label.cpp`).
 - **The `bpmn` library's BPMN keys:** lowering checks the `prop "bpmn.…"` keys of elements and
   lines, in any document, against the BPMN type the export gives the item
   (`resolve_bpmn_props` in `src/dsl/src/lower.cpp`): its kind of the library named `bpmn`, or

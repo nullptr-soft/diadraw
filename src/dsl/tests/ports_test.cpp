@@ -276,21 +276,21 @@ TEST(Ports, AnExcludeByKindTakesTheScopesOwnPorts) {
 }
 
 TEST(Ports, AKindIsAPortThroughDeclaredKindsAndLibraries) {
-  std::vector<KindDef> kinds{{"socket", std::string("lib.jack"), {}, {}},
+  std::vector<KindDef> kinds{{"socket", std::string("lib:jack"), {}, {}},
                              {"loop1", std::string("loop2"), {}, {}},
                              {"loop2", std::string("loop1"), {}, {}}};
   KindBaseResolver library = [](const std::string& kind) -> std::optional<std::string> {
-    if (kind == "lib.jack") return "lib.plug";
-    if (kind == "lib.plug") return "port";
-    if (kind == "lib.a") return "lib.b";
-    if (kind == "lib.b") return "lib.a";
+    if (kind == "lib:jack") return "lib:plug";
+    if (kind == "lib:plug") return "port";
+    if (kind == "lib:a") return "lib:b";
+    if (kind == "lib:b") return "lib:a";
     return std::nullopt;
   };
   EXPECT_TRUE(is_port_kind(kinds, "socket", library));
-  EXPECT_TRUE(is_port_kind(kinds, "lib.jack", library));
-  EXPECT_FALSE(is_port_kind(kinds, "lib.jack"));
+  EXPECT_TRUE(is_port_kind(kinds, "lib:jack", library));
+  EXPECT_FALSE(is_port_kind(kinds, "lib:jack"));
   EXPECT_FALSE(is_port_kind(kinds, "loop1", library));
-  EXPECT_FALSE(is_port_kind(kinds, "lib.a", library));
+  EXPECT_FALSE(is_port_kind(kinds, "lib:a", library));
   EXPECT_FALSE(is_port_kind(kinds, "container", library));
 }
 

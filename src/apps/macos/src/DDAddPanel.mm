@@ -1,8 +1,11 @@
 #import "DDAddPanel.h"
 
+#import "DDAutomation.h"
+
 #include <string>
 
 #include "DDDrawing.h"
+#include "host/automation_ids.hpp"
 #include "host/document.hpp"
 
 // Three cells and their spacing, the list's insets and room for a legacy (always shown) scroller.
@@ -56,6 +59,7 @@ NSImage* iconImage(std::string value) {
   _search = [[NSSearchField alloc] initWithFrame:NSZeroRect];
   _search.translatesAutoresizingMaskIntoConstraints = NO;
   _search.placeholderString = @"Search kinds…";
+  dd::mac::set_automation_id(_search, dd::host::automation_id::kAddSearch);
   _search.target = self;
   _search.action = @selector(searchChanged:);
   [self addSubview:_search];
@@ -157,6 +161,7 @@ NSImage* iconImage(std::string value) {
     }
     NSButton* button = [NSButton buttonWithTitle:ns(choice.label) image:icon target:self action:@selector(choose:)];
     button.identifier = value;
+    dd::mac::set_automation_id(button, dd::host::automation_id::add(choice.value));
     button.imagePosition = NSImageAbove;
     button.bordered = NO;
     button.font = [NSFont systemFontOfSize:10];

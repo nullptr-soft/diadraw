@@ -1,7 +1,7 @@
 ${system} = system "${system_name}" {
-  web = ${alias}.web_browser "Web application"
-  api = ${alias}.container "API"
-  db = ${alias}.database "Database"
+  web = ${alias}:browserapp "Web application"
+  api = container "API"
+  db = database "Database"
 }
 ${system}.web -> ${system}.api "Calls" classifier "JSON/HTTPS"
 ${system}.api -> ${system}.db "Reads and writes"

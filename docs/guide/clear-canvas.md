@@ -2,7 +2,7 @@
 
 **Clear Canvas** starts the diagram you have open again from nothing. On macOS choose
 **Edit ▸ Clear Canvas**; on Windows choose **Edit ▸ Clear Canvas**; on Linux choose
-**Clear Canvas** in the menu; in the web app click **Clear** in the toolbar.
+**Clear Canvas** in the menu; in the web app click **Clear** on the ribbon's **Edit** tab.
 
 Everything goes: elements, relationships, views, styles and themes. The text becomes an empty
 model,

@@ -12,7 +12,7 @@
 namespace dd::dsl {
 
 std::string_view node_name(NodeType type) {
-  static constexpr std::array<std::string_view, static_cast<std::size_t>(NodeType::NotationDecl) + 1> kNames{
+  static constexpr std::array<std::string_view, static_cast<std::size_t>(NodeType::ViewLegend) + 1> kNames{
       "Identifier", "String",        "Number",      "Keyword",     "Punct",        "⚠",
       "Document",   "UseDecl",       "ModelBlock",  "ModelBody",   "ElementDecl",  "Relationship",
       "Arrow",      "Group",         "Port",        "PortSide",    "Classifier",   "Shape",
@@ -30,6 +30,7 @@ std::string_view node_name(NodeType type) {
       "Member",     "Compartment",   "Multiplicity", "On",          "End",          "EndFact",
       "In",         "Gate",          "Destroy",     "Coregion",    "Continuation", "Invariant",
       "TimeConstraint", "DurationConstraint", "GeneralOrder", "Connector", "Fact", "NotationDecl",
+      "ViewLegend",
   };
   return kNames[static_cast<std::size_t>(type)];
 }
@@ -174,7 +175,7 @@ void lex(std::string_view s, std::vector<Token>& tokens, std::vector<Comment>& c
       continue;
     }
     bool matched = false;
-    for (std::string_view p : {"<-[", "]->", "-[", "-->", "->>", "<->", "->", "{", "}", "=", ".", ",", "**", "*", "#", "[", "]"}) {
+    for (std::string_view p : {"<-[", "]->", "-[", "-->", "->>", "<->", "->", "{", "}", "=", ".", ":", ",", "**", "*", "#", "[", "]"}) {
       if (s.compare(i, p.size(), p) == 0) {
         i += p.size();
         push(Tok::Punct, start, i);
@@ -253,6 +254,23 @@ class Parser {
   }
   [[nodiscard]] bool at_punct(std::string_view p, std::size_t ahead = 0) const {
     return tok(ahead).kind == Tok::Punct && text(tok(ahead)) == p;
+  }
+  /// Whether the token `ahead` is the `:` of a library's name, `uml:class`: written right after
+  /// a word, with no space.
+  [[nodiscard]] bool at_library_colon(std::size_t ahead = 0) const {
+    return at_punct(":", ahead) && pos_ + ahead > 0 && toks_[pos_ + ahead - 1].kind == Tok::Ident &&
+           toks_[pos_ + ahead - 1].to == tok(ahead).from;
+  }
+  /// The same with the name after it written, with no space either.
+  [[nodiscard]] bool at_library_name(std::size_t ahead = 0) const {
+    return at_library_colon(ahead) && at_ident(ahead + 1) && tok(ahead + 1).from == tok(ahead).to;
+  }
+  /// The index past a name that starts with a word at `i`: `a`, `a.b.c` or `alias:name`.
+  [[nodiscard]] std::size_t past_name(std::size_t i) const {
+    if (at_library_name(i + 1)) return i + 3;
+    ++i;
+    while (at_punct(".", i) && at_ident(i + 1)) i += 2;
+    return i;
   }
   [[nodiscard]] bool at_any_kw(std::initializer_list<std::string_view> words) const {
     if (!at_ident()) return false;
@@ -493,8 +511,7 @@ class Parser {
   /// At `theme`: whether a declaration (`theme name {` or `theme name extends …`) follows.
   [[nodiscard]] bool theme_defines() const {
     if (!at_kw("theme") || !at_ident(1)) return false;
-    std::size_t i = 2;
-    while (at_punct(".", i) && at_ident(i + 1)) i += 2;
+    std::size_t i = past_name(1);
     return at_punct("{", i) || at_kw("extends", i);
   }
 
@@ -547,9 +564,9 @@ class Parser {
 
   bool starts_kind_item() { return (at_kw("shape") && at_ident(1)) || starts_style_decl(); }
 
-  /// `shape name` (a base shape or `alias.shape`), `compartment name`, or a style's `key value`.
+  /// `shape name` (a base shape or `alias:shape`), `compartment name`, or a style's `key value`.
   bool kind_item(Node& parent) {
-    if (at_kw("compartment") && at_ident(1) && !at_punct(".", 2)) {
+    if (at_kw("compartment") && at_ident(1) && past_name(1) == 2) {
       Node n = open(NodeType::Compartment);
       leaf(n, NodeType::Keyword);
       bool ok = name(n);
@@ -608,7 +625,7 @@ class Parser {
 
   bool starts_style_decl() { return at_ident() && (at_ident(1) || at_string(1) || at_number(1)); }
 
-  /// `key value`, the value a string, a number, a word or a dotted name (`shape acme.queue`).
+  /// `key value`, the value a string, a number, a word or a library's name (`shape acme:queue`).
   bool style_decl(Node& parent) {
     if (!at_ident()) return false;
     Node n = open(NodeType::StyleDecl);
@@ -618,8 +635,8 @@ class Parser {
       leaf(n, NodeType::String);
     else if (at_number())
       leaf(n, NodeType::Number);
-    else if (at_ident() && at_punct(".", 1))
-      ok = qualified_name(n);  // `shape c4.database`
+    else if (at_ident() && past_name(0) > 1)
+      ok = qualified_name(n);  // `shape c4:database`
     else if (at_ident())
       leaf(n, NodeType::Identifier);
     else
@@ -642,13 +659,15 @@ class Parser {
   /// The same for a qualified name (`activate web`, `destroy shop.session`).
   bool qualified_name_on_line(Node& parent) { return at_line_start() ? missing(parent) : qualified_name(parent); }
 
-  /// `name` or `a.b.c`, as a node of `type`: a QualifiedName, or the ElementKind a style
-  /// selector names a kind or an element's id with (told apart once the model is known).
+  /// `name`, `a.b.c` or a library's `alias:name`, as a node of `type`: a QualifiedName, or the
+  /// ElementKind a style selector names a kind or an element's id with (told apart once the model
+  /// is known).
   bool qualified_name(Node& parent, NodeType type = NodeType::QualifiedName) {
     if (!at_ident()) return missing(parent);
     Node n = open(type);
     leaf(n, NodeType::Identifier);
     bool ok = true;
+    if (at_library_name()) return library_name_rest(parent, std::move(n));
     while (at_punct(".")) {
       leaf(n, NodeType::Punct);
       if (!at_ident()) {
@@ -724,8 +743,9 @@ class Parser {
     if (at_named_relationship()) return statement(parent, {&Parser::relationship});
     if (at_kw("group")) return statement(parent, {&Parser::group, &Parser::element_decl, &Parser::relationship});
     if (at_kw("port")) return statement(parent, {&Parser::port, &Parser::element_decl, &Parser::relationship});
-    // `login = scenario "…" { … }`: steps, not children, in the braces (`scenario.x` is a library's kind).
-    if (at_punct("=", 1) && at_ident(2) && text(tok(2)) == "scenario" && !at_punct(".", 3))
+    // `login = scenario "…" { … }`: steps, not children, in the braces (`scenario:x` is a library's kind).
+    if (at_punct("=", 1) && at_ident(2) && text(tok(2)) == "scenario" && !at_punct(".", 3) &&
+        !at_library_colon(3))
       return statement(parent, {&Parser::scenario});
     if (at_punct("=", 1)) return statement(parent, {&Parser::element_decl, &Parser::relationship});
     return statement(parent, {&Parser::relationship, &Parser::element_decl});
@@ -749,11 +769,21 @@ class Parser {
     return ok;
   }
 
-  /// A built-in kind (`container`) or a library's (`alias.kind`).
+  /// After a library's alias, at the `:` and the name the library gives (`uml:class`).
+  bool library_name_rest(Node& parent, Node n) {
+    leaf(n, NodeType::Punct);
+    leaf(n, NodeType::Identifier);
+    close(parent, std::move(n));
+    return true;
+  }
+
+  /// A built-in kind (`container`) or a library's (`alias:kind`). A dotted one (`uml.class`, the
+  /// old spelling) is read too, for lowering to say how it is written now.
   bool element_kind(Node& parent) {
     Node n = open(NodeType::ElementKind);
     leaf(n, NodeType::Identifier);
     bool ok = true;
+    if (at_library_name()) return library_name_rest(parent, std::move(n));
     if (at_punct(".")) {
       leaf(n, NodeType::Punct);
       if (at_ident())
@@ -892,7 +922,9 @@ class Parser {
     if (!at_line_start()) return true;
     if (at_top_level_keyword() || at_any_kw({"port", "group"})) return false;
     std::size_t end = 2;  // past the value, a qualified name whole
-    if (at_ident(1))
+    if (at_ident(1) && at_library_name(2))
+      end = 4;
+    else if (at_ident(1))
       while (at_punct(".", end) && at_ident(end + 1) && same_line(end + 1)) end += 2;
     return line_ends_before(end) || at_ident(end);  // the end of the line, or the next clause
   }
@@ -1018,7 +1050,7 @@ class Parser {
   static bool is_view_keyword(std::string_view w) {
     return w == "include" || w == "exclude" || w == "layout" || w == "pin" || w == "align" ||
            w == "order" || w == "route" || w == "autonumber" || w == "theme" || w == "notation" || w == "note" ||
-           w == "text" || w == "box" || w == "size" || w == "rotate" || w == "connector";
+           w == "text" || w == "box" || w == "size" || w == "rotate" || w == "connector" || w == "legend";
   }
 
   bool starts_view_item() {
@@ -1040,7 +1072,7 @@ class Parser {
                    : w == "autonumber"              ? &Parser::autonumber
                    : w == "theme"                   ? &Parser::theme_decl
                    : w == "notation"                ? &Parser::notation_decl
-                   : w == "note" || w == "text" || w == "box" ? &Parser::decoration
+                   : w == "note" || w == "text" || w == "box" || w == "legend" ? &Parser::decoration
                                                     : nullptr;
     if (!p) return false;
     return statement(parent, {p});
@@ -1063,6 +1095,8 @@ class Parser {
     if (w == "route" && at_ident(1) && !route_ahead()) return true;
     // `connector x` likewise, unless its label in quotes follows: `include a connector b`.
     if (w == "connector" && !at_string(1)) return true;
+    // `legend` in a list is always a name (`include api legend db`): a legend starts its own line.
+    if (w == "legend") return true;
     if (is_view_keyword(w) && view_item_here()) return false;
     return true;
   }
@@ -1110,15 +1144,14 @@ class Parser {
         }
       } else if (list_continues({}, count == 0)) {
         // A `tag` on the next line starts a statement: the list ends with its line.
-        if (!(at_kw("tag", 1) && same_line(1)) && !at_punct(".", 1)) {
+        if (!(at_kw("tag", 1) && same_line(1)) && past_name(0) == 1) {
           if (!qualified_name(n)) {
             ok = false;
             break;
           }
         } else {
-          // A name followed by `tag "…"` is a kind; a dotted one (`c4.container tag "x"`) too.
-          std::size_t i = 1;
-          while (at_punct(".", i) && at_ident(i + 1)) i += 2;
+          // A name followed by `tag "…"` is a kind; a library's (`c4:container tag "x"`) too.
+          std::size_t i = past_name(0);
           if (!(at_kw("tag", i) && same_line(i))) {
             if (!qualified_name(n)) {
               ok = false;
@@ -1320,24 +1353,40 @@ class Parser {
     return ok;
   }
 
-  /// `note [name] "text" [anchor] [{ look }]`, `text …` the same, and
-  /// `box [name] ["label"] (around a b … | at x, y size w, h) [{ look }]`, where an anchor is
-  /// `below|above|left of|right of <element>` or `at x, y [size w, h]` and the look is a style
-  /// block's `key value` entries.
+  /// Whether a legend's anchor or its look string starts here, finished or not: `below`, `left`,
+  /// `at`, `style "…"`. Such a word is not its name, so an unfinished anchor says what it lacks.
+  bool at_legend_part() {
+    return at_kw("below") || at_kw("above") || at_kw("left") || at_kw("right") || at_kw("at") ||
+           (at_kw("style") && at_string(1));
+  }
+
+  /// `note [name] "text" [anchor] [{ look }]`, `text …` the same,
+  /// `box [name] ["label"] (around a b … | at x, y size w, h) [{ look }]` and
+  /// `legend [name] [anchor] [{ look }]`, where an anchor is `below|above|left of|right of
+  /// <element>` or `at x, y [size w, h]` and the look is a style block's `key value` entries.
   bool decoration(Node& parent) {
     auto w = text(tok());
     bool is_box = w == "box";
-    Node n = open(w == "note" ? NodeType::ViewNote : w == "text" ? NodeType::ViewText : NodeType::ViewBox);
+    bool is_legend = w == "legend";
+    Node n = open(w == "note"     ? NodeType::ViewNote
+                  : w == "text"   ? NodeType::ViewText
+                  : is_legend     ? NodeType::ViewLegend
+                                  : NodeType::ViewBox);
     leaf(n, NodeType::Keyword);
-    // A name only when a label or the box's anchor follows it: `box around …` has none.
-    if (at_ident() && (at_string(1) || (is_box && (at_kw("around", 1) || at_kw("at", 1)))) &&
-        !(is_box && (at_kw("around") || at_kw("at"))))
+    // A name only when a label or the box's anchor follows it: `box around …` has none. A legend
+    // has no label, so a word on its line that does not start its anchor or look is its name.
+    if (is_legend) {
+      if (at_ident() && !at_line_start() && !at_legend_part()) name(n);
+      if (at_string()) string_leaf(n, NodeType::Label);  // read so that the lowering can say it has none
+    } else if (at_ident() && (at_string(1) || (is_box && (at_kw("around", 1) || at_kw("at", 1)))) &&
+               !(is_box && (at_kw("around") || at_kw("at")))) {
       name(n);
+    }
     bool ok = true;
-    if (at_string())
-      ok = string_leaf(n, NodeType::Label);
-    else if (!is_box)
-      ok = missing(n);
+    if (!is_legend) {  // a legend has no text: it lists what the view draws
+      if (at_string()) ok = string_leaf(n, NodeType::Label);
+      else if (!is_box) ok = missing(n);
+    }
     bool anchored = false;
     if (ok && is_box && at_kw("around")) {
       Node a = open(NodeType::Around);
@@ -1352,14 +1401,15 @@ class Parser {
       close(n, std::move(p));
       ok = qualified_name(n);
       anchored = true;
-    } else if (ok && !is_box && (at_kw("left") || at_kw("right")) && at_kw("of", 1)) {
+    } else if (ok && !is_box && (at_kw("left") || at_kw("right")) && (at_kw("of", 1) || is_legend)) {
       Node p = open(NodeType::Placement);
       leaf(p, NodeType::Keyword);
-      leaf(p, NodeType::Keyword);
+      if (at_kw("of")) leaf(p, NodeType::Keyword);
+      else ok = missing(p);  // a legend's `left` without its `of`
       close(n, std::move(p));
-      ok = qualified_name(n);
+      if (ok) ok = qualified_name(n);
       anchored = true;
-    } else if (ok && at_kw("at") && at_number(1)) {
+    } else if (ok && at_kw("at") && (at_number(1) || is_legend)) {
       leaf(n, NodeType::Keyword);
       ok = coord(n);
       if (ok && at_kw("size") && at_number(1)) {

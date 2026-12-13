@@ -2,7 +2,7 @@
 
 The er library (`use "er@^1"`) gives an entity-relationship diagram its kinds: entities with
 their attributes, relationships, associative entities, category sets and exclusive arcs, and the
-lines `er.relates`, `er.participates` and `er.subtype` (see [libraries](../libraries.md) for what
+lines `er:relates`, `er:participates` and `er:subtype` (see [libraries](../libraries.md) for what
 each one means and draws). Every app lets you add them, put attributes in an entity, draw the
 right line between two of them and pick each end's cardinality without typing.
 
@@ -26,9 +26,9 @@ clicking Attribute again and again fills in an entity's rows one after another:
 use "er@^1"
 
 model {
-  entity1 = er.entity "New entity" {
-    attribute1 = er.attribute "New attribute"
-    attribute2 = er.attribute "New attribute"
+  entity1 = er:entity "New entity" {
+    attribute1 = er:attribute "New attribute"
+    attribute2 = er:attribute "New attribute"
   }
 }
 ```
@@ -45,27 +45,27 @@ written in the text, and in the inspector once the apps can edit a kind's facts.
 Draw a line between two elements and it takes the line kind the er library draws between their
 kinds:
 
-- between two entities, or two associative entities, `er.relates`, a binary relationship:
-  `customer -[er.relates]-> order`;
-- between two attributes, `er.relates` too, a foreign key drawn row to row;
-- between an entity and a relationship (or an associative entity), `er.participates`, written
-  from the entity whichever way you drew it: `student -[er.participates]-> enrolment`.
+- between two entities, or two associative entities, `er:relates`, a binary relationship:
+  `customer -[er:relates]-> order`;
+- between two attributes, `er:relates` too, a foreign key drawn row to row;
+- between an entity and a relationship (or an associative entity), `er:participates`, written
+  from the entity whichever way you drew it: `student -[er:participates]-> enrolment`.
 
-Any other line stays a plain line (`->`), and `er.subtype` is picked in the line's inspector, in
+Any other line stays a plain line (`->`), and `er:subtype` is picked in the line's inspector, in
 its **Kind** field. The library says which kinds each line kind joins (its manifest's
 `connects`), so a library of your own can do the same.
 
 ## Cardinality at each end
 
 Select a line and the inspector's **Source multiplicity** and **Target multiplicity** fields
-offer what the line's kind draws: for `er.relates` and `er.participates`, `1` (exactly one),
+offer what the line's kind draws: for `er:relates` and `er:participates`, `1` (exactly one),
 `0..1` (zero or one), `1..*` (one or more), `0..*` (zero or more), and `*`, `N` and `M` (many),
 each drawn as its crow's foot. On Linux, macOS and Windows they are lists beside the field, and
 in the web app suggestions under it. You can still type any other multiplicity (`2..5`), which is
 written at the end as text:
 
 ```
-customer -[er.relates]-> order
+customer -[er:relates]-> order
   source multiplicity "1"
   target multiplicity "0..*"
 ```

@@ -16,7 +16,7 @@ Der Eigenschaftenbereich bleibt unabhängig von der Auswahl neben der Zeichenfl�
 
 | Feld          | Schreibt                              | Eingabe                                                                                                |
 | ------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Kind          | die Art hinter `=`                    | `container`, `database`, `person`, … oder `alias.kind` einer Bibliothek                                |
+| Kind          | die Art hinter `=`                    | `container`, `database`, `person`, … oder `alias:kind` einer Bibliothek                                |
 | Name          | die Beschriftung in Anführungszeichen | beliebiger Text; bei leerem Feld dient der Bezeichner des Elements als Name                            |
 | Classifiers   | ein `classifier "…"` je Eintrag       | durch Kommas getrennt: `entity, Java`                                                                  |
 | Shape         | `shape …`                             | eine Grundform wie `cylinder` oder `hexagon` oder eine Bibliotheksform                                 |
@@ -88,14 +88,14 @@ Der Inspektor einer Beziehung trägt ihre Schreibweise als Titel, etwa `web -> d
 | In groups                                        | `in …`                             | die vollständigen Ids der Gruppen, zu denen die Linie gehört, durch Kommas getrennt                                   |
 | Classifiers                                      | ein `classifier "…"` je Eintrag    | durch Kommas getrennt: `HTTPS, JSON`                                                                                  |
 | Arrow                                            | `->` oder `<->`                    | Auswahl: eine Pfeilspitze oder Pfeilspitzen an beiden Enden                                                           |
-| Kind                                             | die Art im Pfeil                   | `async`, `uml.inherits`, …; leer hat die Linie keine Art                                                              |
+| Kind                                             | die Art im Pfeil                   | `async`, `uml:inherits`, …; leer hat die Linie keine Art                                                              |
 | Name                                             | `name =` vor der Linie             | ein Bezeichner wie `checkout`; bei leerem Feld wird die ID abgeleitet                                                 |
 | Tags                                             | ein `tag "…"` pro Tag              | durch Kommas getrennt: `async, legacy`                                                                                |
 | Style                                            | den Block `style ID { … }`         | `key=value`-Paare, getrennt durch `;`: `stroke=#c00;dashed=1`                                                         |
 | Properties                                       | ein `prop "…" "…"` pro Schlüssel   | ein `key=value` pro Zeile                                                                                             |
 | Facts                                            | eine Klausel `name value` je Zeile | eine pro Zeile, die Fakten, die die Art der Linie deklariert, etwa `identifying true`; der Hinweis listet sie auf     |
 
-Die Auswahl eines Pfeils oder der Navigierbarkeit, Aggregation oder des Besitzes eines Endes gilt sofort; die anderen Felder verhalten sich wie bei Elementen. Die Endpunkte stehen nicht im Inspektor. Bearbeite zum Neuverbinden den Text. Ein Ende, das die Art einer Linie vorgibt (`uml.composes` gibt eine composite-Quelle vor), erscheint nicht in seinen Auswahllisten; sie zeigen nur, was die Linie selbst schreibt.
+Die Auswahl eines Pfeils oder der Navigierbarkeit, Aggregation oder des Besitzes eines Endes gilt sofort; die anderen Felder verhalten sich wie bei Elementen. Die Endpunkte stehen nicht im Inspektor. Bearbeite zum Neuverbinden den Text. Ein Ende, das die Art einer Linie vorgibt (`uml:composes` gibt eine composite-Quelle vor), erscheint nicht in seinen Auswahllisten; sie zeigen nur, was die Linie selbst schreibt.
 
 ### Eine Beziehung im Inspektor benennen
 
@@ -154,7 +154,7 @@ folgender Text:
   sagt warum: eine Id, die kein Name oder schon vergeben ist, eine Art oder Form, die kein Name ist,
   ein Stilschlüssel mit `=` oder `;`, eine Zeile der gemeinsamen Stile, die nicht lesbar ist oder
   nicht für das Element gilt, eine Compartments-Zeile, deren erstes Wort keiner der Bereiche der Art ist
-  (eine `uml.class` hat `parameter`, `attribute` und `method`, ein `container` keinen), und ein Beziehungsname, der kein Name oder schon vergeben ist. Sobald
+  (eine `uml:class` hat `parameter`, `attribute` und `method`, ein `container` keinen), und ein Beziehungsname, der kein Name oder schon vergeben ist. Sobald
   der Wert gültig ist, verschwindet der Rahmen.
 - **Das Aussehen einer ganzen Art** gehört in einen `style`-Block statt in das Style-Feld jedes Elements. Mit „Shared styles“ bearbeitest du die auf das Element zutreffenden Blöcke (siehe [Stile und Designs auf der Zeichenfläche](styles-and-themes.md)).
 - **Verfügbar in:** der Web-App und den Apps für macOS und Linux (GTK). Die Windows-App hat noch keinen Inspektor.

@@ -1,0 +1,25 @@
+ok   select live.n.i
+ok   set fact.of bank.api
+ok   set fact.of bank.db
+FAIL set fact.of user
+--- text
+use "c4@^1"
+
+model {
+  user = person "Customer"
+  bank = system "Bank" {
+    api = container "API"
+    db = database "Accounts"
+  }
+  live = c4:environment "Live" {
+    n = c4:node "Server" {
+      i = c4:instance of bank.db
+    }
+  }
+}
+
+view main {
+  include *
+}
+--- status
+

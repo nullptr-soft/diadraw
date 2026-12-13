@@ -1,5 +1,9 @@
 # draw.io editor for Confluence
 
+(Superseded: the app, `src/apps/confluence-drawio`, has been removed from the repository. It
+bundled draw.io's stencils and icons, which draw.io's terms forbid in Atlassian products without
+JGraph's written permission. DiaDraw's own Confluence app and its draw.io import and export stay.)
+
 - **A second Forge app, not a second macro.** `src/apps/confluence-drawio` is its own app, so a
   site can install the draw.io editor without DiaDraw's WebAssembly core (and the `unsafe-eval`
   script policy it needs), and the DiaDraw app does not have to ask for an external frame.

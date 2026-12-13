@@ -1,0 +1,5 @@
+drag shop.web 420 100
+selection
+drag edge.web 0 300
+selection
+undo

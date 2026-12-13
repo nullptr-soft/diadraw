@@ -1,5 +1,8 @@
 #include "style_panel.hpp"
 
+#include "automation.hpp"
+#include "host/automation_ids.hpp"
+
 namespace dd::gtk {
 
 namespace {
@@ -80,14 +83,17 @@ StylePanel::StylePanel() : Gtk::Box(Gtk::Orientation::VERTICAL, 2) {
             },
             false);
         entry.add_controller(keys);
+        set_automation_id(entry, dd::host::automation_id::style(f.key));  // the box typed into
         row.control = choice;
         break;
       }
       case Kind::Blocks:
         row.control = Gtk::make_managed<StyleBlocks>();
+        set_automation_id(*row.control, dd::host::automation_id::style(f.key));
         break;
       case Kind::Keys:
         row.control = Gtk::make_managed<ThemeKeys>();
+        set_automation_id(*row.control, dd::host::automation_id::style(f.key));
         break;
     }
     row.control->changed = [this] { commit(); };

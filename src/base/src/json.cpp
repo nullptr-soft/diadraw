@@ -137,6 +137,8 @@ double js_round(double x) {
 
 double round2(double v) { return js_round(v * 100) / 100; }
 
+std::string coordinate_string(double v) { return js_number_string(round2(v)); }
+
 void Json::dump_to(std::string& out, bool sorted) const {
   switch (v_.index()) {
     case 0: out += "null"; break;

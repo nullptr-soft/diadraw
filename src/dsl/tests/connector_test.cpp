@@ -644,7 +644,7 @@ model {
   b = process
   c = process
   d = process
-  go = a -[fc.jump]-> b
+  go = a -[fc:jump]-> b
   back = c -> d
 }
 view v {
@@ -713,7 +713,7 @@ TEST(Connectors, OnlyAnArrowheadIsRepeatedAtAConnector) {
 model {
   a = process
   b = process
-  inh = a -[uml.inherits]-> b
+  inh = a -[uml:inherits]-> b
 }
 view v { connector "1" inh }
 )");

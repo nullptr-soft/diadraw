@@ -1,0 +1,6 @@
+# What a c4 instance is of, from the pop-up under the Facts field: it offers what C4 deploys (a
+# system, a container, a database, a queue) and sets the `of` line; a person is not offered.
+select live.n.i
+set fact.of bank.api
+set fact.of bank.db
+set fact.of user

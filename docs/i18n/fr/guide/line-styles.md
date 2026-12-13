@@ -1,6 +1,6 @@
 # Extrémités et styles de trait
 
-La flèche d’une relation (`->`, `->>`, `<->`) détermine son aspect habituel : un trait continu ou en tirets avec une pointe pleine. Quand un diagramme suit une notation, comme UML, un modèle entité-association ou un flux de données, les extrémités et le trait lui-même ont un sens. Un type de relation apporte sa notation (`book -[uml.inherits]-> item`, voir [Types de relations](../dsl.md#types-de-relations)) ; pour le reste, donnez un style à la relation pour les choisir, sur une ligne particulière ou pour toutes celles d’un type ou qui portent une étiquette.
+La flèche d’une relation (`->`, `->>`, `<->`) détermine son aspect habituel : un trait continu ou en tirets avec une pointe pleine. Quand un diagramme suit une notation, comme UML, un modèle entité-association ou un flux de données, les extrémités et le trait lui-même ont un sens. Un type de relation apporte sa notation (`book -[uml:inherits]-> item`, voir [Types de relations](../dsl.md#types-de-relations)) ; pour le reste, donnez un style à la relation pour les choisir, sur une ligne particulière ou pour toutes celles d’un type ou qui portent une étiquette.
 
 ## Les choisir dans l’application
 

@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   gridLines,
   insideTurned,
+  portAt,
+  reconnects,
+  reparentTarget,
   resizedBox,
   rotateHandle,
   rotatePoint,
@@ -11,7 +14,8 @@ import {
 } from './canvas-geometry';
 
 // The same cases as the shared C++ canvas's tests (src/canvas/tests/canvas_test.cpp), so the web
-// canvas writes what the native shells write.
+// canvas writes what the native shells write. One difference: the web grid draws lines down to 4
+// pixels apart, the native one to 8 (see MIN_GAP in canvas-geometry.ts).
 
 const a = { x: 0, y: 0, width: 100, height: 50 };
 const rounded = (b: { x: number; y: number; width: number; height: number }) =>
@@ -152,7 +156,7 @@ describe('the grid', () => {
     expect(snap(14, 0)).toBe(14);
   });
 
-  it('draws every step 8 pixels apart, every fifth darker; zoomed out fewer, then none', () => {
+  it('draws every step 4 pixels apart, every fifth darker; zoomed out fewer, then none', () => {
     const lines = gridLines({ x: 0, y: 0 }, { x: 100, y: 20 }, 10, 1);
     expect(lines.major).toEqual([
       [0, true],
@@ -161,10 +165,84 @@ describe('the grid', () => {
       [0, false],
     ]);
     expect(lines.minor.length).toBe(8 + 2);
-    // 2 units a pixel: steps are 5 pixels apart, so only every fifth.
-    const out = gridLines({ x: 0, y: 0 }, { x: 100, y: 0 }, 10, 2);
+    // A 5-unit grid at 100% shows every step.
+    expect(gridLines({ x: 0, y: 0 }, { x: 20, y: 0 }, 5, 1).minor.length).toBe(4);
+    // 4 units a pixel: steps are 2.5 pixels apart, so only every fifth.
+    const out = gridLines({ x: 0, y: 0 }, { x: 100, y: 0 }, 10, 4);
     expect(out.minor).toEqual([]);
     expect(out.major.filter(([, v]) => v).map(([x]) => x)).toEqual([0, 50, 100]);
-    expect(gridLines({ x: 0, y: 0 }, { x: 100, y: 100 }, 10, 10)).toEqual({ minor: [], major: [] });
+    expect(gridLines({ x: 0, y: 0 }, { x: 100, y: 100 }, 10, 20)).toEqual({ minor: [], major: [] });
+  });
+});
+
+describe('ports', () => {
+  // b at 300,0 100x50 with http on its east edge and grpc on its south one, as in the C++ tests.
+  const ports = { 'b.http': 'b', 'b.grpc': 'b' };
+  const nodes = {
+    b: { x: 300, y: 0, width: 100, height: 50 },
+    'b.http': { x: 393, y: 18, width: 14, height: 14 },
+    'b.grpc': { x: 343, y: 43, width: 14, height: 14 },
+  };
+  const upright = () => 0;
+
+  it('take a drop on them or a few pixels beside them', () => {
+    expect(portAt(ports, nodes, upright, { x: 400, y: 25 }, 5)).toBe('b.http');
+    expect(portAt(ports, nodes, upright, { x: 390, y: 25 }, 5)).toBe('b.http');
+    expect(portAt(ports, nodes, upright, { x: 410, y: 28 }, 5)).toBe('b.http');
+    expect(portAt(ports, nodes, upright, { x: 340, y: 25 }, 5)).toBeUndefined();
+    expect(portAt({}, nodes, upright, { x: 400, y: 25 }, 5)).toBeUndefined();
+  });
+
+  it('take an end, but not back onto its owner or onto the other end’s element', () => {
+    // a -> c: the target may go on b's port or on b.
+    expect(reconnects('b.http', 'c', 'a', ports)).toBe(true);
+    expect(reconnects('b', 'c', 'a', ports)).toBe(true);
+    // c -> b.http: the target moves to b's other port, and stays when dropped on b or b.http.
+    expect(reconnects('b.grpc', 'b.http', 'c', ports)).toBe(true);
+    expect(reconnects('b', 'b.http', 'c', ports)).toBe(false);
+    expect(reconnects('b.http', 'b.http', 'c', ports)).toBe(false);
+    // Its source cannot go on b nor on any of b's ports.
+    expect(reconnects('b.grpc', 'c', 'b.http', ports)).toBe(false);
+    expect(reconnects('b', 'c', 'b.http', ports)).toBe(false);
+    expect(reconnects('a', 'c', 'b.http', ports)).toBe(true);
+  });
+});
+
+describe('moving a node between containers', () => {
+  // The view of ReparentTest in src/canvas/tests/canvas_test.cpp.
+  const view = {
+    algorithm: 'fixed',
+    nodes: {
+      shop: { x: 0, y: 0, width: 320, height: 200 },
+      'shop.web': { x: 30, y: 60, width: 110, height: 60 },
+      'shop.db': { x: 180, y: 60, width: 110, height: 60 },
+      'shop.door': { x: -7, y: 93, width: 14, height: 14 },
+      edge: { x: 420, y: 0, width: 320, height: 240 },
+      'edge.cdn': { x: 450, y: 60, width: 110, height: 60 },
+      loose: { x: 0, y: 400, width: 66, height: 94 },
+    },
+    holders: ['shop', 'edge'],
+    ports: { 'shop.door': 'shop' },
+    parents: { 'shop.web': 'shop', 'shop.db': 'shop', 'shop.door': 'shop', 'edge.cdn': 'edge' },
+    scope: null,
+    attached: [],
+    rowTables: {},
+  };
+  const upright = () => 0;
+
+  it('goes into the container under the pointer', () => {
+    expect(reparentTarget(view, 'shop.web', { x: 515, y: 170 }, upright)).toBe('edge');
+    expect(reparentTarget(view, 'loose', { x: 560, y: 110 }, upright)).toBe('edge');
+  });
+  it('goes out of its container onto empty canvas, and stays inside it', () => {
+    expect(reparentTarget(view, 'shop.web', { x: 85, y: 390 }, upright)).toBe('');
+    expect(reparentTarget(view, 'shop.web', { x: 105, y: 150 }, upright)).toBeUndefined();
+  });
+  it('never moves into itself, nor a port, nor in a sequence view', () => {
+    expect(reparentTarget(view, 'shop', { x: 85, y: 90 }, upright)).toBeUndefined();
+    expect(reparentTarget(view, 'shop.door', { x: 500, y: 100 }, upright)).toBeUndefined();
+    expect(
+      reparentTarget({ ...view, algorithm: 'sequence' }, 'shop.web', { x: 515, y: 170 }, upright),
+    ).toBeUndefined();
   });
 });

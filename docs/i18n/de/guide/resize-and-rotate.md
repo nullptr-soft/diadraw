@@ -23,7 +23,7 @@ Halte beim Ziehen die **Umschalttaste** gedrückt, um die Proportionen beizubeha
 
 ## Einen Kasten an seinen Inhalt anpassen
 
-Um eine Größenänderung zurückzunehmen und dem Kasten wieder die für seinen Namen und seine Form nötige Größe zu geben, **doppelklicke auf einen seiner Eckgriffe** oder wähle **Size to Fit Content**: auf dem Mac (⌥⌘=) und unter Windows im Menü Edit, in der Linux-App im Hauptmenü (Strg+Alt+=). In der Web-App ist es die Schaltfläche **Fit** in der Werkzeugleiste (⌥⌘= auf dem Mac, sonst Strg+Alt+=). Der Befehl wirkt auf alle ausgewählten Kästen zugleich und lässt sich in einem Schritt rückgängig machen.
+Um eine Größenänderung zurückzunehmen und dem Kasten wieder die für seine Beschriftung und seine Form nötige Größe zu geben, **doppelklicke auf einen seiner Eckgriffe** oder wähle **Size to Fit Content**: auf dem Mac (⌥⌘=) und unter Windows im Menü Edit, in der Linux-App im Hauptmenü (Strg+Alt+=). In der Web-App ist es **Fit** auf der Registerkarte **Edit** des Menübands (⌥⌘= auf dem Mac, sonst Strg+Alt+=). Der Befehl wirkt auf alle ausgewählten Kästen zugleich und lässt sich in einem Schritt rückgängig machen.
 
 Beim Anpassen wird die Größe aus dem Text entfernt, statt eine neue zu schreiben. Der Kasten folgt fortan seinem Inhalt: Benennst du ihn um, wächst oder schrumpft er mit.
 

@@ -89,7 +89,7 @@ target_link_libraries(diadraw PRIVATE diadraw_warnings miniz_inflate)
 
 # ── WASM module ─────────────────────────────────────────────────────────────────────────────────
 if(EMSCRIPTEN)
-  add_executable(diadraw_wasm src/wasm/src/bindings.cpp)
+  add_executable(diadraw_wasm src/wasm/src/bindings.cpp src/wasm/src/script.cpp)
   set_target_properties(diadraw_wasm PROPERTIES OUTPUT_NAME diadraw SUFFIX ".mjs")
   target_link_libraries(diadraw_wasm PRIVATE diadraw diadraw_warnings)
   target_link_options(diadraw_wasm PRIVATE
@@ -154,7 +154,7 @@ if(DIADRAW_BUILD_TESTS)
   # The tests that time themselves run alone: with ctest -j the other tests load the machine
   # unevenly, which skews a Cost test's comparison of two inputs and pushes a time limit over.
   set(timed_tests "Cost.*:Drawio.FindsTheSvgContentAttributeInLinearTime:Drawio.ImportsALabelWithALargeEmbeddedImage:\
-Drawio.ImportsLargeEntityRelationPagesInTime:DrawioEr.ReadsALongChainOfPartsWithoutRecursion:\
+Drawio.ImportsLargeEntityRelationPagesInTime:DrawioC4.*InTime:DrawioEr.ReadsALongChainOfPartsWithoutRecursion:\
 Render.WrappingALongParagraphTakesTimeInItsLength:SvgSanitize.StaysLinearOnHostileInput")
   gtest_discover_tests(diadraw_tests TEST_FILTER "-${timed_tests}")
   gtest_discover_tests(diadraw_tests TEST_FILTER "${timed_tests}" TEST_LIST diadraw_timed_tests

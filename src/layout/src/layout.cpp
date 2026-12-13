@@ -433,11 +433,13 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure) {
     if (table_of.count(element.id) || port_owner.count(element.id) || arcs.count(element.id)) continue;
     auto given = sized.find(element.id);
     Size size = given != sized.end() ? given->second : measure.node(element);
-    // A table is at least as large as its rows; a `size` can make it larger, not smaller.
-    if (auto rows = rows_size.find(element.id); rows != rows_size.end())
+    // A table is at least as large as its rows and the room under the last one; a `size` can make
+    // it larger, not smaller.
+    if (auto rows = rows_size.find(element.id); rows != rows_size.end()) {
+      const double height = kTableHeader + rows->second.height + kTableFooter;
       size = {std::max(size.width, std::ceil(rows->second.width)),
-              given != sized.end() ? std::max(size.height, kTableHeader + rows->second.height)
-                                   : kTableHeader + rows->second.height};
+              given != sized.end() ? std::max(size.height, height) : height};
+    }
     std::optional<std::string> element_parent;
     if (element.parent && visible.count(*element.parent)) element_parent = element.parent;
     std::optional<std::string> parent = element_parent;
@@ -2178,12 +2180,13 @@ void place_rows(Geometry& g, const LayoutGraph& graph, const std::vector<LayoutH
     if (on && rows.count(*on) && std::find(g.ignored_hints.begin(), g.ignored_hints.end(), h) == g.ignored_hints.end())
       g.ignored_hints.push_back(h);
   }
-  // A table is at least as large as its rows, whatever size a pin gave it.
+  // A table is at least as large as its rows and the room under the last one, whatever size a pin
+  // gave it (as to_layout_graph sizes it).
   std::map<std::string_view, Size, std::less<>> least;
   for (const auto& row : graph.rows) {
     Size& size = least[row.table];
     size.width = std::max(size.width, std::ceil(row.width));
-    size.height = std::max(size.height, row.y + row.height);
+    size.height = std::max(size.height, row.y + row.height + kTableFooter);
   }
   for (const auto& [id, size] : least)
     if (const Box* table = g.nodes.find(id); table && (table->width < size.width || table->height < size.height))
@@ -2260,6 +2263,9 @@ constexpr double kDecorationGap = 24;
 constexpr double kBoxPadding = 16;
 constexpr double kBoxHeader = 20;
 
+/// A legend's size without a renderer, which alone knows what it lists.
+constexpr Size kLegendEstimate{160, 120};
+
 /// Rough size without a renderer: 7 px a character, 16 px a line.
 Size estimate(const Decoration& d) {
   std::string_view text = d.text ? std::string_view(*d.text) : std::string_view();
@@ -2282,7 +2288,9 @@ void place_decorations(Geometry& g, const ResolvedView& view, const Measure& mea
   const auto& decorations = view.view.decorations;
   if (decorations.empty()) return;
   auto size_of = [&](const Decoration& d) {
-    Size s = measure.decoration ? measure.decoration(d) : estimate(d);
+    Size s = d.kind != DecorationKind::Legend ? (measure.decoration ? measure.decoration(d) : estimate(d))
+             : measure.legend                 ? measure.legend(d, view)
+                                              : kLegendEstimate;
     if (d.width) s.width = *d.width;
     if (d.height) s.height = *d.height;
     return s;
@@ -2363,8 +2371,8 @@ void place_decorations(Geometry& g, const ResolvedView& view, const Measure& mea
     g.decorations.push_back(std::move(out));
   }
 
-  // Then the rest, around the extent of everything so far: text above, notes in a column on the
-  // right.
+  // Then the rest, around the extent of everything so far: text above, notes and legends in a
+  // column on the right.
   double min_x = kInf, min_y = kInf, max_x = -kInf;
   auto extend = [&](const Box& b) {
     min_x = std::min(min_x, b.x);

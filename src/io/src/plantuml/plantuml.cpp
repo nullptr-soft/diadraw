@@ -4,6 +4,8 @@
 #include <set>
 
 #include "diadraw/base/text.hpp"
+#include "../aws_import.hpp"
+#include "../gcp_import.hpp"
 #include "plantuml.hpp"
 
 namespace dd::io {
@@ -46,7 +48,11 @@ ImportResult import_plantuml(std::string_view source, const PlantUmlOptions& opt
       b.note("C4-PlantUML macros were read with the vendored C4-PlantUML signatures");
     std::vector<std::string> icon_libs;
     for (const auto& l : pre.libraries)
-      if (l != "C4") icon_libs.push_back(l);
+      if (l != "C4" && l != kGcpLibrary && l != kAwsLibrary) icon_libs.push_back(l);
+    if (std::ranges::find(pre.libraries, kGcpLibrary) != pre.libraries.end())
+      b.note("Google Cloud macros become the gcp library's kinds");
+    if (std::ranges::find(pre.libraries, kAwsLibrary) != pre.libraries.end())
+      b.note("AWS macros become the aws library's kinds");
     if (!icon_libs.empty())
       b.note("Icon library macros (" + join(icon_libs, ", ") +
              ") become elements with shapes from the built-in plantuml-* libraries");
@@ -71,7 +77,8 @@ ImportResult import_plantuml(std::string_view source, const PlantUmlOptions& opt
     }
     std::string type = block.kind == "mindmap" || block.kind == "wbs" ? block.kind : detect_type(pre.lines, pre.libraries);
     ++count(stats, "type:" + type);
-    Ctx ctx{b, pre.lines, pre.libraries, prefix, type, stats, unknown_styles, Direction::Down, std::nullopt, {}, {}, std::nullopt, false, {}};
+    Ctx ctx{b, pre.lines, pre.libraries, prefix, type, stats, unknown_styles, Direction::Down, std::nullopt, {}, {}, std::nullopt, false, {},
+            type == "c4" && pre.c4_dynamic};
     if (type == "c4") parse_c4(ctx);
     else if (type == "activity") parse_activity(ctx);
     else if (type == "activity-legacy") parse_legacy_activity(ctx);

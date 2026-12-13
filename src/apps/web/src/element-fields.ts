@@ -97,6 +97,45 @@ export function factsProblem(text: string): string | undefined {
   return undefined;
 }
 
+/** The fact a Facts line states (its first word) and the rest of the line; none for a blank line. */
+function statedFact(line: string): [name: string, rest: string] | undefined {
+  const m = /^[ \t]*([^ \t]+)(.*)$/.exec(line);
+  return m ? [m[1]!, m[2]!] : undefined;
+}
+
+/**
+ * The value the Facts field gives `fact` (`api` for the line `of api`), trimmed; `''` when no line
+ * says it. As the native apps' pickers read it (`fact_value` in src/host/src/field_editors.cpp).
+ */
+export function factValue(text: string, fact: string): string {
+  for (const line of text.split('\n')) {
+    const stated = statedFact(line);
+    if (stated?.[0] === fact) return stated[1].trim();
+  }
+  return '';
+}
+
+/**
+ * The Facts field with `fact` set to `value`: its first line replaced in place, or a line added at
+ * the end; with an empty `value` its lines are removed. Other lines stay as written; blank lines
+ * go (`with_fact` in src/host/src/field_editors.cpp).
+ */
+export function withFact(text: string, fact: string, value: string): string {
+  const out: string[] = [];
+  let set = value === '';
+  for (const line of text.split('\n')) {
+    if (statedFact(line)?.[0] === fact) {
+      if (set) continue;
+      set = true;
+      out.push(`${fact} ${value}`);
+    } else if (line.trim() !== '') {
+      out.push(line);
+    }
+  }
+  if (!set) out.push(`${fact} ${value}`);
+  return out.join('\n');
+}
+
 /** Sets `out.facts` from the field; a field left as it was keeps the facts as written. */
 export function applyFacts(
   out: { facts?: readonly Fact[] },

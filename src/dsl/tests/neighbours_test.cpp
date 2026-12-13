@@ -181,11 +181,11 @@ TEST(IdleSelectors, AnUnknownKindIsReportedOnce) {
 
 TEST(IdleSelectors, ALibraryKindTheLibraryLacksIsAWarning) {
   auto r = dsl::parse(
-      "use \"uml\"\nmodel {\n  a = uml.class \"A\"\n}\nview v "
-      "{\n  include uml.nosuch\n}\n");
+      "use \"uml\"\nmodel {\n  a = uml:class \"A\"\n}\nview v "
+      "{\n  include uml:nosuch\n}\n");
   auto w = messages(r);
   ASSERT_EQ(w.size(), 1u);
-  EXPECT_EQ(w[0], "No element in view \"v\" is a uml.nosuch, so this adds nothing");
+  EXPECT_EQ(w[0], "No element in view \"v\" is a uml:nosuch, so this adds nothing");
 }
 
 TEST(Neighbours, AScopeAncestorComesInAsANeighboursParent) {

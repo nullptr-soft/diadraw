@@ -12,21 +12,28 @@
 @lezer/common	1.5.5	MIT	https://www.npmjs.com/package/@lezer/common	web desktop
 @lezer/highlight	1.2.5	MIT	https://www.npmjs.com/package/@lezer/highlight	web desktop
 @lezer/lr	1.4.12	MIT	https://www.npmjs.com/package/@lezer/lr	web desktop
+@lit-labs/ssr-dom-shim	1.6.0	BSD-3-Clause	https://www.npmjs.com/package/@lit-labs/ssr-dom-shim	web desktop
+@lit/reactive-element	2.1.2	BSD-3-Clause	https://www.npmjs.com/package/@lit/reactive-element	web desktop
 @marijn/find-cluster-break	1.0.4	MIT	https://www.npmjs.com/package/@marijn/find-cluster-break	web desktop
 @tauri-apps/api	2.12.5	Apache-2.0 OR MIT	https://www.npmjs.com/package/@tauri-apps/api	web desktop
 @tauri-apps/plugin-dialog	2.8.4	MIT OR Apache-2.0	https://www.npmjs.com/package/@tauri-apps/plugin-dialog	web desktop
 @tauri-apps/plugin-fs	2.7.1	MIT OR Apache-2.0	https://www.npmjs.com/package/@tauri-apps/plugin-fs	web desktop
+@types/trusted-types	2.0.7	MIT	https://www.npmjs.com/package/@types/trusted-types	web desktop
 Adobe Helvetica font metrics	Core 14 AFM 4.1	APAFML	https://github.com/mykulyak/diadraw/blob/main/tools/gen/helvetica_metrics.py	gtk macos winui web desktop
+AWS architecture icons	Icon-package_07312026	AWS's terms for its architecture icons (no licence stated; trademarks of Amazon.com, Inc. or its affiliates)	https://aws.amazon.com/architecture/icons/	gtk macos winui web desktop
 C++/WinRT	2.0.240405.15	MIT	https://github.com/microsoft/cppwinrt	winui
 C4-PlantUML	f998c46	MIT	https://github.com/plantuml-stdlib/C4-PlantUML	gtk macos winui web desktop
 codemirror	6.0.2	MIT	https://www.npmjs.com/package/codemirror	web desktop
 crelt	1.0.7	MIT	https://www.npmjs.com/package/crelt	web desktop
-draw.io stencil sets	32.6.9	Apache-2.0	https://github.com/jgraph/drawio	gtk macos winui web desktop
 Emscripten runtime	emsdk	MIT OR NCSA	https://emscripten.org	web desktop
+Google Cloud icons	2025 icon system (guide of May 2026)	Google's terms for its icons (no licence stated; trademarks of Google LLC)	https://cloud.google.com/icons	gtk macos winui web desktop
 GTK	4	LGPL-2.1-or-later	https://www.gtk.org	gtk
 gtkmm	4	LGPL-2.1-or-later	https://gtkmm.org	gtk
 libcurl	system	curl	https://curl.se/libcurl/	gtk macos
 libsigc++	3	LGPL-3.0-or-later	https://libsigcplusplus.github.io/libsigcplusplus/	gtk
+lit	3.3.3	BSD-3-Clause	https://www.npmjs.com/package/lit	web desktop
+lit-element	4.2.2	BSD-3-Clause	https://www.npmjs.com/package/lit-element	web desktop
+lit-html	3.3.3	BSD-3-Clause	https://www.npmjs.com/package/lit-html	web desktop
 lunasvg	3.5.0	MIT	https://github.com/sammycage/lunasvg	gtk macos winui
 miniz	3.0.2	MIT	https://github.com/richgel999/miniz	gtk macos winui web desktop
 plutovg	bundled with lunasvg 3.5.0	MIT	https://github.com/sammycage/plutovg	gtk macos winui

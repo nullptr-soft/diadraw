@@ -43,7 +43,7 @@ void draw_in_notation(ResolvedView& view, const LibraryArt& art) {
   // Each library kind's drawing, and each relationship kind's, looked up once.
   std::map<std::string, std::optional<KindArt>, std::less<>> kinds;
   auto kind_of = [&](const Element& e) -> const KindArt* {
-    if (!art.kinds || e.kind.find('.') == std::string::npos) return nullptr;
+    if (!art.kinds || e.kind.find(':') == std::string::npos) return nullptr;
     auto it = kinds.find(e.kind);
     if (it == kinds.end()) it = kinds.emplace(e.kind, art.kinds(e.kind)).first;
     return it->second ? &*it->second : nullptr;

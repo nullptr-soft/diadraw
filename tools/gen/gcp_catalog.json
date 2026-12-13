@@ -1,0 +1,1403 @@
+{
+  "comment": "Google Cloud's products by category, from Google's guide \"Google Cloud product icons\" (May 2026, https://cloud.google.com/icons). 'kind' is the built-in kind a product is built on; 'icon' is the product's own icon in core-products-icons.zip, else it draws its category's from category-icons.zip. tools/gen/gcp_library.mjs reads this file. Google's guide lists some products under both an older and a current name (Migrate For Compute Engine and Migrate To Virtual Machines; Asset Inventory and Cloud Asset Inventory): each is a kind, as the guide lists them. 'keywords' are extra search words for Add.",
+  "categories": [
+    {
+      "id": "agents",
+      "label": "AI Applications & Agents",
+      "icon": "Agents/SVG/Agents-512-color.svg"
+    },
+    {
+      "id": "aiml",
+      "label": "AI and Machine Learning",
+      "icon": "AI _ Machine Learning/SVG/AIMachineLearning-512-color.svg"
+    },
+    {
+      "id": "businessintelligence",
+      "label": "Business Intelligence",
+      "icon": "Business Intelligence/SVG/BusinessIntelligence-512-color.svg"
+    },
+    {
+      "id": "collaboration",
+      "label": "Collaboration",
+      "icon": "Collaboration/SVG/Collaboration-512-color.svg"
+    },
+    {
+      "id": "compute",
+      "label": "Compute",
+      "icon": "Compute/SVG/Compute-512-color.svg"
+    },
+    {
+      "id": "containers",
+      "label": "Containers",
+      "icon": "Containers/SVG/Containers-512-color.svg"
+    },
+    {
+      "id": "dataanalytics",
+      "label": "Data Analytics",
+      "icon": "Data Analytics/SVG/DataAnalytics-512-color.svg"
+    },
+    {
+      "id": "databases",
+      "label": "Databases",
+      "icon": "Databases/SVG/Databases-512-color.svg"
+    },
+    {
+      "id": "developertools",
+      "label": "Developer Tools",
+      "icon": "Developer Tools/SVG/Developer_Tools-512-color.svg"
+    },
+    {
+      "id": "devops",
+      "label": "DevOps",
+      "icon": "DevOps/SVG/DevOps-512-color.svg"
+    },
+    {
+      "id": "hybridmulticloud",
+      "label": "Hybrid and Multicloud",
+      "icon": "Hybrid & Multicloud/SVG/HybridMulticloud-512-color.svg"
+    },
+    {
+      "id": "integrationservices",
+      "label": "Integration Services",
+      "icon": "Integration Services/SVG/IntegrationServices-512-color.svg"
+    },
+    {
+      "id": "managementtools",
+      "label": "Management Tools",
+      "icon": "Management Tools/SVG/ManagementTools-512-color.svg"
+    },
+    {
+      "id": "mapsgeospatial",
+      "label": "Maps and Geospatial",
+      "icon": "Maps & Geospatial/SVG/MapsGeospatial-512-color.svg"
+    },
+    {
+      "id": "marketplace",
+      "label": "Google Cloud Marketplace",
+      "icon": "Marketplace/SVG/Marketplace-512-color.svg"
+    },
+    {
+      "id": "mediaservices",
+      "label": "Media Services",
+      "icon": "Media Services/SVG/MediaServices-512-color.svg"
+    },
+    {
+      "id": "migration",
+      "label": "Migration",
+      "icon": "Migration/SVG/Migration-512-color.svg"
+    },
+    {
+      "id": "mixedreality",
+      "label": "Mixed Reality",
+      "icon": "Mixed Reality/SVG/MixedReality-512-color.svg"
+    },
+    {
+      "id": "networking",
+      "label": "Networking",
+      "icon": "Networking/SVG/Networking-512-color-rgb.svg"
+    },
+    {
+      "id": "observability",
+      "label": "Observability",
+      "icon": "Observability/SVG/Observability-512-color.svg"
+    },
+    {
+      "id": "operations",
+      "label": "Operations",
+      "icon": "Operations/SVG/Operations-512-color.svg"
+    },
+    {
+      "id": "securityidentity",
+      "label": "Security and Identity",
+      "icon": "Security Identity/SVG/SecurityIdentity-512-color.svg"
+    },
+    {
+      "id": "serverless",
+      "label": "Serverless Computing",
+      "icon": "Serverless Computing/SVG/ServerlessComputing-512-color.svg"
+    },
+    {
+      "id": "storage",
+      "label": "Storage",
+      "icon": "Storage/SVG/Storage-512-color.svg"
+    },
+    {
+      "id": "web3",
+      "label": "Web3",
+      "icon": "Web3/SVG/Web3-512-color.svg"
+    },
+    {
+      "id": "webmobile",
+      "label": "Web and Mobile",
+      "icon": "Web & Mobile/SVG/WebMobile-512-color.svg"
+    }
+  ],
+  "products": [
+    {
+      "id": "aitestingagent",
+      "label": "AI Testing agent",
+      "category": "agents",
+      "kind": "component"
+    },
+    {
+      "id": "automotiveaiagent",
+      "label": "Automotive AI agent",
+      "category": "agents",
+      "kind": "component"
+    },
+    {
+      "id": "codedocumentationagent",
+      "label": "Code Documentation agent",
+      "category": "agents",
+      "kind": "component"
+    },
+    {
+      "id": "deepresearchagent",
+      "label": "Deep Research agent",
+      "category": "agents",
+      "kind": "component"
+    },
+    {
+      "id": "foodorderingaiagent",
+      "label": "Food ordering AI agent",
+      "category": "agents",
+      "kind": "component"
+    },
+    {
+      "id": "ideagenerationagent",
+      "label": "Idea Generation agent",
+      "category": "agents",
+      "kind": "component"
+    },
+    {
+      "id": "customerengagementsuite",
+      "label": "Customer Engagement Suite",
+      "category": "agents",
+      "kind": "component"
+    },
+    {
+      "id": "conversationalagents",
+      "label": "Conversational Agents",
+      "category": "agents",
+      "kind": "component"
+    },
+    {
+      "id": "conversationalinsights",
+      "label": "Conversational Insights",
+      "category": "agents",
+      "kind": "component"
+    },
+    {
+      "id": "contactcenterasaservice",
+      "label": "Contact Center as a Service",
+      "category": "agents",
+      "kind": "component"
+    },
+    {
+      "id": "advancedagentmodeling",
+      "label": "Advanced Agent Modeling",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "agentassist",
+      "label": "Agent Assist",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "aihub",
+      "label": "AI Hub",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "aihypercomputer",
+      "label": "AI Hypercomputer",
+      "category": "aiml",
+      "kind": "container",
+      "icon": "AI Hypercomputer/SVG/AIHypercomputer-512-color.svg"
+    },
+    {
+      "id": "aiplatform",
+      "label": "AI Platform",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "aiplatformunified",
+      "label": "AI Platform Unified",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "automl",
+      "label": "AutoML",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "automlnaturallanguage",
+      "label": "AutoML Natural Language",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "automltables",
+      "label": "AutoML Tables",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "automltranslation",
+      "label": "AutoML Translation",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "automlvideointelligence",
+      "label": "AutoML Video Intelligence",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "automlvision",
+      "label": "AutoML Vision",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "cloudgpu",
+      "label": "Cloud GPU",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "cloudhealthcareapi",
+      "label": "Cloud Healthcare API",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "cloudnaturallanguageapi",
+      "label": "Cloud Natural Language API",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "cloudoptimizationai",
+      "label": "Cloud Optimization AI",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "fleetrouting",
+      "label": "Cloud Optimization AI Fleet Routing API",
+      "category": "aiml",
+      "kind": "component",
+      "keywords": ["fleet routing"]
+    },
+    {
+      "id": "cloudtpu",
+      "label": "Cloud TPU",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "cloudtranslationapi",
+      "label": "Cloud Translation API",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "cloudvisionapi",
+      "label": "Cloud Vision API",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "datalabeling",
+      "label": "Data Labeling",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "dialogflowes",
+      "label": "Dialogflow ES",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "documentai",
+      "label": "Document AI",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "genomics",
+      "label": "Genomics",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "healthcarenlpapi",
+      "label": "Healthcare NLP API",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "mediatranslationapi",
+      "label": "Media Translation API",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "recommendationsai",
+      "label": "Recommendations AI",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "speechtotext",
+      "label": "Speech to Text",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "tensorflowenterprise",
+      "label": "Tensorflow Enterprise",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "texttospeech",
+      "label": "Text To Speech",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "visualinspectionai",
+      "label": "Visual Inspection AI",
+      "category": "aiml",
+      "kind": "component"
+    },
+    {
+      "id": "vertexai",
+      "label": "Vertex AI",
+      "category": "aiml",
+      "kind": "container",
+      "icon": "Vertex AI/SVG/VertexAI-512-color.svg"
+    },
+    {
+      "id": "looker",
+      "label": "Looker",
+      "category": "businessintelligence",
+      "kind": "component",
+      "icon": "Looker/SVG/Looker-512-color.svg"
+    },
+    {
+      "id": "lookerstudio",
+      "label": "Looker Studio",
+      "category": "businessintelligence",
+      "kind": "component"
+    },
+    {
+      "id": "lookerstudiopro",
+      "label": "Looker Studio Pro",
+      "category": "businessintelligence",
+      "kind": "component"
+    },
+    {
+      "id": "workspace",
+      "label": "Google Workspace",
+      "category": "collaboration",
+      "kind": "component"
+    },
+    {
+      "id": "batch",
+      "label": "Batch",
+      "category": "compute",
+      "kind": "container"
+    },
+    {
+      "id": "computeengine",
+      "label": "Compute Engine",
+      "category": "compute",
+      "kind": "container",
+      "icon": "Compute Engine/SVG/ComputeEngine-512-color-rgb.svg",
+      "keywords": ["gce", "vm", "virtual machine"]
+    },
+    {
+      "id": "containeroptimizedos",
+      "label": "Container Optimized OS",
+      "category": "compute",
+      "kind": "component"
+    },
+    {
+      "id": "gcesystemsmanagement",
+      "label": "GCE Systems Management",
+      "category": "compute",
+      "kind": "component"
+    },
+    {
+      "id": "migratetovirtualmachines",
+      "label": "Migrate To Virtual Machines",
+      "category": "compute",
+      "kind": "component"
+    },
+    {
+      "id": "osconfigmanagement",
+      "label": "OS Config Management",
+      "category": "compute",
+      "kind": "component"
+    },
+    {
+      "id": "osinventorymanagement",
+      "label": "OS Inventory Management",
+      "category": "compute",
+      "kind": "component"
+    },
+    {
+      "id": "ospatchmanagement",
+      "label": "OS Patch Management",
+      "category": "compute",
+      "kind": "component"
+    },
+    {
+      "id": "vmwareengine",
+      "label": "VMware Engine",
+      "category": "compute",
+      "kind": "container"
+    },
+    {
+      "id": "backupforgke",
+      "label": "Backup for GKE",
+      "category": "containers",
+      "kind": "component"
+    },
+    {
+      "id": "gke",
+      "label": "Google Kubernetes Engine",
+      "category": "containers",
+      "kind": "container",
+      "icon": "GKE/SVG/GKE-512-color.svg",
+      "keywords": ["kubernetes", "gke"]
+    },
+    {
+      "id": "knativeserving",
+      "label": "Knative serving",
+      "category": "containers",
+      "kind": "container"
+    },
+    {
+      "id": "migratetocontainers",
+      "label": "Migrate To Containers",
+      "category": "containers",
+      "kind": "component"
+    },
+    {
+      "id": "analyticshub",
+      "label": "Analytics Hub",
+      "category": "dataanalytics",
+      "kind": "component"
+    },
+    {
+      "id": "biglake",
+      "label": "BigLake",
+      "category": "dataanalytics",
+      "kind": "database"
+    },
+    {
+      "id": "bigquery",
+      "label": "BigQuery",
+      "category": "dataanalytics",
+      "kind": "database",
+      "icon": "BigQuery/SVG/BigQuery-512-color.svg",
+      "keywords": ["warehouse", "sql"]
+    },
+    {
+      "id": "bigqueryfunctions",
+      "label": "BigQuery Functions",
+      "category": "dataanalytics",
+      "kind": "component"
+    },
+    {
+      "id": "bigqueryomni",
+      "label": "BigQuery Omni",
+      "category": "dataanalytics",
+      "kind": "database"
+    },
+    {
+      "id": "cloudcomposer",
+      "label": "Cloud Composer",
+      "category": "dataanalytics",
+      "kind": "container"
+    },
+    {
+      "id": "clouddatafusion",
+      "label": "Cloud Data Fusion",
+      "category": "dataanalytics",
+      "kind": "component"
+    },
+    {
+      "id": "datacatalog",
+      "label": "Data Catalog",
+      "category": "dataanalytics",
+      "kind": "component"
+    },
+    {
+      "id": "datalayers",
+      "label": "Data Layers",
+      "category": "dataanalytics",
+      "kind": "component"
+    },
+    {
+      "id": "datalosspreventionapi",
+      "label": "Data Loss Prevention API",
+      "category": "dataanalytics",
+      "kind": "component"
+    },
+    {
+      "id": "dataflow",
+      "label": "Dataflow",
+      "category": "dataanalytics",
+      "kind": "container"
+    },
+    {
+      "id": "dataplex",
+      "label": "Dataplex",
+      "category": "dataanalytics",
+      "kind": "component"
+    },
+    {
+      "id": "datapol",
+      "label": "Datapol",
+      "category": "dataanalytics",
+      "kind": "component"
+    },
+    {
+      "id": "dataprep",
+      "label": "Dataprep",
+      "category": "dataanalytics",
+      "kind": "component"
+    },
+    {
+      "id": "dataproc",
+      "label": "Dataproc",
+      "category": "dataanalytics",
+      "kind": "container"
+    },
+    {
+      "id": "dataprocmetastore",
+      "label": "Dataproc Metastore",
+      "category": "dataanalytics",
+      "kind": "component"
+    },
+    {
+      "id": "datashare",
+      "label": "Datashare",
+      "category": "dataanalytics",
+      "kind": "component"
+    },
+    {
+      "id": "datastream",
+      "label": "Datastream",
+      "category": "dataanalytics",
+      "kind": "component"
+    },
+    {
+      "id": "pubsub",
+      "label": "Pub/Sub",
+      "category": "dataanalytics",
+      "kind": "queue",
+      "keywords": ["pub/sub", "messaging", "topic"]
+    },
+    {
+      "id": "alloydb",
+      "label": "AlloyDB",
+      "category": "databases",
+      "kind": "database",
+      "icon": "AlloyDB/SVG/AlloyDB-512-color.svg"
+    },
+    {
+      "id": "alloydbomni",
+      "label": "AlloyDB Omni",
+      "category": "databases",
+      "kind": "database"
+    },
+    {
+      "id": "baremetalsolution",
+      "label": "Bare Metal Solution",
+      "category": "databases",
+      "kind": "container"
+    },
+    {
+      "id": "bigtable",
+      "label": "Bigtable",
+      "category": "databases",
+      "kind": "database"
+    },
+    {
+      "id": "cloudsql",
+      "label": "Cloud SQL",
+      "category": "databases",
+      "kind": "database",
+      "icon": "Cloud SQL/SVG/CloudSQL-512-color.svg",
+      "keywords": ["mysql", "postgresql", "sql server"]
+    },
+    {
+      "id": "databasecenter",
+      "label": "Database Center",
+      "category": "databases",
+      "kind": "component"
+    },
+    {
+      "id": "databasemigrationservice",
+      "label": "Database Migration Service",
+      "category": "databases",
+      "kind": "component"
+    },
+    {
+      "id": "datastore",
+      "label": "Datastore",
+      "category": "databases",
+      "kind": "database"
+    },
+    {
+      "id": "firestore",
+      "label": "Firestore",
+      "category": "databases",
+      "kind": "database"
+    },
+    {
+      "id": "memorystore",
+      "label": "Memorystore",
+      "category": "databases",
+      "kind": "database",
+      "keywords": ["redis", "memcached"]
+    },
+    {
+      "id": "spanner",
+      "label": "Spanner",
+      "category": "databases",
+      "kind": "database",
+      "icon": "Cloud Spanner/SVG/CloudSpanner-512-color.svg",
+      "keywords": ["sql"]
+    },
+    {
+      "id": "cloudcode",
+      "label": "Cloud Code",
+      "category": "developertools",
+      "kind": "component"
+    },
+    {
+      "id": "clouddeploymentmanager",
+      "label": "Cloud Deployment Manager",
+      "category": "developertools",
+      "kind": "component"
+    },
+    {
+      "id": "cloudscheduler",
+      "label": "Cloud Scheduler",
+      "category": "developertools",
+      "kind": "component"
+    },
+    {
+      "id": "cloudshell",
+      "label": "Cloud Shell",
+      "category": "developertools",
+      "kind": "component"
+    },
+    {
+      "id": "cloudtasks",
+      "label": "Cloud Tasks",
+      "category": "developertools",
+      "kind": "queue"
+    },
+    {
+      "id": "cloudworkstations",
+      "label": "Cloud Workstations",
+      "category": "developertools",
+      "kind": "container"
+    },
+    {
+      "id": "runtimeconfig",
+      "label": "Runtime Config",
+      "category": "developertools",
+      "kind": "component"
+    },
+    {
+      "id": "servicecatalog",
+      "label": "Service Catalog",
+      "category": "developertools",
+      "kind": "component"
+    },
+    {
+      "id": "toolsforpowershell",
+      "label": "Tools For Powershell",
+      "category": "developertools",
+      "kind": "component"
+    },
+    {
+      "id": "artifactregistry",
+      "label": "Artifact Registry",
+      "category": "devops",
+      "kind": "database"
+    },
+    {
+      "id": "cloudbuild",
+      "label": "Cloud Build",
+      "category": "devops",
+      "kind": "component"
+    },
+    {
+      "id": "clouddeploy",
+      "label": "Cloud Deploy",
+      "category": "devops",
+      "kind": "component"
+    },
+    {
+      "id": "containerregistry",
+      "label": "Container Registry",
+      "category": "devops",
+      "kind": "database"
+    },
+    {
+      "id": "anthos",
+      "label": "Anthos",
+      "category": "hybridmulticloud",
+      "kind": "container",
+      "icon": "Anthos/SVG/Anthos-512-color.svg"
+    },
+    {
+      "id": "distributedcloud",
+      "label": "Google Distributed Cloud",
+      "category": "hybridmulticloud",
+      "kind": "container",
+      "icon": "Distributed Cloud/SVG/DistributedCloud-512-color.svg"
+    },
+    {
+      "id": "advancedapisecurity",
+      "label": "Advanced API Security",
+      "category": "integrationservices",
+      "kind": "component"
+    },
+    {
+      "id": "apianalytics",
+      "label": "API Analytics",
+      "category": "integrationservices",
+      "kind": "component"
+    },
+    {
+      "id": "apigee",
+      "label": "Apigee",
+      "category": "integrationservices",
+      "kind": "component",
+      "icon": "Apigee/SVG/Apigee-512-color-rgb.svg"
+    },
+    {
+      "id": "applicationintegration",
+      "label": "Application Integration",
+      "category": "integrationservices",
+      "kind": "component"
+    },
+    {
+      "id": "cloudapigateway",
+      "label": "Cloud API Gateway",
+      "category": "integrationservices",
+      "kind": "component"
+    },
+    {
+      "id": "cloudapis",
+      "label": "Cloud APIs",
+      "category": "integrationservices",
+      "kind": "component"
+    },
+    {
+      "id": "cloudendpoints",
+      "label": "Cloud Endpoints",
+      "category": "integrationservices",
+      "kind": "component"
+    },
+    {
+      "id": "connectors",
+      "label": "Connectors",
+      "category": "integrationservices",
+      "kind": "component"
+    },
+    {
+      "id": "developerportal",
+      "label": "Developer Portal",
+      "category": "integrationservices",
+      "kind": "component"
+    },
+    {
+      "id": "eventarc",
+      "label": "Eventarc",
+      "category": "integrationservices",
+      "kind": "component"
+    },
+    {
+      "id": "workflows",
+      "label": "Workflows",
+      "category": "integrationservices",
+      "kind": "container"
+    },
+    {
+      "id": "carbonfootprint",
+      "label": "Carbon Footprint",
+      "category": "managementtools",
+      "kind": "component"
+    },
+    {
+      "id": "producerportal",
+      "label": "Producer Portal",
+      "category": "managementtools",
+      "kind": "component"
+    },
+    {
+      "id": "earthengine",
+      "label": "Earth Engine",
+      "category": "mapsgeospatial",
+      "kind": "component"
+    },
+    {
+      "id": "earth",
+      "label": "Google Earth",
+      "category": "mapsgeospatial",
+      "kind": "component"
+    },
+    {
+      "id": "mapsplatform",
+      "label": "Google Maps Platform",
+      "category": "mapsgeospatial",
+      "kind": "component"
+    },
+    {
+      "id": "marketplace",
+      "label": "Google Cloud Marketplace",
+      "category": "marketplace",
+      "kind": "component"
+    },
+    {
+      "id": "migrateforcomputeengine",
+      "label": "Migrate For Compute Engine",
+      "category": "migration",
+      "kind": "component"
+    },
+    {
+      "id": "transferappliance",
+      "label": "Transfer Appliance",
+      "category": "migration",
+      "kind": "component"
+    },
+    {
+      "id": "cloudarmor",
+      "label": "Cloud Armor",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "cloudcdn",
+      "label": "Cloud CDN",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "clouddns",
+      "label": "Cloud DNS",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "clouddomains",
+      "label": "Cloud Domains",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "cloudfirewallrules",
+      "label": "Cloud Firewall Rules",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "cloudids",
+      "label": "Cloud IDS",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "cloudinterconnect",
+      "label": "Cloud Interconnect",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "cloudloadbalancing",
+      "label": "Cloud Load Balancing",
+      "category": "networking",
+      "kind": "component",
+      "keywords": ["load balancer", "lb"]
+    },
+    {
+      "id": "cloudnat",
+      "label": "Cloud NAT",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "cloudnetwork",
+      "label": "Cloud Network",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "cloudrouter",
+      "label": "Cloud Router",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "cloudvpn",
+      "label": "Cloud VPN",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "connectivitytest",
+      "label": "Connectivity Test",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "datatransfer",
+      "label": "Data Transfer",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "networkconnectivitycenter",
+      "label": "Network Connectivity Center",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "networkintelligencecenter",
+      "label": "Network Intelligence Center",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "networksecurity",
+      "label": "Network Security",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "networktiers",
+      "label": "Network Tiers",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "networktopology",
+      "label": "Network Topology",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "packetmirroring",
+      "label": "Packet Mirroring",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "partnerinterconnect",
+      "label": "Partner Interconnect",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "premiumnetworktier",
+      "label": "Premium Network Tier",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "privateconnectivity",
+      "label": "Private Connectivity",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "privateserviceconnect",
+      "label": "Private Service Connect",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "routes",
+      "label": "Routes",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "servicemesh",
+      "label": "Service Mesh",
+      "category": "networking",
+      "kind": "component"
+    },
+    {
+      "id": "vpc",
+      "label": "Virtual Private Cloud",
+      "category": "networking",
+      "kind": "component",
+      "keywords": ["network", "vpc"]
+    },
+    {
+      "id": "cloudauditlogs",
+      "label": "Cloud Audit Logs",
+      "category": "observability",
+      "kind": "component"
+    },
+    {
+      "id": "cloudlogging",
+      "label": "Cloud Logging",
+      "category": "observability",
+      "kind": "component"
+    },
+    {
+      "id": "cloudmonitoring",
+      "label": "Cloud Monitoring",
+      "category": "observability",
+      "kind": "component"
+    },
+    {
+      "id": "errorreporting",
+      "label": "Error Reporting",
+      "category": "observability",
+      "kind": "component"
+    },
+    {
+      "id": "observability",
+      "label": "Google Cloud Observability",
+      "category": "observability",
+      "kind": "component"
+    },
+    {
+      "id": "profiler",
+      "label": "Profiler",
+      "category": "observability",
+      "kind": "component"
+    },
+    {
+      "id": "trace",
+      "label": "Trace",
+      "category": "observability",
+      "kind": "component"
+    },
+    {
+      "id": "apphub",
+      "label": "App Hub",
+      "category": "operations",
+      "kind": "component"
+    },
+    {
+      "id": "backupanddr",
+      "label": "Backup and DR",
+      "category": "operations",
+      "kind": "component"
+    },
+    {
+      "id": "capacityplanner",
+      "label": "Capacity Planner",
+      "category": "operations",
+      "kind": "component"
+    },
+    {
+      "id": "performancedashboard",
+      "label": "Performance Dashboard",
+      "category": "operations",
+      "kind": "component"
+    },
+    {
+      "id": "personalizedservicehealth",
+      "label": "Personalized Service Health",
+      "category": "operations",
+      "kind": "component"
+    },
+    {
+      "id": "accesscontextmanager",
+      "label": "Access Context Manager",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "assetinventory",
+      "label": "Asset Inventory",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "assuredworkloads",
+      "label": "Assured Workloads",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "beyondcorp",
+      "label": "BeyondCorp",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "binaryauthorization",
+      "label": "Binary Authorization",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "certificateauthorityservice",
+      "label": "Certificate Authority Service",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "certificatemanager",
+      "label": "Certificate Manager",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "cloudassetinventory",
+      "label": "Cloud Asset Inventory",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "cloudexternalkeymanager",
+      "label": "Cloud External Key Manager",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "cloudhsm",
+      "label": "Cloud HSM",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "cloudsecurityscanner",
+      "label": "Cloud Security Scanner",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "secops",
+      "label": "Google Security Operations",
+      "category": "securityidentity",
+      "kind": "component",
+      "icon": "Security Operations/SVG/SecOps-512-color-rgb.svg",
+      "keywords": ["chronicle", "siem"]
+    },
+    {
+      "id": "threatintelligence",
+      "label": "Google Threat Intelligence",
+      "category": "securityidentity",
+      "kind": "component",
+      "icon": "Threat Intelligence/SVG/ThreatIntelligence-512-color.svg"
+    },
+    {
+      "id": "iam",
+      "label": "Identity and Access Management",
+      "category": "securityidentity",
+      "kind": "component",
+      "keywords": ["identity", "access", "iam"]
+    },
+    {
+      "id": "identityawareproxy",
+      "label": "Identity Aware Proxy",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "identityplatform",
+      "label": "Identity Platform",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "keyaccessjustifications",
+      "label": "Key Access Justifications",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "kms",
+      "label": "Key Management Service",
+      "category": "securityidentity",
+      "kind": "component",
+      "keywords": ["keys", "encryption", "kms"]
+    },
+    {
+      "id": "managedad",
+      "label": "Managed Service For Microsoft Active Directory",
+      "category": "securityidentity",
+      "kind": "component",
+      "keywords": ["active directory"]
+    },
+    {
+      "id": "mandiant",
+      "label": "Mandiant",
+      "category": "securityidentity",
+      "kind": "component",
+      "icon": "Mandiant/SVG/Mandiant-512-color.svg"
+    },
+    {
+      "id": "phishingprotection",
+      "label": "Phishing Protection",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "policyanalyzer",
+      "label": "Policy Analyzer",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "recaptchaenterprise",
+      "label": "Recaptcha Enterprise",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "riskmanager",
+      "label": "Risk Manager",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "secretmanager",
+      "label": "Secret Manager",
+      "category": "securityidentity",
+      "kind": "database"
+    },
+    {
+      "id": "securitycommandcenter",
+      "label": "Security Command Center",
+      "category": "securityidentity",
+      "kind": "component",
+      "icon": "Security Command Center/SVG/SecurityCommandCenter-512-color.svg"
+    },
+    {
+      "id": "securitykeyenforcement",
+      "label": "Security Key Enforcement",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "webrisk",
+      "label": "Web Risk",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "websecurityscanner",
+      "label": "Web Security Scanner",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "workloadidentityfederation",
+      "label": "Workload Identity Federation",
+      "category": "securityidentity",
+      "kind": "component"
+    },
+    {
+      "id": "appengine",
+      "label": "App Engine",
+      "category": "serverless",
+      "kind": "container"
+    },
+    {
+      "id": "cloudfunctions",
+      "label": "Cloud Functions",
+      "category": "serverless",
+      "kind": "container",
+      "keywords": ["serverless", "function"]
+    },
+    {
+      "id": "cloudrun",
+      "label": "Cloud Run",
+      "category": "serverless",
+      "kind": "container",
+      "icon": "Cloud Run/SVG/CloudRun-512-color-rgb.svg",
+      "keywords": ["serverless", "container"]
+    },
+    {
+      "id": "cloudstorage",
+      "label": "Cloud Storage",
+      "category": "storage",
+      "kind": "database",
+      "icon": "Cloud Storage/SVG/Cloud_Storage-512-color.svg",
+      "keywords": ["gcs", "bucket", "object storage"]
+    },
+    {
+      "id": "filestore",
+      "label": "Filestore",
+      "category": "storage",
+      "kind": "database"
+    },
+    {
+      "id": "netappvolumes",
+      "label": "Google Cloud NetApp Volumes",
+      "category": "storage",
+      "kind": "database"
+    },
+    {
+      "id": "hyperdisk",
+      "label": "Hyperdisk",
+      "category": "storage",
+      "kind": "database",
+      "icon": "Hyperdisk/SVG/Hyperdisk-512-color.svg"
+    },
+    {
+      "id": "localssd",
+      "label": "Local SSD",
+      "category": "storage",
+      "kind": "database"
+    },
+    {
+      "id": "parallelstore",
+      "label": "Parallelstore",
+      "category": "storage",
+      "kind": "database"
+    },
+    {
+      "id": "persistentdisk",
+      "label": "Persistent Disk",
+      "category": "storage",
+      "kind": "database"
+    },
+    {
+      "id": "storagetransferservice",
+      "label": "Storage Transfer Service",
+      "category": "storage",
+      "kind": "component"
+    },
+    {
+      "id": "blockchainnodeengine",
+      "label": "Blockchain Node Engine",
+      "category": "web3",
+      "kind": "container"
+    },
+    {
+      "id": "blockchainrpc",
+      "label": "Blockchain RPC",
+      "category": "web3",
+      "kind": "component"
+    }
+  ]
+}

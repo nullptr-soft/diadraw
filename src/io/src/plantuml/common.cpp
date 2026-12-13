@@ -3,6 +3,8 @@
 #include <algorithm>
 
 #include "diadraw/base/text.hpp"
+#include "../aws_import.hpp"
+#include "../gcp_import.hpp"
 #include "plantuml.hpp"
 
 namespace dd::io::plantuml {
@@ -63,7 +65,7 @@ std::string unquote(std::string_view s) {
 void make_uml_element(ModelBuilder& b, ElementInit& init, std::string_view id) {
   // Built aside: `id` may be a view of init.kind.
   std::string kind = b.use_library("uml", "^1", "uml");
-  kind += '.';
+  kind += ':';
   kind += id;
   init.kind = std::move(kind);
   init.shape.reset();
@@ -71,8 +73,10 @@ void make_uml_element(ModelBuilder& b, ElementInit& init, std::string_view id) {
 
 std::string icon_shape(Ctx& ctx, std::string_view icon) {
   std::vector<std::string> libs;
+  // Google Cloud's and AWS's icons are the gcp and aws libraries' kinds (gcp_kind, aws_kind), which
+  // draw them.
   for (const auto& l : ctx.libraries)
-    if (l != "C4") libs.push_back(l);
+    if (l != "C4" && l != kGcpLibrary && l != kAwsLibrary) libs.push_back(l);
   if (libs.size() != 1) return "image";
   static const Regex kNonId("[^A-Za-z0-9_]", "g");
   static const Regex kLeadingDollar("^\\$");
@@ -81,7 +85,7 @@ std::string icon_shape(Ctx& ctx, std::string_view icon) {
   std::string id = kLeadingDollar.replace(icon, "", false);
   id = kNonId.replace(id, "_", true);
   id = kLeadingDigit.replace(id, "_$1", false);
-  return alias + "." + id;
+  return alias + ':' + id;
 }
 
 std::string plain_label(std::string_view text) {

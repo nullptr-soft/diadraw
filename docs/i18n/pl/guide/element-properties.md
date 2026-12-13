@@ -16,7 +16,7 @@ Panel właściwości pozostaje obok płótna niezależnie od zaznaczenia, więc 
 
 | Pole          | Co zapisuje                           | Jak je wypełnić                                                                                    |
 | ------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Rodzaj        | rodzaj po `=`                         | `container`, `database`, `person`, … lub `alias.kind` z biblioteki                                 |
+| Rodzaj        | rodzaj po `=`                         | `container`, `database`, `person`, … lub `alias:kind` z biblioteki                                 |
 | Nazwa         | etykietę w cudzysłowie                | dowolny tekst; jeśli pole jest puste, nazwą jest identyfikator elementu                            |
 | Klasyfikatory | jeden `classifier "…"` na wpis        | rozdzielone przecinkami: `entity, Java`                                                            |
 | Kształt       | `shape …`                             | kształt podstawowy, np. `cylinder` lub `hexagon`, albo kształt z biblioteki                        |
@@ -88,14 +88,14 @@ Tytułem inspektora relacji jest jej zapis tekstowy, np. `web -> db` lub `checko
 | W grupach                                               | `in …`                                | pełne identyfikatory grup, do których należy linia, oddzielone przecinkami                                    |
 | Klasyfikatory                                           | jeden `classifier "…"` na wpis        | rozdzielone przecinkami: `HTTPS, JSON`                                                                        |
 | Strzałka                                                | `->` lub `<->`                        | wybierz jeden grot albo groty na obu końcach                                                                  |
-| Rodzaj                                                  | rodzaj w strzałce                     | `async`, `uml.inherits`, …; puste — linia nie ma rodzaju                                                      |
+| Rodzaj                                                  | rodzaj w strzałce                     | `async`, `uml:inherits`, …; puste — linia nie ma rodzaju                                                      |
 | Nazwa                                                   | `name =` przed zapisem relacji        | identyfikator, np. `checkout`; jeśli pole jest puste, identyfikator wynika z końców relacji                   |
 | Tagi                                                    | po jednym `tag "…"` na tag            | nazwy oddzielone przecinkami: `async, legacy`                                                                 |
 | Styl                                                    | blok `style ID { … }`                 | pary `key=value` oddzielone średnikiem `;`: `stroke=#c00;dashed=1`                                            |
 | Właściwości                                             | po jednym `prop "…" "…"` na klucz     | jedna para `key=value` w wierszu                                                                              |
 | Fakty                                                   | jedna klauzula `name value` na wiersz | po jednym w wierszu: fakty deklarowane przez rodzaj linii, np. `identifying true`; podpowiedź je wymienia     |
 
-Wybór strzałki albo nawigowalności, agregacji lub własności końca działa od razu. Pozostałe pola zatwierdza się tak jak dla elementów. Inspektor nie pokazuje końców linii: aby ją przepiąć, zmień tekst. Koniec ustawiony z góry przez rodzaj linii (`uml.composes` ustawia źródło jako composite) nie pojawia się w jego listach wyboru, które pokazują tylko to, co zapisuje sama linia.
+Wybór strzałki albo nawigowalności, agregacji lub własności końca działa od razu. Pozostałe pola zatwierdza się tak jak dla elementów. Inspektor nie pokazuje końców linii: aby ją przepiąć, zmień tekst. Koniec ustawiony z góry przez rodzaj linii (`uml:composes` ustawia źródło jako composite) nie pojawia się w jego listach wyboru, które pokazują tylko to, co zapisuje sama linia.
 
 ### Nadawanie nazwy relacji w inspektorze
 
@@ -154,7 +154,7 @@ zmieni się na:
   pola mówi dlaczego: Id, które nie jest nazwą albo jest zajęte, rodzaj lub kształt, który nie jest
   nazwą, klucz stylu z `=` lub `;`, wiersz stylów wspólnych, którego nie da się odczytać albo który
   nie dotyczy elementu, wiersz przegródek, którego pierwsze słowo nie jest żadną z przegródek
-  rodzaju (`uml.class` ma `parameter`, `attribute` i `method`, a `container` żadnej), oraz nazwa relacji, która nie jest nazwą albo jest zajęta. Obwódka znika,
+  rodzaju (`uml:class` ma `parameter`, `attribute` i `method`, a `container` żadnej), oraz nazwa relacji, która nie jest nazwą albo jest zajęta. Obwódka znika,
   gdy wartość jest poprawna.
 - **Wygląd wszystkich elementów danego rodzaju** określ w bloku `style`, a nie w polu Styl każdego elementu z osobna. Pole Style wspólne w inspektorze pozwala edytować bloki dotyczące danego elementu (zobacz [Style i motywy na płótnie](styles-and-themes.md)).
 - **Dostępność:** aplikacja internetowa oraz aplikacje na macOS i Linux (GTK). Aplikacja na Windows nie ma jeszcze inspektora.

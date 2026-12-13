@@ -26,4 +26,6 @@
 @property(nonatomic, copy) NSString* placeholder;
 /// True while it is being typed in.
 @property(nonatomic, readonly) BOOL editing;
+/// The text view typed into, which carries the field's automation id.
+@property(nonatomic, readonly) NSTextView* textView;
 @end

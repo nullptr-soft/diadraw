@@ -5,7 +5,7 @@ import type { Model } from '@diadraw/wasm';
  * (`kAddLibraries` in src/host/src/document.cpp): into the selected table when drawn as a row, and
  * under the alias the core gives a new `use` of the library (`Session.newLibraryAlias`).
  */
-export const ADD_LIBRARIES: readonly string[] = ['flowchart', 'uml', 'er'];
+export const ADD_LIBRARIES: readonly string[] = ['flowchart', 'uml', 'er', 'c4', 'gcp', 'aws'];
 
 /** The built-in kinds the Add panel shows first, under Basic, as the native apps' Add does. */
 export const BASIC_KINDS: readonly string[] = [

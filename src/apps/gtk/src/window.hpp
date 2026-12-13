@@ -25,6 +25,8 @@
 
 namespace dd::gtk {
 
+class WindowScriptShell;
+
 class DocumentWindow : public Gtk::ApplicationWindow {
  public:
   /// `path` is the file (empty for a new document); `text` its contents.
@@ -90,6 +92,9 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   std::string run_script(const std::string& script);
 
  private:
+  /// The window as the shared script interpreter drives it (window.cpp).
+  friend class WindowScriptShell;
+
   void build();
   void load(const std::string& text);
   void sync_from_text();

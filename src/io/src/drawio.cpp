@@ -26,10 +26,15 @@
 #include "diadraw/library/builtin.hpp"
 #include "diadraw/library/library.hpp"
 #include "diadraw/render/svg.hpp"
+#include "aws_import.hpp"
 #include "drawio_bpmn.hpp"
+#include "drawio_aws.hpp"
+#include "drawio_c4.hpp"
 #include "drawio_er.hpp"
 #include "drawio_flowchart.hpp"
+#include "drawio_gcp.hpp"
 #include "drawio_uml.hpp"
+#include "gcp_import.hpp"
 
 namespace dd::io {
 
@@ -876,6 +881,8 @@ struct Cell {
   Values data;
   /// Whether `value` already has its `%name%` placeholders filled (from its containers' data too).
   bool placeholders_filled = false;
+  /// `value` before its placeholders were filled, when they were.
+  std::string unfilled;
 };
 
 
@@ -1019,7 +1026,7 @@ void fill_container_placeholders(std::vector<Cell>& cells) {
                         }));
   }
   for (auto& [i, value] : filled) {
-    cells[i].value = std::move(value);
+    cells[i].unfilled = std::exchange(cells[i].value, std::move(value));
     cells[i].placeholders_filled = true;
   }
 }
@@ -1806,7 +1813,7 @@ struct ErAttributeArt {
 const ErAttributeArt& er_attribute_art() {
   static const ErAttributeArt art = [] {
     const auto resolved = library::resolve_uses({LibraryUse{"er", "*", "er"}}, {library::builtin_source()});
-    ErAttributeArt out{resolved.set.kind("er.attribute").value_or(KindArt{}), {}};
+    ErAttributeArt out{resolved.set.kind("er:attribute").value_or(KindArt{}), {}};
     out.row_looks = out.art.fact_styles;
     for (auto& [fact, look] : out.row_looks)
       if (const std::string* font = look.find("fontStyle"))
@@ -1827,7 +1834,7 @@ const ErAttributeArt& er_attribute_art() {
 /// facts (`drawio.key`, `FK1`), which the draw.io export draws back. `shape` is copied: cells
 /// that share an id share it.
 void apply_er_shape(ElementInit& init, const drawio_er::Shape& shape, const std::string& alias) {
-  init.kind = alias + "." + shape.kind;
+  init.kind = alias + ':' + shape.kind;
   if (shape.kind == "category") {
     // Its mark (d, o, a cup) is its facts', drawn by the kind; its name is the discriminator, if
     // any, and its look draw.io's colours.
@@ -1883,7 +1890,7 @@ void apply_er_shape(ElementInit& init, const drawio_er::Shape& shape, const std:
 /// multiplicities draw, or none, is left to the kind. A double line (`shape=link`) paints no
 /// arrowheads at all; on any other line draw.io's classic end, where the style names no endArrow,
 /// is drawn as one named (the reversed reading has written it at the start already). A solid
-/// line stays solid, as draw.io drew it (er.relates is dashed unless `identifying`, which a solid
+/// line stays solid, as draw.io drew it (er:relates is dashed unless `identifying`, which a solid
 /// line does not say). The line's drawio.style keeps draw.io's own for the export.
 void keep_er_look(Style& style, const drawio_er::LineReading& line, const RelationshipEnd& source,
                   const RelationshipEnd& target, const drawio::Values& drawn, bool reversed) {
@@ -1998,10 +2005,10 @@ void share_looks(Model& model) {
     if (!e.style || !keeps_inline_look(e.properties)) continue;
     const Style shared = shared_part(*e.style);
     if (shared.empty()) continue;
-    // The shape it is drawn as, else its kind, without a library's alias (`er.entity` → entity),
-    // in the DSL's own word ("blue rect"); with no dot, npos + 1 is 0 and the whole name stays.
+    // The shape it is drawn as, else its kind, without a library's alias (`er:entity` → entity),
+    // in the DSL's own word ("blue rect"); with no colon, npos + 1 is 0 and the whole name stays.
     const std::string& drawn = e.shape ? *e.shape : e.kind;
-    std::string shape = drawn.substr(drawn.rfind('.') + 1);
+    std::string shape = drawn.substr(drawn.rfind(':') + 1);
     std::replace(shape.begin(), shape.end(), '_', ' ');
     Element tagged = e;
     tagged.tags.push_back(tag_for(shared, false, word(shared, {"fill", "stroke"}, "plain") + " " + dashed(shared) + shape));
@@ -2051,6 +2058,73 @@ void drop_drawio_properties(Model& model) {
   strip(model.relationships);
 }
 
+namespace {
+
+/// What a page's vertices mean in Google Cloud (drawio_gcp::read_page) and in AWS
+/// (drawio_aws::read_page).
+struct CloudPages {
+  drawio_gcp::Page gcp;
+  drawio_aws::Page aws;
+};
+
+/// What a page's vertices mean in Google Cloud and AWS, and `ordered` sorted so that a zone or
+/// group goes before the boxes drawn inside it, and a draw.io container (or a C4 boundary,
+/// `c4_holder`) before its cells, as they were. Leaves `ordered` alone on a page with no zone.
+template <typename LabelAt, typename IsLayer>
+CloudPages read_cloud_pages(const std::vector<const Cell*>& vertices, LabelAt&& label_at, IsLayer&& is_layer,
+                            std::vector<const Cell*>& ordered,
+                            const std::map<std::string_view, std::string_view, std::less<>>& c4_holder) {
+  std::vector<drawio_gcp::Vertex> seen;
+  seen.reserve(vertices.size());
+  for (const Cell* v : vertices) {
+    drawio_gcp::Vertex g{.id = v->id, .parent = v->parent ? std::string_view(*v->parent) : std::string_view(),
+                         .names = &v->names, .style = &v->style, .label = label_at(*v)};
+    if (v->geometry && !v->geometry->relative) {
+      g.box = true;
+      g.x = v->geometry->x;
+      g.y = v->geometry->y;
+      g.width = v->geometry->width;
+      g.height = v->geometry->height;
+    }
+    seen.push_back(g);
+  }
+  CloudPages pages{drawio_gcp::read_page(seen), drawio_aws::read_page(seen)};
+  if (pages.gcp.holder.empty() && pages.aws.holder.empty()) return pages;
+  // Each cell's depth under the cells it is in: its zone, else its C4 boundary, else its draw.io
+  // container. A zone holds a strictly larger sibling's box, so the chains end; the walk keeps
+  // its own stack, and a broken file's cycle counts as 0.
+  std::unordered_map<std::string_view, const Cell*> by_id;
+  for (const Cell* v : ordered) by_id.try_emplace(v->id, v);
+  auto up = [&](const Cell* v) -> const Cell* {
+    std::string_view holder;
+    if (auto z = pages.gcp.holder.find(v->id); z != pages.gcp.holder.end()) holder = z->second;
+    else if (auto g = pages.aws.holder.find(v->id); g != pages.aws.holder.end()) holder = g->second;
+    else if (auto c = c4_holder.find(v->id); c != c4_holder.end()) holder = c->second;
+    else if (v->parent && !is_layer(v->parent)) holder = *v->parent;
+    auto found = holder.empty() ? by_id.end() : by_id.find(holder);
+    return found == by_id.end() ? nullptr : found->second;
+  };
+  std::unordered_map<const Cell*, int> depth;  // -1 while on the walk
+  std::vector<const Cell*> path;
+  for (const Cell* v : ordered) {
+    path.clear();
+    int base = 0;
+    for (const Cell* at = v; at; at = up(at)) {
+      auto [known, fresh] = depth.try_emplace(at, -1);
+      if (!fresh) {
+        base = known->second + 1;  // a cycle meets -1: counted from 0
+        break;
+      }
+      path.push_back(at);
+    }
+    for (auto it = path.rbegin(); it != path.rend(); ++it) depth[*it] = base++;
+  }
+  std::ranges::stable_sort(ordered, {}, [&](const Cell* v) { return depth.at(v); });
+  return pages;
+}
+
+}  // namespace
+
 ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options) {
   const bool keep = options.keep_geometry;
   ModelBuilder b;
@@ -2072,6 +2146,35 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
   double er_overruled = 0;  // UML pages that would be entity relation pages too
   double self_lines = 0;    // lines from a shape to itself, which DiaDraw does not draw yet
   double bpmn_shapes = 0, bpmn_lines = 0;  // read as the bpmn library's kinds
+  double c4_shapes = 0, c4_lines = 0;      // read from draw.io's C4 data (drawio_c4)
+  double c4_own_labels = 0;                // C4 cells whose label says more than their data
+  // C4 instances on deployment pages: the element, and the name and kind of what it is an instance of.
+  struct C4Instance {
+    ElementId id;
+    std::string name, kind;
+  };
+  std::vector<C4Instance> c4_instances;
+  std::string c4_library;  // the c4 library's alias, once a kind or shape of it is used
+  auto c4_alias = [&]() -> const std::string& {
+    if (c4_library.empty()) c4_library = b.use_library("c4", "^1", "c4");
+    return c4_library;
+  };
+  std::string aws_library;  // the aws library's alias, once a kind of it is used (drawio_aws)
+  auto aws_alias = [&]() -> const std::string& {
+    if (aws_library.empty()) {
+      const std::string name(kAwsLibrary);
+      aws_library = b.use_library(name, "^1", name);
+    }
+    return aws_library;
+  };
+  std::string gcp_library;  // the gcp library's alias, once a kind of it is used (drawio_gcp)
+  auto gcp_alias = [&]() -> const std::string& {
+    if (gcp_library.empty()) {
+      const std::string name(kGcpLibrary);
+      gcp_library = b.use_library(name, "^1", name);
+    }
+    return gcp_library;
+  };
   double bpmn_participants = 0;            // choreography participants drawn without a pool
   double bpmn_borrowed = 0;  // BPMN shapes on other pages (a UML final node), read as bpmn kinds
   std::vector<std::string> bpmn_approximate;  // shapes BPMN does not define, by their cell id
@@ -2546,7 +2649,11 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         events.push_back({y, Step::Message, &c, from, to});
       }
       if (std::ranges::none_of(events, [](const Event& e) { return e.step == Step::Message; })) return false;
-      auto rank = [](Step s) { return s == Step::Message ? 0 : s == Step::Destroy ? 2 : 1; };
+      // Through the parameter's type: MSVC 19.51 does not find `Step` itself in this body (C2653).
+      auto rank = [](Step s) {
+        using S = decltype(s);
+        return s == S::Message ? 0 : s == S::Destroy ? 2 : 1;
+      };
       std::ranges::stable_sort(events, [&](const Event& a, const Event& e) {
         return a.y != e.y ? a.y < e.y : rank(a.step) < rank(e.step);
       });
@@ -2723,6 +2830,66 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
     std::vector<std::string> include;
     std::vector<LayoutHint> hints;
     std::vector<const Cell*>& ordered = reading.ordered;  // sorted again below on a page with loops
+    // draw.io's C4 entries: what each says in its data, and the boundary (a scope boundary or a
+    // deployment node) each top-level box sits inside, which draw.io does not make its parent.
+    std::map<std::string_view, drawio_c4::Element, std::less<>> c4;
+    std::map<std::string_view, std::string_view, std::less<>> c4_parent;
+    {
+      std::vector<const Cell*> loose;  // top-level vertices with a box
+      std::vector<drawio_c4::Box> boxes;
+      for (const Cell* v : vertices) {
+        const std::string_view label = v->placeholders_filled ? v->unfilled : v->value;
+        if (auto meaning = drawio_c4::vertex_element(v->names, v->style, v->data, label))
+          c4.emplace(v->id, std::move(*meaning));
+      }
+      if (!c4.empty()) {
+        for (const Cell* v : vertices) {
+          if (!is_layer(v->parent) || !v->geometry || v->geometry->relative) continue;
+          const auto meaning = c4.find(v->id);
+          loose.push_back(v);
+          boxes.push_back({v->geometry->x, v->geometry->y, v->geometry->width, v->geometry->height,
+                           meaning != c4.end() && meaning->second.boundary});
+        }
+        const std::vector<int> inside = drawio_c4::enclosing(boxes);
+        for (std::size_t i = 0; i < loose.size(); ++i)
+          if (inside[i] >= 0) c4_parent.emplace(loose[i]->id, loose[static_cast<std::size_t>(inside[i])]->id);
+        if (!c4_parent.empty()) {
+          // A boundary goes before what it holds, and a draw.io container before its children: each
+          // vertex is ranked by the boundaries round its top-level cell, then by its own depth. A
+          // boundary's holder has a strictly larger, finite area (enclosing), so taking the
+          // boxes largest first counts each boundary's ring before what it holds, without
+          // recursion; a plain box holds nothing, so its ring is counted whenever it comes.
+          std::vector<std::pair<double, std::size_t>> largest(loose.size());
+          for (std::size_t i = 0; i < largest.size(); ++i) {
+            const double area = boxes[i].width * boxes[i].height;  // not finite: in no ring
+            largest[i] = {std::isfinite(area) ? area : 0.0, i};
+          }
+          std::ranges::sort(largest, std::greater<>{});
+          std::vector<int> rings(loose.size(), 0);
+          for (const auto& [_, i] : largest)
+            if (boxes[i].boundary && inside[i] >= 0) rings[i] = rings[static_cast<std::size_t>(inside[i])] + 1;
+          for (std::size_t i = 0; i < loose.size(); ++i)
+            if (!boxes[i].boundary && inside[i] >= 0) rings[i] = rings[static_cast<std::size_t>(inside[i])] + 1;
+          std::vector<int> around(cells.size(), 0);  // by cell index
+          for (std::size_t i = 0; i < loose.size(); ++i) around[index_of(*loose[i])] = rings[i];
+          // `ordered` lists a cell's container before it, so the container's count is already set.
+          for (const Cell* v : ordered)
+            if (!is_layer(v->parent))
+              if (const Cell* p = find(v->parent)) around[index_of(*v)] = around[index_of(*p)];
+          std::vector<std::pair<std::pair<int, int>, const Cell*>> ranked;
+          ranked.reserve(ordered.size());
+          for (const Cell* v : ordered)
+            ranked.push_back({{around[index_of(*v)], reading.depth_of[index_of(*v)]}, v});
+          std::ranges::stable_sort(ranked, {}, &decltype(ranked)::value_type::first);
+          for (std::size_t i = 0; i < ranked.size(); ++i) ordered[i] = ranked[i].second;
+        }
+      }
+    }
+    // draw.io's Google Cloud shapes, cards and zones (drawio_gcp) and AWS shapes and groups
+    // (drawio_aws), and the zone or group each box is drawn inside, which goes before it.
+    const CloudPages cloud = read_cloud_pages(vertices, label_at, is_layer, ordered, c4_parent);
+    const drawio_gcp::Page& gcp = cloud.gcp;
+    const drawio_aws::Page& aws = cloud.aws;
     // An attribute tied to its owner by a line (a Chen ellipse) goes after its owner too: the er
     // rules rank every vertex after its owner, or the vertex it sits in.
     if (!er.ranks.empty()) {
@@ -2756,7 +2923,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         }
     }
     // The flowchart's structure (only on a flowchart page). A loop limit and a flipped one with
-    // one label are one fc.loop, which owns the steps between them; a lane (a swimlane in a pool)
+    // one label are one fc:loop, which owns the steps between them; a lane (a swimlane in a pool)
     // is a group its steps are `in`; connectors with one label are the one line they stand for.
     // A loop's cell is its begin limit, or the unlabelled group that holds both limits and the steps
     // between them (as the export writes a loop).
@@ -3094,6 +3261,9 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
     for (const Cell* vp : ordered) {
       const Cell& v = *vp;
       if (row_owner.count(v.id)) continue;  // a class box's row: one of its members
+      if (gcp.absorbed.contains(v.id)) continue;  // a Google Cloud card's icon: the card is the product
+      const auto gcp_meaning = gcp.meanings.find(v.id);
+      const auto aws_meaning = aws.meanings.find(v.id);
       if (er.absorbed.count(v.id)) continue;  // a table row's cell, an Entity's text: its attributes
       // An end limit is its loop's (the begin limit's element); a joined connector is the line.
       if (loop_of.contains(v.id) || joined.contains(v.id)) continue;
@@ -3101,7 +3271,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       if (shape.unknown && shape.name && !shape.name->empty()) count(unknown_shapes, *shape.name);
       // Stencils draw with draw.io's own artwork from the drawio-* libraries.
       std::optional<std::pair<std::string, Style>> artwork;
-      if (shape.stencil && stencil_index) {
+      if (shape.stencil && stencil_index && gcp_meaning == gcp.meanings.end() && aws_meaning == aws.meanings.end()) {
         // Tiles: AWS resource/product icons and Cisco 2019 icons draw a glyph on a coloured tile.
         const std::string* icon = value_of(v.style, "resIcon");
         if (!icon) icon = value_of(v.style, "prIcon");
@@ -3147,12 +3317,12 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
             }
             const std::string* aspect = value_of(v.style, "aspect");
             if (aspect && *aspect == "fixed") style.set("aspect", "fixed");
-            artwork = std::pair{alias + "." + hit->second.second, std::move(style)};
+            artwork = std::pair{alias + ':' + hit->second.second, std::move(style)};
             stat("artwork")++;
           }
         }
       }
-      if (shape.stencil && !artwork) stat("stencils")++;
+      if (shape.stencil && !artwork && aws_meaning == aws.meanings.end()) stat("stencils")++;
       // A umlFrame's `height` is its tab's; on any other shape it is not read.
       const bool uml_frame = shape.base == "frame";
       for (const auto& [k, _] : v.style)
@@ -3175,7 +3345,8 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       // decision, start, end) keeps draw.io's shape as its look.
       std::optional<drawio_flowchart::Kind> flow_kind;
       // A second cell with a kept cell's id is dropped (add_element), so it gives no kind.
-      if (!artwork && flowchart_page && !b.has(key(v.id))) {
+      if (!artwork && flowchart_page && !b.has(key(v.id)) && gcp_meaning == gcp.meanings.end() &&
+          aws_meaning == aws.meanings.end()) {
         flow_kind = drawio_flowchart::vertex_kind(
             {v.names, v.style, label, count_in(flows_in, v.id), count_in(flows_out, v.id)}, flowchart_page);
       }
@@ -3244,7 +3415,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       }
       if (flow_kind) {
         if (flow_kind->library) {
-          init.kind = flowchart_alias() + "." + std::string(flow_kind->kind);
+          init.kind = flowchart_alias() + ':' + std::string(flow_kind->kind);
           if (label.empty()) init.local = std::string(flow_kind->kind);
         } else {
           init.kind = std::string(flow_kind->kind);
@@ -3258,7 +3429,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       // The export's group holding the loop.
       const bool loop_group = loop && loop_at->second.begin != &v;
       if (loop) {
-        init.kind = flowchart_alias() + ".loop";
+        init.kind = flowchart_alias() + ":loop";
         init.shape.reset();
         if (loop_group) {
           init.name = label_at(*loop_at->second.begin);
@@ -3308,7 +3479,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         if (const std::size_t f = fact_of[index_of(v)]; f != kNoFact) uml = drawio_uml::vertex_kind(facts[f], uml_page);
       }
       if (uml) {
-        init.kind = b.use_library("uml", "^1", "uml") + "." + uml->kind;
+        init.kind = b.use_library("uml", "^1", "uml") + ':' + uml->kind;
         if (uml->name) {
           // The «keyword» line left the name for a classifier: its line's font style goes too.
           const auto lines = [](std::string_view t) { return std::count(t.begin(), t.end(), '\n') + 1; };
@@ -3390,7 +3561,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       std::optional<ElementId> host;  // the activity a boundary event drawn inside it is `on`
       if (bpmn) {
         const std::string alias = b.use_library("bpmn", "^1", "bpmn");
-        init.kind = alias + "." + bpmn->kind;
+        init.kind = alias + ':' + bpmn->kind;
         init.shape.reset();
         if (choreography && init.name.empty()) init.name = choreography->name;
         for (auto& [name, value] : bpmn->facts)
@@ -3437,7 +3608,103 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         bpmn_kinds[v.id] = bpmn->kind;
         ++(bpmn_page ? bpmn_shapes : bpmn_borrowed);
       }
+      // A shape from draw.io's C4 palette (or with its data) is the C4 kind its data says. When its
+      // label says only what its data says, its name, technology and description are the model's;
+      // a label of its own stays the name, and the data stays as properties beside it. The drawing
+      // keeps draw.io's look. A second cell with a kept cell's id is dropped (add_element), so it
+      // is read as nothing.
+      auto c4_meaning = c4.end();
+      if (!uml && !artwork && !flow_kind && !bpmn && er_shape == er.shapes.end())
+        if (auto found = c4.find(v.id); found != c4.end() && !b.has(key(v.id))) c4_meaning = found;
+      std::optional<std::string> c4_enterprise;  // the enterprise drawn round a C4 cell
+      if (c4_meaning != c4.end()) {
+        drawio_c4::Element& m = c4_meaning->second;
+        init.kind = m.kind.library ? c4_alias() + ':' + std::string(m.kind.kind) : std::string(m.kind.kind);
+        if (m.external) {
+          if (!init.tags) init.tags.emplace();
+          init.tags->push_back("external");
+        }
+        if (m.templated) {
+          init.name = m.name ? std::move(*m.name) : std::string();
+          std::string first = init.name.substr(0, init.name.find('\n'));
+          init.local = first.empty() ? std::string(m.kind.kind) : std::move(first);
+          init.classifiers.insert(init.classifiers.end(), std::make_move_iterator(m.technologies.begin()),
+                                  std::make_move_iterator(m.technologies.end()));
+          if (m.description) init.description = std::move(*m.description);
+          if (m.instances) init.facts.push_back(Fact{"instances", {std::move(*m.instances)}, FactValueKind::Text});
+          if (init.style) {
+            // The label's lines and runs were draw.io's filled-in template, not the name.
+            init.style->erase("lineFontStyles");
+            init.style->erase("fontRuns");
+          }
+          if (init.properties) {
+            init.properties->erase("drawio.label");
+            for (const auto& [k, _] : v.data)
+              if (k == "placeholders" || std::ranges::find(m.reads, k) != m.reads.end()) init.properties->erase(k);
+          }
+        } else {
+          ++c4_own_labels;
+        }
+        // The kind draws its own outline (a person, a cylinder, a browser); another outline (a
+        // microservice's hexagon) is a look and stays.
+        static constexpr std::array<std::string_view, 6> kOwnOutlines{
+            "",
+            "cylinder",
+            "person",
+            "queue",
+            "rect",
+            "rounded",
+        };
+        if (m.kind.library || !init.shape ||
+            std::find(kOwnOutlines.begin(), kOwnOutlines.end(), *init.shape) != kOwnOutlines.end())
+          init.shape.reset();
+        // draw.io's C4 person is a filled head and body with its text inside, which the c4
+        // library's person shape draws; the built-in stick figure would hide the text.
+        if (m.kind.kind == "person" && !m.kind.library)
+          if (const std::string* outline = value_of(v.style, "shape"); outline && outline->starts_with("mxgraph.c4.person"))
+            init.shape = c4_alias() + ":person";
+        ++c4_shapes;
+      }
+      // A Google Cloud icon, card or zone is the gcp kind it stands for (drawio_gcp). A product
+      // draws Google's icon, so draw.io's look of the card goes; a zone keeps its look. What is
+      // drawn inside a zone is its child.
+      if (gcp_meaning != gcp.meanings.end() && !uml && !flow_kind && !bpmn && er_shape == er.shapes.end() &&
+          c4_meaning == c4.end() && !b.has(key(v.id)))
+        drawio_gcp::apply(init, gcp_meaning->second, gcp_meaning->second.library ? gcp_alias() : std::string());
+      if (!adornment && !uml && !bpmn && er_shape == er.shapes.end())
+        if (auto zone = gcp.holder.find(v.id); zone != gcp.holder.end() && b.has(key(zone->second)))
+          init.parent = key(zone->second);
+      // An AWS icon or group is the aws kind it stands for (drawio_aws): an icon draws AWS's icon,
+      // so draw.io's look goes; a group keeps its look. What is drawn inside a group is its child.
+      // A cell Google Cloud read stays Google's (a page may draw both).
+      if (aws_meaning != aws.meanings.end() && gcp_meaning == gcp.meanings.end() && !uml && !flow_kind && !bpmn &&
+          er_shape == er.shapes.end() && c4_meaning == c4.end() && !b.has(key(v.id))) {
+        const drawio_aws::Meaning& m = aws_meaning->second;
+        drawio_aws::apply(init, m, m.library || m.shape ? aws_alias() : std::string());
+      }
+      // A Google Cloud zone holds it before an AWS group does, as read_cloud_pages orders them.
+      if (!adornment && !uml && !bpmn && er_shape == er.shapes.end() && !gcp.holder.contains(v.id))
+        if (auto group = aws.holder.find(v.id); group != aws.holder.end() && b.has(key(group->second)))
+          init.parent = key(group->second);
+      // What is inside a C4 boundary's outline (a C4 cell, a note, a plain box) is in it: a child
+      // of a system, a container or a node, and `in` an enterprise's group, which groups systems
+      // without owning them (as PlantUML's Enterprise_Boundary does), so their ids do not depend
+      // on it.
+      if (!init.parent && !adornment && !uml && !bpmn && er_shape == er.shapes.end())
+        if (auto holder = c4_parent.find(v.id); holder != c4_parent.end() && b.has(key(holder->second))) {
+          if (auto boundary = c4.find(holder->second); boundary != c4.end() && boundary->second.kind.kind == "group")
+            c4_enterprise = key(holder->second);
+          else
+            init.parent = key(holder->second);
+        }
+      const bool first_of_id = c4_enterprise && !b.has(key(v.id));
       ElementId id = b.add_element(key(v.id), std::move(init));
+      if (first_of_id)
+        if (auto group = b.id(*c4_enterprise))
+          b.patch(key(v.id), [&](Element& el) { el.member_of.push_back(*group); });
+      if (c4_meaning != c4.end() && c4_meaning->second.instance)
+        if (const Element* added = b.model().elements.find(id))
+          c4_instances.push_back({id, added->name, added->kind});
       if (er_shape != er.shapes.end() && er_shape->second.kind == "category" && !er_shape->second.name)
         b.patch(key(v.id), [](Element& el) { el.name = std::string(last_name(el.id)); });
       if (lane)
@@ -3477,7 +3744,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       if (auto lines = er.text_attributes.find(v.id); lines != er.text_attributes.end())
         for (const auto& attribute : lines->second) {
           ElementInit line;
-          line.kind = er_alias + ".attribute";
+          line.kind = er_alias + ":attribute";
           line.local = attribute.name;
           line.name = attribute.name;
           line.parent = key(v.id);
@@ -3521,7 +3788,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       };
       if (bpmn && bpmn->start && !holds_start()) {
         ElementInit start;
-        start.kind = b.use_library("bpmn", "^1", "bpmn") + ".start";
+        start.kind = b.use_library("bpmn", "^1", "bpmn") + ":start";
         start.local = bpmn->start->trigger.empty() ? std::string("start") : bpmn->start->trigger + "_start";
         start.parent = key(v.id);
         // Not drawn by draw.io as a shape of its own: the export leaves it to the corner marker.
@@ -3597,7 +3864,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         auto it = pools.find(name);
         if (it == pools.end()) {
           ElementInit pool;
-          pool.kind = b.use_library("bpmn", "^1", "bpmn") + ".pool";
+          pool.kind = b.use_library("bpmn", "^1", "bpmn") + ":pool";
           pool.name = name;
           pool.local = name;
           const std::string pool_key = fresh_key("party:" + name);
@@ -3670,7 +3937,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
     for (const auto& [cell, shape] : er.shapes)
       if (shape.supertype && b.has(key(cell)) && b.has(key(*shape.supertype))) {
         RelationshipInit line;
-        line.kind = er_alias + ".subtype";
+        line.kind = er_alias + ":subtype";
         if (b.add_relationship(key(cell), key(*shape.supertype), std::move(line))) {
           stat("relationships")++;
           ++er_lines;
@@ -3733,7 +4000,9 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
           }
           // A line drawn from a class box's row leaves the class; one on a table row's cell ends on
           // its row.
-          const std::string_view cell = er.end_of(*cell_id);
+          std::string_view cell = er.end_of(*cell_id);
+          // A Google Cloud card's icon is read into its card: a line on it is the card's.
+          if (auto card = gcp.absorbed.find(cell); card != gcp.absorbed.end()) cell = card->second;
           auto owner = row_owner.find(cell);
           if (auto id = b.id(key(owner == row_owner.end() ? cell : owner->second))) {
             attached = true;
@@ -3890,7 +4159,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
           if (reversed) std::swap(from, to);
         }
       }
-      // An er.participates line runs from the entity.
+      // An er:participates line runs from the entity.
       if (er_line && er_line->reverse) {
         reversed = true;
         std::swap(from, to);
@@ -3954,16 +4223,31 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       std::string end_arrow = !end_style ? "classic" : end_style->empty() ? "none" : *end_style;
       RelationshipInit rel;
       if (!label.empty()) rel.label = label;
+      // A line from draw.io's C4 palette: its description is the label, its technology the
+      // classifier. A label written by hand (not the palette's template) stays, with the data.
+      std::optional<drawio_c4::Line> c4_line =
+          drawio_c4::line_of(e.data, e.placeholders_filled ? e.unfilled : e.value);
+      if (c4_line) {
+        // The template shows the description and nothing else: none shows no label.
+        if (c4_line->description) rel.label = std::move(*c4_line->description);
+        else rel.label.reset();
+        rel.classifiers.insert(rel.classifiers.end(), std::make_move_iterator(c4_line->technologies.begin()),
+                               std::make_move_iterator(c4_line->technologies.end()));
+        properties.erase("drawio.label");
+        for (const auto& [k, _] : e.data)
+          if (k == "placeholders" || std::ranges::find(c4_line->reads, k) != c4_line->reads.end()) properties.erase(k);
+        ++c4_lines;
+      }
       if (er_line) {
-        rel.kind = er_alias + "." + er_line->kind;
+        rel.kind = er_alias + ':' + er_line->kind;
         rel.source_end = er_line->source_end;
         rel.target_end = er_line->target_end;
         er_moved += er_line->moved;
         ++er_lines;
       } else if (flow_line) {
-        rel.kind = flowchart_alias() + "." + std::string(*flow_line);
+        rel.kind = flowchart_alias() + ':' + std::string(*flow_line);
       } else if (bpmn_line) {
-        if (!bpmn_line->kind.empty()) rel.kind = b.use_library("bpmn", "^1", "bpmn") + "." + bpmn_line->kind;
+        if (!bpmn_line->kind.empty()) rel.kind = b.use_library("bpmn", "^1", "bpmn") + ':' + bpmn_line->kind;
         // A sequence flow's `condition` is text: draw.io has no condition expression, so its label
         // is the condition, and stays the line's label, which layout places and BPMN shows.
         for (auto& [name, value] : bpmn_line->facts) {
@@ -3972,7 +4256,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         }
         if (rel.kind || !rel.facts.empty()) ++bpmn_lines;
       } else if (ends.association) {
-        rel.kind = b.use_library("uml", "^1", "uml") + ".associates";
+        rel.kind = b.use_library("uml", "^1", "uml") + ":associates";
         if (uml_page.uml) {  // the note speaks of UML pages only; there, a «keyword» is a classifier
           ++uml_lines;
           if (rel.label) {
@@ -3990,7 +4274,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         rel.target_end = std::move(ends.target);
       } else if (uml_ends) {
         if (auto line = drawio_uml::line_kind(e.style, label, kind_of_end(uml_kinds, e.source), kind_of_end(uml_kinds, e.target), uml_page)) {
-          rel.kind = b.use_library("uml", "^1", "uml") + "." + line->kind;
+          rel.kind = b.use_library("uml", "^1", "uml") + ':' + line->kind;
           ++uml_lines;
           rel.classifiers = line->classifiers;
           if (line->label)
@@ -4104,6 +4388,10 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       auto rid = b.add_relationship(std::move(*from), std::move(*to), std::move(rel));
       if (!rid) continue;
       if (in_set) b.patch_relationship(*rid, [&](Relationship& r) { r.member_of.push_back(*in_set); });
+      // On a Google Cloud page, a path's colour and dots say what it is (drawio_gcp::line_tags).
+      if (gcp.google)
+        if (auto tags = drawio_gcp::line_tags(e.style); !tags.empty())
+          b.patch_relationship(*rid, [&](Relationship& r) { r.tags.insert(r.tags.end(), tags.begin(), tags.end()); });
       er_subset_marks += subset_marks;
       if (to_itself) ++self_lines;
       // A line that another ends on, or that a class sits on, is named, so that they can name it.
@@ -4169,7 +4457,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       continue;
     }
     ViewInit view;
-    if (er.notation) view.notation = er_alias + "." + *er.notation;
+    if (er.notation) view.notation = er_alias + ':' + *er.notation;
     view.algorithm = keep ? "fixed" : "layered";
     view.direction = keep ? Direction::Down : flow_direction(cells, by_id);
     view.include = std::move(include);
@@ -4223,7 +4511,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       // The joined line's flowchart kind, from its two steps, as an unbroken line would read.
       if (auto kind = drawio_flowchart::line_kind(leave.edge->style, leave.kind, reach.kind);
           kind && *kind != "annotates") {
-        rel.kind = b.use_library("flowchart", "^1", "fc") + "." + std::string(*kind);
+        rel.kind = b.use_library("flowchart", "^1", "fc") + ':' + std::string(*kind);
         if (!rel.style) rel.style = Style{};
         keep_drawio_look(*rel.style, leave.edge->style, "relationships", *kind);
         stat("flowchart lines")++;
@@ -4236,6 +4524,45 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       if (auto& v = page_views[reach.page]; v && reach.page != leave.page)
         v->hints.emplace_back(ConnectorHint{*rid, mark});
     }
+  }
+  // A C4 instance is `of` the element of its name and kind that is no instance: draw.io draws an
+  // instance as a copy of its container's box, on another page. Pages repeat boxes, so of several
+  // the ones inside another element (a system, on the container page) count; any other number
+  // than one is unmatched.
+  if (!c4_instances.empty()) {
+    std::set<ElementId, std::less<>> instance_ids;
+    for (const C4Instance& i : c4_instances) instance_ids.insert(i.id);
+    // Views into the model's elements: only instances, which are not in the map, are patched.
+    std::map<std::pair<std::string_view, std::string_view>, std::vector<const Element*>> by_name;
+    for (const Element& el : b.model().elements)
+      if (!instance_ids.contains(el.id)) by_name[{el.name, el.kind}].push_back(&el);
+    std::vector<std::pair<ElementId, ElementId>> matched;  // instance, what it is of
+    double unmatched = 0;
+    for (const C4Instance& i : c4_instances) {
+      const auto found = by_name.find({i.name, i.kind});
+      const Element* of = nullptr;
+      if (found != by_name.end()) {
+        const std::vector<const Element*>& all = found->second;
+        if (all.size() == 1) of = all.front();
+        else if (std::ranges::count_if(all, [](const Element* el) { return el->parent.has_value(); }) == 1)
+          of = *std::ranges::find_if(all, [](const Element* el) { return el->parent.has_value(); });
+      }
+      if (of) matched.emplace_back(i.id, of->id);
+      else ++unmatched;
+    }
+    by_name.clear();  // before the patches replace any element
+    if (!matched.empty()) {
+      const std::string kind = c4_alias() + ":instance";
+      for (const auto& [id, of] : matched)
+        if (const auto source = b.key_of(id))
+          b.patch(*source, [&](Element& el) {
+            el.kind = kind;
+            el.facts.push_back(Fact{"of", {of}, FactValueKind::Element});
+          });
+    }
+    if (unmatched > 0)
+      b.note(js_number_string(unmatched) +
+             " C4 instance(s) name no single container or system of the document and are kept as boxes of their kind");
   }
   for (std::size_t i = 0; i < pages.size(); ++i)
     if (page_views[i]) b.add_view(pages[i].name, std::move(*page_views[i]));
@@ -4264,7 +4591,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
            "the entity end's role or joined the line's label");
   if (er_subset_marks > 0)
     b.note(js_count(er_subset_marks) +
-           " subset mark(s) on a specialization's lines were read as what the line is (er.subtype), not as its "
+           " subset mark(s) on a specialization's lines were read as what the line is (er:subtype), not as its "
            "label; no notation draws them yet");
   if (er_stems > 0)
     b.note(js_count(er_stems) +
@@ -4301,6 +4628,12 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
     b.note("Gateways with markers BPMN does not define were read as exclusive gateways without a marker: " +
            first_ten(bpmn_approximate, itself));
   }
+  if (c4_shapes + c4_lines > 0)
+    b.note(js_count(c4_shapes) + " shapes and " + js_count(c4_lines) +
+           " lines from draw.io's C4 palette were read as C4 kinds, with their names, technologies and descriptions");
+  if (c4_own_labels > 0)
+    b.note(js_count(c4_own_labels) +
+           " C4 shapes have a label of their own, which stays their name; their C4 data stays as properties");
   read_as(stat("flowchart symbols"), stat("flowchart lines"), "flowchart", "flowchart");
   if (stat("flowchart connectors") > 0)
     b.note(js_count(stat("flowchart connectors")) + " lines drawn through connectors were joined into one line each");

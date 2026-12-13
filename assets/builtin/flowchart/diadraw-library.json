@@ -208,7 +208,7 @@
     "comment": {
       "label": "Comment",
       "category": "Annotation",
-      "description": "More about a step or a line, as text beside an open bracket. Attach it with fc.annotates.",
+      "description": "More about a step or a line, as text beside an open bracket. Attach it with fc:annotates.",
       "base": "bracket",
       "style": {
         "align": "left",

@@ -1,5 +1,8 @@
 #include "add_panel.hpp"
 
+#include "automation.hpp"
+#include "host/automation_ids.hpp"
+
 #include "host/document.hpp"
 #include "painter.hpp"
 
@@ -37,6 +40,7 @@ AddPanel::AddPanel() {
   head.ColumnDefinitions().Append(search_column);
   head.ColumnDefinitions().Append(close_column);
   search_.PlaceholderText(L"Search kinds…");
+  set_automation_id(search_, dd::host::automation_id::kAddSearch);
   search_.TextChanged([this](IInspectable const&, TextChangedEventArgs const&) { fill(); });
   Grid::SetColumn(search_, 0);
   head.Children().Append(search_);
@@ -144,6 +148,7 @@ void AddPanel::fill() {
     button.BorderThickness(ThicknessHelper::FromUniformLength(0));
     button.Content(content);
     ToolTipService::SetToolTip(button, winrt::box_value(wide(choice.label + "\n" + choice.value)));
+    set_automation_id(button, dd::host::automation_id::add(choice.value));
     button.Click([this, value = choice.value](IInspectable const&, RoutedEventArgs const&) {
       if (chosen) chosen(value);
     });

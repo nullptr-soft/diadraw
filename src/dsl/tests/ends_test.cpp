@@ -1,6 +1,6 @@
 // What a line says about its ends: `source "role" multiplicity "1" composite qualifier "k"` and
 // `target …`, a UML association end's facts. How they lower, print, patch and draw, the kinds that
-// preset them (`uml.composes`), and the error for the old `multiplicity "src" "tgt"`.
+// preset them (`uml:composes`), and the error for the old `multiplicity "src" "tgt"`.
 
 #include <gtest/gtest.h>
 
@@ -22,9 +22,9 @@ namespace {
 const char* const kSource = R"dd(use "uml@^1"
 
 model {
-  order = uml.class "Order"
-  line = uml.class "OrderLine"
-  holds = order -[uml.associates]-> line "holds"
+  order = uml:class "Order"
+  line = uml:class "OrderLine"
+  holds = order -[uml:associates]-> line "holds"
     source "order" multiplicity "1" composite qualifier "id: UUID"  // the whole
     target "lines" multiplicity "1..*" navigable
 }
@@ -95,7 +95,7 @@ TEST(Ends, PrintEachEndOnALineOfItsOwn) {
   Model model = parse(kSource).model;
   const Relationship& holds = *model.relationships.find("holds");
   EXPECT_EQ(print_relationship(holds, "  "),
-            "holds = order -[uml.associates]-> line \"holds\"\n"
+            "holds = order -[uml:associates]-> line \"holds\"\n"
             "    source \"order\" multiplicity \"1\" composite qualifier \"id: UUID\"\n"
             "    target \"lines\" multiplicity \"1..*\" navigable");
   // The printed document reads back as the same model.
@@ -207,13 +207,13 @@ TEST(Ends, MessagesShowWhatToWrite) {
 }
 
 TEST(Ends, ALineThatContradictsItsKindsPresetIsWarned) {
-  const std::string source = "use \"uml@^1\"\nmodel {\n  a = uml.class\n  b = uml.class\n  a -[uml.composes]-> b source shared\n}\n";
+  const std::string source = "use \"uml@^1\"\nmodel {\n  a = uml:class\n  b = uml:class\n  a -[uml:composes]-> b source shared\n}\n";
   EXPECT_EQ(warning_with(source, "makes its"),
-            "`uml.composes` makes its source end composite; this line says otherwise there, and the line's own fact wins");
+            "`uml:composes` makes its source end composite; this line says otherwise there, and the line's own fact wins");
 }
 
 TEST(Ends, ThePresetWarningPointsAtTheClauseThatSaysIt) {
-  const std::string source = "use \"uml@^1\"\nmodel {\n  a = uml.class\n  b = uml.class\n  a -[uml.composes]-> b\n"
+  const std::string source = "use \"uml@^1\"\nmodel {\n  a = uml:class\n  b = uml:class\n  a -[uml:composes]-> b\n"
                              "    source shared\n    source \"whole\" navigable\n}\n";
   bool found = false;
   for (const auto& d : parse(source).diagnostics)
@@ -365,9 +365,9 @@ TEST(Ends, ANewLineIsWrittenWithItsEnds) {
 }
 
 TEST(Ends, AKindPresetsItsEnds) {
-  ParseResult r = parse("use \"uml@^1\"\nkind owns = uml.composes {}\nmodel {\n  a = uml.class\n  b = uml.class\n"
-                        "  a -[uml.composes]-> b\n  a -[uml.aggregates]-> b target \"part\"\n"
-                        "  a -[owns]-> b source shared\n  a -[uml.associates]-> b\n}\n");
+  ParseResult r = parse("use \"uml@^1\"\nkind owns = uml:composes {}\nmodel {\n  a = uml:class\n  b = uml:class\n"
+                        "  a -[uml:composes]-> b\n  a -[uml:aggregates]-> b target \"part\"\n"
+                        "  a -[owns]-> b source shared\n  a -[uml:associates]-> b\n}\n");
   EXPECT_TRUE(errors(r).empty()) << errors(r)[0];
   LibraryArt art = test::builtin_art(r.model);
   ASSERT_TRUE(art.relationship_ends);
@@ -403,21 +403,21 @@ TEST(Ends, DrawTheirFacts) {
 
 TEST(Ends, AKindsPresetEndDrawsAsTheLongForm) {
   auto marker = [](const std::string& kind) {
-    Model model = parse("use \"uml@^1\"\nmodel {\n  a = uml.class\n  b = uml.class\n  l = a -[" + kind +
+    Model model = parse("use \"uml@^1\"\nmodel {\n  a = uml:class\n  b = uml:class\n  l = a -[" + kind +
                         "]-> b\n}\nview v {\n  include *\n}\n")
                       .model;
     return test::item_svg(test::render_with_libraries(model, "v"), "dd-edge", "l");
   };
-  EXPECT_TRUE(test::contains(marker("uml.composes"), "marker-start=\"url(#dd-m-diamond-f-")) << marker("uml.composes");
-  EXPECT_TRUE(test::contains(marker("uml.aggregates"), "marker-start=\"url(#dd-m-diamond-o-"));
-  EXPECT_FALSE(test::contains(marker("uml.associates"), "marker-"));
+  EXPECT_TRUE(test::contains(marker("uml:composes"), "marker-start=\"url(#dd-m-diamond-f-")) << marker("uml:composes");
+  EXPECT_TRUE(test::contains(marker("uml:aggregates"), "marker-start=\"url(#dd-m-diamond-o-"));
+  EXPECT_FALSE(test::contains(marker("uml:associates"), "marker-"));
 }
 
 TEST(Ends, AStyleThatNamesTheLineWinsOverItsEnds) {
   // An end's arrowhead is drawn as the kind's look is, under the style blocks.
-  Model model = parse("use \"uml@^1\"\nmodel {\n  a = uml.class\n  b = uml.class\n"
-                      "  pay = a -[uml.composes]-> b\n  own = a -[uml.associates]-> b source composite target navigable\n"
-                      "  plain = a -[uml.composes]-> b\n}\n"
+  Model model = parse("use \"uml@^1\"\nmodel {\n  a = uml:class\n  b = uml:class\n"
+                      "  pay = a -[uml:composes]-> b\n  own = a -[uml:associates]-> b source composite target navigable\n"
+                      "  plain = a -[uml:composes]-> b\n}\n"
                       "style pay { startArrow none }\nstyle own { startArrow oval endArrow block }\n"
                       "view v {\n  include *\n}\n")
                     .model;
@@ -477,7 +477,7 @@ TEST(Ends, DrawioAssociationsComeInAndGoBack) {
   io::ImportResult r = io::import_drawio(xml);
   ASSERT_EQ(r.model.relationships.size(), 2u);
   const Relationship& e = *r.model.relationships.begin();
-  EXPECT_EQ(e.kind, std::optional<std::string>("uml.associates"));
+  EXPECT_EQ(e.kind, std::optional<std::string>("uml:associates"));
   EXPECT_EQ(e.source_end.aggregation, Aggregation::Composite);
   EXPECT_EQ(e.source_end.multiplicity, std::optional<std::string>("1"));
   EXPECT_EQ(e.target_end.role, std::optional<std::string>("lines"));
@@ -536,7 +536,7 @@ TEST(Ends, DrawioTemplatesPutTheSourceEndOnTheEdgeItself) {
   io::ImportResult r = io::import_drawio(xml);
   ASSERT_EQ(r.model.relationships.size(), 1u);
   const Relationship& e = *r.model.relationships.begin();
-  EXPECT_EQ(e.kind, std::optional<std::string>("uml.associates"));
+  EXPECT_EQ(e.kind, std::optional<std::string>("uml:associates"));
   EXPECT_FALSE(e.bidirectional);
   EXPECT_FALSE(e.label);
   EXPECT_EQ(e.source_end.role, std::optional<std::string>("parent"));

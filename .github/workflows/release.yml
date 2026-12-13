@@ -1,0 +1,294 @@
+name: Release
+
+# Builds DiaDraw's apps for every platform and puts them on a draft GitHub Release, which the owner
+# reviews and publishes (docs/releasing.md):
+#
+#   macOS    DiaDraw-X.Y.Z-macos-universal.dmg      AppKit app, arm64 and x86_64
+#   Linux    DiaDraw-X.Y.Z-linux-x86_64.tar.gz/.deb/.rpm   gtkmm app and CLI (Ubuntu 24.04 build)
+#            DiaDraw-X.Y.Z-linux-x86_64.flatpak     the same app for any distribution
+#   Windows  DiaDraw-X.Y.Z-windows-x64.zip          WinUI app and CLI, portable
+#            DiaDraw-X.Y.Z-windows-x64.msix         when a signing certificate is set up
+#   Web      DiaDraw-X.Y.Z-web.zip                  the web app as static files, to host anywhere
+#   SHA256SUMS
+#
+# A tag vX.Y.Z pushed to the public repository (nullptr-soft/diadraw) starts it; the tag must
+# match VERSION. `npm run release:tag` pushes it after the sync pull request is merged. Run by hand
+# (Actions › Release › Run workflow) it builds the packages as workflow artifacts and makes no
+# release, which is how a release is tried out before tagging.
+#
+# Signing is optional, so a release can go out before the certificates are set up: without them the
+# macOS app is signed ad hoc (Gatekeeper asks the user to allow it) and there is no MSIX. The
+# secrets live in the `release` environment, which only tag runs use:
+#
+#   MACOS_CERTIFICATE_P12        base64 of the "Developer ID Application" certificate and key (.p12)
+#   MACOS_CERTIFICATE_PASSWORD   its password
+#   MACOS_SIGNING_IDENTITY       e.g. "Developer ID Application: Name (TEAMID)"
+#   APPSTORE_API_KEY_P8          base64 of an App Store Connect API key (.p8), for notarization
+#   APPSTORE_API_KEY_ID          its key id
+#   APPSTORE_API_ISSUER_ID       its issuer id
+#   WINDOWS_CERTIFICATE_PFX      base64 of the MSIX signing certificate (.pfx)
+#   WINDOWS_CERTIFICATE_PASSWORD its password
+#
+# and the repository variable DIADRAW_MSIX_PUBLISHER, the certificate's subject (e.g. "CN=…").
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The core needs macOS 13.3 (std::to_chars on doubles).
+  MACOSX_DEPLOYMENT_TARGET: '13.3'
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::The tag $GITHUB_REF_NAME does not match VERSION ($version)"
+              exit 1
+            fi
+            echo "release=${{ github.repository == 'nullptr-soft/diadraw' }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "DiaDraw $version; release: $(tail -n1 "$GITHUB_OUTPUT")"
+
+  macos:
+    name: macOS
+    needs: version
+    runs-on: macos-15
+    environment: ${{ needs.version.outputs.release == 'true' && 'release' || '' }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+      APPSTORE_API_KEY_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja
+      - name: Import the signing certificate
+        if: env.MACOS_CERTIFICATE_P12 != ''
+        env:
+          PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(uuidgen)
+          echo "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+      - name: Build, test and package
+        env:
+          IDENTITY: ${{ env.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_SIGNING_IDENTITY || '-' }}
+        run: |
+          cmake --preset release -DCMAKE_OSX_ARCHITECTURES='arm64;x86_64' \
+            -DDIADRAW_CODESIGN_IDENTITY="$IDENTITY"
+          cmake --build --preset release
+          ctest --preset release
+          cpack --preset release
+      - name: Sign and notarize the disk image
+        if: env.MACOS_CERTIFICATE_P12 != '' && env.APPSTORE_API_KEY_P8 != ''
+        env:
+          IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+        run: |
+          dmg=$(ls ../diadraw-build/release/DiaDraw-*.dmg)
+          codesign --force --sign "$IDENTITY" --timestamp "$dmg"
+          key="$RUNNER_TEMP/api-key.p8"
+          echo "$APPSTORE_API_KEY_P8" | base64 --decode > "$key"
+          xcrun notarytool submit "$dmg" --key "$key" --key-id "$KEY_ID" --issuer "$ISSUER_ID" \
+            --wait --timeout 1h --output-format json | tee "$RUNNER_TEMP/notary.json"
+          rm "$key"
+          if [ "$(plutil -extract status raw "$RUNNER_TEMP/notary.json")" != Accepted ]; then
+            echo "::error::Notarization was not accepted"
+            exit 1
+          fi
+          xcrun stapler staple "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+      - name: Collect the package
+        run: |
+          mkdir dist
+          cp ../diadraw-build/release/DiaDraw-*.dmg "dist/DiaDraw-$VERSION-macos-universal.dmg"
+      - if: always()
+        name: Remove the signing keychain
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2> /dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux
+    needs: version
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libgtkmm-4.0-dev libcurl4-openssl-dev rpm
+      - run: cmake --workflow --preset release
+      - name: Collect the packages
+        run: |
+          mkdir dist
+          build=../diadraw-build/release
+          cp $build/DiaDraw-*.tar.gz "dist/DiaDraw-$VERSION-linux-x86_64.tar.gz"
+          cp $build/*.deb "dist/DiaDraw-$VERSION-linux-x86_64.deb"
+          cp $build/*.rpm "dist/DiaDraw-$VERSION-linux-x86_64.rpm"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+
+  flatpak:
+    name: Linux (Flatpak)
+    needs: version
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-47
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: DiaDraw-${{ needs.version.outputs.version }}-linux-x86_64.flatpak
+          manifest-path: src/apps/gtk/flatpak/com.diadraw.DiaDraw.yml
+          upload-artifact: false
+          cache-key: flatpak-builder-${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: DiaDraw-*.flatpak
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    needs: version
+    runs-on: windows-2022
+    environment: ${{ needs.version.outputs.release == 'true' && 'release' || '' }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build, test and package
+        env:
+          PUBLISHER: ${{ vars.DIADRAW_MSIX_PUBLISHER || 'CN=DiaDraw' }}
+        run: |
+          cmake --preset windows -DDIADRAW_MSIX_PUBLISHER="$env:PUBLISHER"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build --preset windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --preset windows-headless
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cpack --preset windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Make and sign the MSIX
+        if: env.WINDOWS_CERTIFICATE_PFX != ''
+        env:
+          PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'certificate.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX))
+          try { .\src\apps\winui\msix\pack.ps1 -Pfx $pfx -Password $env:PASSWORD }
+          finally { Remove-Item $pfx }
+      - name: Collect the packages
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          $build = '..\diadraw-build\windows'
+          Copy-Item (Get-Item "$build\DiaDraw-*.zip") "dist\DiaDraw-$env:VERSION-windows-x64.zip"
+          if (Test-Path "$build\DiaDraw.msix") {
+            Copy-Item "$build\DiaDraw.msix" "dist\DiaDraw-$env:VERSION-windows-x64.msix"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  web:
+    name: Web app
+    needs: version
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 6.0.10
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: npm ci
+      # Relative paths, so the folder works wherever it is served from.
+      - run: npx turbo run build --filter=@diadraw/web...
+        env:
+          DIADRAW_WEB_BASE: ./
+      - name: Collect the package
+        run: |
+          mkdir dist
+          cp -R src/apps/web/dist "DiaDraw-$VERSION-web"
+          cp LICENSE docs/credits.md "DiaDraw-$VERSION-web/"
+          zip -qr "dist/DiaDraw-$VERSION-web.zip" "DiaDraw-$VERSION-web"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    needs: [version, macos, linux, flatpak, windows, web]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - name: Create or update the draft release
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$tag" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+              --title "DiaDraw $VERSION" --generate-notes
+          fi
+          echo "Draft release: $(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"

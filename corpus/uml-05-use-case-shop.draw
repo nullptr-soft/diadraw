@@ -3,32 +3,32 @@
 use "uml@^1" as uml
 
 style relationship { endArrow none }   // associations between actors and use cases
-style uml.actor { fill "#ffffff" fontColor "#1e293b" }   // stick figures, named below
+style uml:actor { fill "#ffffff" fontColor "#1e293b" }   // stick figures, named below
 
 model {
-  customer = uml.actor "Customer"
-  member   = uml.actor "Member"
-  clerk    = uml.actor "Warehouse clerk"
-  bank     = uml.actor "Payment provider" tag "external"
+  customer = uml:actor "Customer"
+  member   = uml:actor "Member"
+  clerk    = uml:actor "Warehouse clerk"
+  bank     = uml:actor "Payment provider" tag "external"
 
   shop = system "Online shop" {
-    browse   = uml.usecase "Browse catalogue"
-    order    = uml.usecase "Place order"
-    pay      = uml.usecase "Pay"
-    coupon   = uml.usecase "Apply coupon"
-    track    = uml.usecase "Track order"
-    history  = uml.usecase "View order history"
-    dispatch = uml.usecase "Dispatch order"
+    browse   = uml:usecase "Browse catalogue"
+    order    = uml:usecase "Place order"
+    pay      = uml:usecase "Pay"
+    coupon   = uml:usecase "Apply coupon"
+    track    = uml:usecase "Track order"
+    history  = uml:usecase "View order history"
+    dispatch = uml:usecase "Dispatch order"
   }
 
-  member -[uml.inherits]-> customer
+  member -[uml:inherits]-> customer
   customer -> shop.browse
   customer -> shop.order
   customer -> shop.track
   member -> shop.history
   clerk -> shop.dispatch
-  shop.order -[uml.includes]-> shop.pay
-  shop.coupon -[uml.extends]-> shop.order
+  shop.order -[uml:includes]-> shop.pay
+  shop.coupon -[uml:extends]-> shop.order
   shop.pay -> bank
 }
 

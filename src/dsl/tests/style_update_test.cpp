@@ -175,7 +175,7 @@ TEST(StyleBlocks, RefusesWhatCannotBeWritten) {
   r.target = StyleTarget::Relationships;
   r.kind = "my kind";
   EXPECT_FALSE(apply_operation(model, op::AddStyleRule{r, std::nullopt}).ok());
-  r.kind = "uml.inherits";  // a relationship rule may name a relationship kind
+  r.kind = "uml:inherits";  // a relationship rule may name a relationship kind
   EXPECT_TRUE(apply_operation(model, op::AddStyleRule{r, std::nullopt}).ok());
   EXPECT_FALSE(apply_operation(model, op::RemoveStyleRule{7}).ok());
 }
