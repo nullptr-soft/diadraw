@@ -132,7 +132,7 @@ export interface Relationship {
   readonly target: Endpoint;
   readonly label?: string;
   readonly classifiers?: readonly string[];
-  /** `async` (`->>`), a declared kind or a library's (`uml.inherits`): it brings the notation. */
+  /** `async` (`->>`), a declared kind or a library's (`uml:inherits`): it brings the notation. */
   readonly kind?: string;
   readonly bidirectional: boolean;
   readonly tags: readonly string[];
@@ -285,11 +285,12 @@ export type SequenceItem =
     };
 
 /**
- * A note, free text or box drawn on one view only (`note "…" right of web`, `text "…" at 0, -40`,
- * `box "PCI" around api db`). Placed after layout; not part of the model.
+ * A note, free text, box or legend drawn on one view only (`note "…" right of web`,
+ * `text "…" at 0, -40`, `box "PCI" around api db`, `legend below db`). Placed after layout; not
+ * part of the model. A legend has no text: it lists what the view draws.
  */
 export interface Decoration {
-  readonly kind: 'note' | 'text' | 'box';
+  readonly kind: 'note' | 'text' | 'box' | 'legend';
   /** Optional name, unique in the view. */
   readonly name?: string;
   readonly text?: string;
@@ -328,7 +329,7 @@ export interface View {
   readonly autonumber?: boolean;
   /** `theme dark` in the view: overrides the document's theme. */
   readonly theme?: string;
-  /** `notation er.chen` in the view: draws that library's kinds the way the notation says. */
+  /** `notation er:chen` in the view: draws that library's kinds the way the notation says. */
   readonly notation?: string;
   /** Notes, text and boxes of this view, in source order; omitted when there are none. */
   readonly decorations?: readonly Decoration[];
@@ -366,7 +367,7 @@ export interface StyleRule {
 
 /**
  * A shape library a document uses: `use "aws-icons@^1" as aws`. Shapes are then referenced as
- * `shape aws.lambda`. Resolving the library is up to the host; the model only records the use.
+ * `shape aws:lambda`. Resolving the library is up to the host; the model only records the use.
  */
 export interface LibraryUse {
   readonly name: string;
@@ -397,7 +398,7 @@ export interface Model {
 /** `kind state = process { shape rounded fill "#fff" }`: an element kind a document declares. */
 export interface KindDef {
   readonly name: string;
-  /** The kind it is a kind of: built in, `alias.kind` or another declared kind. */
+  /** The kind it is a kind of: built in, `alias:kind` or another declared kind. */
   readonly base?: string;
   /** What its elements draw as when they set no shape. */
   readonly shape?: string;
@@ -413,7 +414,7 @@ export interface KindDef {
  */
 export interface ThemeDef {
   readonly name: string;
-  /** A built-in, another declared theme or `alias.name`; `default` when absent. */
+  /** A built-in, another declared theme or `alias:name`; `default` when absent. */
   readonly extends?: string;
   /**
    * Its style rules (`style person { … }` in the theme), the lowest layer of a drawing's look:
@@ -448,6 +449,28 @@ export type Operation =
       }[];
       readonly groups?: readonly { readonly from: GroupId; readonly to: GroupId }[];
       readonly name?: string;
+    }
+  /**
+   * Moves element `id` into `parent` (none: to the top level), keeping the last part of its id
+   * (`shop.web` into `edge` is `edge.web`). Its descendants and every reference follow, as for
+   * `changeElementId`; it goes in front of `before` when given, else last in its new parent, and
+   * sits in `group` afterwards (none: in no group). The lines declared inside it (`lines`, by
+   * their ids before the move) move in the relationships' order too: after `afterLine`, else
+   * first. Build it with `Session.reparent`.
+   */
+  | {
+      readonly type: 'moveElement';
+      readonly id: ElementId;
+      readonly parent?: ElementId;
+      readonly before?: ElementId;
+      readonly group?: GroupId;
+      readonly relationships?: readonly {
+        readonly from: RelationshipId;
+        readonly to: RelationshipId;
+      }[];
+      readonly groups?: readonly { readonly from: GroupId; readonly to: GroupId }[];
+      readonly lines?: readonly RelationshipId[];
+      readonly afterLine?: RelationshipId;
     }
   /**
    * Sets an element's kind, name, classifiers, shape, tags, description, style and properties
@@ -525,7 +548,7 @@ export type Operation =
    * statement is removed.
    */
   | { readonly type: 'setTheme'; readonly view?: ViewId; readonly theme?: string }
-  /** `notation alias.name` in a view; without `notation` the statement is removed. */
+  /** `notation alias:name` in a view; without `notation` the statement is removed. */
   | { readonly type: 'setNotation'; readonly view: ViewId; readonly notation?: string }
   /** Declares a theme at `index` in `model.themes` (appends when omitted); the name must be free. */
   | { readonly type: 'addTheme'; readonly theme: ThemeDef; readonly index?: number }

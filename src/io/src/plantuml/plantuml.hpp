@@ -33,6 +33,8 @@ struct PreprocessResult {
   /// Stdlib libraries in use, in the order first seen: `C4` and icon sets such as `aws`.
   std::vector<std::string> libraries;
   std::vector<std::string> unresolved;
+  /// Whether it includes C4_Dynamic: its relationships are the numbered steps of one interaction.
+  bool c4_dynamic = false;
 };
 
 PreprocessResult preprocess(std::string_view source, const PlantUmlOptions& options);
@@ -66,6 +68,8 @@ struct Ctx {
   bool autonumber = false;
   /// Elements hidden with `hide`/`remove`.
   std::set<std::string, std::less<>> hidden;
+  /// A C4_Dynamic diagram: its relationships are written as the steps of `sequence`.
+  bool c4_dynamic = false;
 
   /// Builder key for a diagram-local name (diagrams in one file do not share elements).
   [[nodiscard]] std::string key(std::string_view name) const { return prefix + std::string(name); }
@@ -83,7 +87,7 @@ struct Ctx {
 std::string unquote(std::string_view s);
 /// PlantUML text escapes and creole markup to plain text.
 std::string plain_label(std::string_view text);
-/// Makes an element the uml library's kind `id` (`uml.class`), with the library's `use`; the
+/// Makes an element the uml library's kind `id` (`uml:class`), with the library's `use`; the
 /// kind draws it, so its shape goes.
 void make_uml_element(ModelBuilder& b, ElementInit& init, std::string_view id);
 /// The shape for an icon-library macro (`Lambda(…)`).

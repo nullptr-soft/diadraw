@@ -16,6 +16,17 @@ export interface RawSession {
     height: number,
     freeform: boolean,
   ): string;
+  /** `parent`: `''` for the top level. */
+  reparent(
+    viewId: string,
+    id: string,
+    parent: string,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    freeform: boolean,
+  ): string;
   dropHint(
     viewId: string,
     id: string,
@@ -49,6 +60,8 @@ export interface RawSession {
   relationshipProblems(relationshipJson: string, name: string): string;
   elementFactsHint(id: string): string;
   relationshipFactsHint(id: string): string;
+  elementFactPickers(id: string): string;
+  markElementFacts(elementJson: string): string;
   elementAt(offset: number): string;
   freshViewId(): string;
   isPort(id: string): boolean;
@@ -66,6 +79,12 @@ export interface RawSession {
 export interface RawLanguageServer {
   send(messageJson: string): string;
   exitCode(): number;
+  delete(): void;
+}
+
+export interface RawScript {
+  step(line: string): void;
+  finish(): string;
   delete(): void;
 }
 
@@ -116,6 +135,8 @@ export interface RawModule {
     listener: (messageJson: string) => void,
     fallbackDir: string,
   ) => RawLanguageServer;
+  /** A gesture script's run against a shell (`ScriptShell` in src/index.ts), from script.cpp. */
+  Script: new (shell: object) => RawScript;
 }
 
 export interface ModuleOptions {

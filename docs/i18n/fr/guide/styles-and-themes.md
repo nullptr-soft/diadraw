@@ -55,7 +55,7 @@ Le champ accepte uniquement les sélecteurs qui s’appliquent à l’élément 
 
 Cliquez sur une zone vide du canevas. Tant que rien n’est sélectionné, le panneau des propriétés à côté du canevas présente le document :
 
-- **Theme** : l’instruction `theme` du document. Saisissez un thème intégré (par exemple `default`, `dark`, `ocean`), le nom d’un thème déclaré ou un thème de bibliothèque (`acme.corporate`). Vider le champ supprime l’instruction.
+- **Theme** : l’instruction `theme` du document. Saisissez un thème intégré (par exemple `default`, `dark`, `ocean`), le nom d’un thème déclaré ou un thème de bibliothèque (`acme:corporate`). Vider le champ supprime l’instruction.
 - **This view’s theme** : le `theme` de la vue active, qui remplace celui du document uniquement pour cette vue. Un champ vide signifie que la vue utilise le thème du document.
 - **Style blocks** : tous les blocs de style du document, y compris ceux des relations comme `relationship tag "legacy": dashed=1`, un par ligne comme ci-dessus.
 

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string_view>
@@ -18,6 +19,7 @@
 #include "diadraw/library/builtin.hpp"
 #include "diadraw/library/library.hpp"
 #include "diadraw/model/views.hpp"
+#include "diadraw/model/views_dynamic.hpp"
 
 namespace dd::editor {
 
@@ -329,6 +331,8 @@ Result<std::optional<Operation>> connector_operation(const Model& model, std::st
   if (label && label->empty()) return fail("A line's connectors are matched by their label; write one, such as \"A\"");
   if (label && view->layout.algorithm == "sequence")
     return fail("A sequence view draws steps, not lines, so it draws no connectors");
+  if (label && draws_scenario_on_boxes(model, *view))
+    return fail("A scenario drawn on the boxes draws its messages, not lines, so it draws no connectors");
   std::vector<std::size_t> connectors, routes;
   for (std::size_t i = 0; i < view->hints.size(); ++i) {
     if (const auto* c = std::get_if<ConnectorHint>(&view->hints[i]); c && c->relationship == relationship)
@@ -421,17 +425,43 @@ ElementId fresh_element_id(const Model& model, std::string_view base, const std:
 std::string new_element_name(const ElementId& id, std::string_view kind_label, bool hide_name) {
   if (hide_name) return std::string(last_name(id));
   std::string label(kind_label.empty() ? std::string_view(last_name(id)) : kind_label);
-  // "Accept event action" reads "accept event action" in a sentence; "UML…" keeps its capitals.
-  // (The labels are English, as "New" is.)
+  // "Accept event action" reads "accept event action" in a sentence. A label that is a name, or
+  // starts with one, keeps its first capital: its first word has a capital past its first letter
+  // ("BigQuery", "UML class"), a later word is capitalised ("Cloud Run", "Google Cloud product"),
+  // or every later word but a joining word starts with a capital ("Cloud SQL", "Backup for GKE").
+  // What makes it a sentence is a later word in lower case that is not a joining word
+  // ("Food ordering AI agent"). (The labels are English, as "New" is.)
   auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
-  if (!label.empty() && upper(label[0]) && (label.size() == 1 || !upper(label[1]))) label[0] = ascii_lower(label[0]);
+  auto lower = [](char c) { return c >= 'a' && c <= 'z'; };
+  auto is_name = [&](std::string_view s) {
+    static constexpr std::string_view kJoining[] = {"a",  "an", "and", "as", "by", "for", "in",
+                                             "of", "on", "or",  "the", "to", "with"};
+    const std::size_t first_end = std::min(s.find(' '), s.size());
+    if (std::ranges::any_of(s.substr(1, first_end - 1), upper)) return true;
+    bool capital_word = false;  // a later word that starts with a capital, not a joining word alone
+    bool all_capitals = true;
+    for (std::size_t at = first_end; at < s.size();) {
+      const std::size_t start = at + 1;
+      const std::size_t end = std::min(s.find(' ', start), s.size());
+      const std::string_view word = s.substr(start, end - start);
+      at = end;
+      if (word.empty()) continue;
+      if (upper(word[0]) && std::ranges::any_of(word, lower)) return true;
+      if (upper(word[0]))
+        capital_word = true;
+      else if (std::ranges::find(kJoining, word) == std::ranges::end(kJoining))
+        all_capitals = false;
+    }
+    return capital_word && all_capitals;
+  };
+  if (!label.empty() && upper(label[0]) && !is_name(label)) label[0] = ascii_lower(label[0]);
   return "New " + label;
 }
 
 Created create_operation(const Model& model, const std::string& kind, const std::optional<ElementId>& parent,
                          const std::optional<std::string>& name, const std::optional<std::string>& shape) {
-  // A library kind (`alias.kind`) names its elements after the kind, not the alias.
-  std::string base(last_name(kind));
+  // A library kind (`alias:kind`) names its elements after the kind, not the alias.
+  std::string base(kind_name(kind));
   ElementId id = fresh_element_id(model, base, parent);
   Element e = make_element(id, kind, name.value_or("New " + base), parent);
   if (!shape) return {id, op::AddElement{std::move(e)}};
@@ -574,7 +604,7 @@ std::optional<std::string> element_id_problem(std::string_view source, const dsl
 }
 
 std::optional<std::string> kind_name_problem(const Model& model, std::string_view kind) {
-  if (kind.find('.') != std::string_view::npos) return std::nullopt;  // a library's kind
+  if (kind.find(':') != std::string_view::npos) return std::nullopt;  // a library's kind
   auto problem = [&](std::string_view what) {
     return "\"" + std::string(kind) + "\" is " + std::string(what) + "'s name, and a kind's name is not an id";
   };
@@ -594,7 +624,7 @@ std::vector<FieldProblem> element_problems(std::string_view source, const dsl::P
   if (auto problem = element_id_problem(source, parsed, edited.id, local_id)) out.push_back({"id", std::move(*problem)});
   auto name_problem = [](std::string_view what, const std::string& value) {
     return "\"" + value + "\" is not a " + std::string(what) +
-           ": use letters, digits and _, or alias.name from a library";
+           ": use letters, digits and _, or alias:name from a library";
   };
   if (edited.kind.empty())
     out.push_back({"kind", "Every element has a kind: container, person, or one from a library"});
@@ -635,8 +665,8 @@ std::vector<FieldProblem> relationship_problems(const Model& model, const Relati
   const Relationship* existing = model.relationships.find(edited.id);
   if (!existing) return out;
   if (auto problem = relationship_name_problem(model, *existing, name)) out.push_back({"name", std::move(problem->message)});
-  if (edited.kind && !is_dotted_name(*edited.kind))
-    out.push_back({"kind", "A kind is a name, such as async or uml.inherits"});
+  if (edited.kind && !is_qualified_name(*edited.kind))
+    out.push_back({"kind", "A kind is a name, such as async or uml:inherits"});
   else if (edited.kind && edited.kind != existing->kind)
     if (auto clash = kind_name_problem(model, *edited.kind)) out.push_back({"kind", std::move(*clash)});
   if (edited.style)
@@ -778,6 +808,18 @@ Result<std::optional<Operation>> rename_view_operation(const Model& declared, co
   if (ops.empty()) return std::optional<Operation>{op::RenameView{id, to}};
   ops.emplace_back(op::RenameView{id, to});
   return std::optional<Operation>{op::Batch{std::move(ops)}};
+}
+
+ReparentRoles reparent_roles(const ViewRender& render) {
+  ReparentRoles roles;
+  for (const auto& e : render.view.elements) {
+    // An adornment rides on its parent: it neither leaves it nor makes it a container to drop in.
+    const bool adornment = e.parent && anchor_of(e);
+    if (e.on || e.on_relationship || adornment) roles.attached.insert(e.id);
+    if (e.parent && !adornment && !render.view.is_port(e.id) && !render.geometry.row_tables.contains(e.id))
+      roles.holders.insert(*e.parent);
+  }
+  return roles;
 }
 
 std::vector<ElementId> drop_candidates(const Model& model, const std::vector<ElementId>& visible,
@@ -939,6 +981,13 @@ void view_renames(const Operation& op, std::vector<std::pair<ViewId, ViewId>>& o
 }  // namespace
 
 Result<dsl::SourceUpdate> Session::apply(const Operation& requested) {
+  auto prepared = prepare(requested);
+  if (!prepared) return prepared.error();
+  auto& [op, update] = *prepared;
+  return adopt(op, std::move(update));
+}
+
+Result<std::pair<Operation, dsl::SourceUpdate>> Session::prepare(const Operation& requested) const {
   // A document without views is drawn in an implied `view default`, and a scenario no view draws
   // in a view of its own; neither is in the text. A change to such a view (a drag, a resize)
   // writes the view into the text first, so it has somewhere to go.
@@ -963,7 +1012,7 @@ Result<dsl::SourceUpdate> Session::apply(const Operation& requested) {
   }
   auto update = dsl::update_source(source_, op, &parsed_);
   if (!update) return update.error();
-  return adopt(op, std::move(*update));
+  return std::pair{std::move(op), std::move(*update)};
 }
 
 Result<std::optional<StepChange>> Session::edit_steps(std::string_view id, StepEdit edit,
@@ -1130,9 +1179,9 @@ Result<std::pair<ElementId, dsl::SourceUpdate>> Session::create(const std::strin
   if (parent && is_port(*parent)) return Error{"A port holds nothing, and \"" + *parent + "\" is a port"};
   // A library kind's element is named after the kind's label, or not at all when it hides it.
   std::optional<std::string> named = name;
-  if (!named && art_.kinds && kind.find('.') != std::string::npos)
+  if (!named && art_.kinds && kind.find(':') != std::string::npos)
     if (auto art = art_.kinds(kind))
-      named = new_element_name(fresh_element_id(model_, last_name(kind), parent), art->label, art->hide_name);
+      named = new_element_name(fresh_element_id(model_, kind_name(kind), parent), art->label, art->hide_name);
   Created c = create_operation(model_, kind, parent, named, shape);
   auto update = apply(c.operation);
   if (!update) return update.error();
@@ -1303,16 +1352,13 @@ Result<std::optional<dsl::SourceUpdate>> Session::update_element(const Element& 
   return std::optional<dsl::SourceUpdate>{std::move(*update)};
 }
 
-Result<std::optional<ElementRename>> Session::rename_element(const ElementId& id, std::string_view to) {
-  auto renamed = editor::rename_element(source_, parsed_, id, to);
-  if (!renamed) return renamed.error();
-  if (!*renamed) return std::optional<ElementRename>{};
-  // Last layouts follow the new ids, so the next layout starts from where everything was.
-  const op::ChangeElementId& change = (*renamed)->operation;
+void Session::follow_in_layouts(const ElementId& id, const ElementId& to,
+                                const std::map<RelationshipId, RelationshipId>& relationships,
+                                const std::map<GroupId, GroupId>& groups) {
   std::vector<std::pair<std::string, std::string>> nodes;
-  for (auto& [from, now] : renamed_ids(parsed_.model, id, change.to)) nodes.emplace_back(from, std::move(now));
-  for (const auto& [from, now] : change.groups) nodes.emplace_back(group_node_id(from), group_node_id(now));
-  std::vector<std::pair<std::string, std::string>> edges(change.relationships.begin(), change.relationships.end());
+  for (auto& [from, now] : renamed_ids(parsed_.model, id, to)) nodes.emplace_back(from, std::move(now));
+  for (const auto& [from, now] : groups) nodes.emplace_back(group_node_id(from), group_node_id(now));
+  std::vector<std::pair<std::string, std::string>> edges(relationships.begin(), relationships.end());
   for (auto& [view, geometry] : last_) {
     // At once: groups may renumber in a chain (`z/G` becomes `z/G#2` as `a/G` becomes `z/G`).
     geometry.nodes.rename_all(nodes);
@@ -1327,6 +1373,72 @@ Result<std::optional<ElementRename>> Session::rename_element(const ElementId& id
     for (const auto& [row, table] : geometry.row_tables) rows.emplace(renamed_id(row), renamed_id(table));
     geometry.row_tables = std::move(rows);
   }
+}
+
+Result<std::optional<Session::Reparented>> Session::reparent(std::string_view view_id, const ElementId& id,
+                                                             const std::optional<ElementId>& parent,
+                                                             const std::optional<Box>& dropped, bool freeform) {
+  // A box a notation draws for a line, and an adornment riding on its parent, move as drops do.
+  const Element* element = model_.elements.find(id);
+  auto as_drop = [&]() -> Result<std::optional<Reparented>> {
+    if (!dropped) return std::optional<Reparented>{};
+    auto update = drop(view_id, id, *dropped, freeform);
+    if (!update) return update.error();
+    if (!*update) return std::optional<Reparented>{};
+    return std::optional<Reparented>{Reparented{id, std::move(**update)}};
+  };
+  if (!element && !drawn_only(id)) return Error{"Element \"" + id + "\" not found"};
+  if (drawn_only(id) || (element->parent && anchor_of(*element))) return as_drop();
+  if (is_port(id)) return Error{"A port stays on its element: move the element instead"};
+  if (parent && is_port(*parent)) return Error{"A port holds nothing: drop it on an element"};
+  ElementId to;
+  auto op = move_element_operation(parsed_, id, parent, &to);
+  if (!op) return op.error();
+  // Already there (a notation can draw an element in another parent than the model's): a drop.
+  if (!*op) return as_drop();
+  const auto& move = std::get<op::MoveElement>(**op);
+  std::vector<Operation> steps{**op};
+  // It lands where it was let go, as a plain drop does (`pin … at`); placed by its neighbours
+  // (Option/Alt), the layout places it, except in a fixed view, which pins it.
+  const View* view = model_.views.find(view_id);
+  if (dropped && view && (freeform || view->layout.algorithm == "fixed")) {
+    auto moved = apply_operation(model_, **op);
+    if (!moved) return moved.error();
+    auto place = place_operation(moved->model, view_id, to,
+                                 PinAtHint{to, js_round(dropped->x), js_round(dropped->y), std::nullopt, std::nullopt});
+    if (!place) return place.error();
+    // One flat batch: the text patches each step in place (a nested batch would be printed).
+    if (auto* inner = std::get_if<op::Batch>(&*place))
+      steps.insert(steps.end(), std::make_move_iterator(inner->operations.begin()),
+                   std::make_move_iterator(inner->operations.end()));
+    else
+      steps.push_back(std::move(*place));
+  }
+  const bool pinned = steps.size() > 1;
+  Operation change = pinned ? Operation{op::Batch{std::move(steps)}} : std::move(steps.front());
+  auto prepared = prepare(change);
+  if (!prepared) return prepared.error();
+  // As a rename does, a move the text cannot write in place is refused rather than printing the
+  // whole file again: a reference the moved name would hide, for one. When only the pin is what
+  // the text cannot patch, the move alone is written and the layout places it.
+  if (!prepared->second.minimal && pinned) prepared = prepare(**op);
+  if (!prepared) return prepared.error();
+  if (!prepared->second.minimal)
+    return Error{"\"" + id + "\" cannot move there in the text as it is written: move it in the text"};
+  // The last layouts follow the new ids, so the view starts from where everything was.
+  follow_in_layouts(id, to, move.relationships, move.groups);
+  auto& [written, text] = *prepared;
+  auto update = adopt(written, std::move(text));
+  return std::optional<Reparented>{Reparented{std::move(to), std::move(update)}};
+}
+
+Result<std::optional<ElementRename>> Session::rename_element(const ElementId& id, std::string_view to) {
+  auto renamed = editor::rename_element(source_, parsed_, id, to);
+  if (!renamed) return renamed.error();
+  if (!*renamed) return std::optional<ElementRename>{};
+  // Last layouts follow the new ids, so the next layout starts from where everything was.
+  const op::ChangeElementId& change = (*renamed)->operation;
+  follow_in_layouts(id, change.to, change.relationships, change.groups);
   (*renamed)->update = adopt(change, std::move((*renamed)->update));
   return renamed;
 }

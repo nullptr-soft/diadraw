@@ -53,15 +53,15 @@ TEST(FieldChoices, OffersBuiltInsAndWhatTheModelUses) {
 TEST(FieldChoices, ALibrarysKindsAreKindsButNotTheOnesOnlyBuiltOn) {
   Document doc("use \"bpmn@^1\" as bpmn\nmodel {\n}\n", "/nonexistent/x.draw");
   FieldChoices c = doc.choices();
-  EXPECT_TRUE(has(c.kinds, "bpmn.usertask"));
-  EXPECT_TRUE(has(c.kinds, "bpmn.boundary"));
-  EXPECT_FALSE(has(c.kinds, "bpmn.event"));
+  EXPECT_TRUE(has(c.kinds, "bpmn:usertask"));
+  EXPECT_TRUE(has(c.kinds, "bpmn:boundary"));
+  EXPECT_FALSE(has(c.kinds, "bpmn:event"));
 }
 
 TEST(FieldChoices, RelationshipKindsComeFromTheLibrariesAndTheDocument) {
   Document doc(R"(use "uml@^1" as uml
 kind weak = relationship { dashed true }
-kind part = uml.composes {}
+kind part = uml:composes {}
 kind box2 = process {}
 model {
   a = class
@@ -78,7 +78,7 @@ model {
   };
   ASSERT_FALSE(c.relationship_kinds.empty());
   EXPECT_EQ(c.relationship_kinds.front().value, "async");
-  EXPECT_EQ(group_of("uml.inherits"), "uml");
+  EXPECT_EQ(group_of("uml:inherits"), "uml");
   EXPECT_EQ(group_of("weak"), "Declared");
   // A declared kind of a library's relationship kind is a relationship kind, not an element kind.
   EXPECT_EQ(group_of("part"), "Declared");
@@ -93,11 +93,11 @@ TEST(RelationshipFields, TheKindIsAFieldOfItsOwnAndPartOfTheArrow) {
   r.id = "a->b";
   r.source = Endpoint{"a"};
   r.target = Endpoint{"b"};
-  r.kind = "uml.inherits";
+  r.kind = "uml:inherits";
   RelationshipFields f = fields_of(r);
   EXPECT_EQ(f.arrow, "->");
-  EXPECT_EQ(f.kind, "uml.inherits");
-  EXPECT_EQ(written_arrow(f), "-[uml.inherits]->");
+  EXPECT_EQ(f.kind, "uml:inherits");
+  EXPECT_EQ(written_arrow(f), "-[uml:inherits]->");
   f.kind = "async";
   EXPECT_EQ(written_arrow(f), "->>");
   f.arrow = "<->";
@@ -521,10 +521,10 @@ TEST(SharedStyles, AKindsBlockAppliesToTheKindsBuiltOnIt) {
   auto parsed = dsl::parse(R"(use "bpmn@^1" as bpmn
 kind store = container { }
 style container { fill "#ff0000" }
-style bpmn.task { stroke "#00ff00" }
+style bpmn:task { stroke "#00ff00" }
 model {
   db = store
-  check = bpmn.usertask "Check"
+  check = bpmn:usertask "Check"
 }
 )");
   const Model& model = parsed.model;
@@ -534,7 +534,7 @@ model {
 }
 
 TEST(ElementFields, MembersAndOnAreFieldsAndClausesInTheText) {
-  Document doc("use \"uml@^1\"\nmodel {\n  ship = process\n  t = bpmn.timer\n  Order = uml.class\n    attribute \"+ id: Int\"\n}\n",
+  Document doc("use \"uml@^1\"\nmodel {\n  ship = process\n  t = bpmn:timer\n  Order = uml:class\n    attribute \"+ id: Int\"\n}\n",
                "/nonexistent/x.draw");
   doc.refresh();
   ElementFields order = *doc.fields("Order");
@@ -551,7 +551,7 @@ TEST(ElementFields, MembersAndOnAreFieldsAndClausesInTheText) {
   auto problems = doc.problems(order);
   ASSERT_EQ(problems.size(), 1u);
   EXPECT_EQ(problems[0].field, "compartments");
-  EXPECT_EQ(problems[0].message, "\"uml.class\" has no compartment \"literal\"; its compartments are parameter, attribute, method");
+  EXPECT_EQ(problems[0].message, "\"uml:class\" has no compartment \"literal\"; its compartments are parameter, attribute, method");
   // A style key is a look, not a compartment.
   order = *doc.fields("Order");
   order.compartments += "\nfill #f00";
@@ -563,7 +563,7 @@ TEST(ElementFields, MembersAndOnAreFieldsAndClausesInTheText) {
   EXPECT_EQ(t.on, "");
   t.on = "ship";
   ASSERT_TRUE(doc.update(t));
-  EXPECT_NE(doc.text().find("t = bpmn.timer on ship"), std::string::npos) << doc.text();
+  EXPECT_NE(doc.text().find("t = bpmn:timer on ship"), std::string::npos) << doc.text();
   EXPECT_EQ(doc.fields("t")->on, "ship");
   t.on = "";
   ASSERT_TRUE(doc.update(t));
@@ -571,7 +571,7 @@ TEST(ElementFields, MembersAndOnAreFieldsAndClausesInTheText) {
 }
 
 TEST(RelationshipFields, TheRolesAndMultiplicitiesAreFieldsAndEndsInTheText) {
-  Document doc("model {\n  a = uml.class\n  b = uml.class\n  a -> b\n}\n", "/nonexistent/x.draw");
+  Document doc("model {\n  a = uml:class\n  b = uml:class\n  a -> b\n}\n", "/nonexistent/x.draw");
   doc.refresh();
   RelationshipFields f = *doc.relationship_fields("a->b");
   EXPECT_EQ(f.source_multiplicity, "");
@@ -597,7 +597,7 @@ TEST(RelationshipFields, TheRolesAndMultiplicitiesAreFieldsAndEndsInTheText) {
 }
 
 TEST(RelationshipFields, TheEndsOtherFactsStayAsWritten) {
-  Document doc("model {\n  a = uml.class\n  b = uml.class\n  a -> b\n    source composite owned\n}\n",
+  Document doc("model {\n  a = uml:class\n  b = uml:class\n  a -> b\n    source composite owned\n}\n",
                "/nonexistent/x.draw");
   doc.refresh();
   RelationshipFields f = *doc.relationship_fields("a->b");
@@ -607,7 +607,7 @@ TEST(RelationshipFields, TheEndsOtherFactsStayAsWritten) {
 }
 
 TEST(RelationshipFields, EveryEndFactIsAField) {
-  Document doc("model {\n  a = uml.class\n  b = uml.class\n  a -[uml.associates]-> b\n}\n", "/nonexistent/x.draw");
+  Document doc("model {\n  a = uml:class\n  b = uml:class\n  a -[uml:associates]-> b\n}\n", "/nonexistent/x.draw");
   doc.refresh();
   RelationshipFields f = *doc.relationship_fields("a->b");
   EXPECT_EQ(f.source_navigable, "");
@@ -641,11 +641,11 @@ TEST(RelationshipFields, EveryEndFactIsAField) {
   f.target_navigable = "";
   f.target_owned = "";
   ASSERT_TRUE(doc.update(f));
-  EXPECT_EQ(doc.text(), "model {\n  a = uml.class\n  b = uml.class\n  a -[uml.associates]-> b\n}\n");
+  EXPECT_EQ(doc.text(), "model {\n  a = uml:class\n  b = uml:class\n  a -[uml:associates]-> b\n}\n");
 }
 
 TEST(RelationshipFields, AChoiceTheFieldDoesNotOfferLeavesTheFactAsWritten) {
-  Document doc("model {\n  a = uml.class\n  b = uml.class\n  a -> b\n    source navigable shared\n}\n",
+  Document doc("model {\n  a = uml:class\n  b = uml:class\n  a -> b\n    source navigable shared\n}\n",
                "/nonexistent/x.draw");
   doc.refresh();
   RelationshipFields f = *doc.relationship_fields("a->b");
@@ -659,7 +659,7 @@ TEST(RelationshipFields, AChoiceTheFieldDoesNotOfferLeavesTheFactAsWritten) {
 
 TEST(RelationshipFields, CommittingAnotherFieldLeavesTheQualifiersAsWritten) {
   const std::string text =
-      "model {\n  a = uml.class\n  b = uml.class\n  a -> b\n"
+      "model {\n  a = uml:class\n  b = uml:class\n  a -> b\n"
       "    source qualifier \"  id\" qualifier \"\" qualifier \"x\\ny\"\n}\n";
   Document doc(text, "/nonexistent/x.draw");
   doc.refresh();
@@ -679,7 +679,7 @@ TEST(RelationshipFields, CommittingAnotherFieldLeavesTheQualifiersAsWritten) {
 
 TEST(RelationshipFields, AnEndFactLeavesTheLinesKindFactsAndGroupsAsWritten) {
   Document doc(
-      "model {\n  g = group\n  a = er.entity\n  b = er.entity\n  a -[er.relates]-> b identifying true in g\n"
+      "model {\n  g = group\n  a = er:entity\n  b = er:entity\n  a -[er:relates]-> b identifying true in g\n"
       "    source multiplicity \"1\"\n}\n",
       "/nonexistent/x.draw");
   doc.refresh();
@@ -690,7 +690,7 @@ TEST(RelationshipFields, AnEndFactLeavesTheLinesKindFactsAndGroupsAsWritten) {
   f.target_owned = "owned";
   f.target_qualifiers = "id";
   ASSERT_TRUE(doc.update(f));
-  EXPECT_NE(doc.text().find("  a -[er.relates]-> b identifying true in g\n"), std::string::npos) << doc.text();
+  EXPECT_NE(doc.text().find("  a -[er:relates]-> b identifying true in g\n"), std::string::npos) << doc.text();
   EXPECT_NE(doc.text().find("    source multiplicity \"1\" composite\n"), std::string::npos) << doc.text();
   EXPECT_NE(doc.text().find("    target owned qualifier \"id\"\n"), std::string::npos) << doc.text();
   f = *doc.relationship_fields("a->b");
@@ -748,15 +748,15 @@ TEST(ElementFields, TheGroupsAreAFieldAndAClauseInTheText) {
 
 TEST(ElementFields, CommittingAnotherFieldLeavesTheMembersAndMultiplicitiesAsWritten) {
   const std::string text =
-      "model {\n  a = uml.class\n    attribute \"\"\n    attribute \"  padded\"\n    attribute \"x\\ny\"\n"
-      "  b = uml.class\n  a -> b\n    source multiplicity \" 1\"\n}\n";
+      "model {\n  a = uml:class\n    attribute \"\"\n    attribute \"  padded\"\n    attribute \"x\\ny\"\n"
+      "  b = uml:class\n  a -> b\n    source multiplicity \" 1\"\n}\n";
   Document doc(text, "/nonexistent/x.draw");
   doc.refresh();
   ElementFields a = *doc.fields("a");
   a.name = "A";
   ASSERT_TRUE(doc.update(a));
-  EXPECT_EQ(doc.text(), "model {\n  a = uml.class \"A\"\n    attribute \"\"\n    attribute \"  padded\"\n"
-                        "    attribute \"x\\ny\"\n  b = uml.class\n  a -> b\n    source multiplicity \" 1\"\n}\n");
+  EXPECT_EQ(doc.text(), "model {\n  a = uml:class \"A\"\n    attribute \"\"\n    attribute \"  padded\"\n"
+                        "    attribute \"x\\ny\"\n  b = uml:class\n  a -> b\n    source multiplicity \" 1\"\n}\n");
   RelationshipFields r = *doc.relationship_fields("a->b");
   r.label = "has";
   ASSERT_TRUE(doc.update(r));
@@ -793,7 +793,7 @@ TEST(FieldChoices, NotationsComeFromTheLibraries) {
   auto set = library::resolve_uses({{"acme", "^1", "a"}}, {library::memory_source({bundle})}).set;
   FieldChoices c = library_choices(set);
   ASSERT_EQ(c.notations.size(), 2u);
-  EXPECT_EQ(c.notations[0].value, "a.chen");
+  EXPECT_EQ(c.notations[0].value, "a:chen");
   EXPECT_EQ(c.notations[0].label, "Chen");
   EXPECT_EQ(c.notations[0].group, "a");
   EXPECT_EQ(c.notations[1].label, "Idef1x");

@@ -135,7 +135,7 @@ struct Shape {
   /// Whether it is a table row (`shape=tableRow`), with a key column or not.
   bool row = false;
   /// Barker's subtype drawn inside its supertype (`mxgraph.er.anchor`'s box): the supertype's
-  /// vertex. It is an entity beside its supertype, with an er.subtype line to it, as the model
+  /// vertex. It is an entity beside its supertype, with an er:subtype line to it, as the model
   /// says it; Barker's notation draws it inside again.
   std::optional<std::string> supertype;
   /// Barker's supertype, named by the anchor inside it: its subtypes leave it in the model, so it
@@ -155,13 +155,13 @@ struct TextAttribute {
 /// What an er line says.
 struct LineReading {
   std::string kind;  // `relates`, `participates` or `subtype`
-  /// Whether the line runs the other way: an er.participates line runs from the entity.
+  /// Whether the line runs the other way: an er:participates line runs from the entity.
   bool reverse = false;
   /// Its ends, after `reverse`.
   RelationshipEnd source_end, target_end;
   /// End labels that are neither a multiplicity nor a role, for the line's label.
   std::vector<std::string> rest;
-  /// Labels at an er.participates line's relationship end that are no multiplicity, read as the
+  /// Labels at an er:participates line's relationship end that are no multiplicity, read as the
   /// entity end's role or put in the line's label: the import notes them.
   int moved = 0;
   /// A solid line that the kind would draw dashed; the drawing's look keeps it solid.
@@ -169,7 +169,7 @@ struct LineReading {
   /// Whether an end is an attribute, which its table draws as a row: the line leaves the table
   /// from that row, and draw.io's route for it is not kept.
   bool row_end = false;
-  /// An er.subtype line of a specialization circle: it runs from the subtype to the supertype
+  /// An er:subtype line of a specialization circle: it runs from the subtype to the supertype
   /// (these vertices, not the drawn line's ends, one of which is the circle) and is `in` the
   /// category set the circle is (`in`, the circle's vertex).
   std::optional<std::string> source, target, in;

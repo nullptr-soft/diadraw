@@ -1,5 +1,8 @@
 #import "DDStepsPanel.h"
 
+#import "DDAutomation.h"
+#include "host/automation_ids.hpp"
+
 namespace {
 
 NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
@@ -60,6 +63,10 @@ std::string str(NSString* s) { return s.UTF8String ?: ""; }
   _down.toolTip = @"Move the selected step down";
   _remove = [NSButton buttonWithTitle:@"Remove" target:self action:@selector(removeRow:)];
   _remove.toolTip = @"Remove the selected step, with the steps inside it";
+  dd::mac::set_automation_id(_add, dd::host::automation_id::kStepsAdd);
+  dd::mac::set_automation_id(_up, dd::host::automation_id::kStepsUp);
+  dd::mac::set_automation_id(_down, dd::host::automation_id::kStepsDown);
+  dd::mac::set_automation_id(_remove, dd::host::automation_id::kStepsRemove);
   NSStackView* tools = [NSStackView stackViewWithViews:@[ _add, _up, _down, _remove ]];
   tools.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   tools.spacing = 4;

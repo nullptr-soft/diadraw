@@ -16,8 +16,8 @@ cmake --preset release && cmake --build --preset release   # diadraw-build/relea
 
 - **Tarball, DEB, RPM:** `cpack --preset release` after the build. DEB and RPM are made when
   `dpkg-deb` or `rpmbuild` is installed. They install `diadraw-gtk`, the `diadraw` CLI, a desktop
-  entry, the `*.draw` file type, AppStream data, icons, and draw.io's stencil sets (with their
-  NOTICE) in `share/diadraw/drawio`.
+  entry, the `*.draw` file type, AppStream data and icons. They do not include draw.io's stencil
+  sets, which are restricted (`assets/NOTICE`).
 - **Flatpak:** `flatpak/com.diadraw.DiaDraw.yml`, on the GNOME 47 runtime. It builds the gtkmm
   stack too, since the runtime has GTK but not its C++ bindings:
 
@@ -29,8 +29,7 @@ cmake --preset release && cmake --build --preset release   # diadraw-build/relea
 
 All of these have been built (in containers, arm64) and tested: the unit and gesture tests pass
 on Ubuntu 24.04 (GCC 13) and Fedora 41 (GCC 14); the DEB, RPM and Flatpak bundle install into
-clean systems and pull their dependencies, and the CLI and the app run from them with the
-stencil sets. A Flatpak bundle to hand around:
+clean systems and pull their dependencies, and the CLI and the app run from them. A Flatpak bundle to hand around:
 
 ```bash
 flatpak-builder --repo=repo --force-clean build-flatpak src/apps/gtk/flatpak/com.diadraw.DiaDraw.yml

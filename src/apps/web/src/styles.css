@@ -29,18 +29,31 @@ dd-app {
   height: 100vh;
 }
 
-dd-app header {
+/*
+ * The ribbon, as in Office: a bar with the name, the tabs (File opens a menu) and quick buttons,
+ * over a band of labelled groups for the open tab. Frequent actions are big buttons with icons;
+ * rare ones are small or in the File menu.
+ */
+dd-app header.ribbon {
+  position: relative;
+  z-index: 5;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+
+.ribbon-bar {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding: 0.5rem 1rem;
+  align-items: flex-end;
+  gap: 0.25rem;
+  padding: 0.3rem 0.75rem 0;
   border-bottom: 1px solid var(--border);
 }
 
 dd-app h1 {
   font-size: 1rem;
-  margin: 0 0.75rem 0 0;
+  margin: 0 0.75rem 0.4rem 0;
+  white-space: nowrap;
 }
 
 dd-app h1 .app-version {
@@ -55,44 +68,60 @@ dd-app h1 .file-name {
   color: var(--muted);
 }
 
-dd-app header .spacer {
+.ribbon-tabs {
+  display: flex;
+  gap: 0.15rem;
+}
+
+dd-app .ribbon-tabs button {
+  padding: 0.35rem 0.9rem;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+dd-app .ribbon-tabs button[aria-selected='true'] {
+  position: relative;
+  top: 1px;
+  background: var(--bg);
+  border-color: var(--border);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+/* The tabs as one menu button: phones only. */
+dd-app .ribbon-tabs-toggle {
+  display: none;
+}
+
+.ribbon-bar .spacer {
   flex: 1;
 }
 
-dd-app header .divider {
-  width: 1px;
-  align-self: stretch;
-  background: var(--border);
-  margin: 0 0.25rem;
-}
-
-dd-app header .status {
+.ribbon-bar .status {
+  align-self: center;
   color: var(--muted);
   font-size: 0.85rem;
 }
 
-dd-app button,
-dd-app select {
-  font: inherit;
-  font-size: 0.85rem;
-  padding: 0.3rem 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--fg);
-}
-
-dd-app button:hover:not(:disabled) {
-  background: var(--panel);
-}
-
-/* Report a bug and Give feedback stay at the right end, even when the toolbar wraps. */
-dd-app header .feedback-group {
+.ribbon-bar .quick {
   display: flex;
-  gap: 0.5rem;
-  margin-left: auto;
-  padding-left: 0.5rem;
-  border-left: 1px solid var(--border);
+  gap: 0.25rem;
+  align-items: center;
+  padding-bottom: 0.3rem;
+}
+
+dd-app .quick button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.5rem;
+}
+
+dd-app .quick .icon-button {
+  padding: 0.2rem 0.3rem;
 }
 
 /* Give feedback: the one coloured button, so it is easy to find. */
@@ -107,10 +136,382 @@ dd-app header button.feedback:hover:not(:disabled) {
   background: var(--accent-hover);
 }
 
-/* A toolbar toggle that is on (Shapes, Grid). */
-dd-app header button[aria-pressed='true'] {
+.rb-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The band: the open tab's groups, side by side, each with its name under it. */
+.ribbon-panel {
+  display: flex;
+  align-items: stretch;
+  min-height: 5.6rem;
+  padding: 0.3rem 0.5rem 0;
+  background: var(--bg);
+  overflow-x: auto;
+}
+
+.ribbon-panel[hidden] {
+  display: none;
+}
+
+/* The Add tab's palette lays its groups out as the other tabs do. */
+dd-app .palette {
+  display: flex;
+  align-items: stretch;
+}
+
+.rb-group {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0.6rem;
+  border-right: 1px solid var(--border);
+}
+
+.rb-items {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+  flex: 1;
+}
+
+.rb-column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.rb-label {
+  text-align: center;
+  font-size: 0.7rem;
+  color: var(--muted);
+  padding: 0.15rem 0 0.25rem;
+  white-space: nowrap;
+}
+
+/* A folded group's button: shown only when the window is too narrow for the group. */
+dd-app .rb-fold {
+  display: none;
+}
+
+dd-app button.rb-big {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: 3.6rem;
+  height: 4rem;
+  padding: 0.25rem 0.45rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+dd-app button.rb-big .rb-icon {
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
+}
+
+/* A label on two lines (Help's Mouse and keyboard, Report a bug, Give feedback): centred and close
+   together, so the button keeps the band's height. Where buttons lie in a row, it is one line. On
+   a tab with such labels the icons line up at the top, with each label under its icon, as in
+   Office. */
+dd-app .ribbon-panel:has(.rb-lines) button.rb-big {
+  justify-content: flex-start;
+  gap: 0.15rem;
+  padding-top: 0.4rem;
+}
+
+dd-app button.rb-big .rb-lines {
+  text-align: center;
+  line-height: 1.1;
+}
+
+dd-app button.rb-big:disabled .rb-icon {
+  color: var(--muted);
+}
+
+dd-app button.rb-small {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+dd-app button.rb-small .rb-icon {
+  width: 15px;
+  height: 15px;
+}
+
+dd-app .rb-column select {
+  font-size: 0.78rem;
+  padding: 0.15rem 0.4rem;
+  max-width: 11rem;
+}
+
+/* The zoom, beside Actual Size. */
+.zoom-level {
+  padding: 0.15rem 0.45rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* View's pane switches. */
+.rb-check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.3rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rb-field {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+dd-app button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* The band's buttons are flat until pointed at, as in Office. */
+dd-app button.rb-big,
+dd-app button.rb-small,
+dd-app .rb-fold {
+  border-color: transparent;
+  background: transparent;
+}
+
+dd-app button.rb-big:hover:not(:disabled),
+dd-app button.rb-small:hover:not(:disabled),
+dd-app .rb-fold:hover,
+dd-app button.rb-big[aria-expanded='true'],
+dd-app .rb-fold[aria-expanded='true'] {
+  border-color: var(--border);
   background: var(--panel);
-  box-shadow: inset 0 0 0 1px var(--muted);
+}
+
+/* A toggle that is on (Grid, Text, Properties). */
+dd-app header button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  border-color: var(--accent);
+}
+
+/* Menus: File and its submenus, a folded group, the Add tab's gallery. */
+dd-app .menu,
+dd-app .rb-group.open > .rb-items {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 12rem;
+  padding: 0.3rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 0.16);
+}
+
+dd-app .menu[hidden] {
+  display: none;
+}
+
+dd-app .menu > button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.35rem 0.6rem;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  text-align: left;
+  white-space: nowrap;
+}
+
+dd-app .menu > button:hover {
+  background: var(--panel);
+}
+
+dd-app .examples-menu {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+/* Laptops: the medium size. Big buttons outside History become small ones; quick buttons lose
+   their words. */
+@media (max-width: 1180px) {
+  dd-app .foldable button.rb-big:not([data-gallery]) {
+    flex-direction: row;
+    height: auto;
+    min-width: 0;
+    padding: 0.2rem 0.5rem;
+  }
+
+  dd-app .foldable button.rb-big:not([data-gallery]) .rb-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  dd-app .foldable button.rb-big:not([data-gallery]) .rb-lines br {
+    display: none;
+  }
+
+  dd-app .foldable > .rb-items:not(.palette-libraries):has(> .rb-big) {
+    flex-direction: column;
+  }
+
+  dd-app .quick .label {
+    display: none;
+  }
+
+  /* The libraries' buttons: three to a row, picture beside the name. */
+  dd-app .palette-libraries {
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+    gap: 0.15rem;
+  }
+
+  dd-app .palette-libraries button.rb-big {
+    flex-direction: row;
+    justify-content: flex-start;
+    height: auto;
+    min-width: 0;
+    padding: 0.2rem 0.45rem;
+  }
+
+  dd-app .palette-libraries .palette-icon {
+    width: 20px;
+    height: 16px;
+  }
+
+  dd-app label.palette-search > input {
+    width: 8rem;
+  }
+}
+
+/* Tablets: each group but History folds into one button that opens it as a menu. */
+@media (max-width: 920px) {
+  dd-app .foldable > .rb-items {
+    display: none;
+  }
+
+  dd-app .foldable > .rb-fold {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    height: 4rem;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
+
+  dd-app .foldable > .rb-fold > span::after {
+    content: ' ▾';
+  }
+
+  dd-app .foldable > .rb-fold .rb-icon {
+    width: 24px;
+    height: 24px;
+    color: var(--accent);
+  }
+
+  dd-app .rb-group.open > .rb-items {
+    display: flex;
+    gap: 0.3rem;
+  }
+
+  dd-app .rb-group.open > .rb-items .rb-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  dd-app .rb-group.open .rb-big {
+    flex-direction: row;
+    justify-content: flex-start;
+    height: auto;
+    width: 100%;
+  }
+
+  dd-app .rb-group.open .rb-big .rb-lines br {
+    display: none;
+  }
+}
+
+/* Phones: the tabs fold into one menu button, and the band loses its group names. */
+@media (max-width: 560px) {
+  dd-app h1 .app-version,
+  dd-app h1 .file-name {
+    display: none;
+  }
+
+  dd-app .ribbon-tabs-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-bottom: 0.3rem;
+    font-weight: 600;
+  }
+
+  dd-app .ribbon-tabs {
+    display: none;
+  }
+
+  dd-app .ribbon-tabs.open {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    z-index: 20;
+    padding: 0.3rem;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgb(15 23 42 / 0.16);
+  }
+
+  dd-app .ribbon-tabs.open button {
+    border-radius: 5px;
+    text-align: left;
+  }
+
+  dd-app .ribbon-tabs.open button[aria-selected='true'] {
+    top: 0;
+  }
+
+  dd-app .quick button[data-action='share'] {
+    display: none;
+  }
+
+  .ribbon-panel {
+    min-height: 0;
+    padding-bottom: 0.3rem;
+  }
+
+  .rb-label {
+    display: none;
+  }
+
+  .rb-group {
+    padding: 0 0.3rem;
+  }
 }
 
 /* The colours above override the browser's own disabled look. */
@@ -293,38 +694,42 @@ dd-text[hidden],
   color: var(--muted);
 }
 
-/* Shape palette: a narrow column docked beside the canvas, never over it, so a new shape is seen
-   where it lands. It is only as tall as its contents and scrolls beyond the canvas's height. */
-.palette {
-  flex: 0 0 14.5rem;
-  align-self: flex-start;
-  max-height: 100%;
-  min-height: 0;
-  overflow-y: auto;
-  background: var(--bg);
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  border-bottom-right-radius: 6px;
-  padding: 0 0.4rem 0.4rem;
-}
-
-.palette[hidden] {
-  display: none;
-}
-
-.palette-head {
+/* The Add tab's search field, with its icon inside. */
+.palette-search {
   display: flex;
-  gap: 0.25rem;
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  padding: 0.4rem 0;
-  background: var(--bg);
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
 }
 
-.palette-head input {
-  flex: 1;
-  min-width: 0;
+dd-app .palette-search input {
+  width: 12rem;
+  border: none;
+  padding: 0.2rem 0;
+  outline: none;
+  background: transparent;
+}
+
+dd-app button.rb-small .palette-icon {
+  width: 20px;
+  height: 15px;
+}
+
+dd-app button.rb-big[data-gallery] .palette-icon {
+  width: 30px;
+  height: 24px;
+}
+
+/* The gallery: a library's items, or the search's, by category; it scrolls past 60% of the
+   window's height. */
+dd-app .palette-gallery {
+  width: min(34rem, calc(100vw - 16px));
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 0.2rem 0.6rem 0.6rem;
 }
 
 .palette h2 {
@@ -339,7 +744,7 @@ dd-text[hidden],
 /* minmax(0, …): a long word wraps inside its column instead of widening it past the panel. */
 .palette-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr));
   gap: 0.15rem;
 }
 
@@ -393,31 +798,6 @@ dd-text[hidden],
 .palette-empty {
   color: var(--muted);
   font-size: 0.85rem;
-}
-
-.palette-restricted {
-  font-size: 0.65rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--warning);
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  padding: 0 0.25rem;
-  margin-left: 0.25rem;
-  white-space: nowrap;
-}
-
-.palette-licence {
-  font-size: 0.72rem;
-  color: var(--muted);
-  margin: 0.25rem 0 0.5rem;
-}
-
-.palette-drawio-set summary {
-  cursor: pointer;
-  font-size: 0.8rem;
-  padding: 0.2rem 0;
 }
 
 /* Inspector and the theme and styles panel: the contents of the properties panel. */
@@ -528,6 +908,22 @@ dd-text[hidden],
 
 .inspector .facts-hint[hidden] {
   display: none;
+}
+
+/* Under an element's Facts field: a pop-up for each fact that names an element, after its name. */
+.inspector .fact-pickers {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.inspector .fact-pickers[hidden] {
+  display: none;
+}
+.inspector .fact-picker {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 6px;
 }
 
 /* A field the edit as typed would refuse (its tooltip says why): outlined red, focused or not. */
@@ -1224,4 +1620,17 @@ dd-help kbd {
   dd-help dd {
     margin-bottom: 0.375rem;
   }
+}
+
+/* A gallery's category names a line that runs to its right edge, separating the categories. */
+dd-app .palette-gallery h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+dd-app .palette-gallery h2::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
 }

@@ -1,9 +1,9 @@
-ok   notation er.chen
+ok   notation er:chen
 ok   undo
 ok   redo
 ok   notation chen
 ok   notation
-ok   notation er.idef1x
+ok   notation er:idef1x
 --- text
 // a comment that must survive
 model {
@@ -16,7 +16,7 @@ model {
 view main {
   include *
   layout layered direction down
-  notation er.idef1x
+  notation er:idef1x
 }
 --- status
 

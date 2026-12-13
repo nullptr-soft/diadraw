@@ -1,0 +1,525 @@
+// Moving an element into another one (op::MoveElement, the canvas's reparent): the model
+// operation and its inverse, the ids that follow it, and the text it writes. The declaration is
+// cut where it stands and written again in its new parent's body; every reference is written as it
+// resolves from where it stands now, and comments and formatting elsewhere stay.
+
+#include <gtest/gtest.h>
+
+#include "diadraw/dsl/patch.hpp"
+#include "diadraw/dsl/print.hpp"
+#include "diadraw/editor/editor.hpp"
+#include "diadraw/model/json.hpp"
+#include "helpers.hpp"
+
+using namespace dd;
+using namespace dd::dsl;
+
+namespace {
+
+/// The move the canvas would send, applied to `source`; checks the text reads back as the model
+/// the operation produces, and that the patch was minimal.
+SourceUpdate moved_into(const std::string& source, const ElementId& id, const std::optional<ElementId>& parent,
+                        ElementId* moved = nullptr, bool minimal = true) {
+  ParseResult parsed = parse(source);
+  auto op = test::ok(editor::move_element_operation(parsed, id, parent, moved));
+  if (!op) test::stop("nothing to move");
+  auto r = test::ok(update_source(source, *op, &parsed));
+  for (const auto& d : r.result.diagnostics) EXPECT_NE(d.severity, Severity::Error) << d.message;
+  EXPECT_EQ(print(r.result.model), print(r.model));
+  EXPECT_EQ(r.result.model.elements.keys(), r.model.elements.keys());
+  EXPECT_EQ(r.result.model.relationships.keys(), r.model.relationships.keys());
+  EXPECT_EQ(r.minimal, minimal) << r.source;
+  return r;
+}
+
+const char* const kShop = R"(// the shop
+model {
+  customer = person "Customer"
+  shop = system "Shop" {
+    web = container "Web app"  // the storefront
+    db  = database "Orders DB"
+    web -> db "writes"
+  }
+  edge = system "Edge" {
+    cdn = container "CDN"
+  }
+  customer -> shop.web "places order"
+}
+
+view all {
+  include *
+  pin shop.web below customer
+}
+)";
+
+TEST(Reparent, MovesTheDeclarationIntoTheOtherBody) {
+  ElementId moved;
+  auto r = moved_into(kShop, "shop.web", "edge", &moved);
+  EXPECT_EQ(moved, "edge.web");
+  EXPECT_EQ(r.source, R"(// the shop
+model {
+  customer = person "Customer"
+  shop = system "Shop" {
+    db  = database "Orders DB"
+    edge.web -> db "writes"
+  }
+  edge = system "Edge" {
+    cdn = container "CDN"
+    web = container "Web app"  // the storefront
+  }
+  customer -> edge.web "places order"
+}
+
+view all {
+  include *
+  pin edge.web below customer
+}
+)");
+  const Element* web = r.model.elements.find("edge.web");
+  ASSERT_NE(web, nullptr);
+  EXPECT_EQ(web->parent, std::optional<ElementId>("edge"));
+  EXPECT_FALSE(r.model.elements.contains("shop.web"));
+  EXPECT_TRUE(r.model.relationships.contains("edge.web->shop.db"));
+}
+
+TEST(Reparent, MovesToTheTopLevel) {
+  auto r = moved_into(kShop, "shop.db", std::nullopt);
+  EXPECT_TRUE(r.model.elements.contains("db"));
+  EXPECT_EQ(r.model.elements.find("db")->parent, std::nullopt);
+  EXPECT_EQ(r.source, R"(// the shop
+model {
+  customer = person "Customer"
+  shop = system "Shop" {
+    web = container "Web app"  // the storefront
+    web -> db "writes"
+  }
+  edge = system "Edge" {
+    cdn = container "CDN"
+  }
+  customer -> shop.web "places order"
+  db  = database "Orders DB"
+}
+
+view all {
+  include *
+  pin shop.web below customer
+}
+)");
+}
+
+TEST(Reparent, TakesItsChildrenAndRewritesWhatItsBodySays) {
+  const std::string source = R"(model {
+  a = system "A" {
+    x = container "X" {
+      y = component "Y"
+      y -> z
+    }
+    z = component "Z"
+  }
+  b = system "B"
+}
+)";
+  auto r = moved_into(source, "a.x", "b");
+  EXPECT_EQ(r.source, R"(model {
+  a = system "A" {
+    z = component "Z"
+  }
+  b = system "B" {
+    x = container "X" {
+      y = component "Y"
+      y -> a.z
+    }
+  }
+}
+)");
+  EXPECT_TRUE(r.model.elements.contains("b.x.y"));
+  EXPECT_TRUE(r.model.relationships.contains("b.x.y->a.z"));
+}
+
+TEST(Reparent, PrintsTheFileWhenTheMovedNameHidesAReference) {
+  // Inside `b`, `web` named the top-level web; once shop.web moves in, it would name b.web, and
+  // no reference written in `b` can name the top-level one: the file is printed again, as a
+  // reconnect does (a root-anchored reference is in the backlog).
+  const std::string source = R"(model {
+  web = system "Site"
+  shop = system "Shop" {
+    web = container "Web app"
+  }
+  b = system "B" {
+    api = container "API"
+    api -> web
+  }
+}
+)";
+  auto r = moved_into(source, "shop.web", "b", nullptr, false);
+  EXPECT_TRUE(r.model.relationships.contains("b.api->web"));
+  EXPECT_TRUE(r.model.elements.contains("b.web"));
+}
+
+TEST(Reparent, TakesTheCommentsAboveItAlong) {
+  auto r = moved_into(R"(model {
+  shop = system "Shop" {
+    // the web front end
+    // (two lines)
+    web = container "Web app"
+    db = database "Orders"
+  }
+  edge = system "Edge" {
+    cdn = container "CDN"
+  }
+}
+)",
+                      "shop.web", "edge");
+  EXPECT_EQ(r.source, R"(model {
+  shop = system "Shop" {
+    db = database "Orders"
+  }
+  edge = system "Edge" {
+    cdn = container "CDN"
+    // the web front end
+    // (two lines)
+    web = container "Web app"
+  }
+}
+)");
+}
+
+TEST(Reparent, ItsLinesMoveInTheRelationshipsOrderToo) {
+  // `y -> q` is declared inside `x`: once `x` is written in `b`, after `r -> s`, so is the line.
+  auto r = moved_into(R"(model {
+  a = system "A" {
+    x = container "X" {
+      y = component "Y"
+      y -> q
+    }
+    q = container "Q"
+  }
+  r = system "R"
+  s = system "S"
+  r -> s
+  b = system "B"
+}
+)",
+                      "a.x", "b");
+  EXPECT_EQ(r.model.relationships.keys(), (std::vector<std::string>{"r->s", "b.x.y->a.q"}));
+}
+
+TEST(Reparent, TheInverseWritesItBackWhereItWas) {
+  const std::string source = R"(model {
+  shop = system "Shop" {
+    web = container "Web app"
+    // the orders
+    db = database "Orders"
+  }
+  edge = system "Edge" {
+    cdn = container "CDN"
+  }
+}
+)";
+  ParseResult parsed = parse(source);
+  auto op = test::ok(editor::move_element_operation(parsed, "shop.web", "edge"));
+  ASSERT_TRUE(op);
+  auto there = test::ok(update_source(source, *op, &parsed));
+  auto inverse = test::ok(apply_operation(parsed.model, *op)).inverse;
+  auto back = test::ok(update_source(there.source, inverse, &there.result));
+  EXPECT_TRUE(back.minimal);
+  EXPECT_EQ(back.source, source);
+}
+
+TEST(Reparent, TheInverseOfALastChildWritesItBackLast) {
+  // The element after the last child is in another body: the inverse puts it last again.
+  const std::string source = R"(// file header
+model {
+  shop = system "Shop" {
+    web = container "Web app"
+    /* the orders,
+       kept for years */
+    db = database "Orders" {
+      t = component "Tables"
+      t -> s
+    }
+  }
+  s = system "S"
+  edge = system "Edge" {
+    cdn = container "CDN"
+  }
+  edge -> s
+}
+)";
+  for (const auto& parent : {std::optional<ElementId>{"edge"}, std::optional<ElementId>{}}) {
+    ParseResult parsed = parse(source);
+    auto op = test::ok(editor::move_element_operation(parsed, "shop.db", parent));
+    ASSERT_TRUE(op);
+    auto there = test::ok(update_source(source, *op, &parsed));
+    EXPECT_TRUE(there.minimal) << there.source;
+    // The block comment above it went with it.
+    EXPECT_GT(there.source.find("/* the orders"), there.source.find("edge = system")) << there.source;
+    auto applied = test::ok(apply_operation(parsed.model, *op));
+    auto back = test::ok(update_source(there.source, applied.inverse, &there.result));
+    EXPECT_TRUE(back.minimal) << back.source;
+    EXPECT_EQ(back.source, source);
+    // The model's order comes back too, lines included.
+    auto model = test::ok(apply_operation(applied.model, applied.inverse)).model;
+    EXPECT_EQ(model.elements.keys(), parsed.model.elements.keys());
+    EXPECT_EQ(model.relationships.keys(), parsed.model.relationships.keys());
+  }
+}
+
+TEST(Reparent, TheInverseGoesBackInFrontOfItsSiblingPastAGroup) {
+  const std::string source = R"(model {
+  shop = system "Shop" {
+    web = container "Web app"
+    group "G" {
+      db = database "Orders"
+    }
+    api = container "API"
+  }
+  edge = system "Edge" {
+    cdn = container "CDN"
+  }
+}
+)";
+  ParseResult parsed = parse(source);
+  auto op = test::ok(editor::move_element_operation(parsed, "shop.web", "edge"));
+  ASSERT_TRUE(op);
+  auto there = test::ok(update_source(source, *op, &parsed));
+  auto applied = test::ok(apply_operation(parsed.model, *op));
+  auto back = test::ok(update_source(there.source, applied.inverse, &there.result));
+  EXPECT_TRUE(back.minimal) << back.source;
+  // An element names the place, not a group block: it goes back in front of `api`, its next
+  // sibling outside the group, rather than last.
+  EXPECT_NE(back.source.find("    }\n    web = container \"Web app\"\n    api = container"), std::string::npos)
+      << back.source;
+  EXPECT_EQ(back.model.elements.keys(), (std::vector<std::string>{"shop", "shop.db", "shop.web", "shop.api", "edge", "edge.cdn"}));
+}
+
+TEST(Reparent, TheLastOfAGroupGoesBackLastInItsBlock) {
+  for (const std::string source : {R"(model {
+  shop = system "Shop" {
+    group "G" {
+      db = database "Orders"
+      web = container "Web app"
+    }
+    api = container "API"
+  }
+  edge = system "Edge" {
+    cdn = container "CDN"
+  }
+}
+)",
+                                   R"(model {
+  group "G" {
+    db = system "Orders"
+    web = system "Web"
+  }
+  api = system "API"
+  edge = system "Edge" {
+    cdn = container "CDN"
+  }
+}
+)"}) {
+    ParseResult parsed = parse(source);
+    const ElementId id = parsed.model.elements.contains("web") ? "web" : "shop.web";
+    auto op = test::ok(editor::move_element_operation(parsed, id, "edge"));
+    ASSERT_TRUE(op);
+    auto there = test::ok(update_source(source, *op, &parsed));
+    auto applied = test::ok(apply_operation(parsed.model, *op));
+    auto back = test::ok(update_source(there.source, applied.inverse, &there.result));
+    EXPECT_TRUE(back.minimal) << back.source;
+    EXPECT_EQ(back.source, source);
+    // The model the operation makes is the order the text reads back in.
+    EXPECT_EQ(back.model.elements.keys(), back.result.model.elements.keys());
+    EXPECT_EQ(back.model.elements.keys(), parsed.model.elements.keys());
+  }
+}
+
+TEST(Reparent, ACodeLineEndingInACommentCloserIsNoBlockComment) {
+  // `// b */` ends a line of code, not the block `/* a */` above it: only `web` moves.
+  auto r = moved_into(R"(/* a */
+model {
+  shop = system "Shop" {
+    /* the api */
+    api = container "API" // b */
+    web = container "Web app"
+  }
+  edge = system "Edge" {
+    cdn = container "CDN"
+  }
+}
+)",
+                      "shop.web", "edge");
+  EXPECT_NE(r.source.find("    /* the api */\n    api = container \"API\" // b */\n  }"), std::string::npos) << r.source;
+  // A block comment from the file's second line goes with the element under it.
+  auto top = moved_into(R"(model {
+  /* the web */
+  web = system "Web"
+  edge = system "Edge" {
+    cdn = container "CDN"
+  }
+}
+)",
+                        "web", "edge");
+  EXPECT_NE(top.source.find("    /* the web */\n    web = system"), std::string::npos) << top.source;
+}
+
+TEST(Reparent, RewritesAReferenceTheMovedNameWouldTakeOverLaterInItsPath) {
+  // Inside `x`, `a.b` names `y.a.b`; once `c.b` is `y.x.a.b`, it would name that instead.
+  auto r = moved_into(R"(model {
+  y = system "Y" {
+    a = container "YA" {
+      b = component "YAB"
+    }
+    x = container "X" {
+      a = component "XA"
+      a.b -> a "uses"
+    }
+  }
+  c = system "C" {
+    b = container "CB"
+  }
+}
+)",
+                      "c.b", "y.x.a");
+  EXPECT_NE(r.source.find("y.a.b -> a \"uses\""), std::string::npos) << r.source;
+}
+
+TEST(Reparent, TheOperationRefusesWhatItCannotDo) {
+  Model model = parse(R"(model {
+  shop = system "Shop" {
+    web = container "Web app"
+  }
+  a = system "A"
+  b = system "B"
+  a -> b
+  b -> a
+}
+)").model;
+  // Lines it names must exist, and the line they go after must be another.
+  EXPECT_FALSE(apply_operation(model, op::MoveElement{"shop.web", "a", {}, {}, {}, {}, {"nope"}}));
+  EXPECT_FALSE(apply_operation(model, op::MoveElement{"shop.web", "a", {}, {}, {}, {}, {"a->b"}, "a->b"}));
+  // Renames only apply when its id changes: with none, no line is renamed away or lost.
+  auto stays = apply_operation(model, op::MoveElement{"shop.web", "shop", {}, {}, {{"a->b", "zz"}}, {}, {"a->b"}});
+  ASSERT_TRUE(stays);
+  EXPECT_EQ(stays->model.relationships.keys(), model.relationships.keys());
+  auto kept = apply_operation(model, op::MoveElement{"shop.web", "shop", {}, {}, {{"b->a", "q"}}, {}, {"a->b"}, "b->a"});
+  ASSERT_TRUE(kept);
+  EXPECT_EQ(kept->model.relationships.keys(), (std::vector<std::string>{"b->a", "a->b"}));
+  // An id that is not its parent's and its own name cannot move: its inverse could not say where.
+  Model odd = model;
+  Element e = *odd.elements.find("a");
+  e.id = "x.y";
+  odd.elements.set("x.y", e);
+  EXPECT_FALSE(apply_operation(odd, op::MoveElement{"x.y", "b", {}, {}, {}, {}}));
+}
+
+TEST(Reparent, RefusesAndDoesNothingWhereItCannotGo) {
+  ParseResult parsed = parse(kShop);
+  EXPECT_FALSE(editor::move_element_operation(parsed, "shop", "shop.web"));  // into itself
+  EXPECT_FALSE(editor::move_element_operation(parsed, "nope", "shop"));
+  EXPECT_FALSE(editor::move_element_operation(parsed, "shop.web", "nope"));
+  auto same = editor::move_element_operation(parsed, "shop.web", "shop");
+  ASSERT_TRUE(same);
+  EXPECT_FALSE(*same);
+  // A taken name in the new parent.
+  auto clash = parse(R"(model {
+  a = system "A" { x = container "X" }
+  b = system "B" { x = container "X" }
+}
+)");
+  EXPECT_FALSE(editor::move_element_operation(clash, "a.x", "b"));
+}
+
+TEST(Reparent, TheInverseMovesItBackInPlace) {
+  ParseResult parsed = parse(kShop);
+  auto op = test::ok(editor::move_element_operation(parsed, "shop.web", "edge"));
+  ASSERT_TRUE(op);
+  auto applied = test::ok(apply_operation(parsed.model, *op));
+  auto back = test::ok(apply_operation(applied.model, applied.inverse));
+  EXPECT_EQ(back.model.elements.keys(), parsed.model.elements.keys());
+  EXPECT_EQ(back.model.relationships.keys(), parsed.model.relationships.keys());
+  EXPECT_EQ(print(back.model), print(parsed.model));
+}
+
+TEST(Reparent, RoundTripsAsJson) {
+  Operation op = op::MoveElement{"shop.web", "edge", "edge.cdn", std::nullopt, {{"shop.web->shop.db", "edge.web->shop.db"}}, {}};
+  auto json = to_json(op);
+  auto back = test::ok(operation_from_json(json));
+  EXPECT_EQ(back, op);
+}
+
+TEST(Reparent, SessionPinsItWhereItWasDroppedInAFixedView) {
+  editor::Session session(R"(model {
+  a = system "A" {
+    x = container "X"
+  }
+  b = system "B" {
+    y = container "Y"
+  }
+}
+
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0 size 200, 120
+  pin a.x at 20, 40
+  pin b at 300, 0 size 200, 120
+  pin b.y at 320, 40
+}
+)");
+  auto r = test::ok(session.reparent("v", "a.x", ElementId("b"), Box{340, 70, 120, 60}));
+  ASSERT_TRUE(r);
+  EXPECT_EQ(r->id, "b.x");
+  EXPECT_NE(session.source().find("pin b.x at 340, 70"), std::string::npos) << session.source();
+  EXPECT_EQ(session.source().find("a.x"), std::string::npos) << session.source();
+  // A plain drop in a view laid out automatically keeps every comment: the move and the pin are
+  // written in place.
+  editor::Session laid(R"(// header
+model {
+  shop = system "Shop" {
+    web = container "Web"  // front
+  }
+  edge = system "Edge" {
+    cdn = container "CDN"
+  }
+}
+
+view v {
+  include *
+}
+)");
+  ASSERT_TRUE(test::ok(laid.render("v")).geometry.nodes.contains("shop.web"));
+  auto plain = test::ok(laid.reparent("v", "shop.web", ElementId("edge"), Box{300, 40, 120, 60}));
+  ASSERT_TRUE(plain);
+  EXPECT_TRUE(plain->update.minimal) << laid.source();
+  EXPECT_NE(laid.source().find("// header"), std::string::npos) << laid.source();
+  EXPECT_NE(laid.source().find("web = container \"Web\"  // front"), std::string::npos) << laid.source();
+  EXPECT_NE(laid.source().find("pin edge.web at 300, 40"), std::string::npos) << laid.source();
+  // A move the text cannot write where it is written is refused, and nothing changes.
+  editor::Session hidden(R"(model {
+  web = system "Site"
+  shop = system "Shop" {
+    web = container "Web app"
+  }
+  b = system "B" {
+    api = container "API"
+    api -> web
+  }
+}
+)");
+  const std::string before = hidden.source();
+  EXPECT_FALSE(hidden.reparent("default", "shop.web", ElementId("b")));
+  EXPECT_EQ(hidden.source(), before);
+  // Ports stay on their elements.
+  editor::Session ports(R"(model {
+  a = system "A" {
+    p = port
+  }
+  b = system "B"
+}
+)");
+  EXPECT_FALSE(ports.reparent("default", "a.p", ElementId("b")));
+  // An element that is not there is an error, not a silent drop.
+  EXPECT_FALSE(ports.reparent("default", "nope", ElementId("b"), Box{0, 0, 10, 10}));
+}
+
+}  // namespace

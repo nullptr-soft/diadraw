@@ -45,7 +45,103 @@ export function insideTurned(b: Box, degrees: number, p: Point): boolean {
   return inside(b, rotatePoint(p, center(b), -degrees));
 }
 
+/**
+ * The port at `p`, or within `reach` of its box (a port is small): the one whose centre is
+ * nearest. `ports` maps each port to its owner, as RenderedView.ports does.
+ */
+export function portAt(
+  ports: Readonly<Record<string, string>>,
+  nodes: Readonly<Record<string, Box>>,
+  rotation: (id: string) => number,
+  p: Point,
+  reach: number,
+): string | undefined {
+  let best: { id: string; distance: number } | undefined;
+  for (const id of Object.keys(ports)) {
+    const b = nodes[id];
+    if (!b) continue;
+    const grown = {
+      x: b.x - reach,
+      y: b.y - reach,
+      width: b.width + 2 * reach,
+      height: b.height + 2 * reach,
+    };
+    if (!insideTurned(grown, rotation(id), p)) continue;
+    const c = center(b);
+    const distance = Math.hypot(p.x - c.x, p.y - c.y);
+    if (!best || distance < best.distance) best = { id, distance };
+  }
+  return best?.id;
+}
+
+/**
+ * Whether a line's end on `moved`, whose other end is on `other`, may be dropped on `to`: not the
+ * element or port it is on, nor the owner of its port (that keeps the port), nor the other end's
+ * element or any of its ports (no line to itself). A port stands for its owner in `ports`.
+ */
+export function reconnects(
+  to: string,
+  moved: string,
+  other: string,
+  ports: Readonly<Record<string, string>>,
+): boolean {
+  const owner = (id: string) => ports[id] ?? id;
+  return to !== moved && to !== owner(moved) && owner(to) !== owner(other);
+}
+
 /** A box's corners, clockwise from the top left. */
+/** What `reparentTarget` reads of a rendered view (RenderedView has it all). */
+export interface ContainerView {
+  readonly algorithm: string;
+  readonly nodes: Readonly<Record<string, Box>>;
+  readonly holders: readonly string[];
+  readonly ports: Readonly<Record<string, string>>;
+  readonly parents: Readonly<Record<string, string>>;
+  readonly scope: string | null;
+  readonly attached: readonly string[];
+  readonly rowTables: Readonly<Record<string, string>>;
+}
+
+/**
+ * Where node `id` dragged with the pointer at `p` would go, as the shared C++ canvas decides
+ * (Canvas::reparent_target): the smallest of the view's `holders` under the pointer, other than
+ * the node or one inside it; with none there, out of the container it is drawn in, to the
+ * view's scope ('' for the top level). Undefined when it stays where it is: in its own parent, a
+ * parent the view does not draw, a sequence view, or a port, a table's row, an adornment, a box a
+ * notation draws for a line (`~…`) or an element drawn on another's edge, which never move.
+ */
+export function reparentTarget(
+  view: ContainerView,
+  id: string,
+  p: Point,
+  rotation: (id: string) => number,
+): string | undefined {
+  if (
+    view.algorithm === 'sequence' ||
+    id.startsWith('~') ||
+    !view.nodes[id] ||
+    id in view.ports ||
+    id in view.rowTables ||
+    view.attached.includes(id)
+  )
+    return undefined;
+  const now = view.parents[id];
+  const prefix = `${id}.`;
+  const insideIt = (c: string) => c === id || c.startsWith(prefix);
+  let best: { id: string; area: number } | undefined;
+  for (const c of view.holders) {
+    if (insideIt(c)) continue;
+    const b = view.nodes[c];
+    if (!b || !insideTurned(b, rotation(c), p)) continue;
+    const area = b.width * b.height;
+    if (!best || area < best.area) best = { id: c, area };
+  }
+  if (best) return best.id === now ? undefined : best.id;
+  if (now === undefined || !view.nodes[now]) return undefined;
+  const out = view.scope ?? '';
+  return out === now ? undefined : out;
+}
+
 export function corners(b: Box): Point[] {
   return [
     { x: b.x, y: b.y },
@@ -174,12 +270,14 @@ export function distanceToSegment(p: Point, a: Point, b: Point): number {
 }
 
 const MAJOR = 5; // every fifth line is darker
-const MIN_GAP = 8; // pixels between drawn lines at least
+// Pixels between drawn lines at least. 4, not the native canvas's 8, so a 5-unit grid shows its
+// own lines at 100% instead of only every fifth (which looked like a coarser grid than 10's).
+const MIN_GAP = 4;
 const MAX_LINES = 100000; // more than any screen holds at MIN_GAP pixels apart
 
 /**
  * The grid lines to draw over the area from `from` to `to` (diagram units): every step where they
- * are at least 8 pixels apart, every fifth (`major`) darker; zoomed far out only the major ones,
+ * are at least 4 pixels apart, every fifth (`major`) darker; zoomed far out only the major ones,
  * or none. Each line is its coordinate, `vertical` or not.
  */
 export function gridLines(

@@ -202,6 +202,10 @@ BOOL typingIn(NSView* view) {
   BOOL _reverting;
 }
 
+- (NSTextView*)textView {
+  return _view;
+}
+
 - (instancetype)initWithFrame:(NSRect)frame {
   if (!(self = [super initWithFrame:frame])) return nil;
   self.translatesAutoresizingMaskIntoConstraints = NO;

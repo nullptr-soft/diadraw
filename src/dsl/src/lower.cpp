@@ -24,6 +24,7 @@
 #include "diadraw/library/builtin.hpp"
 #include "diadraw/library/library.hpp"
 #include "diadraw/model/views.hpp"
+#include "diadraw/model/views_dynamic.hpp"
 #include "diadraw/render/svg.hpp"
 
 namespace dd::dsl {
@@ -315,9 +316,10 @@ class Lowering {
   void ask_options(OptionsForUses options_for) { options_for_ = std::move(options_for); }
 
   ParseResult run() {
-    syntax_errors();
     const Node& top = result_.tree.root;
     for (const Node* use : top.all(NodeType::UseDecl)) use_decl(*use);
+    syntax_errors();  // after the uses: a hint knows a library's alias (`uml : class`)
+    dotted_library_names(top);
     // The host's options for these libraries, before anything reads a manifest.
     if (options_for_ && model().libraries && !model().libraries->empty())
       if (auto given = options_for_(*model().libraries)) {
@@ -474,9 +476,17 @@ class Lowering {
     std::string_view t = token_text(found);
     bool in_style = parent.type == NodeType::StyleBody || parent.type == NodeType::ThemeBody ||
                     parent.type == NodeType::KindBody || parent.type == NodeType::StyleDecl;
-    if (t == ":")
+    if (t == ":") {
+      // A word, a colon and a word, spaced (`uml : class`): a library's name written apart.
+      const Lexeme* begin = tokens_ ? tokens_->data() : nullptr;
+      const Lexeme* end = begin ? begin + tokens_->size() : nullptr;
+      if (found && begin && found != begin && found + 1 != end && (found - 1)->kind == Lexeme::Kind::Identifier &&
+          (found + 1)->kind == Lexeme::Kind::Identifier && used_alias(token_text(found - 1)))
+        return "a library's name is written alias:name, with no space: " + std::string(token_text(found - 1)) +
+               ':' + std::string(token_text(found + 1));
       return in_style ? "write key value without a colon, as fill \"#ffffff\""
                       : "a label needs no colon: a -> b \"label\"";
+    }
     if (t.starts_with('#'))
       return in_style ? "quote a colour, as fill \"#438dd5\"" : "comments start with // or /*";
     if (t == ";") return "statements need no ;";
@@ -518,7 +528,7 @@ class Lowering {
       case NodeType::UseDecl: return prev_is("as") ? "a name after as" : "a library in quotes, such as \"aws-icons@^1\"";
       case NodeType::ThemeDecl:
       case NodeType::ThemeBase: return "a theme name";
-      case NodeType::NotationDecl: return "a library's notation, such as er.chen";
+      case NodeType::NotationDecl: return "a library's notation, such as er:chen";
       case NodeType::ThemeDef: return "the theme's name";
       case NodeType::KindDef: return "the kind's name";
       case NodeType::KindBase: return "the kind it is a kind of after =, such as process";
@@ -574,6 +584,8 @@ class Lowering {
       case NodeType::ViewNote:
       case NodeType::ViewText: return "the text in quotes";
       case NodeType::ViewBox: return "around and the elements, or at x, y size w, h";
+      case NodeType::ViewLegend: return "an element, as legend below a";
+      case NodeType::Placement: return "of and an element, as left of a";
       case NodeType::Size: return "a width and a height";
       default: return "";
     }
@@ -695,7 +707,7 @@ class Lowering {
     if (hint.empty()) {
       switch (parent.type) {
         case NodeType::Document:
-          hint = word == "notation" ? "notation goes in a view: view … { notation alias.name }"
+          hint = word == "notation" ? "notation goes in a view: view … { notation alias:name }"
                  : found && found->kind == Lexeme::Kind::Identifier
                      ? "elements and relationships go inside model { … }"
                      : "expected use, theme, kind, style, model or view";
@@ -835,13 +847,37 @@ class Lowering {
     return std::nullopt;
   }
 
+  /// Whether a name is written with a library's colon (`uml:class`): it never names an element.
+  [[nodiscard]] bool library_spelled(const Node& node) const {
+    const Node* punct = node.child(NodeType::Punct);
+    return punct && text(*punct) == ":";
+  }
+
+  /// What an element's place says of a library's name: a used alias's is a kind, else the colon
+  /// stands where an id takes a dot.
+  [[nodiscard]] std::string not_an_element(const Node& node) const {
+    const std::string name = written(node);
+    const Node* first = node.first_child();
+    if (first && used_alias(text(*first)))
+      return "\"" + name + "\" is a library's name, not an element";
+    std::string id = name;
+    std::replace(id.begin(), id.end(), ':', '.');
+    return "\"" + name + "\" is not an element's id: a dot joins an element's id, as in " + id +
+           ", and a colon follows a library's alias";
+  }
+
   std::optional<ElementId> resolve_element(const Node& node, const std::vector<std::string>& scope,
                                           bool lines = false) {
     auto path = qualified(&node);
     if (!path || path->empty()) return std::nullopt;
+    if (dotted_library_names_.contains(node.from)) return std::nullopt;  // reported as the old spelling
+    if (library_spelled(node)) {
+      report(Severity::Error, span(node), not_an_element(node));
+      return std::nullopt;
+    }
     auto found = resolve(*path, scope);
     if (!found) {
-      report(Severity::Error, span(node), unknown_element(join(*path, "."), false, lines));
+      report(Severity::Error, span(node), unknown_element(written(node), false, lines));
       return std::nullopt;
     }
     referenced(node, *found);
@@ -1174,7 +1210,7 @@ class Lowering {
     const std::string alias = bpmn_alias();
     // The bpmn library's kind a kind is, without the alias (`usertask`); none for another.
     auto bpmn_kind = [&](const std::string& lineage_root) -> std::optional<std::string> {
-      auto dot = lineage_root.find('.');
+      auto dot = lineage_root.find(':');
       if (dot == std::string::npos || std::string_view(lineage_root).substr(0, dot) != alias) return std::nullopt;
       return lineage_root.substr(dot + 1);
     };
@@ -1198,7 +1234,7 @@ class Lowering {
         if (p.on_line) {
           const Node* arrow = p.decl->child(NodeType::Arrow);
           const Node* kind_node = arrow ? arrow->child(NodeType::QualifiedName) : nullptr;
-          if (kind_node) kind = bpmn_kind(relationship_kind_root(model().kinds, std::string(text(*kind_node))));
+          if (kind_node) kind = bpmn_kind(relationship_kind_root(model().kinds, kind_text(*kind_node)));
           // A data association's type (input or output) no rule here needs.
           if (kind == "association") type = "association";
           else if (kind == "messageflow") type = "messageFlow";
@@ -1208,7 +1244,7 @@ class Lowering {
           written = kind_node ? kind_text(*kind_node) : std::string();
           const auto lineage = kind_lineage(model().kinds, written, bases);
           for (const auto& k : lineage)
-            if (k.find('.') != std::string::npos) {
+            if (k.find(':') != std::string::npos) {
               kind = bpmn_kind(k);
               break;
             }
@@ -1270,7 +1306,7 @@ class Lowering {
         continue;
       }
       if (!kept && p.key != "bpmn.element" && !bpmn_element_fact(p.key)) continue;
-      const std::string a_kind = kind ? "a " + alias + "." + *kind : std::string();
+      const std::string a_kind = kind ? "a " + alias + ':' + *kind : std::string();
       if (p.key == "bpmn.element") {
         if (p.value.empty()) continue;
         auto is = library::bpmn_kind_for_type(p.value);
@@ -1278,7 +1314,7 @@ class Lowering {
         if (!kind) {
           report(Severity::Warning, p.at,
                  said + "is read only on a kind of the bpmn library: " +
-                     (is && name_node ? "write " + std::string(text(*name_node)) + " as a " + alias + "." +
+                     (is && name_node ? "write " + std::string(text(*name_node)) + " as a " + alias + ':' +
                                             std::string(*is)
                                       : std::string("remove it")));
         } else if (type != std::string_view(p.value)) {
@@ -1339,7 +1375,7 @@ class Lowering {
     const std::string said = "\"" + std::string(shown.empty() ? key : shown) + "\" ";
     // A kind of the bpmn library, by the document's alias for it.
     const std::string alias = bpmn_alias();
-    auto bpmn = [&](std::string_view kind) { return alias + "." + std::string(kind); };
+    auto bpmn = [&](std::string_view kind) { return alias + ':' + std::string(kind); };
     // The error for a key that `fact` replaced, a fact of a line (`of_line`) or of an element:
     // what to write for this value; for the fact's default, nothing; for a value the key never
     // took, the clauses that can be written (`choices`).
@@ -1402,7 +1438,7 @@ class Lowering {
     if (key == "bpmn.isCollection") return flag("collection", false, "true", "false", "collection true");
     if (key == "bpmn.initiatingParticipantRef")
       return fact_error("initiator", false,
-                        is_qualified_name(value) ? std::optional("initiator " + std::string(value)) : std::nullopt,
+                        is_dotted_name(value) ? std::optional("initiator " + std::string(value)) : std::nullopt,
                         false, "initiator and the name of the pool that starts it");
     if (key == "bpmn.triggeredByEvent") {
       if (on_line) return said + "is the " + bpmn("eventsubprocess") + " kind now, not a line's: remove it";
@@ -1543,7 +1579,7 @@ class Lowering {
                                                     : prop_value(decl, "uml.targetMultiplicity");
       return "write " + ends_spelling(source, target);
     }
-    if (is_qualified_name(value)) return "write on " + std::string(value);
+    if (is_dotted_name(value)) return "write on " + std::string(value);
     return std::string("write `on` and the name of the element this one is attached to");
   }
 
@@ -1583,11 +1619,11 @@ class Lowering {
                        [&](const ThemeDef& t) { return t.name == name; });
   }
 
-  /// Warns about a theme reference that is neither built in, declared, nor `alias.name` of a
+  /// Warns about a theme reference that is neither built in, declared, nor `alias:name` of a
   /// library the document uses (whether the library has it is checked where libraries resolve).
   void check_theme_ref(const std::string& value, Span at) {
     if (find_theme(value) || declared_theme(value)) return;
-    auto dot = value.find('.');
+    auto dot = value.find(':');
     if (dot != std::string::npos && result_.source_map.libraries.count(value.substr(0, dot))) return;
     std::string known;
     for (const auto& n : theme_names()) known += (known.empty() ? "" : ", ") + n;
@@ -1599,24 +1635,24 @@ class Lowering {
   std::optional<std::string> theme_name(const Node& node) {
     auto path = qualified(node.child(NodeType::QualifiedName));
     if (!path || path->empty()) return std::nullopt;
-    std::string value = join(*path, ".");
+    std::string value = written(*node.child(NodeType::QualifiedName));
     check_theme_ref(value, span(*node.child(NodeType::QualifiedName)));
     return value;
   }
 
-  /// The notation a `notation …` statement names: `alias.name` of a library the document uses
+  /// The notation a `notation …` statement names: `alias:name` of a library the document uses
   /// (whether the library has it is checked where libraries resolve).
   std::optional<std::string> notation_name(const Node& node) {
     const Node* at = node.child(NodeType::QualifiedName);
     auto path = qualified(at);
     if (!path || path->empty()) return std::nullopt;
-    std::string value = join(*path, ".");
+    std::string value = written(*at);
     if (path->size() != 2) {
       // Suggest the document's own alias when it uses one library.
       const auto& uses = result_.source_map.libraries;
-      std::string example = uses.size() == 1 ? uses.begin()->first + "." + path->back() : "er.chen";
+      std::string example = uses.size() == 1 ? uses.begin()->first + ':' + path->back() : "er:chen";
       report(Severity::Error, span(*at),
-             "A notation is a library's: write alias.name, such as " + example + ", for \"" + value + "\"");
+             "A notation is a library's: write alias:name, such as " + example + ", for \"" + std::string(text(*at)) + "\"");
       return std::nullopt;
     }
     if (!result_.source_map.libraries.count(path->front()))
@@ -1806,18 +1842,34 @@ class Lowering {
     return look;
   }
 
+  /// Leaves in `look` only the keys of `keys`.
+  static void keep_keys(Style& look, const std::vector<std::string>& keys) {
+    std::vector<std::string> gone;
+    for (const auto& [k, _] : look)
+      if (std::find(keys.begin(), keys.end(), k) == keys.end()) gone.push_back(k);
+    for (const auto& k : gone) look.erase(k);
+  }
+
   /// Errors on `style "…"` written on a decoration, with the block to write instead:
   /// `{ fontSize 18 bold true }`, fontStyle's bold and italic bits read as `bold` and `italic`.
-  void look_string_on_decoration(const Node& clause, const Node& literal) {
-    const auto& keys = decoration_style_keys();
+  void look_string_on_decoration(const Node& clause, const Node& literal, const std::vector<std::string>& keys,
+                                 bool legend) {
     Style look;
     for (const auto& [k, v] : suggested_look(unquote(text(literal)))) {
       // Only what a decoration draws.
       if (std::find(keys.begin(), keys.end(), k) == keys.end()) continue;
       if (k != "fontStyle" || !split_font_style(v, look)) look.set(k, v);
     }
-    std::string block = look.empty() ? "{ }" : "{ " + print_style_entries(look) + " }";
-    report(Severity::Error, span(clause), "A decoration's look is a block of style keys: write `" + block + "`");
+    // fontStyle's bits come out as `bold` and `italic`; a legend draws no bold, and of a
+    // fontStyle only its italic.
+    keep_keys(look, keys);
+    if (legend) look.erase("fontStyle");
+    if (look.empty()) {
+      report(Severity::Error, span(clause), "A decoration's look is a block of style keys, and this one sets none it draws: delete the style string");
+      return;
+    }
+    report(Severity::Error, span(clause),
+           "A decoration's look is a block of style keys: write `{ " + print_style_entries(look) + " }`");
   }
 
   /// Errors on `shape` and `style "…"` written on a declaration, with the style rule to write
@@ -1874,7 +1926,7 @@ class Lowering {
     if (str) return unquote(text(*str));
     if (number) return std::string(text(*number));
     if (word) return text(*word) == "true" ? "1" : text(*word) == "false" ? "0" : std::string(text(*word));
-    if (const Node* dotted = decl.child(NodeType::QualifiedName)) return std::string(text(*dotted));
+    if (const Node* name = decl.child(NodeType::QualifiedName)) return written(*name);
     return std::nullopt;
   }
 
@@ -1900,7 +1952,7 @@ class Lowering {
     if (const Node* base = node.child(NodeType::ThemeBase)) {
       src.base = span(*base);
       if (auto path = qualified(base->child(NodeType::QualifiedName)); path && !path->empty())
-        def.base = join(*path, ".");
+        def.base = written(*base->child(NodeType::QualifiedName));
     }
     // The keys a theme no longer takes, with the rule that says it now.
     for (const Node* decl : body->all(NodeType::StyleDecl)) {
@@ -1979,14 +2031,66 @@ class Lowering {
 
   // ── Kinds ──
 
-  /// The kind an ElementKind node names: `process`, or `alias.kind` for a library's.
-  std::string kind_text(const Node& kind_node) const {
-    std::string kind;
-    for (const Node* part : kind_node.all(NodeType::Identifier)) {
-      if (!kind.empty()) kind += ".";
-      kind += text(*part);
+  /// The kind an ElementKind node names: `process`, or `alias:kind` for a library's.
+  std::string kind_text(const Node& kind_node) const { return written(kind_node); }
+
+  /// Whether `alias` is the alias of a library the document uses.
+  [[nodiscard]] bool used_alias(std::string_view alias) const {
+    return result_.source_map.libraries.find(alias) != result_.source_map.libraries.end();
+  }
+
+  /// A name as written, without spaces: an element's `a.b.c`, or a library's `alias:name`. A
+  /// library's name with a dot, `alias.name`, reads as `alias:name` (dotted_library_names reports
+  /// it), so one mistake makes one error.
+  [[nodiscard]] std::string written(const Node& node) const {
+    std::string out;
+    out.reserve(text(node).size());
+    bool first = true;
+    for (const auto& part : node.children) {
+      if (part.type == NodeType::Identifier) {
+        out += text(part);
+      } else if (part.type == NodeType::Punct) {
+        const bool library =
+            first && text(part) == "." && (used_alias(out) || dotted_library_names_.contains(node.from));
+        out += library ? std::string_view(":") : text(part);
+        first = false;
+      }
     }
-    return kind;
+    return out;
+  }
+
+  /// Reports each library's name written with a dot, `uml.class`, the old spelling:
+  /// a library's kind, shape, theme or notation is `uml:class`, and a dot joins an element's id.
+  /// The alias of a used library is never an element's name, so such a name is never an id; nor
+  /// is a two-part name where only a kind, a shape, a theme or a notation goes (`-[nolib.x]->`).
+  void dotted_library_names(const Node& node, const Node* parent = nullptr) {
+    if (node.type == NodeType::ElementKind || node.type == NodeType::QualifiedName) {
+      const Node* first = node.first_child();
+      const Node* punct = node.child(NodeType::Punct);
+      if (!first || first->type != NodeType::Identifier || !punct || text(*punct) != ".") return;
+      const NodeType around = parent ? parent->type : NodeType::Document;
+      // A look's value is a library's name only after `shape`; `fontFamily Helvetica.Neue` is not.
+      if (around == NodeType::StyleDecl) {
+        const Node* key = parent->child(NodeType::Name);
+        if (!key || text(*key) != "shape") return;
+      }
+      const bool only_a_kind =
+          node.type == NodeType::ElementKind
+              ? around == NodeType::ElementDecl || around == NodeType::KindBase
+              : around == NodeType::Arrow || around == NodeType::Shape || around == NodeType::ThemeDecl ||
+                    around == NodeType::ThemeBase || around == NodeType::NotationDecl || around == NodeType::StyleDecl;
+      // The cheap tests first: an element's id (`shop.web`) is neither in a kind's place nor a used
+      // alias, and counting the parts does not allocate.
+      if ((only_a_kind || used_alias(text(*first))) &&
+          std::ranges::count(node.children, NodeType::Identifier, &Node::type) == 2) {
+        dotted_library_names_.insert(node.from);
+        report(Severity::Error, span(node),
+               "\"" + std::string(text(node)) + "\" is written " + written(node) +
+                   " now: a colon follows a library's alias, and a dot joins an element's id");
+      }
+      return;
+    }
+    for (const auto& child : node.children) dotted_library_names(child, &node);
   }
 
   /// `kind state = process { shape rounded fill "#ffffff" }`. Bases are checked once all kinds
@@ -2043,7 +2147,7 @@ class Lowering {
         const Node* value = item.child(NodeType::QualifiedName);
         if (!value) continue;
         check_repeated(item, seen);
-        def.shape = std::string(text(*value));
+        def.shape = written(*value);
         src.shape = span(*value);
         continue;
       }
@@ -2065,8 +2169,8 @@ class Lowering {
         const Node* str = item.child(NodeType::String);
         // Only a name the clause could hold, so the printed `shape name` reads back the same.
         std::string_view raw = str ? text(*str) : std::string_view{};
-        if (!str || raw.size() < 2 || raw.substr(1, raw.size() - 2) != *value || !is_dotted_name(*value)) {
-          report(Severity::Error, span(*item.last_child()), "A shape is a name, such as ellipse or c4.database");
+        if (!str || raw.size() < 2 || raw.substr(1, raw.size() - 2) != *value || !is_qualified_name(*value)) {
+          report(Severity::Error, span(*item.last_child()), "A shape is a name, such as ellipse or c4:database");
           continue;
         }
         // Counted with the clause, so `shape a` then `shape "b"` warns as two clauses do.
@@ -2115,7 +2219,7 @@ class Lowering {
   /// the library's kinds they are built on.
   [[nodiscard]] KindResolver known_library_kinds() const {
     return [this](const std::string& ref) -> std::optional<KindArt> {
-      const auto dot = ref.find('.');
+      const auto dot = ref.find(':');
       if (dot == std::string::npos) return std::nullopt;
       const Json* manifest = known_manifest(std::string_view(ref).substr(0, dot));
       auto names = manifest ? library::manifest_kind_compartments(*manifest, std::string_view(ref).substr(dot + 1))
@@ -2135,7 +2239,7 @@ class Lowering {
   /// compartments and their base shape. Only those: the core knows no other library.
   [[nodiscard]] KindResolver builtin_library_kinds() const {
     return [this](const std::string& ref) -> std::optional<KindArt> {
-      const auto dot = ref.find('.');
+      const auto dot = ref.find(':');
       const std::string library = builtin_library_of(ref);
       const std::string_view id = std::string_view(ref).substr(dot + 1);
       if (dot == std::string::npos || library.empty() || !library::builtin_kind_ids(library).contains(id))
@@ -2200,7 +2304,7 @@ class Lowering {
         if (const std::string_view drawn = table_base(k.name); !drawn.empty())
           report(Severity::Warning, result_.source_map.kinds[i].name,
                  "A kind drawn as a " + std::string(drawn) + " takes no compartment lines: " + table_parts(drawn));
-      if (auto dot = base.find('.'); dot != std::string::npos) {
+      if (auto dot = base.find(':'); dot != std::string::npos) {
         if (!result_.source_map.libraries.count(base.substr(0, dot)))
           report(Severity::Warning, *at, "No library is used as \"" + base.substr(0, dot) + "\"; add `use` for it");
         continue;
@@ -2232,12 +2336,12 @@ class Lowering {
   /// The ends a built-in library's relationship kind presets, by the kind a line names.
   std::map<std::string, std::optional<std::pair<RelationshipEnd, RelationshipEnd>>, std::less<>> kind_ends_;
 
-  /// The built-in library that a dotted name's alias stands for (`uml` for `uml.inherits` after
+  /// The built-in library that a library's name's alias stands for (`uml` for `uml:inherits` after
   /// `use uml`), or empty when the alias is not used or names a library on disk, whose kinds only
   /// the host knows.
   [[nodiscard]] std::string builtin_library_of(std::string_view dotted) const {
     const auto& uses = result_.model.libraries;
-    const auto dot = dotted.find('.');
+    const auto dot = dotted.find(':');
     if (!uses || dot == std::string_view::npos) return {};
     const std::string_view alias = dotted.substr(0, dot);
     auto use = std::find_if(uses->begin(), uses->end(), [&](const LibraryUse& u) { return u.alias == alias; });
@@ -2251,7 +2355,7 @@ class Lowering {
   [[nodiscard]] bool names_relationship_kind(const std::string& kind) const {
     if (kind == kAsyncKind || is_relationship_kind(result_.model.kinds, kind)) return true;
     const std::string root = relationship_kind_root(result_.model.kinds, kind);
-    if (const auto dot = root.find('.'); dot != std::string::npos) {
+    if (const auto dot = root.find(':'); dot != std::string::npos) {
       const std::string library = builtin_library_of(root);
       const std::string_view id = std::string_view(root).substr(dot + 1);
       return !library.empty() && library::builtin_relationship_kind_ids(library).contains(id) &&
@@ -2264,7 +2368,7 @@ class Lowering {
   /// a used library's. Of a built-in library it checks that the library has the kind; of a
   /// library on disk that is the host's to check.
   void check_relationship_kind(const std::string& kind, Span at, bool selector) {
-    if (auto dot = kind.find('.'); dot != std::string::npos) {
+    if (auto dot = kind.find(':'); dot != std::string::npos) {
       if (!result_.source_map.libraries.count(std::string_view(kind).substr(0, dot))) {
         report(Severity::Warning, at, "No library is used as \"" + kind.substr(0, dot) + "\"; add `use` for it");
         return;
@@ -2301,7 +2405,7 @@ class Lowering {
       if (!element && selector) {
         const std::string root = relationship_kind_root(model().kinds, kind);
         const std::string library = builtin_library_of(root);
-        const std::string_view id = std::string_view(root).substr(root.find('.') + 1);
+        const std::string_view id = std::string_view(root).substr(root.find(':') + 1);
         element = !library.empty() && !library::builtin_relationship_kind_ids(library).contains(id) &&
                   (library::builtin_kind_ids(library).contains(id) || library::builtin_shape_ids(library).contains(id));
       }
@@ -2321,13 +2425,13 @@ class Lowering {
            "Unknown relationship kind \"" + kind + "\"" + (near ? "; did you mean " + *near + "?" : ""));
   }
 
-  /// Whether a declared kind comes down to a library's (`kind mine = uml.inherits`), which may be
+  /// Whether a declared kind comes down to a library's (`kind mine = uml:inherits`), which may be
   /// an element kind or a relationship kind.
   [[nodiscard]] bool declared_from_library(const KindDef& def) const {
     const auto& kinds = result_.model.kinds;
     const KindDef* step = &def;
     for (std::size_t n = 0; n <= kinds.size() && step && step->base; ++n) {
-      if (step->base->find('.') != std::string::npos) return true;
+      if (step->base->find(':') != std::string::npos) return true;
       step = find_kind(kinds, *step->base);
     }
     return false;
@@ -2372,7 +2476,7 @@ class Lowering {
       else if (word)
         value = std::string(text(*word));
       else if (dotted)
-        value = std::string(text(*dotted));
+        value = text(*key) == "shape" ? written(*dotted) : std::string(text(*dotted));
       else
         continue;
       std::string k(text(*key));
@@ -2385,12 +2489,12 @@ class Lowering {
       if (k == "shape" && rule.target == StyleTarget::Relationships) {
         report(Severity::Warning, span(*key), "\"shape\" is ignored on relationships");
       } else if (k == "shape") {
-        if (!number && is_dotted_name(value)) {
+        if (!number && is_qualified_name(value)) {
           check_shape(rule.kind.value_or(""), value, span(*decl->last_child()));
           // A block that names an element is checked against its kind once the model is read.
           if (rule.kind) rule_shapes_.push_back({model().styles.size(), value, span(*decl->last_child())});
         } else {
-          report(Severity::Error, span(*decl->last_child()), "A shape is a name, such as cylinder or alias.shape");
+          report(Severity::Error, span(*decl->last_child()), "A shape is a name, such as cylinder or alias:shape");
           continue;
         }
       } else {
@@ -2508,7 +2612,7 @@ class Lowering {
     std::string local(text(*name_node));
     std::string id = join(with(scope, local), ".");
     std::string kind = kind_text(*kind_node);
-    if (auto dot = kind.find('.'); dot != std::string::npos) {
+    if (auto dot = kind.find(':'); dot != std::string::npos) {
       // A library's kind: whether the library has it is the host's to check, once it is resolved.
       std::string alias = kind.substr(0, dot);
       if (!result_.source_map.libraries.count(alias))
@@ -2560,7 +2664,7 @@ class Lowering {
           break;
         case NodeType::Shape:
           check_repeated(c, seen);
-          e.shape = std::string(text(*value));
+          e.shape = written(*value);
           shape_node = value;
           if (!first_look) first_look = &c;
           break;
@@ -2659,14 +2763,14 @@ class Lowering {
     }
   }
 
-  /// Warns when a uml element's or line's classifier is a keyword a uml kind draws: `uml.class …
-  /// classifier "enumeration"` is a `uml.enumeration`, `uml.node … classifier "device"` a
-  /// `uml.device`, `-[uml.depends]-> … classifier "include"` a `-[uml.includes]->`, and on the
+  /// Warns when a uml element's or line's classifier is a keyword a uml kind draws: `uml:class …
+  /// classifier "enumeration"` is a `uml:enumeration`, `uml:node … classifier "device"` a
+  /// `uml:device`, `-[uml:depends]-> … classifier "include"` a `-[uml:includes]->`, and on the
   /// kind that draws it the classifier would repeat it. The keywords are the library's.
   void check_kind_classifier(const std::string& written, const std::string& classifier, Span at, bool line) {
-    // A kind declared on a uml kind (`kind phone = uml.node { }`) draws as its root does.
+    // A kind declared on a uml kind (`kind phone = uml:node { }`) draws as its root does.
     const std::string kind = relationship_kind_root(result_.model.kinds, written);
-    const auto dot = kind.find('.');
+    const auto dot = kind.find(':');
     if (dot == std::string::npos || !result_.model.libraries) return;
     const std::string_view alias = std::string_view(kind).substr(0, dot);
     const auto& uses = *result_.model.libraries;
@@ -2682,7 +2786,7 @@ class Lowering {
                  " draws already: leave the classifier out");
       return;
     }
-    std::string better = std::string(alias) + "." + std::string(*said);
+    std::string better = std::string(alias) + ':' + std::string(*said);
     if (written != kind) {
       // A declared kind keeps its look: a kind built on the other one, not the declared kind
       // dropped. The one to rebase is the kind in the chain that sits on the uml kind.
@@ -2718,8 +2822,8 @@ class Lowering {
   }
   [[nodiscard]] std::string unknown_kind_message(const std::string& kind) const {
     std::string message = "Unknown element kind \"" + kind + "\"";
-    // UML's, BPMN's and the flowchart's kinds are their libraries': `uml.class`, `bpmn.task`,
-    // `fc.tape`.
+    // UML's, BPMN's and the flowchart's kinds are their libraries': `uml:class`, `bpmn:task`,
+    // `fc:tape`.
     // A library the document already uses wins: `data` is both bpmn's and the flowchart's. When it
     // uses more than one that has the kind, each is named.
     std::vector<std::string> libraries;
@@ -2730,7 +2834,7 @@ class Lowering {
       if (const auto& uses = result_.model.libraries)
         for (const auto& library : libraries)
           for (const auto& use : *uses)
-            if (use.name == library && !use.alias.empty()) used += (used.empty() ? "" : " or ") + use.alias + "." + kind;
+            if (use.name == library && !use.alias.empty()) used += (used.empty() ? "" : " or ") + use.alias + ':' + kind;
       if (!used.empty()) return message + "; write " + used;
       std::string names;
       std::string fixes;
@@ -2748,7 +2852,7 @@ class Lowering {
         const LibraryUse use = library::new_library_use(result_.model, libraries[i]);
         fixes += std::string(i == 0 ? "" : ", or ") + "add use \"" + library_spec(use) + "\"" +
                  (use.alias == default_library_alias(use.name) ? "" : " as " + use.alias) + " and write " +
-                 use.alias + "." + kind;
+                 use.alias + ':' + kind;
       }
       return message + ": it is the " + names + (libraries.size() == 1 ? " library's; " : " libraries'; ") + fixes;
     }
@@ -2769,11 +2873,11 @@ class Lowering {
 
   /// Warns when a `shape` gives a kind whose outline is its meaning (a decision's rhombus, a
   /// person's figure, a start's rounded ends) the outline of another such kind.
-  /// A library kind's notation is its outline too: a `uml.state` is a rounded box, whose outline
-  /// is its own family unless it is a person's, a decision's or a start's (`uml.actor`,
-  /// `bpmn.gateway`, `uml.initial`).
+  /// A library kind's notation is its outline too: a `uml:state` is a rounded box, whose outline
+  /// is its own family unless it is a person's, a decision's or a start's (`uml:actor`,
+  /// `bpmn:gateway`, `uml:initial`).
   void check_shape(const std::string& kind, const std::string& shape, Span at) {
-    if (shape.find('.') != std::string::npos) return;  // a library's shape
+    if (shape.find(':') != std::string::npos) return;  // a library's shape
     std::optional<std::string> outline = kind_shape(kind);
     std::string_view kind_family = outline ? outline_family_of_shape(*outline) : std::string_view{};
     if (!outline && (outline = library_kind_outline(kind))) {
@@ -2787,21 +2891,21 @@ class Lowering {
                ": the kind still says what the element is (as in BPMN export)");
   }
 
-  /// The outline a built-in library's kind is built on (`rounded` for `uml.state`), or none for
+  /// The outline a built-in library's kind is built on (`rounded` for `uml:state`), or none for
   /// any other kind; a library on disk only the host knows.
   [[nodiscard]] std::optional<std::string> library_kind_outline(std::string_view kind) const {
     const std::string library = builtin_library_of(kind);
     if (library.empty()) return std::nullopt;
     const Json* bundle = library::builtin_bundle(library);
     const Json* kinds = bundle ? bundle->get("kinds") : nullptr;
-    const Json* own = kinds && kinds->is_object() ? kinds->get(kind.substr(kind.find('.') + 1)) : nullptr;
+    const Json* own = kinds && kinds->is_object() ? kinds->get(kind.substr(kind.find(':') + 1)) : nullptr;
     const Json* base = own && own->is_object() ? own->get("base") : nullptr;
     if (!base || !base->is_string()) return std::nullopt;
     return base->as_string();
   }
 
-  /// A built-in library's kind as an element's kind comes down to it (`bpmn.lane`, also for
-  /// `kind team = bpmn.lane`): its library, its id there and its manifest entry; nothing for any
+  /// A built-in library's kind as an element's kind comes down to it (`bpmn:lane`, also for
+  /// `kind team = bpmn:lane`): its library, its id there and its manifest entry; nothing for any
   /// other kind.
   struct LibraryKind {
     std::string library;
@@ -2811,7 +2915,7 @@ class Lowering {
   };
   [[nodiscard]] std::optional<LibraryKind> library_kind(std::string_view kind) const {
     const std::string root = relationship_kind_root(result_.model.kinds, kind);
-    const auto dot = root.find('.');
+    const auto dot = root.find(':');
     if (dot == std::string::npos) return std::nullopt;
     std::string library = builtin_library_of(root);
     if (library.empty()) return std::nullopt;
@@ -2902,8 +3006,8 @@ class Lowering {
         if (const Owns* owns = owns_of(*parent); owns && !owns_kind(*owns, element)) {
           std::string listed;
           for (const Json& k : owns->list->as_array())
-            if (k.is_string()) listed += (listed.empty() ? "" : ", ") + owns->kind.alias + "." + k.as_string();
-          const std::string root = owns->kind.alias + "." + owns->kind.id;
+            if (k.is_string()) listed += (listed.empty() ? "" : ", ") + owns->kind.alias + ':' + k.as_string();
+          const std::string root = owns->kind.alias + ':' + owns->kind.id;
           const std::string what = parent->kind == root ? root : parent->kind + " (a " + root + ")";
           // Where it goes instead: the nearest element above that may own it, and the group's
           // name as it resolves from there.
@@ -3044,7 +3148,7 @@ class Lowering {
       const std::string& kind = *result_.model.styles[side.rule].kind;
       const Element* e = in_use.contains(kind) ? nullptr : result_.model.elements.find(kind);
       if (e ? is_port(e->kind) : is_port(kind)) continue;
-      if (!e && !known_kind(split_dots(kind), kind)) continue;  // an unknown selector, reported already
+      if (!e && !known_kind(kind)) continue;  // an unknown selector, reported already
       // The example names one of the element's own ports when it has one.
       std::string port = e ? kind + ".http" : "api.http";
       if (e)
@@ -3126,7 +3230,7 @@ class Lowering {
   /// Warns about a selector's kind that is not built in, declared or on any element: a library's
   /// whose alias is not used, or a likely misspelling.
   void unknown_selector_kind(const std::string& kind, Span at, const std::vector<std::string>& kinds) {
-    if (auto dot = kind.find('.'); dot != std::string::npos) {
+    if (auto dot = kind.find(':'); dot != std::string::npos) {
       if (!result_.source_map.libraries.count(kind.substr(0, dot)))
         report(Severity::Warning, at, "No library is used as \"" + kind.substr(0, dot) + "\"; add `use` for it");
       return;
@@ -3146,7 +3250,7 @@ class Lowering {
       port_kinds_for_ = model().kinds.size();
     }
     if (auto it = port_kinds_.find(kind); it != port_kinds_.end()) return it->second;
-    if (!find_kind(model().kinds, kind) && kind.find('.') == std::string::npos)
+    if (!find_kind(model().kinds, kind) && kind.find(':') == std::string::npos)
       return port_kinds_.emplace(kind, false).first->second;
     if (!kind_bases_) kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
     return port_kinds_.emplace(kind, is_port_kind(model().kinds, kind, *kind_bases_)).first->second;
@@ -3312,7 +3416,7 @@ class Lowering {
     const Node* navigable = nullptr;
   };
 
-  /// A line's end that contradicts what its kind presets (`-[uml.composes]-> … source shared`):
+  /// A line's end that contradicts what its kind presets (`-[uml:composes]-> … source shared`):
   /// the line's own fact wins, with a warning that points at the kind that says it.
   void check_against_preset(const Relationship& r, const EndClauses& source_clause, const EndClauses& target_clause,
                             Span at) {
@@ -3325,7 +3429,7 @@ class Lowering {
       found = kind_ends_
                   .emplace(*r.kind, library.empty() ? std::nullopt
                                                     : library::builtin_relationship_ends(
-                                                          library, std::string_view(root).substr(root.find('.') + 1)))
+                                                          library, std::string_view(root).substr(root.find(':') + 1)))
                   .first;
     }
     if (!found->second) return;
@@ -3390,6 +3494,12 @@ class Lowering {
     if (names.size() < 2 || !arrow_node) return true;
     std::vector<Endpoint> ends;
     for (const Node* end : {names[0], names[1]}) {
+      if (library_spelled(*end) || dotted_library_names_.contains(end->from)) {
+        // The old spelling (`uml.class`) is reported once, as such.
+        if (!dotted_library_names_.contains(end->from)) report(Severity::Error, span(*end), not_an_element(*end));
+        if (!ends.empty()) referenced(*names[0], ends[0]);
+        return true;
+      }
       auto path = *qualified(end);
       auto found = resolve(path, scope);
       if (!found && path.size() == 1 && names_a_line(path[0])) {
@@ -3405,7 +3515,7 @@ class Lowering {
         found = std::move(line);
       }
       if (!found) {
-        report(Severity::Error, span(*end), unknown_element(join(path, "."), true, true));
+        report(Severity::Error, span(*end), unknown_element(written(*end), true, true));
         // The end that resolved is still a reference, so a rename of it reaches this line.
         if (!ends.empty()) referenced(*names[0], ends[0]);
         return true;
@@ -3425,7 +3535,7 @@ class Lowering {
     } else if (arrow == "->>") {
       r.kind = std::string(kAsyncKind);
     } else if (const Node* kind = arrow_node->child(NodeType::QualifiedName)) {
-      r.kind = std::string(text(*kind));
+      r.kind = written(*kind);
       check_relationship_kind(*r.kind, span(*kind), false);
     }
     r.bidirectional = arrow == "<->" || arrow == "<-[";
@@ -3668,7 +3778,7 @@ class Lowering {
   /// An alias no `use` names is not such a library: nothing declares its kinds (lowering warns).
   [[nodiscard]] bool unknown_library(std::span<const std::string> lineage) const {
     for (const auto& kind : lineage)
-      if (auto dot = kind.find('.'); dot != std::string::npos) {
+      if (auto dot = kind.find(':'); dot != std::string::npos) {
         const std::string_view alias = std::string_view(kind).substr(0, dot);
         const auto& uses = result_.model.libraries;
         const bool used = (options_.libraries && options_.libraries(alias)) ||
@@ -3821,7 +3931,7 @@ class Lowering {
         Fact* f = find_fact(*facts, n);
         if (!f || f->value_kind == FactValueKind::Text || index >= f->values.size()) continue;
         auto path = qualified(value);
-        auto found = path ? resolve(*path, p.scope) : std::nullopt;
+        auto found = path && !library_spelled(*value) ? resolve(*path, p.scope) : std::nullopt;
         if (!found) continue;  // stays a word, which fact_problems reports
         referenced(*value, *found);
         f->values[index] = found->element;
@@ -3910,7 +4020,7 @@ class Lowering {
     const FactSpec* spec = find_fact_spec(specs, key);
     if (!spec) return;
     const std::string value = unquote(text(*strings[1]));
-    const bool word = spec->type != FactType::Text && is_dotted_name(value);
+    const bool word = spec->type != FactType::Text && is_word_name(value);
     report(Severity::Warning, span(c),
            "\"" + key + "\" is a fact of its kind: write it as a clause, " + key + " " + (word ? value : quote(value)));
   }
@@ -4024,7 +4134,8 @@ class Lowering {
     if (const Node* scope_node = node.child(NodeType::QualifiedName)) {
       // `view … of login`: a scenario's view, else a view of an element's children.
       if (!model().scenarios.empty()) {
-        if (auto path = qualified(scope_node)) scenario = model().scenarios.find(join(*path, "."));
+        if (auto path = qualified(scope_node); path && !library_spelled(*scope_node))
+          scenario = model().scenarios.find(join(*path, "."));
       }
       if (scenario) {
         // Its path names the elements it is declared in, so renaming one rewrites it.
@@ -4121,7 +4232,8 @@ class Lowering {
         case NodeType::Autonumber: autonumber = &item; break;
         case NodeType::ViewNote:
         case NodeType::ViewText:
-        case NodeType::ViewBox: {
+        case NodeType::ViewBox:
+        case NodeType::ViewLegend: {
           if (auto d = decoration(item, scope)) {
             if (d->name) {
               bool taken = false;
@@ -4184,27 +4296,58 @@ class Lowering {
       else
         report(Severity::Warning, span(*autonumber), "`autonumber` numbers the messages of a scenario's view only");
     }
+    std::optional<Span> on_boxes;  // where the view names the scenario it draws on the boxes
     if (scenario) {
-      // Steps are drawn by the sequence layout: a scenario's view with no `layout` gets it.
+      // A scenario's view with no `layout` is a sequence diagram; with a box layout it draws the
+      // messages as numbered lines between the participants' boxes, always numbered.
       const Node* of = node.child(NodeType::QualifiedName);
       if (!src.layout) view.layout.algorithm = "sequence";
-      if (view.layout.algorithm != "sequence")
-        report(Severity::Warning, span(*of),
-               "A scenario's steps are drawn only by `layout sequence`; this view uses " + view.layout.algorithm);
-      else
+      if (view.layout.algorithm == "sequence") {
         excluded_participants(view, *scenario, *of);
+      } else {
+        if (autonumber)
+          report(Severity::Warning, span(*autonumber),
+                 "`autonumber` numbers a sequence's messages; a box layout always numbers them");
+        on_boxes = span(*of);
+      }
     }
     if (scope_id) check_scope_has_children(view, *node.child(NodeType::QualifiedName));
     check_idle_selectors(view, src);
-    check_routes_of_connectors(view, src);
+    if (!on_boxes) check_routes_of_connectors(view, src);
     if (apply(op::AddView{std::move(view)}, span(*name_node))) {
       src.decl = span(node);
       src.name = span(*name_node);
       src.body = span(*body);
-      check_connectors_drawn(id, src);
+      if (on_boxes)
+        check_scenario_on_boxes(id, src, *on_boxes);
+      else
+        check_connectors_drawn(id, src);
       result_.source_map.views[id] = std::move(src);
     }
     connector_labels_.clear();
+  }
+
+  /// Warns about what a view that draws its scenario on the boxes does not draw: each message with
+  /// an end the view does not draw, at all (`at` is the scenario's name after `of`), and each
+  /// `connector` and `route`, since the view draws the messages, not the model's lines.
+  void check_scenario_on_boxes(const std::string& view_id, const ViewSource& src, const Span& at) {
+    const View* view = model().views.find(view_id);
+    const Scenario* scenario = view && view->scenario ? model().scenarios.find(*view->scenario) : nullptr;
+    if (!scenario) return;
+    for (std::size_t i = 0; i < view->hints.size() && i < src.hints.size(); ++i) {
+      const bool connector = std::holds_alternative<ConnectorHint>(view->hints[i]);
+      if (connector || std::holds_alternative<RouteHint>(view->hints[i]))
+        report(Severity::Warning, src.hints[i],
+               std::string("A scenario drawn on the boxes draws its messages, not lines, so this ") +
+                   (connector ? "connector" : "route") + " draws nothing");
+    }
+    if (!kind_bases_) kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
+    const ScenarioLines drawn = scenario_message_lines(model(), view_members(model(), *view, *kind_bases_), *scenario);
+    for (const auto& u : drawn.undrawn)
+      report(Severity::Warning, at,
+             "Message " + u.number + (u.message->label ? " " + quote(*u.message->label) : std::string()) + " (from " +
+                 u.message->from + " to " + u.message->to + ") has no line: the view draws neither \"" + u.end +
+                 "\" nor anything round it");
   }
 
   /// Warns about a `route` for a line the view draws as connectors: the line has no route of its
@@ -4314,20 +4457,28 @@ class Lowering {
   std::optional<std::string> element_or_kind(const Node& node, const std::vector<std::string>& scope) {
     auto path = qualified(&node);
     if (!path || path->empty()) return std::nullopt;
-    if (auto found = resolve(*path, scope); found) {
+    if (auto found = library_spelled(node) ? std::nullopt : resolve(*path, scope); found) {
       referenced(node, *found);
       return found->element;
     }
-    std::string kind = join(*path, ".");
-    if (known_kind(*path, kind)) return make_selector({kind, std::nullopt});
+    std::string kind = written(node);
+    if (known_kind(kind)) return make_selector({kind, std::nullopt});
+    if (library_spelled(node)) {
+      // An element's id written with a colon.
+      if (resolve(*path, scope)) return resolve_element(node, scope);  // reports it
+      // A library's kind, as in a style block: its library is not used.
+      report(Severity::Warning, span(node),
+             "No library is used as \"" + kind.substr(0, kind.find(':')) + "\"; add `use` for it");
+      return make_selector({kind, std::nullopt});
+    }
     return resolve_element(node, scope);  // reports it
   }
 
   /// Whether a selector's kind can pick anything: built in, a used library's, or some element's.
-  /// `kind` is `path` joined with dots.
-  [[nodiscard]] bool known_kind(const std::vector<std::string>& path, const std::string& kind) {
-    if (path.size() == 1 ? is_builtin_kind(kind) || find_kind(result_.model.kinds, kind)
-                         : path.size() == 2 && result_.source_map.libraries.count(path[0]))
+  [[nodiscard]] bool known_kind(const std::string& kind) {
+    const auto colon = kind.find(':');
+    if (colon != std::string::npos ? used_alias(std::string_view(kind).substr(0, colon))
+                                   : is_builtin_kind(kind) || find_kind(result_.model.kinds, kind))
       return true;
     return index().kinds.contains(kind);
   }
@@ -4338,8 +4489,8 @@ class Lowering {
     KindSelector selector;
     const Node* kind_node = node.child(NodeType::QualifiedName);
     if (auto path = qualified(kind_node); path && !path->empty()) {
-      selector.kind = join(*path, ".");
-      if (!known_kind(*path, *selector.kind)) {
+      selector.kind = written(*kind_node);
+      if (!known_kind(*selector.kind)) {
         std::string message;
         if (auto found = resolve(*path, scope); found)
           message = "\"" + *selector.kind + "\" is an element; before `tag` a selector takes a kind, such as container";
@@ -4482,11 +4633,12 @@ class Lowering {
     // Whether a warning about the selector's kind says something new.
     auto worth_checking = [&](const KindSelector& by) {
       if (!by.kind) return true;
-      auto path = split_dots(*by.kind);
-      if (!known_kind(path, *by.kind)) return false;  // reported where it was read
-      if (path.size() == 1) return true;
+      if (!known_kind(*by.kind)) return false;  // reported where it was read
+      const auto colon = by.kind->find(':');
+      if (colon == std::string::npos) return true;
       if (!uses) return false;
-      auto use = std::find_if(uses->begin(), uses->end(), [&](const LibraryUse& u) { return u.alias == path[0]; });
+      const std::string_view alias = std::string_view(*by.kind).substr(0, colon);
+      auto use = std::find_if(uses->begin(), uses->end(), [&](const LibraryUse& u) { return u.alias == alias; });
       return use != uses->end() && library::builtin_bundle(use->name);
     };
     // `idle` holds each idle occurrence, in the order of the view's lists, as `src.selectors` does.
@@ -4502,12 +4654,12 @@ class Lowering {
       if (!by) continue;
       // A kind a built-in library renamed: the selector names the kind alone, without its facts.
       if (by->kind && uses) {
-        const auto dot = by->kind->find('.');
+        const auto dot = by->kind->find(':');
         const std::string_view alias = std::string_view(*by->kind).substr(0, dot == std::string::npos ? 0 : dot);
         auto use = std::find_if(uses->begin(), uses->end(), [&](const LibraryUse& u) { return u.alias == alias; });
         const Json* bundle = use != uses->end() ? library::builtin_bundle(use->name) : nullptr;
         if (auto now = bundle ? library::renamed_kind_only(*bundle, std::string_view(*by->kind).substr(dot + 1), alias,
-                                                           "a view selector")
+                                                           "a view selector", true)
                               : std::nullopt) {
           report(Severity::Error, sel.span, "\"" + *by->kind + "\" was renamed: write " + *now);
           continue;
@@ -4876,26 +5028,34 @@ class Lowering {
   void named_after_element(const Node& item, const Decoration& d, const std::vector<std::string>& scope) {
     auto found = resolve({*d.name}, scope);
     if (!found) return;
-    const char* what = d.kind == DecorationKind::Note ? "note" : d.kind == DecorationKind::Text ? "text" : "box";
+    const std::string what(decoration_word(d.kind));
     std::string message = "\"" + *d.name + "\" names this " + what + " and is also an element's id";
     const bool anchored = item.child(NodeType::Placement) || item.child(NodeType::Around) ||
                           item.child(NodeType::Coord);
-    if (!anchored && d.kind != DecorationKind::Box)
-      message += ": to attach the " + std::string(what) + " to the element, write " + what + " " + quote(*d.text) +
+    if (!anchored && d.kind == DecorationKind::Legend)
+      message += ": to place the legend by the element, write legend below " + *d.name;
+    else if (!anchored && d.kind != DecorationKind::Box)
+      message += ": to attach the " + what + " to the element, write " + what + " " + quote(*d.text) +
                  " below " + *d.name;
     else
-      message += ": give the " + std::string(what) + " another name";
+      message += ": give the " + what + " another name";
     report(Severity::Warning, span(*item.child(NodeType::Name)), message);
   }
 
   std::optional<Decoration> decoration(const Node& item, const std::vector<std::string>& scope) {
     Decoration d;
-    d.kind = item.type == NodeType::ViewNote   ? DecorationKind::Note
-             : item.type == NodeType::ViewText ? DecorationKind::Text
-                                               : DecorationKind::Box;
+    d.kind = item.type == NodeType::ViewNote     ? DecorationKind::Note
+             : item.type == NodeType::ViewText   ? DecorationKind::Text
+             : item.type == NodeType::ViewLegend ? DecorationKind::Legend
+                                                 : DecorationKind::Box;
     if (const Node* n = item.child(NodeType::Name)) d.name = std::string(text(*n));
-    if (const Node* l = item.child(NodeType::Label)) d.text = unquote(text(*l));
-    if (d.kind != DecorationKind::Box && !d.text) return std::nullopt;
+    if (const Node* l = item.child(NodeType::Label)) {
+      if (d.kind == DecorationKind::Legend)
+        report(Severity::Error, span(*l), "A legend has no text: it lists what the view draws");
+      else
+        d.text = unquote(text(*l));
+    }
+    if ((d.kind == DecorationKind::Note || d.kind == DecorationKind::Text) && !d.text) return std::nullopt;
     if (d.name) named_after_element(item, d, scope);
     if (const Node* placement = item.child(NodeType::Placement)) {
       const Node* ref = item.child(NodeType::QualifiedName);
@@ -4930,14 +5090,14 @@ class Lowering {
     }
     if (d.kind == DecorationKind::Box && d.around.empty() && !(d.at && d.width)) return std::nullopt;
     const Node* body = item.child(NodeType::StyleBody);
+    const auto& keys = d.kind == DecorationKind::Legend ? legend_style_keys() : decoration_style_keys();
     if (const Node* st = item.child(NodeType::StyleProp)) {
       if (body)
         report(Severity::Error, span(*st), "A decoration's look is its block: delete the style string");
       else if (const Node* value = st->child(NodeType::String))
-        look_string_on_decoration(*st, *value);
+        look_string_on_decoration(*st, *value, keys, d.kind == DecorationKind::Legend);
     }
     if (body) {
-      const auto& keys = decoration_style_keys();
       Style look;
       for (const Node* decl : body->all(NodeType::StyleDecl)) {
         const Node* key = decl->child(NodeType::Name);
@@ -4947,12 +5107,16 @@ class Lowering {
         // Unlike a style block's, a decoration's keys come from no import: one it does not draw is
         // a mistake, and is left out.
         if (std::find(keys.begin(), keys.end(), k) == keys.end()) {
-          const std::string what = "A note, text or box does not draw \"" + k + "\"";
+          const std::string what = (d.kind == DecorationKind::Legend ? "A legend" : "A note, text or box") +
+                                   std::string(" does not draw \"") + k + "\"";
           if (ascii_iequals(k, "text")) {
             report(Severity::Warning, span(*key), what + ": the key is fontColor");
-          } else if (ascii_iequals(k, "weight")) {
+          } else if (ascii_iequals(k, "weight") && d.kind != DecorationKind::Legend) {
             report(Severity::Warning, span(*key), what + ": the key is bold");
-          } else if (auto synonym = style_key_synonym(k)) {
+          } else if (auto synonym = style_key_synonym(k);
+                     synonym && !(d.kind == DecorationKind::Legend &&
+                                  (ascii_iequals(k, "weight") || ascii_iequals(k, "fontWeight")))) {
+            // A legend draws no bold, so a weight's synonyms say nothing it takes.
             report(Severity::Warning, span(*key), what + ": the key is " + std::string(*synonym));
           } else {
             auto near = closest(k, keys);
@@ -4962,6 +5126,19 @@ class Lowering {
           continue;
         }
         check_block_entry(k, *value, span(*key), *decl);
+        // A legend reads a fontStyle for its italic alone, and keeps no fontStyle.
+        if (k == "fontStyle" && d.kind == DecorationKind::Legend) {
+          Style split;
+          if (!split_font_style(*value, split)) continue;  // check_block_entry has said why
+          const bool italic = split.find("italic") != nullptr;
+          const bool more = split.find("bold") || (split.find("fontStyle") && *split.find("fontStyle") != "0");
+          if (italic) look.set("italic", "1");
+          report(Severity::Warning, span(*key),
+                 italic ? std::string(more ? "A legend draws only the italic of a fontStyle: write italic true"
+                                           : "On a decoration, italic is a key of its own: write italic true")
+                        : "A legend draws only the italic of a fontStyle: delete it");
+          continue;
+        }
         // Bold and italic are keys of their own on a decoration: fontStyle keeps only the rest.
         if (k == "fontStyle") {
           Style split;
@@ -5049,6 +5226,11 @@ class Lowering {
     if (index_node) ref->number = span(*index_node);
     std::vector<Endpoint> ends;
     for (const Node* end : {names[0], names[1]}) {
+      if (library_spelled(*end) || dotted_library_names_.contains(end->from)) {
+        // The old spelling (`uml.class`) is reported once, as such.
+        if (!dotted_library_names_.contains(end->from)) report(Severity::Error, span(*end), not_an_element(*end));
+        return std::nullopt;
+      }
       auto path = *qualified(end);
       auto found = resolve(path, scope);
       if (!found && path.size() == 1 && model().relationships.contains(path[0])) {
@@ -5058,7 +5240,7 @@ class Lowering {
         found = std::move(line);
       }
       if (!found) {
-        report(Severity::Error, span(*end), unknown_element(join(path, ".")));
+        report(Severity::Error, span(*end), unknown_element(written(*end)));
         return std::nullopt;
       }
       referenced(*end, *found);
@@ -5240,6 +5422,9 @@ class Lowering {
   std::optional<std::unordered_map<std::string_view, std::vector<const Element*>>> children_;
   std::vector<const Element*> all_elements_;
   std::optional<KindBaseResolver> kind_bases_;
+  /// Where a name that can only be a library's is written with a dot (`-[nolib.x]->`), the old
+  /// spelling: dotted_library_names reported it, and written reads it with a colon.
+  std::set<std::uint32_t> dotted_library_names_;
   /// is_port's answers, for as many declared kinds as there were.
   std::unordered_map<std::string, bool, StringHash, std::equal_to<>> port_kinds_;
   std::size_t port_kinds_for_ = 0;
@@ -5317,7 +5502,7 @@ std::optional<std::string> missing_equals_message(std::string_view source, const
   value.remove_prefix(std::min(value.find_first_not_of(" \t"), value.size()));
   if (value.empty() || value.front() == '"') return std::nullopt;
   // Ids are never kind names, so a kind cannot be a fact's value here.
-  const std::size_t dot = value.find('.');
+  const std::size_t dot = value.find(':');
   const bool kind =
       (in_use ? is_kind_name(model, value, *in_use) : is_kind_name(model, value)) ||
       (dot != std::string_view::npos && model.libraries &&

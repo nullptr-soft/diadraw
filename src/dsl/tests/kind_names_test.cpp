@@ -111,15 +111,15 @@ view no_stores { include * exclude store }
 TEST(KindNames, ALibraryKindIsBuiltOnTheKindItNames) {
   auto r = parse(R"(use "bpmn@^1" as bpmn
 model {
-  a = bpmn.task "A"
-  b = bpmn.usertask "B"
-  c = bpmn.start "C"
+  a = bpmn:task "A"
+  b = bpmn:usertask "B"
+  c = bpmn:start "C"
 }
-view tasks { include bpmn.task }
+view tasks { include bpmn:task }
 )");
   const KindBaseResolver bases = library::builtin_kind_bases(r.model.libraries);
-  EXPECT_EQ(kind_lineage(r.model.kinds, "bpmn.usertask", bases), (Ids{"bpmn.usertask", "bpmn.task"}));
-  EXPECT_EQ(kind_lineage(r.model.kinds, "bpmn.start", bases), (Ids{"bpmn.start", "bpmn.event"}));
+  EXPECT_EQ(kind_lineage(r.model.kinds, "bpmn:usertask", bases), (Ids{"bpmn:usertask", "bpmn:task"}));
+  EXPECT_EQ(kind_lineage(r.model.kinds, "bpmn:start", bases), (Ids{"bpmn:start", "bpmn:event"}));
   EXPECT_EQ(shown(r.model, "tasks", bases), (Ids{"a", "b"}));
   // Without the libraries only the kind as written is known.
   EXPECT_EQ(shown(r.model, "tasks"), (Ids{"a"}));
@@ -237,8 +237,8 @@ view v { include * layout fixed pin db at 0, 0 size 100, 60 pin web at 200, 0 si
 TEST(KindNames, TheBpmnExportReadsTheKindALibraryKindIsBuiltOn) {
   auto r = parse(R"(use "bpmn@^1" as bpmn
 model {
-  shop = bpmn.pool "Shop" {
-    check = bpmn.servicetask "Check"
+  shop = bpmn:pool "Shop" {
+    check = bpmn:servicetask "Check"
   }
 }
 view v { layout fixed pin shop at 0, 0 size 600, 200 pin shop.check at 100, 50 size 110, 60 }
@@ -250,10 +250,10 @@ view v { layout fixed pin shop at 0, 0 size 600, 200 pin shop.check at 100, 50 s
 
 TEST(KindNames, TheBpmnExportReadsTheKindADeclaredKindIsBuiltOn) {
   auto r = parse(R"(use "bpmn@^1" as bpmn
-kind review = bpmn.usertask { }
-style bpmn.task { shape hexagon }
+kind review = bpmn:usertask { }
+style bpmn:task { shape hexagon }
 model {
-  shop = bpmn.pool "Shop" {
+  shop = bpmn:pool "Shop" {
     check = review "Check"
   }
 }

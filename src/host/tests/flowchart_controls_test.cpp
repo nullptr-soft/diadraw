@@ -11,6 +11,7 @@
 
 using namespace dd;
 using namespace dd::host;
+using dd::host::test::add_group;
 using dd::host::test::applied;
 
 namespace {
@@ -44,13 +45,12 @@ TEST(FlowchartControls, AddOffersTheBuiltInKindsThenTheFlowchartKindsByCategory)
   // category's kinds stay together.
   auto first = std::find_if(all.begin(), all.end(), [](const AddChoice& c) { return !c.group.empty(); });
   EXPECT_TRUE(std::all_of(all.begin(), first, [](const AddChoice& c) { return c.group.empty(); }));
-  auto last = std::find_if(first, all.end(), [](const AddChoice& c) { return c.group != "Flowchart"; });
-  EXPECT_EQ(last - first, 27);
-  EXPECT_TRUE(std::none_of(last, all.end(), [](const AddChoice& c) { return c.group == "Flowchart"; }));
-  std::vector<std::string> sections;
-  for (auto it = first; it != last; ++it)
-    if (sections.empty() || sections.back() != it->section) sections.push_back(it->section);
-  EXPECT_EQ(sections, (std::vector<std::string>{"Operations", "Data and media", "Flow control", "Annotation"}));
+  auto flowchart = add_group("Flowchart");
+  ASSERT_FALSE(flowchart.entries.empty());
+  EXPECT_EQ(flowchart.entries.front(), &*first);
+  EXPECT_EQ(flowchart.entries.size(), 27u);
+  EXPECT_TRUE(flowchart.together);
+  EXPECT_EQ(flowchart.sections, (std::vector<std::string>{"Operations", "Data and media", "Flow control", "Annotation"}));
 }
 
 TEST(FlowchartControls, AddingAFlowchartKindAddsTheUseLineInTheSameChange) {
@@ -62,15 +62,15 @@ TEST(FlowchartControls, AddingAFlowchartKindAddsTheUseLineInTheSameChange) {
   std::string text = applied(doc, source, change);
   EXPECT_EQ(created, "loop1");
   EXPECT_NE(text.find("use \"flowchart@^1\" as fc"), std::string::npos) << text;
-  EXPECT_NE(text.find("loop1 = fc.loop"), std::string::npos) << text;
+  EXPECT_NE(text.find("loop1 = fc:loop"), std::string::npos) << text;
   const Element* loop = doc.session().model().elements.find("loop1");
   ASSERT_NE(loop, nullptr);
-  EXPECT_EQ(loop->kind, "fc.loop");
+  EXPECT_EQ(loop->kind, "fc:loop");
   // The next one reuses the `use`.
   text = applied(doc, text, doc.add("flowchart:document", &created));
   EXPECT_EQ(created, "document1");
   EXPECT_EQ(doc.session().model().libraries->size(), 1u);
-  EXPECT_EQ(doc.session().model().elements.find("document1")->kind, "fc.document");
+  EXPECT_EQ(doc.session().model().elements.find("document1")->kind, "fc:document");
 }
 
 TEST(FlowchartControls, AddingUsesTheDocumentsAliasOrAFreeOne) {
@@ -81,7 +81,7 @@ TEST(FlowchartControls, AddingUsesTheDocumentsAliasOrAFreeOne) {
     doc.refresh();
     std::string created;
     applied(doc, source, doc.add("flowchart:predefined", &created));
-    EXPECT_EQ(doc.session().model().elements.find(created)->kind, "f.predefined");
+    EXPECT_EQ(doc.session().model().elements.find(created)->kind, "f:predefined");
     EXPECT_EQ(doc.session().model().libraries->size(), 1u);
   }
   // `fc` names an element (at any depth), so the new `use` is `fc2`.
@@ -92,13 +92,13 @@ TEST(FlowchartControls, AddingUsesTheDocumentsAliasOrAFreeOne) {
     std::string created;
     std::string text = applied(doc, source, doc.add("flowchart:comment", &created));
     EXPECT_NE(text.find("as fc2"), std::string::npos) << text;
-    EXPECT_EQ(doc.session().model().elements.find(created)->kind, "fc2.comment");
+    EXPECT_EQ(doc.session().model().elements.find(created)->kind, "fc2:comment");
   }
 }
 
 TEST(FlowchartControls, AddingInAViewOfALoopPutsTheStepInIt) {
   const std::string source =
-      "use \"flowchart@^1\" as fc\n\nmodel {\n  each = fc.loop \"Each record\"\n}\n\nview body of each {\n  include *\n}\n";
+      "use \"flowchart@^1\" as fc\n\nmodel {\n  each = fc:loop \"Each record\"\n}\n\nview body of each {\n  include *\n}\n";
   Document doc(source, "test.draw");
   doc.refresh();
   ASSERT_EQ(doc.view(), "body");
@@ -118,7 +118,7 @@ TEST(FlowchartControls, AddingAnUnknownLibraryKindIsAnError) {
 
 TEST(FlowchartControls, OpenInsideShowsTheViewOfTheElement) {
   const std::string source =
-      "use \"flowchart@^1\" as fc\n\nmodel {\n  post = fc.predefined \"Post\" {\n    check = decision \"OK?\"\n  "
+      "use \"flowchart@^1\" as fc\n\nmodel {\n  post = fc:predefined \"Post\" {\n    check = decision \"OK?\"\n  "
       "}\n}\n\nview main {\n  include *\n}\n\nview subroutine of post {\n  include *\n}\n";
   Document doc(source, "test.draw");
   doc.refresh();
@@ -133,7 +133,7 @@ TEST(FlowchartControls, OpenInsideShowsTheViewOfTheElement) {
 
 TEST(FlowchartControls, OpenInsideAddsAViewNamedAfterTheElement) {
   const std::string source =
-      "use \"flowchart@^1\" as fc\n\nmodel {\n  each = fc.loop \"Each\"\n}\n\nview each {\n  include *\n}\n";
+      "use \"flowchart@^1\" as fc\n\nmodel {\n  each = fc:loop \"Each\"\n}\n\nview each {\n  include *\n}\n";
   Document doc(source, "test.draw");
   doc.refresh();
   std::string opened;
@@ -161,15 +161,15 @@ TEST(FlowchartControls, OpenInsideWritesOutTheImpliedView) {
 
 TEST(FlowchartControls, ALineToACommentAttachesIt) {
   const std::string source =
-      "use \"flowchart@^1\" as f\n\nmodel {\n  note = f.comment \"Runs nightly\"\n  step = process \"Step\"\n  other "
+      "use \"flowchart@^1\" as f\n\nmodel {\n  note = f:comment \"Runs nightly\"\n  step = process \"Step\"\n  other "
       "= process \"Other\"\n}\n";
   Document doc(source, "test.draw");
   doc.refresh();
   std::string text = applied(doc, source, doc.connect("note", "step"));
-  EXPECT_NE(text.find("note -[f.annotates]-> step"), std::string::npos) << text;
+  EXPECT_NE(text.find("note -[f:annotates]-> step"), std::string::npos) << text;
   // Drawn the other way, it still runs from the comment.
   text = applied(doc, text, doc.connect("other", "note"));
-  EXPECT_NE(text.find("note -[f.annotates]-> other"), std::string::npos) << text;
+  EXPECT_NE(text.find("note -[f:annotates]-> other"), std::string::npos) << text;
   // Other lines stay plain.
   text = applied(doc, text, doc.connect("step", "other"));
   EXPECT_NE(text.find("step -> other"), std::string::npos) << text;
@@ -209,16 +209,16 @@ TEST(FlowchartControls, ANewUseSkipsAliasesOtherLibrariesAndScenariosHave) {
   std::string created;
   std::string text = applied(doc, source, doc.add("flowchart:delay", &created));
   EXPECT_NE(text.find("use \"flowchart@^1\" as fc3"), std::string::npos) << text;
-  EXPECT_EQ(doc.session().model().elements.find(created)->kind, "fc3.delay");
+  EXPECT_EQ(doc.session().model().elements.find(created)->kind, "fc3:delay");
 }
 
 TEST(FlowchartControls, ALineBetweenTwoCommentsRunsFromWhereItWasDrawn) {
   const std::string source =
-      "use \"flowchart@^1\" as fc\n\nmodel {\n  one = fc.comment \"One\"\n  two = fc.comment \"Two\"\n}\n";
+      "use \"flowchart@^1\" as fc\n\nmodel {\n  one = fc:comment \"One\"\n  two = fc:comment \"Two\"\n}\n";
   Document doc(source, "test.draw");
   doc.refresh();
   std::string text = applied(doc, source, doc.connect("two", "one"));
-  EXPECT_NE(text.find("two -[fc.annotates]-> one"), std::string::npos) << text;
+  EXPECT_NE(text.find("two -[fc:annotates]-> one"), std::string::npos) << text;
 }
 
 TEST(FlowchartControls, ANewUseSkipsADeclaredKind) {
@@ -228,7 +228,7 @@ TEST(FlowchartControls, ANewUseSkipsADeclaredKind) {
   std::string created;
   std::string text = applied(doc, source, doc.add("flowchart:delay", &created));
   EXPECT_NE(text.find("use \"flowchart@^1\" as fc2"), std::string::npos) << text;
-  EXPECT_EQ(doc.session().model().elements.find(created)->kind, "fc2.delay");
+  EXPECT_EQ(doc.session().model().elements.find(created)->kind, "fc2:delay");
 }
 
 TEST(FlowchartControls, ANewUseSkipsANamedLinesName) {
@@ -246,22 +246,22 @@ TEST(FlowchartControls, ANewUseSkipsANamedLinesName) {
 
 TEST(FlowchartControls, ALineToAKindBuiltOnACommentAttachesIt) {
   const std::string source =
-      "use \"flowchart@^1\" as fc\n\nkind remark = fc.comment {\n}\n\nmodel {\n  r = remark \"R\"\n  s = process "
+      "use \"flowchart@^1\" as fc\n\nkind remark = fc:comment {\n}\n\nmodel {\n  r = remark \"R\"\n  s = process "
       "\"S\"\n}\n";
   Document doc(source, "test.draw");
   doc.refresh();
   std::string text = applied(doc, source, doc.connect("s", "r"));
-  EXPECT_NE(text.find("r -[fc.annotates]-> s"), std::string::npos) << text;
+  EXPECT_NE(text.find("r -[fc:annotates]-> s"), std::string::npos) << text;
 }
 
 TEST(FlowchartControls, AKindChainDownToACommentAttachesItAndACycleDoesNot) {
   const std::string source =
-      "use \"flowchart@^1\" as fc\n\nkind remark = fc.comment {\n}\n\nkind aside = remark {\n}\n\nkind a = b {\n}\n\nkind "
+      "use \"flowchart@^1\" as fc\n\nkind remark = fc:comment {\n}\n\nkind aside = remark {\n}\n\nkind a = b {\n}\n\nkind "
       "b = a {\n}\n\nmodel {\n  x = aside \"X\"\n  y = process \"Y\"\n  z = a \"Z\"\n}\n";
   Document doc(source, "test.draw");
   doc.refresh();
   std::string text = applied(doc, source, doc.connect("y", "x"));
-  EXPECT_NE(text.find("x -[fc.annotates]-> y"), std::string::npos) << text;
+  EXPECT_NE(text.find("x -[fc:annotates]-> y"), std::string::npos) << text;
   text = applied(doc, text, doc.connect("y", "z"));
   EXPECT_NE(text.find("y -> z"), std::string::npos) << text;
 }

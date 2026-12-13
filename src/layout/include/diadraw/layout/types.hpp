@@ -202,6 +202,9 @@ struct LayoutEdge {
 /// attributes) are drawn in its box, one under the other, and are not laid out as nodes.
 inline constexpr double kTableHeader = 30;
 inline constexpr double kRowHeight = 22;
+/// The room under a table's last row, so the row does not sit on the box's bottom edge. Part of a
+/// table's least height in layout; the renderer draws no band for it.
+inline constexpr double kTableFooter = 6;
 /// How far a row's own rows (a composite attribute's parts) are set in from it.
 inline constexpr double kRowIndent = 14;
 /// How far a line written on a row leaves the table straight out from the row's side.
@@ -324,7 +327,7 @@ struct SequenceGeometry {
   double right = 0;
 };
 
-/// Where a view's note, text or box landed.
+/// Where a view's note, text, box or legend landed.
 struct DecorationGeometry {
   /// Index into `view.decorations`.
   std::size_t index = 0;
@@ -376,6 +379,8 @@ struct Geometry {
   OrderedMap<ArcGeometry> arcs;
 };
 
+struct ResolvedView;  // diadraw/model/views.hpp
+
 /// Sizes elements and edge labels before layout. The renderer supplies one that matches its theme.
 struct Measure {
   std::function<Size(const Element&)> node;
@@ -384,6 +389,9 @@ struct Measure {
   std::function<std::optional<Size>(const Relationship&, const std::optional<std::string>& line)> edge_label;
   /// Size of a note or text decoration without an explicit size; unset falls back to an estimate.
   std::function<Size(const Decoration&)> decoration;
+  /// Size of a legend without an explicit size, from what its view draws (render's legend.cpp);
+  /// unset falls back to an estimate.
+  std::function<Size(const Decoration&, const ResolvedView&)> legend;
   /// The base shape a node is drawn as (a library kind's outline, say), for carrying edges on to
   /// ellipses and diamonds; unset falls back to the element's shape and built-in kind.
   std::function<std::string(const Element&)> outline;

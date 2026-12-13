@@ -87,7 +87,7 @@ enum class NodeType : std::uint8_t {
   Else,
   FrameKind,
   // Styles and themes
-  ThemeDecl,      ///< `theme dark` (or `theme alias.name`), top level or in a view
+  ThemeDecl,      ///< `theme dark` (or `theme alias:name`), top level or in a view
   StyleBlock,     ///< `style selector { … }`
   StyleSelector,  ///< `*`, a kind, `relationship`, each with an optional `tag "…"`
   StyleBody,
@@ -127,7 +127,8 @@ enum class NodeType : std::uint8_t {
   GeneralOrder,        ///< `sent before got`
   Connector,           ///< `connector "A" a -> b` in a view: the line drawn as connectors labelled A
   Fact,                ///< `trigger timer`, `condition "ok"`: a fact the item's kind declares, and its value
-  NotationDecl,        ///< `notation er.chen` in a view: how the view draws a library's kinds
+  NotationDecl,        ///< `notation er:chen` in a view: how the view draws a library's kinds
+  ViewLegend,          ///< `legend [name] [anchor] [{ look }]` in a view: a key to what it draws
 };
 
 /// The grammar's name for a node type, e.g. "ElementDecl".

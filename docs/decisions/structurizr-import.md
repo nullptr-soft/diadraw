@@ -16,11 +16,15 @@
   unresolved. Local includes go through a resolver supplied by the caller (the CLI reads files
   relative to the including file; the web app has none).
 - **Elements map by type**: person → `person`, softwareSystem → `system`, container →
-  `container` (or `database` for a cylinder), component → `component`, deployment and
-  infrastructure nodes → `system` with `shape cube`, instances → copies of what they instantiate
-  with an `instanceOf` property, nested in their node. Instances inherit the relationships of
-  what they are instances of within their environment (the DSL's default), marked
-  `replicated`. Structurizr shapes map to DiaDraw shapes where one exists.
+  `container` (or `database` for a cylinder), component → `component`, and the deployment
+  model → the c4 library's kinds: each environment a `c4.environment` holding its nodes, a
+  deployment node a `c4.node` (`instances` when more than one), an infrastructure node a
+  `c4.infrastructure`, an instance a `c4.instance of` what it instantiates, saying only what that
+  does not. The relationships instances inherit are not copied: the view draws them from the
+  relationships between what they are instances of, and a workspace JSON's copies (those with a
+  `linkedRelationshipId`) are left out. Structurizr shapes map to DiaDraw shapes where one exists.
+  (Superseded in part: deployment elements were cube-drawn systems with copied relationships
+  marked `replicated`; see [An instance's lines are drawn, not written](an-instances-lines-are-drawn-not-written.md).)
 - **Implied relationships are not stored.** DiaDraw already lifts relationships of hidden
   descendants to their visible ancestors when it resolves a view, which is what Structurizr's
   default implied-relationship strategy produces. `!impliedRelationships false` is therefore not
@@ -30,10 +34,11 @@
   copy their base view with tag filtering applied; deployment views select their environment.
   `include`/`exclude` expressions cover `*`, identifiers, group identifiers,
   `element.tag==`/`element.type==` and `->x->`.
-- **Dynamic views become sequence views.** Structurizr renders dynamic views as collaboration
-  diagrams, but DiaDraw's sequence view is the closest view type that keeps the numbered,
-  ordered steps: each step is a message, `autonumber` is on, and parallel blocks (or JSON orders
-  such as `1.1`) become `par` frames. The relationships stay in the model.
+- **Dynamic views become scenarios drawn on the boxes.** Each step is a message of a scenario,
+  and parallel blocks (or JSON orders such as `1.1`) become `par` frames. The relationships stay
+  in the model. (Superseded in part: these views were sequence views with `autonumber` until a
+  scenario could be drawn as numbered lines between boxes, as Structurizr draws them; see
+  [A scenario can be drawn on the boxes](a-scenario-can-be-drawn-on-the-boxes.md).)
 - **Workspace JSON keeps its layout.** Element positions become a `layout fixed` view with
   `pinAt` hints (sizes from the style's width/height or Structurizr's defaults) and relationship
   vertices become `route` hints, unless the view uses automatic layout or the import is run with
@@ -46,4 +51,8 @@
   unmapped property is counted in the report. Light/dark colour-scheme styles merge with the
   default ones.
 - **Never fail.** Anything not understood is reported with its line number and a `construct`
-  name; image views, animation steps and themes are reported, not imported.
+  name; image views, animation steps and themes are reported, not imported. The Google Cloud
+  themes' tags still pick the gcp kinds
+  ([PlantUML's and Structurizr's Google Cloud icons are the gcp kinds](plantumls-and-structurizrs-google-cloud-icons-are-the-gcp-kinds.md)),
+  and the AWS themes' tags the aws kinds
+  ([PlantUML's and Structurizr's AWS icons are the aws kinds](plantumls-and-structurizrs-aws-icons-are-the-aws-kinds.md)).

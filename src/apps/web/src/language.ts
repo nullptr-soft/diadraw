@@ -15,7 +15,7 @@ const KEYWORDS = new Set(
     'use as model view of group classifier shape tag description include exclude layout direction ' +
     'spacing pin at below above left right up down align horizontally vertically order ' +
     'style prop size route via from to scenario activate deactivate over divider delay ' +
-    'ref autonumber alt opt loop par critical break else note theme notation relationship extends kind text box around rotate ' +
+    'ref autonumber alt opt loop par critical break else note theme notation relationship extends kind text box legend around rotate ' +
     'multiplicity on compartment source target navigable not composite shared owned qualifier ' +
     'in new lost found destroy coregion continuation invariant time duration before seq strict neg assert ignore consider connector'
   ).split(' '),
@@ -72,14 +72,14 @@ const language = StreamLanguage.define<State>({
     if (stream.match(/^-?\d+(?:\.\d+)?/)) return 'number';
     // `#2` in `route a -> b #2`: which of the lines from a to b.
     if (stream.match(/^#\d+/)) return 'number';
-    // `-[uml.inherits]->`: the arrow's ends are operators, the kind between them a type.
+    // `-[uml:inherits]->`: the arrow's ends are operators, the kind between them a type.
     if (stream.match(/^<?-\[/)) {
       state.inArrowKind = true;
       return 'operator';
     }
     if (state.inArrowKind) {
       state.inArrowKind = false;
-      if (stream.match(/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/)) return 'typeName';
+      if (stream.match(/^[A-Za-z_]\w*(?:[.:][A-Za-z_]\w*)*/)) return 'typeName';
     }
     if (stream.match(/^(?:\]->|-->|->>|<->|->)/)) return 'operator';
     if (stream.match(/^[{}]/)) return 'bracket';
@@ -94,10 +94,13 @@ const language = StreamLanguage.define<State>({
         // In `name = a.b -> c` the word after `=` is an endpoint, not a kind.
         if (stream.match(/^(?:\.[A-Za-z_]\w*)*\s*(?:-->|<->|->|<?-\[)/, false))
           return 'variableName';
-        // A library's kind, `alias.kind`, is one name.
-        stream.match(/^\.[A-Za-z_]\w*/);
+        // A library's kind, `alias:kind`, is one name (`alias.kind` too, the old spelling that
+        // the core reports).
+        stream.match(/^[.:][A-Za-z_]\w*/);
         return 'typeName';
       }
+      // A library's name, `alias:name`: a kind, a shape, a theme or a notation.
+      if (stream.match(/^:[A-Za-z_]\w*/)) return 'typeName';
       if (stream.match(/^\s*=(?!=)/, false)) return 'definition';
       return KEYWORDS.has(word[0]) ? 'keyword' : 'variableName';
     }

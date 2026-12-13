@@ -20,8 +20,15 @@
 #include "diadraw/layout/layout.hpp"
 #include "diadraw/render/svg.hpp"
 #include "diadraw/library/builtin.hpp"
+#include "diadraw/model/model.hpp"
+#include "aws_import.hpp"
+#include "drawio_aws.hpp"
+#include "drawio_c4.hpp"
+#include "drawio_cloud.hpp"
+#include "drawio_gcp.hpp"
 #include "drawio_er.hpp"
 #include "drawio_flowchart.hpp"
+#include "gcp_import.hpp"
 #include "drawio_style.hpp"
 
 namespace dd::io {
@@ -171,7 +178,7 @@ std::string element_style(const Element& written, bool container, const Model& m
       {"lifelineDashed", "lifelineDashed"}, {"horizontal", "horizontal"}, {"fontFamily", "fontFamily"}};
   Style look = rule_style(rules, e, kind_style(model.kinds, e, art));
   // UML's initial node, fork, join and junction are solid; draw.io's default fill is white.
-  if (notation == "uml.initial" || notation == "uml.fork" || notation == "uml.join" || notation == "uml.junction")
+  if (notation == "uml:initial" || notation == "uml:fork" || notation == "uml:join" || notation == "uml:junction")
     for (const char* key : {"fill", "stroke"})
       if (!look.find(key)) look.set(key, "#000000");
   if (e.style)
@@ -379,13 +386,13 @@ bool ellipse_style(const std::string& style) {
 }
 
 /// An imported Chen shape's kept draw.io style (`style`), with each part of its look that
-/// restates a fact made to say what the element says now: an er.attribute's underline (fontStyle
+/// restates a fact made to say what the element says now: an er:attribute's underline (fontStyle
 /// 4) its key, with a dotted underline (16) too a partial key, its dashed border derived, each as
 /// its own style states it, else as its facts do (the kind's factStyles draw them so), and its
-/// double ellipse multivalued; an er.relationship's double rhombus identifying. A part that
+/// double ellipse multivalued; an er:relationship's double rhombus identifying. A part that
 /// already agrees is left as draw.io wrote it.
 std::string reconcile_er_look(std::string style, const Element& e, std::string_view kind) {
-  if (kind == "er.attribute") {
+  if (kind == "er:attribute") {
     const std::string* own_font = e.style ? e.style->find("fontStyle") : nullptr;
     const auto font = style_key(style, "fontStyle");
     const int bits = font ? drawio::font_bits(*font) : 0;
@@ -416,7 +423,7 @@ std::string reconcile_er_look(std::string style, const Element& e, std::string_v
     const bool dashed = style_key(style, "dashed") == "1";
     if (want_dashed != dashed)
       style = dashed ? without_style_key(style, "dashed") : with_style_key(style, "dashed", "1");
-  } else if (kind == "er.relationship") {
+  } else if (kind == "er:relationship") {
     const bool doubled = style_key(style, "double") == "1";
     if (fact_holds(e.facts, "identifying") != doubled)
       style = doubled ? without_style_key(style, "double") : with_style_key(style, "double", "1");
@@ -424,7 +431,7 @@ std::string reconcile_er_look(std::string style, const Element& e, std::string_v
   return style;
 }
 
-/// The cells of an imported er.attribute table row (draw.io's Entity Relation tables): its key
+/// The cells of an imported er:attribute table row (draw.io's Entity Relation tables): its key
 /// column, as wide as the importer kept it (`drawio.keyWidth`), showing the marks its facts draw
 /// or draw.io's numbered text of them (`drawio.key`); its name, in the row's own fontStyle, else
 /// the key row's bold and its facts' look (an underlined key), as wide as kept
@@ -550,11 +557,11 @@ bool is_stack_box(std::string_view style) {
   return swimlane && style_key(style, "childLayout") == "stackLayout" && style_key(style, "horizontal") != "0";
 }
 
-/// The keyword the uml library's kind (`uml.interface`, resolved through the document's `use`)
+/// The keyword the uml library's kind (`uml:interface`, resolved through the document's `use`)
 /// shows above a class box's name, as draw.io's palette writes it.
 std::optional<std::string_view> box_keyword(std::string_view library_kind) {
-  if (!library_kind.starts_with("uml.")) return std::nullopt;
-  const std::string_view bare = library_kind.substr(4);
+  const std::string_view bare = library_local(library_kind, "uml");
+  if (bare.empty()) return std::nullopt;
   if (bare == "datatype") return "dataType";  // the library's stereotype
   for (std::string_view k : {"enumeration", "signal"})
     if (bare == k) return k;
@@ -705,7 +712,7 @@ void write_sequence(std::vector<std::string>& out, const Model& model, const Dra
     // Its look as the view draws its head (a style block's shape included).
     std::string drawn_shape;
     const std::string drawn = e ? element_style(*e, false, model, kinds, rules, nullptr, &drawn_shape) : std::string();
-    const bool actor = e && (root == "person" || root == "uml.actor" || e->shape == "actor" || drawn_shape == "actor");
+    const bool actor = e && (root == "person" || root == "uml:actor" || e->shape == "actor" || drawn_shape == "actor");
     constexpr double kHead = 40;  // draw.io's lifeline head
     std::string style;
     if (kept && style_key(*kept, "shape") == "umlLifeline") {
@@ -822,6 +829,11 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
   const std::optional<Model> folded = with_imported_looks(as_written, bases);
   const Model& model = folded ? *folded : as_written;
   const RuleIndex rules(model.styles, model.kinds, bases);
+  // Whether the document uses the aws library: only then is an element's shape looked up for one of
+  // AWS's (drawio_aws::vertex_cell).
+  const bool uses_aws = model.libraries && std::ranges::any_of(*model.libraries, [](const LibraryUse& use) {
+                          return use.name == kAwsLibrary;
+                        });
   std::vector<std::string> out{"<mxfile host=\"DiaDraw\" type=\"device\">"};
   for (std::size_t index = 0; index < pages.size(); ++index) {
     const DrawioPage& page = pages[index];
@@ -919,7 +931,7 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
     // built on it) is drawn with them. This is a near guess: a `drawio.style` with a uml shape on
     // another kind is not counted.
     const bool uml_page = std::ranges::any_of(elements, [&](const Element* e) {
-      return library_named(model.libraries, kind_root(model.kinds, e->kind)).starts_with("uml.");
+      return library_named(model.libraries, kind_root(model.kinds, e->kind)).starts_with("uml:");
     });
     // Whether the import reads the page as a flowchart, from the styles it is written with. Worked
     // out only when a lane is asked about.
@@ -945,8 +957,8 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
     if (!uml_page)
       for (const Element* e : elements) {
         const std::string kind = library_named(model.libraries, kind_root(model.kinds, e->kind));
-        er_kind = er_kind || kind.starts_with("er.");
-        bpmn_kind = bpmn_kind || (kind.starts_with("bpmn.") && kind != "bpmn.start" && kind != "bpmn.end");
+        er_kind = er_kind || kind.starts_with("er:");
+        bpmn_kind = bpmn_kind || (kind.starts_with("bpmn:") && kind != "bpmn:start" && kind != "bpmn:end");
       }
     const bool bpmn_page = bpmn_kind && !er_kind;
     // Swimlanes that hold a swimlane: the import reads them as pools, not lanes.
@@ -1060,9 +1072,9 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
       // behaviours or a use case's extension points are not rows. A kind of the document's own
       // is its uml base's.
       const std::string kind_name = library_named(model.libraries, kind_root(model.kinds, e.kind));
-      const auto uml_members = kind_name.starts_with("uml.")
-                                   ? library::builtin_member_compartments("uml", std::string_view(kind_name).substr(4))
-                                   : std::nullopt;
+      const std::string_view uml_kind = library_local(kind_name, "uml");
+      const auto uml_members =
+          uml_kind.empty() ? std::nullopt : library::builtin_member_compartments("uml", uml_kind);
       const bool uml_rows = uml_members && (uml_members->box || uml_members->attributes == "attribute");
       // Any other kind, a document's kind over a uml kind without rows among them, exports its
       // attribute and method lines.
@@ -1079,7 +1091,7 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
       // underlined when an object.
       if (!style_prop && members) {
         const bool abstract = std::find(e.classifiers.begin(), e.classifiers.end(), "abstract") != e.classifiers.end();
-        const bool object = kind_name == "uml.object";
+        const bool object = kind_name == "uml:object";
         std::string box_style = kClassBoxStyle;
         box_style += object ? "fontStyle=5;" : abstract ? "fontStyle=3;" : "fontStyle=1;";
         for_each_style_entry(style, [&](std::string_view part) {
@@ -1095,16 +1107,20 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
                                                         style_key(style, "html") == "1")
                                      : e.name;
       // An imported er shape. A Chen shape's kept look follows its facts.
-      const bool er_shape = style_prop && (kind_name == "er.attribute" || kind_name == "er.relationship");
-      // An imported er.attribute table row: its text is in its cells, written after it. A row of
+      const bool er_shape = style_prop && (kind_name == "er:attribute" || kind_name == "er:relationship");
+      // An imported er:attribute table row: its text is in its cells, written after it. A row of
       // another kind, or one holding elements, keeps its label and gets no cells.
-      const bool table_row = er_shape && kind_name == "er.attribute" && !container &&
+      const bool table_row = er_shape && kind_name == "er:attribute" && !container &&
                              style_key(*style_prop, "shape") == "tableRow";
       const std::optional<KindArt> er_art = table_row ? library_kind(e, art.kinds) : std::nullopt;
       if (table_row) label.clear();
       else if (er_shape) style = reconcile_er_look(std::move(style), e, kind_name);
-      // A kind that draws no name (a UML initial node) exports none either.
-      if (!label_prop && !named) label.clear();
+      // A C4 instance without a name of its own is named by what it is `of`, as a view draws it
+      // (its kind hides only the name it does not have); a kind that draws no name (a UML initial
+      // node) exports none either.
+      const Element* of = label_prop || !written_without_name(e) ? nullptr : c4_instance_target(model, e);
+      if (of) label = of->name;
+      else if (!label_prop && !named) label.clear();
       // A loop round its body goes as draw.io draws one: an unpainted group holding the body,
       // with a loop limit, named, at its top and another, flipped, at its bottom.
       std::string limits;
@@ -1131,9 +1147,111 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
         geometry = "<mxGeometry x=\"" + num(anchor->at.x) + "\" y=\"" + num(anchor->at.y) + "\" width=\"" +
                    num(box.width) + "\" height=\"" + num(box.height) + "\" relative=\"1\" as=\"geometry\"><mxPoint x=\"" +
                    num(anchor->offset.x) + "\" y=\"" + num(anchor->offset.y) + "\" as=\"offset\"/></mxGeometry>";
-      out.push_back(cell_line(id, label, e.properties,
+      // A cell from draw.io's C4 palette goes back as one: its label the palette's, filled from
+      // the model's name, technology and description as data.
+      const Properties* cell_properties = &e.properties;
+      Properties c4_properties;
+      std::string_view c4_kind = kind_name;
+      const bool c4_library = c4_kind.starts_with("c4:");
+      if (c4_library) c4_kind.remove_prefix(3);
+      // A c4 library kind (a deployment node) has no palette entry: an imported one goes back the
+      // same way too. A group drawn with the palette's style is an enterprise's boundary.
+      const bool own_label = e.properties.find("c4Type") != nullptr;
+      const bool c4_shaped = c4_library || c4_kind.find(':') == std::string_view::npos;
+      const bool external = std::ranges::find(e.tags, "external") != e.tags.end();
+      std::vector<std::string> style_names;
+      drawio::Values style_values;
+      const bool palette = style_prop && c4_shaped && from_c4_palette(e.properties, c4_library);
+      if (style_prop && (own_label || palette)) drawio::parse_style(*style_prop, style_names, style_values);
+      if (own_label) {
+        // A cell whose label was its own kept its C4 data, and goes back with its label and data
+        // as it came, unless the data no longer reads as the element (its kind or `external` tag
+        // changed in DiaDraw): then its type is the element's. With no `drawio.style`, the outline
+        // and fill say nothing.
+        drawio::Values data;
+        for (const auto& [k, v] : e.properties) data.emplace_back(k, v);
+        if (auto change = drawio_c4::kept_change(c4_shaped ? c4_kind : std::string_view{}, c4_library, container,
+                                                 external, style_names, style_values, data)) {
+          c4_properties = e.properties;
+          if (change->type) c4_properties.set("c4Type", *change->type);
+          else c4_properties.erase("c4Type");
+          if (change->application) c4_properties.set("c4Application", *change->application);
+          else c4_properties.erase("c4Application");
+          cell_properties = &c4_properties;
+        }
+      } else if (palette) {
+        const Fact* instances = find_fact(e.facts, "instances");
+        if (auto cell = drawio_c4::vertex_cell(
+                c4_kind, container, external, style_values, e.name, e.classifiers, e.description,
+                instances && !instances->values.empty() ? std::optional(instances->values.front()) : std::nullopt)) {
+          c4_properties = e.properties;
+          for (auto& [k, v] : cell->data)
+            // An enterprise's group keeps an application of its own.
+            if (k != "c4Application" || c4_kind != "group" || !e.properties.find(k)) c4_properties.set(k, std::move(v));
+          cell_properties = &c4_properties;
+          label = std::move(cell->label);
+          // The palette's label is HTML.
+          if (style_key(style, "html") != "1") style = with_style_key(style, "html", "1");
+        }
+      }
+      // An element of a gcp kind not read from draw.io's own look (a product, a zone made in
+      // DiaDraw) goes back as draw.io's Google Cloud icon or zone (drawio_gcp::vertex_cell).
+      std::optional<drawio_gcp::Cell> gcp_cell;
+      bool keep_aspect = false;
+      if (const std::string_view product = library_local(kind_name, kGcpLibrary);
+          !style_prop && !product.empty())
+        gcp_cell = drawio_gcp::vertex_cell(
+            product, drawio_cloud::written_name(e, drawio_cloud::draws_kind_label(kGcpLibrary, product)),
+            e.classifiers, e.description, e.facts, container);
+      if (gcp_cell) {
+        style = std::move(gcp_cell->style);
+        label = std::move(gcp_cell->label);
+        keep_aspect = style.find("shape=mxgraph.gcp3.") != std::string::npos;
+      }
+      // An element of an aws kind, or one an aws shape draws (AWS's users), not read from draw.io's
+      // own look goes back as draw.io's AWS icon or group (drawio_aws::vertex_cell).
+      std::optional<drawio_aws::Cell> aws_cell;
+      if (!style_prop && !gcp_cell && uses_aws) {
+        // Its shape, its own or a style block's (`style user { shape aws:users }`).
+        std::optional<std::string> own = e.shape;
+        if (!own) {
+          Element shaped = e;
+          apply_rule_shape(rules, shaped);
+          own = std::move(shaped.shape);
+        }
+        const std::string aws_shape = own ? library_named(model.libraries, *own) : std::string();
+        const std::string_view own_shape = library_local(aws_shape, kAwsLibrary);
+        const std::string_view own_kind = library_local(kind_name, kAwsLibrary);
+        if (!own_shape.empty() || !own_kind.empty())
+          aws_cell = drawio_aws::vertex_cell(
+              own_kind, own_shape,
+              drawio_cloud::written_name(
+                  e, !own_kind.empty() && own_shape.empty() && drawio_cloud::draws_kind_label(kAwsLibrary, own_kind)),
+              e.classifiers, e.description, e.facts, container);
+      }
+      if (aws_cell) {
+        style = std::move(aws_cell->style);
+        label = std::move(aws_cell->label);
+        keep_aspect = aws_cell->icon;
+      }
+      // A cloud vendor's icon (drawio_gcp, drawio_aws) keeps its aspect: the largest square in
+      // the box, centred.
+      if (keep_aspect && !(parent && anchor_of(e))) {
+        const double side = std::min(box.width, box.height);
+        geometry = "<mxGeometry x=\"" + num(box.x - origin.x + (box.width - side) / 2) + "\" y=\"" +
+                   num(box.y - origin.y + (box.height - side) / 2) + "\" width=\"" + num(side) + "\" height=\"" +
+                   num(side) + "\" as=\"geometry\"/>";
+      }
+      out.push_back(cell_line(id, label, *cell_properties,
                               "style=\"" + attr(style) + "\" vertex=\"1\" parent=\"" + attr(parent_cell) + "\">" + geometry +
                                   "</mxCell>"));
+      if (gcp_cell && !gcp_cell->logo.empty()) {  // the Google Cloud logo at its zone's top left
+        const std::string logo = reserve_id(id + "-logo", nullptr);
+        out.push_back("      <mxCell id=\"" + attr(logo) + "\" value=\"\" style=\"" + attr(gcp_cell->logo) +
+                      "\" vertex=\"1\" parent=\"" + attr(id) +
+                      "\"><mxGeometry width=\"23\" height=\"20\" relative=\"1\" as=\"geometry\"><mxPoint x=\"20\" "
+                      "y=\"10\" as=\"offset\"/></mxGeometry></mxCell>");
+      }
       if (!limits.empty()) out.push_back(std::move(limits));
       // A class's members go back as draw.io's class box rows: attributes, a divider, methods.
       if (stacked) {
@@ -1208,7 +1326,7 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
         }
       }
       // A double line draws the total participation of the kind's `participationEnd`
-      // (er.participates' relationship end); once that end has no lower bound of 1 or more, the
+      // (er:participates' relationship end); once that end has no lower bound of 1 or more, the
       // line is no longer double.
       if (style_prop && notation && notation->participation_end != LineEnd::None && style_key(style, "shape") == "link") {
         const std::optional<std::string>& m =
@@ -1230,7 +1348,7 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
       const std::string* foot = multiplicity_arrow(notation, end);
       const std::optional<std::string_view> arrow = style_key(style, at_source ? "startArrow" : "endArrow");
       bool drawn = foot && arrow == std::string_view(*foot);
-      // The end the kind writes as Chen's (min,max) pair (`participationEnd`, er.participates'
+      // The end the kind writes as Chen's (min,max) pair (`participationEnd`, er:participates'
       // relationship end).
       const bool pair_end =
           notation && notation->participation_end == (at_source ? LineEnd::Source : LineEnd::Target);
@@ -1391,9 +1509,23 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
       if (!r.label)
         if (const Fact* condition = find_fact(r.facts, "condition"); condition && !condition->values.empty())
           label = condition->values.front();
-      if (auto line = relationship_classifier_line(r, model.kinds, model.libraries))
-        label = label.empty() ? *line : label + "\n" + *line;
-      out.push_back(cell_line(id, label, r.properties, head + ">" + geometry + "</mxCell>"));
+      // A line from draw.io's C4 palette goes back as one, its description and technology as data
+      // (a line labelled by hand kept its `c4Type`, and goes back as it came).
+      const std::string* own_style = r.properties.find("drawio.style");
+      const bool c4_line = own_style && !r.kind && !r.properties.find("c4Type") && drawio_c4::is_palette_style(*own_style);
+      if (!c4_line)
+        if (auto line = relationship_classifier_line(r, model.kinds, model.libraries))
+          label = label.empty() ? *line : label + "\n" + *line;
+      const Properties* line_properties = &r.properties;
+      Properties c4_line_properties;
+      if (c4_line) {
+        drawio_c4::Cell cell = drawio_c4::line_cell(r.label, r.classifiers);
+        c4_line_properties = r.properties;
+        for (auto& [k, v] : cell.data) c4_line_properties.set(k, std::move(v));
+        label = std::move(cell.label);
+        line_properties = &c4_line_properties;
+      }
+      out.push_back(cell_line(id, label, *line_properties, head + ">" + geometry + "</mxCell>"));
       end_labels(id, r, source_end, true, style);
       end_labels(id, r, target_end, false, style);
     }

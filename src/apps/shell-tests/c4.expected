@@ -1,0 +1,24 @@
+ok   add c4:node
+ok   add c4:browserapp
+ok   add c4:instance
+FAIL add c4:nosuchkind
+--- text
+use "c4@^1"
+
+// a comment that must survive
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  db = database "Orders"
+  user -> shop "browses"
+  node1 = c4:node "New deployment node"
+  browserapp1 = c4:browserapp "New browser app"
+  instance1 = c4:instance
+}
+
+view main {
+  include *
+  layout layered direction down
+}
+--- status
+

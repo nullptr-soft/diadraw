@@ -61,12 +61,12 @@ describe('@diadraw/node', () => {
     process.on('warning', listener);
     try {
       // c4 is built in, so it resolves offline; the shape it does not have is warned about.
-      const source = 'use "c4@^1" as c4\nmodel {\n  a = system\n}\nstyle a { shape c4.nosuch }\n';
+      const source = 'use "c4@^1" as c4\nmodel {\n  a = system\n}\nstyle a { shape c4:nosuch }\n';
       renderSvg(source);
       renderSvg(parse(source).model);
       // Process warnings are emitted on the next tick.
       await new Promise<void>((r) => setImmediate(r));
-      expect(seen.filter((m) => m.includes('no shape "c4.nosuch"')).length).toBe(2);
+      expect(seen.filter((m) => m.includes('no shape "c4:nosuch"')).length).toBe(2);
     } finally {
       process.off('warning', listener);
     }

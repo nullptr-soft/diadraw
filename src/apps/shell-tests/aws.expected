@@ -1,0 +1,24 @@
+ok   add aws:dynamodb
+ok   add aws:s3bucket
+ok   add aws:region
+FAIL add aws:nosuchkind
+--- text
+use "aws@^1"
+
+// a comment that must survive
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  db = database "Orders"
+  user -> shop "browses"
+  dynamodb1 = aws:dynamodb "New Amazon DynamoDB"
+  s3bucket1 = aws:s3bucket "New Amazon Simple Storage Service Bucket"
+  region1 = aws:region "New region"
+}
+
+view main {
+  include *
+  layout layered direction down
+}
+--- status
+

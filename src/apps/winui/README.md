@@ -9,6 +9,7 @@ the canvas, `dd::host::Document` for the document, `dd::dsl::highlight` for synt
 | Canvas drawing                               | Win2D `CanvasControl` (Direct2D and DirectWrite), `src/painter.cpp` |
 | Canvas input, inline rename                  | `src/canvas_view.cpp`                                               |
 | Inspector (the selected item's properties)   | `src/inspector.cpp`, its controls in `src/field_controls.cpp`       |
+| Theme and styles (while nothing is selected) | `src/style_panel.cpp`, its controls in `src/field_controls.cpp`     |
 | Text pane, menus, status, undo, test scripts | `src/window.cpp` (RichEditBox; the window keeps the undo history)   |
 | App, runtime bootstrap, test hooks           | `src/main.cpp`                                                      |
 | Win2D registration, UTF-8 code page, DPI     | `app.manifest`                                                      |
@@ -36,8 +37,8 @@ in `CMakeLists.txt` (`DIADRAW_WINDOWSAPPSDK_VERSION` and friends).
 From the repository root, after the build:
 
 - **Portable ZIP:** `cpack --preset windows` makes `diadraw-build/windows/DiaDraw-<version>-Windows-<arch>.zip`
-  with `DiaDraw.exe`, the `diadraw` CLI, the bootstrapper and Win2D DLLs, and draw.io's stencil
-  sets with their NOTICE. It needs the Windows App Runtime 1.6 installed (see Build).
+  with `DiaDraw.exe`, the `diadraw` CLI and the bootstrapper and Win2D DLLs. draw.io's stencil
+  sets are not included; they are restricted (`assets/NOTICE`). It needs the Windows App Runtime 1.6 installed (see Build).
 - **MSIX:** `powershell -ExecutionPolicy Bypass -File .\src\apps\winui\msix\pack.ps1 -Build ..\diadraw-build\windows -Pfx cert.pfx -Password <pw>`.
   The package declares the Windows App Runtime as a dependency, so Windows installs it with the
   app, and registers `.draw` files. The certificate's subject must equal `DIADRAW_MSIX_PUBLISHER`

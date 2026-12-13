@@ -1,11 +1,14 @@
-// The er library's notations (`notation er.chen`, `er.idef1x`, `er.barker` in a view), and what a
+// The er library's notations (`notation er:chen`, `er:idef1x`, `er:barker` in a view), and what a
 // notation's drawing can change about the elements and lines a view draws (draw_in_notation):
 // Chen's attribute ovals and relationship diamonds, IDEF1X's key area, dots and diamonds, Barker's
 // nested subtypes.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <fstream>
+#include <functional>
+#include <map>
 #include <sstream>
 #include <string>
 
@@ -21,92 +24,92 @@ namespace {
 
 const char* const kSource = R"dd(use "er@^1"
 
-kind ours = er.relates {
+kind ours = er:relates {
   fontColor "#008800"
 }
 
 model {
-  employee = er.entity "Employee" {
-    ssn    = er.attribute "SSN" key true
-    name   = er.attribute "Name" {
-      first = er.attribute "First"
+  employee = er:entity "Employee" {
+    ssn    = er:attribute "SSN" key true
+    name   = er:attribute "Name" {
+      first = er:attribute "First"
     }
-    phones = er.attribute "Phones" multivalued true
-    age    = er.attribute "Age" derived true
+    phones = er:attribute "Phones" multivalued true
+    age    = er:attribute "Age" derived true
   }
-  dept = er.entity "Department" {
-    dname  = er.attribute "Name"
-    number = er.attribute "Number" key true
+  dept = er:entity "Department" {
+    dname  = er:attribute "Name"
+    number = er:attribute "Number" key true
   }
-  dependent = er.entity "Dependent"
-  project = er.entity "Project"
-  works = er.relationship "Works on"
-  employs = dept -[er.relates]-> employee "employs" classifier "legal"
+  dependent = er:entity "Dependent"
+  project = er:entity "Project"
+  works = er:relationship "Works on"
+  employs = dept -[er:relates]-> employee "employs" classifier "legal"
     source multiplicity "1"
     target multiplicity "0..*"
-  manages = employee -[er.relates]-> dept "manages" tag "hot"
+  manages = employee -[er:relates]-> dept "manages" tag "hot"
     source multiplicity "0..1"
     target multiplicity "1..*"
-  has = employee -[er.relates]-> dependent "has" identifying true
+  has = employee -[er:relates]-> dependent "has" identifying true
     source multiplicity "1"
     target multiplicity "0..1"
-  takes = employee -[er.participates]-> works
+  takes = employee -[er:participates]-> works
     source multiplicity "N"
     target multiplicity "1..*"
-  on = project -[er.participates]-> works
+  on = project -[er:participates]-> works
     source multiplicity "M"
     target multiplicity "1..4"
 
-  human = er.entity "Person"
-  kinds = er.category "kind"
-  student = er.entity "Student"
-  staff = er.entity "Staff"
-  student -[er.subtype]-> human in kinds
-  staff -[er.subtype]-> human in kinds
+  human = er:entity "Person"
+  kinds = er:category "kind"
+  student = er:entity "Student"
+  staff = er:entity "Staff"
+  student -[er:subtype]-> human in kinds
+  staff -[er:subtype]-> human in kinds
 
-  vehicle = er.entity "Vehicle" {
-    vin = er.attribute "VIN" key true
+  vehicle = er:entity "Vehicle" {
+    vin = er:attribute "VIN" key true
   }
-  car = er.entity "Car"
-  car -[er.subtype]-> vehicle
+  car = er:entity "Car"
+  car -[er:subtype]-> vehicle
 
-  audit = er.entity "Audit"
+  audit = er:entity "Audit"
   audit -> employs "checks"
   memo = note "about employs" on employs
 
-  vehicles = er.category "kind"
-  truck = er.entity "Truck"
-  truck -[er.subtype]-> vehicle in vehicles
+  vehicles = er:category "kind"
+  truck = er:entity "Truck"
+  truck -[er:subtype]-> vehicle in vehicles
 
-  worker = er.entity "Worker"
-  terms = er.category "terms"
-  temp = er.entity "Temp"
-  temp -[er.subtype]-> worker "agency" in terms
-  others = er.category "other"
+  worker = er:entity "Worker"
+  terms = er:category "terms"
+  temp = er:entity "Temp"
+  temp -[er:subtype]-> worker "agency" in terms
+  others = er:category "other"
   why = note "about other" on others
 
-  animal = er.entity "Animal"
-  pets = er.category "pets"
-  dog = er.entity "Dog"
-  dog -[er.subtype]-> animal in pets
+  animal = er:entity "Animal"
+  pets = er:category "pets"
+  dog = er:entity "Dog"
+  dog -[er:subtype]-> animal in pets
   pnote = note "about pets" on pets
-  cat = er.entity "Cat"
-  cat -[er.subtype]-> animal
+  cat = er:entity "Cat"
+  cat -[er:subtype]-> animal
     source "feline"
-  herd = er.category "herd"
-  cow = er.entity "Cow"
-  calf = er.entity "Calf"
-  cow -[er.subtype]-> animal "bovine" in herd
-  calf -[er.subtype]-> animal in herd
+  herd = er:category "herd"
+  cow = er:entity "Cow"
+  calf = er:entity "Calf"
+  cow -[er:subtype]-> animal "bovine" in herd
+  calf -[er:subtype]-> animal in herd
 
-  beast = er.entity "Beast"
-  wild = er.category "wild"
+  beast = er:entity "Beast"
+  wild = er:category "wild"
   zoo = group "Zoo" {
-    lion = er.entity "Lion"
+    lion = er:entity "Lion"
   }
-  stray = er.entity "Stray"
-  stray -[er.subtype]-> beast in wild
-  zoo.lion -[er.subtype]-> beast in wild
+  stray = er:entity "Stray"
+  stray -[er:subtype]-> beast in wild
+  zoo.lion -[er:subtype]-> beast in wild
 
   sponsors = project -[ours]-> dependent "sponsors"
 }
@@ -115,7 +118,7 @@ style relationship tag "hot" {
   fontColor "#0000aa"
 }
 
-style relationship er.relates {
+style relationship er:relates {
   fontSize "17"
 }
 
@@ -134,17 +137,17 @@ view own {
 
 view chen {
   include *
-  notation er.chen
+  notation er:chen
 }
 
 view idef1x {
   include *
-  notation er.idef1x
+  notation er:idef1x
 }
 
 view barker {
   include *
-  notation er.barker
+  notation er:barker
 }
 )dd";
 
@@ -189,7 +192,7 @@ TEST(ErNotations, TheLibraryDeclaresThem) {
   const auto set = library::resolve_uses({{"er", "^1", "er"}}, {library::builtin_source()}).set;
   std::vector<std::string> refs;
   for (const auto& n : set.notations()) refs.push_back(n.ref);
-  EXPECT_EQ(refs, (std::vector<std::string>{"er.chen", "er.idef1x", "er.barker"}));
+  EXPECT_EQ(refs, (std::vector<std::string>{"er:chen", "er:idef1x", "er:barker"}));
   // The manifest is clean.
   std::ifstream file(std::string(DIADRAW_CORPUS_DIR) + "/../assets/builtin/er/diadraw-library.json");
   std::stringstream text;
@@ -333,13 +336,36 @@ TEST(ErNotations, Idef1xDrawsAKeyAreaAndDots) {
   EXPECT_TRUE(test::contains(test::item_svg(svg, "dd-node", "project"), "rx=\"0\""));
 }
 
+TEST(ErNotations, EveryTableHasRoomUnderItsLastRow) {
+  // A table's last row does not sit on its box's bottom edge, however many rows it has (one, as
+  // Vehicle; two, as Department; several, as Employee) and in every notation that draws tables.
+  // Chen draws attributes as ovals outside their entity, so it has no tables.
+  for (const char* view : {"own", "idef1x", "barker"}) {
+    const Geometry g = test::layout_with_libraries(model(), view);
+    std::map<std::string, double, std::less<>> last_row_bottom;  // a table → its lowest row's bottom
+    for (const auto& [row, table] : g.row_tables) {
+      const Box* box = g.nodes.find(row);
+      ASSERT_NE(box, nullptr) << view << ' ' << row;
+      const double bottom = box->y + box->height;
+      if (auto [at, fresh] = last_row_bottom.try_emplace(table, bottom); !fresh)
+        at->second = std::max(at->second, bottom);
+    }
+    EXPECT_TRUE(last_row_bottom.count("dept")) << view;
+    for (const auto& [table, bottom] : last_row_bottom) {
+      const Box* box = g.nodes.find(table);
+      ASSERT_NE(box, nullptr) << view << ' ' << table;
+      EXPECT_DOUBLE_EQ(box->y + box->height - bottom, kTableFooter) << view << ' ' << table;
+    }
+  }
+}
+
 TEST(ErNotations, BarkerNestsSubtypes) {
   const ResolvedView view = drawn("barker");
   EXPECT_EQ(element(view, "student")->parent, std::optional<std::string>("human"));
   EXPECT_FALSE(element(view, "kinds"));  // the category set is not drawn
   for (const auto& r : view.relationships) {
     if (r.source.element == "student" || r.source.element == "staff") {
-      EXPECT_NE(r.kind, std::optional<std::string>("er.subtype")) << r.id;
+      EXPECT_NE(r.kind, std::optional<std::string>("er:subtype")) << r.id;
     }
   }
   const Geometry g = test::layout_with_libraries(model(), "barker");
@@ -370,10 +396,10 @@ TEST(ErNotations, BarkerNestsSubtypes) {
 
 TEST(ErNotations, BarkerNestsTheSameWhateverTheLinesOrder) {
   auto parents = [](const char* lines) {
-    const std::string source = std::string("use \"er@^1\"\nmodel {\n  animal = er.entity \"Animal\"\n"
-                                           "  mammal = er.entity \"Mammal\"\n  cow = er.entity \"Cow\"\n"
-                                           "  bull = er.entity \"Bull\"\n  s = er.category \"s\"\n") +
-                               lines + "}\nview barker {\n  include *\n  notation er.barker\n}\n";
+    const std::string source = std::string("use \"er@^1\"\nmodel {\n  animal = er:entity \"Animal\"\n"
+                                           "  mammal = er:entity \"Mammal\"\n  cow = er:entity \"Cow\"\n"
+                                           "  bull = er:entity \"Bull\"\n  s = er:category \"s\"\n") +
+                               lines + "}\nview barker {\n  include *\n  notation er:barker\n}\n";
     const Model m = test::parse_clean(source).model;
     LibraryArt library_art = test::builtin_art(m);
     ResolvedView view = test::ok(resolve_view(m, "barker", kind_bases(library_art.kinds)));
@@ -385,30 +411,30 @@ TEST(ErNotations, BarkerNestsTheSameWhateverTheLinesOrder) {
     }
     return out;
   };
-  const auto down = parents("  mammal -[er.subtype]-> animal\n  cow -[er.subtype]-> mammal in s\n"
-                            "  bull -[er.subtype]-> mammal in s\n");
-  const auto up = parents("  cow -[er.subtype]-> mammal in s\n  bull -[er.subtype]-> mammal in s\n"
-                          "  mammal -[er.subtype]-> animal\n");
+  const auto down = parents("  mammal -[er:subtype]-> animal\n  cow -[er:subtype]-> mammal in s\n"
+                            "  bull -[er:subtype]-> mammal in s\n");
+  const auto up = parents("  cow -[er:subtype]-> mammal in s\n  bull -[er:subtype]-> mammal in s\n"
+                          "  mammal -[er:subtype]-> animal\n");
   EXPECT_EQ(down, (std::vector<std::string>{"animal", "mammal", "mammal", "-"}));
   EXPECT_EQ(up, down);
 
   // A subtype of two supertypes, or in a cycle, has no one box: its lines stay drawn either way.
-  const auto two = parents("  cow -[er.subtype]-> animal\n  cow -[er.subtype]-> mammal\n");
-  const auto two_swapped = parents("  cow -[er.subtype]-> mammal\n  cow -[er.subtype]-> animal\n");
+  const auto two = parents("  cow -[er:subtype]-> animal\n  cow -[er:subtype]-> mammal\n");
+  const auto two_swapped = parents("  cow -[er:subtype]-> mammal\n  cow -[er:subtype]-> animal\n");
   EXPECT_EQ(two[1], "");
   EXPECT_EQ(two_swapped, two);
-  const auto cycle = parents("  cow -[er.subtype]-> bull\n  bull -[er.subtype]-> cow\n");
-  const auto cycle_swapped = parents("  bull -[er.subtype]-> cow\n  cow -[er.subtype]-> bull\n");
+  const auto cycle = parents("  cow -[er:subtype]-> bull\n  bull -[er:subtype]-> cow\n");
+  const auto cycle_swapped = parents("  bull -[er:subtype]-> cow\n  cow -[er:subtype]-> bull\n");
   EXPECT_EQ(cycle[1], "");
   EXPECT_EQ(cycle[2], "");
   EXPECT_EQ(cycle_swapped, cycle);
   // A cycle through a subtype of two supertypes still keeps every line in it.
-  const auto branch = parents("  cow -[er.subtype]-> bull\n  bull -[er.subtype]-> cow\n"
-                              "  bull -[er.subtype]-> animal\n");
+  const auto branch = parents("  cow -[er:subtype]-> bull\n  bull -[er:subtype]-> cow\n"
+                              "  bull -[er:subtype]-> animal\n");
   EXPECT_EQ(branch[1], "");
   EXPECT_EQ(branch[2], "");
-  EXPECT_EQ(parents("  bull -[er.subtype]-> animal\n  bull -[er.subtype]-> cow\n"
-                    "  cow -[er.subtype]-> bull\n"),
+  EXPECT_EQ(parents("  bull -[er:subtype]-> animal\n  bull -[er:subtype]-> cow\n"
+                    "  cow -[er:subtype]-> bull\n"),
             branch);
 }
 
@@ -418,7 +444,7 @@ TEST(ErNotations, TheEditorDrawsThemAndExportsTheLibrarysOwn) {
   ASSERT_TRUE(chen.ok());
   EXPECT_TRUE(chen->geometry.nodes.find("~employs"));
   // The draw.io export writes these three in the library's own drawing; crow's foot is it.
-  for (const char* n : {"er.chen", "er.idef1x", "er.barker"}) EXPECT_TRUE(notation_redraws(session.art(), n)) << n;
+  for (const char* n : {"er:chen", "er:idef1x", "er:barker"}) EXPECT_TRUE(notation_redraws(session.art(), n)) << n;
   EXPECT_FALSE(notation_redraws(session.art(), std::nullopt));
   // A diamond is not the model's: dragging it changes nothing.
   const std::string before = session.source();

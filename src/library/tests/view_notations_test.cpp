@@ -1,5 +1,5 @@
 // Notations: a library declares other ways to draw its kinds (`notations` in a manifest), and a
-// view picks one (`notation alias.name`). From the manifest through parsing, printing, patching,
+// view picks one (`notation alias:name`). From the manifest through parsing, printing, patching,
 // rendering, the editor and the language server.
 
 #include <gtest/gtest.h>
@@ -50,11 +50,11 @@ LibrarySet acme_set(const std::string& alias = "acme") {
 const char* const kDoc = R"(use "acme@^1"
 
 model {
-  t = acme.thing "Order"
-  d = acme.detail "Id"
+  t = acme:thing "Order"
+  d = acme:detail "Id"
   c = component "Plain"
 
-  t -[acme.link]-> d
+  t -[acme:link]-> d
 }
 
 view own {
@@ -63,7 +63,7 @@ view own {
 
 view drawn {
   include *
-  notation acme.chen
+  notation acme:chen
 }
 )";
 
@@ -143,10 +143,10 @@ TEST(ViewNotations, ManifestsAreChecked) {
             }));
   // A null in a drawing does not clear the kind's key where it is drawn either.
   LibrarySet set({{{"k", "^1", "k"}, std::make_shared<const Json>(*m)}});
-  auto drawn = set.kind("k.a", "k.nulls");
+  auto drawn = set.kind("k:a", "k:nulls");
   ASSERT_TRUE(drawn);
   EXPECT_EQ(drawn->shape, std::optional<std::string>("rect"));
-  EXPECT_EQ(value(*set.relationship_kind("k.r", "k.nulls"), "dashed"), "1");
+  EXPECT_EQ(value(*set.relationship_kind("k:r", "k:nulls"), "dashed"), "1");
   auto array = Json::parse(R"({"name":"k","version":"1.0.0","license":"MIT","notations":[]})");
   EXPECT_EQ(issue_lines(validate_manifest(*array)), (std::vector<std::string>{"E notations: notations must be an object"}));
 }
@@ -155,23 +155,23 @@ TEST(ViewNotations, TheSetListsAndDescribesThem) {
   auto set = acme_set("a");
   auto all = set.notations();
   ASSERT_EQ(all.size(), 2u);
-  EXPECT_EQ(all[0].ref, "a.chen");
+  EXPECT_EQ(all[0].ref, "a:chen");
   EXPECT_EQ(all[0].label, "Chen");
   EXPECT_EQ(all[0].description, std::optional<std::string>("Details as ovals"));
-  EXPECT_EQ(all[1].ref, "a.plain");
+  EXPECT_EQ(all[1].ref, "a:plain");
   EXPECT_EQ(all[1].label, "Plain");  // from its name, without a label
-  EXPECT_FALSE(set.notation("a.nope"));
+  EXPECT_FALSE(set.notation("a:nope"));
   EXPECT_FALSE(set.notation("chen"));
-  EXPECT_EQ(set.notation_problem("a.nope"), std::optional<std::string>(
-                                                "No notation \"a.nope\" in its library (notations: a.chen, a.plain)"));
-  EXPECT_FALSE(set.notation_problem("a.chen"));
-  EXPECT_FALSE(set.notation_problem("other.chen"));  // the `use` is what is reported
+  EXPECT_EQ(set.notation_problem("a:nope"), std::optional<std::string>(
+                                                "No notation \"a:nope\" in its library (notations: a:chen, a:plain)"));
+  EXPECT_FALSE(set.notation_problem("a:chen"));
+  EXPECT_FALSE(set.notation_problem("other:chen"));  // the `use` is what is reported
 }
 
 TEST(ViewNotations, ANotationDrawsItsLibrarysKindsItsWay) {
   auto set = acme_set();
-  auto own = set.kind("acme.detail");
-  auto chen = set.kind("acme.detail", "acme.chen");
+  auto own = set.kind("acme:detail");
+  auto chen = set.kind("acme:detail", "acme:chen");
   ASSERT_TRUE(own && chen);
   EXPECT_EQ(own->shape, std::optional<std::string>("rect"));
   EXPECT_EQ(chen->shape, std::optional<std::string>("ellipse"));
@@ -179,59 +179,59 @@ TEST(ViewNotations, ANotationDrawsItsLibrarysKindsItsWay) {
   // Style keys are laid over the kind's own one by one.
   EXPECT_EQ(value(chen->style, "dashed"), "1");
   EXPECT_EQ(value(chen->style, "rounded"), "1");
-  EXPECT_EQ(chen->notation, "acme.detail");  // still drawn by the kind's name
+  EXPECT_EQ(chen->notation, "acme:detail");  // still drawn by the kind's name
   EXPECT_EQ(chen->label, "Detail");
   // A kind the notation does not draw, and a notation of another library, keep the kind's own.
-  EXPECT_EQ(set.kind("acme.thing", "acme.chen")->shape, std::optional<std::string>("rect"));
-  EXPECT_EQ(set.kind("acme.detail", "acme.plain")->shape, std::optional<std::string>("rect"));
-  EXPECT_EQ(set.kind("acme.detail", "other.chen")->shape, std::optional<std::string>("rect"));
-  EXPECT_EQ(value(*set.relationship_kind("acme.link"), "endArrow"), "open");
-  EXPECT_EQ(value(*set.relationship_kind("acme.link", "acme.chen"), "endArrow"), "none");
+  EXPECT_EQ(set.kind("acme:thing", "acme:chen")->shape, std::optional<std::string>("rect"));
+  EXPECT_EQ(set.kind("acme:detail", "acme:plain")->shape, std::optional<std::string>("rect"));
+  EXPECT_EQ(set.kind("acme:detail", "other:chen")->shape, std::optional<std::string>("rect"));
+  EXPECT_EQ(value(*set.relationship_kind("acme:link"), "endArrow"), "open");
+  EXPECT_EQ(value(*set.relationship_kind("acme:link", "acme:chen"), "endArrow"), "none");
   // The renderer's art for a notation, and for one it does not know.
   auto art = set.renderer();
-  EXPECT_EQ(notation_art(art, "acme.chen").kinds("acme.detail")->shape, std::optional<std::string>("ellipse"));
-  EXPECT_EQ(notation_art(art, "acme.nope").kinds("acme.detail")->shape, std::optional<std::string>("rect"));
-  EXPECT_EQ(notation_art(art, std::nullopt).kinds("acme.detail")->shape, std::optional<std::string>("rect"));
+  EXPECT_EQ(notation_art(art, "acme:chen").kinds("acme:detail")->shape, std::optional<std::string>("ellipse"));
+  EXPECT_EQ(notation_art(art, "acme:nope").kinds("acme:detail")->shape, std::optional<std::string>("rect"));
+  EXPECT_EQ(notation_art(art, std::nullopt).kinds("acme:detail")->shape, std::optional<std::string>("rect"));
 }
 
 TEST(ViewNotations, ParsePrintAndRoundTripThroughJson) {
   auto r = dsl::parse(kDoc);
   EXPECT_TRUE(r.diagnostics.empty()) << testing::PrintToString(diagnostics(r));
-  EXPECT_EQ(r.model.views.find("drawn")->notation, std::optional<std::string>("acme.chen"));
+  EXPECT_EQ(r.model.views.find("drawn")->notation, std::optional<std::string>("acme:chen"));
   EXPECT_FALSE(r.model.views.find("own")->notation);
   EXPECT_EQ(dsl::print(r.model), kDoc);
   auto back = test::ok(model_from_json(to_json(r.model)));
-  EXPECT_EQ(back.views.find("drawn")->notation, std::optional<std::string>("acme.chen"));
-  EXPECT_NE(to_json(r.model).dump().find("\"notation\":\"acme.chen\""), std::string::npos);
+  EXPECT_EQ(back.views.find("drawn")->notation, std::optional<std::string>("acme:chen"));
+  EXPECT_NE(to_json(r.model).dump().find("\"notation\":\"acme:chen\""), std::string::npos);
 }
 
 TEST(ViewNotations, MistakesAreReported) {
   auto bare = dsl::parse("use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation chen\n}\n");
   EXPECT_EQ(diagnostics(bare),
-            (std::vector<std::string>{"E A notation is a library's: write alias.name, such as acme.chen, for \"chen\""}));
+            (std::vector<std::string>{"E A notation is a library's: write alias:name, such as acme:chen, for \"chen\""}));
   EXPECT_FALSE(bare.model.views.find("v")->notation);
-  auto unused = dsl::parse("model {\n}\nview v {\n  include *\n  notation er.chen\n}\n");
+  auto unused = dsl::parse("model {\n}\nview v {\n  include *\n  notation er:chen\n}\n");
   EXPECT_EQ(diagnostics(unused),
             (std::vector<std::string>{"W No library is used as \"er\"; add `use` for it"}));
-  // Exactly alias.name, and the bare name's message names the document's alias.
+  // Exactly alias:name, and the bare name's message names the document's alias.
   auto deep = dsl::parse("use \"acme@^1\" as erd\nmodel {\n}\nview v {\n  include *\n  notation erd.chen.x\n}\n");
   EXPECT_EQ(diagnostics(deep), (std::vector<std::string>{
-                                   "E A notation is a library's: write alias.name, such as erd.x, for \"erd.chen.x\""}));
-  EXPECT_FALSE(apply_operation(dsl::parse(kDoc).model, op::SetNotation{"own", "acme.chen.x"}).ok());
-  auto top = dsl::parse("notation er.chen\nmodel {\n}\n");
+                                   "E A notation is a library's: write alias:name, such as erd:x, for \"erd.chen.x\""}));
+  EXPECT_FALSE(apply_operation(dsl::parse(kDoc).model, op::SetNotation{"own", "acme:chen.x"}).ok());
+  auto top = dsl::parse("notation er:chen\nmodel {\n}\n");
   ASSERT_FALSE(top.diagnostics.empty());
   EXPECT_NE(top.diagnostics[0].message.find("notation goes in a view"), std::string::npos) << top.diagnostics[0].message;
-  auto twice = dsl::parse("use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation acme.chen\n  notation acme.plain\n}\n");
+  auto twice = dsl::parse("use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation acme:chen\n  notation acme:plain\n}\n");
   EXPECT_EQ(diagnostics(twice),
             (std::vector<std::string>{"W The view's notation is already set; the last `notation` wins"}));
-  EXPECT_EQ(twice.model.views.find("v")->notation, std::optional<std::string>("acme.plain"));
+  EXPECT_EQ(twice.model.views.find("v")->notation, std::optional<std::string>("acme:plain"));
   auto empty = dsl::parse("model {\n}\nview v {\n  include *\n  notation\n}\n");
   ASSERT_FALSE(empty.diagnostics.empty());
   EXPECT_EQ(empty.diagnostics[0].severity, dsl::Severity::Error);
   // Where the library resolves: a notation it does not have.
-  auto r = dsl::parse("use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation acme.crowsfoot\n}\n");
+  auto r = dsl::parse("use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation acme:crowsfoot\n}\n");
   EXPECT_EQ(acme_set().notation_problem(*r.model.views.find("v")->notation),
-            std::optional<std::string>("No notation \"acme.crowsfoot\" in its library (notations: acme.chen, acme.plain)"));
+            std::optional<std::string>("No notation \"acme:crowsfoot\" in its library (notations: acme:chen, acme:plain)"));
 }
 
 TEST(ViewNotations, SettingOneEditsOnlyItsLine) {
@@ -241,23 +241,23 @@ TEST(ViewNotations, SettingOneEditsOnlyItsLine) {
     EXPECT_EQ(dsl::print(u.result.model), dsl::print(u.model));
     return u.source;
   };
-  std::string added = set(kDoc, "own", "acme.plain");
-  EXPECT_NE(added.find("view own {\n  include *\n  notation acme.plain\n}"), std::string::npos) << added;
-  std::string changed = set(kDoc, "drawn", "acme.plain");
-  EXPECT_NE(changed.find("  include *\n  notation acme.plain\n}\n"), std::string::npos) << changed;
+  std::string added = set(kDoc, "own", "acme:plain");
+  EXPECT_NE(added.find("view own {\n  include *\n  notation acme:plain\n}"), std::string::npos) << added;
+  std::string changed = set(kDoc, "drawn", "acme:plain");
+  EXPECT_NE(changed.find("  include *\n  notation acme:plain\n}\n"), std::string::npos) << changed;
   std::string removed = set(kDoc, "drawn", std::nullopt);
   EXPECT_NE(removed.find("view drawn {\n  include *\n}\n"), std::string::npos) << removed;
   EXPECT_EQ(set(kDoc, "own", std::nullopt), kDoc);
   // The operation checks its value and its view, and undoes to the old notation.
   Model model = dsl::parse(kDoc).model;
-  EXPECT_FALSE(apply_operation(model, op::SetNotation{"nope", "acme.chen"}).ok());
+  EXPECT_FALSE(apply_operation(model, op::SetNotation{"nope", "acme:chen"}).ok());
   EXPECT_FALSE(apply_operation(model, op::SetNotation{"own", "chen"}).ok());
   auto applied = test::ok(apply_operation(model, op::SetNotation{"drawn", std::nullopt}));
   EXPECT_FALSE(applied.model.views.find("drawn")->notation);
-  EXPECT_EQ(applied.inverse, Operation(op::SetNotation{"drawn", "acme.chen"}));
+  EXPECT_EQ(applied.inverse, Operation(op::SetNotation{"drawn", "acme:chen"}));
   // In JSON.
-  Operation op = op::SetNotation{"own", "acme.chen"};
-  EXPECT_EQ(to_json(op).dump(), R"({"type":"setNotation","view":"own","notation":"acme.chen"})");
+  Operation op = op::SetNotation{"own", "acme:chen"};
+  EXPECT_EQ(to_json(op).dump(), R"({"type":"setNotation","view":"own","notation":"acme:chen"})");
   EXPECT_EQ(test::ok(operation_from_json(to_json(op))), op);
 }
 
@@ -293,15 +293,15 @@ TEST(ViewNotations, TheEditorDrawsAndEditsThem) {
   };
   EXPECT_EQ(size(drawn, "d"), 90);
   EXPECT_NE(test::ok(session.export_svg("drawn")).find("<ellipse"), std::string::npos);
-  test::ok(session.apply(op::SetNotation{"own", "acme.chen"}));
-  EXPECT_NE(session.source().find("view own {\n  include *\n  notation acme.chen\n}"), std::string::npos);
+  test::ok(session.apply(op::SetNotation{"own", "acme:chen"}));
+  EXPECT_NE(session.source().find("view own {\n  include *\n  notation acme:chen\n}"), std::string::npos);
   EXPECT_NE(test::item_svg(test::ok(session.render("own")).scene.content, "dd-node", "d").find("<ellipse"),
             std::string::npos);
 }
 
 TEST(ViewNotations, HighlightAndComplete) {
   std::vector<std::string> out;
-  std::string_view line = "  notation acme.chen";
+  std::string_view line = "  notation acme:chen";
   for (const auto& t : dsl::highlight(line))
     out.push_back(std::string(line.substr(t.from, t.to - t.from)) + ":" + std::string(dsl::token_kind_name(t.kind)));
   ASSERT_FALSE(out.empty());
@@ -318,7 +318,7 @@ TEST(ViewNotations, HighlightAndComplete) {
     return got;
   };
   EXPECT_EQ(labels("use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation |\n}\n"),
-            (std::vector<std::string>{"acme.chen:Chen — Details as ovals", "acme.plain:Plain"}));
+            (std::vector<std::string>{"acme:chen:Chen — Details as ovals", "acme:plain:Plain"}));
   auto keywords = labels("use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  |\n}\n");
   EXPECT_TRUE(std::any_of(keywords.begin(), keywords.end(), [](const std::string& s) { return s.starts_with("notation:"); }));
 }
@@ -330,7 +330,7 @@ TEST(ViewNotations, TheLanguageServerWarnsAtTheNotation) {
   Json doc = Json::object();
   doc.set("uri", Json("untitled:n"));
   doc.set("version", Json(1.0));
-  doc.set("text", Json(std::string("use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation acme.idef1x\n}\n")));
+  doc.set("text", Json(std::string("use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation acme:idef1x\n}\n")));
   Json params = Json::object();
   params.set("textDocument", doc);
   Json open = Json::object();
@@ -341,7 +341,7 @@ TEST(ViewNotations, TheLanguageServerWarnsAtTheNotation) {
   const auto& found = sent.back().get("params")->get("diagnostics")->as_array();
   ASSERT_EQ(found.size(), 1u);
   EXPECT_EQ(found[0].get("message")->as_string(),
-            "No notation \"acme.idef1x\" in its library (notations: acme.chen, acme.plain)");
+            "No notation \"acme:idef1x\" in its library (notations: acme:chen, acme:plain)");
   EXPECT_EQ(found[0].get("range")->get("start")->get("line")->as_number(), 5);
 }
 
@@ -366,8 +366,8 @@ TEST(ViewNotations, ADrawingIsCheckedWithTheKindItIsLaidOver) {
 
 TEST(ViewNotations, ADrawingReachesTheKindsBuiltOnIt) {
   auto set = acme_set();
-  auto own = set.kind("acme.sub");
-  auto chen = set.kind("acme.sub", "acme.chen");
+  auto own = set.kind("acme:sub");
+  auto chen = set.kind("acme:sub", "acme:chen");
   ASSERT_TRUE(own && chen);
   EXPECT_EQ(own->shape, std::optional<std::string>("rect"));
   EXPECT_EQ(chen->shape, std::optional<std::string>("ellipse"));
@@ -390,9 +390,9 @@ const char* const kLines = R"({"format":"diadraw-library","formatVersion":1,"nam
 const char* const kLinesDoc = R"(use "lines@^1"
 
 model {
-  a = lines.e "A"
-  b = lines.e "B"
-  r = a -[lines.rel]-> b
+  a = lines:e "A"
+  b = lines:e "B"
+  r = a -[lines:rel]-> b
     source multiplicity "1"
     target multiplicity "1..*"
 }
@@ -403,7 +403,7 @@ view own {
 
 view text {
   include *
-  notation lines.text
+  notation lines:text
 }
 )";
 
@@ -419,18 +419,18 @@ LibrarySet lines_set() {
 
 TEST(ViewNotations, ANotationRedrawsALinesEnds) {
   auto set = lines_set();
-  auto own = set.line_notation("lines.rel");
+  auto own = set.line_notation("lines:rel");
   ASSERT_TRUE(own);
   EXPECT_EQ(own->end_arrows.size(), 2u);
   // `"endArrows": {}` takes the crow's feet away; its factStyles are the kind's, as the notation
   // gives none.
-  auto text = set.line_notation("lines.rel", "lines.text");
+  auto text = set.line_notation("lines:rel", "lines:text");
   ASSERT_TRUE(text);
   EXPECT_TRUE(text->end_arrows.empty());
   EXPECT_EQ(text->fact_styles.size(), 1u);
   // The style is laid over key by key.
-  EXPECT_EQ(value(*set.relationship_kind("lines.rel", "lines.text"), "dashed"), "1");
-  EXPECT_EQ(value(*set.relationship_kind("lines.rel", "lines.text"), "stroke"), "#ff0000");
+  EXPECT_EQ(value(*set.relationship_kind("lines:rel", "lines:text"), "dashed"), "1");
+  EXPECT_EQ(value(*set.relationship_kind("lines:rel", "lines:text"), "stroke"), "#ff0000");
 
   const Model model = dsl::parse(kLinesDoc).model;
   auto art = set.renderer();

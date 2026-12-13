@@ -21,7 +21,7 @@ model {
 | `->`                | durchgezogene Linie mit einer Pfeilspitze | Aufruf, Anfrage, Abhängigkeit |
 | `->>`               | gestrichelte Linie (die Art `async`)      | asynchroner Fluss             |
 | `<->`               | Pfeilspitzen an beiden Enden              | wechselseitiger Austausch     |
-| `-[uml.inherits]->` | in der Notation der Beziehungsart         | was die Linie in UML bedeutet |
+| `-[uml:inherits]->` | in der Notation der Beziehungsart         | was die Linie in UML bedeutet |
 
 Die Art in `-[…]->` sagt, was die Linie bedeutet, und bringt ihre Notation mit: `inherits` der uml-Bibliothek zeichnet ein hohles Dreieck, `composes` eine gefüllte Raute. `->>` ist kurz für `-[async]->`, `<-[art]->` hat Pfeilspitzen an beiden Enden. Siehe [Beziehungsarten](../dsl.md#beziehungsarten). Im Modell ist `-->` ein Fehler: schreibe `->>` für einen asynchronen Fluss oder `->` für einen einfachen Pfeil. In einem Szenario ist `-->` eine Antwort (siehe [Szenarien](../dsl.md#szenarien)).
 
@@ -35,11 +35,11 @@ Der Pfeil bestimmt das übliche Aussehen einer Linie. Für andere Darstellungen 
 
 Ein Endpunkt ist ein Element. Schreibe es so, wie du es vom Deklarationsort der Beziehung aus ansprichst: `web` innerhalb von `shop { … }`, `shop.web` überall. Ein Port ist ein Kind der Art `port` (`api = container { http = port }`), also schließt `api.http` die Linie an diesen Port an, ein kleines Quadrat auf dem Rand von `api`. Ein Stilblock setzt ihn auf eine Seite: `style api.http { side north }` (siehe [Ports](../dsl.md#ports)).
 
-Um einen Port auf der Zeichenfläche hinzuzufügen, wähle das Element aus und dann **Bearbeiten > Port hinzufügen** (in der Web-App **Hinzufügen… > Port am ausgewählten Element**). Der neue Port wird in den Rumpf des Elements geschrieben (`port1 = port "New port"`) und ausgewählt, sodass du ihn im Inspektor umbenennen kannst. Ein Port enthält nichts, also bekommt ein Port keinen eigenen. Der Stileditor eines Ports hat eine **Seite**: die Seite seines Besitzers, auf der er sitzt, oder **Von seiner Linie**, damit seine erste Linie entscheidet (ohne Linie die Westseite).
+Um einen Port auf der Zeichenfläche hinzuzufügen, wähle das Element aus und dann **Bearbeiten > Port hinzufügen** (in der Web-App **Port on selected** auf der Registerkarte **Edit** des Menübands). Der neue Port wird in den Rumpf des Elements geschrieben (`port1 = port "New port"`) und ausgewählt, sodass du ihn im Inspektor umbenennen kannst. Ein Port enthält nichts, also bekommt ein Port keinen eigenen. Der Stileditor eines Ports hat eine **Seite**: die Seite seines Besitzers, auf der er sitzt, oder **Von seiner Linie**, damit seine erste Linie entscheidet (ohne Linie die Westseite).
 
 ## Eine Linie neu verbinden
 
-Um eine Linie auf ein anderes Element zeigen zu lassen, wähle sie per Klick aus. An jedem Ende erscheint ein kleiner Kreis. Ziehe einen davon auf ein anderes Element und lasse los. Beim Ziehen wird das Element unter dem Zeiger hervorgehoben. Lässt du im freien Raum oder über einem bereits von der Linie berührten Element los, ändert sich nichts.
+Um eine Linie auf ein anderes Element oder einen anderen Port zeigen zu lassen, wähle sie per Klick aus. An jedem Ende erscheint ein kleiner Kreis. Ziehe einen davon auf ein anderes Element oder einen Port und lasse los. Beim Ziehen wird das Element oder der Port unter dem Zeiger hervorgehoben. Lässt du im freien Raum oder über einem bereits von der Linie berührten Element los, ändert sich nichts.
 
 Der Text ändert sich nur an der Stelle, an der dieses Ende steht:
 
@@ -57,9 +57,9 @@ Beschriftung, `classifier`, Tags, Kommentare und Pfeil bleiben unverändert. Das
 
 Gut zu wissen:
 
-- **Nur Elemente, keine Ports.** Setzt du ein Ende auf einem Element ab, wird es direkt mit dem Element verbunden. Für eine Verbindung zu einem Port (`api.http`) bearbeite den Text. Setzt du ein schon an einem Port liegendes Ende wieder auf demselben Element ab, bleibt der Port erhalten.
+- **Ports.** Setzt du ein Ende auf einem Port (`api.http`) oder wenige Pixel daneben ab, wird die Linie mit diesem Port verbunden; an anderer Stelle auf `api` wird sie mit `api` selbst verbunden. Ein Ende an einem Port wandert auf dieselbe Weise zu einem anderen Port desselben Elements. Setzt du es auf dem Element des Ports selbst ab, bleibt der Port erhalten: Um die Linie vom Port zu lösen, bearbeite den Text.
 - **Auch Container sind Ziele.** Setzt du das Ende auf dem Rahmen eines Containers ab, abseits seiner inneren Elemente, wird die Linie mit dem Container verbunden.
-- **Keine Selbstschleifen.** Du kannst ein Ende nicht auf dem Element absetzen, an dem das andere Ende liegt.
+- **Keine Selbstschleifen.** Du kannst ein Ende weder auf dem Element absetzen, an dem das andere Ende liegt, noch auf einem seiner Ports.
 - **Von einer Ansicht erzeugte Linien lassen sich nicht neu verbinden.** Blendet eine Ansicht ein Element aus, zeichnet sie dessen Linien zum nächsten sichtbaren Vorfahren (implizite Beziehung). Diese Linien stehen so nicht im Text und haben daher keine Griffe. Verbinde die eigentliche Linie in einer Ansicht neu, die beide Enden zeigt, oder bearbeite den Text.
 - **Rückgängig** (⌘Z oder Strg+Z) setzt das Ende im Text und auf der Zeichenfläche zurück, wie bei jeder anderen Änderung auf der Zeichenfläche.
 
@@ -67,7 +67,7 @@ Was mit der ID der Linie und den Verweisen darauf passiert, hängt davon ab, ob 
 
 ## Eine Linie als Konnektoren zeichnen
 
-Eine lange Linie, oder eine, die das ganze Diagramm durchquert, kann stattdessen als Paar kleiner beschrifteter Kreise gezeichnet werden: einer an der Quelle mit einer kurzen Linie hinein, einer am Ziel mit einer kurzen Linie heraus. Wähle die Linie aus und dann **Bearbeiten > Als Konnektoren zeichnen…** (in der Web-App die Schaltfläche **Konnektoren…**). Gib die Beschriftung ein, die beide Kreise teilen, etwa `A`; der Dialog schlägt eine vor, die kein anderer Konnektor der Ansicht hat. Die Ansicht erhält `connector "A" a -> b`, und eine `route` der Linie dort entfällt, da Konnektoren keine Knickpunkte haben. Wählst du den Befehl erneut, änderst du die Beschriftung. **Bearbeiten > Als Linie zeichnen** (in der Web-App eine leere Beschriftung) zeichnet sie wieder als eine Linie.
+Eine lange Linie, oder eine, die das ganze Diagramm durchquert, kann stattdessen als Paar kleiner beschrifteter Kreise gezeichnet werden: einer an der Quelle mit einer kurzen Linie hinein, einer am Ziel mit einer kurzen Linie heraus. Wähle die Linie aus und dann **Bearbeiten > Als Konnektoren zeichnen…** (in der Web-App **Connectors…** auf der Registerkarte **Edit** des Menübands). Gib die Beschriftung ein, die beide Kreise teilen, etwa `A`; der Dialog schlägt eine vor, die kein anderer Konnektor der Ansicht hat. Die Ansicht erhält `connector "A" a -> b`, und eine `route` der Linie dort entfällt, da Konnektoren keine Knickpunkte haben. Wählst du den Befehl erneut, änderst du die Beschriftung. **Bearbeiten > Als Linie zeichnen** (in der Web-App eine leere Beschriftung) zeichnet sie wieder als eine Linie.
 
 Konnektoren gehören zur Ansicht: Die Linie bleibt im Modell und in jeder anderen Ansicht, wie sie ist. Eine Sequenzansicht zeichnet Schritte, keine Linien, also auch keine Konnektoren. Siehe [Konnektoren](../dsl.md#konnektoren).
 

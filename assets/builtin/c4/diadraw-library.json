@@ -1,7 +1,7 @@
 {
   "name": "c4",
   "version": "1.0.0",
-  "description": "Shapes of the C4 model: people, software systems, containers, components, stores and queues, with the C4-PlantUML and Structurizr names mapped to them.",
+  "description": "The C4 model's kinds beyond the built-in ones: browser and mobile apps, deployment environments, nodes, infrastructure and instances, with C4's shapes as looks and the C4-PlantUML and Structurizr names mapped to them.",
   "license": "MIT",
   "author": "DiaDraw",
   "source": {
@@ -11,7 +11,6 @@
     "person": {
       "label": "Person",
       "category": "People",
-      "kind": "person",
       "svg": "shapes/person.svg",
       "width": 64,
       "height": 64,
@@ -20,7 +19,6 @@
     "person_ext": {
       "label": "External person",
       "category": "People",
-      "kind": "person",
       "svg": "shapes/person_ext.svg",
       "width": 64,
       "height": 64,
@@ -29,7 +27,6 @@
     "software_system": {
       "label": "Software system",
       "category": "Systems",
-      "kind": "system",
       "svg": "shapes/software_system.svg",
       "width": 96,
       "height": 66
@@ -37,7 +34,6 @@
     "software_system_ext": {
       "label": "External system",
       "category": "Systems",
-      "kind": "system",
       "svg": "shapes/software_system_ext.svg",
       "width": 96,
       "height": 66,
@@ -46,7 +42,6 @@
     "container": {
       "label": "Container",
       "category": "Containers",
-      "kind": "container",
       "svg": "shapes/container.svg",
       "width": 96,
       "height": 66
@@ -54,7 +49,6 @@
     "container_ext": {
       "label": "External container",
       "category": "Containers",
-      "kind": "container",
       "svg": "shapes/container_ext.svg",
       "width": 96,
       "height": 66,
@@ -63,7 +57,6 @@
     "component": {
       "label": "Component",
       "category": "Components",
-      "kind": "component",
       "svg": "shapes/component.svg",
       "width": 96,
       "height": 66
@@ -71,7 +64,6 @@
     "component_ext": {
       "label": "External component",
       "category": "Components",
-      "kind": "component",
       "svg": "shapes/component_ext.svg",
       "width": 96,
       "height": 66,
@@ -80,7 +72,6 @@
     "database": {
       "label": "Database",
       "category": "Containers",
-      "kind": "database",
       "svg": "shapes/database.svg",
       "width": 48,
       "height": 60,
@@ -89,7 +80,6 @@
     "database_ext": {
       "label": "External database",
       "category": "Containers",
-      "kind": "database",
       "svg": "shapes/database_ext.svg",
       "width": 48,
       "height": 60,
@@ -98,7 +88,6 @@
     "queue": {
       "label": "Queue",
       "category": "Containers",
-      "kind": "queue",
       "svg": "shapes/queue.svg",
       "width": 72,
       "height": 40,
@@ -107,7 +96,6 @@
     "queue_ext": {
       "label": "External queue",
       "category": "Containers",
-      "kind": "queue",
       "svg": "shapes/queue_ext.svg",
       "width": 72,
       "height": 40,
@@ -116,7 +104,6 @@
     "web_browser": {
       "label": "Web browser",
       "category": "Containers",
-      "kind": "container",
       "svg": "shapes/web_browser.svg",
       "width": 64,
       "height": 48,
@@ -125,11 +112,69 @@
     "mobile_app": {
       "label": "Mobile app",
       "category": "Containers",
-      "kind": "container",
       "svg": "shapes/mobile_app.svg",
       "width": 36,
       "height": 60,
       "keywords": ["phone", "ios", "android"]
+    }
+  },
+  "kinds": {
+    "browserapp": {
+      "kind": "container",
+      "shape": "web_browser",
+      "label": "Browser app",
+      "description": "A container that runs in the user's web browser: a single-page app.",
+      "category": "Containers",
+      "keywords": ["spa", "web", "browser"]
+    },
+    "mobileapp": {
+      "kind": "container",
+      "shape": "mobile_app",
+      "label": "Mobile app",
+      "description": "A container that runs on the user's phone or tablet.",
+      "category": "Containers",
+      "keywords": ["phone", "ios", "android"]
+    },
+    "environment": {
+      "base": "rect",
+      "label": "Environment",
+      "description": "A deployment environment, such as live or staging: the nodes inside it.",
+      "category": "Deployment",
+      "keywords": ["deployment", "live", "staging"]
+    },
+    "node": {
+      "base": "rect",
+      "label": "Deployment node",
+      "description": "Where software runs: a server, a virtual machine, a container runtime or an execution environment. Nodes nest, and its technology is its classifier.",
+      "category": "Deployment",
+      "keywords": ["server", "vm", "host", "deployment"],
+      "facts": {
+        "instances": {
+          "type": "text",
+          "description": "How many of it there are, drawn in its bottom right corner: \"3\", \"1..N\""
+        }
+      }
+    },
+    "infrastructure": {
+      "base": "rect",
+      "label": "Infrastructure node",
+      "description": "Infrastructure in a deployment: a DNS service, a load balancer, a firewall.",
+      "category": "Deployment",
+      "keywords": ["dns", "load balancer", "firewall"]
+    },
+    "instance": {
+      "base": "rect",
+      "label": "Instance",
+      "description": "A running copy of a software system or a container on a deployment node, drawn as what it is an instance of unless it says its own name, classifier, description or look.",
+      "hideName": true,
+      "category": "Deployment",
+      "keywords": ["deployment", "container instance", "system instance"],
+      "facts": {
+        "of": {
+          "type": "element",
+          "description": "What it is an instance of: a system, a container, a database or a queue"
+        }
+      }
     }
   },
   "composites": {
@@ -208,6 +253,24 @@
       "text": "fragments/containers.draw"
     }
   },
+  "renamed": {
+    "kinds": {
+      "person": "person",
+      "person_ext": "person … tag \"external\"",
+      "software_system": "system",
+      "software_system_ext": "system … tag \"external\"",
+      "container": "container",
+      "container_ext": "container … tag \"external\"",
+      "component": "component",
+      "component_ext": "component … tag \"external\"",
+      "database": "database",
+      "database_ext": "database … tag \"external\"",
+      "queue": "queue",
+      "queue_ext": "queue … tag \"external\"",
+      "web_browser": "${alias}:browserapp",
+      "mobile_app": "${alias}:mobileapp"
+    }
+  },
   "mappings": {
     "plantuml": {
       "Person": "person",
@@ -229,7 +292,13 @@
       "ComponentDb": "database",
       "ComponentDb_Ext": "database_ext",
       "ComponentQueue": "queue",
-      "ComponentQueue_Ext": "queue_ext"
+      "ComponentQueue_Ext": "queue_ext",
+      "Deployment_Node": "node",
+      "Deployment_Node_L": "node",
+      "Deployment_Node_R": "node",
+      "Node": "node",
+      "Node_L": "node",
+      "Node_R": "node"
     },
     "structurizr": {
       "Person": "person",

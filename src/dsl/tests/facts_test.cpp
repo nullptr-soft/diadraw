@@ -60,14 +60,14 @@ model {
   shop = system "Shop" {
     buyer = person "Buyer"
     seller = person "Seller"
-    begin = flowy.event "Order" trigger message
-    late = flowy.timer_event "2 days" trigger timer interrupting false
-    review = flowy.task "Review"
+    begin = flowy:event "Order" trigger message
+    late = flowy:timer_event "2 days" trigger timer interrupting false
+    review = flowy:task "Review"
       loop standard
-    deal = flowy.choreo "Deal" party buyer party seller initiator buyer
+    deal = flowy:choreo "Deal" party buyer party seller initiator buyer
     review -> begin "back" condition "rework"
     begin -> review default true
-    seller -[flowy.msg]-> buyer message deal
+    seller -[flowy:msg]-> buyer message deal
   }
 }
 )dd";
@@ -112,27 +112,27 @@ TEST(Facts, LowerIntoTheModel) {
 TEST(Facts, AFactTheKindDoesNotDeclareWarnsWithTheOnesItHas) {
   const std::string head = "use \"flowy@^1\"\nmodel {\n  a = person\n  ";
   auto w = [&](const std::string& line) { return warnings(parse_flowy(head + line + "\n}\n")); };
-  EXPECT_EQ(w("e = flowy.event triger timer"),
+  EXPECT_EQ(w("e = flowy:event triger timer"),
             (std::vector<std::string>{
-                "Kind flowy.event has no fact \"triger\"; did you mean trigger?; its facts are trigger or interrupting"}));
-  EXPECT_EQ(w("e = flowy.event trigger signal"),
+                "Kind flowy:event has no fact \"triger\"; did you mean trigger?; its facts are trigger or interrupting"}));
+  EXPECT_EQ(w("e = flowy:event trigger signal"),
             (std::vector<std::string>{"\"trigger\" is none, message or timer, not signal"}));
-  EXPECT_EQ(w("e = flowy.event trigger timr"),
+  EXPECT_EQ(w("e = flowy:event trigger timr"),
             (std::vector<std::string>{"\"trigger\" is none, message or timer, not timr; did you mean timer?"}));
-  EXPECT_EQ(w("e = flowy.event trigger \"timer\""),
+  EXPECT_EQ(w("e = flowy:event trigger \"timer\""),
             (std::vector<std::string>{"\"trigger\" is none, message or timer, not \"timer\""}));
-  EXPECT_EQ(w("e = flowy.event interrupting yes"),
+  EXPECT_EQ(w("e = flowy:event interrupting yes"),
             (std::vector<std::string>{"\"interrupting\" is true or false, not yes"}));
-  EXPECT_EQ(w("e = flowy.event trigger timer trigger message"),
+  EXPECT_EQ(w("e = flowy:event trigger timer trigger message"),
             (std::vector<std::string>{"\"trigger\" is written more than once: the first one counts"}));
-  EXPECT_EQ(w("e = flowy.plain trigger timer"),
-            (std::vector<std::string>{"Kind flowy.plain has no fact \"trigger\": it declares none"}));
+  EXPECT_EQ(w("e = flowy:plain trigger timer"),
+            (std::vector<std::string>{"Kind flowy:plain has no fact \"trigger\": it declares none"}));
   EXPECT_EQ(w("a -> a condition approved"),
             (std::vector<std::string>{"A plain line from person has no fact \"condition\": it declares none; a "
                                       "plain line takes the facts of its source's library"}));
-  EXPECT_EQ(w("e = flowy.task\n  e -> a condition approved"),
+  EXPECT_EQ(w("e = flowy:task\n  e -> a condition approved"),
             (std::vector<std::string>{"\"condition\" is a text in quotes: condition \"approved\""}));
-  EXPECT_EQ(w("c = flowy.choreo initiator \"a\""),
+  EXPECT_EQ(w("c = flowy:choreo initiator \"a\""),
             (std::vector<std::string>{"\"initiator\" names an element, not a text: initiator a"}));
   EXPECT_EQ(w("a ->> a level high"),
             (std::vector<std::string>{"An async line (->>) has no fact \"level\": it declares none"}));
@@ -140,12 +140,12 @@ TEST(Facts, AFactTheKindDoesNotDeclareWarnsWithTheOnesItHas) {
   EXPECT_EQ(w("b = container trigger timer"),
             (std::vector<std::string>{"Kind container has no fact \"trigger\": it declares none"}));
   // An element that is not there is an error.
-  EXPECT_EQ(errors(parse_flowy(head + "c = flowy.choreo initiator nobody\n}\n")),
+  EXPECT_EQ(errors(parse_flowy(head + "c = flowy:choreo initiator nobody\n}\n")),
             (std::vector<std::string>{"No element \"nobody\" for \"initiator\""}));
 }
 
 TEST(Facts, TheWarningIsAtTheClause) {
-  ParseResult r = parse_flowy("use \"flowy@^1\"\nmodel {\n  e = flowy.event trigger timer trigger mesage\n}\n");
+  ParseResult r = parse_flowy("use \"flowy@^1\"\nmodel {\n  e = flowy:event trigger timer trigger mesage\n}\n");
   ASSERT_EQ(r.diagnostics.size(), 2u);
   // The second value's clause, for both: written twice, and not a value.
   for (const auto& d : r.diagnostics) {
@@ -183,20 +183,20 @@ TEST(Facts, WhereAClauseEndsAStatementStarts) {
 TEST(Facts, AClauseCutShortOrAPropSaysWhatToWrite) {
   const std::string head = "use \"flowy@^1\"\nmodel {\n  a = person\n  ";
   auto errs = [&](const std::string& decl) { return errors(parse_flowy(head + decl + "\n}\n")); };
-  EXPECT_EQ(errs("e = flowy.task \"R\" loop"), (std::vector<std::string>{"\"loop\" needs a value: none or standard"}));
-  EXPECT_EQ(errs("e = flowy.event\n  e -> a condition"),
+  EXPECT_EQ(errs("e = flowy:task \"R\" loop"), (std::vector<std::string>{"\"loop\" needs a value: none or standard"}));
+  EXPECT_EQ(errs("e = flowy:event\n  e -> a condition"),
             (std::vector<std::string>{"\"condition\" needs a text in quotes: condition \"…\""}));
-  EXPECT_EQ(errs("c = flowy.choreo initiator"), (std::vector<std::string>{"\"initiator\" needs an element: initiator name"}));
+  EXPECT_EQ(errs("c = flowy:choreo initiator"), (std::vector<std::string>{"\"initiator\" needs an element: initiator name"}));
   // `prop` is no second spelling of a fact.
-  EXPECT_EQ(warnings(parse_flowy(head + "e = flowy.event prop \"trigger\" \"timer\"\n}\n")),
+  EXPECT_EQ(warnings(parse_flowy(head + "e = flowy:event prop \"trigger\" \"timer\"\n}\n")),
             (std::vector<std::string>{"\"trigger\" is a fact of its kind: write it as a clause, trigger timer"}));
   // Nor is a look, written without its value, nor any style key, whichever item it styles.
-  EXPECT_EQ(errs("e = flowy.task \"T\" fill"),
+  EXPECT_EQ(errs("e = flowy:task \"T\" fill"),
             (std::vector<std::string>{
                 "An element's look goes in a style rule that names it: write style e { fill value }"}));
   EXPECT_EQ(errs("a -> a dashed"), (std::vector<std::string>{"A line's look goes in a style rule: name the line "
                                                               "(`name = a -> b`) and write style name { dashed value }"}));
-  EXPECT_EQ(errs("e = flowy.task \"T\" endArrow open"),
+  EXPECT_EQ(errs("e = flowy:task \"T\" endArrow open"),
             (std::vector<std::string>{
                 "\"endArrow\" is a line's look, not a clause: it goes in a style rule for a line"}));
   EXPECT_EQ(errs("a -> a fill \"red\""),
@@ -206,61 +206,61 @@ TEST(Facts, AClauseCutShortOrAPropSaysWhatToWrite) {
   EXPECT_EQ(errors(parse(head + "a -> a \"x\" zz\n}\n")),
             (std::vector<std::string>{"\"zz\" is no clause of this line: a clause has a value on its line"}));
   // A look is never a fact, whatever library the kind is from.
-  EXPECT_EQ(errors(parse("use \"elsewhere@^1\"\nmodel {\n  t = elsewhere.task \"T\" stroke \"#f00\"\n}\n")),
+  EXPECT_EQ(errors(parse("use \"elsewhere@^1\"\nmodel {\n  t = elsewhere:task \"T\" stroke \"#f00\"\n}\n")),
             (std::vector<std::string>{
                 "An element's look goes in a style rule that names it: write style t { stroke \"#f00\" }"}));
 }
 
 TEST(Facts, ALineOfItsOwnIsAFactOnlyWhenItIsTheClauseAlone) {
-  const std::string head = "use \"flowy@^1\"\nmodel {\n  review = flowy.task \"R\"\n";
+  const std::string head = "use \"flowy@^1\"\nmodel {\n  review = flowy:task \"R\"\n";
   // `b person "B"` is a declaration missing its `=`, not a fact.
   ParseResult missing = parse_flowy(head + "  b person \"B\"\n}\n");
   EXPECT_FALSE(errors(missing).empty());
   EXPECT_TRUE(missing.model.elements.find("review")->facts.empty());
   // A lone `name value` the kind does not declare says it may be a statement.
   EXPECT_EQ(warnings(parse_flowy(head + "  owner standard\n}\n")),
-            (std::vector<std::string>{"Kind flowy.task has no fact \"owner\"; its facts are loop; a statement on a "
+            (std::vector<std::string>{"Kind flowy:task has no fact \"owner\"; its facts are loop; a statement on a "
                                       "line of its own starts with its name: name = kind \"…\""}));
   // With a text too: the kind declares facts and no compartment `owner`, so it is a fact.
   ParseResult line = parse_flowy(head + "  owner \"x\"\n}\n");
   EXPECT_EQ(warnings(line),
-            (std::vector<std::string>{"Kind flowy.task has no fact \"owner\"; its facts are loop; a statement on a "
+            (std::vector<std::string>{"Kind flowy:task has no fact \"owner\"; its facts are loop; a statement on a "
                                       "line of its own starts with its name: name = kind \"…\""}));
   EXPECT_TRUE(line.model.elements.find("review")->compartments.empty());
 }
 
 TEST(Facts, ALineOfItsOwnHoldsAnyClauses) {
   const std::string head = "use \"flowy@^1\"\nmodel {\n  a = person\n  b = person\n";
-  ParseResult r = parse_flowy(head + "  c = flowy.choreo \"C\"\n    party a party b\n    initiator a tag \"x\"\n"
-                                     "  e = flowy.event \"E\"\n    trigger timer interrupting false\n}\n");
+  ParseResult r = parse_flowy(head + "  c = flowy:choreo \"C\"\n    party a party b\n    initiator a tag \"x\"\n"
+                                     "  e = flowy:event \"E\"\n    trigger timer interrupting false\n}\n");
   EXPECT_TRUE(r.diagnostics.empty()) << r.diagnostics[0].message;
   EXPECT_EQ(r.model.elements.find("c")->facts,
             (Facts{{"party", {"a", "b"}, FactValueKind::Element}, {"initiator", {"a"}, FactValueKind::Element}}));
   EXPECT_EQ(r.model.elements.find("c")->tags, (std::vector<std::string>{"x"}));
   EXPECT_EQ(r.model.elements.find("e")->facts.size(), 2u);
   // A name and a kind on a line of their own are a declaration missing its `=`.
-  EXPECT_EQ(errors(parse_flowy(head + "  c = flowy.task \"C\"\n  d person\n}\n")),
+  EXPECT_EQ(errors(parse_flowy(head + "  c = flowy:task \"C\"\n  d person\n}\n")),
             (std::vector<std::string>{"A declaration starts with its name: d = person \"…\""}));
-  EXPECT_EQ(errors(parse_flowy(head + "  c = flowy.task \"C\"\n  d flowy.task\n}\n")),
-            (std::vector<std::string>{"A declaration starts with its name: d = flowy.task \"…\""}));
+  EXPECT_EQ(errors(parse_flowy(head + "  c = flowy:task \"C\"\n  d flowy:task\n}\n")),
+            (std::vector<std::string>{"A declaration starts with its name: d = flowy:task \"…\""}));
   // After a line too, or with a clause after it.
   EXPECT_EQ(errors(parse_flowy(head + "  a -> b\n  d person\n}\n")),
             (std::vector<std::string>{"A declaration starts with its name: d = person \"…\""}));
-  EXPECT_EQ(errors(parse_flowy(head + "  a -[flowy.msg]-> b\n  d person tag \"x\"\n}\n")),
+  EXPECT_EQ(errors(parse_flowy(head + "  a -[flowy:msg]-> b\n  d person tag \"x\"\n}\n")),
             (std::vector<std::string>{"A declaration starts with its name: d = person \"…\""}));
   // Under a library nobody resolves, the kind's facts are not known: the clause stays a fact, and
   // the library's absence is what the check reports.
-  ParseResult unresolved = parse("use \"nope@^1\"\nmodel {\n  a = nope.task\n  d person\n}\n");
+  ParseResult unresolved = parse("use \"nope@^1\"\nmodel {\n  a = nope:task\n  d person\n}\n");
   EXPECT_TRUE(errors(unresolved).empty()) << errors(unresolved)[0];
   EXPECT_EQ(unresolved.model.elements.find("a")->facts, (Facts{{"d", {"person"}, FactValueKind::Word}}));
   // A name close to a fact is a misspelt fact, not a statement.
-  EXPECT_EQ(warnings(parse_flowy(head + "  c = flowy.task \"C\"\n    lop standard\n}\n")),
-            (std::vector<std::string>{"Kind flowy.task has no fact \"lop\"; did you mean loop?; its facts are loop"}));
+  EXPECT_EQ(warnings(parse_flowy(head + "  c = flowy:task \"C\"\n    lop standard\n}\n")),
+            (std::vector<std::string>{"Kind flowy:task has no fact \"lop\"; did you mean loop?; its facts are loop"}));
 }
 
 TEST(Facts, AClauseAddedAfterAFactOnALineOfItsOwnKeepsTheText) {
   const std::string source = "use \"flowy@^1\"\n\n// keep me\nmodel {\n  a = person   // and me\n\n"
-                             "  r = flowy.task \"R\"\n    loop standard\n}\n";
+                             "  r = flowy:task \"R\"\n    loop standard\n}\n";
   Element r = *parse_flowy(source).model.elements.find("r");
   r.tags.push_back("x");
   auto tagged = patched(source, op::UpdateElement{r});
@@ -276,9 +276,9 @@ TEST(Facts, AClauseAddedAfterAFactOnALineOfItsOwnKeepsTheText) {
 TEST(Facts, PrintAndReadBack) {
   Model model = parse_flowy(kSource).model;
   const std::string printed = print(model);
-  EXPECT_NE(printed.find("late = flowy.timer_event \"2 days\" trigger timer interrupting false"), std::string::npos)
+  EXPECT_NE(printed.find("late = flowy:timer_event \"2 days\" trigger timer interrupting false"), std::string::npos)
       << printed;
-  EXPECT_NE(printed.find("deal = flowy.choreo \"Deal\" party buyer party seller initiator buyer"),
+  EXPECT_NE(printed.find("deal = flowy:choreo \"Deal\" party buyer party seller initiator buyer"),
             std::string::npos)
       << printed;
   EXPECT_NE(printed.find("shop.review -> shop.begin \"back\" condition \"rework\""), std::string::npos) << printed;
@@ -332,20 +332,20 @@ TEST(Facts, AnInspectorEditChangesOnlyItsClause) {
   Element late = *parse_flowy(kSource).model.elements.find("shop.late");
   late.facts[0].values = {"message"};
   auto r = patched(kSource, op::UpdateElement{late});
-  EXPECT_NE(r.source.find("late = flowy.timer_event \"2 days\" trigger message interrupting false\n"), std::string::npos)
+  EXPECT_NE(r.source.find("late = flowy:timer_event \"2 days\" trigger message interrupting false\n"), std::string::npos)
       << r.source;
   // Removing a fact takes its clause; a new one goes at the end of the head.
   late.facts = {{"interrupting", {"false"}, FactValueKind::Word}};
   r = patched(kSource, op::UpdateElement{late});
-  EXPECT_NE(r.source.find("late = flowy.timer_event \"2 days\" interrupting false\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("late = flowy:timer_event \"2 days\" interrupting false\n"), std::string::npos) << r.source;
   Element review = *parse_flowy(kSource).model.elements.find("shop.review");
   review.facts.clear();
   r = patched(kSource, op::UpdateElement{review});
-  EXPECT_NE(r.source.find("    review = flowy.task \"Review\"\n    deal"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("    review = flowy:task \"Review\"\n    deal"), std::string::npos) << r.source;
   Element begin = *parse_flowy(kSource).model.elements.find("shop.begin");
   begin.facts.push_back({"interrupting", {"false"}, FactValueKind::Word});
   r = patched(kSource, op::UpdateElement{begin});
-  EXPECT_NE(r.source.find("begin = flowy.event \"Order\" trigger message interrupting false\n"), std::string::npos)
+  EXPECT_NE(r.source.find("begin = flowy:event \"Order\" trigger message interrupting false\n"), std::string::npos)
       << r.source;
 }
 
@@ -363,7 +363,7 @@ TEST(Facts, AnElementFactGainsAndLosesValues) {
   Element deal = *parse_flowy(kSource).model.elements.find("shop.deal");
   deal.facts[0].values.pop_back();
   auto r = patched(kSource, op::UpdateElement{deal});
-  EXPECT_NE(r.source.find("deal = flowy.choreo \"Deal\" party buyer initiator buyer\n"), std::string::npos)
+  EXPECT_NE(r.source.find("deal = flowy:choreo \"Deal\" party buyer initiator buyer\n"), std::string::npos)
       << r.source;
   deal.facts[0].values = {"shop.buyer", "shop.seller", "shop.review"};
   r = patched(kSource, op::UpdateElement{deal});
@@ -410,12 +410,12 @@ model {
   h = container "H"
   buyer = person "Buyer"
   seller = person "Seller"
-  r = flowy.task "R" in g
-  deal = flowy.choreo "Deal" party g initiator buyer in g
-  deliver = seller -[flowy.msg]-> buyer message g in g
+  r = flowy:task "R" in g
+  deal = flowy:choreo "Deal" party g initiator buyer in g
+  deliver = seller -[flowy:msg]-> buyer message g in g
   buyer -> seller condition "paid" in g
   note1 = note "n" on deliver
-  t = flowy.task "T" loop standard on deliver
+  t = flowy:task "T" loop standard on deliver
 }
 )dd";
 
@@ -426,12 +426,12 @@ TEST(Facts, ANewFactGoesBeforeAnIn) {
   Element r = *parse_flowy(kGrouped).model.elements.find("r");
   r.facts.push_back({"loop", {"standard"}, FactValueKind::Word});
   auto added = patched(kGrouped, op::UpdateElement{r});
-  EXPECT_NE(added.source.find("  r = flowy.task \"R\" loop standard in g\n"), std::string::npos) << added.source;
+  EXPECT_NE(added.source.find("  r = flowy:task \"R\" loop standard in g\n"), std::string::npos) << added.source;
   EXPECT_EQ(added.result.model.elements.find("r")->facts, r.facts);
   // With a new `in` too, in the same edit.
   r.member_of = {"h"};
   auto moved = patched(kGrouped, op::UpdateElement{r});
-  EXPECT_NE(moved.source.find("  r = flowy.task \"R\" loop standard in h\n"), std::string::npos) << moved.source;
+  EXPECT_NE(moved.source.find("  r = flowy:task \"R\" loop standard in h\n"), std::string::npos) << moved.source;
   // A line's fact the same.
   Relationship line = line_from(parse_flowy(kGrouped).model, "buyer");
   line.facts.push_back({"default", {"true"}, FactValueKind::Word});
@@ -443,7 +443,7 @@ TEST(Facts, ANewFactGoesBeforeAnIn) {
 TEST(Facts, ANewLineFactGoesOnTheHeadWhenInIsOnAnEndsLine) {
   // `in` written on an end's line ends that end's facts: a new fact goes on the head, and only
   // that clause is written (patched checks the edit is minimal).
-  const std::string source = "use \"flowy@^1\"\nmodel {\n  g = container\n  a = flowy.task\n  b = flowy.task\n"
+  const std::string source = "use \"flowy@^1\"\nmodel {\n  g = container\n  a = flowy:task\n  b = flowy:task\n"
                              "  a -> b \"go\"\n    source \"from\" in g\n}\n";
   Relationship line = line_from(parse_flowy(source).model, "a");
   ASSERT_EQ(line.member_of, std::vector<ElementId>{"g"});
@@ -468,8 +468,8 @@ TEST(Facts, RemovingAGroupTakesItFromInAndFromTheFacts) {
   EXPECT_EQ(test::apply_ok(removed.model, removed.inverse).model, parsed.model);
   auto r = test::ok(update_source(kGrouped, remove, &parsed, flowy_options()));
   EXPECT_TRUE(errors(r.result).empty()) << r.source;
-  EXPECT_NE(r.source.find("  deal = flowy.choreo \"Deal\" initiator buyer\n"), std::string::npos) << r.source;
-  EXPECT_NE(r.source.find("  deliver = seller -[flowy.msg]-> buyer\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("  deal = flowy:choreo \"Deal\" initiator buyer\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("  deliver = seller -[flowy:msg]-> buyer\n"), std::string::npos) << r.source;
   EXPECT_NE(r.source.find("  buyer -> seller condition \"paid\"\n"), std::string::npos) << r.source;
 }
 
@@ -479,9 +479,9 @@ TEST(Facts, ANewIdFollowsInTheFactsAndInAndOn) {
   ASSERT_TRUE(op);
   auto r = test::ok(update_source(kGrouped, *op, &parsed, flowy_options()));
   EXPECT_TRUE(errors(r.result).empty()) << r.source;
-  EXPECT_NE(r.source.find("  deal = flowy.choreo \"Deal\" party k initiator buyer in k\n"), std::string::npos)
+  EXPECT_NE(r.source.find("  deal = flowy:choreo \"Deal\" party k initiator buyer in k\n"), std::string::npos)
       << r.source;
-  EXPECT_NE(r.source.find("  deliver = seller -[flowy.msg]-> buyer message k in k\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("  deliver = seller -[flowy:msg]-> buyer message k in k\n"), std::string::npos) << r.source;
   EXPECT_NE(r.source.find("  buyer -> seller condition \"paid\" in k\n"), std::string::npos) << r.source;
   // A note on the line keeps it, as the line's facts change.
   EXPECT_EQ(r.result.model.elements.find("note1")->on_relationship, "deliver");
@@ -490,7 +490,7 @@ TEST(Facts, ANewIdFollowsInTheFactsAndInAndOn) {
   ASSERT_TRUE(seller);
   auto s = test::ok(update_source(kGrouped, *seller, &parsed, flowy_options()));
   EXPECT_TRUE(errors(s.result).empty()) << s.source;
-  EXPECT_NE(s.source.find("  deliver = vendor -[flowy.msg]-> buyer message g in g\n"), std::string::npos) << s.source;
+  EXPECT_NE(s.source.find("  deliver = vendor -[flowy:msg]-> buyer message g in g\n"), std::string::npos) << s.source;
   EXPECT_NE(s.source.find("  buyer -> vendor condition \"paid\" in g\n"), std::string::npos) << s.source;
   const Relationship& line = line_from(s.result.model, "vendor");
   EXPECT_EQ(line.facts, (Facts{{"message", {"g"}, FactValueKind::Element}}));
@@ -512,7 +512,7 @@ TEST(Facts, ANewIdFollowsInTheFactsAndInAndOn) {
 TEST(Facts, ATextFactPrintsAndReadsBackAsAFact) {
   // `condition "x"` reads as a compartment's line to the parser; it is printed and read back as
   // the fact it is.
-  const std::string source = "use \"flowy@^1\"\nmodel {\n  a = flowy.task \"A\"\n  b = flowy.task\n  a -> b condition \"paid\"\n}\n";
+  const std::string source = "use \"flowy@^1\"\nmodel {\n  a = flowy:task \"A\"\n  b = flowy:task\n  a -> b condition \"paid\"\n}\n";
   ParseResult first = parse_flowy(source);
   ASSERT_TRUE(first.diagnostics.empty()) << first.diagnostics[0].message;
   const std::string printed = print(first.model);
@@ -525,21 +525,21 @@ TEST(Facts, ATextFactPrintsAndReadsBackAsAFact) {
 TEST(Facts, ACompartmentADocumentKindDeclaresStaysALine) {
   // Over a kind with facts, the compartment a document's kind declares is a compartment's line,
   // and one named as a fact of the kind it is built on is warned about.
-  const std::string source = "use \"flowy@^1\"\nkind card = flowy.task {\n  compartment risk\n}\n"
-                             "kind odd = flowy.task {\n  compartment loop\n}\nmodel {\n  c = card \"C\" risk \"high\"\n}\n";
+  const std::string source = "use \"flowy@^1\"\nkind card = flowy:task {\n  compartment risk\n}\n"
+                             "kind odd = flowy:task {\n  compartment loop\n}\nmodel {\n  c = card \"C\" risk \"high\"\n}\n";
   ParseResult r = parse_flowy(source);
   EXPECT_TRUE(errors(r).empty()) << errors(r)[0];
   const Element& c = *r.model.elements.find("c");
   EXPECT_TRUE(c.facts.empty());
   EXPECT_EQ(test::compartment_lines_of(c, "risk"), std::vector<std::string>{"high"});
-  EXPECT_EQ(warnings(r), (std::vector<std::string>{"Compartment \"loop\" is a fact of \"flowy.task\": `loop \"…\"` "
+  EXPECT_EQ(warnings(r), (std::vector<std::string>{"Compartment \"loop\" is a fact of \"flowy:task\": `loop \"…\"` "
                                                    "states that fact, so name the compartment otherwise"}));
 }
 
 TEST(Facts, ASessionParsesOnceAnEditWithItsLibrariesOptions) {
   // A library lowering does not know resolves `initiator buyer` to the element only when the
   // text is parsed with it: the session asks its host for the options of its `use` lines.
-  const std::string without = "model {\n  buyer = person\n  deal = flowy.choreo \"D\" initiator buyer\n}\n";
+  const std::string without = "model {\n  buyer = person\n  deal = flowy:choreo \"D\" initiator buyer\n}\n";
   const std::string with = "use \"flowy@^1\"\n" + without;
   int asks = 0;
   auto provider = [&](const Model& m) -> std::optional<ParseOptions> {
@@ -593,7 +593,7 @@ TEST(Facts, ASessionParsesOnceAnEditWithItsLibrariesOptions) {
 }
 
 TEST(Facts, ASessionsProviderCanBeReplacedOrRemoved) {
-  const std::string source = "use \"flowy@^1\"\nmodel {\n  buyer = person\n  deal = flowy.choreo \"D\" initiator buyer\n}\n";
+  const std::string source = "use \"flowy@^1\"\nmodel {\n  buyer = person\n  deal = flowy:choreo \"D\" initiator buyer\n}\n";
   editor::Session s(source, nullptr);
   // Built-in-only options: nothing to read again.
   std::size_t parses = s.parse_count();
@@ -615,7 +615,7 @@ TEST(Facts, ASessionsProviderCanBeReplacedOrRemoved) {
 
 TEST(Facts, AnUpdateIsParsedWithTheOptionsItsTextWas) {
   // dsl::update_source given no options reads its patch with those of the parse it was given.
-  const std::string source = "use \"flowy@^1\"\nmodel {\n  buyer = person\n  deal = flowy.choreo \"D\" initiator buyer\n}\n";
+  const std::string source = "use \"flowy@^1\"\nmodel {\n  buyer = person\n  deal = flowy:choreo \"D\" initiator buyer\n}\n";
   ParseResult parsed = parse_flowy(source);
   Element deal = *parsed.model.elements.find("deal");
   deal.name = "Deal";
@@ -670,7 +670,7 @@ TEST(Facts, ManifestsAreChecked) {
 
 TEST(Facts, AKindHasItsFactsAndThoseItIsBuiltOn) {
   const auto set = flowy_set();
-  const auto facts = set.kind_facts("flowy.timer_event");
+  const auto facts = set.kind_facts("flowy:timer_event");
   std::vector<std::string> names;
   for (const auto& f : facts) names.push_back(f.name);
   EXPECT_EQ(names, (std::vector<std::string>{"trigger", "interrupting"}));
@@ -678,12 +678,12 @@ TEST(Facts, AKindHasItsFactsAndThoseItIsBuiltOn) {
   EXPECT_EQ(fact_value({{"interrupting", {"false"}, FactValueKind::Word}}, facts, "interrupting"),
             std::optional<std::string>("false"));
   EXPECT_EQ(fact_value({}, facts, "nothing"), std::nullopt);
-  EXPECT_TRUE(set.kind_facts("flowy.plain").empty());
+  EXPECT_TRUE(set.kind_facts("flowy:plain").empty());
 }
 
 TEST(Facts, HostsCheckTheFactsOfLibrariesOnDisk) {
   // Lowering does not know a library on disk: the facts stay as written, unchecked...
-  ParseResult r = parse("use \"flowy@^1\"\nmodel {\n  e = flowy.event trigger signal\n}\n");
+  ParseResult r = parse("use \"flowy@^1\"\nmodel {\n  e = flowy:event trigger signal\n}\n");
   EXPECT_TRUE(r.diagnostics.empty());
   // ...and the host reports them with the libraries it resolved.
   auto problems = library::fact_problems(r.model, flowy_set());
@@ -706,7 +706,7 @@ TEST(Facts, CompletionsOfferTheKindsFactsAndTheirValues) {
     for (const auto& c : lsp::completions(text, before.size(), r, &context)) out.push_back(c.label);
     return out;
   };
-  const std::string head = "use \"flowy@^1\"\nmodel {\n  a = person\n  e = flowy.timer_event \"E\" ";
+  const std::string head = "use \"flowy@^1\"\nmodel {\n  a = person\n  e = flowy:timer_event \"E\" ";
   auto names = labels(head);
   EXPECT_NE(std::find(names.begin(), names.end(), "trigger"), names.end());
   EXPECT_NE(std::find(names.begin(), names.end(), "interrupting"), names.end());
@@ -716,9 +716,9 @@ TEST(Facts, CompletionsOfferTheKindsFactsAndTheirValues) {
   // On a line under the head.
   EXPECT_EQ(labels(head + "\n    trigger "), (std::vector<std::string>{"none", "message", "timer"}));
   // An element fact offers elements; a plain line its library's line facts.
-  auto who = labels("use \"flowy@^1\"\nmodel {\n  a = person\n  c = flowy.choreo initiator ");
+  auto who = labels("use \"flowy@^1\"\nmodel {\n  a = person\n  c = flowy:choreo initiator ");
   EXPECT_NE(std::find(who.begin(), who.end(), "a"), who.end());
-  auto line = labels("use \"flowy@^1\"\nmodel {\n  e = flowy.event\n  e -> e ");
+  auto line = labels("use \"flowy@^1\"\nmodel {\n  e = flowy:event\n  e -> e ");
   EXPECT_NE(std::find(line.begin(), line.end(), "condition"), line.end());
 }
 
@@ -730,8 +730,8 @@ TEST(Cost, FactsAreCheckedInLinearTime) {
     std::string out = "use \"flowy@^1\"\nmodel {\n";
     for (int i = 0; i < n; ++i) {
       const std::string id = "e" + std::to_string(i);
-      out += "  " + id + " = flowy.event \"E\" trigger timer interrupting false prop \"x\" \"y\"\n";
-      out += "  c" + id + " = flowy.choreo party " + id + " initiator " + id + "\n";
+      out += "  " + id + " = flowy:event \"E\" trigger timer interrupting false prop \"x\" \"y\"\n";
+      out += "  c" + id + " = flowy:choreo party " + id + " initiator " + id + "\n";
       if (i > 0) out += "  e" + std::to_string(i - 1) + " -> " + id + " condition \"c\" prop \"x\" \"y\"\n";
     }
     return out + "}\n";

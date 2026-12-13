@@ -2,7 +2,7 @@
 // parts their notation is drawn from (original artwork).
 // node tools/gen/bpmn_library.mjs, then node tools/gen/builtin_libraries.mjs
 //
-// One kind per BPMN element (bpmn.usertask, bpmn.boundary, …). What BPMN draws as a marker is a
+// One kind per BPMN element (bpmn:usertask, bpmn:boundary, …). What BPMN draws as a marker is a
 // fact of the kind (`trigger timer`, `interrupting false`, `loop parallel`, `compensation true`),
 // and a kind's `drawing` composes its look from the parts below by those facts: an event's ring by
 // its kind and `interrupting`, its marker by `trigger`, a task's icon by its kind, the markers
@@ -308,7 +308,7 @@ const COLLECTION = bool('Whether it is a collection of items');
 const STATE = { type: 'text', description: 'The state it is in, drawn under its name: "approved"' };
 
 const kinds = {
-  // Abstract kinds: what the kinds below are built on, so that `style bpmn.event { … }` reaches
+  // Abstract kinds: what the kinds below are built on, so that `style bpmn:event { … }` reaches
   // every event. No element is one of these.
   event: {
     abstract: true,
@@ -908,11 +908,11 @@ const relationshipsRenamed = {
 mkdirSync(join(root, 'fragments'), { recursive: true });
 writeFileSync(
   join(root, 'fragments', 'approval.draw'),
-  `\${received} = \${alias}.start "Request received" trigger message
-\${review} = \${alias}.usertask "Review request"
-\${decide} = \${alias}.exclusive "Approved?"
-\${notify} = \${alias}.sendtask "Notify requester"
-\${done} = \${alias}.end "Done"
+  `\${received} = \${alias}:start "Request received" trigger message
+\${review} = \${alias}:usertask "Review request"
+\${decide} = \${alias}:exclusive "Approved?"
+\${notify} = \${alias}:sendtask "Notify requester"
+\${done} = \${alias}:end "Done"
 \${received} -> \${review}
 \${review} -> \${decide}
 \${decide} -> \${notify} "yes" condition "approved"
@@ -922,9 +922,9 @@ writeFileSync(
 );
 writeFileSync(
   join(root, 'fragments', 'timeout.draw'),
-  `\${task} = \${alias}.usertask "\${task_name}"
-\${timer} = \${alias}.boundary "\${timeout}" on \${task} trigger timer
-\${escalate} = \${alias}.task "Escalate"
+  `\${task} = \${alias}:usertask "\${task_name}"
+\${timer} = \${alias}:boundary "\${timeout}" on \${task} trigger timer
+\${escalate} = \${alias}:task "Escalate"
 \${timer} -> \${escalate}
 `,
 );
@@ -966,7 +966,7 @@ const manifest = {
       text: 'fragments/timeout.draw',
     },
   },
-  // Relationship kinds (`-[bpmn.messageflow]->`). A plain `->` between flow nodes is a sequence
+  // Relationship kinds (`-[bpmn:messageflow]->`). A plain `->` between flow nodes is a sequence
   // flow, whose facts are the library's `plainRelationship` ones.
   relationships: {
     messageflow: {
@@ -982,7 +982,7 @@ const manifest = {
         endFill: '0',
       },
       facts: {
-        message: { type: 'element', description: 'The message it carries (a bpmn.message)' },
+        message: { type: 'element', description: 'The message it carries (a bpmn:message)' },
       },
     },
     association: {
@@ -990,7 +990,7 @@ const manifest = {
       description:
         'Links an artifact, such as a text annotation, to another element: dotted, without arrowheads unless it has a direction.',
       style: { dashed: '1', dashPattern: '2 3', endArrow: 'none' },
-      // Its direction is a fact, so `<-[bpmn.association]->` is not a second spelling of it.
+      // Its direction is a fact, so `<-[bpmn:association]->` is not a second spelling of it.
       twoWay: 'towards both',
       facts: {
         towards: {

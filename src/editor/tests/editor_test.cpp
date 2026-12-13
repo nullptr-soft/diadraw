@@ -1077,10 +1077,10 @@ TEST(Ports, NothingIsCreatedInAPortWhoeverAsks) {
 
 TEST(Ports, AKindALibraryBuildsOnPortHoldsNothingEither) {
   // Only the libraries' kinds say that `lib.socket` is built on port.
-  Session session("model {\n  api = component {\n    s = lib.socket\n  }\n}\n", [](const Model&) {
+  Session session("model {\n  api = component {\n    s = lib:socket\n  }\n}\n", [](const Model&) {
     LibraryArt art;
     art.kinds = [](const std::string& kind) -> std::optional<KindArt> {
-      if (kind != "lib.socket") return std::nullopt;
+      if (kind != "lib:socket") return std::nullopt;
       KindArt socket;
       socket.base = "port";
       return socket;

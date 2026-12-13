@@ -3,7 +3,7 @@
 A relationship's arrow (`->`, `->>`, `<->`) gives the usual look: a solid or dashed line with a
 filled arrowhead. When a diagram follows a notation, such as UML, an entity-relationship model
 or a data flow, the ends and the line itself carry meaning. A relationship kind brings its
-notation (`book -[uml.inherits]-> item`, see [Relationship kinds](../dsl.md#relationship-kinds));
+notation (`book -[uml:inherits]-> item`, see [Relationship kinds](../dsl.md#relationship-kinds));
 for anything else, give the relationship a style to pick them, on one line or for every line of a
 kind or with a tag.
 

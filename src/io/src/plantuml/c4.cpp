@@ -6,6 +6,8 @@
 #include <variant>
 
 #include "diadraw/base/text.hpp"
+#include "../aws_import.hpp"
+#include "../gcp_import.hpp"
 #include "plantuml.hpp"
 
 namespace dd::io::plantuml {
@@ -111,6 +113,28 @@ struct ElementFrame {
 struct GroupFrame {
   GroupId id;
 };
+
+/// A step of a dynamic diagram (`Rel(a, b, "label", "techn")` under C4_Dynamic) as a scenario
+/// message, its technology after its text as the Structurizr importer writes a step's.
+void add_dynamic_step(Ctx& ctx, const std::string& from, const std::string& to, const Args& args, bool bidirectional,
+                      int line) {
+  std::string label = has(args, "$label") ? plain_label(*arg(args, "$label")) : std::string();
+  if (has(args, "$techn")) label += (label.empty() ? "[" : " [") + plain_label(*arg(args, "$techn")) + "]";
+  SequenceMessage message{.from = *ctx.b.id(from), .to = *ctx.b.id(to), .style = MessageStyle::Sync};
+  if (!label.empty()) message.label = std::move(label);
+  if (!ctx.sequence) ctx.sequence.emplace();
+  ctx.sequence->push_back(std::move(message));
+  // The view numbers the steps in the order written. `Index()` is the next number, so it says
+  // the same; another index the author wrote (`5`, `LastIndex()` for a repeated number,
+  // `SetIndex(9)`) is reported.
+  const std::string place = std::to_string(ctx.sequence->size());
+  std::optional<std::string> index = get(args, "$index") ? get(args, "$index") : get(args, "$e_index");
+  if (index) index = trim(*index);
+  if (index && !index->empty() && *index != place && *index != "Index()")
+    ctx.drop(line, "C4 step index in a dynamic diagram", "numbered " + place + " by its place, not " + *index);
+  if (bidirectional) ctx.drop(line, "C4 BiRel in a dynamic diagram", "drawn one way, as a step");
+  if (has(args, "$tags")) ctx.drop(line, "C4 relationship tags in a dynamic diagram", *arg(args, "$tags"));
+}
 
 }  // namespace
 
@@ -233,7 +257,14 @@ void parse_c4(Ctx& ctx) {
       continue;
     }
     if (is_node(name)) {
-      std::string key = element(get(args, "$alias").value_or("n" + ln), "system", args, std::string("cube"));
+      // A deployment node is the c4 library's, and its type is its technology.
+      Args node = args;
+      if (auto type = node.find("$type"); type != node.end()) {
+        node.try_emplace("$techn", type->second);
+        node.erase(type);
+      }
+      const std::string kind = b.use_library("c4", "^1", "c4") + ":node";
+      std::string key = element(get(args, "$alias").value_or("n" + ln), kind, node);
       if (opens) stack.emplace_back(ElementFrame{key});
       continue;
     }
@@ -255,20 +286,27 @@ void parse_c4(Ctx& ctx) {
         bool back = way == "Back" || back_word == "Back";
         const std::string& s = back ? to : from;
         const std::string& d = back ? from : to;
-        Properties properties;
-        std::optional<std::string> index = get(rel_args, "$index") ? get(rel_args, "$index") : get(rel_args, "$e_index");
-        if (index) {
-          if (!index->empty()) properties.set("order", *index);
-        } else if (indexed) {
-          properties.set("order", std::to_string(++last_rel));
+        if (ctx.c4_dynamic) {
+          // A dynamic diagram's relationships are the steps of one interaction: a scenario,
+          // which a view draws as numbered lines between the boxes.
+          add_dynamic_step(ctx, s, d, rel_args, bi, line);
+        } else {
+          Properties properties;
+          std::optional<std::string> index =
+              get(rel_args, "$index") ? get(rel_args, "$index") : get(rel_args, "$e_index");
+          if (index) {
+            if (!index->empty()) properties.set("order", *index);
+          } else if (indexed) {
+            properties.set("order", std::to_string(++last_rel));
+          }
+          if (has(rel_args, "$tags")) properties.set("tags", *arg(rel_args, "$tags"));
+          RelationshipInit init;
+          if (has(rel_args, "$label")) init.label = plain_label(*arg(rel_args, "$label"));
+          if (has(rel_args, "$techn")) init.classifiers.push_back(plain_label(*arg(rel_args, "$techn")));
+          init.bidirectional = bi;
+          init.properties = std::move(properties);
+          b.add_relationship(s, d, std::move(init), line);
         }
-        if (has(rel_args, "$tags")) properties.set("tags", *arg(rel_args, "$tags"));
-        RelationshipInit init;
-        if (has(rel_args, "$label")) init.label = plain_label(*arg(rel_args, "$label"));
-        if (has(rel_args, "$techn")) init.classifiers.push_back(plain_label(*arg(rel_args, "$techn")));
-        init.bidirectional = bi;
-        init.properties = std::move(properties);
-        b.add_relationship(s, d, std::move(init), line);
         // `Rel_(a, b, "label", "-DOWN->")` carries its direction in the arrow.
         std::optional<Placement> dir;
         if (!way.empty()) {
@@ -318,6 +356,11 @@ void parse_c4(Ctx& ctx) {
       if (!found) tag_styles.emplace_back(tag, style);
       continue;
     }
+    // In a dynamic diagram these renumber the steps after them, which are numbered by their place.
+    if (ctx.c4_dynamic && (name == "increment" || name == "setIndex")) {
+      ctx.drop(line, "C4 " + name + " in a dynamic diagram", "the steps are numbered by their place");
+      continue;
+    }
     if (kStyling.test(name)) {
       ctx.style(line, name);
       continue;
@@ -328,6 +371,7 @@ void parse_c4(Ctx& ctx) {
       if (!get(args, "$label")) with_label["$label"] = *arg(args, "$alias");
       std::string key = element(*arg(args, "$alias"), "component", with_label, icon_shape(ctx, name));
       b.set_property(key, "icon", name);
+      if (!gcp_kind(ctx, key, name)) aws_kind(ctx, key, name);
       continue;
     }
     ctx.drop(line, "C4 " + name, t);

@@ -6,6 +6,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 
@@ -620,6 +621,154 @@ class Applier {
     if (to.substr(0, head.size()) != head || to.find('.', head.size()) != std::string_view::npos)
       return fail(quoted(o.to), " must keep the place of ", quoted(o.id), " in the model");
     if (!is_name(to.substr(head.size()))) return fail(quoted(to.substr(head.size())), " is not an element name");
+    return change_id(o);
+  }
+
+  Result<Operation> operator()(const op::MoveElement& o) {
+    const Element* element = m_.elements.find(o.id);
+    if (!element) return fail("Element ", quoted(o.id), " not found");
+    if (o.parent) {
+      if (!m_.elements.contains(*o.parent)) return fail("Element ", quoted(*o.parent), " not found");
+      if (is_within(*o.parent, o.id) || is_inside(m_, *o.parent, o.id))
+        return fail(quoted(o.id), " cannot move into itself");
+    }
+    // `group` is an id the groups have afterwards: one that stays, or one a rename gives.
+    if (o.group) {
+      const bool stays = m_.groups.contains(*o.group) && !o.groups.count(*o.group);
+      const bool given = std::any_of(o.groups.begin(), o.groups.end(), [&](const auto& g) { return g.second == *o.group; });
+      if (!stays && !given) return fail("Group ", quoted(*o.group), " not found");
+    }
+    // Its own last part, under the new parent: `shop.web` into `edge` is `edge.web`.
+    auto dot = o.id.rfind('.');
+    std::string local = dot == std::string::npos ? o.id : o.id.substr(dot + 1);
+    if ((element->parent ? *element->parent + "." + local : local) != o.id)
+      return fail(quoted(o.id), " is not named by its place in the model: it cannot move");
+    ElementId to = o.parent ? *o.parent + "." + local : local;
+    for (const auto& line : o.lines)
+      if (!m_.relationships.contains(line)) return fail("Relationship ", quoted(line), " not found");
+    if (o.after_line && (!m_.relationships.contains(*o.after_line) ||
+                         std::ranges::find(o.lines, *o.after_line) != o.lines.end()))
+      return fail("Relationship ", quoted(*o.after_line), " is not one to put the lines after");
+    // Where its lines were, for the inverse: after the line before the first of them.
+    const std::set<std::string_view> own_lines(o.lines.begin(), o.lines.end());
+    std::optional<RelationshipId> line_before;
+    if (!o.lines.empty())
+      for (const auto& r : m_.relationships) {
+        if (own_lines.contains(r.id)) break;
+        line_before = r.id;
+      }
+    if (o.before && (!m_.elements.contains(*o.before) || is_within(*o.before, o.id)))
+      return fail("Element ", quoted(*o.before), " is not one to move ", quoted(o.id), " in front of");
+    // Where it was, for the inverse: in front of its next sibling in the same body (parent and
+    // group), past its descendants and other groups' elements; none, as for its parent's last
+    // child, and it goes back last.
+    std::optional<ElementId> next;
+    {
+      bool past = false;
+      for (const auto& e : m_.elements) {
+        if (e.id == o.id) {
+          past = true;
+          continue;
+        }
+        if (!past || is_within(e.id, o.id) || is_inside(m_, e.id, o.id)) continue;
+        if (element->parent && e.id != *element->parent && !is_within(e.id, *element->parent) &&
+            !is_inside(m_, e.id, *element->parent))
+          break;  // out of its parent's subtree
+        if (e.parent == element->parent && e.group == element->group) {
+          next = e.id;
+          break;
+        }
+      }
+    }
+    op::MoveElement inverse{to, element->parent, std::nullopt, element->group, {}, {}};
+    auto moved = renamed_ids(m_, o.id, to);
+    inverse.before = next;  // never inside the element, so its id stays
+    // The renames first (they check every new id), then the parent, group and place change.
+    std::optional<ElementId> before = o.before;
+    if (to != o.id) {
+      auto changed = change_id(op::ChangeElementId{o.id, to, o.relationships, o.groups, std::nullopt});
+      if (!changed) return changed.error();
+      const auto& back = std::get<op::ChangeElementId>(*changed);
+      inverse.relationships = back.relationships;
+      inverse.groups = back.groups;
+      if (before) {
+        auto it = moved.find(*before);
+        if (it != moved.end()) before = it->second;
+      }
+    }
+    Element now = *m_.elements.find(to);
+    now.parent = o.parent;
+    now.group = o.group;
+    m_.elements.set(to, std::move(now));
+    // The subtree goes in front of `before`, else after the new parent's last descendant.
+    std::vector<ElementId> subtree;
+    std::vector<ElementId> rest;
+    for (const auto& e : m_.elements)
+      (e.id == to || is_within(e.id, to) || is_inside(m_, e.id, to) ? subtree : rest).push_back(e.id);
+    std::size_t at = rest.size();
+    // The last element of its group in the new body, and what that element holds: in a group
+    // block it goes last in the block, as the text writes it.
+    std::optional<std::size_t> group_end;
+    if (!before && o.group) {
+      const ElementId* last = nullptr;
+      for (std::size_t i = 0; i < rest.size(); ++i) {
+        const Element* e = m_.elements.find(rest[i]);
+        if (e->parent == o.parent && e->group == o.group) last = &rest[i];
+        if (last && (rest[i] == *last || is_within(rest[i], *last) || is_inside(m_, rest[i], *last))) group_end = i + 1;
+      }
+    }
+    if (before) {
+      at = static_cast<std::size_t>(std::find(rest.begin(), rest.end(), *before) - rest.begin());
+    } else if (group_end) {
+      at = *group_end;
+    } else if (o.parent) {
+      for (std::size_t i = 0; i < rest.size(); ++i)
+        if (rest[i] == *o.parent || is_within(rest[i], *o.parent) || is_inside(m_, rest[i], *o.parent)) at = i + 1;
+    }
+    OrderedMap<Element> ordered;
+    auto put = [&](const ElementId& id) { ordered.set(id, m_.elements.get(id)); };
+    for (std::size_t i = 0; i < at; ++i) put(rest[i]);
+    for (const auto& id : subtree) put(id);
+    for (std::size_t i = at; i < rest.size(); ++i) put(rest[i]);
+    m_.elements = std::move(ordered);
+    // Its lines go where its declaration now is, in the relationships' order too.
+    if (!o.lines.empty()) {
+      // Through the renames change_id applied: none when the id stays.
+      const auto* renames = to != o.id ? &o.relationships : nullptr;
+      auto renamed_line = [&](const RelationshipId& id) -> const RelationshipId& {
+        if (!renames) return id;
+        auto it = renames->find(id);
+        return it == renames->end() ? id : it->second;
+      };
+      std::vector<RelationshipId> lines;
+      for (const auto& line : o.lines) lines.push_back(renamed_line(line));
+      std::optional<RelationshipId> after;
+      if (o.after_line) after = renamed_line(*o.after_line);
+      // Defensive: change_id renamed every line it was given to one that exists.
+      for (const auto& line : lines)
+        if (!m_.relationships.contains(line)) return fail("Relationship ", quoted(line), " not found");
+      if (after && !m_.relationships.contains(*after)) return fail("Relationship ", quoted(*after), " not found");
+      const std::set<std::string_view> moving(lines.begin(), lines.end());
+      OrderedMap<Relationship> reordered;
+      auto put_lines = [&] {
+        for (const auto& line : lines) reordered.set(line, m_.relationships.get(line));
+      };
+      if (!after) put_lines();
+      for (const auto& r : m_.relationships) {
+        if (moving.contains(r.id)) continue;
+        reordered.set(r.id, m_.relationships.get(r.id));
+        if (after && r.id == *after) put_lines();
+      }
+      m_.relationships = std::move(reordered);
+      inverse.lines = std::move(lines);
+      if (line_before) inverse.after_line = renamed_line(*line_before);
+    }
+    return Operation{std::move(inverse)};
+  }
+
+  /// ChangeElementId once `o.to` is checked as a place for the element: the ids, references and
+  /// derived ids change, and the inverse comes back.
+  Result<Operation> change_id(const op::ChangeElementId& o) {
     if (auto why = takes_a_lines_name(o.to)) return *why;
 
     // The element and its descendants, each with its new id.
@@ -875,7 +1024,7 @@ class Applier {
     if (m_.elements.contains(r.id))
       return fail(quoted(r.id), " is an element's id, so it cannot name a line: name the line otherwise");
     if (auto bad = check_endpoints(r.id, r.source, r.target, false)) return *bad;
-    if (r.kind && !is_dotted_name(*r.kind))
+    if (r.kind && !is_qualified_name(*r.kind))
       return fail("Kind ", quoted(*r.kind), " of relationship ", quoted(r.id), " is not a name");
     if (auto why = facts_problem("Relationship " + quoted(r.id), r.facts)) return fail(*why);
     if (auto why = membership_problem(m_, r.id, r.member_of, Member::Line)) return fail(*why);
@@ -1000,7 +1149,7 @@ class Applier {
     if (r.implied) return fail("Relationship ", quoted(r.id), " cannot be implied in a model");
     for (const auto& tag : r.tags)
       if (tag.empty()) return fail("Relationship ", quoted(r.id), " has an empty tag");
-    if (r.kind && !is_dotted_name(*r.kind))
+    if (r.kind && !is_qualified_name(*r.kind))
       return fail("Kind ", quoted(*r.kind), " of relationship ", quoted(r.id), " is not a name");
     if (r.style)
       if (auto why = inline_style_problem(*r.style)) return fail("Relationship ", quoted(r.id), ": ", *why);
@@ -1058,7 +1207,7 @@ class Applier {
         if (*rule.kind != from || from_is_kind) continue;
         // The line's own block follows it only to a name a block can have, and not onto an
         // element or a kind in use.
-        if (!is_dotted_name(now))
+        if (!is_word_name(now))
           return fail("A style block names ", quoted(from), ": the line keeps a name while it has a style");
         if (now_is_kind)
           return fail("A style block names ", quoted(from), ", and ", quoted(now), " is a kind in use");
@@ -1291,7 +1440,7 @@ class Applier {
 
   Result<Operation> operator()(const op::SetNotation& o) {
     if (o.notation && !is_library_ref(*o.notation))
-      return fail("Notation ", quoted(*o.notation), " is not a library's notation (alias.name)");
+      return fail("Notation ", quoted(*o.notation), " is not a library's notation (alias:name)");
     const View* view = m_.views.find(o.view);
     if (!view) return fail("View ", quoted(o.view), " not found");
     Operation inverse = op::SetNotation{o.view, view->notation};
@@ -1577,12 +1726,14 @@ Result<Operation> apply_in_place(Model& model, const Operation& operation, Inver
 bool is_line_name(std::string_view s) { return is_name(s); }
 
 bool is_qualified_name(std::string_view s) {
-  auto dot = s.find('.');
-  if (dot == std::string_view::npos) return is_name(s);
-  return is_name(s.substr(0, dot)) && is_name(s.substr(dot + 1));
+  auto colon = s.find(':');
+  if (colon == std::string_view::npos) return is_name(s);
+  return is_name(s.substr(0, colon)) && is_name(s.substr(colon + 1));
 }
 
-bool is_library_ref(std::string_view s) { return s.find('.') != std::string_view::npos && is_qualified_name(s); }
+bool is_library_ref(std::string_view s) { return s.find(':') != std::string_view::npos && is_qualified_name(s); }
+
+bool is_word_name(std::string_view s) { return is_dotted_name(s) || is_library_ref(s); }
 
 std::optional<std::string> inline_style_problem(const Style& style) {
   for (const auto& [k, v] : style) {
@@ -1594,9 +1745,9 @@ std::optional<std::string> inline_style_problem(const Style& style) {
 }
 
 std::optional<Error> style_rule_problem(const StyleRule& rule) {
-  if (rule.kind && (!is_dotted_name(*rule.kind) || *rule.kind == kRelationshipBase || *rule.kind == kTagKeyword))
+  if (rule.kind && (!is_word_name(*rule.kind) || *rule.kind == kRelationshipBase || *rule.kind == kTagKeyword))
     return Error{"Kind " + quoted(*rule.kind) + " of a style block is not a name"};
-  if (const std::string* shape = rule.style.find("shape"); shape && !is_dotted_name(*shape))
+  if (const std::string* shape = rule.style.find("shape"); shape && !is_qualified_name(*shape))
     return Error{"Shape " + quoted(*shape) + " of a style block is not a name"};
   if (rule.tag && rule.tag->empty()) return Error{"A style block has an empty tag"};
   return check_keys(rule.style, "a style block");

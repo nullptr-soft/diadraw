@@ -66,7 +66,6 @@ class Document:
 
 DocumentLike = str | Model | Document
 
-def _set_drawio_dir(dir: str) -> None: ...
 def version() -> str:
     """The version of the DiaDraw core."""
 

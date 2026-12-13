@@ -965,7 +965,7 @@ Reading read_page(const Tree& tree, const std::vector<Vertex>& vertices, const s
             reading.rest.push_back(std::move(text));
           }
         }
-      // er.relates is dashed unless identifying; draw.io's lines are solid unless dashed.
+      // er:relates is dashed unless identifying; draw.io's lines are solid unless dashed.
       reading.solid = !is(*l.style, "dashed", "1");
     } else {
       continue;

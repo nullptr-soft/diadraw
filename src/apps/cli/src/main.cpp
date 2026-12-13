@@ -1,6 +1,6 @@
 // The native `diadraw` command line, a port of packages/cli: render (SVG, draw.io, BPMN), check,
 // format, import and the `lib` commands. Libraries resolve offline from the lockfile, the cache,
-// the built-in libraries and draw.io's stencil sets.
+// the built-in libraries (and draw.io's stencil sets from a copy $DIADRAW_DRAWIO points at).
 
 #include <exception>
 #include <iostream>

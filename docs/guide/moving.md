@@ -39,7 +39,7 @@ Click a box to select it. Shift-click (or Command-click on macOS, Ctrl-click on 
 adds a box or a line to the selection, or takes it out again. To pick out a region, press on an
 empty part of the canvas and drag a band over it: everything wholly inside the band is selected,
 boxes and lines alike (hold Shift or Command/Ctrl to add to what is already selected). On the
-canvas, Command-A (Ctrl-A in the Linux app and in the web app on Windows and Linux) selects everything in the view, and Escape or a click
+canvas, Command-A (Ctrl-A in the Windows and Linux apps, and in the web app on Windows and Linux) selects everything in the view, and Escape or a click
 on empty canvas clears it. Clicking one of several selected boxes, without dragging, selects it
 alone.
 
@@ -62,6 +62,41 @@ with it. Delete (or Backspace) removes everything selected.
 
 Pressing inside a container selects the container rather than starting a band, so start a band
 outside it, or select its boxes with Shift-click.
+
+## Moving a box into a container
+
+Drag a box over another container and let go: it moves into that container. While you drag,
+the container it would go into is outlined and the box says `into Shop`. Drag a box off the
+container it is drawn in, onto empty canvas, and it moves out, to the container around that one
+or to the top level (`out of Shop`). Its declaration moves in the text, last in its new
+container, with the comment at the end of its line and the comments right above it, and
+everything that names it follows its new id:
+
+```
+model {
+  shop = system "Shop" {
+    db = database "Orders"
+  }
+  edge = system "Edge" {
+    cdn = container "CDN"
+    web = container "Web app"  // the storefront
+  }
+  edge.web -> shop.db "writes"
+}
+```
+
+Here `web` was dragged from `shop` into `edge`, so `shop.web` became `edge.web` in the line, in
+every view's `pin` and `route`, and in every other reference; what it holds moves with it. As
+with any drop, it stays where you let go (a `pin … at` line); with Option (Alt) held, no new line
+is written and the layout places it in its new container, by the lines the view already has for
+it (a `layout fixed` view still pins it). A box cannot go into itself or into a box it holds, nor
+into a container that already holds a box of the same name. When the text cannot be changed in
+place, the move is refused, as such a rename is, rather than printing the whole file: when its
+name would hide another element from a line written in the new container (a `web` there meant
+the top-level `web`), or when a view names a scenario inside it (move it in the text then). The
+status line says why. Ports, a table's rows, adornments and boxes drawn on another box's edge stay
+where they are (a drag only moves them), several selected boxes move together without changing
+containers, and sequence views do not move boxes between containers. Undo puts it back.
 
 ## Putting a box back
 

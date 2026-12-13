@@ -113,22 +113,6 @@ jobs:
 The action builds the DiaDraw core on each run, which takes a few minutes until the core is
 published as a package.
 
-## Drawing in the draw.io editor
-
-A second app, **draw.io diagrams for Confluence**, adds a **Diagram (draw.io editor)** macro for
-diagrams you would rather draw by hand than write as text. Type `/diagram` in the page editor and
-pick it: the open-source draw.io editor opens over the page. Draw, then press **Save & Exit**;
-**Exit** leaves the macro as it was. The page shows the drawing as a picture, and the macro's
-**Edit** button opens it in draw.io again, with every page of the diagram.
-
-Point at the drawing in the page for **SVG** and **PNG** buttons. The SVG keeps the whole
-diagram inside it, so draw.io (or the desktop app) opens it for editing.
-
-draw.io comes with the app, so the editor and your diagram stay with Confluence; nothing is
-loaded from draw.io's servers. The app is not made by the draw.io team; see
-[its README](../../src/apps/confluence-drawio/README.md) for installing it and for updating its
-copy of draw.io.
-
 ## Installing the app
 
 The app is not in the Atlassian Marketplace yet. A site administrator installs it from the

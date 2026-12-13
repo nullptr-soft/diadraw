@@ -9,17 +9,7 @@ JSON. Problems in a document raise :class:`DiaDrawError` (a ``ValueError``) whos
 :class:`DiaDrawWarning` through the :mod:`warnings` module.
 """
 
-import os as _os
-from pathlib import Path as _Path
-
-from . import _core
-
-# draw.io's stencil sets ship inside the package; $DIADRAW_DRAWIO still points elsewhere.
-_DRAWIO = _Path(__file__).resolve().parent / "drawio"
-if not _os.environ.get("DIADRAW_DRAWIO") and (_DRAWIO / "index.json.gz").is_file():
-    _core._set_drawio_dir(str(_DRAWIO))
-
-from ._core import (  # noqa: E402
+from ._core import (
     Diagnostic,
     DiaDrawError,
     DiaDrawWarning,

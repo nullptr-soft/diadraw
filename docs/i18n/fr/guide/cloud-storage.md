@@ -4,7 +4,7 @@ DiaDraw ouvre et enregistre des diagrammes dans Google Drive et OneDrive, dans t
 
 ## Utilisation
 
-- **Application web :** le bouton **Storage…** de la barre d’outils ouvre une boîte de dialogue avec un onglet pour chaque endroit où un diagramme peut se trouver : **This browser** (le stockage du navigateur lui-même, comme avant), **Google Drive** et **OneDrive**.
+- **Application web :** **Storage…**, dans l’onglet **File** du ruban, ouvre une boîte de dialogue avec un onglet pour chaque endroit où un diagramme peut se trouver : **This browser** (le stockage du navigateur lui-même, comme avant), **Google Drive** et **OneDrive**.
 - **macOS, Linux et Windows :** **File › Cloud Storage…** ouvre la même boîte de dialogue avec les onglets Google Drive et OneDrive (ces applications conservent les diagrammes dans des fichiers et n’ont donc pas d’onglet pour le navigateur).
 
 Dans un onglet de service en ligne, **Sign in** ouvre la page de connexion du service (une fenêtre surgissante dans l’application web, votre navigateur dans les applications de bureau). Une fois connecté, l’onglet liste vos diagrammes dans ce service, du plus récent au plus ancien. Depuis la liste, vous pouvez :

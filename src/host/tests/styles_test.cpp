@@ -75,10 +75,10 @@ TEST(StyleFields, ReadSelectorsAsTheyAreWritten) {
   EXPECT_EQ((*rules)[2].tag, "async");
   EXPECT_FALSE(parse_style_lines("container fill=red").ok());
   EXPECT_FALSE(parse_style_lines("relationship async container: fill=red").ok());
-  auto kind = parse_style_lines("relationship uml.inherits tag \"hot\": stroke=red");
+  auto kind = parse_style_lines("relationship uml:inherits tag \"hot\": stroke=red");
   ASSERT_TRUE(kind.ok()) << kind.error().message;
   EXPECT_EQ((*kind)[0].target, StyleTarget::Relationships);
-  EXPECT_EQ((*kind)[0].kind, "uml.inherits");
+  EXPECT_EQ((*kind)[0].kind, "uml:inherits");
   EXPECT_EQ((*kind)[0].tag, "hot");
   // What adding the block would refuse, with its line.
   auto key = parse_style_lines("container: fill=red\ncontainer: fill colour=red");
@@ -86,6 +86,15 @@ TEST(StyleFields, ReadSelectorsAsTheyAreWritten) {
   EXPECT_EQ(key.error().message, "Line 2: Key \"fill colour\" of a style block is not a name");
   EXPECT_FALSE(parse_style_lines("x-y: fill=red").ok());
   EXPECT_FALSE(parse_style_lines("container: =red").ok());
+  // The selector ends at the last colon before the keys, written with or without a space.
+  auto tight = parse_style_lines("container:fill=red\numl:class:fill=blue\numl:class: stroke=red");
+  ASSERT_TRUE(tight.ok()) << tight.error().message;
+  ASSERT_EQ(tight->size(), 3u);
+  EXPECT_EQ((*tight)[0].kind, "container");
+  EXPECT_EQ((*tight)[1].kind, "uml:class");
+  EXPECT_EQ((*tight)[2].kind, "uml:class");
+  // A library's name with no keys is not a selector and a key.
+  EXPECT_FALSE(parse_style_lines("uml:class").ok());
 }
 
 TEST(StyleFields, ChangingAValueEditsThatEntry) {
@@ -207,12 +216,12 @@ TEST(DocumentFields, PickOrClearTheViewsNotation) {
   Model model = dsl::parse(kSource).model;
   DocumentFields f = document_fields(model, "checkout");
   EXPECT_EQ(f.view_notation, "");
-  f.view_notation = " er.chen ";
+  f.view_notation = " er:chen ";
   auto text = commit(kSource, document_operation(model, "checkout", f));
-  EXPECT_NE(text.find("view checkout of shop {\n  include *\n  notation er.chen\n}"), std::string::npos) << text;
+  EXPECT_NE(text.find("view checkout of shop {\n  include *\n  notation er:chen\n}"), std::string::npos) << text;
   Model drawn = dsl::parse(text).model;
   f = document_fields(drawn, "checkout");
-  EXPECT_EQ(f.view_notation, "er.chen");
+  EXPECT_EQ(f.view_notation, "er:chen");
   EXPECT_FALSE(document_operation(drawn, "checkout", f)->has_value());
   f.view_notation = "";
   EXPECT_EQ(commit(text, document_operation(drawn, "checkout", f)), kSource);
@@ -220,5 +229,11 @@ TEST(DocumentFields, PickOrClearTheViewsNotation) {
   f.view_notation = "chen";
   auto refused = document_operation(drawn, "checkout", f);
   ASSERT_FALSE(refused.ok());
-  EXPECT_EQ(refused.error().message, "A notation is a library's: write alias.name, such as er.chen");
+  EXPECT_EQ(refused.error().message, "A notation is a library's: write alias:name, such as er:chen");
+  // A library's theme takes a colon: the dotted spelling declares nothing.
+  f = document_fields(drawn, "checkout");
+  f.theme = "acme.corporate";
+  auto dotted = document_operation(drawn, "checkout", f);
+  ASSERT_FALSE(dotted.ok());
+  EXPECT_EQ(dotted.error().message, "A theme is a word, or a library's alias:name, such as acme:corporate");
 }

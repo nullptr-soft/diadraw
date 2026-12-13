@@ -4,6 +4,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace dd::host::detail {
 
@@ -22,6 +23,15 @@ namespace dd::host::detail {
   std::string_view field = s.substr(0, end);
   s = end == std::string_view::npos ? std::string_view() : s.substr(end + 1);
   return field;
+}
+
+/// A Facts field line (`trigger message`) as the fact it states and its value, both trimmed
+/// (trim_ascii); the value is empty when the line has none, and both are for a blank line.
+[[nodiscard]] inline std::pair<std::string_view, std::string_view> fact_line(std::string_view line) {
+  line = trim_ascii(line);
+  const auto blank = line.find_first_of(" \t");
+  if (blank == std::string_view::npos) return {line, {}};
+  return {line.substr(0, blank), trim_ascii(line.substr(blank + 1))};
 }
 
 /// A sentence as a list writes it after `owner: ` or `Rules, `: its first letter in lower case.

@@ -31,8 +31,8 @@ if(APPLE)
 endif()
 
 # Installed layout (GNU): the app, its desktop entry, file type, AppStream data and icons, its
-# licence and credits in share/diadraw (kept by the Flatpak, which drops share/doc), and draw.io's
-# stencil sets in share/diadraw/drawio with their NOTICE.
+# licence and credits in share/diadraw (kept by the Flatpak, which drops share/doc). draw.io's
+# stencil sets are not installed: their licence restricts them (assets/NOTICE).
 include(GNUInstallDirs)
 set(app_id com.diadraw.DiaDraw)
 install(TARGETS diadraw_gtk RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT app)
@@ -49,12 +49,6 @@ install(FILES ${icons}/diadraw.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hi
         RENAME ${app_id}.svg COMPONENT app)
 install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/docs/credits.md"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/diadraw COMPONENT app)
-set(drawio "${PROJECT_SOURCE_DIR}/assets/drawio")
-if(EXISTS "${drawio}/index.json.gz")
-  install(DIRECTORY ${drawio}/ DESTINATION ${CMAKE_INSTALL_DATADIR}/diadraw/drawio COMPONENT app)
-  install(FILES "${PROJECT_SOURCE_DIR}/assets/NOTICE"
-          DESTINATION ${CMAKE_INSTALL_DATADIR}/diadraw/drawio COMPONENT app)
-endif()
 
 # Scripted gesture tests, the same scripts as the macOS app's (label "gui": they open a window).
 if(DIADRAW_BUILD_TESTS)

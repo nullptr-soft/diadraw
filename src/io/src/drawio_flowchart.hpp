@@ -46,7 +46,7 @@ enum class Mark { none, loop_begin, loop_end, on_page, off_page };
 [[nodiscard]] bool has_flowchart_symbol(std::span<const Vertex> vertices);
 
 /// A flowchart kind: `kind` without the library's alias (`data`, `sort`), and whether it is the
-/// flowchart library's (`fc.data`) or a built-in kind (`start`, `decision`).
+/// flowchart library's (`fc:data`) or a built-in kind (`start`, `decision`).
 struct Kind {
   /// Always a view of a static table, so callers may keep it.
   std::string_view kind;

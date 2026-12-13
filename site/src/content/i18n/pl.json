@@ -5,5 +5,6 @@
   "diadraw.feedbackTitle": "Podziel się pomysłem lub napisz, co można ułatwić (otwiera formularz w serwisie GitHub)",
   "diadraw.open": "Otwórz DiaDraw",
   "diadraw.openStep": "Otwórz ten krok w DiaDraw",
-  "diadraw.viewAlt": "Widok {{view}} z pliku {{name}}.draw"
+  "diadraw.viewAlt": "Widok {{view}} z pliku {{name}}.draw",
+  "diadraw.openDiagram": "Otwórz ten diagram w DiaDraw"
 }

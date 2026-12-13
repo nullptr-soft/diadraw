@@ -146,8 +146,8 @@ std::string print_fact(const Fact& fact, const Model* model, std::string_view sc
     // Bare only what reads back as the one value; anything else as a text, which the check reports.
     if (fact.value_kind == FactValueKind::Element && model) {
       std::string bare = name_in_scope(*model, scope_prefixes(scope), value, NameUse::Reference);
-      out += is_dotted_name(bare) ? bare : quote(value);
-    } else if (fact.value_kind != FactValueKind::Text && is_dotted_name(value)) {
+      out += is_word_name(bare) ? bare : quote(value);
+    } else if (fact.value_kind != FactValueKind::Text && is_word_name(value)) {
       out += value;
     } else {
       out += quote(value);
@@ -354,9 +354,9 @@ std::string print_hint(const LayoutHint& hint, const Model& model, const RouteNu
 }
 
 std::string print_decoration(const Decoration& d) {
-  std::string out = d.kind == DecorationKind::Note ? "note" : d.kind == DecorationKind::Text ? "text" : "box";
+  std::string out(decoration_word(d.kind));
   if (d.name) out += " " + *d.name;
-  if (d.text) out += " " + quote(*d.text);
+  if (d.text && d.kind != DecorationKind::Legend) out += " " + quote(*d.text);  // a legend has none
   if (d.placement && d.reference) {
     std::string_view placement = *d.placement == Placement::Below   ? "below"
                                  : *d.placement == Placement::Above ? "above"
@@ -516,8 +516,9 @@ std::string print_view(const View& view, const Model& model, const RouteNumbers&
   if (!include.empty() || !view.scenario)
     lines.push_back(std::string(kIndent) + "include " + (include.empty() ? "*" : include));
   if (!view.exclude.empty()) lines.push_back(std::string(kIndent) + "exclude " + print_selectors(view.exclude));
-  bool is_default = view.layout.algorithm == "layered" && view.layout.direction == Direction::Down &&
-                    !view.layout.spacing;
+  // A scenario's view without `layout` is a sequence, so its layout is always written.
+  bool is_default = !view.scenario && view.layout.algorithm == "layered" &&
+                    view.layout.direction == Direction::Down && !view.layout.spacing;
   if (!is_default) lines.push_back(std::string(kIndent) + print_layout(view));
   if (view.theme) lines.push_back(std::string(kIndent) + "theme " + *view.theme);
   if (view.notation) lines.push_back(std::string(kIndent) + "notation " + *view.notation);

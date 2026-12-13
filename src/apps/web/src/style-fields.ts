@@ -84,27 +84,42 @@ function parseSelector(text: string): StyleRule {
   };
 }
 
+/** `name` or a library's `alias:name`, as a kind or a shape is written. */
+const qualifiedName = (s: string): boolean => {
+  const parts = s.split(':');
+  return parts.length <= 2 && parts.every(isName);
+};
+
+/** A name written as a word: an element's `a.b.c` or a library's `alias:name`. */
+const wordName = (s: string): boolean => s.split('.').every(isName) || qualifiedName(s);
+
 /** Why the core would refuse to add a block: a kind, a shape or a key that is not a name. */
 function ruleProblem(rule: StyleRule): string | undefined {
-  // A kind, a library's kind or an element's id: names joined by dots.
-  if (rule.kind !== undefined && (!rule.kind.split('.').every(isName) || rule.kind === 'tag'))
+  // A kind, a library's kind (`alias:kind`) or an element's id (names joined by dots).
+  if (rule.kind !== undefined && (!wordName(rule.kind) || rule.kind === 'tag'))
     return `Kind "${rule.kind}" of a style block is not a name`;
   const shape = rule.style['shape'];
-  if (shape !== undefined && !shape.split('.').every(isName))
+  if (shape !== undefined && !qualifiedName(shape))
     return `Shape "${shape}" of a style block is not a name`;
   const key = Object.keys(rule.style).find((k) => !isName(k));
   return key === undefined ? undefined : `Key "${key}" of a style block is not a name`;
 }
 
-/** The first `:` outside double quotes, or -1. */
+/** The colon that ends a line's selector, or -1. */
 function colonOf(line: string): number {
+  // The last colon outside quotes before the first `=` outside them: a selector may hold a
+  // library's colon (`uml:inherits`), and keys never do.
   let quoted = false;
+  let colon = -1;
   for (let i = 0; i < line.length; i++) {
     if (line[i] === '\\' && quoted) i++;
     else if (line[i] === '"') quoted = !quoted;
-    else if (line[i] === ':' && !quoted) return i;
+    else if (!quoted && line[i] === '=') return colon;
+    else if (!quoted && line[i] === ':') colon = i;
   }
-  return -1;
+  // No keys: a colon between two words is a library's (`uml:class`), not the selector's end.
+  if (colon > 0 && /\w/.test(line[colon - 1] ?? '') && /\w/.test(line[colon + 1] ?? '')) return -1;
+  return colon;
 }
 
 export function styleLines(rules: readonly StyleRule[], shown: readonly number[]): string {
@@ -342,7 +357,7 @@ export interface DocumentFields {
   readonly theme: string;
   /** The current view's own `theme`. */
   readonly viewTheme: string;
-  /** The current view's `notation` (`alias.name`); empty for the libraries' own drawing. */
+  /** The current view's `notation` (`alias:name`); empty for the libraries' own drawing. */
   readonly viewNotation: string;
   /** Every `style` block. */
   readonly styles: string;
@@ -400,8 +415,8 @@ export function documentFields(model: Model, view: string | undefined): Document
 function knownTheme(model: Model, name: string): boolean {
   if ((BUILT_IN_THEMES as readonly string[]).includes(name)) return true;
   if ((model.themes ?? []).some((t) => t.name === name)) return true;
-  const dot = name.indexOf('.');
-  return dot > 0 && (model.libraries ?? []).some((u) => u.alias === name.slice(0, dot));
+  const colon = name.indexOf(':');
+  return colon > 0 && (model.libraries ?? []).some((u) => u.alias === name.slice(0, colon));
 }
 
 /**
@@ -436,12 +451,21 @@ export function documentOperation(
       ...(name && { theme: name }),
     });
   };
+  // A theme is named by a word, or a library's by alias:name; `acme.corporate` is neither.
+  for (const [typedName, was] of [
+    [typed.theme, now.theme],
+    [typed.viewTheme, now.viewTheme],
+  ] as const) {
+    const name = typedName.trim();
+    if (name !== was && name && !/^[A-Za-z_]\w*(?::[A-Za-z_]\w*)?$/.test(name))
+      throw new Error("A theme is a word, or a library's alias:name, such as acme:corporate");
+  }
   pick(undefined, typed.theme, now.theme);
   if (view !== undefined && model.views[view]) pick(view, typed.viewTheme, now.viewTheme);
   const notation = typed.viewNotation.trim();
   if (view !== undefined && model.views[view] && notation !== now.viewNotation) {
-    if (notation && !/^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(notation))
-      throw new Error("A notation is a library's: write alias.name, such as er.chen");
+    if (notation && !/^[A-Za-z_]\w*:[A-Za-z_]\w*$/.test(notation))
+      throw new Error("A notation is a library's: write alias:name, such as er:chen");
     ops.push({ type: 'setNotation', view, ...(notation && { notation }) });
   }
 

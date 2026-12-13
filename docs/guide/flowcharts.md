@@ -12,8 +12,11 @@ kinds (`process`, `decision`, `start`, `end`, …) under **Basic**, then **Flowc
 library's kinds grouped as the library groups them: Operations, Data and media, Flow control and
 Annotation. The search at the top of the panel narrows it to the kinds whose name, library or
 group holds what you type, and the panel stays open until you close it or press **Add** again.
-In the web app it also holds the other built-in libraries' shapes and fragments, and draw.io's
-stencils.
+
+In the web app **Add** is a group on the ribbon's **Edit** tab instead: **Basic** and a button for
+each built-in library (**Flowchart**, **UML**, **ER**, **BPMN**, **C4**) each open a gallery of
+kinds, shapes and fragments by group. Typing in the search field beside it shows what matches in
+every library.
 
 Clicking one adds an element of that kind to the view on the canvas. If the document does not
 use the flowchart library yet, its `use` line is written at the same time:
@@ -22,22 +25,22 @@ use the flowchart library yet, its `use` line is written at the same time:
 use "flowchart@^1" as fc
 
 model {
-  loop1 = fc.loop "New loop"
+  loop1 = fc:loop "New loop"
 }
 ```
 
 On macOS, Windows and Linux one Undo takes both lines away; in the web app it takes two. The
 `use` gets the alias `fc`, or `fc2`, `fc3`… when an element, a named line, a scenario, a declared
 kind or another library already has that name. A document that already uses the library keeps its own alias, so with
-`use "flowchart@^1" as f` a new loop is `f.loop`.
+`use "flowchart@^1" as f` a new loop is `f:loop`.
 
 To change a step's kind afterwards, pick another one in the inspector's **Kind** field; a line's
-kind (`fc.transport`, `fc.link`, `fc.deferred`, `fc.jump`) is the **Kind** field of the line's
+kind (`fc:transport`, `fc:link`, `fc:deferred`, `fc:jump`) is the **Kind** field of the line's
 inspector.
 
 ## Steps inside a loop or a predefined process
 
-A loop (`fc.loop`) owns the steps it repeats, and a predefined process (`fc.predefined`) owns
+A loop (`fc:loop`) owns the steps it repeats, and a predefined process (`fc:predefined`) owns
 the steps of its subroutine. To work on them, select the loop or the process and choose **Open
 Inside**: in the views menu beside the view picker on every app, and in the **View** menu on
 macOS and Windows. It shows the view of that element (`view … of`), and writes one when there is
@@ -57,14 +60,14 @@ view of its containers.
 
 ## Attaching a comment
 
-Draw a line between a comment (`fc.comment`, or a kind of your own built on it) and a step, from
+Draw a line between a comment (`fc:comment`, or a kind of your own built on it) and a step, from
 either end, and it becomes the comment's attachment: a dashed line without arrowheads, written
 from the comment whichever way you drew it.
 
 ```
-note -[fc.annotates]-> check
+note -[fc:annotates]-> check
 ```
 
 Every other line drawn on the canvas stays a plain flow line (`->`), except between ER elements
-([ER diagrams](er-diagrams.md#lines-between-entities)). The library says which kinds `fc.annotates`
+([ER diagrams](er-diagrams.md#lines-between-entities)). The library says which kinds `fc:annotates`
 joins (its manifest's `connects`).

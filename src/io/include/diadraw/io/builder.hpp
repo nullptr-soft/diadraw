@@ -90,7 +90,7 @@ struct RelationshipInit {
   std::optional<std::string> label;
   /// Empty entries are dropped.
   std::vector<std::string> classifiers;
-  /// `async` for a dashed flow, or a library's kind (`uml.inherits`, with its `use`).
+  /// `async` for a dashed flow, or a library's kind (`uml:inherits`, with its `use`).
   std::optional<std::string> kind;
   bool bidirectional = false;
   std::optional<Style> style;
@@ -116,7 +116,7 @@ struct ViewInit {
   /// Steps: the view becomes the view of a new scenario of these steps, named as the view is.
   std::optional<std::vector<SequenceItem>> sequence;
   bool autonumber = false;
-  /// `notation alias.name`: the library notation the view is drawn in.
+  /// `notation alias:name`: the library notation the view is drawn in.
   std::optional<std::string> notation;
 };
 

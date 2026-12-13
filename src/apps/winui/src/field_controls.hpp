@@ -9,6 +9,9 @@
 // - ColorField: a colour button with a button that clears it; `#rrggbb` or empty for the default.
 //   The colour button opens the preset swatches (host/swatches.hpp), Custom… and Default.
 // - StyleEditor: an inline style as a control per key the renderer knows, and an Other box.
+// - StyleBlocks: `selector: style` lines as a selector box per block, with a StyleEditor that
+//   opens below it, + and − (the theme and styles panel's Style blocks and Rules).
+// - ThemeKeys: a theme's `key=value` lines as a colour button or a text box per theme key.
 //
 // The controls are code only (no XAML), like the rest of the app. A control's XAML elements hold
 // handlers that call back into it, so it lives as long as the window that shows it.
@@ -24,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "automation.hpp"
 #include "host/field_editors.hpp"
 
 namespace dd::winui {
@@ -73,7 +77,8 @@ class FieldControl {
 
  protected:
   FieldControl() = default;
-  /// The control's outermost element; set once by the constructor of the control.
+  /// The control's outermost element; set once by the constructor of the control. A control of
+  /// several elements is rooted in a group_panel(), so UI Automation shows the field's id on it.
   void set_root(winrt::Microsoft::UI::Xaml::FrameworkElement root) { root_ = std::move(root); }
   void notify() const {
     if (changed) changed();
@@ -122,7 +127,7 @@ class TagsField : public FieldControl {
   void rebuild();
 
   std::string text_;
-  winrt::Microsoft::UI::Xaml::Controls::StackPanel panel_;
+  winrt::Microsoft::UI::Xaml::Controls::StackPanel panel_ = group_panel();  // a group to UI Automation
   /// The chips in a row that scrolls sideways when they do not fit.
   winrt::Microsoft::UI::Xaml::Controls::ScrollViewer chips_scroll_;
   winrt::Microsoft::UI::Xaml::Controls::StackPanel chips_;
@@ -153,7 +158,7 @@ class PropertiesTable : public FieldControl {
 
   std::string text_;
   bool rebuilding_ = false;
-  winrt::Microsoft::UI::Xaml::Controls::StackPanel panel_;
+  winrt::Microsoft::UI::Xaml::Controls::StackPanel panel_ = group_panel();  // a group to UI Automation
   winrt::Microsoft::UI::Xaml::Controls::StackPanel rows_panel_;
   std::vector<Row> rows_;
 };
@@ -221,13 +226,67 @@ class StyleEditor : public FieldControl {
 
   dd::StyleTarget target_;
   std::string style_;
-  winrt::Microsoft::UI::Xaml::Controls::Border card_;
+  winrt::Microsoft::UI::Xaml::Controls::StackPanel card_ = group_panel();  // a group to UI Automation
   std::vector<Control> controls_;
   winrt::Microsoft::UI::Xaml::Controls::TextBox other_;
   winrt::Microsoft::UI::Xaml::Controls::Button clear_;
   /// The headings, captions and controls of the port-only keys, hidden by show_port_keys.
   std::vector<winrt::Microsoft::UI::Xaml::FrameworkElement> port_rows_;
   bool filling_ = false;
+};
+
+/// A document's style blocks or a theme's rules, one `selector: style` line each.
+class StyleBlocks : public FieldControl {
+ public:
+  StyleBlocks();
+  /// What the selector lists offer (dd::host::selector_choices).
+  void set_selectors(const std::vector<std::string>& selectors);
+  [[nodiscard]] std::string text() const override { return text_; }
+  void show_text(const std::string& text, bool keep_typing) override;
+
+ private:
+  /// The controls of rows_[i]: its selector, the summary of its keys while closed, and its
+  /// style editor while open.
+  struct Block {
+    std::unique_ptr<ChoiceEntry> selector;
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock summary{nullptr};
+    std::unique_ptr<StyleEditor> editor;
+  };
+  void rebuild();
+  void refresh();
+  void commit_rows();
+  void selector_typed(std::size_t i);
+
+  std::string text_;
+  std::vector<dd::host::BlockRow> rows_;
+  /// Per row: whether its style editor is open.
+  std::vector<bool> open_;
+  std::vector<dd::host::Choice> selectors_;
+  bool rebuilding_ = false;
+  winrt::Microsoft::UI::Xaml::Controls::StackPanel panel_ = group_panel();  // a group to UI Automation
+  winrt::Microsoft::UI::Xaml::Controls::StackPanel list_;
+  std::vector<Block> blocks_;
+  /// Blocks a rebuild replaced, kept until the event being handled is over.
+  std::vector<Block> retired_;
+};
+
+/// A declared theme's own keys (background, fontFamily, …; dd::theme_keys()), `key=value` per line.
+class ThemeKeys : public FieldControl {
+ public:
+  ThemeKeys();
+  [[nodiscard]] std::string text() const override { return text_; }
+  void show_text(const std::string& text, bool keep_typing) override;
+
+ private:
+  /// Sets `key` to `value` in the text (taking it out when empty) and reports a change.
+  void set(const std::string& key, const std::string& value);
+
+  std::string text_;
+  winrt::Microsoft::UI::Xaml::Controls::StackPanel panel_ = group_panel();  // a group to UI Automation
+  winrt::Microsoft::UI::Xaml::Controls::Grid grid_;
+  /// Per key of dd::theme_keys(), in that order: a colour field, or else a text box.
+  std::vector<std::unique_ptr<ColorField>> colors_;
+  std::vector<winrt::Microsoft::UI::Xaml::Controls::TextBox> entries_;
 };
 
 }  // namespace dd::winui

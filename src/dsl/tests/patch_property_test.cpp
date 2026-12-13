@@ -135,7 +135,7 @@ std::optional<Operation> random_operation(const Model& model, Picker& pick, int 
       const Element* e = pick.choose(elements);
       if (!e) return std::nullopt;
       Element u = *e;
-      static const std::vector<std::string> kinds{"process", "container", "database", "aws.lambda"};
+      static const std::vector<std::string> kinds{"process", "container", "database", "aws:lambda"};
       if (pick() < 0.3) u.kind = *pick.choose(kinds);
       if (pick() < 0.3) u.name = "Named " + tag;
       if (pick() < 0.4) {

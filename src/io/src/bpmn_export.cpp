@@ -10,6 +10,7 @@
 #include "diadraw/base/text.hpp"
 #include "diadraw/diadraw.h"
 #include "diadraw/library/builtin.hpp"
+#include "diadraw/model/model.hpp"
 
 namespace dd::io {
 
@@ -40,8 +41,7 @@ bool fact_is(const Facts& facts, std::string_view name, std::string_view value) 
 
 /// The bpmn library kind an element is drawn as (`usertask`), or "" for another library's.
 std::string_view bpmn_kind(const Element& e) {
-  std::string_view k = e.kind;
-  return starts_with(k, "bpmn.") ? k.substr(5) : std::string_view();
+  return library_local(e.kind, "bpmn");
 }
 
 /// The BPMN type an element is written as: its bpmn kind's (or which of the kind's types it was
@@ -122,7 +122,7 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
   // Elements as their kinds draw them: a declared kind comes down to the bpmn kind it is built on,
   // which says the BPMN type.
   Model model = written;
-  // A style block for a kind picks the kinds built on it: `style bpmn.exclusive` (a gateway's X)
+  // A style block for a kind picks the kinds built on it: `style bpmn:exclusive` (a gateway's X)
   // reaches the kinds declared on it.
   const RuleIndex rules(written.styles, written.kinds, library::builtin_kind_bases(written.libraries));
   for (const Element& e : written.elements) {
@@ -224,9 +224,9 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
   for (const Relationship* r : relationships) collect_xmlns(r->properties);
 
   /// Whether an element's or a line's kind is one of the bpmn library's, whose facts say attributes.
-  auto by_kind = [](const Element& item) { return starts_with(item.kind, "bpmn."); };
+  auto by_kind = [](const Element& item) { return starts_with(item.kind, "bpmn:"); };
   auto line_by_kind = [&](const Relationship& r) {
-    return r.kind && starts_with(library_named(model.libraries, relationship_kind_root(model.kinds, *r.kind)), "bpmn.");
+    return r.kind && starts_with(library_named(model.libraries, relationship_kind_root(model.kinds, *r.kind)), "bpmn:");
   };
   /// The properties written as attributes of an element or line (`line`) written as `xml_type`,
   /// after the attributes the export wrote itself (`said`, from its id, name, kind and facts), and
@@ -319,10 +319,10 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
     // The bpmn library's kinds say which flow a line is.
     if (r.kind) {
       std::string kind = library_named(model.libraries, relationship_kind_root(model.kinds, *r.kind));
-      if (kind == "bpmn.messageflow") return "messageFlow";
-      if (kind == "bpmn.association") return "association";
-      if (kind == "bpmn.conversationlink") return "conversationLink";
-      if (kind == "bpmn.dataassociation")
+      if (kind == "bpmn:messageflow") return "messageFlow";
+      if (kind == "bpmn:association") return "association";
+      if (kind == "bpmn:conversationlink") return "conversationLink";
+      if (kind == "bpmn:dataassociation")
         return starts_with(s, "data") ? "dataInputAssociation" : "dataOutputAssociation";
     }
     if (s == "textAnnotation" || d == "textAnnotation" || s == "group" || d == "group") return "association";
@@ -708,7 +708,7 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
       std::string t = type_at(id);
       const Box& box = *page.nodes.find(id);
       std::string flags;
-      // A style key, inline or from a style block over its kinds (`kind vpool = bpmn.pool { horizontal 1 }`).
+      // A style key, inline or from a style block over its kinds (`kind vpool = bpmn:pool { horizontal 1 }`).
       auto style_key = [&](std::string_view key) -> std::optional<std::string> {
         if (const std::string* v = e.style ? e.style->find(key) : nullptr) return *v;
         const Style from_rules = rule_style(model.styles, e, kind_style(model.kinds, e, std::optional<KindArt>()),
@@ -718,7 +718,7 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
       };
       if (t == "participant" || t == "lane") {
         // Its name runs down the side (draw.io's horizontal=0) unless a style says horizontal 1:
-        // bpmn.pool and bpmn.lane draw it so by default.
+        // bpmn:pool and bpmn:lane draw it so by default.
         bool horizontal = style_key("horizontal") != "1";
         // A lane the layout placed is horizontal when its name runs down its side.
         if (auto lane = page.lanes.find(id); lane != page.lanes.end()) horizontal = lane->second;
@@ -736,7 +736,7 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
         flags += std::string(" isExpanded=\"") + (expanded ? "true" : "false") + "\"";
       }
       if (t == "exclusiveGateway")
-        // bpmn.exclusive draws its X unless its style says `gatewayMarker false`.
+        // bpmn:exclusive draws its X unless its style says `gatewayMarker false`.
         flags += std::string(" isMarkerVisible=\"") + (style_key("gatewayMarker") == "0" ? "false" : "true") + "\"";
       shapes += "<bpmndi:BPMNShape id=\"" + xid(id) + "_di\" bpmnElement=\"" + xid(id) + "\"" + flags +
                 "><dc:Bounds x=\"" + num(box.x) + "\" y=\"" + num(box.y) + "\" width=\"" + num(box.width) +

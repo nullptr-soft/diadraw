@@ -8,7 +8,6 @@
 #include <cmath>
 #include <map>
 
-#include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/library/builtin.hpp"
 #include "plantuml.hpp"
@@ -83,20 +82,17 @@ struct JsMap {
 };
 
 /// Icon libraries in the PlantUML stdlib (and their usual URLs), by include pattern, from the
-/// mappings of the built-in `plantuml-*` libraries.
+/// mappings of the built-in libraries, read from their table so that an include parses none.
 const std::vector<std::pair<Regex, std::string>>& library_patterns(std::string_view format) {
   static std::map<std::string, std::vector<std::pair<Regex, std::string>>, std::less<>> cache;
   auto it = cache.find(format);
   if (it != cache.end()) return it->second;
   std::vector<std::pair<Regex, std::string>> out;
   static const Regex kPrefix("^plantuml-");
-  for (const auto& lib : library::builtin_bundles().as_array()) {
-    const Json* mappings = lib.get("mappings");
-    const Json* patterns = mappings ? mappings->get(format) : nullptr;
-    if (!patterns || !patterns->is_object()) continue;
-    const Json* name = lib.get("name");
-    std::string lib_name = kPrefix.replace(name && name->is_string() ? name->as_string() : "", "", false);
-    for (const auto& [pattern, _] : patterns->as_object()) out.emplace_back(Regex(pattern, "i"), lib_name);
+  for (const library::BuiltinLibraryInfo& lib : library::builtin_libraries()) {
+    const std::string lib_name = kPrefix.replace(std::string(lib.name), "", false);
+    for (const library::BuiltinPattern& p : lib.plantuml_patterns)
+      if (p.format == format) out.emplace_back(Regex(std::string(p.pattern), "i"), lib_name);
   }
   return cache.emplace(std::string(format), std::move(out)).first->second;
 }
@@ -530,6 +526,8 @@ class Preprocessor {
         result.libraries.push_back(lib);
     };
     if (is_c4_include(t)) {
+      static const Regex kDynamic("C4_Dynamic(\\.puml)?>?$", "i");
+      if (kDynamic.test(t)) result.c4_dynamic = true;
       add_library("C4");
       return {};
     }

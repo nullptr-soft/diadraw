@@ -28,23 +28,23 @@ use the uml library yet, its `use` line is written at the same time:
 use "uml@^1"
 
 model {
-  enumeration1 = uml.enumeration "New enumeration"
+  enumeration1 = uml:enumeration "New enumeration"
 }
 ```
 
 A new element is named after its kind ("New accept event action"). A kind whose elements draw no
-name, such as an initial or final node, a fork or a join, gets none: `initial1 = uml.initial`
+name, such as an initial or final node, a fork or a join, gets none: `initial1 = uml:initial`
 draws only its dot.
 
 On macOS, Windows and Linux one Undo takes both lines away; in the web app it takes two. A
 document that already uses the library keeps its own alias, so with `use "uml@^1" as u` a new
-class is `u.class`. To put an element inside another (a state in a region, an action in an
+class is `u:class`. To put an element inside another (a state in a region, an action in an
 activity), select the owner and choose **Open Inside**, then **Add** there, as for a
 [flowchart's loop](flowcharts.md#steps-inside-a-loop-or-a-predefined-process).
 
 To change an element's kind afterwards, pick another one in the inspector's **Kind** field; a
-line's kind (`uml.inherits`, `uml.includes`, `uml.transition`, …) is the **Kind** field of the
+line's kind (`uml:inherits`, `uml:includes`, `uml:transition`, …) is the **Kind** field of the
 line's inspector. A class's compartments are its **Attributes** and **Methods** fields.
 
 To attach a comment or a constraint to what it is about, draw a line from it and set the line's
-**Kind** to `uml.annotates`, which draws it dashed without an arrowhead.
+**Kind** to `uml:annotates`, which draws it dashed without an arrowhead.

@@ -5,7 +5,8 @@
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
+#include <string>
+#include <vector>
 
 #include "document_helpers.hpp"
 #include "host/document.hpp"
@@ -13,6 +14,8 @@
 
 using namespace dd;
 using namespace dd::host;
+using dd::host::test::add_group;
+using dd::host::test::add_values;
 using dd::host::test::applied;
 
 namespace {
@@ -21,33 +24,28 @@ namespace {
 constexpr const char* kEntities = R"(use "er@^1"
 
 model {
-  customer = er.entity "Customer" {
-    id = er.attribute "id"
+  customer = er:entity "Customer" {
+    id = er:attribute "id"
   }
-  order = er.entity "Order"
-  line = er.associative "Order line"
-  enrolment = er.relationship "Enrolment"
+  order = er:entity "Order"
+  line = er:associative "Order line"
+  enrolment = er:relationship "Enrolment"
   step = process "Step"
 }
 )";
 
 }  // namespace
 
-TEST(ErControls, AddOffersTheErKindsByCategoryAfterTheFlowchart) {
-  const auto& all = add_choices();
-  auto first = std::find_if(all.begin(), all.end(), [](const AddChoice& c) { return c.group == "ER"; });
-  ASSERT_NE(first, all.end());
-  EXPECT_TRUE(std::all_of(first, all.end(), [](const AddChoice& c) { return c.group == "ER"; }));
-  std::vector<std::string> kinds, sections;
-  for (auto it = first; it != all.end(); ++it) {
-    kinds.push_back(it->value);
-    if (sections.empty() || sections.back() != it->section) sections.push_back(it->section);
-  }
-  EXPECT_EQ(kinds, (std::vector<std::string>{"er:entity", "er:relationship", "er:associative", "er:attribute",
-                                             "er:category", "er:arc"}));
+TEST(ErControls, AddOffersTheErKindsByCategoryAfterTheUml) {
+  auto er = add_group("ER");
+  ASSERT_FALSE(er.entries.empty());
+  EXPECT_TRUE(er.together);
+  EXPECT_EQ(er.previous, "UML");
+  EXPECT_EQ(add_values(er), (std::vector<std::string>{"er:entity", "er:relationship", "er:associative", "er:attribute",
+                                                      "er:category", "er:arc"}));
   // Each category once: the library lists a category's kinds together.
-  EXPECT_EQ(sections, (std::vector<std::string>{"Entities and relationships", "Attributes", "Subtypes"}));
-  EXPECT_EQ(*first, (AddChoice{"er:entity", "Entity", "ER", "Entities and relationships"}));
+  EXPECT_EQ(er.sections, (std::vector<std::string>{"Entities and relationships", "Attributes", "Subtypes"}));
+  EXPECT_EQ(*er.entries.front(), (AddChoice{"er:entity", "Entity", "ER", "Entities and relationships"}));
 }
 
 TEST(ErControls, AddingAnEntityAddsTheUseLineInTheSameChange) {
@@ -58,7 +56,7 @@ TEST(ErControls, AddingAnEntityAddsTheUseLineInTheSameChange) {
   std::string text = applied(doc, source, doc.add("er:entity", &created));
   EXPECT_EQ(created, "entity1");
   EXPECT_NE(text.find("use \"er@^1\"\n"), std::string::npos) << text;
-  EXPECT_EQ(doc.session().model().elements.find("entity1")->kind, "er.entity");
+  EXPECT_EQ(doc.session().model().elements.find("entity1")->kind, "er:entity");
   // An attribute with nothing selected goes where Add puts anything: the view's scope.
   text = applied(doc, text, doc.add("er:attribute", &created));
   EXPECT_EQ(created, "attribute1");
@@ -85,12 +83,12 @@ TEST(ErControls, AnAttributeGoesIntoTheSelectedEntityAndBesideTheSelectedAttribu
   // Another kind is not a row: an entity added with an entity selected goes beside it.
   text = applied(doc, text, doc.add("er:entity", &created, {{"customer"}, {}}));
   EXPECT_EQ(created, "entity1");
-  EXPECT_EQ(doc.session().model().elements.find("customer.attribute2")->kind, "er.attribute");
+  EXPECT_EQ(doc.session().model().elements.find("customer.attribute2")->kind, "er:attribute");
 }
 
 TEST(ErControls, AnAttributeGoesIntoAKindBuiltOnAnEntity) {
   const std::string source =
-      "use \"er@^1\"\n\nkind tbl = er.entity\n\nmodel {\n  t = tbl \"T\"\n}\n";
+      "use \"er@^1\"\n\nkind tbl = er:entity\n\nmodel {\n  t = tbl \"T\"\n}\n";
   Document doc(source, "test.draw");
   doc.refresh();
   std::string created;
@@ -110,7 +108,7 @@ TEST(ErControls, WhatTheViewDrawsAsATableTakesTheAttribute) {
   EXPECT_EQ(add_into("use \"er@^1\"\n\nmodel {\n  t = container \"T\"\n}\n\nstyle t {\n  shape table\n}\n"),
             "t.attribute1");
   EXPECT_EQ(add_into("use \"er@^1\"\n\nkind tbl {\n  shape table\n}\n\nmodel {\n  t = tbl \"T\"\n}\n"), "t.attribute1");
-  EXPECT_EQ(add_into("use \"er@^1\"\n\nmodel {\n  t = er.entity \"T\"\n}\n\nstyle t {\n  shape rect\n}\n"),
+  EXPECT_EQ(add_into("use \"er@^1\"\n\nmodel {\n  t = er:entity \"T\"\n}\n\nstyle t {\n  shape rect\n}\n"),
             "attribute1");
   // The first ER kind, whose `use` comes in the same change, goes into the table too.
   EXPECT_EQ(add_into("model {\n  t = container \"T\"\n}\n\nstyle t {\n  shape table\n}\n"), "t.attribute1");
@@ -120,19 +118,19 @@ TEST(ErControls, ALineBetweenEntitiesRelatesThemAndOneToARelationshipTakesPart) 
   Document doc(kEntities, "test.draw");
   doc.refresh();
   std::string text = applied(doc, kEntities, doc.connect("customer", "order"));
-  EXPECT_NE(text.find("customer -[er.relates]-> order"), std::string::npos) << text;
+  EXPECT_NE(text.find("customer -[er:relates]-> order"), std::string::npos) << text;
   // Drawn from the relationship, it runs from the entity that takes part.
   text = applied(doc, text, doc.connect("enrolment", "order"));
-  EXPECT_NE(text.find("order -[er.participates]-> enrolment"), std::string::npos) << text;
+  EXPECT_NE(text.find("order -[er:participates]-> enrolment"), std::string::npos) << text;
   // An entity and an associative entity: it takes part, from either end.
   text = applied(doc, text, doc.connect("customer", "line"));
-  EXPECT_NE(text.find("customer -[er.participates]-> line"), std::string::npos) << text;
+  EXPECT_NE(text.find("customer -[er:participates]-> line"), std::string::npos) << text;
   text = applied(doc, text, doc.connect("line", "order"));
-  EXPECT_NE(text.find("order -[er.participates]-> line"), std::string::npos) << text;
+  EXPECT_NE(text.find("order -[er:participates]-> line"), std::string::npos) << text;
   // Row to row: a foreign key.
   text = applied(doc, text, doc.add("er:attribute", nullptr, {{"order"}, {}}));
   text = applied(doc, text, doc.connect("order.attribute1", "customer.id"));
-  EXPECT_NE(text.find("order.attribute1 -[er.relates]-> customer.id"), std::string::npos) << text;
+  EXPECT_NE(text.find("order.attribute1 -[er:relates]-> customer.id"), std::string::npos) << text;
   // Between an ER element and anything else, or an attribute and an entity, a plain line.
   text = applied(doc, text, doc.connect("customer", "step"));
   EXPECT_NE(text.find("customer -> step"), std::string::npos) << text;
@@ -141,16 +139,16 @@ TEST(ErControls, ALineBetweenEntitiesRelatesThemAndOneToARelationshipTakesPart) 
 }
 
 TEST(ErControls, AnEndOfAnErLineOffersTheMultiplicitiesItDrawsAsCrowsFeet) {
-  const std::string source = "use \"er@^1\" as e\n\nkind fk = e.relates\n\nmodel {\n}\n";
+  const std::string source = "use \"er@^1\" as e\n\nkind fk = e:relates\n\nmodel {\n}\n";
   Document doc(source, "test.draw");
   doc.refresh();
   const FieldChoices choices = doc.choices();
   const std::vector<std::string> feet{"1", "0..1", "1..*", "0..*", "*", "N", "M"};
-  ASSERT_EQ(choice_values(multiplicity_choices(choices, "e.relates")), feet);
-  EXPECT_EQ(choice_values(multiplicity_choices(choices, "e.participates")), feet);
+  ASSERT_EQ(choice_values(multiplicity_choices(choices, "e:relates")), feet);
+  EXPECT_EQ(choice_values(multiplicity_choices(choices, "e:participates")), feet);
   EXPECT_EQ(choice_values(multiplicity_choices(choices, "fk")), feet);  // a kind standing for one
-  EXPECT_EQ(multiplicity_choices(choices, "e.relates")[2], (Choice{"1..*", "1..*  one or more", ""}));
-  EXPECT_TRUE(multiplicity_choices(choices, "e.subtype").empty());
+  EXPECT_EQ(multiplicity_choices(choices, "e:relates")[2], (Choice{"1..*", "1..*  one or more", ""}));
+  EXPECT_TRUE(multiplicity_choices(choices, "e:subtype").empty());
   EXPECT_TRUE(multiplicity_choices(choices, "").empty());
   EXPECT_TRUE(multiplicity_choices(choices, "async").empty());
 }

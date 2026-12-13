@@ -3,18 +3,18 @@
 use "uml@^1" as uml
 
 model {
-  begin   = uml.initial
+  begin   = uml:initial
   receive = process "Receive order"
   check   = decision "In stock?"
   backord = process "Back-order items"
   arrived = process "Wait for delivery"
   merge   = decision ""
-  fork    = uml.fork
+  fork    = uml:fork
   pack    = process "Pack parcel"
   invoice = process "Send invoice"
-  join    = uml.join
+  join    = uml:join
   ship    = process "Ship parcel"
-  done    = uml.final
+  done    = uml:final
 
   begin -> receive
   receive -> check

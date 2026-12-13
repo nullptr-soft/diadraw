@@ -3,51 +3,51 @@
 use "uml@^1" as uml
 
 model {
-  loanable = uml.class "Loanable" classifier "interface"
+  loanable = uml:class "Loanable" classifier "interface"
     method "+ lend(member: Member): Loan"
     method "+ isAvailable(): bool"
-  item = uml.class "Item" classifier "abstract"
+  item = uml:class "Item" classifier "abstract"
     attribute "# id: ItemId"
     attribute "# title: String"
     attribute "# year: int"
     method "+ isAvailable(): bool"
-  book = uml.class "Book"
+  book = uml:class "Book"
     attribute "- isbn: String"
     attribute "- pages: int"
     method "+ lend(member: Member): Loan"
-  dvd = uml.class "Dvd"
+  dvd = uml:class "Dvd"
     attribute "- minutes: int"
     method "+ lend(member: Member): Loan"
-  library = uml.class "Library"
+  library = uml:class "Library"
     attribute "- name: String"
     method "+ search(query: String): Item[*]"
     method "+ register(member: Member)"
-  member = uml.class "Member"
+  member = uml:class "Member"
     attribute "- name: String"
     attribute "- email: String"
     method "+ activeLoans(): Loan[*]"
-  loan = uml.class "Loan"
+  loan = uml:class "Loan"
     attribute "- due: Date"
     attribute "- returned: Date [0..1]"
     method "+ isOverdue(): bool"
-  clock = uml.class "Clock" classifier "utility" method "+ today(): Date"
+  clock = uml:class "Clock" classifier "utility" method "+ today(): Date"
 
-  book -[uml.inherits]-> item
-  dvd -[uml.inherits]-> item
-  item -[uml.realizes]-> loanable
-  library -[uml.composes]-> item "catalogue"
+  book -[uml:inherits]-> item
+  dvd -[uml:inherits]-> item
+  item -[uml:realizes]-> loanable
+  library -[uml:composes]-> item "catalogue"
     source multiplicity "1"
     target multiplicity "0..*"
-  library -[uml.aggregates]-> member "members"
+  library -[uml:aggregates]-> member "members"
     source multiplicity "0..*"
     target multiplicity "0..*"
-  member -[uml.associates]-> loan "borrows"
+  member -[uml:associates]-> loan "borrows"
     source "borrower" multiplicity "1"
     target "loans" multiplicity "0..*" navigable
-  loan -[uml.associates]-> item "of"
+  loan -[uml:associates]-> item "of"
     source multiplicity "0..*" qualifier "copy: Int"
     target navigable
-  loan -[uml.depends]-> clock classifier "use"
+  loan -[uml:depends]-> clock classifier "use"
 }
 
 view classes {

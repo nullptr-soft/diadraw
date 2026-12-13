@@ -1,6 +1,7 @@
 # Editing a sequence diagram's steps
 
-A view of a scenario (`view login of login`) draws a sequence diagram from the scenario's steps.
+A view of a scenario (`view login of login`) draws a sequence diagram from the scenario's steps,
+or, with a box layout, its messages as numbered lines between boxes.
 Every app shows those steps in a **Steps** panel beside the canvas while such a view is on it,
 below the properties.
 

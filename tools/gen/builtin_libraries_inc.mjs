@@ -1,9 +1,12 @@
 // Writes the built-in libraries as C++ includes (see builtin_libraries.mjs): one
-// builtin/<name>.inc per library and builtin_libraries.inc, which includes them in order.
+// builtin/<name>.inc per library and builtin_libraries.inc, which includes each into an array of
+// its own and lists them in two tables of the same order: their names, versions, descriptions
+// and PlantUML include patterns (kBuiltinInfos), and their pieces (kBuiltinPieces), so that the
+// core parses a library only when it is first asked for (builtin.cpp).
 //
 // A library's JSON is written as the core built it, member order kept, indented one value per
 // line, each line a raw string literal. Adjacent literals concatenate, and an element of the array
-// builtin.cpp joins ends only after a value at depth 2 or less (a library's member, or one kind),
+// builtin.cpp joins for a library ends only after a value at depth 2 or less (a library's member, or one kind),
 // so a change to one kind changes only its own lines and the array stays short. The indent sits
 // outside the literals, so it costs nothing at run time.
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -88,7 +91,7 @@ function libraryInc(text) {
 
 /**
  * Writes the files under `dir` (src/library/src) for `libraries`, each `{ name, text }` with the
- * core's compact JSON text, and returns the number of bytes compiled in.
+ * core's compact JSON text, and returns the number of bytes of JSON compiled in.
  */
 export function writeBuiltinLibraries(dir, libraries) {
   const names = new Set();
@@ -103,7 +106,7 @@ export function writeBuiltinLibraries(dir, libraries) {
   for (const file of readdirSync(out))
     if (file.endsWith('.inc') && !names.has(file.slice(0, -4))) rmSync(join(out, file));
 
-  let bytes = 2 + Math.max(0, libraries.length - 1);
+  let bytes = 0;
   for (const { name, text } of libraries) {
     writeFileSync(
       join(out, `${name}.inc`),
@@ -112,12 +115,40 @@ export function writeBuiltinLibraries(dir, libraries) {
     bytes += jsonLines(text).reduce((n, l) => n + bytesOf(l.text), 0);
   }
 
-  const index = [`${literal('[')},`];
-  libraries.forEach(({ name }, i) => {
-    if (i > 0) index.push(`${literal(',')},`);
-    index.push(`#include "builtin/${name}.inc"`);
-  });
-  index.push(`${literal(']')},`);
+  // Each library's pieces in an array of their own, its PlantUML include patterns, then two
+  // tables in the same order: what the core can tell about a library without parsing it, and
+  // its pieces. Arrays are named by the library, not its place, so that adding one changes no
+  // other library's lines.
+  const index = [];
+  const infos = [];
+  const pieces = [];
+  const arrays = new Set();
+  for (const { name, text } of libraries) {
+    const id = name.replace(/[^a-z0-9]/g, '_');
+    if (arrays.has(id)) throw new Error(`two built-in libraries are both ${id} in C++`);
+    arrays.add(id);
+    index.push(`constexpr const char* kPieces_${id}[] = {`, `#include "builtin/${name}.inc"`, '};');
+    const { version, description, mappings } = JSON.parse(text);
+    if (typeof version !== 'string') throw new Error(`${name}: no version`);
+    if (description !== undefined && typeof description !== 'string')
+      throw new Error(`${name}: a description that is not text`);
+    // The PlantUML importer's include patterns (mappings.plantuml-include and plantuml-local).
+    const patterns = [];
+    for (const format of ['plantuml-include', 'plantuml-local'])
+      for (const pattern of Object.keys(mappings?.[format] ?? {}))
+        patterns.push(`    {${literal(format)}, ${literal(pattern)}},`);
+    let patternSpan = '{}';
+    if (patterns.length) {
+      index.push(`constexpr BuiltinPattern kPatterns_${id}[] = {`, ...patterns, '};');
+      patternSpan = `kPatterns_${id}`;
+    }
+    infos.push(
+      `    {${literal(name)}, ${literal(version)}, ${literal(description ?? '')}, ${patternSpan}},`,
+    );
+    pieces.push(`    kPieces_${id},`);
+  }
+  index.push('constexpr BuiltinLibraryInfo kBuiltinInfos[] = {', ...infos, '};');
+  index.push('constexpr std::span<const char* const> kBuiltinPieces[] = {', ...pieces, '};');
   writeFileSync(
     join(dir, 'builtin_libraries.inc'),
     `${header('assets/builtin/')}${index.join('\n')}\n`,

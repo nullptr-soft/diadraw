@@ -25,7 +25,7 @@ element's id.
 | Field         | Writes                         | How to fill it in                                                                    |
 | ------------- | ------------------------------ | ------------------------------------------------------------------------------------ |
 | Id            | the identifier before `=`      | a name such as `orders`; every reference to the element follows (see below)          |
-| Kind          | the kind after `=`             | `container`, `database`, `person`, … or a library's `alias.kind`                     |
+| Kind          | the kind after `=`             | `container`, `database`, `person`, … or a library's `alias:kind`                     |
 | Name          | the label in quotes            | any text; left empty, the label is the element's identifier                          |
 | Classifiers   | one `classifier "…"` per entry | comma-separated: `entity, Java`                                                      |
 | Shape         | `shape …` in `style ID { … }`  | a base shape such as `cylinder` or `hexagon`, or a library's shape                   |
@@ -140,7 +140,7 @@ A relationship's inspector is titled with its line as you would write it, such a
 | In groups                                        | `in …`                         | the full ids of the groups the line belongs to, comma-separated                                   |
 | Classifiers                                      | one `classifier "…"` per entry | comma-separated: `HTTPS, JSON`                                                                    |
 | Arrow                                            | `->` or `<->`                  | pick one: one arrowhead, or arrowheads at both ends                                               |
-| Kind                                             | the kind in the arrow          | `async`, `uml.inherits`, …; left empty, the line has no kind                                      |
+| Kind                                             | the kind in the arrow          | `async`, `uml:inherits`, …; left empty, the line has no kind                                      |
 | Name                                             | `name =` before the line       | an identifier such as `checkout`; left empty, the id is derived                                   |
 | Tags                                             | one `tag "…"` per tag          | comma-separated: `async, legacy`                                                                  |
 | Style                                            | the keys of `style NAME { … }` | `key=value` pairs separated by `;`: `stroke=#c00;dashed=1`                                        |
@@ -149,7 +149,7 @@ A relationship's inspector is titled with its line as you would write it, such a
 
 Picking an arrow or an end's navigability, aggregation or ownership applies it at once; the other
 fields apply as for elements. The elements at the ends of a line are not in the inspector: to
-reconnect it, edit the text. An end that a line's kind presets (`uml.composes` presets a composite
+reconnect it, edit the text. An end that a line's kind presets (`uml:composes` presets a composite
 source) is not shown in its pop-ups, which show only what the line itself writes. A line's style is
 the style block that names it, so a line needs a Name before it can have one; a style on a line
 without a name is refused and the status line says so.
@@ -224,7 +224,8 @@ becomes
   Id field, or **Edit ▸ Rename Element…** (F2) on the selected element or, in the text, on the
   name under the caret; in VS Code, Rename Symbol (F2) does the same. A name another element
   already has, or one that would make a reference point somewhere else, is refused and the status
-  line says why. Moving an element into another parent or adding ports is still done in the text.
+  line says why. To move an element into another parent, drag it there on the canvas (see
+  [Moving boxes](moving.md#moving-a-box-into-a-container)); adding ports is still done in the text.
 - **Relationships ignore `shape` and `description`.** The inspector does not offer them, and the
   text reports them with a warning.
 - **Kinds and shapes are names.** A kind or shape with spaces or other punctuation is refused,
@@ -233,7 +234,7 @@ becomes
 - **A value that would be refused is outlined in red** while you type it, and the field's tooltip
   says why: an Id that is not a name or is taken, a Kind or Shape that is not a name, a Style key
   with `=` or `;`, a Shared styles line that cannot be read or does not apply to the element, a
-  Compartments line whose first word is not one of the kind's compartments (a `uml.class` has
+  Compartments line whose first word is not one of the kind's compartments (a `uml:class` has
   `parameter`, `attribute` and `method`; a `container` has none), and a relationship's Name that
   is not a name or is taken. The outline goes once the value is valid.
 - **Renaming or deleting** an element or a line takes its own style block along.

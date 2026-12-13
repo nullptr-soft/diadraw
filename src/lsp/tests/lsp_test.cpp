@@ -156,10 +156,10 @@ TEST(LanguageServer, ReadsLibrariesNextToTheDocument) {
   lsp::Server server([&](const Json& m) { sent.push_back(m); },
                      lsp::disk_resolver(std::make_shared<library::DiskLibraries>(fs)));
   server.handle(message(
-      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/a%20b.draw","version":1,"text":"use \"acme@^1\" as acme\nstyle a { shape acme.box }\nstyle b { shape acme.nope }\nmodel {\n  a = component\n  b = component\n}\n"}}})"));
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/a%20b.draw","version":1,"text":"use \"acme@^1\" as acme\nstyle a { shape acme:box }\nstyle b { shape acme:nope }\nmodel {\n  a = component\n  b = component\n}\n"}}})"));
   const auto& diagnostics = sent.back().get("params")->get("diagnostics")->as_array();
   ASSERT_EQ(diagnostics.size(), 1u);
-  EXPECT_NE(diagnostics[0].get("message")->as_string().find("acme.nope"), std::string::npos);
+  EXPECT_NE(diagnostics[0].get("message")->as_string().find("acme:nope"), std::string::npos);
   // At the block's `shape` entry.
   const Json* start = diagnostics[0].get("range")->get("start");
   EXPECT_EQ(start->get("line")->as_number(), 2);
@@ -168,7 +168,7 @@ TEST(LanguageServer, ReadsLibrariesNextToTheDocument) {
 
   // In a kind declaration: at the base, and at the name inside a quoted shape.
   server.handle(message(
-      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/k.draw","version":1,"text":"use \"acme@^1\" as acme\nkind k = acme.nokind { shape \"acme.noshape\" }\n"}}})"));
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/k.draw","version":1,"text":"use \"acme@^1\" as acme\nkind k = acme:nokind { shape \"acme:noshape\" }\n"}}})"));
   const auto& in_kind = sent.back().get("params")->get("diagnostics")->as_array();
   ASSERT_EQ(in_kind.size(), 2u);
   auto at = [](const Json& d) {
@@ -176,33 +176,33 @@ TEST(LanguageServer, ReadsLibrariesNextToTheDocument) {
     return std::to_string(static_cast<int>(start->get("line")->as_number())) + ":" +
            std::to_string(static_cast<int>(start->get("character")->as_number())) + " " + d.get("message")->as_string();
   };
-  EXPECT_EQ(at(in_kind[0]), "1:9 No kind \"acme.nokind\" in its library");
-  EXPECT_EQ(at(in_kind[1]), "1:30 No shape \"acme.noshape\" in its library");
+  EXPECT_EQ(at(in_kind[0]), "1:9 No kind \"acme:nokind\" in its library");
+  EXPECT_EQ(at(in_kind[1]), "1:30 No shape \"acme:noshape\" in its library");
 
   // A relationship's kind: at its arrow.
   server.handle(message(
-      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/r.draw","version":1,"text":"use \"acme@^1\" as acme\nmodel {\n  a = component\n  b = component\n  a -[acme.nope]-> b\n}\n"}}})"));
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/r.draw","version":1,"text":"use \"acme@^1\" as acme\nmodel {\n  a = component\n  b = component\n  a -[acme:nope]-> b\n}\n"}}})"));
   const auto& in_arrow = sent.back().get("params")->get("diagnostics")->as_array();
   ASSERT_EQ(in_arrow.size(), 1u);
-  EXPECT_EQ(at(in_arrow[0]), "4:4 No relationship kind \"acme.nope\" in its library");
+  EXPECT_EQ(at(in_arrow[0]), "4:4 No relationship kind \"acme:nope\" in its library");
 
   // A style rule's kind: at the selector's kind; the bare spelling of a line's rule is an error.
   server.handle(message(
-      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/s.draw","version":1,"text":"use \"acme@^1\" as acme\nstyle acme.flow {\n  dashed true\n}\nstyle relationship acme.box { dashed true }\n"}}})"));
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/s.draw","version":1,"text":"use \"acme@^1\" as acme\nstyle acme:flow {\n  dashed true\n}\nstyle relationship acme:box { dashed true }\n"}}})"));
   const auto& in_rule = sent.back().get("params")->get("diagnostics")->as_array();
   ASSERT_EQ(in_rule.size(), 2u);
   EXPECT_EQ(at(in_rule[0]),
-            "1:6 A rule for a relationship kind starts with `relationship`: write `style relationship acme.flow { … }`");
+            "1:6 A rule for a relationship kind starts with `relationship`: write `style relationship acme:flow { … }`");
   EXPECT_EQ(in_rule[0].get("severity")->as_number(), 1);
-  EXPECT_EQ(at(in_rule[1]), "4:19 \"acme.box\" is an element kind, not a relationship kind");
+  EXPECT_EQ(at(in_rule[1]), "4:19 \"acme:box\" is an element kind, not a relationship kind");
   EXPECT_EQ(in_rule[1].get("severity")->as_number(), 2);
 
   // A declared theme's rule: at its selector's kind.
   server.handle(message(
-      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/t.draw","version":1,"text":"use \"acme@^1\" as acme\ntheme t {\n  style acme.nope { fill \"#ffffff\" }\n}\n"}}})"));
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/t.draw","version":1,"text":"use \"acme@^1\" as acme\ntheme t {\n  style acme:nope { fill \"#ffffff\" }\n}\n"}}})"));
   const auto& in_theme = sent.back().get("params")->get("diagnostics")->as_array();
   ASSERT_EQ(in_theme.size(), 1u);
-  EXPECT_EQ(at(in_theme[0]), "2:8 No kind \"acme.nope\" in its library");
+  EXPECT_EQ(at(in_theme[0]), "2:8 No kind \"acme:nope\" in its library");
 }
 
 TEST(LanguageServer, RenamesAnElementAndEveryReference) {
@@ -379,7 +379,7 @@ TEST(Lsp, IncludeCompletesTwoStarsAndExcludeDoesNot) {
 
 TEST(Lsp, MemberClausesAndOnComplete) {
   const std::string text = "use \"uml@^1\"\nmodel {\n  ship = task\n  late = event \n  e2 = event on \n"
-                           "  c = uml.class \"C\" \n    attribute \"x\"\n    \n  s = uml.state \n}\n";
+                           "  c = uml:class \"C\" \n    attribute \"x\"\n    \n  s = uml:state \n}\n";
   auto parsed = dsl::parse(text);
   auto has = [](const std::vector<lsp::Completion>& items, std::string_view label) {
     return std::any_of(items.begin(), items.end(), [&](const lsp::Completion& c) { return c.label == label; });
@@ -394,7 +394,7 @@ TEST(Lsp, MemberClausesAndOnComplete) {
   EXPECT_TRUE(has(head, "parameter"));
   auto under = lsp::completions(text, text.find("    \n  s =") + 4, parsed, nullptr);
   EXPECT_TRUE(has(under, "method"));
-  auto state = lsp::completions(text, text.find("uml.state \n") + 10, parsed, nullptr);
+  auto state = lsp::completions(text, text.find("uml:state \n") + 10, parsed, nullptr);
   EXPECT_TRUE(has(state, "behavior"));
   EXPECT_FALSE(has(state, "attribute"));
   auto hosts = lsp::completions(text, text.find("on \n") + 3, parsed, nullptr);
@@ -460,8 +460,8 @@ TEST(Lsp, OnCompletesOnItsOwnLineAndAfterALabelWithAnArrow) {
 }
 
 TEST(Lsp, AFactIsOfferedBeforeInAndNotAfterIt) {
-  const std::string text = "use \"er@^1\"\nmodel {\n  g = container\n  e = er.entity {\n    a = er.attribute \"a\" \n"
-                           "    b = er.attribute \"b\" in g \n  }\n}\n";
+  const std::string text = "use \"er@^1\"\nmodel {\n  g = container\n  e = er:entity {\n    a = er:attribute \"a\" \n"
+                           "    b = er:attribute \"b\" in g \n  }\n}\n";
   auto parsed = dsl::parse(text);
   auto has = [](const std::vector<lsp::Completion>& items, std::string_view label) {
     return std::any_of(items.begin(), items.end(), [&](const lsp::Completion& c) { return c.label == label; });
@@ -490,11 +490,11 @@ TEST(LanguageServer, ReadsTheFactsOfALibraryItWasGivenOnce) {
     return out;
   };
   server.handle(message(
-      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:f","version":1,"text":"use \"flowy@^1\"\nmodel {\n  e = flowy.event \"E\" note \"n\" detail \"d\"\n}\n"}}})"));
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:f","version":1,"text":"use \"flowy@^1\"\nmodel {\n  e = flowy:event \"E\" note \"n\" detail \"d\"\n}\n"}}})"));
   EXPECT_EQ(messages(), std::vector<std::string>{});
   server.handle(message(
-      R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"untitled:f","version":2},"contentChanges":[{"text":"use \"flowy@^1\"\nmodel {\n  e = flowy.event \"E\" notr \"n\"\n}\n"}]}})"));
-  EXPECT_EQ(messages(), (std::vector<std::string>{"Kind flowy.event has no fact \"notr\"; did you mean note?; its facts "
+      R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"untitled:f","version":2},"contentChanges":[{"text":"use \"flowy@^1\"\nmodel {\n  e = flowy:event \"E\" notr \"n\"\n}\n"}]}})"));
+  EXPECT_EQ(messages(), (std::vector<std::string>{"Kind flowy:event has no fact \"notr\"; did you mean note?; its facts "
                                                   "are note; its compartments are detail"}));
   // Once per open and per change, with the library or after its `use` line is gone.
   EXPECT_EQ(server.parse_count(), 2U);

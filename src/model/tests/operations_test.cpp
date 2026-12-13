@@ -381,7 +381,7 @@ TEST(ApplyOperation, ARenameOntoAKindInUseIsRefusedWhileABlockNamesTheElement) {
 
 TEST(ApplyOperation, AStyleBlockShapeIsAName) {
   EXPECT_TRUE(contains(apply_error(Model{}, op::AddStyleRule{rule_for("container", "two words"), {}}), "Shape"));
-  (void)apply_ok(Model{}, op::AddStyleRule{rule_for("container", "acme.queue"), {}});
+  (void)apply_ok(Model{}, op::AddStyleRule{rule_for("container", "acme:queue"), {}});
 }
 
 // The element's id beats its kind, and an id with a tag beats the id alone, whatever the order.

@@ -11,7 +11,7 @@ import {
 
 // A relationship's properties as the inspector's text fields, and back.
 
-/** Which way a relationship points; its kind (`async`, `uml.inherits`) is a field of its own. */
+/** Which way a relationship points; its kind (`async`, `uml:inherits`) is a field of its own. */
 export const ARROWS = ['->', '<->'] as const;
 export type Arrow = (typeof ARROWS)[number];
 
@@ -21,7 +21,7 @@ export interface RelationshipFields {
   /** Comma-separated. */
   readonly classifiers: string;
   readonly arrow: Arrow;
-  /** The relationship's kind (`async`, `uml.inherits`); empty for none. */
+  /** The relationship's kind (`async`, `uml:inherits`); empty for none. */
   readonly kind: string;
   /** The explicit id in `name = a -> b`; empty for an id derived from the ends. */
   readonly name: string;
@@ -88,7 +88,7 @@ export const isName = (id: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*$/.test(i
 export const arrowOf = (relationship: Relationship): Arrow =>
   relationship.bidirectional ? '<->' : '->';
 
-/** The arrow as the text writes it, the kind in it: `->`, `->>`, `-[uml.inherits]->`, `<->`, … */
+/** The arrow as the text writes it, the kind in it: `->`, `->>`, `-[uml:inherits]->`, `<->`, … */
 export function writtenArrow(relationship: Relationship): string {
   const { kind, bidirectional } = relationship;
   if (!kind) return bidirectional ? '<->' : '->';

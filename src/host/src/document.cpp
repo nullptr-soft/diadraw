@@ -104,21 +104,15 @@ std::string facts_text(const Facts& facts) {
   return out;
 }
 
-/// The name and the value of a Facts line (`trigger message`, `condition "paid"`); the value is
-/// empty when the line has none.
-std::pair<std::string, std::string> fact_line(std::string_view line) {
-  auto blank = line.find_first_of(" \t");
-  if (blank == std::string_view::npos) return {std::string(line), {}};
-  return {std::string(line.substr(0, blank)), trimmed(line.substr(blank + 1))};
-}
-
 /// The Facts field read back. A value in quotes is a text; another keeps what the item's fact of
 /// that name was (an element stays an element), else it is a word. Lines of the same name add
 /// values to one fact; a line without a value is left out (problems() reports it).
 Facts facts_from_text(std::string_view text, const Facts& before) {
   Facts out;
   for (const auto& line : split_trimmed(text, '\n')) {
-    auto [name, value] = fact_line(line);
+    const auto [stated, written] = detail::fact_line(line);
+    std::string name(stated);
+    std::string value(written);
     if (value.empty()) continue;
     FactValueKind kind = FactValueKind::Word;
     if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
@@ -143,8 +137,10 @@ std::vector<editor::FieldProblem> facts_problems(std::string_view text, const Mo
                                                  const library::LibrarySet& set) {
   std::vector<editor::FieldProblem> out;
   for (const auto& line : split_trimmed(text, '\n'))
-    if (auto [name, value] = fact_line(line); value.empty())
-      out.push_back({"facts", "Give \"" + name + "\" a value: " + name + " value"});
+    if (auto [name, value] = detail::fact_line(line); value.empty()) {
+      const std::string fact(name);
+      out.push_back({"facts", "Give \"" + fact + "\" a value: " + fact + " value"});
+    }
   for (auto& p : library::edited_fact_problems(model, edited, set)) out.push_back({"facts", std::move(p.message)});
   return out;
 }
@@ -413,7 +409,9 @@ struct AddLibrary {
   std::string_view name;
   std::string_view group;
 };
-constexpr AddLibrary kAddLibraries[] = {{"flowchart", "Flowchart"}, {"uml", "UML"}, {"er", "ER"}};
+constexpr AddLibrary kAddLibraries[] = {
+    {"flowchart", "Flowchart"}, {"uml", "UML"}, {"er", "ER"}, {"c4", "C4"}, {"gcp", "Google Cloud"},
+    {"aws", "AWS"}};
 
 const AddLibrary* add_library(std::string_view name) {
   for (const auto& l : kAddLibraries)
@@ -477,7 +475,7 @@ std::optional<std::string> icon_source(std::string_view value, std::string_view 
   if (auto colon = value.find(':'); colon != std::string_view::npos) {
     LibraryUse use = library::new_library_use(Model{}, value.substr(0, colon));
     head = dsl::print_use(use) + "\n";
-    kind = use.alias + "." + std::string(value.substr(colon + 1));
+    kind = use.alias + ':' + std::string(value.substr(colon + 1));
   }
   return head + "model {\n  " + std::string(kIconElement) + " = " + kind + " " + dsl::quote(name) + "\n}\n";
 }
@@ -622,6 +620,17 @@ Result<std::optional<Change>> Document::drop(const std::string& element, const B
   return changed(std::move(**r), before);
 }
 
+Result<std::optional<Change>> Document::reparent(const std::string& element, const std::string& parent, const Box& box,
+                                                  bool freeform, std::string* moved) {
+  std::string before = session_.source();
+  auto r = session_.reparent(view_, element, parent.empty() ? std::nullopt : std::optional<ElementId>(parent), box,
+                              freeform);
+  if (!r) return r.error();
+  if (!*r) return std::optional<Change>{};
+  if (moved) *moved = (*r)->id;
+  return changed(std::move((*r)->update), before);
+}
+
 Result<std::optional<Change>> Document::move(const std::vector<std::string>& elements, const Point& offset) {
   std::string before = session_.source();
   auto r = session_.move(view_, elements, offset);
@@ -764,12 +773,12 @@ Result<std::optional<Change>> Document::add(const std::string& kind, std::string
       const library::LibrarySet set({{use, std::make_shared<const Json>(*bundle)}});
       const LibraryArt art = set.renderer();
       Element added;
-      added.kind = *alias + "." + std::string(id);
+      added.kind = *alias + ':' + std::string(id);
       row = create_measure(default_theme(), art.shapes, art.kinds).outline(added) == "row";
     }
     operations.emplace_back(op::UseLibrary{std::move(use), std::nullopt});
   }
-  const std::string written = *alias + "." + std::string(id);
+  const std::string written = *alias + ':' + std::string(id);
   const std::optional<ElementId> into = parent(written, row);
   // Named after the manifest's label, or not at all for a kind that hides its name (a UML
   // initial node's dot), as Session::create names a kind whose library the document uses.
@@ -973,6 +982,7 @@ Result<std::optional<Change>> Document::update_fields(const ElementFields& field
   const Element* existing = session_.model().elements.find(fields.id);
   if (!existing) return Error{"Element \"" + fields.id + "\" not found"};
   Element updated = apply_fields(*existing, fields, &session_.model());
+  library::mark_element_facts(session_.model(), *existing, updated, libraries().set);
   // Outside a draw.io import the Shape and Style fields are the element's own style block: only
   // when one of them was edited, as for Shared styles below.
   std::optional<Style> look;
@@ -1121,6 +1131,14 @@ std::optional<ElementFields> Document::fields(const std::string& element) const 
   f.shared_styles = shared_styles(session_.model(), *e, kind_bases(session_.art().kinds));
   const auto& set = libraries().set;
   f.facts_hint = library::facts_hint(library::element_fact_specs(session_.model().kinds, e->written_kind(), set.lookup(), set.kind_bases()));
+  for (auto& found : library::element_fact_choices(session_.model(), *e, set)) {
+    FactPicker& picker = f.fact_pickers.emplace_back();
+    picker.fact = std::move(found.fact);
+    picker.description = std::move(found.description);
+    picker.choices.reserve(found.elements.size() + 1);
+    picker.choices.push_back({"", "(none)", ""});
+    for (auto& option : found.elements) picker.choices.push_back({std::move(option.id), std::move(option.label), ""});
+  }
   f.port = session_.is_port(e->id);
   return f;
 }

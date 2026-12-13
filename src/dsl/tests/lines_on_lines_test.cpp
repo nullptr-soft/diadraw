@@ -25,10 +25,10 @@ namespace {
 const char* const kSource = R"dd(use "uml@^1"
 
 model {
-  student = uml.class "Student"
-  course = uml.class "Course"
-  enrol = student -[uml.associates]-> course "enrols in"
-  enrolment = uml.class "Enrolment" on enrol
+  student = uml:class "Student"
+  course = uml:class "Course"
+  enrol = student -[uml:associates]-> course "enrols in"
+  enrolment = uml:class "Enrolment" on enrol
   rule = note "Closes at week 3"
   rule -> enrol
 }
@@ -99,7 +99,7 @@ TEST(LinesOnLines, AnUnknownNameIsStillAnError) {
 TEST(LinesOnLines, PrintAndReadBack) {
   Model model = parse(kSource).model;
   const std::string printed = print(model);
-  EXPECT_TRUE(test::contains(printed, "enrolment = uml.class \"Enrolment\" on enrol")) << printed;
+  EXPECT_TRUE(test::contains(printed, "enrolment = uml:class \"Enrolment\" on enrol")) << printed;
   EXPECT_TRUE(test::contains(printed, "rule -> enrol")) << printed;
   ParseResult again = parse(printed);
   ASSERT_TRUE(errors(again).empty()) << printed;
@@ -285,7 +285,7 @@ TEST(LinesOnLines, RemovingTheLineKeepsTheRestOfTheText) {
   auto removed = test::ok(update_source(source, op::RemoveRelationship{"enrol"}, &parsed));
   EXPECT_TRUE(removed.minimal) << removed.source;
   EXPECT_TRUE(test::contains(removed.source, "// The enrolment part of the school model.")) << removed.source;
-  EXPECT_TRUE(test::contains(removed.source, "  enrolment = uml.class \"Enrolment\"\n")) << removed.source;
+  EXPECT_TRUE(test::contains(removed.source, "  enrolment = uml:class \"Enrolment\"\n")) << removed.source;
   // Removing an end's element takes the line and the line on it, and leaves the class.
   auto gone = test::ok(update_source(source, op::RemoveElement{"student"}, &parsed));
   EXPECT_TRUE(gone.minimal) << gone.source;

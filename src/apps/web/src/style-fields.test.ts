@@ -79,14 +79,14 @@ describe('style lines', () => {
     expect(() => parseStyleLines('relationship async container: fill=red')).toThrow(
       /not a selector/,
     );
-    const [kind] = parseStyleLines('relationship uml.inherits tag "hot": stroke=red');
+    const [kind] = parseStyleLines('relationship uml:inherits tag "hot": stroke=red');
     expect(kind).toEqual({
       target: 'relationships',
-      kind: 'uml.inherits',
+      kind: 'uml:inherits',
       tag: 'hot',
       style: { stroke: 'red' },
     });
-    expect(printSelector(kind!)).toBe('relationship uml.inherits tag "hot"');
+    expect(printSelector(kind!)).toBe('relationship uml:inherits tag "hot"');
   });
 
   it('refuse what adding the block would: a key, a kind or a shape that is not a name', () => {
@@ -103,8 +103,8 @@ describe('style lines', () => {
     expect(() => parseStyleLines('container: shape=two words')).toThrow(
       /Line 1: Shape "two words"/,
     );
-    expect(parseStyleLines('container: shape=acme.queue')).toEqual([
-      { target: 'elements', kind: 'container', style: { shape: 'acme.queue' } },
+    expect(parseStyleLines('container: shape=acme:queue')).toEqual([
+      { target: 'elements', kind: 'container', style: { shape: 'acme:queue' } },
     ]);
   });
 });
@@ -260,23 +260,26 @@ describe('document fields', () => {
 
   it("pick or clear the view's notation", () => {
     const f = documentFields(model, 'checkout');
-    expect(documentOperation(model, 'checkout', { ...f, viewNotation: ' er.chen ' })).toEqual({
+    expect(documentOperation(model, 'checkout', { ...f, viewNotation: ' er:chen ' })).toEqual({
       type: 'setNotation',
       view: 'checkout',
-      notation: 'er.chen',
+      notation: 'er:chen',
     });
     const drawn: Model = {
       ...model,
-      views: { ...model.views, checkout: { ...model.views.checkout!, notation: 'er.chen' } },
+      views: { ...model.views, checkout: { ...model.views.checkout!, notation: 'er:chen' } },
     };
     const g = documentFields(drawn, 'checkout');
-    expect(g.viewNotation).toBe('er.chen');
+    expect(g.viewNotation).toBe('er:chen');
     expect(documentOperation(drawn, 'checkout', { ...g, viewNotation: '' })).toEqual({
       type: 'setNotation',
       view: 'checkout',
     });
     expect(() => documentOperation(model, 'checkout', { ...f, viewNotation: 'chen' })).toThrow(
-      /write alias.name, such as er.chen/,
+      /write alias:name, such as er:chen/,
+    );
+    expect(() => documentOperation(model, 'checkout', { ...f, theme: 'acme.corporate' })).toThrow(
+      /a library's alias:name, such as acme:corporate/,
     );
   });
 

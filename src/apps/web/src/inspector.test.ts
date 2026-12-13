@@ -1,0 +1,189 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Element, Relationship } from '@diadraw/wasm';
+import type { ElementInspector } from './inspector';
+import './inspector';
+
+const db: Element = {
+  id: 'shop.db',
+  kind: 'container',
+  name: 'Orders',
+  parent: 'shop',
+  classifiers: ['Postgres'],
+  tags: ['a'],
+  properties: { owner: 'Ann' },
+  style: { fill: '#eee' },
+};
+
+const writes: Relationship = {
+  id: 'shop.web->shop.db',
+  source: { element: 'shop.web' },
+  target: { element: 'shop.db' },
+  label: 'writes',
+  classifiers: [],
+  bidirectional: false,
+  tags: [],
+  properties: {},
+};
+
+type Field = HTMLElement & { value: string };
+
+async function inspector() {
+  const el = document.createElement('dd-inspector') as ElementInspector;
+  const updates: unknown[] = [];
+  el.addEventListener('dd-update', (e) => updates.push((e as CustomEvent).detail));
+  el.addEventListener('dd-update-relationship', (e) => updates.push((e as CustomEvent).detail));
+  document.body.append(el);
+  await el.updateComplete;
+  return { el, updates };
+}
+
+const field = (el: ElementInspector, key: string, panel = 'element') =>
+  el.querySelector<Field>(`[data-panel="${panel}"] [data-field="${key}"]`)!;
+
+const commit = (input: HTMLElement) => input.dispatchEvent(new Event('change', { bubbles: true }));
+
+afterEach(() => document.body.replaceChildren());
+
+describe('<dd-inspector>', () => {
+  it("gives each field the native apps' automation id", async () => {
+    const { el } = await inspector();
+    el.element = db;
+    await el.updateComplete;
+    expect(field(el, 'name').id).toBe('element.name');
+    expect(field(el, 'tags').id).toBe('element.tags');
+    expect(field(el, 'sharedStyles').id).toBe('element.shared-styles');
+    el.relationship = writes;
+    await el.updateComplete;
+    expect(field(el, 'label', 'relationship').id).toBe('relationship.label');
+    expect(field(el, 'sourceRole', 'relationship').id).toBe('relationship.source-role');
+  });
+
+  it('is hidden until it has an item, and hides at once without one', async () => {
+    const { el } = await inspector();
+    expect(el.hidden).toBe(true);
+    el.element = db;
+    expect(el.hidden).toBe(false);
+    await el.updateComplete;
+    expect(el.querySelector('.inspector-id')!.textContent).toBe('shop.db');
+    expect(field(el, 'name').value).toBe('Orders');
+    expect(el.querySelector('.style-summary')!.textContent).toBe('fill=#eee');
+    el.element = undefined;
+    expect(el.hidden).toBe(true);
+  });
+
+  it('fires the updated element when a field is committed, and nothing when it is not changed', async () => {
+    const { el, updates } = await inspector();
+    el.sharedStyles = '';
+    el.element = db;
+    await el.updateComplete;
+    commit(field(el, 'name'));
+    expect(updates).toEqual([]);
+    field(el, 'name').value = 'Orders DB';
+    commit(field(el, 'name'));
+    expect(updates).toEqual([
+      { element: { ...db, name: 'Orders DB' }, sharedStyles: '', rename: undefined },
+    ]);
+    field(el, 'id').value = 'store';
+    commit(field(el, 'id'));
+    expect((updates[1] as { rename: string }).rename).toBe('store');
+  });
+
+  it('keeps what is typed when the same element comes back, and replaces it for another', async () => {
+    const { el } = await inspector();
+    el.element = db;
+    await el.updateComplete;
+    const name = field(el, 'name') as HTMLInputElement;
+    name.focus();
+    name.value = 'Ord';
+    el.element = { ...db, tags: ['a', 'b'] };
+    await el.updateComplete;
+    expect(field(el, 'name').value).toBe('Ord');
+    expect(field(el, 'tags').value).toBe('a, b');
+    el.element = { ...db, id: 'shop.web', name: 'Web' };
+    await el.updateComplete;
+    expect(field(el, 'name').value).toBe('Web');
+  });
+
+  it('puts a field back on Escape without writing it', async () => {
+    const { el, updates } = await inspector();
+    el.element = db;
+    await el.updateComplete;
+    const name = field(el, 'name') as HTMLInputElement;
+    name.focus();
+    name.value = 'Oops';
+    // A browser fires change when the edited field loses the focus.
+    name.addEventListener('blur', () => commit(name), { once: true });
+    name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await el.updateComplete;
+    expect(updates).toEqual([]);
+    expect(name.value).toBe('Orders');
+  });
+
+  it('marks the fields the edit would refuse', async () => {
+    const { el } = await inspector();
+    el.checkElement = (element) => (element.name === 'x' ? { name: 'Not x.' } : {});
+    el.element = db;
+    await el.updateComplete;
+    expect(field(el, 'name').hasAttribute('aria-invalid')).toBe(false);
+    const name = field(el, 'name');
+    name.value = 'x';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    await el.updateComplete;
+    expect(field(el, 'name').getAttribute('aria-invalid')).toBe('true');
+    expect(field(el, 'name').title).toBe('Not x.');
+  });
+
+  it('keeps a refused edit as typed when the panel updates for another reason', async () => {
+    const { el } = await inspector();
+    el.checkElement = (element) => (element.name === 'x' ? { name: 'Not x.' } : {});
+    el.element = db;
+    await el.updateComplete;
+    const name = field(el, 'name');
+    name.value = 'x';
+    commit(name);
+    el.choices = { ...el.choices, kinds: [{ value: 'system', label: 'system', group: '' }] };
+    await el.updateComplete;
+    expect(field(el, 'name').value).toBe('x');
+    expect(field(el, 'name').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('sets a fact from its picker, and shows the hint under Facts', async () => {
+    const { el, updates } = await inspector();
+    el.factsHint = 'owner: an element';
+    el.factPickers = [
+      {
+        fact: 'owner',
+        description: 'Who owns it',
+        choices: [
+          { value: 'ann', label: 'Ann' },
+          { value: 'bob', label: 'Bob' },
+        ],
+      },
+    ];
+    el.element = { ...db, facts: [{ name: 'owner', values: ['bob'], valueKind: 'element' }] };
+    await el.updateComplete;
+    expect(el.querySelector<HTMLElement>('.facts-hint')!.textContent).toBe('owner: an element');
+    const picker = el.querySelector<HTMLSelectElement>('select[data-fact="owner"]')!;
+    expect(picker.value).toBe('bob');
+    picker.value = 'ann';
+    commit(picker);
+    expect(field(el, 'facts').value).toContain('owner');
+    expect(field(el, 'facts').value).toContain('ann');
+    expect(updates).toHaveLength(1);
+  });
+
+  it('shows a relationship, its derived id as the name placeholder, and fires its update', async () => {
+    const { el, updates } = await inspector();
+    el.relationship = writes;
+    await el.updateComplete;
+    expect(el.querySelector<HTMLElement>('[data-panel="element"]')!.hidden).toBe(true);
+    const name = field(el, 'name', 'relationship') as HTMLInputElement;
+    expect(name.placeholder).toBe('shop.web->shop.db');
+    const label = field(el, 'label', 'relationship');
+    label.value = 'reads';
+    commit(label);
+    expect(updates).toHaveLength(1);
+    expect((updates[0] as { relationship: Relationship }).relationship.label).toBe('reads');
+  });
+});

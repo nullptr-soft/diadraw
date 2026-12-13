@@ -359,7 +359,7 @@ Style merged(const std::vector<StyleRule>& rules, const std::vector<std::size_t>
 }
 
 void rule_shape(const std::vector<StyleRule>& rules, const std::vector<std::size_t>* only, Element& element,
-                std::span<const std::string> lineage) {
+                std::span<const std::string> lineage, int from = 0) {
   if (element.shape) return;
   const std::string* shape = nullptr;
   int level = -1;
@@ -370,6 +370,7 @@ void rule_shape(const std::vector<StyleRule>& rules, const std::vector<std::size
     // The most specific rule wins (of two kind rules, the nearer kind's), and the later one of
     // two as specific.
     const int l = specificity(rule, element);
+    if (l < from) return;
     const std::size_t d = distance(rule, lineage);
     if (l > level || (l == level && d <= nearest)) {
       shape = s;
@@ -608,7 +609,7 @@ bool is_dotted_name(std::string_view s) {
 }
 
 std::string library_named(const std::optional<std::vector<LibraryUse>>& uses, std::string_view ref) {
-  auto dot = ref.find('.');
+  auto dot = ref.find(':');
   if (dot == std::string_view::npos || !uses) return std::string(ref);
   for (const auto& use : *uses)
     if (use.alias == ref.substr(0, dot)) return use.name + std::string(ref.substr(dot));
@@ -788,6 +789,17 @@ void RuleIndex::candidates(std::span<const std::string> lineage, std::string_vie
 }
 
 Style rule_style(const RuleIndex& rules, const Element& element, Style base) {
+  if (const InstanceLook* instance = element.instance.look.get()) {
+    // Styled as what it is an instance of, then the blocks for the instance as written from the
+    // kind step on (the `*` blocks are in that element's look already), a kind declared on it
+    // first, as a declared kind's look is.
+    const Element& written = instance->written;
+    std::vector<std::size_t> only;
+    const auto& lineage = rules.lineage(written.written_kind());
+    rules.candidates(lineage, written.id, written.tags, only);
+    return merged(rules.rules(), &only, written, lineage, rule_style(rules, *instance->of, std::move(base)),
+                  instance->declared.empty() ? nullptr : &instance->declared, 1);
+  }
   std::vector<std::size_t> only;
   const auto& lineage = rules.lineage(element.written_kind());
   rules.candidates(lineage, element.id, element.tags, only);
@@ -799,12 +811,29 @@ Style rule_style(const RuleIndex& rules, const Relationship& relationship, const
   rules.candidates(lineage, relationship.id, relationship.tags, only);
   return merged(rules.rules(), &only, relationship, lineage, {}, &kind);
 }
-void apply_rule_shape(const RuleIndex& rules, Element& element) {
+void apply_rule_shape(const RuleIndex& rules, Element& element, int from) {
   if (element.shape) return;
   std::vector<std::size_t> only;
   const auto& lineage = rules.lineage(element.written_kind());
   rules.candidates(lineage, element.id, element.tags, only);
-  rule_shape(rules.rules(), &only, element, lineage);
+  rule_shape(rules.rules(), &only, element, lineage, from);
+}
+
+bool InstanceOf::operator==(const InstanceOf& other) const {
+  return look == other.look || (look && other.look && *look == *other.look);
+}
+
+bool InstanceLook::operator==(const InstanceLook& other) const {
+  return written == other.written && declared == other.declared &&
+         (of == other.of || (of && other.of && *of == *other.of));
+}
+
+Style declared_kind_style(const std::vector<KindDef>& kinds, std::span<const std::string> declared) {
+  Style out;
+  for (auto it = declared.rbegin(); it != declared.rend(); ++it)
+    if (const KindDef* def = find_kind(kinds, *it))
+      for (const auto& [k, v] : def->style) out.set(k, v);
+  return out;
 }
 
 std::vector<std::string> kind_lineage(const std::vector<KindDef>& kinds, std::string_view kind,
@@ -816,7 +845,7 @@ std::vector<std::string> kind_lineage(const std::vector<KindDef>& kinds, std::st
     out.push_back(next);
     if (const KindDef* def = find_kind(kinds, next)) {
       next = def->base.value_or(std::string());
-    } else if (library && next.find('.') != std::string::npos) {
+    } else if (library && next.find(':') != std::string::npos) {
       next = library(next).value_or(std::string());
     } else {
       break;
@@ -837,7 +866,7 @@ bool is_port_kind(const std::vector<KindDef>& kinds, std::string_view kind, cons
     if (const KindDef* def = find_kind(kinds, kind)) {
       if (!def->base) return false;
       kind = *def->base;
-    } else if (library && kind.find('.') != std::string_view::npos) {
+    } else if (library && kind.find(':') != std::string_view::npos) {
       auto base = library(std::string(kind));
       if (!base) return false;
       owned = std::move(*base);
@@ -913,7 +942,7 @@ Style relationship_kind_style(const std::vector<KindDef>& kinds, const std::opti
   if (chain.empty() || (chain.back()->base && !find_kind(kinds, *chain.back()->base))) {
     if (name == kAsyncKind) {
       out.set("dashed", "1");
-    } else if (library && name.find('.') != std::string_view::npos) {
+    } else if (library && name.find(':') != std::string_view::npos) {
       if (auto style = library(std::string(name)))
         for (const auto& [k, v] : *style) out.set(k, v);
     }
@@ -959,7 +988,7 @@ std::optional<std::pair<RelationshipEnd, RelationshipEnd>> kind_ends(const std::
   if (!library) return std::nullopt;
   // Declared kinds preset no ends of their own (yet): the library kind they come down to does.
   std::string root = relationship_kind_root(kinds, kind);
-  if (root.find('.') == std::string::npos) return std::nullopt;
+  if (root.find(':') == std::string::npos) return std::nullopt;
   return library(root);
 }
 
@@ -967,7 +996,7 @@ std::optional<LineNotation> kind_line_notation(const std::vector<KindDef>& kinds
                                                const LineNotationResolver& library) {
   if (!library) return std::nullopt;
   const std::string root = relationship_kind_root(kinds, kind);
-  if (root.find('.') == std::string::npos) return std::nullopt;
+  if (root.find(':') == std::string::npos) return std::nullopt;
   return library(root);
 }
 

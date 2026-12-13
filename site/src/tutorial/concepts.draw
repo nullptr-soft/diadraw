@@ -1,0 +1,136 @@
+// DiaDraw in nine ideas: the Concepts page of the website (site/src/content/docs/concepts.mdx),
+// which the apps' Help opens. Each card is a live example of the idea it explains.
+use "uml@^1" as uml
+use "aws@^1" as aws
+use "bpmn@^1" as bpmn
+
+style tag "external" { fill "#e5e7eb" stroke "#6b7280" fontColor "#374151" dashed true }
+style highlighted { fill "#fde68a" stroke "#d97706" fontColor "#78350f" }
+style billing.http { side west }
+style mdl { fill "#0f766e" stroke "#115e59" }
+style process { fill "#ccfbf1" stroke "#0f766e" fontColor "#134e4a" }
+
+model {
+  // 1 Element
+  web = container "Web app" classifier "React" description "the shop's storefront"
+
+  // 2 Kind and library
+  buyer = person "Buyer"
+  orders = database "Orders"
+  approve = bpmn:usertask "Approve"
+  fn = aws:lambda "Checkout fn"
+
+  // 3 Nesting and ids
+  shop = system "Shop" {
+    api = container "API"
+    store = database "Store"
+  }
+  shop.api -> shop.store
+
+  // 4 Relationship
+  client = container "Client"
+  server = container "Server"
+  bus = queue "Events"
+  places = client -> server "places order"
+  server ->> bus "order placed"
+
+  // 5 Port
+  billing = component "Billing" {
+    http = port
+  }
+  caller = container "Caller"
+  caller -> billing.http "POST /pay"
+
+  // 6 Compartments
+  order = uml:class "Order"
+    attribute "id: UUID"
+    attribute "total: Money"
+    method "submit()"
+  lineitem = uml:class "LineItem"
+    attribute "qty: Int"
+  order -[uml:composes]-> lineitem
+
+  // 7 View
+  mdl = database "Model"
+  v1 = process "view context"
+  v2 = process "view containers"
+  v3 = process "view checkout (sequence)"
+  mdl -> v1
+  mdl -> v2
+  mdl -> v3
+
+  // 8 Style and theme
+  plain = container "Plain"
+  legacy = container "Legacy" tag "external"
+  highlighted = container "Restyled"
+
+  // 9 Notes and decorations
+  cache = container "Cache"
+}
+
+view concepts {
+  include *
+  layout fixed
+
+  text "DiaDraw in nine ideas" at 40, 20 size 1540, 40 { fontSize 30 bold true align left }
+  text "A .draw file has one model, which defines things once, and views, which pick, arrange and draw them. Every picture on this page is drawn from one such file." at 40, 64 size 1540, 24 { fontSize 15 align left fontColor "#374151" }
+
+  box "1  Element" at 40, 110 size 500, 360 { fontSize 18 bold true }
+  pin web at 190, 165 size 200, 100
+  note "web = container \"Web app\" classifier \"React\"\n  description \"the shop's storefront\"" at 60, 295 size 460, 50 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
+  text "A thing in the model; the canvas draws it as a box.\nIts name is web, its label \"Web app\", its kind container,\nand its classifier says what it is built with." at 60, 357 size 460, 80 { fontSize 14 align left fontColor "#374151" }
+
+  box "2  Kind and library" at 560, 110 size 500, 360 { fontSize 18 bold true }
+  pin buyer at 600, 165 size 90, 100
+  pin orders at 710, 175 size 100, 80
+  pin approve at 830, 180 size 100, 70
+  pin fn at 950, 165 size 80, 80
+  note "use \"uml@^1\"   // a library's kinds, under its alias\nbuyer = person \"Buyer\"\napprove = bpmn:usertask \"Approve\"" at 580, 295 size 460, 66 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
+  text "A kind says what an element is, and the kind draws it.\n13 kinds are built in (person, database, queue, …); libraries\nadd more: uml:class, bpmn:usertask, aws:lambda, er:entity." at 580, 373 size 460, 80 { fontSize 14 align left fontColor "#374151" }
+
+  box "3  Nesting and ids" at 1080, 110 size 500, 360 { fontSize 18 bold true }
+  pin shop.api at 1150, 190 size 130, 60
+  pin shop.store at 1370, 185 size 110, 70
+  note "shop = system \"Shop\" {\n  api = container \"API\"\n  store = database \"Store\"\n}" at 1100, 295 size 460, 82 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
+  text "Elements nest, and a parent draws as a boundary.\nAn id is the dotted path of names: shop.api.\nA kind's name is never an id, so a word means one thing." at 1100, 389 size 460, 80 { fontSize 14 align left fontColor "#374151" }
+
+  box "4  Relationship" at 40, 510 size 500, 360 { fontSize 18 bold true }
+  pin client at 70, 560 size 110, 55
+  pin server at 380, 560 size 110, 55
+  pin bus at 70, 630 size 100, 50
+  note "places = client -> server \"places order\"\nserver ->> bus \"order placed\"     // async, dashed\norder -[uml:composes]-> item       // a kind's line" at 60, 695 size 460, 66 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
+  text "Connects two elements; the canvas draws it as a line.\n->, <-> and ->> are plain, both ends and async; a kind\nbrings its drawing. A name lets a style block pick the line." at 60, 773 size 460, 80 { fontSize 14 align left fontColor "#374151" }
+
+  box "5  Port" at 560, 510 size 500, 360 { fontSize 18 bold true }
+  pin caller at 600, 580 size 110, 60
+  pin billing at 850, 570 size 150, 90
+  note "billing = component \"Billing\" {\n  http = port\n}\ncaller -> billing.http \"POST /pay\"" at 580, 695 size 460, 82 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
+  text "A point on an element's edge where lines end.\nIt is a child of the built-in kind port. Where it sits is\na style: style billing.http { side west }." at 580, 789 size 460, 80 { fontSize 14 align left fontColor "#374151" }
+
+  box "6  Compartments" at 1080, 510 size 500, 360 { fontSize 18 bold true }
+  pin order at 1120, 555 size 170, 125
+  pin lineitem at 1380, 575 size 150, 70
+  note "order = uml:class \"Order\"\n  attribute \"id: UUID\"\n  method \"submit()\"" at 1100, 695 size 460, 66 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
+  text "A kind declares compartments, and each one's word adds\na line of free text to it. uml:class draws its attributes,\nthen its methods; your own kinds declare their own." at 1100, 773 size 460, 80 { fontSize 14 align left fontColor "#374151" }
+
+  box "7  View" at 40, 910 size 500, 360 { fontSize 18 bold true }
+  pin mdl at 70, 975 size 100, 80
+  pin v1 at 280, 955 size 200, 36
+  pin v2 at 280, 1002 size 200, 36
+  pin v3 at 280, 1049 size 200, 36
+  note "view checkout of shop {\n  include *\n  layout layered direction right\n}" at 60, 1095 size 460, 82 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
+  text "A view picks (include, exclude), arranges (layout, pin,\nroute) and draws part of the model. One model, many views:\na context diagram, a container diagram, a sequence." at 60, 1189 size 460, 80 { fontSize 14 align left fontColor "#374151" }
+
+  box "8  Style and theme" at 560, 910 size 500, 360 { fontSize 18 bold true }
+  pin plain at 590, 980 size 130, 60
+  pin legacy at 745, 980 size 130, 60
+  pin highlighted at 900, 980 size 130, 60
+  note "style container { fill \"#438dd5\" }        // by kind\nstyle tag \"external\" { dashed true }   // by tag\nstyle highlighted { fill \"#fde68a\" }    // by id\ntheme dark" at 580, 1095 size 460, 82 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
+  text "Looks live in style blocks, never on the element itself.\nA theme (default, dark, mono, …) lies underneath them all." at 580, 1189 size 460, 80 { fontSize 14 align left fontColor "#374151" }
+
+  box "9  Notes and decorations" at 1080, 910 size 500, 360 { fontSize 18 bold true }
+  pin cache at 1120, 980 size 120, 60
+  note "note \"Check the cache TTL\" right of cache\nbox \"PCI scope\" around api db\nlegend below db" at 1100, 1095 size 460, 66 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
+  text "Notes, free text, boxes and legends belong to one view,\nnot to the model, so other views stay clean.\nThe numbered frames on this page are boxes." at 1100, 1173 size 460, 80 { fontSize 14 align left fontColor "#374151" }
+  note ttl "Check the cache TTL" right of cache
+}

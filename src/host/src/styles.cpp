@@ -28,19 +28,29 @@ std::vector<std::string_view> lines_of(std::string_view text) {
   return out;
 }
 
-/// The first `:` outside double quotes, or npos.
+/// The `:` that ends a line's selector, or npos: the last one outside double quotes before the
+/// first `=` outside them (a selector may hold a library's colon, `uml:inherits`, and keys never
+/// do), else the last one outside quotes that is not between two words.
 std::size_t colon_of(std::string_view line) {
   bool quoted = false;
+  std::size_t colon = std::string_view::npos;
   for (std::size_t i = 0; i < line.size(); ++i) {
     if (line[i] == '\\' && quoted) {
       ++i;
     } else if (line[i] == '"') {
       quoted = !quoted;
-    } else if (line[i] == ':' && !quoted) {
-      return i;
+    } else if (!quoted && line[i] == '=') {
+      return colon;
+    } else if (!quoted && line[i] == ':') {
+      colon = i;
     }
   }
-  return std::string_view::npos;
+  // No keys: a colon between two words is a library's (`uml:class`), not the selector's end.
+  auto word = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; };
+  if (colon != std::string_view::npos && colon > 0 && colon + 1 < line.size() && word(line[colon - 1]) &&
+      word(line[colon + 1]))
+    return std::string_view::npos;
+  return colon;
 }
 
 bool starts_word(std::string_view s, std::string_view word) {
@@ -125,12 +135,12 @@ std::string print_key_lines(const Style& style) {
   return out;
 }
 
-/// Theme names the renderer can draw: built in, declared, or `alias.name` of a used library.
+/// Theme names the renderer can draw: built in, declared, or `alias:name` of a used library.
 bool known_theme(const Model& model, const std::string& name) {
   if (find_theme(name)) return true;
   if (std::any_of(model.themes.begin(), model.themes.end(), [&](const ThemeDef& t) { return t.name == name; }))
     return true;
-  auto dot = name.find('.');
+  auto dot = name.find(':');
   if (dot == std::string::npos || !model.libraries) return false;
   return std::any_of(model.libraries->begin(), model.libraries->end(),
                      [&](const LibraryUse& u) { return u.alias == name.substr(0, dot); });
@@ -363,11 +373,16 @@ Result<std::optional<Operation>> document_operation(const Model& model, const st
     }
     ops.push_back(op::SetTheme{std::move(target), name.empty() ? std::nullopt : std::optional(name)});
   };
+  // A theme is named by a word, or a library's by alias:name; `acme.corporate` is neither.
+  for (const auto& [typed_name, was] : {std::pair<std::string_view, std::string_view>{typed.theme, now.theme},
+                                        std::pair<std::string_view, std::string_view>{typed.view_theme, now.view_theme}})
+    if (auto name = trim_ascii(typed_name); name != was && !name.empty() && !is_qualified_name(name))
+      return Error{"A theme is a word, or a library's alias:name, such as acme:corporate"};
   pick(std::nullopt, typed.theme, now.theme);
   if (model.views.find(view)) pick(view, typed.view_theme, now.view_theme);
   if (std::string notation(trim_ascii(typed.view_notation)); model.views.find(view) && notation != now.view_notation) {
     if (!notation.empty() && !is_library_ref(notation))
-      return Error{"A notation is a library's: write alias.name, such as er.chen"};
+      return Error{"A notation is a library's: write alias:name, such as er:chen"};
     ops.push_back(op::SetNotation{view, notation.empty() ? std::nullopt : std::optional(std::move(notation))});
   }
 

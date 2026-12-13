@@ -352,10 +352,10 @@ TEST(Parse, ExplicitRelationshipIdsAreUniqueAndMayBeKeywords) {
   EXPECT_TRUE((r.model.relationships.keys() == Ids{"x", "b->a"}));
 
   auto k = parse("model {\n  a = process\n  b = process\n  group = a -> b\n  port = a -> b\n  layout = a -> b\n"
-                 "  web = container\n  ext = c4.person\n}");
+                 "  web = container\n  ext = c4:person\n}");
   EXPECT_TRUE((k.model.relationships.keys() == Ids{"group", "port", "layout"}));
   EXPECT_TRUE(k.model.elements.contains("web"));
-  EXPECT_TRUE(k.model.elements.find("ext")->kind == "c4.person");
+  EXPECT_TRUE(k.model.elements.find("ext")->kind == "c4:person");
 }
 
 TEST(Parse, ScenariosMessagesActivationsFramesNotesAndMarkers) {
@@ -425,8 +425,8 @@ const char* const kSrc = R"(// Libraries first.
 use "c4@^1"
 use "aws-icons@^2.1" as aws
 
-style u { shape c4.person }
-style fn { shape aws.lambda }
+style u { shape c4:person }
+style fn { shape aws:lambda }
 
 model {
   u = person "User"
@@ -438,7 +438,7 @@ TEST(UseStatements, RecordsLibrariesAndQualifiedShapes) {
   auto r = parse(kSrc);
   EXPECT_TRUE(r.diagnostics.empty());
   EXPECT_TRUE((*r.model.libraries == std::vector<LibraryUse>{{"c4", "^1", "c4"}, {"aws-icons", "^2.1", "aws"}}));
-  EXPECT_EQ(*r.model.styles[1].style.find("shape"), "aws.lambda");
+  EXPECT_EQ(*r.model.styles[1].style.find("shape"), "aws:lambda");
 }
 
 TEST(UseStatements, DefaultsTheRangeAndTheAlias) {

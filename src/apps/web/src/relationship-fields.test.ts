@@ -69,11 +69,11 @@ describe('relationship inspector fields', () => {
 
     const inherits = applyRelationshipFields(writes, {
       ...relationshipFieldsOf(writes),
-      kind: ' uml.inherits ',
+      kind: ' uml:inherits ',
     });
-    expect(inherits.relationship.kind).toBe('uml.inherits');
+    expect(inherits.relationship.kind).toBe('uml:inherits');
     expect(inherits.relationship.bidirectional).toBe(false);
-    expect(relationshipTitle(inherits.relationship)).toBe('shop.web -[uml.inherits]-> shop.db.sql');
+    expect(relationshipTitle(inherits.relationship)).toBe('shop.web -[uml:inherits]-> shop.db.sql');
     expect(relationshipTitle({ ...writes, kind: 'async' })).toBe('shop.web ->> shop.db.sql');
     expect(relationshipTitle({ ...writes, kind: 'async', bidirectional: true })).toBe(
       'shop.web <-[async]-> shop.db.sql',

@@ -77,8 +77,17 @@ CanvasView::CanvasView() {
     e.Handled(true);
   });
   control_.KeyDown([this](auto const&, KeyRoutedEventArgs const& e) {
+    auto down = [](VirtualKey key) {
+      using winrt::Windows::UI::Core::CoreVirtualKeyStates;
+      return (winrt::Microsoft::UI::Input::InputKeyboardSource::GetKeyStateForCurrentThread(key) &
+              CoreVirtualKeyStates::Down) == CoreVirtualKeyStates::Down;
+    };
     if (e.Key() == VirtualKey::Delete || e.Key() == VirtualKey::Back) {
       delete_selection();
+      e.Handled(true);
+    } else if (e.Key() == VirtualKey::A && down(VirtualKey::Control) && !down(VirtualKey::Menu)) {
+      // Ctrl+A, not AltGr+A, which Windows reports as Ctrl+Alt and which types a letter.
+      select_all();
       e.Handled(true);
     } else if (e.Key() == VirtualKey::Escape) {
       canvas_.escape();
@@ -155,6 +164,10 @@ void CanvasView::drag_to(double x, double y, dd::canvas::Modifiers modifiers) {
 
 void CanvasView::release(double x, double y, dd::canvas::Modifiers modifiers) {
   if (canvas_.release(x, y, modifiers)) redraw();
+}
+
+void CanvasView::select_all() {
+  if (canvas_.select_all()) redraw();
 }
 
 void CanvasView::delete_selection() {

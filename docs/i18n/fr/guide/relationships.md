@@ -21,7 +21,7 @@ model {
 | `->`                | trait continu, une pointe            | appel, requête, dépendance      |
 | `->>`               | trait en tirets (le type `async`)    | flux asynchrone                 |
 | `<->`               | pointes aux deux extrémités          | échange bidirectionnel          |
-| `-[uml.inherits]->` | dans la notation du type de relation | ce que le trait signifie en UML |
+| `-[uml:inherits]->` | dans la notation du type de relation | ce que le trait signifie en UML |
 
 Le type dans `-[…]->` dit ce que signifie le trait et apporte sa notation : `inherits` de la bibliothèque uml trace un triangle creux, `composes` un losange plein. `->>` est le raccourci de `-[async]->`, et `<-[type]->` a des pointes aux deux extrémités. Voir [Types de relations](../dsl.md#types-de-relations). Dans le modèle, `-->` est une erreur : écrivez `->>` pour un flux asynchrone ou `->` pour une flèche simple. Dans un scénario, `-->` est une réponse (voir [Scénarios](../dsl.md#scénarios)).
 
@@ -35,11 +35,11 @@ La flèche donne à la ligne son apparence habituelle. Pour obtenir une flèche 
 
 Chaque extrémité est un élément, désigné comme vous le feriez depuis le lieu de déclaration de la relation : `web` dans `shop { … }`, `shop.web` partout. Un port est un enfant de type `port` (`api = container { http = port }`) : `api.http` rattache donc la ligne à ce port, un petit carré sur le bord de `api`. Un bloc de style le place sur un côté : `style api.http { side north }` (voir [Ports](../dsl.md#ports)).
 
-Pour ajouter un port depuis le canevas, sélectionnez l’élément et choisissez **Édition > Ajouter un port** (dans l’application web, **Ajouter… > port sur l’élément sélectionné**). Le nouveau port est écrit dans le corps de l’élément (`port1 = port "New port"`) et sélectionné, pour que l’inspecteur puisse le renommer. Un port ne contient rien : un port ne peut donc pas en recevoir un. L’éditeur de styles d’un port a un **Côté** : le côté de son propriétaire où il se place, ou **D’après sa ligne** pour laisser sa première ligne décider (le côté ouest s’il n’en a pas).
+Pour ajouter un port depuis le canevas, sélectionnez l’élément et choisissez **Édition > Ajouter un port** (dans l’application web, **Port on selected** dans l’onglet **Edit** du ruban). Le nouveau port est écrit dans le corps de l’élément (`port1 = port "New port"`) et sélectionné, pour que l’inspecteur puisse le renommer. Un port ne contient rien : un port ne peut donc pas en recevoir un. L’éditeur de styles d’un port a un **Côté** : le côté de son propriétaire où il se place, ou **D’après sa ligne** pour laisser sa première ligne décider (le côté ouest s’il n’en a pas).
 
 ## Reconnecter une ligne
 
-Pour rattacher une ligne à un autre élément, cliquez sur la ligne pour la sélectionner. Un petit cercle apparaît à chaque extrémité. Faites-en glisser un sur un autre élément et relâchez : pendant le déplacement, l’élément sous le pointeur est mis en évidence. Si vous relâchez dans le vide ou sur un élément déjà touché par la ligne, rien ne change.
+Pour rattacher une ligne à un autre élément ou à un port, cliquez sur la ligne pour la sélectionner. Un petit cercle apparaît à chaque extrémité. Faites-en glisser un sur un autre élément ou un port et relâchez : pendant le déplacement, l’élément ou le port sous le pointeur est mis en évidence. Si vous relâchez dans le vide ou sur un élément déjà touché par la ligne, rien ne change.
 
 Le texte ne change qu’à l’endroit où cette extrémité est écrite :
 
@@ -57,9 +57,9 @@ Le libellé, `classifier`, les étiquettes, les commentaires et la flèche reste
 
 À savoir :
 
-- **Uniquement des éléments, pas des ports.** Déposer une extrémité sur un élément la rattache à l’élément lui-même. Pour l’attacher à un port (`api.http`), modifiez le texte. Redéposer une extrémité déjà sur un port sur le même élément conserve le port.
+- **Ports.** Déposer une extrémité sur un port (`api.http`), ou à quelques pixels de lui, rattache la ligne à ce port ; ailleurs sur `api`, elle se rattache à `api` lui-même. Une extrémité sur un port passe de la même façon à un autre port du même élément. La déposer sur l’élément du port conserve le port : pour détacher la ligne du port, modifiez le texte.
 - **Les conteneurs comptent aussi.** Déposer la ligne sur le cadre d’un conteneur, à l’écart de ses éléments internes, la relie au conteneur.
-- **Pas de boucle sur soi-même.** Vous ne pouvez pas déposer une extrémité sur l’élément qui porte l’autre.
+- **Pas de boucle sur soi-même.** Vous ne pouvez pas déposer une extrémité sur l’élément qui porte l’autre, ni sur l’un de ses ports.
 - **Les lignes dessinées implicitement par une vue ne peuvent pas être reconnectées.** Quand une vue masque un élément, elle rattache ses lignes au plus proche ancêtre visible (relation implicite). Ces lignes n’existent pas sous cette forme dans le texte et n’ont donc pas de poignées. Reconnectez la vraie ligne dans une vue qui montre ses deux extrémités, ou dans le texte.
 - **Annuler** (⌘Z ou Ctrl+Z) remet l’extrémité en place dans le texte et sur le canevas, comme pour toute autre modification du canevas.
 
@@ -67,7 +67,7 @@ Le sort de l’identifiant de la ligne et de ce qui le référence dépend de la
 
 ## Dessiner une ligne en connecteurs
 
-Une ligne longue, ou qui traverse tout le diagramme, peut être dessinée à la place comme une paire de petits cercles étiquetés : l’un à la source, où entre une courte ligne, l’autre à la cible, d’où en sort une. Sélectionnez la ligne et choisissez **Édition > Dessiner en connecteurs…** (dans l’application web, le bouton **Connecteurs…**). Tapez l’étiquette que partagent les deux cercles, par exemple `A` ; la boîte de dialogue en propose une qu’aucun autre connecteur de la vue n’a. La vue reçoit `connector "A" a -> b`, et la `route` que la ligne y avait disparaît, car les connecteurs n’ont pas de points de pliage. Choisir à nouveau la commande change l’étiquette. **Édition > Dessiner en ligne** (dans l’application web, une étiquette vide) la redessine comme une seule ligne.
+Une ligne longue, ou qui traverse tout le diagramme, peut être dessinée à la place comme une paire de petits cercles étiquetés : l’un à la source, où entre une courte ligne, l’autre à la cible, d’où en sort une. Sélectionnez la ligne et choisissez **Édition > Dessiner en connecteurs…** (dans l’application web, **Connectors…** dans l’onglet **Edit** du ruban). Tapez l’étiquette que partagent les deux cercles, par exemple `A` ; la boîte de dialogue en propose une qu’aucun autre connecteur de la vue n’a. La vue reçoit `connector "A" a -> b`, et la `route` que la ligne y avait disparaît, car les connecteurs n’ont pas de points de pliage. Choisir à nouveau la commande change l’étiquette. **Édition > Dessiner en ligne** (dans l’application web, une étiquette vide) la redessine comme une seule ligne.
 
 Les connecteurs appartiennent à la vue : la ligne reste telle quelle dans le modèle et dans toutes les autres vues. Une vue de séquence dessine des étapes, pas des lignes, donc aucun connecteur. Voir [Connecteurs](../dsl.md#connecteurs).
 

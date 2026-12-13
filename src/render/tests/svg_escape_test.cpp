@@ -207,7 +207,7 @@ TEST(SvgEscaping, HostThemesAndLibraryKinds) {
   RenderOptions options;
   options.theme = &theme;
   options.kinds = [](const std::string& kind) -> std::optional<KindArt> {
-    if (kind != "acme.box") return std::nullopt;
+    if (kind != "acme:box") return std::nullopt;
     KindArt art;
     art.fill = kPayload;
     art.stroke = kPayload;
@@ -217,7 +217,7 @@ TEST(SvgEscaping, HostThemesAndLibraryKinds) {
   };
   // The document has no `use` for the library: the parser warns, and the host resolves the kind.
   auto model = dsl::parse(R"dd(model {
-  a = acme.box "A"
+  a = acme:box "A"
   b = system "B"
   a -> b "uses"
 }

@@ -24,26 +24,26 @@ Model parse_ok(std::string_view source) { return test::parse_clean(source).model
 const char* const kSource = R"dd(use "er@^1"
 
 model {
-  customer = er.entity "Customer" {
-    id    = er.attribute "id" classifier "uuid"
-    email = er.attribute "email"
-    name  = er.attribute "name" {
-      first = er.attribute "first"
-      last  = er.attribute "last"
+  customer = er:entity "Customer" {
+    id    = er:attribute "id" classifier "uuid"
+    email = er:attribute "email"
+    name  = er:attribute "name" {
+      first = er:attribute "first"
+      last  = er:attribute "last"
     }
   }
-  order = er.entity "Order" {
-    id          = er.attribute "id"
-    customer_id = er.attribute "customer_id"
+  order = er:entity "Order" {
+    id          = er:attribute "id"
+    customer_id = er:attribute "customer_id"
   }
-  line = er.entity "Order line"
-  places = customer -[er.relates]-> order "places"
+  line = er:entity "Order line"
+  places = customer -[er:relates]-> order "places"
     source multiplicity "1"
     target multiplicity "0..*"
-  contains = order -[er.relates]-> line "contains"
+  contains = order -[er:relates]-> line "contains"
     source multiplicity "1"
     target multiplicity "3"
-  fk = order.customer_id -[er.relates]-> customer.id
+  fk = order.customer_id -[er:relates]-> customer.id
 }
 
 view main {
@@ -84,7 +84,7 @@ TEST(ErLibrary, AnEntityIsATableOfItsAttributes) {
   const Geometry g = test::layout_with_libraries(m, "main");
   const Box& customer = *g.nodes.find("customer");
   // Header, then five rows (the composite's parts under it), one under the other.
-  EXPECT_DOUBLE_EQ(customer.height, kTableHeader + 5 * kRowHeight);
+  EXPECT_DOUBLE_EQ(customer.height, kTableHeader + 5 * kRowHeight + kTableFooter);
   const std::array<const char*, 5> rows{"customer.id", "customer.email", "customer.name", "customer.name.first",
                                         "customer.name.last"};
   for (std::size_t i = 0; i < 5; ++i) {
@@ -127,7 +127,7 @@ TEST(ErLibrary, RowsAreLaidOutInAFixedViewToo) {
   source.replace(source.find("include *"), 9, "include *\n  layout fixed\n  pin customer at 40, 40\n  pin order at 400, 40");
   const Geometry g = test::layout_with_libraries(parse_ok(source.c_str()), "main");
   const Box& customer = *g.nodes.find("customer");
-  EXPECT_DOUBLE_EQ(customer.height, kTableHeader + 5 * kRowHeight);
+  EXPECT_DOUBLE_EQ(customer.height, kTableHeader + 5 * kRowHeight + kTableFooter);
   EXPECT_DOUBLE_EQ(g.nodes.find("customer.id")->y, customer.y + kTableHeader);
 }
 
@@ -177,13 +177,13 @@ TEST(ErLibrary, KeysAreMarkedAndUnderlined) {
 }
 
 TEST(ErLibrary, ParticipatesCountsTheRelationshipAtItsTarget) {
-  // The draw.io import reads Chen's pair and double line at er.participates' target, the
+  // The draw.io import reads Chen's pair and double line at er:participates' target, the
   // relationship's end (drawio_er::read_page); the export writes them where the library says.
   const auto set = library::resolve_uses({{"er", "^1", "er"}}, {library::builtin_source()}).set;
-  const auto participates = set.line_notation("er.participates");
+  const auto participates = set.line_notation("er:participates");
   ASSERT_TRUE(participates);
   EXPECT_EQ(participates->participation_end, LineEnd::Target);
-  const auto relates = set.line_notation("er.relates");
+  const auto relates = set.line_notation("er:relates");
   ASSERT_TRUE(relates);
   EXPECT_EQ(relates->participation_end, LineEnd::None);
 }
@@ -194,11 +194,11 @@ TEST(ErLibrary, AnyLineKindMayNameItsParticipationEnd) {
     "license":"MIT","relationships":{"takes":{"participationEnd":"source"},"plain":{}}})");
   ASSERT_TRUE(bundle);
   const library::LibrarySet set({{{"lib", "^1", "lib"}, std::make_shared<const Json>(*bundle)}});
-  const auto takes = set.line_notation("lib.takes");
+  const auto takes = set.line_notation("lib:takes");
   ASSERT_TRUE(takes);
   EXPECT_EQ(takes->participation_end, LineEnd::Source);
   EXPECT_TRUE(takes->end_arrows.empty());
-  EXPECT_FALSE(set.line_notation("lib.plain"));
+  EXPECT_FALSE(set.line_notation("lib:plain"));
 }
 
 TEST(ErLibrary, ManifestChecksMarksAndEndArrows) {
@@ -258,21 +258,21 @@ TEST(ErLibrary, ALineFromARowGoesAroundItsTable) {
   // row's side and goes round, never through the table.
   const Model m = parse_ok(R"(use "er@^1"
 model {
-  a = er.entity "A" {
-    id = er.attribute "id"
-    b_id = er.attribute "b_id"
-    c = er.attribute "c"
-    d = er.attribute "d"
+  a = er:entity "A" {
+    id = er:attribute "id"
+    b_id = er:attribute "b_id"
+    c = er:attribute "c"
+    d = er:attribute "d"
   }
-  b = er.entity "B" {
-    id = er.attribute "id"
+  b = er:entity "B" {
+    id = er:attribute "id"
   }
-  fk = a.b_id -[er.relates]-> b "belongs to"
-  emp = er.entity "Employee" {
-    id = er.attribute "id"
-    manager_id = er.attribute "manager_id"
+  fk = a.b_id -[er:relates]-> b "belongs to"
+  emp = er:entity "Employee" {
+    id = er:attribute "id"
+    manager_id = er:attribute "manager_id"
   }
-  boss = emp.manager_id -[er.relates]-> emp.id
+  boss = emp.manager_id -[er:relates]-> emp.id
 }
 view main { include * }
 )");
@@ -301,7 +301,7 @@ view main { include * }
 
 TEST(ErLibrary, AStyleBlockOutranksTheCrowsFoot) {
   std::string source = kSource;
-  source += "style relationship er.relates { endArrow open }\n";
+  source += "style relationship er:relates { endArrow open }\n";
   const std::string svg = test::render_with_libraries(parse_ok(source), "main");
   const std::string places = test::item_svg(svg, "dd-edge", "places");
   EXPECT_FALSE(test::contains(places, "ERzeroToMany")) << places;
@@ -321,8 +321,8 @@ TEST(ErLibrary, AnEndsOwnSymbolKeepsItsMultiplicityText) {
 TEST(ErLibrary, ATableWithAnotherChildIsABoundary) {
   const Model m = parse_ok(R"(use "er@^1"
 model {
-  a = er.entity "A" {
-    id = er.attribute "id"
+  a = er:entity "A" {
+    id = er:attribute "id"
     remark = note "not a row"
   }
 }
@@ -346,7 +346,7 @@ TEST(ErLibrary, ATablePlacesItsRows) {
   // A pin on a row is reported as ignored, and a size too small for the rows is not kept.
   ASSERT_EQ(g.ignored_hints.size(), 1u);
   EXPECT_TRUE(std::holds_alternative<PinAtHint>(g.ignored_hints.front()));
-  EXPECT_DOUBLE_EQ(g.nodes.find("customer")->height, kTableHeader + 5 * kRowHeight);
+  EXPECT_DOUBLE_EQ(g.nodes.find("customer")->height, kTableHeader + 5 * kRowHeight + kTableFooter);
   // Dragging a row or sizing it on the canvas changes nothing.
   editor::Session session(source, [](const Model& model) { return test::builtin_art(model); });
   ASSERT_TRUE(session.render("main"));
@@ -361,7 +361,7 @@ TEST(ErLibrary, ATablePlacesItsRows) {
   EXPECT_FALSE(*hint);
   // An attribute outside a table is a box of its own, which the canvas moves.
   std::string loose = source;
-  loose.replace(loose.find("  line = er.entity"), 0, "  lone = er.attribute \"lone\"\n");
+  loose.replace(loose.find("  line = er:entity"), 0, "  lone = er:attribute \"lone\"\n");
   editor::Session other(loose, [](const Model& model) { return test::builtin_art(model); });
   ASSERT_TRUE(other.render("main"));
   auto lone = other.move("main", {"lone"}, {30, 30});
@@ -373,16 +373,16 @@ TEST(ErLibrary, AnEntityHasNoCompartments) {
   // An entity's attributes are elements inside it: the er kinds declare no compartments, so a
   // compartment line on one, or on a kind declared on one, is the compartment check's error.
   const auto r = dsl::parse(R"dd(use "er@^1"
-kind entity = er.entity { }
+kind entity = er:entity { }
 model {
-  a = er.entity "A" attribute "id: int"
+  a = er:entity "A" attribute "id: int"
   b = entity "B" method "save()"
 }
 )dd");
   const auto errors = test::errors(r);
   ASSERT_EQ(errors.size(), 2U);
   const std::string tail = " is drawn as a table, which takes no compartment lines: its rows are elements inside it; ";
-  EXPECT_EQ(errors[0], "\"er.entity\"" + tail + "\"attribute\" cannot be one");
+  EXPECT_EQ(errors[0], "\"er:entity\"" + tail + "\"attribute\" cannot be one");
   EXPECT_EQ(errors[1], "\"entity\"" + tail + "\"method\" cannot be one");
 }
 
@@ -436,7 +436,7 @@ TEST(ErLibrary, TheInspectorRefusesACompartmentLineOnAnEntity) {
   const auto problems =
       editor::element_problems(source, parsed, edited, "customer", test::builtin_art(parsed.model).kinds);
   ASSERT_EQ(problems.size(), 1U);
-  EXPECT_EQ(problems[0].message, "\"er.entity\" is drawn as a table, which takes no compartment lines: its rows are "
+  EXPECT_EQ(problems[0].message, "\"er:entity\" is drawn as a table, which takes no compartment lines: its rows are "
                                  "elements inside it; \"attribute\" cannot be one");
 }
 
@@ -444,7 +444,7 @@ TEST(ErLibrary, APortOnAnAttributeMakesTheEntityBoxes) {
   // A row is one line of its table, with no edge of its own for a port: the entity is drawn as
   // an ordinary container instead, and the port and its line are drawn.
   std::string source = kSource;
-  source.replace(source.find("    email = er.attribute"), 0, "    key = er.attribute \"key\" {\n      api = port \"API\"\n    }\n");
+  source.replace(source.find("    email = er:attribute"), 0, "    key = er:attribute \"key\" {\n      api = port \"API\"\n    }\n");
   source.replace(source.find("  fk = "), 0, "  probe = line -> customer.key.api\n");
   const Model m = parse_ok(source);
   const Geometry g = test::layout_with_libraries(m, "main");
@@ -485,8 +485,8 @@ TEST(ErLibrary, CheckRefusesALineOnATableKindOfALibraryOnDisk) {
   ASSERT_TRUE(options);
   const auto r = dsl::parse(R"dd(use "disk@^1"
 model {
-  t = disk.tab "T" notes "x" {
-    c = disk.col "C"
+  t = disk:tab "T" notes "x" {
+    c = disk:col "C"
   }
 }
 )dd",
@@ -496,7 +496,7 @@ model {
   for (auto& u : library::unknown_references(r.model, resolved.set))
     if (u.error) refused.push_back(std::move(u));
   ASSERT_EQ(refused.size(), 1U);
-  EXPECT_EQ(refused[0].note, "\"disk.tab\" is drawn as a table, which takes no compartment lines: its rows are "
+  EXPECT_EQ(refused[0].note, "\"disk:tab\" is drawn as a table, which takes no compartment lines: its rows are "
                              "elements inside it; \"notes\" cannot be one");
 }
 
@@ -523,8 +523,8 @@ TEST(ErLibrary, AManifestTableKindWithCompartmentsIsWarnedAbout) {
 
 TEST(ErLibrary, AKindOnATableOrARowDeclaresNoCompartments) {
   const auto r = dsl::parse(R"dd(use "er@^1"
-kind col = er.attribute { compartment note }
-kind ent = er.entity { compartment notes }
+kind col = er:attribute { compartment note }
+kind ent = er:entity { compartment notes }
 model { }
 )dd");
   EXPECT_EQ(test::warnings(r), (std::vector<std::string>{
@@ -548,13 +548,13 @@ TEST(ErLibrary, ALineToARowDrawnAsConnectorsIsDrawn) {
 
 TEST(ErLibrary, APortOnAnEntityKeepsItATable) {
   std::string source = kSource;
-  source.replace(source.find("    id    = er.attribute"), 0, "    api = port \"API\"\n");
+  source.replace(source.find("    id    = er:attribute"), 0, "    api = port \"API\"\n");
   const Model m = parse_ok(source);
   const Geometry g = test::layout_with_libraries(m, "main");
   EXPECT_EQ(g.row_tables.size(), 7U);
   EXPECT_FALSE(g.row_tables.count("customer.api"));
   const Box& customer = *g.nodes.find("customer");
-  EXPECT_DOUBLE_EQ(customer.height, kTableHeader + 5 * kRowHeight);
+  EXPECT_DOUBLE_EQ(customer.height, kTableHeader + 5 * kRowHeight + kTableFooter);
   ASSERT_NE(g.nodes.find("customer.api"), nullptr);
 }
 
@@ -571,7 +571,7 @@ TEST(ErLibrary, DrawioExportDrawsTheCrowsFeet) {
   EXPECT_FALSE(test::contains(drawio, "places-target-multiplicity")) << drawio;
   EXPECT_TRUE(test::contains(drawio, "contains-target-multiplicity")) << drawio;
   // A style block's arrowhead, or the end's own symbol, brings the label back.
-  drawio = exported(std::string(kSource) + "style relationship er.relates { endArrow open }\n");
+  drawio = exported(std::string(kSource) + "style relationship er:relates { endArrow open }\n");
   EXPECT_TRUE(test::contains(drawio, "places-target-multiplicity")) << drawio;
   std::string composite = kSource;
   const std::string end = "target multiplicity \"0..*\"";
@@ -583,16 +583,16 @@ TEST(ErLibrary, DrawioExportDrawsTheCrowsFeet) {
 TEST(ErLibrary, LinesBetweenTwoTablesKeepApart) {
   const Model m = parse_ok(R"(use "er@^1"
 model {
-  a = er.entity "A" {
-    id = er.attribute "id"
-    x = er.attribute "x"
+  a = er:entity "A" {
+    id = er:attribute "id"
+    x = er:attribute "x"
   }
-  b = er.entity "B" {
-    p = er.attribute "p"
-    s = er.attribute "s"
+  b = er:entity "B" {
+    p = er:attribute "p"
+    s = er:attribute "s"
   }
-  f1 = a.x -[er.relates]-> b.p
-  f2 = a.id -[er.relates]-> b.s
+  f1 = a.x -[er:relates]-> b.p
+  f2 = a.id -[er:relates]-> b.s
 }
 view main { include * }
 )");
@@ -611,7 +611,7 @@ TEST(ErLibrary, APinnedSizeDoesNotShrinkATable) {
                  "  route fk via 300, 300");
   const Geometry g = test::layout_with_libraries(parse_ok(source), "main");
   const Box& customer = *g.nodes.find("customer");
-  EXPECT_DOUBLE_EQ(customer.height, kTableHeader + 5 * kRowHeight);
+  EXPECT_DOUBLE_EQ(customer.height, kTableHeader + 5 * kRowHeight + kTableFooter);
   EXPECT_GE(customer.width, g.nodes.find("customer.name.first")->width + kRowIndent);
   // A route for a line from a row is reported: the line is drawn from the row's side.
   ASSERT_EQ(g.ignored_hints.size(), 1u);
@@ -635,9 +635,9 @@ TEST(ErLibrary, RowsInACycleEndTheWalk) {
 TEST(ErLibrary, ACompositeWithAnotherChildIsNoTable) {
   const Model m = parse_ok(R"(use "er@^1"
 model {
-  a = er.entity "A" {
-    id = er.attribute "id"
-    name = er.attribute "name" {
+  a = er:entity "A" {
+    id = er:attribute "id"
+    name = er:attribute "name" {
       remark = note "not a row"
     }
   }
@@ -686,14 +686,14 @@ TEST(ErLibrary, FactsAreWrittenAsClauses) {
   const char* const kFacts = R"dd(use "er@^1"
 
 model {
-  customer = er.entity "Customer" {
-    id    = er.attribute "id" classifier "uuid" key true
-    email = er.attribute "email" alternate "AK1"
+  customer = er:entity "Customer" {
+    id    = er:attribute "id" classifier "uuid" key true
+    email = er:attribute "email" alternate "AK1"
   }
-  order = er.entity "Order" {
-    customer_id = er.attribute "customer_id" foreign true
+  order = er:entity "Order" {
+    customer_id = er:attribute "customer_id" foreign true
   }
-  places = customer -[er.relates]-> order "places" identifying true
+  places = customer -[er:relates]-> order "places" identifying true
     source multiplicity "1"
     target multiplicity "0..*"
 }
@@ -715,8 +715,8 @@ view main {
   // `name "text"` on a kind that declares facts and no such compartment is a fact: one the kind
   // does not declare is named with the kind's facts, and a misspelt one with the fact it is close to.
   const auto first_message = [](const char* clause) {
-    const auto parsed = dsl::parse(std::string("use \"er@^1\"\nmodel {\n  e = er.entity \"E\" {\n    a = er.attribute \"a\" ") +
-                                   clause + "\n  }\n  f = er.entity\n  e -> f\n}\n");
+    const auto parsed = dsl::parse(std::string("use \"er@^1\"\nmodel {\n  e = er:entity \"E\" {\n    a = er:attribute \"a\" ") +
+                                   clause + "\n  }\n  f = er:entity\n  e -> f\n}\n");
     return parsed.diagnostics.empty() ? std::string() : parsed.diagnostics.front().message;
   };
   const std::string note = first_message("note \"x\"");
@@ -724,7 +724,7 @@ view main {
   EXPECT_TRUE(test::contains(note, "alternate")) << note;
   const std::string misspelt = first_message("alternat \"AK1\"");
   EXPECT_TRUE(test::contains(misspelt, "did you mean alternate?")) << misspelt;
-  const auto line = dsl::parse("use \"er@^1\"\nmodel {\n  e = er.entity\n  f = er.entity\n  e -[er.relates]-> f identifyng \"x\"\n}\n");
+  const auto line = dsl::parse("use \"er@^1\"\nmodel {\n  e = er:entity\n  f = er:entity\n  e -[er:relates]-> f identifyng \"x\"\n}\n");
   ASSERT_FALSE(line.diagnostics.empty());
   EXPECT_TRUE(test::contains(line.diagnostics.front().message, "did you mean identifying?"))
       << line.diagnostics.front().message;
@@ -736,19 +736,19 @@ TEST(ErLibrary, AFactGoesBeforeInAndBeforeALinesEnds) {
   const auto parsed = dsl::parse(R"dd(use "er@^1"
 model {
   g = container
-  e = er.entity "E" {
-    a = er.attribute "a" in g key true
-    b = er.attribute "b" key true in g
-    c = er.attribute "c" in g keyy true
+  e = er:entity "E" {
+    a = er:attribute "a" in g key true
+    b = er:attribute "b" key true in g
+    c = er:attribute "c" in g keyy true
   }
-  f = er.entity
-  e -[er.relates]-> f in g identifying true
-  e -[er.relates]-> f
+  f = er:entity
+  e -[er:relates]-> f in g identifying true
+  e -[er:relates]-> f
     source multiplicity "1" identifying true
 }
 )dd");
   EXPECT_EQ(test::errors(parsed),
-            (std::vector<std::string>{"`key` is a fact of er.attribute: write it before `in`",
+            (std::vector<std::string>{"`key` is a fact of er:attribute: write it before `in`",
                                       "Unknown element \"keyy\"; or write the fact `key` before `in`",
                                       "Unknown element \"true\"",
                                       "`identifying` is a fact of the line: write it before `in`",
@@ -796,11 +796,11 @@ TEST(ErLibrary, ManifestChecksConnectsAndListsIt) {
   const library::LibrarySet set({{{"er", "^1", "e"}, std::make_shared<const Json>(*library::builtin_bundle("er"))}});
   const auto connections = set.line_connections();
   ASSERT_EQ(connections.size(), 5u);
-  EXPECT_EQ(connections[0], (LineConnection{"e.relates", {"e.entity"}, {"e.entity"}}));
-  EXPECT_EQ(connections[1], (LineConnection{"e.relates", {"e.associative"}, {"e.associative"}}));
-  EXPECT_EQ(connections[2], (LineConnection{"e.relates", {"e.attribute"}, {"e.attribute"}}));
-  EXPECT_EQ(connections[3], (LineConnection{"e.participates", {"e.entity", "e.associative"}, {"e.relationship"}}));
-  EXPECT_EQ(connections[4], (LineConnection{"e.participates", {"e.entity"}, {"e.associative"}}));
+  EXPECT_EQ(connections[0], (LineConnection{"e:relates", {"e:entity"}, {"e:entity"}}));
+  EXPECT_EQ(connections[1], (LineConnection{"e:relates", {"e:associative"}, {"e:associative"}}));
+  EXPECT_EQ(connections[2], (LineConnection{"e:relates", {"e:attribute"}, {"e:attribute"}}));
+  EXPECT_EQ(connections[3], (LineConnection{"e:participates", {"e:entity", "e:associative"}, {"e:relationship"}}));
+  EXPECT_EQ(connections[4], (LineConnection{"e:participates", {"e:entity"}, {"e:associative"}}));
   EXPECT_EQ(set.renderer().line_connections, connections);
 }
 
@@ -808,11 +808,11 @@ TEST(ErLibrary, AnErLineOffersTheMultiplicitiesItDrawsAsArrowheads) {
   // From the manifest's `endArrows` (`"1..*": { "arrow": "ERoneToMany" }`), in its order, each with
   // what it says; a kind that draws none offers none.
   const library::LibrarySet set({{{"er", "^1", "e"}, std::make_shared<const Json>(*library::builtin_bundle("er"))}});
-  const auto offered = set.end_multiplicities("e.relates");
+  const auto offered = set.end_multiplicities("e:relates");
   ASSERT_EQ(offered.size(), 7u);
   EXPECT_EQ(offered[0], (std::pair<std::string, std::string>{"1", "1  exactly one"}));
   EXPECT_EQ(offered[2], (std::pair<std::string, std::string>{"1..*", "1..*  one or more"}));
-  EXPECT_EQ(set.end_multiplicities("e.participates").size(), 7u);
-  EXPECT_TRUE(set.end_multiplicities("e.subtype").empty());
-  EXPECT_TRUE(set.end_multiplicities("e.nope").empty());
+  EXPECT_EQ(set.end_multiplicities("e:participates").size(), 7u);
+  EXPECT_TRUE(set.end_multiplicities("e:subtype").empty());
+  EXPECT_TRUE(set.end_multiplicities("e:nope").empty());
 }

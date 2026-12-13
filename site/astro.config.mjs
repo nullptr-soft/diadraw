@@ -75,6 +75,11 @@ export default defineConfig({
           },
         },
         {
+          label: 'Concepts',
+          slug: 'concepts',
+          translations: { pl: 'Pojęcia', uk: 'Поняття', fr: 'Concepts', de: 'Konzepte' },
+        },
+        {
           label: 'Tutorial',
           slug: 'tutorial',
           translations: {

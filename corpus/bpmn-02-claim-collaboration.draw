@@ -7,15 +7,15 @@ use "bpmn@^1" as bpmn
 style relationship { endArrow block endFill true }
 
 model {
-  customer = bpmn.pool "Customer" {
-    damage    = bpmn.start "Damage noticed"
-    file      = bpmn.sendtask "File claim"
-    wait      = bpmn.eventbased ""
-    verdict   = bpmn.catch "Decision" trigger message
-    closed    = bpmn.end "Claim closed"
-    timeout   = bpmn.catch "30 days" trigger timer
-    complain  = bpmn.sendtask "Complain"
-    escalated = bpmn.end "Escalated" trigger escalation
+  customer = bpmn:pool "Customer" {
+    damage    = bpmn:start "Damage noticed"
+    file      = bpmn:sendtask "File claim"
+    wait      = bpmn:eventbased ""
+    verdict   = bpmn:catch "Decision" trigger message
+    closed    = bpmn:end "Claim closed"
+    timeout   = bpmn:catch "30 days" trigger timer
+    complain  = bpmn:sendtask "Complain"
+    escalated = bpmn:end "Escalated" trigger escalation
 
     damage -> file
     file -> wait
@@ -25,15 +25,15 @@ model {
     timeout -> complain
     complain -> escalated
   }
-  insurer = bpmn.pool "Insurer" {
-    claim   = bpmn.start "Claim received" trigger message
-    assess  = bpmn.usertask "Assess claim"
-    rules   = bpmn.businessruletask "Apply policy rules"
-    covered = bpmn.exclusive "Covered?"
-    payout  = bpmn.servicetask "Pay out"
-    decline = bpmn.task "Decline"
-    notify  = bpmn.sendtask "Send decision"
-    done    = bpmn.end "Claim handled"
+  insurer = bpmn:pool "Insurer" {
+    claim   = bpmn:start "Claim received" trigger message
+    assess  = bpmn:usertask "Assess claim"
+    rules   = bpmn:businessruletask "Apply policy rules"
+    covered = bpmn:exclusive "Covered?"
+    payout  = bpmn:servicetask "Pay out"
+    decline = bpmn:task "Decline"
+    notify  = bpmn:sendtask "Send decision"
+    done    = bpmn:end "Claim handled"
 
     claim -> assess
     assess -> rules
@@ -44,13 +44,13 @@ model {
     declined = decline -> notify
     notify -> done
   }
-  policies = bpmn.datastore "Policies"
-  remark   = bpmn.annotation "A second assessor reviews every decline"
+  policies = bpmn:datastore "Policies"
+  remark   = bpmn:annotation "A second assessor reviews every decline"
 
-  form = customer.file -[bpmn.messageflow]-> insurer.claim "claim form"
-  letter = insurer.notify -[bpmn.messageflow]-> customer.verdict "decision letter"
-  policies -[bpmn.dataassociation]-> insurer.rules
-  remark -[bpmn.association]-> insurer.decline
+  form = customer.file -[bpmn:messageflow]-> insurer.claim "claim form"
+  letter = insurer.notify -[bpmn:messageflow]-> customer.verdict "decision letter"
+  policies -[bpmn:dataassociation]-> insurer.rules
+  remark -[bpmn:association]-> insurer.decline
 }
 
 view collaboration {

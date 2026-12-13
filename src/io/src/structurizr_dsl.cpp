@@ -955,6 +955,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
         if (t.size() > 1 && t[1].text == "=" && word2 && ascii_lower(*word2) == "deploymentenvironment") {
           std::string name = text_at(3).value_or(t[0].text);
           alias.set(t[0].text, "env:" + name);
+          ws.environment_identifiers.emplace(name, t[0].text);
           if (st.open) stack.emplace_back(EnvironmentFrame{name});
           continue;
         }

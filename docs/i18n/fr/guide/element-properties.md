@@ -16,7 +16,7 @@ Le panneau des propriétés reste à côté du canevas quelle que soit la sélec
 
 | Champ                           | Texte écrit                       | Saisie                                                                                                     |
 | ------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Kind (type)                     | le type après `=`                 | `container`, `database`, `person`, etc., ou `alias.kind` d’une bibliothèque                                |
+| Kind (type)                     | le type après `=`                 | `container`, `database`, `person`, etc., ou `alias:kind` d’une bibliothèque                                |
 | Name (nom)                      | le libellé entre guillemets       | texte libre ; si le champ est vide, l’identifiant de l’élément sert de nom                                 |
 | Classifiers                     | un `classifier "…"` par entrée    | séparés par des virgules : `entity, Java`                                                                  |
 | Shape (forme)                   | `shape …`                         | forme de base comme `cylinder` ou `hexagon`, ou forme d’une bibliothèque                                   |
@@ -88,14 +88,14 @@ Le titre de l’inspecteur d’une relation est sa ligne telle que vous l’écr
 | In groups                                        | `in …`                            | les identifiants complets des groupes auxquels la ligne appartient, séparés par des virgules                               |
 | Classifiers                                      | un `classifier "…"` par entrée    | séparés par des virgules : `HTTPS, JSON`                                                                                   |
 | Arrow (flèche)                                   | `->` ou `<->`                     | choisir : une pointe, ou des pointes aux deux extrémités                                                                   |
-| Kind (type)                                      | le type dans la flèche            | `async`, `uml.inherits`, … ; vide, le trait n’a pas de type                                                                |
+| Kind (type)                                      | le type dans la flèche            | `async`, `uml:inherits`, … ; vide, le trait n’a pas de type                                                                |
 | Name (nom)                                       | `name =` avant la ligne           | identifiant tel que `checkout` ; si le champ est vide, l’identifiant est dérivé                                            |
 | Tags (étiquettes)                                | un `tag "…"` par étiquette        | séparées par des virgules : `async, legacy`                                                                                |
 | Style                                            | le bloc `style ID { … }`          | paires `key=value` séparées par `;` : `stroke=#c00;dashed=1`                                                               |
 | Properties (propriétés)                          | un `prop "…" "…"` par clé         | une paire `key=value` par ligne                                                                                            |
 | Facts (faits)                                    | une clause `name value` par ligne | une par ligne, les faits que déclare le type de la ligne, comme `identifying true` ; l’indication les énumère              |
 
-Le choix d’une flèche, ou de la navigabilité, de l’agrégation ou de la possession d’une extrémité, s’applique immédiatement ; les autres champs se valident comme pour les éléments. Les extrémités d’une ligne ne figurent pas dans l’inspecteur : pour la reconnecter, modifiez le texte. Une extrémité prédéfinie par le type de la ligne (`uml.composes` prédéfinit une source composite) n’apparaît pas dans ses listes déroulantes, qui ne montrent que ce que la ligne écrit elle-même.
+Le choix d’une flèche, ou de la navigabilité, de l’agrégation ou de la possession d’une extrémité, s’applique immédiatement ; les autres champs se valident comme pour les éléments. Les extrémités d’une ligne ne figurent pas dans l’inspecteur : pour la reconnecter, modifiez le texte. Une extrémité prédéfinie par le type de la ligne (`uml:composes` prédéfinit une source composite) n’apparaît pas dans ses listes déroulantes, qui ne montrent que ce que la ligne écrit elle-même.
 
 ### Nommer une relation depuis l’inspecteur
 
@@ -154,7 +154,7 @@ devient
   dit pourquoi : un Id qui n’est pas un nom ou qui est déjà pris, un type ou une forme qui n’est pas
   un nom, une clé de style contenant `=` ou `;`, une ligne de styles partagés illisible ou qui ne
   s’applique pas à l’élément, une ligne de Compartments dont le premier mot n’est pas l’un des
-  compartiments du type (une `uml.class` a `parameter`, `attribute` et `method` ; un `container`
+  compartiments du type (une `uml:class` a `parameter`, `attribute` et `method` ; un `container`
   n’en a aucun), et un nom de relation qui n’est pas un nom ou qui est déjà pris. Le
   contour disparaît dès que la valeur est valide.
 - **L’apparence de tout un type** se définit dans un bloc `style` plutôt que dans le champ Style de chaque élément. Le champ Shared styles de l’inspecteur modifie les blocs applicables à l’élément (voir [Styles et thèmes sur le canevas](styles-and-themes.md)).

@@ -7,10 +7,13 @@
 #include <cmath>
 #include <functional>
 #include <iterator>
-#include <optional>
 #include <memory>
+#include <optional>
+#include <string_view>
+#include <vector>
 
 #import "DDAddPanel.h"
+#import "DDAutomation.h"
 #import "DDCanvasView.h"
 #import "DDCloudPanel.h"
 #import "DDInspector.h"
@@ -19,12 +22,14 @@
 #import "DDSyntax.h"
 #import "DDTextFolds.h"
 #include "diadraw/base/text.hpp"
+#include "diadraw/canvas/script.hpp"
 #include "diadraw/dsl/format.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/export/export.hpp"
 #include "diadraw/io/bpmn.hpp"
 #include "diadraw/io/drawio.hpp"
 #include "diadraw/model/views.hpp"
+#include "host/automation_ids.hpp"
 #include "host/document.hpp"
 #include "host/libraries.hpp"
 #include "host/settings.hpp"
@@ -107,7 +112,53 @@ NSString* const kDefaultText =
 @interface DDDocument () <NSTextViewDelegate, DDCanvasDelegate, NSSplitViewDelegate, DDCloudPanelDelegate>
 /// Makes the document the diagram at `place` in a cloud, last saved as `text`.
 - (void)takeCloudPlace:(const dd::host::cloud::Place&)place text:(NSString*)text;
+
+// What the gesture scripts' shell (below the class) calls.
+- (void)syncFromText;
+- (void)refresh;
+- (void)inspect;
+- (void)addElementOfKind:(NSString*)value;
+- (BOOL)addPortTo:(const std::string&)owner;
+- (void)setConnectorOf:(const std::string&)relationship label:(const std::optional<std::string>&)label;
+- (void)openInsideElement:(const std::string&)element;
+- (void)addViewNamed:(NSString*)name;
+- (void)renameViewTo:(NSString*)name;
+- (IBAction)removeView:(id)sender;
+- (void)clearCanvasNow;
+- (IBAction)formatDocument:(id)sender;
+- (std::size_t)caretByte;
+- (void)renameElement:(const std::string&)element to:(NSString*)name;
+- (IBAction)toggleTextPane:(id)sender;
+- (IBAction)toggleProperties:(id)sender;
+- (void)mouse:(NSEventType)type at:(NSPoint)p clicks:(NSInteger)clicks flags:(NSEventModifierFlags)flags;
+/// The document's session, asked for each time: loading a text replaces it.
+- (dd::host::Document&)hostDocument;
 @end
+
+namespace {
+
+/// What the gesture scripts' shell drives, which -runScript: hands it (the shell is below the
+/// class, where every method of it is declared).
+struct ScriptParts {
+  DDDocument* document;
+  DDCanvasView* canvas;
+  NSTextView* text_view;
+  DDTextFolds* folds;
+  DDInspector* inspector;
+  DDStylePanel* style_panel;
+  DDStepsPanel* steps;
+  NSScrollView* text_scroll;
+  NSScrollView* inspector_scroll;
+  NSTextField* status;
+  /// Indent Size and Wrap Properties for this run, which Format Document reads.
+  int* indent_size;
+  const dd::host::WrapChoice** wrap;
+};
+
+/// Runs a gesture script with the shared interpreter and returns its log.
+std::string run_document_script(const ScriptParts& parts, std::string_view script);
+
+}  // namespace
 
 @implementation DDDocument {
   std::unique_ptr<dd::host::Document> _doc;
@@ -380,6 +431,14 @@ NSString* const kDefaultText =
   _status.translatesAutoresizingMaskIntoConstraints = NO;
   _status.textColor = NSColor.secondaryLabelColor;
   _status.font = [NSFont systemFontOfSize:11];
+  // The ids the end-to-end tests find these by (host/automation_ids.hpp).
+  namespace ids = dd::host::automation_id;
+  dd::mac::set_automation_id(canvasScroll, ids::kCanvas);  // what is in sight of it
+  dd::mac::set_automation_id(_textView, ids::kTextPane);
+  dd::mac::set_automation_id(_status, ids::kStatus);
+  dd::mac::set_group_automation_id(_inspector, ids::kInspector, @"Properties");
+  dd::mac::set_group_automation_id(_stylePanel, ids::kStyles, @"Theme and styles");
+  dd::mac::set_group_automation_id(_steps, ids::kSteps, @"Steps");
   _status.lineBreakMode = NSLineBreakByTruncatingTail;
   [root addSubview:_status];
 
@@ -434,6 +493,7 @@ NSString* const kDefaultText =
     _views = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 180, 24) pullsDown:NO];
     _views.target = self;
     _views.action = @selector(viewChosen:);
+    dd::mac::set_automation_id(_views, dd::host::automation_id::kViews);
     item.view = _views;
     item.label = @"View";
   } else if ([identifier isEqualToString:@"viewActions"]) {
@@ -466,6 +526,7 @@ NSString* const kDefaultText =
     _addButton = [NSButton buttonWithTitle:@"Add" target:self action:@selector(toggleAddPanel:)];
     _addButton.buttonType = NSButtonTypePushOnPushOff;
     _addButton.bezelStyle = NSBezelStyleTexturedRounded;
+    dd::mac::set_automation_id(_addButton, dd::host::automation_id::kAdd);
     _addButton.state = _addPanel && !_addPanel.hidden ? NSControlStateValueOn : NSControlStateValueOff;
     _addButton.toolTip = @"Show the kinds of element to add, with their pictures";
     item.view = _addButton;
@@ -950,6 +1011,18 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
   [self change:[&] { return _doc->reroute(relationship, points); }];
 }
 
+- (void)canvas:(DDCanvasView*)canvas
+    didReparent:(const std::string&)element
+           into:(const std::string&)parent
+            box:(const dd::Box&)box
+       freeform:(BOOL)freeform {
+  std::string after;
+  [self change:[&] { return _doc->reparent(element, parent, box, freeform, &after); }];
+  // The element stays selected under its new id (`edge.web` for `shop.web` moved into `edge`).
+  if (!after.empty()) _canvas.selection = {{after}, {}};
+  [self inspect];
+}
+
 - (void)canvas:(DDCanvasView*)canvas didConnect:(const std::string&)source to:(const std::string&)target {
   [self change:[&] { return _doc->connect(source, target); }];
 }
@@ -1011,18 +1084,11 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
   else [_canvas mouseUp:e];
 }
 
-- (void)dragFrom:(NSPoint)a to:(NSPoint)b flags:(NSEventModifierFlags)flags {
-  [self mouse:NSEventTypeLeftMouseDown at:a clicks:1 flags:flags];
-  for (int i = 1; i <= 5; ++i)
-    [self mouse:NSEventTypeLeftMouseDragged
-             at:NSMakePoint(a.x + (b.x - a.x) * i / 5, a.y + (b.y - a.y) * i / 5)
-         clicks:1
-          flags:flags];
-  [self mouse:NSEventTypeLeftMouseUp at:b clicks:1 flags:flags];
+- (dd::host::Document&)hostDocument {
+  return *_doc;
 }
 
 - (NSString*)runScript:(NSString*)script {
-  NSMutableString* log = [NSMutableString string];
   [self syncFromText];
   // The script never activates the app, so keystrokes meant for other apps cannot reach it; in
   // turn, focus changes must not close a field the script opened.
@@ -1031,294 +1097,25 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
   _canvas.grid = 0;
   // Each step is its own undo group, as each gesture is its own event in real use.
   self.undoManager.groupsByEvent = NO;
-  for (NSString* raw in [script componentsSeparatedByString:@"\n"]) {
-    NSString* line = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-    if (line.length == 0 || [line hasPrefix:@"#"]) continue;
-    NSArray<NSString*>* w = [line componentsSeparatedByString:@" "];
-    NSString* cmd = w[0];
-    auto center = [&](NSString* id) { return [_canvas centerOf:id.UTF8String]; };
-    BOOL ok = YES;
-    if ([cmd isEqualToString:@"view"] && w.count > 1) {
-      _doc->choose_view(w[1].UTF8String);
-      [self refresh];
-    } else if ([cmd isEqualToString:@"select"] && w.count > 1) {
-      // An element by its id, or a relationship (clicked on the middle of its line).
-      auto p = center(w[1]);
-      if (!p) p = [_canvas labelPointOf:w[1].UTF8String];
-      if ((ok = p.has_value())) {
-        [self mouse:NSEventTypeLeftMouseDown at:*p clicks:1 flags:0];
-        [self mouse:NSEventTypeLeftMouseUp at:*p clicks:1 flags:0];
-      }
-    } else if ([cmd isEqualToString:@"add-select"] && w.count > 1) {
-      // add-select <id>: Command-click, adding an element or relationship to the selection (or taking it out)
-      auto p = center(w[1]);
-      if (!p) p = [_canvas labelPointOf:w[1].UTF8String];
-      if ((ok = p.has_value())) {
-        [self mouse:NSEventTypeLeftMouseDown at:*p clicks:1 flags:NSEventModifierFlagCommand];
-        [self mouse:NSEventTypeLeftMouseUp at:*p clicks:1 flags:NSEventModifierFlagCommand];
-      }
-    } else if ([cmd isEqualToString:@"band"] && w.count > 4) {
-      // band <x1> <y1> <x2> <y2> [shift]: drags a selection band between two points in diagram units
-      NSPoint a = [_canvas viewPointFor:w[1].doubleValue y:w[2].doubleValue];
-      NSPoint b = [_canvas viewPointFor:w[3].doubleValue y:w[4].doubleValue];
-      [self dragFrom:a to:b flags:w.count > 5 ? NSEventModifierFlagShift : 0];
-    } else if ([cmd isEqualToString:@"select-all"]) {
-      [_canvas selectAll:nil];
-    } else if ([cmd isEqualToString:@"delete-selection"]) {
-      [_canvas delete:nil];
-    } else if ([cmd isEqualToString:@"selection"]) {
-      // selection: logs what is selected
-      dd::editor::Selection s = _canvas.selection;
-      [log appendString:@"selected:"];
-      for (const auto& id : s.elements) [log appendFormat:@" %@", ns(id)];
-      for (const auto& id : s.relationships) [log appendFormat:@" %@", ns(id)];
-      [log appendString:@"\n"];
-    } else if ([cmd isEqualToString:@"drag"] && w.count > 3) {
-      // drag <id> <dx> <dy> [option]: in diagram units
-      auto p = center(w[1]);
-      if ((ok = p.has_value())) {
-        CGFloat scale = 1 / [_canvas unitsPerPoint];
-        NSPoint to = NSMakePoint(p->x + w[2].doubleValue * scale, p->y + w[3].doubleValue * scale);
-        [self dragFrom:*p to:to flags:w.count > 4 ? NSEventModifierFlagOption : 0];
-      }
-    } else if ([cmd isEqualToString:@"connect"] && w.count > 2) {
-      auto a = center(w[1]);
-      if ((ok = a.has_value())) {
-        [self mouse:NSEventTypeLeftMouseDown at:*a clicks:1 flags:0];
-        [self mouse:NSEventTypeLeftMouseUp at:*a clicks:1 flags:0];
-        auto h = [_canvas handlePoint];
-        auto b = center(w[2]);
-        if ((ok = h && b)) [self dragFrom:*h to:*b flags:0];
-      }
-    } else if ([cmd isEqualToString:@"reconnect"] && w.count > 3) {
-      // reconnect <relationship> source|target <element>: select the line, drag that end.
-      auto l = [_canvas labelPointOf:w[1].UTF8String];
-      BOOL source = [w[2] isEqualToString:@"source"];
-      if ((ok = l.has_value() && (source || [w[2] isEqualToString:@"target"]))) {
-        [self mouse:NSEventTypeLeftMouseDown at:*l clicks:1 flags:0];
-        [self mouse:NSEventTypeLeftMouseUp at:*l clicks:1 flags:0];
-        auto a = [_canvas endPoint:source ? dd::editor::End::Source : dd::editor::End::Target];
-        auto b = center(w[3]);
-        if ((ok = a && b)) [self dragFrom:*a to:*b flags:0];
-      }
-    } else if ([cmd isEqualToString:@"resize"] && w.count > 3) {
-      // resize <id> <dx> <dy>: select it and drag its bottom-right corner, in diagram units.
-      auto p = center(w[1]);
-      if ((ok = p.has_value())) {
-        [self mouse:NSEventTypeLeftMouseDown at:*p clicks:1 flags:0];
-        [self mouse:NSEventTypeLeftMouseUp at:*p clicks:1 flags:0];
-        auto corner = [_canvas resizePoint:2];
-        if ((ok = corner.has_value())) {
-          CGFloat scale = 1 / [_canvas unitsPerPoint];
-          [self dragFrom:*corner
-                      to:NSMakePoint(corner->x + w[2].doubleValue * scale, corner->y + w[3].doubleValue * scale)
-                   flags:0];
-        }
-      }
-    } else if ([cmd isEqualToString:@"fit"] && w.count > 1) {
-      // fit <id>: select it and double-click its top-left resize corner.
-      auto p = center(w[1]);
-      if ((ok = p.has_value())) {
-        [self mouse:NSEventTypeLeftMouseDown at:*p clicks:1 flags:0];
-        [self mouse:NSEventTypeLeftMouseUp at:*p clicks:1 flags:0];
-        auto corner = [_canvas resizePoint:0];
-        if ((ok = corner.has_value())) {
-          [self mouse:NSEventTypeLeftMouseDown at:*corner clicks:1 flags:0];
-          [self mouse:NSEventTypeLeftMouseUp at:*corner clicks:1 flags:0];
-          [self mouse:NSEventTypeLeftMouseDown at:*corner clicks:2 flags:0];
-          [self mouse:NSEventTypeLeftMouseUp at:*corner clicks:2 flags:0];
-        }
-      }
-    } else if ([cmd isEqualToString:@"rename"] && w.count > 2) {
-      auto p = center(w[1]);
-      if ((ok = p.has_value())) {
-        [self mouse:NSEventTypeLeftMouseDown at:*p clicks:2 flags:0];
-        ok = [_canvas commitEditing:[[w subarrayWithRange:NSMakeRange(2, w.count - 2)] componentsJoinedByString:@" "]];
-      }
-    } else if ([cmd isEqualToString:@"relabel"] && w.count > 1) {
-      auto p = [_canvas labelPointOf:w[1].UTF8String];
-      if ((ok = p.has_value())) {
-        [self mouse:NSEventTypeLeftMouseDown at:*p clicks:2 flags:0];
-        ok = [_canvas commitEditing:[[w subarrayWithRange:NSMakeRange(2, w.count - 2)] componentsJoinedByString:@" "]];
-      }
-    } else if ([cmd isEqualToString:@"delete"] && w.count > 1) {
-      auto p = center(w[1]);
-      if ((ok = p.has_value())) {
-        [self mouse:NSEventTypeLeftMouseDown at:*p clicks:1 flags:0];
-        [self mouse:NSEventTypeLeftMouseUp at:*p clicks:1 flags:0];
-        [_canvas delete:nil];
-      }
-    } else if ([cmd isEqualToString:@"set"] && w.count > 1) {
-      // set <field> <value…>: types into the inspector of the selected element or relationship, or
-      // into the theme and styles panel when nothing is selected, and commits.
-      NSString* value = w.count > 2 ? [[w subarrayWithRange:NSMakeRange(2, w.count - 2)] componentsJoinedByString:@" "] : @"";
-      value = [value stringByReplacingOccurrencesOfString:@"\\n" withString:@"\n"];
-      ok = _inspector.hidden ? [_stylePanel setField:w[1] to:value] : [_inspector setField:w[1] to:value];
-    } else if ([cmd isEqualToString:@"enter"] && w.count > 1) {
-      // enter <field> <value…>: types into an inspector field without committing it
-      NSString* value = w.count > 2 ? [[w subarrayWithRange:NSMakeRange(2, w.count - 2)] componentsJoinedByString:@" "] : @"";
-      ok = [_inspector enterField:w[1] to:value];
-    } else if ([cmd isEqualToString:@"invalid"]) {
-      // invalid: logs the inspector fields outlined as invalid, with why
-      auto invalid = [_inspector invalidFields];
-      [log appendString:@"invalid:"];
-      for (const auto& p : invalid) [log appendFormat:@" %@", ns(p.field)];
-      [log appendString:@"\n"];
-      for (const auto& p : invalid) [log appendFormat:@"  %@: %@\n", ns(p.field), ns(p.message)];
-    } else if ([cmd isEqualToString:@"notation"]) {
-      // notation [<alias.name>]: picks the current view's notation in the theme and styles panel
-      // (none: the libraries' own drawing), as the person does.
-      _canvas.selection = dd::editor::Selection{};
-      [_canvas setNeedsDisplay:YES];
-      [self inspect];
-      ok = [_stylePanel setField:@"view-notation" to:(w.count > 1 ? w[1] : @"")];
-    } else if ([cmd isEqualToString:@"styles"]) {
-      // styles: clears the selection, so the panel shows the document's theme and styles.
-      _canvas.selection = dd::editor::Selection{};
-      [_canvas setNeedsDisplay:YES];
-      [self inspect];
-    } else if ([cmd isEqualToString:@"grid"] && w.count > 1) {
-      // grid <step>: shows the grid with that step in diagram units (0 hides it)
-      _canvas.grid = w[1].doubleValue;
-    } else if ([cmd isEqualToString:@"add"] && w.count > 1) {
-      // add <kind>: chooses that entry of Add (`process`, `flowchart:loop`)
-      ok = dd::host::is_add_choice(w[1].UTF8String ?: "");
-      if (ok) [self addElementOfKind:w[1]];
-    } else if ([cmd isEqualToString:@"add-port"] && w.count > 1) {
-      // add-port <element>: Edit › Add Port on that element
-      ok = [self addPortTo:std::string(w[1].UTF8String ?: "")];
-    } else if ([cmd isEqualToString:@"caret"] && w.count > 2) {
-      // caret <line> <column>: 1-based, the column in UTF-16 units
-      NSString* text = _textView.string;
-      NSUInteger at = 0;
-      for (NSInteger line = 1; line < w[1].integerValue && at < text.length; ++line) {
-        NSRange nl = [text rangeOfString:@"\n" options:0 range:NSMakeRange(at, text.length - at)];
-        at = nl.location == NSNotFound ? text.length : NSMaxRange(nl);
-      }
-      at = MIN(at + w[2].integerValue - 1, text.length);
-      [_canvas.window makeFirstResponder:_textView];
-      _textView.selectedRange = NSMakeRange(at, 0);
-    } else if ([cmd isEqualToString:@"connectors"] && w.count > 1) {
-      // connectors <relationship> [label]: Edit > Draw as Connectors… with that label, or with
-      // the one the dialog suggests
-      std::string line = w[1].UTF8String;
-      NSString* typed = [[w subarrayWithRange:NSMakeRange(2, w.count - 2)] componentsJoinedByString:@" "];
-      std::string label = w.count > 2 ? std::string(typed.UTF8String)
-                                      : _doc->suggested_connector_label(line);
-      std::string before = _doc->text();
-      [self setConnectorOf:line label:label];
-      ok = _doc->text() != before;
-    } else if ([cmd isEqualToString:@"draw-line"] && w.count > 1) {
-      // draw-line <relationship>: Edit > Draw as Line
-      std::string before = _doc->text();
-      [self setConnectorOf:w[1].UTF8String label:std::nullopt];
-      ok = _doc->text() != before;
-    } else if ([cmd isEqualToString:@"open-inside"] && w.count > 1) {
-      // open-inside <element>: View › Open Inside on that element
-      [self openInsideElement:w[1].UTF8String];
-    } else if ([cmd isEqualToString:@"new-view"] && w.count > 1) {
-      [self addViewNamed:w[1]];
-    } else if (([cmd isEqualToString:@"rename-at"] || [cmd isEqualToString:@"rename-selected"]) && w.count > 1) {
-      // rename-at <name>: Rename Element… in the text, on the element named at the cursor;
-      // rename-selected <name>: on the canvas, on the one selected element
-      auto element = [cmd isEqualToString:@"rename-at"]
-                         ? _doc->element_at([self caretByte])
-                         : _doc->element_to_rename(_canvas.selection, NO, dd::host::Document::kNoCaret);
-      if ((ok = element.has_value()))
-        [self renameElement:*element to:[[w subarrayWithRange:NSMakeRange(1, w.count - 1)] componentsJoinedByString:@" "]];
-    } else if ([cmd isEqualToString:@"rename-view"] && w.count > 1) {
-      [self renameViewTo:w[1]];
-    } else if ([cmd isEqualToString:@"remove-view"]) {
-      [self removeView:nil];
-    } else if ([cmd isEqualToString:@"clear-canvas"]) {
-      [self clearCanvasNow];
-    } else if ([cmd isEqualToString:@"indent"] && w.count > 1) {
-      // indent <size>: chooses Indent Size for this run (the user defaults stay as they are)
-      _scriptIndentSize = static_cast<int>(w[1].integerValue);
-    } else if ([cmd isEqualToString:@"wrap"] && w.count > 1) {
-      // wrap <never|80|100|120|always>: chooses Wrap Properties for this run (the user defaults
-      // stay as they are)
-      const dd::host::WrapChoice* choice = dd::host::find_wrap(w[1].UTF8String);
-      if ((ok = choice != nullptr)) _scriptWrap = choice;
-    } else if ([cmd isEqualToString:@"format"]) {
-      [self formatDocument:nil];
-    } else if ([cmd isEqualToString:@"fold"] && w.count > 1) {
-      // fold <line>: clicks the fold marker on that line (1-based), folding or unfolding its block
-      ok = [_folds toggleLine:w[1].integerValue - 1];
-    } else if ([cmd isEqualToString:@"folds"]) {
-      // folds: logs the lines with a fold marker, the folded ones marked with *
-      [log appendString:@"folds:"];
-      for (const auto& m : [_folds foldMarkers]) [log appendFormat:@" %ld%@", (long)(m.line + 1), m.folded ? @"*" : @""];
-      [log appendString:@"\n"];
-    } else if ([cmd isEqualToString:@"steps"]) {
-      // steps: logs the scenario's rows, indented, the selected one marked with *, and the last
-      // edit's error
-      [log appendString:@"steps:\n"];
-      const auto& rows = [_steps rows];
-      for (std::size_t i = 0; i < rows.size(); ++i)
-        [log appendFormat:@"  %@%@%@\n", [_steps selectedRow] == i ? @"*" : @" ",
-                          ns(std::string(static_cast<std::size_t>(rows[i].depth) * 2, ' ')), ns(rows[i].text)];
-      if (!_steps.error.empty()) [log appendFormat:@"  error: %@\n", ns(_steps.error)];
-    } else if ([cmd isEqualToString:@"add-step"] && w.count > 1) {
-      // add-step <label…>: chooses that template from the steps panel's Add menu
-      ok = [_steps addTemplate:[[w subarrayWithRange:NSMakeRange(1, w.count - 1)] componentsJoinedByString:@" "]];
-    } else if ([cmd isEqualToString:@"select-step"] && w.count > 1) {
-      // select-step <n>: clicks row n (1-based)
-      NSInteger n = w[1].integerValue;
-      if ((ok = n >= 1 && static_cast<std::size_t>(n) <= [_steps rows].size()))
-        [_steps selectRow:static_cast<std::size_t>(n - 1)];
-    } else if ([cmd isEqualToString:@"edit-step"] && w.count > 2) {
-      // edit-step <n> <text…>: types into row n (1-based) and presses Return
-      NSInteger n = w[1].integerValue;
-      ok = n >= 1 && [_steps typeRow:static_cast<std::size_t>(n - 1)
-                                text:[[w subarrayWithRange:NSMakeRange(2, w.count - 2)] componentsJoinedByString:@" "]];
-    } else if ([cmd isEqualToString:@"step-up"] || [cmd isEqualToString:@"step-down"] ||
-               [cmd isEqualToString:@"remove-step"]) {
-      ok = [_steps press:[cmd isEqualToString:@"step-up"]     ? @"up"
-                         : [cmd isEqualToString:@"step-down"] ? @"down"
-                                                              : @"remove"];
-    } else if ([cmd isEqualToString:@"views"]) {
-      // views: logs the views, the one on the canvas marked with *
-      [log appendString:@"views:"];
-      for (const auto& id : _doc->views()) [log appendFormat:@" %@%@", ns(id), id == _doc->view() ? @"*" : @""];
-      [log appendString:@"\n"];
-    } else if ([cmd isEqualToString:@"text-pane"]) {
-      // text-pane: View › Show Text Pane, which shows or hides it
-      [self toggleTextPane:nil];
-    } else if ([cmd isEqualToString:@"properties-panel"]) {
-      [self toggleProperties:nil];
-    } else if ([cmd isEqualToString:@"panels"]) {
-      // panels: logs the side panels in sight
-      [log appendFormat:@"panels:%@%@%@\n", _textScroll.hidden ? @"" : @" text",
-                        _inspectorScroll.hidden ? @"" : @" properties",
-                        _textScroll.hidden && _inspectorScroll.hidden ? @" none" : @""];
-    } else if ([cmd isEqualToString:@"undo"]) {
-      [self.undoManager undo];
-      [self syncFromText];
-    } else if ([cmd isEqualToString:@"redo"]) {
-      [self.undoManager redo];
-      [self syncFromText];
-    } else if ([cmd isEqualToString:@"type"] && w.count > 1) {
-      // type <text>: appends a line at the end of the text, as typing would.
-      NSString* text = [[[w subarrayWithRange:NSMakeRange(1, w.count - 1)] componentsJoinedByString:@" "]
-          stringByAppendingString:@"\n"];
-      NSRange end = NSMakeRange(_textView.string.length, 0);
-      [self.undoManager beginUndoGrouping];
-      if ([_textView shouldChangeTextInRange:end replacementString:text]) {
-        [_textView.textStorage replaceCharactersInRange:end withString:text];
-        [_textView didChangeText];
-      }
-      [self.undoManager endUndoGrouping];
-      [self syncFromText];
-    } else {
-      ok = NO;
-    }
-    [log appendFormat:@"%@ %@\n", ok ? @"ok  " : @"FAIL", line];
-  }
+  const std::string log = run_document_script(
+      ScriptParts{
+          .document = self,
+          .canvas = _canvas,
+          .text_view = _textView,
+          .folds = _folds,
+          .inspector = _inspector,
+          .style_panel = _stylePanel,
+          .steps = _steps,
+          .text_scroll = _textScroll,
+          .inspector_scroll = _inspectorScroll,
+          .status = _status,
+          .indent_size = &_scriptIndentSize,
+          .wrap = &_scriptWrap,
+      },
+      script.UTF8String ?: "");
   self.undoManager.groupsByEvent = YES;
   _canvas.scripted = NO;
-  [log appendFormat:@"--- text\n%@--- status\n%@\n", _textView.string, _status.stringValue];
-  return log;
+  return ns(log);
 }
 
 // ── Google Drive and OneDrive ──
@@ -1619,3 +1416,177 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
 }
 
 @end
+
+// ── Gesture scripts ──
+
+namespace {
+
+NSPoint ns_point(dd::draw::Point p) { return NSMakePoint(p.x, p.y); }
+std::string utf8(NSString* s) { return s.UTF8String ?: ""; }
+
+/// The modifiers as AppKit reports them: Command adds to the selection, Option places a drop by
+/// its neighbours.
+NSEventModifierFlags flags_of(dd::canvas::Modifiers m) {
+  NSEventModifierFlags flags = 0;
+  if (m.shift) flags |= NSEventModifierFlagShift;
+  if (m.snap) flags |= NSEventModifierFlagOption;
+  if (m.toggle) flags |= NSEventModifierFlagCommand;
+  return flags;
+}
+
+/// The document window's side of the shared interpreter (diadraw/canvas/script.hpp).
+class DocumentScriptShell final : public dd::canvas::CanvasScriptShell {
+ public:
+  explicit DocumentScriptShell(const ScriptParts& parts) : p_(parts) {}
+
+  std::vector<std::string> views() override { return doc().views(); }
+  std::string current_view() override { return doc().view(); }
+  void choose_view(const std::string& id) override {
+    doc().choose_view(id);
+    [p_.document refresh];
+  }
+
+  void press(dd::draw::Point at, int clicks, dd::canvas::Modifiers m) override {
+    [p_.document mouse:NSEventTypeLeftMouseDown at:ns_point(at) clicks:clicks flags:flags_of(m)];
+  }
+  void drag_to(dd::draw::Point at, dd::canvas::Modifiers m) override {
+    [p_.document mouse:NSEventTypeLeftMouseDragged at:ns_point(at) clicks:1 flags:flags_of(m)];
+  }
+  void release(dd::draw::Point at, dd::canvas::Modifiers m) override {
+    [p_.document mouse:NSEventTypeLeftMouseUp at:ns_point(at) clicks:1 flags:flags_of(m)];
+  }
+  bool commit_editing(const std::string& text) override { return [p_.canvas commitEditing:ns(text)]; }
+  void select_all() override { [p_.canvas selectAll:nil]; }
+  void delete_selection() override { [p_.canvas delete:nil]; }
+  void set_grid(double step) override { p_.canvas.grid = step; }
+
+  void undo() override {
+    [p_.document.undoManager undo];
+    [p_.document syncFromText];
+  }
+  void redo() override {
+    [p_.document.undoManager redo];
+    [p_.document syncFromText];
+  }
+  bool add_element(const std::string& kind) override {
+    if (!dd::host::is_add_choice(kind)) return false;
+    [p_.document addElementOfKind:ns(kind)];
+    return true;
+  }
+  bool add_port(const std::string& element) override { return [p_.document addPortTo:element]; }
+  std::string suggested_connector_label(const std::string& relationship) override {
+    return doc().suggested_connector_label(relationship);
+  }
+  void set_connector(const std::string& relationship, const std::optional<std::string>& label) override {
+    [p_.document setConnectorOf:relationship label:label];
+  }
+  void open_inside(const std::string& element) override { [p_.document openInsideElement:element]; }
+  void new_view(const std::string& name) override { [p_.document addViewNamed:ns(name)]; }
+  void rename_view(const std::string& name) override { [p_.document renameViewTo:ns(name)]; }
+  void remove_view() override { [p_.document removeView:nil]; }
+  void clear_canvas() override { [p_.document clearCanvasNow]; }
+  std::optional<std::string> element_at_caret() override { return doc().element_at([p_.document caretByte]); }
+  std::optional<std::string> selected_element_to_rename() override {
+    return doc().element_to_rename(canvas().selection(), false, dd::host::Document::kNoCaret);
+  }
+  void rename_element(const std::string& element, const std::string& name) override {
+    [p_.document renameElement:element to:ns(name)];
+  }
+  void format_text() override { [p_.document formatDocument:nil]; }
+  bool set_indent(int size) override {
+    if (std::ranges::find(dd::host::kIndentSizes, size) == std::end(dd::host::kIndentSizes)) return false;
+    *p_.indent_size = size;
+    return true;
+  }
+  bool set_wrap(const std::string& choice) override {
+    const dd::host::WrapChoice* wrap = dd::host::find_wrap(choice);
+    if (!wrap) return false;
+    *p_.wrap = wrap;
+    return true;
+  }
+
+  bool type_line(const std::string& line) override {
+    NSTextView* text = p_.text_view;
+    const std::string before = this->text();
+    NSString* typed = [ns(line) stringByAppendingString:@"\n"];
+    NSRange end = NSMakeRange(text.string.length, 0);
+    [p_.document.undoManager beginUndoGrouping];
+    if ([text shouldChangeTextInRange:end replacementString:typed]) {
+      [text.textStorage replaceCharactersInRange:end withString:typed];
+      [text didChangeText];
+    }
+    [p_.document.undoManager endUndoGrouping];
+    [p_.document syncFromText];
+    return this->text() != before;
+  }
+  /// The column in UTF-16 units, as AppKit's text counts.
+  void place_caret(int line, int column) override {
+    NSString* text = p_.text_view.string;
+    NSUInteger at = 0;
+    for (int l = 1; l < line && at < text.length; ++l) {
+      NSRange nl = [text rangeOfString:@"\n" options:0 range:NSMakeRange(at, text.length - at)];
+      at = nl.location == NSNotFound ? text.length : NSMaxRange(nl);
+    }
+    at = MIN(at + static_cast<NSUInteger>(column - 1), text.length);
+    [p_.canvas.window makeFirstResponder:p_.text_view];
+    p_.text_view.selectedRange = NSMakeRange(at, 0);
+  }
+  std::vector<dd::canvas::FoldMarker> folds() override {
+    std::vector<dd::canvas::FoldMarker> markers;
+    for (const auto& m : [p_.folds foldMarkers])
+      markers.push_back({.line = static_cast<int>(m.line), .folded = m.folded});
+    return markers;
+  }
+  bool toggle_fold(int line) override { return [p_.folds toggleLine:line]; }
+
+  bool inspecting() override { return !p_.inspector.hidden; }
+  bool set_inspector_field(const std::string& field, const std::string& value) override {
+    return [p_.inspector setField:ns(field) to:ns(value)];
+  }
+  bool type_inspector_field(const std::string& field, const std::string& value) override {
+    return [p_.inspector enterField:ns(field) to:ns(value)];
+  }
+  std::vector<dd::editor::FieldProblem> invalid_fields() override { return [p_.inspector invalidFields]; }
+  bool set_style_field(const std::string& field, const std::string& value) override {
+    return [p_.style_panel setField:ns(field) to:ns(value)];
+  }
+
+  std::vector<dd::editor::StepRow> step_rows() override { return [p_.steps rows]; }
+  std::optional<std::size_t> selected_step() override { return [p_.steps selectedRow]; }
+  std::string step_error() override { return p_.steps.error; }
+  bool add_step(const std::string& label) override { return [p_.steps addTemplate:ns(label)]; }
+  void select_step(std::size_t row) override { [p_.steps selectRow:row]; }
+  bool type_step(std::size_t row, const std::string& text) override {
+    return [p_.steps typeRow:row text:ns(text)];
+  }
+  bool press_step_button(const std::string& button) override { return [p_.steps press:ns(button)]; }
+
+  void toggle_text_pane() override { [p_.document toggleTextPane:nil]; }
+  void toggle_properties_panel() override { [p_.document toggleProperties:nil]; }
+  bool text_pane_shown() override { return !p_.text_scroll.hidden; }
+  bool properties_panel_shown() override { return !p_.inspector_scroll.hidden; }
+  /// The View menu's check marks are worked out from what shows (validateMenuItem:), so they agree.
+  bool panel_checks_agree() override { return true; }
+
+  std::string text() override { return utf8(p_.text_view.string); }
+  std::string status() override { return utf8(p_.status.stringValue); }
+
+ protected:
+  /// The canvas view exists from makeWindowControllers on, before any script can run.
+  dd::canvas::Canvas& canvas() override { return [p_.canvas core]; }
+  void redraw() override { [p_.canvas setNeedsDisplay:YES]; }
+  void inspect() override { [p_.document inspect]; }
+
+ private:
+  dd::host::Document& doc() { return [p_.document hostDocument]; }
+
+  ScriptParts p_;
+};
+
+std::string run_document_script(const ScriptParts& parts, std::string_view script) {
+  DocumentScriptShell shell(parts);
+  return dd::canvas::run_script(shell, script);
+}
+
+}  // namespace
+

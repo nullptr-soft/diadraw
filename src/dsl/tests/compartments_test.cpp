@@ -24,20 +24,20 @@ using test::warnings;
 const char* const kUml = R"dd(use "uml@^1"
 
 model {
-  order = uml.class "Order"
+  order = uml:class "Order"
     parameter "T"
     attribute "- id: UUID"
     method "+ place()"
-  first = uml.object "first: Order"
+  first = uml:object "first: Order"
     slot "id = 42"
-  paid = uml.state "Paid"
+  paid = uml:state "Paid"
     behavior "entry / notify()"
     behavior "do / ship()"
-  pay = uml.usecase "Pay"
+  pay = uml:usecase "Pay"
     extension "voucher"
-  billing = uml.interface "Billing"
+  billing = uml:interface "Billing"
     method "+ bill()"
-  plug = uml.interface "Plug"
+  plug = uml:interface "Plug"
 }
 )dd";
 
@@ -67,18 +67,18 @@ TEST(Compartments, LinesLowerIntoTheirCompartments) {
   EXPECT_EQ(lines(*r.model.elements.find("paid"), "behavior"),
             (std::vector<std::string>{"entry / notify()", "do / ship()"}));
   // Each compartment once, in the order first written, its lines in theirs.
-  ParseResult mixed = parse("use \"uml@^1\"\nmodel {\n  a = uml.class method \"m()\" attribute \"x\" method \"n()\"\n}\n");
+  ParseResult mixed = parse("use \"uml@^1\"\nmodel {\n  a = uml:class method \"m()\" attribute \"x\" method \"n()\"\n}\n");
   EXPECT_EQ(mixed.model.elements.find("a")->compartments,
             (std::vector<Compartment>{{"method", {"m()", "n()"}}, {"attribute", {"x"}}}));
 }
 
 TEST(Compartments, PrintOneLineEachUnderTheHead) {
   const std::string printed = print(parse(kUml).model);
-  EXPECT_NE(printed.find("  order = uml.class \"Order\"\n    parameter \"T\"\n    attribute \"- id: UUID\"\n"
+  EXPECT_NE(printed.find("  order = uml:class \"Order\"\n    parameter \"T\"\n    attribute \"- id: UUID\"\n"
                          "    method \"+ place()\"\n"),
             std::string::npos)
       << printed;
-  EXPECT_NE(printed.find("  paid = uml.state \"Paid\"\n    behavior \"entry / notify()\"\n    behavior \"do / ship()\"\n"),
+  EXPECT_NE(printed.find("  paid = uml:state \"Paid\"\n    behavior \"entry / notify()\"\n    behavior \"do / ship()\"\n"),
             std::string::npos)
       << printed;
   EXPECT_EQ(print(parse(printed).model), printed);
@@ -89,14 +89,14 @@ TEST(Compartments, AWordTheKindLacksIsAnErrorThatSaysWhatItHas) {
     auto e = errors(parse("use \"uml@^1\"\nmodel {\n" + body + "\n}\n"));
     return e.empty() ? std::string() : e[0];
   };
-  EXPECT_EQ(first_error("  a = uml.class attribte \"x\""), "\"uml.class\" has no compartment \"attribte\"; did you mean attribute?");
-  EXPECT_EQ(first_error("  a = uml.state slot \"x\""),
-            "\"uml.state\" has no compartment \"slot\"; its compartments are behavior");
+  EXPECT_EQ(first_error("  a = uml:class attribte \"x\""), "\"uml:class\" has no compartment \"attribte\"; did you mean attribute?");
+  EXPECT_EQ(first_error("  a = uml:state slot \"x\""),
+            "\"uml:state\" has no compartment \"slot\"; its compartments are behavior");
   // The members any element once had say where they are now.
   EXPECT_EQ(first_error("  a = container attribute \"x\""),
             "Unknown clause \"attribute\": \"container\" has no compartments; a class of the uml library has attribute lines");
-  EXPECT_EQ(first_error("  a = uml.actor method \"x\""),
-            "Unknown clause \"method\": \"uml.actor\" has no compartments; a class of the uml library has method lines");
+  EXPECT_EQ(first_error("  a = uml:actor method \"x\""),
+            "Unknown clause \"method\": \"uml:actor\" has no compartments; a class of the uml library has method lines");
   EXPECT_EQ(first_error("  a = container risk \"x\""),
             "Unknown clause \"risk\": \"container\" has no compartments; a kind of your own can declare one: "
             "compartment risk");
@@ -104,7 +104,7 @@ TEST(Compartments, AWordTheKindLacksIsAnErrorThatSaysWhatItHas) {
   EXPECT_EQ(first_error("  a = container tech \"Go\""), "Unknown clause \"tech\"; did you mean classifier?");
   EXPECT_EQ(first_error("  a = container clasifier \"Go\""), "Unknown clause \"clasifier\"; did you mean classifier?");
   // The line is dropped, not drawn.
-  ParseResult r = parse("use \"uml@^1\"\nmodel {\n  a = uml.state slot \"x\"\n}\n");
+  ParseResult r = parse("use \"uml@^1\"\nmodel {\n  a = uml:state slot \"x\"\n}\n");
   EXPECT_TRUE(r.model.elements.find("a")->compartments.empty());
   // A line has none.
   EXPECT_EQ(first_error("  a = container\n  b = container\n  a -> b attribute \"x\""),
@@ -114,18 +114,18 @@ TEST(Compartments, AWordTheKindLacksIsAnErrorThatSaysWhatItHas) {
 TEST(Compartments, AKindTheCoreDoesNotKnowKeepsItsLines) {
   // An unknown kind is warned about once, and its lines are kept: the host checks a library on
   // disk, and parses with it, which tells a text fact from a compartment's line.
-  ParseResult r = parse("use \"acme@^1\"\nmodel {\n  a = acme.box risk \"high\"\n  b = thing note \"x\"\n}\n");
+  ParseResult r = parse("use \"acme@^1\"\nmodel {\n  a = acme:box risk \"high\"\n  b = thing note \"x\"\n}\n");
   EXPECT_TRUE(errors(r).empty()) << errors(r)[0];
   EXPECT_EQ(lines(*r.model.elements.find("a"), "risk"), (std::vector<std::string>{"high"}));
   EXPECT_EQ(lines(*r.model.elements.find("b"), "note"), (std::vector<std::string>{"x"}));
 }
 
 TEST(Compartments, ABuiltInShapeThatDrawsAKindHasItsCompartments) {
-  // bpmn's kinds and c4's shapes that draw a kind (`bpmn.annotation`, `c4.person`) have that kind's
-  // compartments, none: a line in one is the error, as for the kind.
-  ParseResult r = parse("use \"bpmn@^1\"\nuse \"c4@^1\"\nmodel {\n  a = bpmn.annotation \"A\" detail \"x\"\n"
-                        "  b = c4.person \"B\" detail \"y\"\n}\n");
-  ASSERT_EQ(errors(r).size(), 2U);
+  // bpmn's kinds and c4's kinds built on a built-in one (`bpmn:annotation`, `c4:browserapp`) have
+  // that kind's compartments, none: a line in one is the error, as for the kind.
+  ParseResult r = parse("use \"bpmn@^1\"\nuse \"c4@^1\"\nmodel {\n  a = bpmn:annotation \"A\" detail \"x\"\n"
+                        "  b = c4:browserapp \"B\" detail \"y\"\n}\n");
+  ASSERT_EQ(errors(r).size(), 2U) << testing::PrintToString(errors(r));
   for (const auto& e : errors(r)) EXPECT_NE(e.find("\"detail\""), std::string::npos) << e;
   EXPECT_TRUE(r.model.elements.find("a")->compartments.empty());
   EXPECT_TRUE(r.model.elements.find("b")->compartments.empty());
@@ -140,7 +140,7 @@ kind requirement = process {
   fill "#ffffff"
 }
 
-kind entity = uml.class {
+kind entity = uml:class {
   compartment key
 }
 
@@ -204,7 +204,7 @@ TEST(Compartments, APatchAddsALineToANewCompartmentUnderTheLast) {
   set_compartment_lines(order, "parameter", {});
   order.compartments[0].lines[0] = "- id: Long";
   r = test::ok(update_source(source, op::UpdateElement{order}, &parsed));
-  EXPECT_NE(r.source.find("  order = uml.class \"Order\"\n    attribute \"- id: Long\"\n    method \"+ place()\"\n"),
+  EXPECT_NE(r.source.find("  order = uml:class \"Order\"\n    attribute \"- id: Long\"\n    method \"+ place()\"\n"),
             std::string::npos)
       << r.source;
 }
@@ -221,7 +221,7 @@ TEST(Compartments, TravelThroughJson) {
   compartments.push(std::move(c));
   bad.set("compartments", std::move(compartments));
   EXPECT_FALSE(element_from_json(bad).ok());
-  KindDef k{"entity", "uml.class", std::nullopt, {}, {"key"}};
+  KindDef k{"entity", "uml:class", std::nullopt, {}, {"key"}};
   EXPECT_EQ(test::ok(kind_from_json(to_json(k))), k);
 }
 
@@ -285,13 +285,13 @@ TEST(Compartments, ALibraryManifestIsChecked) {
 }
 
 TEST(Compartments, AKindsCompartmentsAsTheHostKnowsThem) {
-  Model model = parse("use \"uml@^1\"\nkind entity = uml.class {\n  compartment key\n}\nmodel {\n}\n").model;
+  Model model = parse("use \"uml@^1\"\nkind entity = uml:class {\n  compartment key\n}\nmodel {\n}\n").model;
   KindResolver kinds = test::builtin_art(model).kinds;
   EXPECT_EQ(library::kind_compartments(model.kinds, "entity", kinds),
             (std::optional<std::vector<std::string>>{{"parameter", "attribute", "method", "key"}}));
   EXPECT_EQ(library::kind_compartments(model.kinds, "container", kinds), (std::optional<std::vector<std::string>>(std::vector<std::string>{})));
   EXPECT_EQ(library::kind_compartments(model.kinds, "thing", kinds), std::nullopt);
-  EXPECT_EQ(library::kind_compartments(model.kinds, "uml.nothing", kinds), std::nullopt);
+  EXPECT_EQ(library::kind_compartments(model.kinds, "uml:nothing", kinds), std::nullopt);
 }
 
 TEST(Compartments, NoCompartmentIsNamedAfterAStyleKey) {
@@ -312,10 +312,10 @@ TEST(Compartments, NoCompartmentIsNamedAfterAStyleKey) {
 
 TEST(Compartments, AKindBodyNamesACompartmentByAWord) {
   ParseResult r = parse("use \"uml@^1\"\nkind k = process {\n  compartment \"risk\"\n}\n"
-                        "kind entity = uml.class {\n  compartment attribute\n  compartment key\n}\n");
+                        "kind entity = uml:class {\n  compartment attribute\n  compartment key\n}\n");
   EXPECT_EQ(errors(r), (std::vector<std::string>{"A compartment is named by a word: write compartment risk"}));
   EXPECT_EQ(warnings(r), (std::vector<std::string>{
-                             "Compartment \"attribute\" is already declared by \"uml.class\"; remove it here"}));
+                             "Compartment \"attribute\" is already declared by \"uml:class\"; remove it here"}));
 }
 
 TEST(Compartments, AStatementAfterABlockLeftOpenIsAStatement) {
@@ -350,9 +350,9 @@ TEST(Compartments, TheCornerBoxStaysInsideTheNode) {
 }
 
 TEST(Compartments, AShapeOfItsOwnKeepsTheBoxItIsMeasuredAs) {
-  Model plain = parse("use \"uml@^1\"\nmodel {\n  a = uml.class \"A\"\n}\nview all { include * }\n").model;
+  Model plain = parse("use \"uml@^1\"\nmodel {\n  a = uml:class \"A\"\n}\nview all { include * }\n").model;
   Model shaped =
-      parse("use \"uml@^1\"\nstyle a { shape cylinder }\nmodel {\n  a = uml.class \"A\"\n}\nview all { include * }\n").model;
+      parse("use \"uml@^1\"\nstyle a { shape cylinder }\nmodel {\n  a = uml:class \"A\"\n}\nview all { include * }\n").model;
   const Box p = *test::layout_with_libraries(plain, "all").nodes.find("a");
   const Box s = *test::layout_with_libraries(shaped, "all").nodes.find("a");
   EXPECT_EQ(p.width, s.width);
@@ -361,15 +361,15 @@ TEST(Compartments, AShapeOfItsOwnKeepsTheBoxItIsMeasuredAs) {
 
 TEST(Compartments, AShapeOfItsOwnTakesNoKindSizeOrHiddenName) {
   const std::string name = "A rather long actor name here";
-  Model model = parse("use \"uml@^1\"\nstyle a { shape rect }\nmodel {\n  a = uml.actor \"" + name +
+  Model model = parse("use \"uml@^1\"\nstyle a { shape rect }\nmodel {\n  a = uml:actor \"" + name +
                       "\"\n}\nview all { include * }\n")
                     .model;
   const Box box = *test::layout_with_libraries(model, "all").nodes.find("a");
   EXPECT_GT(box.width, 48);
-  // uml.initial hides a name that only repeats the id; with a shape of its own the name is drawn,
+  // uml:initial hides a name that only repeats the id; with a shape of its own the name is drawn,
   // so it is measured.
   Model initial = parse("use \"uml@^1\"\nstyle a_long_initial_node_id { shape rect }\nmodel {\n"
-                        "  a_long_initial_node_id = uml.initial\n}\nview all { include * }\n")
+                        "  a_long_initial_node_id = uml:initial\n}\nview all { include * }\n")
                       .model;
   EXPECT_GT(test::layout_with_libraries(initial, "all").nodes.find("a_long_initial_node_id")->width, 120);
 }

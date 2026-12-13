@@ -25,6 +25,10 @@
 #include "diadraw/base/text.hpp"
 #include "diadraw/layout/layout.hpp"
 #include "diadraw/library/builtin.hpp"
+#include "corner_icon.hpp"
+#include "c4.hpp"
+#include "kind_label.hpp"
+#include "legend.hpp"
 
 namespace dd {
 
@@ -42,7 +46,7 @@ constexpr double kInf = std::numeric_limits<double>::infinity();
 // ── JavaScript semantics ──────────────────────────────────────────────────────────────────────
 
 /// `String(Math.round(v * 100) / 100)`
-std::string num(double v) { return js_number_string(js_round(v * 100) / 100); }
+std::string num(double v) { return coordinate_string(v); }
 
 
 std::vector<std::string> split(std::string_view s, char sep) {
@@ -691,7 +695,7 @@ std::optional<Theme> resolve_theme_at(std::string_view name, const std::vector<T
   std::optional<ThemeDef> def;
   for (const auto& d : declared)
     if (d.name == name) def = d;
-  if (!def && name.find('.') != std::string_view::npos && library) def = library(std::string(name));
+  if (!def && name.find(':') != std::string_view::npos && library) def = library(std::string(name));
   if (!def) {
     const Theme* builtin = find_theme(name);
     return builtin ? std::optional<Theme>(*builtin) : std::nullopt;
@@ -859,7 +863,7 @@ std::string marks_text(const Facts& facts, std::span<const KindArt::Mark> marks)
 }
 
 std::optional<KindArt> library_kind(const Element& element, const KindResolver& library) {
-  if (!library || element.kind.find('.') == std::string::npos) return std::nullopt;
+  if (!library || element.kind.find(':') == std::string::npos) return std::nullopt;
   return library(element.kind);
 }
 
@@ -942,15 +946,19 @@ FactLookup lookup_in(const Facts& facts) {
 /// The facts an element states, for draw_kind.
 FactLookup facts_of(const Element& element) { return lookup_in(element.facts); }
 
-/// The element as its kind's notation names it: a BPMN data object's, input's or output's state
-/// under its name.
-Element with_notation_name(Element element, const KindArt* kind) {
-  if (!kind || (kind->notation != "bpmn.dataobject" && kind->notation != "bpmn.datainput" &&
-                kind->notation != "bpmn.dataoutput"))
-    return element;
+bool draws_compartments(const Element& element, const KindArt* kind);  // under Classes
+
+/// Names the element as its kind's notation does: a BPMN data object's, input's or output's state
+/// under its name, and a kind's label (add_kind_label) or else a C4 kind's type (add_c4_type)
+/// before its classifiers, unless it is drawn as a box with compartments, which says its
+/// classifiers as a class does.
+void name_as_notation(Element& element, const KindArt* kind) {
+  if (!draws_compartments(element, kind) && !add_kind_label(element, kind)) add_c4_type(element, kind);
+  if (!kind || (kind->notation != "bpmn:dataobject" && kind->notation != "bpmn:datainput" &&
+                kind->notation != "bpmn:dataoutput"))
+    return;
   if (auto lookup = facts_of(element))
     if (auto state = lookup("state"); state && !state->empty()) element.name += "\n[" + *state + "]";
-  return element;
 }
 
 }  // namespace
@@ -973,7 +981,7 @@ std::string outline_of(const Element& element, const std::optional<KindArt>& kin
   if (!shape || is_base_shape(*shape)) return base_shape(shape, element.kind);
   // The kind's library shape: the kind's outline (a shape kind's is that of the kind it draws).
   if (!element.shape) return kind->outline ? *kind->outline : base_shape(shape, element.kind);
-  // The element's own library shape: the outline of the kind it names (`c4.database` is a
+  // The element's own library shape: the outline of the kind it names (`team.store` is a
   // database), else the element's kind's.
   if (library)
     if (auto art = library(*shape); art && art->outline) return *art->outline;
@@ -990,9 +998,7 @@ Style kind_style(const std::vector<KindDef>& kinds, const Element& element, cons
   // A library kind's notation (a UML interface's plain name, a final node's ring) goes first.
   Style out = library ? library->style : Style{};
   // The base's look first, so a kind's own keys win over its base's.
-  for (auto it = element.declared_kinds.rbegin(); it != element.declared_kinds.rend(); ++it)
-    if (const KindDef* def = find_kind(kinds, *it))
-      for (const auto& [k, v] : def->style) out.set(k, v);
+  for (const auto& [k, v] : declared_kind_style(kinds, element.declared_kinds)) out.set(k, v);
   return out;
 }
 
@@ -1002,6 +1008,13 @@ const std::vector<std::string>& decoration_style_keys() {
   static const std::vector<std::string> keys{"fill",     "stroke",  "strokeWidth", "dashed", "dashPattern",
                                              "rounded",  "opacity", "fontColor",   "fontSize", "fontStyle",
                                              "bold",     "italic",  "align",       "verticalAlign"};
+  return keys;
+}
+
+const std::vector<std::string>& legend_style_keys() {
+  static const std::vector<std::string> keys{"fill",     "stroke",    "strokeWidth", "dashed", "dashPattern",
+                                             "rounded",  "opacity",   "fontColor",   "fontSize", "fontStyle",
+                                             "italic"};
   return keys;
 }
 
@@ -1044,6 +1057,8 @@ constexpr double kFrameTabWidth = 60;
 constexpr double kFrameTabHeight = 30;
 constexpr double kFrameTabCut = 10;
 constexpr double kFrameTabMinHeight = 1.5 * kFrameTabCut;
+/// The width of a swimlane's header down its left side (draw.io's horizontal=0) without a `size`.
+constexpr double kSwimlaneSideHead = 30;
 
 /// The tab of a frame on `b`: `tabWidth` × `tabHeight` where `params` sets them, else `width` ×
 /// `height` at the least; never larger than the frame.
@@ -1676,7 +1691,7 @@ std::string text(const std::string& content, Point at, const std::string& fill, 
 }
 
 std::optional<ShapeArt> art_of(const Element& e, const ShapeResolver& shapes) {
-  if (!e.shape || e.shape->find('.') == std::string::npos || !shapes) return std::nullopt;
+  if (!e.shape || e.shape->find(':') == std::string::npos || !shapes) return std::nullopt;
   return shapes(*e.shape);
 }
 
@@ -2073,7 +2088,7 @@ const std::string kNoNotation;
 const std::optional<std::string> kNoStereotype;
 
 /// Whether `notation` is one of the uml library's kinds, element or relationship.
-bool is_uml(std::string_view notation) { return notation.starts_with("uml."); }
+bool is_uml(std::string_view notation) { return notation.starts_with("uml:"); }
 
 /// The line in angle quotes over a UML element's name: its kind's stereotype (a data type's
 /// «dataType», from the library), then its classifiers («dataType, serializable»). Nullopt for
@@ -2087,16 +2102,16 @@ std::optional<std::string> uml_keyword_line(const Element& e, std::string_view n
 
 /// The UML relationship kinds whose notation writes a keyword on the line: an import's «import».
 std::string_view uml_relationship_keyword(std::string_view notation) {
-  return notation.starts_with("uml.") ? library::uml_line_keyword(notation.substr(4)) : std::string_view{};
+  return notation.starts_with("uml:") ? library::uml_line_keyword(notation.substr(4)) : std::string_view{};
 }
 
 /// The UML kinds that hold other elements in a drawing of their own (a package's folder, an
 /// activity's rounded box) rather than in a plain dashed boundary.
 bool uml_container(std::string_view notation) {
   static constexpr auto kContainers = std::to_array<std::string_view>(
-      {"uml.package", "uml.model", "uml.profile", "uml.component", "uml.node", "uml.device",
-       "uml.executionenvironment", "uml.state", "uml.region", "uml.activity", "uml.interruptible", "uml.structured",
-       "uml.expansionregion", "uml.collaboration", "uml.part", "uml.artifact"});
+      {"uml:package", "uml:model", "uml:profile", "uml:component", "uml:node", "uml:device",
+       "uml:executionenvironment", "uml:state", "uml:region", "uml:activity", "uml:interruptible", "uml:structured",
+       "uml:expansionregion", "uml:collaboration", "uml:part", "uml:artifact"});
   return std::ranges::find(kContainers, notation) != kContainers.end();
 }
 
@@ -2115,19 +2130,19 @@ std::string uml_marks(std::string_view notation, const Box& b, const std::string
     return stroke("M" + num(cx - d) + "," + num(cy - d) + " L" + num(cx + d) + "," + num(cy + d) + " M" + num(cx + d) +
                   "," + num(cy - d) + " L" + num(cx - d) + "," + num(cy + d));
   };
-  if (notation == "uml.shallowhistory" || notation == "uml.deephistory") {
+  if (notation == "uml:shallowhistory" || notation == "uml:deephistory") {
     TextOpts o;
     o.weight = "600";
     const double size = std::max(6.0, std::min(w, h) * 0.5);
-    return text(notation == "uml.deephistory" ? "H*" : "H", {x + w / 2, y + h / 2}, ink, size, t, o);
+    return text(notation == "uml:deephistory" ? "H*" : "H", {x + w / 2, y + h / 2}, ink, size, t, o);
   }
-  if (notation == "uml.exitpoint" || notation == "uml.flowfinal") return cross(0);
-  if (notation == "uml.component" || notation == "uml.artifact") {
+  if (notation == "uml:exitpoint" || notation == "uml:flowfinal") return cross(0);
+  if (notation == "uml:component" || notation == "uml:artifact") {
     // An icon in the top right corner: a component's box with two tabs, or an artifact's page.
     const double s = std::min({16.0, w / 4, h / 3});
     if (s < 6) return "";
     const double ix = x + w - s - 6, iy = y + 6;
-    if (notation == "uml.artifact") {
+    if (notation == "uml:artifact") {
       const double f = s * 0.3, iw = s * 0.75;
       return stroke("M" + num(ix) + "," + num(iy) + " H" + num(ix + iw - f) + " L" + num(ix + iw) + "," + num(iy + f) +
                         " V" + num(iy + s) + " H" + num(ix) + " Z M" + num(ix + iw - f) + "," + num(iy) + " V" +
@@ -2143,7 +2158,7 @@ std::string uml_marks(std::string_view notation, const Box& b, const std::string
            "\" fill=\"" + surface + "\" stroke=\"" + ink + "\" stroke-width=\"1\"/>" + tab(iy + s * 0.15) +
            tab(iy + s * 0.5);
   }
-  if (notation == "uml.model") {
+  if (notation == "uml:model") {
     // A small triangle in the body's top right corner.
     const double s = std::min({12.0, w / 4, h / 3});
     if (s < 4) return "";
@@ -2151,7 +2166,7 @@ std::string uml_marks(std::string_view notation, const Box& b, const std::string
     return stroke("M" + num(ix + s / 2) + "," + num(iy) + " L" + num(ix + s) + "," + num(iy + s * 0.87) + " H" +
                   num(ix) + " Z");
   }
-  if (notation == "uml.callbehavior") {
+  if (notation == "uml:callbehavior") {
     // The rake: a fork with three tines in the bottom right corner.
     const double s = std::min({14.0, w / 5, h / 2.5});
     if (s < 5) return "";
@@ -2159,12 +2174,12 @@ std::string uml_marks(std::string_view notation, const Box& b, const std::string
     return stroke("M" + num(m) + "," + num(iy) + " V" + num(iy + s) + " M" + num(ix) + "," + num(iy + s) + " V" +
                   num(iy + s / 2) + " H" + num(ix + s) + " V" + num(iy + s));
   }
-  if (notation == "uml.expansionnode") {
+  if (notation == "uml:expansionnode") {
     // A strip of three boxes.
     return stroke("M" + num(x + w / 3) + "," + num(y) + " V" + num(y + h) + " M" + num(x + 2 * w / 3) + "," + num(y) +
                   " V" + num(y + h));
   }
-  if (notation == "uml.outputpin") {
+  if (notation == "uml:outputpin") {
     // A small arrow pointing out of the pin.
     return stroke("M" + num(x + w * 0.25) + "," + num(y + h / 2) + " H" + num(x + w * 0.75) + " M" + num(x + w * 0.55) +
                       "," + num(y + h * 0.3) + " L" + num(x + w * 0.75) + "," + num(y + h / 2) + " L" + num(x + w * 0.55) +
@@ -2179,16 +2194,16 @@ std::string uml_marks(std::string_view notation, const Box& b, const std::string
 std::string uml_outline(std::string_view notation, const Box& b, const std::string& paint, const std::string& ink) {
   const double x = b.x, y = b.y, w = b.width, h = b.height;
   auto poly = [&](std::initializer_list<std::pair<double, double>> pts) { return polygon_svg(pts, paint); };
-  if (notation == "uml.sendsignal") {
+  if (notation == "uml:sendsignal") {
     const double d = std::min(w * 0.25, h / 2);
     return poly({{x, y}, {x + w - d, y}, {x + w, y + h / 2}, {x + w - d, y + h}, {x, y + h}});
   }
-  if (notation == "uml.acceptevent") {
+  if (notation == "uml:acceptevent") {
     const double d = std::min(w * 0.25, h / 2);
     return poly({{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}, {x + d, y + h / 2}});
   }
-  if (notation == "uml.accepttime") return poly({{x, y}, {x + w, y}, {x, y + h}, {x + w, y + h}});
-  if (notation == "uml.terminate") {
+  if (notation == "uml:accepttime") return poly({{x, y}, {x + w, y}, {x, y + h}, {x + w, y + h}});
+  if (notation == "uml:terminate") {
     // A cross, with an unpainted box under it so the whole of it takes clicks on the web canvas.
     return "<rect x=\"" + num(x) + "\" y=\"" + num(y) + "\" width=\"" + num(w) + "\" height=\"" + num(h) +
            "\" fill=\"none\" stroke=\"none\" pointer-events=\"all\"/><path d=\"M" + num(x) + "," + num(y) + " L" +
@@ -2280,7 +2295,7 @@ Size corner_size(const ClassContent& c, const Theme& t) {
 std::string class_box(const Element& e, const KindArt* kind, const Box& b, const Theme& t, const Style& rules,
                       const NodeStyle& palette, std::string_view notation,
                       const std::optional<std::string>& stereotype) {
-  const bool object = notation == "uml.object";
+  const bool object = notation == "uml:object";
   Paint p = element_paint(e, t, rules, &palette);
   ClassContent c = class_content(e, kind, notation, stereotype);
   const bool rounded = base_shape(e.shape ? e.shape : kind ? kind->outline : std::nullopt, e.kind) == "rounded";
@@ -2577,13 +2592,13 @@ FactLookup line_facts_of(const Relationship& r) { return lookup_in(r.facts); }
 /// its small diamond there when it has a `condition` and leaves an activity (from a gateway the
 /// gateway says it). `kind` is the line's kind as its library names it, empty for a plain line;
 /// `source` the notation of the element it leaves, and `from_activity` whether that is a BPMN
-/// activity (a kind built on `bpmn.task` or `bpmn.subprocess`, a call activity or a
+/// activity (a kind built on `bpmn:task` or `bpmn:subprocess`, a call activity or a
 /// choreography activity).
 Style with_line_facts(Style look, const Relationship& r, std::string_view kind, std::string_view source,
                       bool from_activity) {
   const FactLookup facts = line_facts_of(r);
-  if (kind == "bpmn.association") {
-    // `<-[bpmn.association]->`, which warns to write the fact, is drawn as `towards both`.
+  if (kind == "bpmn:association") {
+    // `<-[bpmn:association]->`, which warns to write the fact, is drawn as `towards both`.
     const std::optional<std::string> towards = r.bidirectional ? std::optional<std::string>("both")
                                                : facts             ? facts("towards")
                                                                    : std::nullopt;
@@ -2591,7 +2606,7 @@ Style with_line_facts(Style look, const Relationship& r, std::string_view kind, 
     if (towards && *towards == "both") look.set("startArrow", "open");
     return look;
   }
-  if (!facts || !kind.empty() || !source.starts_with("bpmn.")) return look;
+  if (!facts || !kind.empty() || !source.starts_with("bpmn:")) return look;
   if (auto is_default = facts("default"); is_default && *is_default == "true") {
     look.set("startArrow", "dash");
     return look;
@@ -2605,13 +2620,13 @@ Style with_line_facts(Style look, const Relationship& r, std::string_view kind, 
 
 /// What BPMN draws over a kind's drawing from its facts, which no part can: the participants'
 /// names in a choreography activity's bands, the bands of those that do not initiate shaded, and
-/// a multi-instance pool's three bars.
+/// a multi-instance pool's three bars. Another notation's are C4's (c4_extras).
 std::string bpmn_extras(const Element& e, std::string_view notation, const Box& b, const ResolvedView& view,
                         const Theme& t) {
-  if (!notation.starts_with("bpmn.")) return {};
+  if (!notation.starts_with("bpmn:")) return c4_extras(e, notation, b, t);
   const FactLookup facts = facts_of(e);
   const std::string& ink = t.base.text;
-  if (notation == "bpmn.pool") {
+  if (notation == "bpmn:pool") {
     if (!facts) return {};
     auto multiple = facts("multiple");
     if (!multiple || *multiple != "true") return {};
@@ -2620,7 +2635,7 @@ std::string bpmn_extras(const Element& e, std::string_view notation, const Box& 
            num(y + 11) + " M" + num(x + 4.5) + " " + num(y) + " V" + num(y + 11) + "\" stroke=\"" + ink +
            "\" stroke-width=\"1.8\"/>";
   }
-  if (notation != "bpmn.choreographytask" && notation != "bpmn.subchoreography" && notation != "bpmn.callchoreography")
+  if (notation != "bpmn:choreographytask" && notation != "bpmn:subchoreography" && notation != "bpmn:callchoreography")
     return {};
   std::vector<std::string> names;
   const Fact* participants = find_fact(e.facts, "party");
@@ -2938,7 +2953,7 @@ std::string styled_container(const Element& e, const Box& b, const Theme& t, con
   }
   if (shape == "swimlane" && horizontal && *horizontal == "0") {
     // A lane or pool with its header down the left side and the name turned up.
-    double head = std::min(p.shape.size.value_or(30.0), b.width);
+    double head = std::min(p.shape.size.value_or(kSwimlaneSideHead), b.width);
     double cx = b.x + head / 2;
     double cy = b.y + b.height / 2;
     TextOpts o;
@@ -3089,34 +3104,49 @@ std::string loop_container(const Element& e, const Box& b, const LoopBody& body,
          loop_limit_svg(end, paint, true) + node_label(e, end, p, t, "looplimit", false);
 }
 
-/// A dashed frame around a container's children or a group; `style` blocks can recolour it.
+/// A dashed frame around a container's children or a group; `style` blocks can recolour it. `icon`
+/// (a kind's drawing, as draw_kind made it) is drawn at its top left with the name after it, both
+/// moved together when children cover the corner. `rounded` in `rules` rounds its corners; without
+/// it, a frame with an icon has square corners, as AWS draws its groups, and others round ones.
 template <class Kids = NoKids>
 std::string boundary(const std::string& title, const std::optional<std::string>& subtitle, const Box& b,
-                     const Theme& t, const std::string& dash, const Style& rules = no_rules(), const Kids& kids = {}) {
+                     const Theme& t, const std::string& dash, const Style& rules = no_rules(), const Kids& kids = {},
+                     const ShapeArt* icon = nullptr) {
   TextOpts o;
   o.anchor = "start";
   o.weight = "600";
   const std::string family = font_family_of(rules.find("fontFamily"), false, t);
   o.family = family;
   const std::string name = subtitle && !subtitle->empty() ? title + " " + *subtitle : title;
-  // Its name sits at the top left, unless children placed there cover it (header_clear_of).
-  Point at{b.x + 10, b.y + 14};
-  const Box header{b.x, b.y, b.width, 22};
-  if (!name.empty())
+  const bool with_icon = icon && icon->body && !icon->body->empty() && icon->view_box;
+  // Its name sits at the top left, after the icon if it has one, unless children placed there
+  // cover it (header_clear_of): then both move to the gap it finds.
+  const double indent = with_icon ? kCornerIconSize + 6 : 10;
+  const double mid = with_icon ? kCornerIconSize / 2 : 14;
+  Point corner{b.x, b.y};
+  const Box header{b.x, b.y, b.width, with_icon ? kCornerIconSize : 22};
+  if (!name.empty() || with_icon)
     if (const std::span<const Box> placed = kids(); reaches_into(header, placed)) {
-      // The box the name is drawn in, as measured, and the room a gap must hold for it: from 10 in,
-      // with as much again to its right, and slack for its semibold weight, which is wider.
+      // What a child must not cover: the name as measured, and the icon before it if there is one.
+      // The room a gap must hold for them: from `indent` in, with 10 more to the name's right, and
+      // slack for its semibold weight, which is wider.
       const double width = text_width(name, t.small_font_size), height = t.small_font_size * 1.25;
-      if (auto clear =
-              header_clear_of(b, header, placed, Box{at.x, at.y - height / 2, width, height}, width * 1.1 + 20))
-        at = {clear->x + 10, clear->y + 14};
+      const Box label = with_icon ? Box{b.x, b.y, indent + width, std::max(height, kCornerIconSize)}
+                                  : Box{b.x + indent, b.y + mid - height / 2, width, height};
+      if (auto clear = header_clear_of(b, header, placed, label, width * 1.1 + indent + 10))
+        corner = {clear->x, clear->y};
     }
+  const Point at{corner.x + indent, corner.y + mid};
   const std::string* dashed = rules.find("dashed");
   const std::string* width = rules.find("strokeWidth");
+  const std::string* rounded = rules.find("rounded");
+  const bool round = rounded ? *rounded != "0" : !with_icon;
   return "<rect x=\"" + num(b.x) + "\" y=\"" + num(b.y) + "\" width=\"" + num(b.width) + "\" height=\"" +
-         num(b.height) + "\" rx=\"8\" fill=\"" + color(rules.find("fill"), "none") + "\" stroke=\"" +
-         color(rules.find("stroke"), t.boundary) + "\" stroke-width=\"" + (width ? num(js_to_number(*width)) : "1.25") +
-         "\"" + (dashed && *dashed == "0" ? "" : " stroke-dasharray=\"" + dash + "\"") + "/>" +
+         num(b.height) + "\" rx=\"" + (round ? "8" : "0") + "\" fill=\"" + color(rules.find("fill"), "none") +
+         "\" stroke=\"" + color(rules.find("stroke"), t.boundary) + "\" stroke-width=\"" +
+         (width ? num(js_to_number(*width)) : "1.25") + "\"" +
+         (dashed && *dashed == "0" ? "" : " stroke-dasharray=\"" + dash + "\"") + "/>" +
+         (with_icon ? corner_icon(*icon, corner) : std::string()) +
          text(name, at, color(rules.find("fontColor"), t.boundary_text), t.small_font_size, t, o);
 }
 
@@ -3138,7 +3168,7 @@ std::string uml_container_node(const Element& e, std::string_view notation, cons
   head.vertical_align = "middle";
   // A state's name is centred over the line under it; the others' sit at the top left, as a
   // frame's do.
-  const bool state = notation == "uml.state";
+  const bool state = notation == "uml:state";
   if (!state) {
     head.align = "left";
     head.spacing_left = base == "folder" ? 8 : 10;
@@ -3342,7 +3372,7 @@ struct CategoryLook {
 };
 
 /// Reads a category set's look from the facts `complete` and `overlap` its kind declares (`specs`,
-/// as the er library's `er.category` does): `complete true` and `overlap overlapping`, written or
+/// as the er library's `er:category` does): `complete true` and `overlap overlapping`, written or
 /// the kind's defaults. A fact its kind does not declare draws nothing (the check warns), so a set
 /// of a kind declaring neither is drawn disjoint and partial. Whether it is a union comes from its
 /// lines (render_scene).
@@ -3447,8 +3477,8 @@ enum class LineMark { None, Lightning, Zigzag };
 
 /// The mark a line whose notation is `notation` draws.
 [[nodiscard]] constexpr LineMark line_mark(std::string_view notation) {
-  if (notation == "uml.interrupts") return LineMark::Lightning;
-  if (notation == "flowchart.link") return LineMark::Zigzag;
+  if (notation == "uml:interrupts") return LineMark::Lightning;
+  if (notation == "flowchart:link") return LineMark::Zigzag;
   return LineMark::None;
 }
 
@@ -3950,6 +3980,7 @@ Paint decoration_paint(const Decoration& d, const Theme& t) {
       p.font_size = style_number(st, "fontSize", t.font_size);
       break;
     case DecorationKind::Box:
+    case DecorationKind::Legend:  // legend.cpp draws its frame as a box
       p.fill = color(style_value(st, "fill"), "none");
       p.stroke = color(style_value(st, "stroke"), t.boundary);
       p.stroke_width = style_number(st, "strokeWidth", 1.25);
@@ -3979,8 +4010,8 @@ Paint decoration_paint(const Decoration& d, const Theme& t) {
 }
 
 std::string decoration_attrs(const Decoration& d, std::size_t index) {
-  std::string kind = d.kind == DecorationKind::Note ? "note" : d.kind == DecorationKind::Text ? "text" : "box";
-  std::string out = "class=\"dd-decoration dd-" + kind + "\" data-decoration=\"" + std::to_string(index) + "\"";
+  std::string out = "class=\"dd-decoration dd-" + std::string(decoration_word(d.kind)) + "\" data-decoration=\"" +
+                    std::to_string(index) + "\"";
   if (d.name) out += " data-name=\"" + escape_xml(*d.name) + "\"";
   return out;
 }
@@ -4104,7 +4135,7 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
     if (!element_in.shape && kind && kind->width && kind->height) return {*kind->width, *kind->height};
     Element element = with_kind(element_in, kind);
     if (!element_in.shape && !shows_name(element_in, kind ? &*kind : nullptr)) element.name.clear();
-    element = with_notation_name(std::move(element), kind ? &*kind : nullptr);  // as render_scene does
+    name_as_notation(element, kind ? &*kind : nullptr);  // as render_scene does
     // A kind's drawing is sized as a library shape is; its layers do not change its size.
     auto art = !element_in.shape && kind && kind->drawing
                    ? std::optional<ShapeArt>(drawing_frame(*kind->drawing))
@@ -4186,14 +4217,27 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
     } else if (shape == "start" || shape == "end") {
       height = 44;
     }
+    // A lane or pool with its header down the left side (draw.io's horizontal=0) turns its name up
+    // that side, so it is made tall enough to hold it there (styled_container); its description
+    // goes in the body to the right of that header (draw_scene).
+    double side_head = 0;
+    if (base == "swimlane") {
+      const std::string* horizontal = style_value(element.style, "horizontal");
+      if (!horizontal) horizontal = kind_look.find("horizontal");
+      if (horizontal && *horizontal == "0") {
+        height = std::max(height, std::ceil(text_w + 24));
+        side_head = kSwimlaneSideHead;
+      }
+    }
     if (drawn_description(element).empty()) return {width, height};
     // Only the name is drawn outside a shape or in a circle.
     if (label_placement(element, base, kind_look).outside() || !shows_description(base)) return {width, height};
     // Wrapped as node_label wraps it, in a box widened for it.
     const double factor = label_width_factor(base);
     if (factor == 1) {
-      width = std::max(width, description_width(element, 32, theme));
-      return {width, height + std::ceil(description_height(element, std::max(20.0, width - 10), theme))};
+      width = std::max(width, description_width(element, 32 + side_head, theme));
+      return {width,
+              height + std::ceil(description_height(element, std::max(20.0, width - 10 - side_head), theme))};
     }
     // A diamond or an ellipse gives its text 3/4 of its width and narrows towards its top and
     // bottom, so it is made tall enough for the whole text block to fit inside its outline.
@@ -4221,6 +4265,10 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
       return {std::max(60.0, std::ceil(widest + 24)), std::ceil(lines * content.size * 1.25 + 16)};
     return {std::ceil(widest + 8), std::ceil(lines * content.size * 1.25 + 8)};
   };
+  m.legend = [shared = std::make_shared<const Theme>(theme), shapes, kinds](const Decoration& d,
+                                                                            const ResolvedView& view) {
+    return legend_size(d, view, *shared, shapes, kinds);
+  };
   m.edge_label = [theme](const Relationship& r, const std::optional<std::string>& line) -> std::optional<Size> {
     // The classifiers (or a kind's keyword) are drawn alone when there is no label.
     const bool labelled = r.label && !r.label->empty();
@@ -4246,7 +4294,17 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
 
 // ── Scene ──────────────────────────────────────────────────────────────────────────────────────
 
-SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const RenderOptions& options) {
+namespace {
+
+/// render_scene's work. With `sample_markers` (a legend's samples), no background is drawn, no
+/// item carries the class and id by which hosts pick the diagram's elements, lines and
+/// decorations, and the markers the lines use go to `sample_markers` (once by id) in place of a
+/// <defs> of the scene's own.
+SvgScene draw_scene(const ResolvedView& view, const Geometry& geometry, const RenderOptions& options,
+                    MarkerDefs* sample_markers) {
+  const bool sample = sample_markers != nullptr;
+  // A legend's samples add the markers they draw with to this scene's.
+  MarkerDefs legend_markers;
   Theme theme = options.theme ? *options.theme : theme_for(view, options.themes);
   // Whether the theme has a rule of its own for exactly this kind.
   auto theme_has_kind_rule = [&](std::string_view kind) {
@@ -4271,12 +4329,12 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
   std::map<std::string, Style, std::less<>> kind_colours;
   if (options.kinds)
     for (const auto& e : view.elements) {
-      if (e.kind.find('.') == std::string::npos || kinds.count(e.kind)) continue;
+      if (e.kind.find(':') == std::string::npos || kinds.count(e.kind)) continue;
       auto kind = options.kinds(e.kind);
       if (!kind) continue;
       // A shape used as a kind, or a kind built on another of its library's, is drawn as the kind
       // it names: that kind's colours and stereotype when it has none of its own.
-      if (kind->base && kind->base->find('.') != std::string::npos)
+      if (kind->base && kind->base->find(':') != std::string::npos)
         if (auto base = options.kinds(*kind->base)) {
           if (!kind->fill && !kind->stroke && !kind->text) {
             kind->fill = base->fill;
@@ -4294,7 +4352,7 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
     auto it = kinds.find(e.kind);
     return it == kinds.end() ? nullptr : &it->second;
   };
-  // The kind each element's notation is drawn by (`uml.class` whatever the library's alias).
+  // The kind each element's notation is drawn by (`uml:class` whatever the library's alias).
   auto notation = [&](const Element& e) -> const std::string& {
     auto it = kinds.find(e.kind);
     return it != kinds.end() && !it->second.notation.empty() ? it->second.notation : e.kind;
@@ -4307,11 +4365,11 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
     for (const auto& e : view.elements) {
       if (!done.insert(e.kind).second || theme_has_kind_rule(e.kind)) continue;
       const std::string& n = notation(e);
-      if (n == "uml.initial" || n == "uml.fork" || n == "uml.join" || n == "uml.junction")
+      if (n == "uml:initial" || n == "uml:fork" || n == "uml:join" || n == "uml:junction")
         under.push_back({StyleTarget::Elements, e.kind, std::nullopt, colours(ink.text, ink.text, ink.text)});
-      else if (n == "uml.final" || n == "uml.flowfinal" || n == "uml.shallowhistory" || n == "uml.deephistory" ||
-               n == "uml.entrypoint" || n == "uml.exitpoint" || n == "uml.terminate" || n == "bpmn.pool" ||
-               n == "bpmn.lane")
+      else if (n == "uml:final" || n == "uml:flowfinal" || n == "uml:shallowhistory" || n == "uml:deephistory" ||
+               n == "uml:entrypoint" || n == "uml:exitpoint" || n == "uml:terminate" || n == "bpmn:pool" ||
+               n == "bpmn:lane")
         under.push_back({StyleTarget::Elements, e.kind, std::nullopt, colours(theme.background, ink.text, ink.text)});
     }
   }
@@ -4399,7 +4457,7 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
   auto drawn_base = [&](const Element& e) {
     auto kind = kinds.find(e.kind);
     const auto& shape = !e.shape && kind != kinds.end() ? kind->second.shape : e.shape;
-    if (shape && shape->find('.') != std::string::npos && options.shapes) {
+    if (shape && shape->find(':') != std::string::npos && options.shapes) {
       auto it = art_bases.find(*shape);
       if (it == art_bases.end()) {
         auto art = options.shapes(*shape);
@@ -4409,7 +4467,7 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
     }
     return base_shape(shape, e.kind);
   };
-  // Each element's, worked out once for the two loops below, which walk view.elements in order.
+  // Each element's, worked out once for the loops below, which walk view.elements in order.
   std::vector<std::string> drawn_bases;
   drawn_bases.reserve(view.elements.size());
   for (const auto& e : view.elements) drawn_bases.push_back(drawn_base(e));
@@ -4612,7 +4670,9 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
     if (g.index >= decorations.size()) continue;
     const Decoration& d = decorations[g.index];
     if (d.kind == DecorationKind::Box)
-      add_back("<g " + decoration_attrs(d, g.index) + ">" + decoration_svg(d, g, t) + "</g>", g.box);
+      add_back("<g " + (sample ? "class=\"dd-sample\"" : decoration_attrs(d, g.index)) + ">" +
+                   decoration_svg(d, g, t) + "</g>",
+               g.box);
     else if (g.connector.size() >= 2)
       connectors.push_back("<path class=\"dd-note-connector\" d=\"" + path_d(g.connector) + "\" fill=\"none\" stroke=\"" +
                            t.boundary + "\" stroke-width=\"1\" stroke-dasharray=\"4 3\"/>");
@@ -4626,7 +4686,37 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
   // A library kind's facts, asked for once a kind and only for its sets.
   std::map<std::string, std::vector<FactSpec>, std::less<>> kind_facts;
   const std::vector<FactSpec> no_facts;
-  for (const auto& declared : view.elements) {
+  // Frames go behind the nodes, so a node drawn before a frame and round it (a draw.io rectangle
+  // with a umlFrame stacked on it) would hide it from the front layer. Such a node goes into the
+  // back layer instead, in its place there, under the frame: draw.io's stacking for an import,
+  // and the same for a pinned frame written in the DSL. A frame is told by its drawn base, so one
+  // that a library kind draws as its own art is not one here.
+  std::vector<bool> under_frame(view.elements.size(), false);
+  if (std::ranges::find(drawn_bases, "frame") != drawn_bases.end()) {
+    std::vector<Box> later_frames;  // the frames after the element looked at, walking back
+    for (std::size_t i = view.elements.size(); i-- > 0;) {
+      const auto& e = view.elements[i];
+      const Box* b = geometry.nodes.find(e.id);
+      if (!b) continue;
+      if (drawn_bases[i] == "frame") {
+        if (const double* turn = geometry.rotations.find(e.id)) later_frames.push_back(rotated_bounds(*b, *turn));
+        else later_frames.push_back(*b);
+        continue;
+      }
+      // A set and an arc are drawn as lines round what they hold, a turned node is left as it is.
+      if (later_frames.empty() || drawn_bases[i] == "category" || drawn_bases[i] == "arc" || parents.count(e.id) ||
+          view.is_port(e.id) || geometry.row_tables.count(e.id) || geometry.rotations.find(e.id))
+        continue;
+      under_frame[i] = std::ranges::any_of(later_frames, [&](const Box& f) { return within(f, *b); });
+    }
+  }
+  // A node's drawing, in the front layer unless it goes under a frame.
+  auto add_node = [&](std::size_t i, std::string svg, const Box& b) {
+    if (under_frame[i]) add_back(std::move(svg), b);
+    else front.push_back(std::move(svg));
+  };
+  for (std::size_t index = 0; index < view.elements.size(); ++index) {
+    const Element& declared = view.elements[index];
     const Box* box = geometry.nodes.find(declared.id);
     if (!box) continue;
     Element element = declared;
@@ -4635,11 +4725,11 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
       library = &kind->second;
       if (kind->second.shape && !element.shape) element.shape = kind->second.shape;
       if (!declared.shape && !shows_name(element, &kind->second)) element.name.clear();
-      element = with_notation_name(std::move(element), library);
     }
+    if (!sample) name_as_notation(element, library);  // a legend's sample has no name or type of its own
     const Style rules = rules_for(element);
     const NodeStyle palette = theme_paint(element);
-    std::string attrs = "class=\"dd-node\" data-id=\"" + escape_xml(element.id) + "\"";
+    std::string attrs = sample ? "class=\"dd-sample\"" : "class=\"dd-node\" data-id=\"" + escape_xml(element.id) + "\"";
     // A turned node turns with its label, about the middle of its box.
     if (const double* turn = geometry.rotations.find(element.id); turn && !parents.count(element.id))
       attrs += " transform=\"rotate(" + num(*turn) + " " + num(box->x + box->width / 2) + " " +
@@ -4678,8 +4768,17 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
                      "</g>",
                  *box);
       } else {
+        // A kind with a drawing of its own draws it in the frame's corner (AWS's groups and a
+        // service with children, a Google Cloud product with children), unless its label goes
+        // inside the drawing or a style block gives the element a shape (resolve_view copies a
+        // style block's shape onto the element).
+        std::optional<ShapeArt> icon;
+        if (!declared.shape && library && library->drawing && !library->drawing->label_inside)
+          icon = draw_kind(*library->drawing, facts_of(declared), rules);
         add_back("<g " + attrs + ">" +
-                     boundary(element.name, stereotype(element), *box, t, "6 4", rules, [&] { return kids_of(element.id); }) + "</g>",
+                     boundary(element.name, stereotype(element), *box, t, "6 4", rules, [&] { return kids_of(element.id); },
+                              icon ? &*icon : nullptr) +
+                     (library ? c4_extras(declared, library->notation, *box, t) : std::string()) + "</g>",
                   *box);
       }
       continue;
@@ -4690,10 +4789,10 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
       continue;
     }
     if (const KindArt* kind = kind_art(element); draws_compartments(element, kind)) {
-      front.push_back("<g " + attrs + ">" +
+      add_node(index, "<g " + attrs + ">" +
                       class_box(element, kind, *box, t, rules, palette, notation_of(element, kind),
                                 kind_stereotype(element)) +
-                      "</g>");
+                      "</g>", *box);
       continue;
     }
     // A kind with a drawing of its own is drawn from it, by the element's facts and style: the
@@ -4711,8 +4810,9 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
       art = art_of(element, options.shapes);
     }
     if (art && art->body && !art->body->empty()) {
-      front.push_back("<g " + attrs + ">" + library_node(element, *box, *art, t, rules, palette) +
-                      (library ? bpmn_extras(declared, library->notation, *box, view, t) : std::string()) + "</g>");
+      add_node(index, "<g " + attrs + ">" + library_node(element, *box, *art, t, rules, palette) +
+                      (library ? bpmn_extras(declared, library->notation, *box, view, t) : std::string()) + "</g>",
+               *box);
       continue;
     }
     Paint p = element_paint(element, t, rules, &palette);
@@ -4720,7 +4820,7 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
     // Whether a person is a stick figure changes its size, so it is decided as layout measured it:
     // by the element's own style and its kind's look, not by style blocks, which measure cannot see.
     if (shape == "person" && !label_placement(element, shape, kind_look(element)).outside()) {
-      front.push_back("<g " + attrs + ">" + person_node(element, *box, p, t) + "</g>");
+      add_node(index, "<g " + attrs + ">" + person_node(element, *box, p, t) + "</g>", *box);
       continue;
     }
     if (shape == "frame") {
@@ -4734,12 +4834,12 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
       continue;
     }
     if (shape == "row") {
-      front.push_back("<g " + attrs + ">" + row_svg(element, *box, rules, palette) + "</g>");
+      add_node(index, "<g " + attrs + ">" + row_svg(element, *box, rules, palette) + "</g>", *box);
       continue;
     }
     if (shape == "category") {
       const std::vector<FactSpec>* specs = &no_facts;
-      if (options.kind_facts && element.kind.find('.') != std::string::npos) {
+      if (options.kind_facts && element.kind.find(':') != std::string::npos) {
         auto it = kind_facts.find(element.kind);
         if (it == kind_facts.end()) it = kind_facts.emplace(element.kind, options.kind_facts(element.kind)).first;
         specs = &it->second;
@@ -4757,10 +4857,32 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
         front.push_back("<g " + attrs + ">" + arc_node(*arc, p) + "</g>");
       continue;
     }
-    if (shape == "swimlane" && p.shape.size) {
-      // An empty draw.io swimlane (a column with no cards yet) is drawn as one that holds some.
-      front.push_back("<g " + attrs + ">" + styled_container(element, *box, t, rules, palette) +
-                      (library ? bpmn_extras(declared, library->notation, *box, view, t) : std::string()) + "</g>");
+    if (shape == "swimlane") {
+      // An empty swimlane (a lane or a column with nothing in it yet) has its name in its header
+      // band, as one that holds some does, not in the middle of the box; its classifiers and
+      // description, which nothing covers, go in the body. When the box is too short for the name
+      // turned up a left-hand header (a style block's horizontal=0, which measure cannot see), the
+      // name goes in a header at the top instead. A draw.io swimlane (one with a `size`) keeps the
+      // header its drawing gives it: its box is the drawing's, not one measure chose.
+      Element lane = element;
+      lane.shape = shape;
+      std::optional<bool> side_header;
+      if (p.shape.sideways && !p.shape.size && box->height < text_width(element.name, p.font_size) + 8)
+        side_header = false;
+      const bool sideways = p.shape.sideways && !side_header;
+      const double head = sideways ? std::min(p.shape.size.value_or(kSwimlaneSideHead), box->width)
+                                   : std::min(p.shape.size.value_or(26.0), box->height);
+      const Box body = sideways ? Box{box->x + head, box->y, box->width - head, box->height}
+                                : Box{box->x, box->y + head, box->width, box->height - head};
+      std::vector<Line> lines;
+      if (auto tech = tech_line(element)) lines.push_back({*tech, t.small_font_size, false});
+      append_description(lines, element, std::max(20.0, body.width - 10), t);
+      Paint q = p;
+      q.vertical_align = "top";
+      add_node(index, "<g " + attrs + ">" + styled_container(lane, *box, t, rules, palette, side_header) +
+                      (lines.empty() || body.width <= 0 || body.height <= 0 ? std::string() : text_block(lines, body, q, t)) +
+                      (library ? bpmn_extras(declared, library->notation, *box, view, t) : std::string()) + "</g>",
+               *box);
       continue;
     }
     if (shape == "lifeline") {
@@ -4778,15 +4900,19 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
       outline += shape_svg(shape, inner, replace_fill(paint, "fill=\"none\""), p.rounded, p.shape);
     }
     const std::string marks = declared.shape ? std::string() : uml_marks(n, *box, p.stroke, p.fill, t);
-    front.push_back("<g " + attrs + ">" + outline + marks +
+    add_node(index, "<g " + attrs + ">" + outline + marks +
                     node_label(element, *box, p, t, shape, true, uml_keyword_line(element, n, kind_stereotype(element))) +
-                    (library ? bpmn_extras(declared, library->notation, *box, view, t) : std::string()) + "</g>");
+                    (library ? bpmn_extras(declared, library->notation, *box, view, t) : std::string()) + "</g>", *box);
   }
   for (const auto& g : geometry.decorations) {
     if (g.index >= decorations.size()) continue;
     const Decoration& d = decorations[g.index];
-    if (d.kind != DecorationKind::Box)
-      front.push_back("<g " + decoration_attrs(d, g.index) + ">" + decoration_svg(d, g, t) + "</g>");
+    if (d.kind == DecorationKind::Legend)
+      front.push_back("<g " + decoration_attrs(d, g.index) + ">" + legend_svg(d, g.box, view, options, legend_markers) +
+                      "</g>");
+    else if (d.kind != DecorationKind::Box)
+      front.push_back("<g " + (sample ? "class=\"dd-sample\"" : decoration_attrs(d, g.index)) + ">" +
+                      decoration_svg(d, g, t) + "</g>");
   }
   place_filled_frames();
   Markers markers;
@@ -4810,14 +4936,14 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
   };
   // A BPMN activity: built on a task or a sub-process, or a call or choreography activity.
   auto is_activity = [&](const Element& e) {
-    static constexpr std::array<std::string_view, 4> kOthers{"bpmn.callactivity", "bpmn.choreographytask",
-                                                             "bpmn.subchoreography", "bpmn.callchoreography"};
+    static constexpr std::array<std::string_view, 4> kOthers{"bpmn:callactivity", "bpmn:choreographytask",
+                                                             "bpmn:subchoreography", "bpmn:callchoreography"};
     if (std::ranges::find(kOthers, std::string_view(notation(e))) != kOthers.end()) return true;
     auto it = kinds.find(e.kind);
     std::optional<KindArt> next;
     std::set<std::string, std::less<>> seen;  // a library loaded without validation may be cyclic
     for (const KindArt* k = it == kinds.end() ? nullptr : &it->second; k;) {
-      if (k->notation == "bpmn.task" || k->notation == "bpmn.subprocess") return true;
+      if (k->notation == "bpmn:task" || k->notation == "bpmn:subprocess") return true;
       if (!k->base || !options.kinds || !seen.insert(*k->base).second) break;
       next = options.kinds(*k->base);
       k = next ? &*next : nullptr;
@@ -4908,7 +5034,7 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
           it = line_notations.emplace(*r.kind, relationship_notation(r, view.kinds, view.libraries)).first;
         line_notation = &it->second;
       }
-      // The ends as the line's kind presets them under what the line says (`uml.composes`).
+      // The ends as the line's kind presets them under what the line says (`uml:composes`).
       const std::pair<RelationshipEnd, RelationshipEnd>* preset = nullptr;
       if (r.kind && options.relationship_ends) {
         auto found = end_presets.find(*r.kind);
@@ -4920,7 +5046,8 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
       if (preset) merged.emplace(end_over_preset(preset->first, r.source_end), end_over_preset(preset->second, r.target_end));
       const RelationshipEnd& source_end = merged ? merged->first : r.source_end;
       const RelationshipEnd& target_end = merged ? merged->second : r.target_end;
-      edges.push_back("<g class=\"dd-edge\" data-id=\"" + escape_xml(r.id) + "\">" +
+      edges.push_back((sample ? std::string("<g class=\"dd-sample\">")
+                              : "<g class=\"dd-edge\" data-id=\"" + escape_xml(r.id) + "\">") +
                       edge(r, route->points, route->label, t, markers, line_rules(r, source_end, target_end),
                            source_end, target_end, relationship_classifier_line(r, *line_notation),
                            line_mark(*line_notation), line_notation_for(r)) +
@@ -5012,12 +5139,20 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
       edges.push_back("<g class=\"dd-edge dd-connector\" data-id=\"" + escape_xml(r.id) + "\">" + svg + "</g>");
   }
 
-  std::string defs = "<defs>";
-  for (const auto& [_, def] : markers.items) defs += def;
-  defs += "</defs>";
-  std::vector<std::string> content{defs, "<rect class=\"dd-background\" x=\"" + num(min_x) + "\" y=\"" + num(min_y) +
-                                             "\" width=\"" + num(width) + "\" height=\"" + num(height) + "\" fill=\"" +
-                                             t.background + "\"/>"};
+  for (const auto& [id, def] : legend_markers) markers.add(id, [&def] { return def; });
+  std::vector<std::string> content;
+  if (sample) {
+    for (auto& item : markers.items)
+      if (std::ranges::none_of(*sample_markers, [&](const auto& m) { return m.first == item.first; }))
+        sample_markers->push_back(std::move(item));
+  } else {
+    std::string defs = "<defs>";
+    for (const auto& [_, def] : markers.items) defs += def;
+    defs += "</defs>";
+    content.push_back(std::move(defs));
+    content.push_back("<rect class=\"dd-background\" x=\"" + num(min_x) + "\" y=\"" + num(min_y) + "\" width=\"" +
+                      num(width) + "\" height=\"" + num(height) + "\" fill=\"" + t.background + "\"/>");
+  }
   for (auto& item : back) content.push_back(std::move(item.svg));
   content.insert(content.end(), connectors.begin(), connectors.end());
   content.insert(content.end(), edges.begin(), edges.end());
@@ -5031,6 +5166,17 @@ SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const 
     scene.content += content[i];
   }
   return scene;
+}
+
+}  // namespace
+
+SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const RenderOptions& options) {
+  return draw_scene(view, geometry, options, nullptr);
+}
+
+std::string render_samples(const ResolvedView& view, const Geometry& geometry, const RenderOptions& options,
+                           MarkerDefs& markers) {
+  return draw_scene(view, geometry, options, &markers).content;
 }
 
 std::string render_svg(const ResolvedView& view, const Geometry& geometry, const RenderOptions& options) {

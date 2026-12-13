@@ -26,6 +26,7 @@ have since been removed, and the C++ core carries the same decisions (see
 - [Node.js bindings](nodejs-bindings.md)
 - [One C++ core everywhere](one-c-core-everywhere.md)
 - [Rust bindings](rust-bindings.md)
+- [Releases are built in the public repository](releases-are-built-in-the-public-repository.md)
 - [Values in rendered SVG and the pages' script policy](values-in-rendered-svg-and-the-pages-script-policy.md)
 
 ## Language
@@ -33,14 +34,18 @@ have since been removed, and the C++ core carries the same decisions (see
 - [A database and a queue are kinds](a-database-and-a-queue-are-kinds.md)
 - [A decoration's look is a block](a-decorations-look-is-a-block.md)
 - [A kind's name is not an id](a-kinds-name-is-not-an-id.md)
+- [A library's name takes a colon](a-librarys-name-takes-a-colon.md)
 - [A line can be named where an element is](a-line-can-be-named-where-an-element-is.md)
 - [A line says what it means at each end](a-line-says-what-it-means-at-each-end.md)
 - [A port is a child of kind `port`](a-port-is-a-child-of-kind-port.md)
 - [A relationship kind's rule starts with `relationship`](a-relationship-kinds-rule-starts-with-relationship.md)
 - [A renamed word's old spelling is an error](a-renamed-words-old-spelling-is-an-error.md)
 - [A route names its line](a-route-names-its-line.md)
+- [A scenario can be drawn on the boxes](a-scenario-can-be-drawn-on-the-boxes.md)
 - [A theme's body is style rules](a-themes-body-is-style-rules.md)
 - [A view picks a library's notation](a-view-picks-a-librarys-notation.md)
+- [A view's legend is made from what it draws](a-views-legend-is-made-from-what-it-draws.md)
+- [An instance's lines are drawn, not written](an-instances-lines-are-drawn-not-written.md)
 - [Belonging to a group is `in`, and a swimlane group is a lane](belonging-to-a-group-is-in-and-a-swimlane-group-is-a-lane.md)
 - [Connectors are drawn by the view](connectors-are-drawn-by-the-view.md)
 - [DSL consistency fixes that break no file](dsl-consistency-fixes-that-break-no-file.md)
@@ -63,14 +68,19 @@ have since been removed, and the C++ core carries the same decisions (see
 - [A BPMN lane lists its flow nodes; it does not own them](a-bpmn-lane-lists-its-flow-nodes-it-does-not-own-them.md)
 - [A category set and an exclusive arc are shapes drawn from the lines `in` them](a-category-set-and-an-exclusive-arc-are-shapes-drawn-from-the-lines-in-them.md)
 - [A flowchart's loop and predefined process own their children](a-flowcharts-loop-and-predefined-process-own-their-children.md)
+- [A kind can draw its label under the name](a-kind-can-draw-its-label-under-the-name.md)
 - [A notation may draw the model's elements in other places](a-notation-may-draw-the-models-elements-in-other-places.md)
+- [draw.io stencils are not shipped](drawio-stencils-are-not-shipped.md)
 - [draw.io stencils as built-in libraries](drawio-stencils-as-built-in-libraries.md)
 - [ER entities are tables of their attributes](er-entities-are-tables-of-their-attributes.md)
 - [Kinds declare their compartments](kinds-declare-their-compartments.md)
 - [Libraries](libraries.md)
 - [Library kinds declare facts](library-kinds-declare-facts.md)
 - [One BPMN kind per BPMN element, its markers as facts](one-bpmn-kind-per-bpmn-element-its-markers-as-facts.md)
+- [The aws library ships AWS's icons](the-aws-library.md)
+- [The c4 library's kinds](the-c4-librarys-kinds.md)
 - [The flowchart library](the-flowchart-library.md)
+- [The gcp library ships Google's icons](the-gcp-library.md)
 - [The uml library covers UML's notation](the-uml-library-covers-umls-notation.md)
 - [UML and BPMN kinds are their libraries'](uml-and-bpmn-kinds-are-their-libraries.md)
 
@@ -80,9 +90,14 @@ have since been removed, and the C++ core carries the same decisions (see
 - [A draw.io flowchart imports as the flowchart library's kinds](a-drawio-flowchart-imports-as-the-flowchart-librarys-kinds.md)
 - [BPMN import and export](bpmn-import-and-export.md)
 - [draw.io import and export](drawio-import-and-export.md)
+- [draw.io's AWS shapes are read as the aws kinds](drawios-aws-shapes-are-read-as-the-aws-kinds.md)
+- [draw.io's C4 palette is read as the C4 kinds](drawios-c4-palette-is-read-as-the-c4-kinds.md)
 - [draw.io's Entity Relation palette is read as the er library](drawios-entity-relation-palette-is-read-as-the-er-library.md)
+- [draw.io's Google Cloud shapes are read as the gcp kinds](drawios-google-cloud-shapes-are-read-as-the-gcp-kinds.md)
 - [Imported draw.io kanban boards, labels and fixed ends](imported-drawio-kanban-boards-labels-and-fixed-ends.md)
 - [PlantUML import](plantuml-import.md)
+- [PlantUML's and Structurizr's AWS icons are the aws kinds](plantumls-and-structurizrs-aws-icons-are-the-aws-kinds.md)
+- [PlantUML's and Structurizr's Google Cloud icons are the gcp kinds](plantumls-and-structurizrs-google-cloud-icons-are-the-gcp-kinds.md)
 - [Structurizr import](structurizr-import.md)
 
 ## Layout and editing on the canvas
@@ -94,10 +109,19 @@ have since been removed, and the C++ core carries the same decisions (see
 
 ## Apps
 
+- [An element fact is picked from the elements](an-element-fact-is-picked-from-the-elements.md)
+- [AWS editor controls](aws-editor-controls.md)
+- [C4 editor controls](c4-editor-controls.md)
 - [draw.io editor for Confluence](drawio-editor-for-confluence.md)
 - [ER editor controls](er-editor-controls.md)
 - [Flowchart editor controls](flowchart-editor-controls.md)
+- [Google Cloud editor controls](google-cloud-editor-controls.md)
 - [Google Drive and OneDrive](google-drive-and-onedrive.md)
 - [The Steps panel edits a scenario line by line](the-steps-panel-edits-a-scenario-line-by-line.md)
+- [The web app's elements move to Lit](the-web-apps-elements-move-to-lit.md)
 - [UML editor controls](uml-editor-controls.md)
 - [Website and GitHub Pages](website-and-github-pages.md)
+
+## Testing
+
+- [End-to-end tests drive every app as a person does](end-to-end-tests-drive-every-app-as-a-person-does.md)

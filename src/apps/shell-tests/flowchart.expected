@@ -22,9 +22,9 @@ model {
   shop = system "Shop"
   db = database "Orders"
   user -> shop "browses"
-  comment1 = fc.comment "New comment"
-  comment1 -[fc.annotates]-> user
-  loop1 = fc.loop "New loop" {
+  comment1 = fc:comment "New comment"
+  comment1 -[fc:annotates]-> user
+  loop1 = fc:loop "New loop" {
     process1 = process "New process"
   }
 }

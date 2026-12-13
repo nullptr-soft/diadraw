@@ -21,5 +21,5 @@
   Shift or Command/Ctrl adds the band to the selection; a click on one of several selected
   boxes, without a drag, selects it alone.
 - **Every canvas.** The shared C++ canvas and the web canvas (`src/apps/web/src/canvas.ts`,
-  through the WebAssembly session's `move`) select and move several elements alike; WinUI lacks
-  Ctrl-A and the scripted test.
+  through the WebAssembly session's `move`) select and move several elements alike, and every
+  native app runs the scripted test.

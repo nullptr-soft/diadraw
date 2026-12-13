@@ -33,7 +33,7 @@ Compartment [@dynamicPrecedence=1] { kw<"compartment"> Name }
 StyleBlock { kw<"style"> StyleSelector StyleBody }
 
 // A kind, a library's kind or an element's id: which one is decided once the model is known.
-// After `relationship`, the name is a relationship kind (`style relationship uml.inherits`).
+// After `relationship`, the name is a relationship kind (`style relationship uml:inherits`).
 // syntax.cpp builds an ElementKind node here that takes any number of parts, as QualifiedName.
 StyleSelector { (Wildcard | kw<"relationship"> QualifiedName? | QualifiedName) Tag? | Tag }
 
@@ -126,12 +126,16 @@ Fact { Name (String | QualifiedName)? }
 
 Name { Identifier }
 
-// A built-in kind, or a library's kind through its alias (`acme.service`).
-ElementKind { Identifier ("." Identifier)? }
+// A built-in kind, or a library's kind through its alias (`acme:service`). A library's name is
+// written with no space around its `:`; syntax.cpp also reads the old dotted spelling
+// (`acme.service`) for lowering to report.
+ElementKind { Identifier (":" Identifier)? }
 
 Label { String }
 
-QualifiedName { Identifier ("." Identifier)* }
+// An element's id, `a.b.c`, or a library's name, `alias:name` (a kind, a shape, a theme or a
+// notation).
+QualifiedName { Identifier (":" Identifier | ("." Identifier)*) }
 
 // ---------------------------------------------------------------- views
 
@@ -141,7 +145,7 @@ ViewBody { "{" viewItem* "}" }
 
 viewItem { Include | Exclude | LayoutStmt | Pin | Align | Order | Route | Connector | Resize | Rotate | Autonumber | ThemeDecl | NotationDecl | decoration }
 
-// `notation er.chen`: draws that library's kinds the way the notation says.
+// `notation er:chen`: draws that library's kinds the way the notation says.
 NotationDecl [@dynamicPrecedence=1] { kw<"notation"> QualifiedName }
 
 Include [@dynamicPrecedence=1] { kw<"include"> selector+ }
@@ -205,7 +209,7 @@ Order [@dynamicPrecedence=1] { kw<"order"> QualifiedName QualifiedName+ }
 
 // ---------------------------------------------------------------- decorations
 
-decoration { ViewNote | ViewText | ViewBox }
+decoration { ViewNote | ViewText | ViewBox | ViewLegend }
 
 // The StyleProp (`style "…"`) is read only to report the StyleBody to write instead.
 ViewNote [@dynamicPrecedence=1] { kw<"note"> Name? Label decorationAnchor? StyleProp? StyleBody? }
@@ -215,6 +219,9 @@ ViewText [@dynamicPrecedence=1] { kw<"text"> Name? Label decorationAnchor? Style
 ViewBox [@dynamicPrecedence=1] {
   kw<"box"> Name? Label? (Around | kw<"at"> Coord Size) StyleProp? StyleBody?
 }
+
+// A legend has no text: it lists what the view draws.
+ViewLegend [@dynamicPrecedence=1] { kw<"legend"> Name? decorationAnchor? StyleProp? StyleBody? }
 
 decorationAnchor { Placement QualifiedName | kw<"at"> Coord Size? }
 
@@ -316,7 +323,7 @@ kw<term> { @extend[@name={term}]<Identifier, term> }
   Number { "-"? @digit+ ("." @digit+)? }
 
   "->" "-->" "<->" "->>" "-[" "<-[" "]->"
-  "{" "}" "=" "." "," "**" "*" "#" "[" "]"
+  "{" "}" "=" "." ":" "," "**" "*" "#" "[" "]"
 }
 
 @detectDelim

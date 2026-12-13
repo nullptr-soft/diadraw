@@ -4,6 +4,7 @@
 // in from assets/builtin/ (tools/gen/builtin_libraries.mjs). The full library module (manifests, resolver, lockfile)
 // builds on these.
 
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -17,27 +18,56 @@
 
 namespace dd::library {
 
-/// The built-in bundles, as JSON (an array of `LibraryBundle`).
-const Json& builtin_bundles();
+/// One of a built-in library's PlantUML include patterns: `format` is the mapping it is under
+/// (`plantuml-include` or `plantuml-local`), `pattern` its regular expression.
+struct BuiltinPattern {
+  std::string_view format;
+  std::string_view pattern;
+};
 
-/// The bundle named `name`, or nullptr.
-const Json* builtin_bundle(std::string_view name);
+/// A built-in library as the core knows it without parsing it.
+struct BuiltinLibraryInfo {
+  std::string_view name;
+  std::string_view version;
+  std::string_view description;
+  std::span<const BuiltinPattern> plantuml_patterns;
+};
+
+/// The built-in libraries, in name order, without parsing any: what lists of them, and the
+/// PlantUML importer's includes, need.
+[[nodiscard]] std::span<const BuiltinLibraryInfo> builtin_libraries();
+
+/// The built-in bundles, as JSON (an array of `LibraryBundle`). Parses every library, about 10 ms:
+/// for tests. Everything else reads builtin_libraries() and builtin_bundle() for the ones it needs.
+[[nodiscard]] const Json& builtin_bundles();
+
+/// The bundle named `name`, or nullptr. Each library is parsed the first time it is asked for,
+/// from any thread, so a document that uses none of a library's kinds never pays for it.
+[[nodiscard]] const Json* builtin_bundle(std::string_view name);
+
+/// The same bundle, shared, for a LibrarySource; null for no such library.
+[[nodiscard]] std::shared_ptr<const Json> builtin_bundle_shared(std::string_view name);
+
+/// Whether the built-in library `name` has been parsed in this process: for tests that check a
+/// path reads no library it does not need.
+[[nodiscard]] bool builtin_library_parsed(std::string_view name);
 
 /// What a library's manifest `bundle` says the kind (or, with `relationship`, the relationship
-/// kind) `id` it renamed is written as now, `${alias}` spelled as `alias`: `b.boundary trigger
+/// kind) `id` it renamed is written as now, `${alias}` spelled as `alias`: `b:boundary trigger
 /// timer` for bpmn's `intermediate_catch_event_timer` under `b`. Nullopt when it renamed none.
 /// With `kind_only`, the kind alone, for a place that takes no facts (a style selector, a view
-/// selector, a `kind` declaration): `b.catch`.
+/// selector, a `kind` declaration): `b:catch`.
 std::optional<std::string> renamed_spelling(const Json& bundle, bool relationship, std::string_view id,
                                             std::string_view alias, bool kind_only = false);
 
 /// What to write in place of a renamed kind `id` where only a kind can be written (`place`: "a
 /// style rule", "a kind declaration", "a view selector"): the kind, and, when the old name meant
 /// more, that the place cannot say it and what its elements write now. Nullopt when the library
-/// renamed none. `b.catch; a style rule takes no facts: its elements are now written b.catch
-/// trigger timer, or …`.
+/// renamed none. `b:catch; a style rule takes no facts: its elements are now written b:catch
+/// trigger timer, or …`. Where a tag can be written too (`tags`: a style rule, a view selector),
+/// an old name that meant a kind and a tag shows both: `person tag "external"`.
 std::optional<std::string> renamed_kind_only(const Json& bundle, std::string_view id, std::string_view alias,
-                                             std::string_view place);
+                                             std::string_view place, bool tags = false);
 
 /// Shape ids of a built-in library (empty when there is no such library).
 const std::set<std::string, std::less<>>& builtin_shape_ids(std::string_view name);
@@ -48,10 +78,12 @@ const std::set<std::string, std::less<>>& builtin_kind_ids(std::string_view name
 
 /// What a built-in library's element kind is called and whether its elements draw no name unless
 /// one is written, read as a document's libraries read them (KindArt's `label`, the id in title
-/// case without one, and `hide_name`); nullopt for no such kind. Add names a new element by it.
+/// case without one, `hide_name`, and `kind_label`, inherited from the library's kinds it is
+/// built on); nullopt for no such kind. Add names a new element by it.
 struct BuiltinKindName {
   std::string label;
   bool hide_name = false;
+  bool kind_label = false;  // its label is drawn under the name (kindLabel)
 };
 [[nodiscard]] std::optional<BuiltinKindName> builtin_kind_name(std::string_view name, std::string_view id);
 
@@ -117,8 +149,8 @@ bool is_uml_keyword_kind(std::string_view kind);
 [[nodiscard]] LibraryUse new_library_use(const Model& model, std::string_view name);
 
 /// What the shapes and kinds of the built-in libraries a document uses are built on, by the alias
-/// the document gives each: `bpmn.task` for `bpmn.usertask`, `person` for `c4.person_ext`,
-/// `process` for `fc.merge`. For code that has no resolved LibrarySet (the exporters, the DSL's
+/// the document gives each: `bpmn:task` for `bpmn:usertask`, `container` for `c4:browserapp`,
+/// `process` for `fc:merge`. For code that has no resolved LibrarySet (the exporters, the DSL's
 /// checks); a LibrarySet's kind_bases answers the same for these libraries and for the others. It
 /// knows their closed kinds too (`flowchart`'s `predefined`).
 KindBaseResolver builtin_kind_bases(const std::optional<std::vector<LibraryUse>>& uses);
@@ -132,7 +164,7 @@ std::optional<std::string_view> bpmn_definition_element(std::string_view trigger
 
 /// The built-in bpmn library's kind for a BPMN element type (`userTask` → `usertask`, both
 /// `dataObjectReference` and `dataObject` → `dataobject`), and the type a kind is written as. A
-/// sub-process triggered by an event is a `subProcess` and a bpmn.eventsubprocess, which the
+/// sub-process triggered by an event is a `subProcess` and a bpmn:eventsubprocess, which the
 /// type alone does not say.
 std::optional<std::string_view> bpmn_kind_for_type(std::string_view type);
 std::optional<std::string_view> bpmn_type_for_kind(std::string_view kind);

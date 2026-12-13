@@ -43,6 +43,9 @@ NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_s
   c.rerouted = [weak](const std::string& id, const std::vector<dd::Point>& points) {
     [weak.delegate canvas:weak didReroute:id points:points];
   };
+  c.reparented = [weak](const std::string& id, const std::string& parent, const dd::Box& box, bool freeform) {
+    [weak.delegate canvas:weak didReparent:id into:parent box:box freeform:freeform];
+  };
   c.connected = [weak](const std::string& a, const std::string& b) { [weak.delegate canvas:weak didConnect:a to:b]; };
   c.reconnected = [weak](const std::string& id, dd::editor::End end, const std::string& element) {
     [weak.delegate canvas:weak didReconnect:id end:end to:element];
@@ -270,39 +273,8 @@ NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_s
 
 // ── Scripted tests ──
 
-static NSPoint ns_point(dd::draw::Point p) { return NSMakePoint(p.x, p.y); }
-
-- (NSPoint)viewPointFor:(double)x y:(double)y {
-  return ns_point(_canvas.to_view(x, y));
-}
-
-- (CGFloat)unitsPerPoint {
-  return _canvas.units_per_pixel();
-}
-
-- (std::optional<NSPoint>)centerOf:(const std::string&)element {
-  auto p = _canvas.center_of(element);
-  return p ? std::optional(ns_point(*p)) : std::nullopt;
-}
-
-- (std::optional<NSPoint>)handlePoint {
-  auto p = _canvas.handle_point();
-  return p ? std::optional(ns_point(*p)) : std::nullopt;
-}
-
-- (std::optional<NSPoint>)endPoint:(dd::editor::End)end {
-  auto p = _canvas.end_point(end);
-  return p ? std::optional(ns_point(*p)) : std::nullopt;
-}
-
-- (std::optional<NSPoint>)resizePoint:(NSUInteger)corner {
-  auto points = _canvas.resize_points();
-  return corner < points.size() ? std::optional(ns_point(points[corner])) : std::nullopt;
-}
-
-- (std::optional<NSPoint>)labelPointOf:(const std::string&)relationship {
-  auto p = _canvas.label_point(relationship);
-  return p ? std::optional(ns_point(*p)) : std::nullopt;
+- (dd::canvas::Canvas&)core {
+  return _canvas;
 }
 
 - (BOOL)commitEditing:(NSString*)text {

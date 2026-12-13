@@ -1,0 +1,6 @@
+# Google Cloud kinds from Add: the gcp library's `use` comes with the first, a product is named
+# after it as written, and a boundary is added as one.
+add gcp:bigquery
+add gcp:cloudrun
+add gcp:region
+add gcp:nosuchkind

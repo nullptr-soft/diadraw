@@ -76,6 +76,7 @@ add_executable(diadraw_winui WIN32
   src/cloud_window.cpp
   src/text_folds.cpp
   src/inspector.cpp
+  src/style_panel.cpp
   src/field_controls.cpp
   app.manifest
   app.rc)
@@ -89,17 +90,12 @@ target_link_libraries(diadraw_winui PRIVATE diadraw diadraw_host diadraw_cloud d
   "${WASDK}/lib/win10-${ARCH}/Microsoft.WindowsAppRuntime.Bootstrap.lib"
   ole32 shell32 comdlg32)
 
-# Next to the executable: the bootstrapper, Win2D, and draw.io's stencil sets.
+# Next to the executable: the bootstrapper and Win2D.
 add_custom_command(TARGET diadraw_winui POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           "${WASDK}/runtimes/win-${ARCH}/native/Microsoft.WindowsAppRuntime.Bootstrap.dll"
           "${WIN2D}/runtimes/win-${ARCH}/native/Microsoft.Graphics.Canvas.dll"
           "$<TARGET_FILE_DIR:diadraw_winui>")
-set(DIADRAW_DRAWIO_SETS "${PROJECT_SOURCE_DIR}/assets/drawio")
-if(EXISTS "${DIADRAW_DRAWIO_SETS}/index.json.gz")
-  add_custom_command(TARGET diadraw_winui POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${DIADRAW_DRAWIO_SETS}" "$<TARGET_FILE_DIR:diadraw_winui>/drawio")
-endif()
 
 # Installed layout (the portable ZIP, and the MSIX's contents): everything in one folder.
 install(TARGETS diadraw_winui RUNTIME DESTINATION . COMPONENT app)
@@ -110,10 +106,6 @@ install(FILES
   "${PROJECT_SOURCE_DIR}/LICENSE"
   "${PROJECT_SOURCE_DIR}/docs/credits.md"
   DESTINATION . COMPONENT app)
-if(EXISTS "${DIADRAW_DRAWIO_SETS}/index.json.gz")
-  install(DIRECTORY "${DIADRAW_DRAWIO_SETS}/" DESTINATION drawio COMPONENT app)
-  install(FILES "${PROJECT_SOURCE_DIR}/assets/NOTICE" DESTINATION drawio COMPONENT app)
-endif()
 
 # The MSIX manifest, with the Windows App Runtime framework this build needs.
 set(DIADRAW_MSIX_PUBLISHER "CN=DiaDraw" CACHE STRING "MSIX publisher: the subject of the signing certificate")
@@ -137,10 +129,6 @@ if(DIADRAW_BUILD_TESTS)
   # Every script in shell-tests/, so a new one needs no line here.
   file(GLOB shell_tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../shell-tests/*.script")
   list(TRANSFORM shell_tests REPLACE "^.*/([^/]+)\\.script$" "\\1")
-  # Not run on Windows yet: styles and invalid-fields need the theme and styles panel
-  # (docs/backlog.md, "Theme and styles panel in the Windows (WinUI) app"); multi-select was
-  # never in the WinUI list.
-  list(REMOVE_ITEM shell_tests styles multi-select invalid-fields)
   foreach(name IN LISTS shell_tests)
     add_test(NAME winui_${name}
              COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File

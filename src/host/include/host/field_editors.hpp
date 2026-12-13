@@ -21,7 +21,7 @@ namespace dd::host {
 
 /// One entry of a picker.
 struct Choice {
-  /// What the field is set to: `container`, `cylinder`, `aws.lambda`.
+  /// What the field is set to: `container`, `cylinder`, `aws:lambda`.
   std::string value;
   /// What the picker shows; the value itself for built-in kinds and shapes.
   std::string label;
@@ -32,24 +32,24 @@ struct Choice {
 };
 
 struct FieldChoices {
-  /// The built-in kinds, then each library's kinds (`alias.kind`).
+  /// The built-in kinds, then each library's kinds (`alias:kind`).
   std::vector<Choice> kinds;
-  /// The base shapes, then each library's shapes (`alias.shape`).
+  /// The base shapes, then each library's shapes (`alias:shape`).
   std::vector<Choice> shapes;
   /// Every tag used on an element or a relationship, sorted, without repeats.
   std::vector<std::string> tags;
   /// Every classifier used on an element or a relationship, sorted, without repeats.
   std::vector<std::string> classifiers;
-  /// The themes a document can pick: the built-in ones, the libraries' (`alias.name`), then the
+  /// The themes a document can pick: the built-in ones, the libraries' (`alias:name`), then the
   /// ones the document declares (group `Declared`).
   std::vector<Choice> themes;
-  /// The kinds a relationship can have: `async`, each library's (`alias.kind`), the document's
+  /// The kinds a relationship can have: `async`, each library's (`alias:kind`), the document's
   /// relationship kinds (group `Declared`) and others relationships use (group `Used`).
   std::vector<Choice> relationship_kinds;
-  /// The notations a view can pick: each library's (`alias.name`, labelled by its label).
+  /// The notations a view can pick: each library's (`alias:name`, labelled by its label).
   std::vector<Choice> notations;
   /// The multiplicities a line's ends offer, by its kind: those its library draws in their own way
-  /// (its manifest's `endArrows`: `1`, `0..1`, `1..*`, `0..*`, `*`, `N` and `M` for `er.relates`, each
+  /// (its manifest's `endArrows`: `1`, `0..1`, `1..*`, `0..*`, `*`, `N` and `M` for `er:relates`, each
   /// a crow's foot), for a library's kind and a declared kind standing for one. Other kinds offer none.
   std::vector<std::pair<std::string, std::vector<Choice>>> end_multiplicities;
 };
@@ -78,7 +78,7 @@ std::string join_tags(const std::vector<std::string>& tags);
 /// nothing (empty), `navigable` or `not navigable`.
 [[nodiscard]] const std::vector<Choice>& navigable_choices();
 /// What an end's Aggregation pop-up offers: unsaid (empty), `shared` or `composite`. Unsaid is
-/// the kind's preset, if any (`uml.composes`'s composite source), else none.
+/// the kind's preset, if any (`uml:composes`'s composite source), else none.
 [[nodiscard]] const std::vector<Choice>& aggregation_choices();
 /// What an end's Owned pop-up offers: unsaid (empty) or `owned`.
 [[nodiscard]] const std::vector<Choice>& owned_choices();
@@ -86,6 +86,29 @@ std::string join_tags(const std::vector<std::string>& tags);
 /// take the two as parallel lists.
 [[nodiscard]] std::vector<std::string> choice_values(const std::vector<Choice>& choices);
 [[nodiscard]] std::vector<std::string> choice_labels(const std::vector<Choice>& choices);
+
+// ── Element facts ────────────────────────────────────────────────────────────────────────────
+
+/// A picker for a fact that names an element (a c4 instance's `of`), under the Facts field: it
+/// sets that fact's line in the field (facts_field_value, with_fact) and offers the elements the fact
+/// may name.
+struct FactPicker {
+  std::string fact;
+  /// What the fact says, from its kind's manifest, for a tooltip.
+  std::string description;
+  /// An element's full id and what the picker shows for it (library::ElementFactChoices). The
+  /// first entry, empty, leaves the fact unsaid.
+  std::vector<Choice> choices;
+  bool operator==(const FactPicker&) const = default;
+};
+
+/// The value a Facts field gives `fact` (`api` for the line `of api`), trimmed; empty when no
+/// line says it.
+[[nodiscard]] std::string facts_field_value(std::string_view facts, std::string_view fact);
+/// The Facts field with `fact` set to `value`: its first line replaced in place, or a line added
+/// at the end; with an empty `value` its lines are removed. Other lines stay as written; blank
+/// lines go.
+[[nodiscard]] std::string with_fact(std::string_view facts, std::string_view fact, std::string_view value);
 
 // ── Properties ───────────────────────────────────────────────────────────────────────────────
 

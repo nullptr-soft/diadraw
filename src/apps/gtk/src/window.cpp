@@ -2,11 +2,16 @@
 
 #include <algorithm>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <sstream>
 
+#include "automation.hpp"
+#include "diadraw/canvas/script.hpp"
 #include "diadraw/dsl/highlight.hpp"
+#include "host/automation_ids.hpp"
 #include "host/examples.hpp"
+#include "host/help_pages.hpp"
 #include "host/settings.hpp"
 
 namespace dd::gtk {
@@ -177,6 +182,14 @@ void DocumentWindow::build() {
   }
   text_menu->append_submenu("Wrap Properties", wraps);
   menu->append_section(text_menu);
+  // Help's pages on the website (host/help_pages.hpp), then the canvas's keys, then feedback.
+  auto pages = Gio::Menu::create();
+  for (const auto& page : dd::host::kHelpPages) {
+    auto entry = Gio::MenuItem::create(std::string(page.title), "");
+    entry->set_action_and_target("app.help-page", Glib::Variant<Glib::ustring>::create(std::string(page.id)));
+    pages->append_item(entry);
+  }
+  menu->append_section(pages);
   auto help = Gio::Menu::create();
   help->append("Mouse and Keyboard", "app.help");
   help->append("Report a Bug…", "app.report-bug");
@@ -439,6 +452,17 @@ void DocumentWindow::build() {
   status_.set_margin_bottom(4);
   status_.add_css_class("caption");
 
+  // The ids the end-to-end tests find these by (host/automation_ids.hpp).
+  namespace ids = dd::host::automation_id;
+  set_automation_id(*canvas_scroll, ids::kCanvas);  // what is in sight of it
+  set_automation_id(text_, ids::kTextPane);
+  set_automation_id(status_, ids::kStatus);
+  set_automation_id(views_, ids::kViews);
+  set_automation_id(add_button_, ids::kAdd);
+  set_automation_id(inspector_, ids::kInspector);
+  set_automation_id(style_panel_, ids::kStyles);
+  set_automation_id(steps_, ids::kSteps);
+
   auto box = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL);
   box->append(*paned);
   box->append(status_);
@@ -479,6 +503,16 @@ void DocumentWindow::build() {
     // The line stays selected under its new id (a derived id follows its endpoints).
     if (!after.empty()) {
       canvas_.canvas().set_selection({{}, {after}});
+      canvas_.redraw();
+      inspect();
+    }
+  };
+  c.reparented = [this](const std::string& id, const std::string& parent, const dd::Box& box, bool freeform) {
+    std::string after, before = doc_->text();
+    apply(doc_->reparent(id, parent, box, freeform, &after), before);
+    // The element stays selected under its new id (`edge.web` for `shop.web` moved into `edge`).
+    if (!after.empty()) {
+      canvas_.canvas().set_selection({{after}, {}});
       canvas_.redraw();
       inspect();
     }
@@ -1010,291 +1044,150 @@ void DocumentWindow::give_focus_to_canvas(Gtk::Widget& leaving) {
 
 // ── Scripted tests ──
 
-std::string DocumentWindow::run_script(const std::string& script) {
-  std::ostringstream log;
-  sync_from_text();
-  canvas_.scripted = true;
-  std::istringstream lines(script);
-  std::string raw;
-  while (std::getline(lines, raw)) {
-    std::istringstream words(raw);
-    std::vector<std::string> w;
-    for (std::string word; words >> word;) w.push_back(word);
-    if (w.empty() || w[0][0] == '#') continue;
-    auto rest = [&](std::size_t from) {
-      std::string out;
-      for (std::size_t i = from; i < w.size(); ++i) out += (i > from ? " " : "") + w[i];
-      return out;
-    };
-    auto& c = canvas_.canvas();
-    auto click = [&](dd::draw::Point p, int clicks = 1) {
-      canvas_.press(p.x, p.y, clicks, {});
-      if (clicks == 1) canvas_.release(p.x, p.y, {});
-    };
-    auto drag = [&](dd::draw::Point a, dd::draw::Point b, dd::canvas::Modifiers m) {
-      canvas_.press(a.x, a.y, 1, m);
-      for (int i = 1; i <= 5; ++i) canvas_.drag_to(a.x + (b.x - a.x) * i / 5, a.y + (b.y - a.y) * i / 5, m);
-      canvas_.release(b.x, b.y, m);
-    };
-    const std::string& cmd = w[0];
-    bool ok = true;
-    if (cmd == "view" && w.size() > 1) {
-      doc_->choose_view(w[1]);
-      refresh();
-    } else if (cmd == "select" && w.size() > 1) {
-      // An element by its id, or a relationship (clicked on the middle of its line).
-      auto p = c.center_of(w[1]);
-      if (!p) p = c.label_point(w[1]);
-      if ((ok = p.has_value())) click(*p);
-    } else if (cmd == "resize" && w.size() > 3) {
-      // resize <id> <dx> <dy>: select it and drag its bottom-right corner, in diagram units.
-      auto p = c.center_of(w[1]);
-      if ((ok = p.has_value())) {
-        click(*p);
-        auto corners = c.resize_points();
-        if ((ok = corners.size() > 2)) {
-          double scale = 1 / c.units_per_pixel();
-          dd::draw::Point a = corners[2];
-          drag(a, {a.x + std::stod(w[2]) * scale, a.y + std::stod(w[3]) * scale}, {});
-        }
-      }
-    } else if (cmd == "fit" && w.size() > 1) {
-      // fit <id>: select it and double-click its top-left resize corner, as the toolkit reports
-      // a double-click: two single clicks, then the double-click.
-      auto p = c.center_of(w[1]);
-      if ((ok = p.has_value())) {
-        click(*p);
-        auto corners = c.resize_points();
-        if ((ok = !corners.empty())) {
-          click(corners[0]);
-          click(corners[0]);
-          click(corners[0], 2);
-        }
-      }
-    } else if (cmd == "drag" && w.size() > 3) {
-      auto p = c.center_of(w[1]);
-      if ((ok = p.has_value())) {
-        double scale = 1 / c.units_per_pixel();
-        drag(*p, {p->x + std::stod(w[2]) * scale, p->y + std::stod(w[3]) * scale}, {false, w.size() > 4});
-      }
-    } else if (cmd == "connect" && w.size() > 2) {
-      auto a = c.center_of(w[1]);
-      if ((ok = a.has_value())) {
-        click(*a);
-        auto h = c.handle_point();
-        auto b = c.center_of(w[2]);
-        if ((ok = h && b)) drag(*h, *b, {});
-      }
-    } else if (cmd == "reconnect" && w.size() > 3) {
-      // reconnect <relationship> source|target <element>: select the line, drag that end.
-      auto l = c.label_point(w[1]);
-      auto end = w[2] == "source" ? dd::editor::End::Source : dd::editor::End::Target;
-      if ((ok = l.has_value() && (w[2] == "source" || w[2] == "target"))) {
-        click(*l);
-        auto a = c.end_point(end);
-        auto b = c.center_of(w[3]);
-        if ((ok = a && b)) drag(*a, *b, {});
-      }
-    } else if ((cmd == "rename" || cmd == "relabel") && w.size() > 1) {
-      auto p = cmd == "rename" ? c.center_of(w[1]) : c.label_point(w[1]);
-      if ((ok = p.has_value())) {
-        click(*p, 2);
-        ok = canvas_.commit_editing(rest(2));
-      }
-    } else if (cmd == "add-select" && w.size() > 1) {
-      // add-select <id>: Ctrl-click, adding an element or relationship to the selection (or taking it out)
-      auto p = c.center_of(w[1]);
-      if (!p) p = c.label_point(w[1]);
-      if ((ok = p.has_value())) {
-        canvas_.press(p->x, p->y, 1, {.toggle = true});
-        canvas_.release(p->x, p->y, {.toggle = true});
-      }
-    } else if (cmd == "band" && w.size() > 4) {
-      // band <x1> <y1> <x2> <y2> [shift]: drags a selection band between two points in diagram units
-      auto a = c.to_view(std::stod(w[1]), std::stod(w[2]));
-      auto b = c.to_view(std::stod(w[3]), std::stod(w[4]));
-      drag(a, b, {.shift = w.size() > 5});
-    } else if (cmd == "select-all") {
-      if (c.select_all()) canvas_.redraw();
-    } else if (cmd == "delete-selection") {
-      canvas_.delete_selection();
-    } else if (cmd == "selection") {
-      // selection: logs what is selected
-      log << "selected:";
-      for (const auto& id : c.selection().elements) log << " " << id;
-      for (const auto& id : c.selection().relationships) log << " " << id;
-      log << "\n";
-    } else if (cmd == "delete" && w.size() > 1) {
-      auto p = c.center_of(w[1]);
-      if ((ok = p.has_value())) {
-        click(*p);
-        canvas_.delete_selection();
-      }
-    } else if (cmd == "set" && w.size() > 1) {
-      // set <field> <value…>: types into the inspector of the selected element or relationship, or
-      // into the theme and styles panel when nothing is selected; `\n` is a new line.
-      std::string value = rest(2);
-      for (std::size_t at; (at = value.find("\\n")) != std::string::npos;) value.replace(at, 2, "\n");
-      ok = inspector_.get_visible() ? inspector_.set_field(w[1], value) : style_panel_.set_field(w[1], value);
-    } else if (cmd == "enter" && w.size() > 1) {
-      // enter <field> <value…>: types into an inspector field without committing it
-      ok = inspector_.type_field(w[1], rest(2));
-    } else if (cmd == "invalid") {
-      // invalid: logs the inspector fields outlined as invalid, with why
-      log << "invalid:";
-      for (const auto& p : inspector_.invalid_fields()) log << " " << p.field;
-      log << "\n";
-      for (const auto& p : inspector_.invalid_fields()) log << "  " << p.field << ": " << p.message << "\n";
-    } else if (cmd == "notation") {
-      // notation [<alias.name>]: picks the current view's notation in the theme and styles panel
-      // (none: the libraries' own drawing), as the person does.
-      c.set_selection({});
-      canvas_.redraw();
-      inspect();
-      ok = style_panel_.set_field("view-notation", rest(1));
-    } else if (cmd == "styles") {
-      // styles: clears the selection, so the panel shows the document's theme and styles.
-      c.set_selection({});
-      canvas_.redraw();
-      inspect();
-    } else if (cmd == "grid" && w.size() > 1) {
-      // grid <step>: shows the grid with that step in diagram units (0 hides it)
-      c.set_grid(std::stod(w[1]));
-      grid_action_->change_state(c.grid() > 0);  // keeps Show Grid's check mark and next toggle right
-      canvas_.redraw();
-    } else if (cmd == "add" && w.size() > 1) {
-      // add <kind>: adds an element of that kind, as clicking it in the Add panel does (`process`, `flowchart:loop`)
-      ok = dd::host::is_add_choice(w[1]);
-      if (ok) add_element(w[1]);
-    } else if (cmd == "add-port" && w.size() > 1) {
-      // add-port <element>: Edit > Add Port on that element
-      ok = add_port(w[1]);
-    } else if (cmd == "connectors" && w.size() > 1) {
-      // connectors <relationship> [label]: Edit > Draw as Connectors… with that label, or with
-      // the one the dialog suggests
-      auto label = w.size() > 2 ? rest(2) : doc_->suggested_connector_label(w[1]);
-      std::string before = doc_->text();
-      set_connector(w[1], label);
-      ok = doc_->text() != before;
-    } else if (cmd == "draw-line" && w.size() > 1) {
-      // draw-line <relationship>: Edit > Draw as Line
-      std::string before = doc_->text();
-      set_connector(w[1], std::nullopt);
-      ok = doc_->text() != before;
-    } else if (cmd == "open-inside" && w.size() > 1) {
-      // open-inside <element>: View > Open Inside on that element
-      open_inside(w[1]);
-    } else if (cmd == "new-view" && w.size() > 1) {
-      new_view(w[1]);
-    } else if ((cmd == "rename-at" || cmd == "rename-selected") && w.size() > 1) {
-      // rename-at <name>: Rename Element… in the text, on the element named at the cursor;
-      // rename-selected <name>: on the canvas, on the one selected element
-      auto element = cmd == "rename-at" ? doc_->element_at(cursor_byte())
-                                        : doc_->element_to_rename(canvas_.canvas().selection(), false,
-                                                                  dd::host::Document::kNoCaret);
-      if ((ok = element.has_value())) rename_element(*element, rest(1));
-    } else if (cmd == "rename-view" && w.size() > 1) {
-      rename_view(w[1]);
-    } else if (cmd == "remove-view") {
-      remove_view();
-    } else if (cmd == "clear-canvas") {
-      clear_canvas();
-    } else if (cmd == "indent" && w.size() > 1) {
-      // indent <size>: chooses Indent Size for this run (the settings file stays as it is)
-      kept_indent_ = std::stoi(w[1]);
-      sync_indent_size();
-    } else if (cmd == "wrap" && w.size() > 1) {
-      // wrap <never|80|100|120|always>: chooses Wrap Properties for this run (the settings file
-      // stays as it is)
-      if (const dd::host::WrapChoice* choice = dd::host::find_wrap(w[1])) {
-        kept_wrap_ = choice;
-        sync_wrap();
-      } else {
-        ok = false;
-      }
-    } else if (cmd == "format") {
-      format_text();
-    } else if (cmd == "fold" && w.size() > 1) {
-      // fold <line>: clicks the fold marker on that line (1-based), folding or unfolding its block
-      ok = folds_->toggle(std::stoi(w[1]) - 1);
-    } else if (cmd == "folds") {
-      // folds: logs the lines with a fold marker, the folded ones marked with *
-      log << "folds:";
-      for (const auto& m : folds_->markers()) log << " " << m.line + 1 << (m.folded ? "*" : "");
-      log << "\n";
-    } else if (cmd == "steps") {
-      // steps: logs the scenario's rows, indented, the selected one marked with *, and the last
-      // edit's error
-      log << "steps:\n";
-      for (std::size_t i = 0; i < steps_.rows().size(); ++i) {
-        const auto& r = steps_.rows()[i];
-        log << "  " << (steps_.selected() == i ? "*" : " ") << std::string(static_cast<std::size_t>(r.depth) * 2, ' ')
-            << r.text << "\n";
-      }
-      if (!steps_.error().empty()) log << "  error: " << steps_.error() << "\n";
-    } else if (cmd == "add-step" && w.size() > 1) {
-      // add-step <label…>: chooses that template from the steps panel's Add menu
-      ok = steps_.add(rest(1));
-    } else if (cmd == "select-step" && w.size() > 1) {
-      // select-step <n>: clicks row n (1-based)
-      std::size_t n = std::stoul(w[1]);
-      if ((ok = n >= 1 && n <= steps_.rows().size())) steps_.select(n - 1);
-    } else if (cmd == "edit-step" && w.size() > 2) {
-      // edit-step <n> <text…>: types into row n (1-based) and presses Enter
-      std::size_t n = std::stoul(w[1]);
-      ok = n >= 1 && steps_.type_row(n - 1, rest(2));
-    } else if (cmd == "step-up" || cmd == "step-down" || cmd == "remove-step") {
-      ok = steps_.press(cmd == "step-up" ? "up" : cmd == "step-down" ? "down" : "remove");
-    } else if (cmd == "views") {
-      // views: logs the views, the one on the canvas marked with *
-      log << "views:";
-      for (const auto& id : doc_->views()) log << " " << id << (id == doc_->view() ? "*" : "");
-      log << "\n";
-    } else if (cmd == "text-pane") {
-      // text-pane: View > Show Text Pane, which shows or hides it
-      show_text_pane(!text_scroll_->get_visible());
-    } else if (cmd == "properties-panel") {
-      show_properties_panel(!inspector_scroll_.get_visible());
-    } else if (cmd == "panels") {
-      // panels: logs the side panels in sight
-      // (and whether the menu's check marks say otherwise)
-      bool text_checked = false;
-      bool properties_checked = false;
-      text_pane_action_->get_state(text_checked);
-      properties_action_->get_state(properties_checked);
-      log << "panels:" << (text_scroll_->get_visible() ? " text" : "")
-          << (inspector_scroll_.get_visible() ? " properties" : "")
-          << (text_scroll_->get_visible() || inspector_scroll_.get_visible() ? "" : " none")
-          << (text_checked == text_scroll_->get_visible() && properties_checked == inspector_scroll_.get_visible()
-                  ? ""
-                  : " (the menu differs)")
-          << "\n";
-    } else if (cmd == "undo") {
-      undo();
-    } else if (cmd == "redo") {
-      redo();
-    } else if (cmd == "type" && w.size() > 1) {
-      // Appends a line at the end of the text, as typing would.
-      buffer_->begin_user_action();
-      auto end = buffer_->end();
-      buffer_->insert(end, rest(1) + "\n");
-      buffer_->end_user_action();
-      sync_from_text();
-    } else if (cmd == "caret" && w.size() > 2) {
-      auto line = buffer_->get_iter_at_line(std::stoi(w[1]) - 1);
-      line.forward_chars(std::stoi(w[2]) - 1);
-      buffer_->place_cursor(line);
-      text_.grab_focus();
-    } else {
-      ok = false;
-    }
-    log << (ok ? "ok   " : "FAIL ") << raw << "\n";
+/// The window as the shared script interpreter (diadraw/canvas/script.hpp) drives it.
+class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
+ public:
+  explicit WindowScriptShell(DocumentWindow& w) : w_(w) {}
+
+  dd::canvas::Canvas& canvas() override { return w_.canvas_.canvas(); }
+  std::vector<std::string> views() override { return w_.doc_->views(); }
+  std::string current_view() override { return w_.doc_->view(); }
+  void choose_view(const std::string& id) override {
+    w_.doc_->choose_view(id);
+    w_.refresh();
   }
-  canvas_.scripted = false;
+  void redraw() override { w_.canvas_.redraw(); }
+  void inspect() override { w_.inspect(); }
+
+  void press(dd::draw::Point at, int clicks, dd::canvas::Modifiers modifiers) override {
+    w_.canvas_.press(at.x, at.y, clicks, modifiers);
+  }
+  void drag_to(dd::draw::Point at, dd::canvas::Modifiers modifiers) override {
+    w_.canvas_.drag_to(at.x, at.y, modifiers);
+  }
+  void release(dd::draw::Point at, dd::canvas::Modifiers modifiers) override {
+    w_.canvas_.release(at.x, at.y, modifiers);
+  }
+  bool commit_editing(const std::string& text) override { return w_.canvas_.commit_editing(text); }
+  void select_all() override {
+    if (canvas().select_all()) w_.canvas_.redraw();
+  }
+  void delete_selection() override { w_.canvas_.delete_selection(); }
+  void set_grid(double step) override {
+    canvas().set_grid(step);
+    w_.grid_action_->change_state(canvas().grid() > 0);  // keeps Show Grid's check mark and next toggle right
+    w_.canvas_.redraw();
+  }
+
+  void undo() override { w_.undo(); }
+  void redo() override { w_.redo(); }
+  bool add_element(const std::string& kind) override {
+    if (!dd::host::is_add_choice(kind)) return false;
+    w_.add_element(kind);
+    return true;
+  }
+  bool add_port(const std::string& element) override { return w_.add_port(element); }
+  std::string suggested_connector_label(const std::string& relationship) override {
+    return w_.doc_->suggested_connector_label(relationship);
+  }
+  void set_connector(const std::string& relationship, const std::optional<std::string>& label) override {
+    w_.set_connector(relationship, label);
+  }
+  void open_inside(const std::string& element) override { w_.open_inside(element); }
+  void new_view(const std::string& name) override { w_.new_view(name); }
+  void rename_view(const std::string& name) override { w_.rename_view(name); }
+  void remove_view() override { w_.remove_view(); }
+  void clear_canvas() override { w_.clear_canvas(); }
+  std::optional<std::string> element_at_caret() override { return w_.doc_->element_at(w_.cursor_byte()); }
+  std::optional<std::string> selected_element_to_rename() override {
+    return w_.doc_->element_to_rename(canvas().selection(), false, dd::host::Document::kNoCaret);
+  }
+  void rename_element(const std::string& element, const std::string& name) override {
+    w_.rename_element(element, name);
+  }
+  void format_text() override { w_.format_text(); }
+  bool set_indent(int size) override {
+    if (std::ranges::find(dd::host::kIndentSizes, size) == std::end(dd::host::kIndentSizes)) return false;
+    w_.kept_indent_ = size;  // for this run: the settings file stays as it is
+    w_.sync_indent_size();
+    return true;
+  }
+  bool set_wrap(const std::string& choice) override {
+    const dd::host::WrapChoice* wrap = dd::host::find_wrap(choice);
+    if (!wrap) return false;
+    w_.kept_wrap_ = wrap;  // for this run, as the indent size
+    w_.sync_wrap();
+    return true;
+  }
+
+  bool type_line(const std::string& line) override {
+    w_.buffer_->begin_user_action();
+    w_.buffer_->insert(w_.buffer_->end(), line + "\n");
+    w_.buffer_->end_user_action();
+    w_.sync_from_text();
+    return true;
+  }
+  void place_caret(int line, int column) override {
+    auto at = w_.buffer_->get_iter_at_line(line - 1);
+    at.forward_chars(column - 1);
+    w_.buffer_->place_cursor(at);
+    w_.text_.grab_focus();
+  }
+  std::vector<dd::canvas::FoldMarker> folds() override {
+    std::vector<dd::canvas::FoldMarker> out;
+    for (const auto& m : w_.folds_->markers()) out.push_back({m.line, m.folded});
+    return out;
+  }
+  bool toggle_fold(int line) override { return w_.folds_->toggle(line); }
+
+  bool inspecting() override { return w_.inspector_.get_visible(); }
+  bool set_inspector_field(const std::string& field, const std::string& value) override {
+    return w_.inspector_.set_field(field, value);
+  }
+  bool type_inspector_field(const std::string& field, const std::string& value) override {
+    return w_.inspector_.type_field(field, value);
+  }
+  std::vector<dd::editor::FieldProblem> invalid_fields() override { return w_.inspector_.invalid_fields(); }
+  bool set_style_field(const std::string& field, const std::string& value) override {
+    return w_.style_panel_.set_field(field, value);
+  }
+
+  std::vector<dd::editor::StepRow> step_rows() override { return w_.steps_.rows(); }
+  std::optional<std::size_t> selected_step() override { return w_.steps_.selected(); }
+  std::string step_error() override { return w_.steps_.error(); }
+  bool add_step(const std::string& label) override { return w_.steps_.add(label); }
+  void select_step(std::size_t row) override { w_.steps_.select(row); }
+  bool type_step(std::size_t row, const std::string& text) override { return w_.steps_.type_row(row, text); }
+  bool press_step_button(const std::string& button) override { return w_.steps_.press(button); }
+
+  void toggle_text_pane() override { w_.show_text_pane(!w_.text_scroll_->get_visible()); }
+  void toggle_properties_panel() override { w_.show_properties_panel(!w_.inspector_scroll_.get_visible()); }
+  bool text_pane_shown() override { return w_.text_scroll_->get_visible(); }
+  bool properties_panel_shown() override { return w_.inspector_scroll_.get_visible(); }
+  bool panel_checks_agree() override {
+    bool text_checked = false;
+    bool properties_checked = false;
+    w_.text_pane_action_->get_state(text_checked);
+    w_.properties_action_->get_state(properties_checked);
+    return text_checked == text_pane_shown() && properties_checked == properties_panel_shown();
+  }
+
   // raw(): streaming a Glib::ustring converts it to the locale's charset, which throws on any
   // non-ASCII text under the C locale (as on CI); the log is UTF-8 like the expected files.
-  log << "--- text\n" << buffer_->get_text(true).raw() << "--- status\n" << status_.get_text().raw() << "\n";
-  return log.str();
+  std::string text() override { return w_.buffer_->get_text(true).raw(); }
+  std::string status() override { return w_.status_.get_text().raw(); }
+
+ private:
+  DocumentWindow& w_;
+};
+
+std::string DocumentWindow::run_script(const std::string& script) {
+  sync_from_text();
+  canvas_.scripted = true;
+  WindowScriptShell shell(*this);
+  std::string log = dd::canvas::run_script(shell, script);
+  canvas_.scripted = false;
+  return log;
 }
 
 }  // namespace dd::gtk

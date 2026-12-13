@@ -184,8 +184,10 @@ inline Geometry layout_with_libraries(const Model& model, std::string_view view_
   return ok(layout(view, create_measure(default_theme(), art.shapes, art.kinds)));
 }
 
-/// One view rendered as a host draws it, with `library_art` drawn in the view's notation.
-inline std::string render_with_art(const Model& model, std::string_view view_id, const LibraryArt& library_art) {
+/// One view rendered as a host draws it, with `library_art` drawn in the view's notation, and
+/// `themes` (a library set's theme_resolver) for the themes the view names.
+inline std::string render_with_art(const Model& model, std::string_view view_id, const LibraryArt& library_art,
+                                   const ThemeResolver& themes = {}) {
   auto view = ok(resolve_view(model, view_id, kind_bases(library_art.kinds)));
   LibraryArt art = notation_art(library_art, view.view.notation);
   draw_in_notation(view, art);
@@ -197,6 +199,7 @@ inline std::string render_with_art(const Model& model, std::string_view view_id,
   options.line_notations = art.line_notations;
   options.kind_facts = art.kind_facts;
   options.relationship_ends = art.relationship_ends;
+  options.themes = themes;
   return render_svg(view, geometry, options);
 }
 
@@ -207,9 +210,24 @@ inline std::vector<std::string> issue_lines(const std::vector<library::ManifestI
   return out;
 }
 
-/// One view rendered as a host draws it, with the built-in libraries the model uses.
-inline std::string render_with_libraries(const Model& model, std::string_view view_id) {
-  return render_with_art(model, view_id, builtin_art(model));
+/// The built-in library `name` as `use "name@^1" as alias` resolves it.
+inline library::LibrarySet builtin_set(const std::string& name, const std::string& alias) {
+  return library::resolve_uses({{name, "^1", alias}}, {library::builtin_source()}).set;
+}
+
+/// The model's references `set` does not know, as `E id: message` and `W id: message` lines.
+inline std::vector<std::string> unknown_reference_lines(const Model& model, const library::LibrarySet& set) {
+  std::vector<std::string> out;
+  for (const auto& u : library::unknown_references(model, set))
+    out.push_back((u.error ? "E " : "W ") + u.element + ": " + u.message());
+  return out;
+}
+
+/// One view rendered as a host draws it, with the built-in libraries the model uses (and `themes`,
+/// as render_with_art takes them).
+inline std::string render_with_libraries(const Model& model, std::string_view view_id,
+                                         const ThemeResolver& themes = {}) {
+  return render_with_art(model, view_id, builtin_art(model), themes);
 }
 
 /// The `<g class="cls" data-id="id" …>…` group of one rendered node or edge (turned or not), up

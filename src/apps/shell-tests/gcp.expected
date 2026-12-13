@@ -1,0 +1,24 @@
+ok   add gcp:bigquery
+ok   add gcp:cloudrun
+ok   add gcp:region
+FAIL add gcp:nosuchkind
+--- text
+use "gcp@^1"
+
+// a comment that must survive
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  db = database "Orders"
+  user -> shop "browses"
+  bigquery1 = gcp:bigquery "New BigQuery"
+  cloudrun1 = gcp:cloudrun "New Cloud Run"
+  region1 = gcp:region "New region"
+}
+
+view main {
+  include *
+  layout layered direction down
+}
+--- status
+

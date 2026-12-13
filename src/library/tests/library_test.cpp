@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <thread>
+
 #include "diadraw/library/builtin.hpp"
 #include "diadraw/library/library.hpp"
 
@@ -71,13 +73,64 @@ TEST(LibrarySet, ResolvesBuiltinsAndDrawsArt) {
   ASSERT_EQ(r.unresolved.size(), 1u);
   EXPECT_EQ(r.unresolved[0].message, "Library nope is not installed; run `diadraw lib add nope@^1`");
   // A kind with a drawing draws it from its parts.
-  auto kind = r.set.kind("bpmn.usertask");
+  auto kind = r.set.kind("bpmn:usertask");
   ASSERT_TRUE(kind && kind->drawing);
   EXPECT_FALSE(draw_kind(*kind->drawing, {}, Style{}).body->empty());
-  EXPECT_FALSE(r.set.art("bpmn.not_a_shape"));
+  EXPECT_FALSE(r.set.art("bpmn:not_a_shape"));
   auto palette = r.set.palette();
   EXPECT_GT(palette.size(), 38u);
-  EXPECT_EQ(palette.front().ref.substr(0, 5), "bpmn.");
+  EXPECT_EQ(palette.front().ref.substr(0, 5), "bpmn:");
+}
+
+// The table of built-in libraries, which lists them without parsing any, says what each says.
+TEST(Builtin, TheTableOfBuiltinLibrariesMatchesTheirJson) {
+  const auto table = builtin_libraries();
+  ASSERT_EQ(table.size(), builtin_bundles().as_array().size());
+  for (std::size_t i = 0; i < table.size(); ++i) {
+    const Json& b = builtin_bundles().as_array()[i];
+    EXPECT_EQ(table[i].name, b.get("name")->as_string());
+    EXPECT_EQ(table[i].version, b.get("version")->as_string());
+    const Json* d = b.get("description");
+    EXPECT_EQ(table[i].description, d && d->is_string() ? d->as_string() : "") << table[i].name;
+    // Parsed once: the bundle and the source's shared one are the same JSON.
+    EXPECT_EQ(builtin_bundle(table[i].name), builtin_bundle_shared(table[i].name).get());
+    // The PlantUML include patterns, in the order of the library's mappings.
+    std::vector<std::pair<std::string, std::string>> want, have;
+    if (const Json* mappings = b.get("mappings"))
+      for (const char* format : {"plantuml-include", "plantuml-local"})
+        if (const Json* patterns = mappings->get(format); patterns && patterns->is_object())
+          for (const auto& [pattern, _] : patterns->as_object()) want.emplace_back(format, pattern);
+    for (const BuiltinPattern& p : table[i].plantuml_patterns) have.emplace_back(p.format, p.pattern);
+    EXPECT_EQ(have, want) << table[i].name;
+  }
+  EXPECT_EQ(builtin_bundle("no-such-library"), nullptr);
+  EXPECT_TRUE(builtin_kind_ids("no-such-library").empty());
+  // The source reads versions from the table and loads a library when asked.
+  const LibrarySource source = builtin_source();
+  EXPECT_EQ(source.versions("aws"), std::vector<std::string>{std::string(table.front().version)});
+  EXPECT_EQ(source.load("aws", std::string(table.front().version)).get(), builtin_bundle("aws"));
+  EXPECT_EQ(source.load("aws", "0.0.0"), nullptr);
+}
+
+// The libraries are parsed lazily, each once, from any thread: lookups that race see one JSON.
+TEST(Builtin, LibrariesParseOnceFromManyThreads) {
+  std::vector<const Json*> seen(8);
+  std::vector<std::size_t> kinds(8);
+  // std::thread, as cloud_test.cpp does: std::jthread is experimental in Apple's libc++.
+  std::vector<std::thread> threads;
+  for (std::size_t i = 0; i < seen.size(); ++i)
+    threads.emplace_back([&, i] {
+      kinds[i] = builtin_kind_ids("gcp").size();
+      seen[i] = builtin_bundle("gcp");
+    });
+  for (std::thread& t : threads) t.join();
+  for (std::size_t i = 0; i < seen.size(); ++i) {
+    EXPECT_EQ(seen[i], seen[0]);
+    EXPECT_EQ(kinds[i], kinds[0]);
+  }
+  EXPECT_NE(seen[0], nullptr);
+  EXPECT_GT(kinds[0], 200u);
+  EXPECT_TRUE(builtin_library_parsed("gcp"));
 }
 
 // A fragment inserted with its defaults must parse: a default that names a kind cannot be an

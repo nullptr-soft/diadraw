@@ -1,5 +1,8 @@
 # draw.io stencils as built-in libraries
 
+> No longer shipped: see [draw.io stencils are not shipped](drawio-stencils-are-not-shipped.md)
+> (2026-12-10). The sets are still generated and read as below when a copy is pointed at.
+
 - **Shipped, restricted: Andriy's decision (2026-11-03).** All 204 of draw.io's stencil sets
   (9,088 shapes) ship as built-in `drawio-<set>` libraries, although the licence check marks them
   `restricted`: draw.io is Apache-2.0, but its stencils may not be used in, distributed for use

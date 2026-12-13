@@ -13,12 +13,13 @@
 Select an element or a line	Click	=	=
 Add to the selection, or take out of it	Shift-click or ⌘-click	Shift-click or Ctrl-click	=
 Select everything a band encloses	Drag over empty space	=	=
-Select everything	⌘A	Ctrl+A	-
+Select everything	⌘A	Ctrl+A	=
 Clear the selection	Esc	=	=
 
 # Move and shape
 Move to the exact spot	Drag an element	=	=
 Place by the neighbours	⌥-drag	Alt-drag	=
+Move into a container, or out of one	Drag it onto the container, or off it	=	=
 Resize	Drag a corner	=	=
 Size to fit the content	Double-click a corner, or ⌥⌘=	Double-click a corner, or Ctrl+Alt+=	Double-click a corner, or Edit › Size to Fit Content
 Turn	Drag the round handle	=	=

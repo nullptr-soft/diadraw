@@ -1,0 +1,16 @@
+{
+  "name": "@diadraw/e2e",
+  "version": "0.0.13",
+  "description": "End-to-end tests: runs the shared shell-tests scenarios against every DiaDraw app as a person would use it.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "e2e": "node src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

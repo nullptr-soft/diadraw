@@ -12,6 +12,7 @@ import {
   writeIndentSize,
   writeWrap,
 } from './format-settings';
+import { actionId, INDENT_SIZE_ID, TEXT_PANE_ID, WRAP_PROPERTIES_ID } from './automation-ids';
 import { diadraw } from './language';
 
 /**
@@ -56,9 +57,9 @@ export class TextPane extends HTMLElement {
       .cm-editor { height: 100%; font-size: 13px; }
     </style>
     <div class="bar">
-      <label>Indent <select data-role="indent" title="Spaces per indentation level when formatting"></select></label>
-      <label>Wrap <select data-role="wrap" title="When formatting puts each property of an element or a line on a line of its own"></select></label>
-      <button type="button" data-action="format" title="Format the text: indentation, spacing and blank lines (⇧⌥F)">Format</button>
+      <label>Indent <select data-role="indent" id="${INDENT_SIZE_ID}" title="Spaces per indentation level when formatting"></select></label>
+      <label>Wrap <select data-role="wrap" id="${WRAP_PROPERTIES_ID}" title="When formatting puts each property of an element or a line on a line of its own"></select></label>
+      <button type="button" data-action="format" id="${actionId('format')}" title="Format the text: indentation, spacing and blank lines (⇧⌥F)">Format</button>
     </div>
     <div class="host"></div>`;
     const indent = root.querySelector<HTMLSelectElement>('[data-role="indent"]')!;
@@ -134,6 +135,7 @@ export class TextPane extends HTMLElement {
         doc: text,
         extensions: [
           basicSetup,
+          EditorView.contentAttributes.of({ id: TEXT_PANE_ID }),
           diadraw(
             (t) => this.diagnostics(t),
             (t) => this.folds(t),

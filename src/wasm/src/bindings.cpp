@@ -2,7 +2,8 @@
 //
 // Structured values cross as JSON strings for now, in the same shape as the TypeScript objects, so
 // the existing TypeScript types describe them. Scenes and geometry will cross as typed arrays once
-// they exist, since those are large and drawn every frame.
+// they exist, since those are large and drawn every frame. The gesture scripts' bindings are in
+// script.cpp.
 
 #include <emscripten/bind.h>
 
@@ -10,6 +11,8 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -209,8 +212,8 @@ std::string library_palette(const std::string& model_json) {
   dd::Json::Array kinds;
   for (const auto& [ref, label] : r.set.relationship_kinds()) {
     dd::Json::Object kind{
-        {"ref", dd::Json(ref)}, {"label", dd::Json(label)}, {"alias", dd::Json(ref.substr(0, ref.find('.')))}};
-    // The multiplicities its ends offer (`endArrows`: er.relates' crow's feet).
+        {"ref", dd::Json(ref)}, {"label", dd::Json(label)}, {"alias", dd::Json(ref.substr(0, ref.find(':')))}};
+    // The multiplicities its ends offer (`endArrows`: er:relates' crow's feet).
     dd::Json::Array ends;
     for (const auto& [multiplicity, shown] : r.set.end_multiplicities(ref))
       ends.emplace_back(dd::Json::Object{{"value", dd::Json(multiplicity)}, {"label", dd::Json(shown)}});
@@ -242,7 +245,7 @@ std::string expand_fragment(const std::string& model_json, const std::string& al
     for (const auto& [k, x] : v->as_object())
       if (x.is_string()) values[k] = x.as_string();
   auto text = resolve_libraries(*model).set.expand(alias, id, values);
-  if (!text) return error_json("No fragment " + alias + "." + id);
+  if (!text) return error_json("No fragment " + alias + ':' + id);
   return dd::Json(dd::Json::Object{{"text", dd::Json(*text)}}).dump();
 }
 
@@ -283,7 +286,13 @@ std::string library_list() {
     e.set("builtin", dd::Json(builtin));
     return e;
   };
-  for (const auto& b : dd::library::builtin_bundles().as_array()) out.push_back(entry(b, true));
+  // The built-in ones from their table, so listing them parses none.
+  for (const dd::library::BuiltinLibraryInfo& b : dd::library::builtin_libraries()) {
+    dd::Json e(dd::Json::Object{{"name", dd::Json(std::string(b.name))}, {"version", dd::Json(std::string(b.version))}});
+    if (!b.description.empty()) e.set("description", dd::Json(std::string(b.description)));
+    e.set("builtin", dd::Json(true));
+    out.push_back(std::move(e));
+  }
   for (const auto& b : added_libraries()) out.push_back(entry(*b, false));
   return dd::Json(std::move(out)).dump();
 }
@@ -460,7 +469,8 @@ std::string bpmn_fixed_pages(const std::string& model_json) {
   return dd::Json(dd::Json::Object{{"pages", pages_to_json(dd::io::fixed_pages(*model))}}).dump();
 }
 
-dd::Json strings_json(const std::vector<std::string>& v) {
+template <std::ranges::input_range Strings>
+dd::Json strings_json(const Strings& v) {
   dd::Json out = dd::Json::array();
   for (const auto& s : v) out.push(s);
   return out;
@@ -504,7 +514,7 @@ class Session {
   [[nodiscard]] std::string state() const { return state_json().dump(); }
 
   /// `{ content, viewBox, width, height, algorithm, nodes, edges, rotations, lanes, ignoredHints,
-  /// elements, relationships, ends }`.
+  /// elements, containers, relationships, ports, parents, scope, attached, holders, rowTables, ends }`.
   std::string render(const std::string& view_id) {
     auto r = s_.render(view_id);
     if (!r) return error_json(r.error().message);
@@ -516,11 +526,17 @@ class Session {
     for (const auto& id : r->geometry.rotations.keys()) rotations.add(id, *r->geometry.rotations.find(id));
     dd::Json lanes = dd::Json::object();
     for (const auto& [id, side] : r->geometry.lanes) lanes.add(id, dd::Json(side));
-    std::vector<std::string> elements, relationships, parents;
+    std::vector<std::string> elements, relationships, containers;
+    dd::Json ports = dd::Json::object(), parent_of = dd::Json::object(), row_tables = dd::Json::object();
+    for (const auto& [row, table] : r->geometry.row_tables) row_tables.add(row, dd::Json(table));
     for (const auto& e : r->view.elements) {
       elements.push_back(e.id);
-      if (e.parent && !r->view.is_port(e.id)) parents.push_back(*e.parent);
+      if (!e.parent) continue;
+      parent_of.add(e.id, dd::Json(*e.parent));
+      if (r->view.is_port(e.id)) ports.add(e.id, dd::Json(*e.parent));
+      else containers.push_back(*e.parent);
     }
+    const auto roles = dd::editor::reparent_roles(*r);
     dd::Json ends = dd::Json::object();
     for (const auto& rel : r->view.relationships) {
       relationships.push_back(rel.id);
@@ -546,8 +562,14 @@ class Session {
                                      {"lanes", lanes},
                                      {"ignoredHints", ignored},
                                      {"elements", strings_json(elements)},
-                                     {"containers", strings_json(parents)},
+                                     {"containers", strings_json(containers)},
                                      {"relationships", strings_json(relationships)},
+                                     {"ports", ports},
+                                     {"parents", parent_of},
+                                     {"scope", r->view.view.scope ? dd::Json(*r->view.view.scope) : dd::Json()},
+                                     {"attached", strings_json(roles.attached)},
+                                     {"holders", strings_json(roles.holders)},
+                                     {"rowTables", row_tables},
                                      {"ends", ends}})
         .dump();
   }
@@ -568,6 +590,19 @@ class Session {
     if (!r) return error_json(r.error().message);
     if (!*r) return "null";
     return dd::dsl::to_json(**r, before).dump();
+  }
+
+  /// A node dropped into another container, or out of its own (`parent` empty: to the top level):
+  /// `{ id, update }` (`id` is the element's id afterwards), or `null` when it is in `parent`
+  /// already.
+  std::string reparent(const std::string& view_id, const std::string& id, const std::string& parent, double x,
+                       double y, double width, double height, bool freeform) {
+    std::string before = s_.source();
+    auto r = s_.reparent(view_id, id, parent.empty() ? std::nullopt : std::optional<dd::ElementId>(parent),
+                         dd::Box{x, y, width, height}, freeform);
+    if (!r) return error_json(r.error().message);
+    if (!*r) return "null";
+    return dd::Json(dd::Json::Object{{"id", (*r)->id}, {"update", dd::dsl::to_json((*r)->update, before)}}).dump();
   }
 
   /// A node resized (`pin … size` in a fixed view, `size …` in others): the text update, or `null`
@@ -840,6 +875,20 @@ class Session {
     return problems_json(problems);
   }
 
+  /// The element an inspector's edit wrote (`element_json`), with its facts that name elements by
+  /// their ids marked as naming them when its facts differ from the element's now
+  /// (dd::library::mark_element_facts), as the native apps' Document::update_fields does, so the
+  /// text writes the shortest name that reaches each.
+  [[nodiscard]] std::string markElementFacts(const std::string& element_json) const {
+    auto json = dd::Json::parse(element_json);
+    if (!json) return error_json(json.error().message);
+    auto element = dd::element_from_json(*json);
+    if (!element) return error_json(element.error().message);
+    if (const dd::Element* existing = s_.model().elements.find(element->id))
+      dd::library::mark_element_facts(s_.model(), *existing, *element, libraries());
+    return dd::to_json(*element).dump();
+  }
+
   /// What the facts of element `id`'s kind take, for the Facts field's hint (dd::library::facts_hint).
   [[nodiscard]] std::string elementFactsHint(const std::string& id) const {
     const dd::Element* e = s_.model().elements.find(id);
@@ -847,6 +896,25 @@ class Session {
     const auto& set = libraries();
     return dd::library::facts_hint(
         dd::library::element_fact_specs(s_.model().kinds, e->written_kind(), set.lookup(), set.kind_bases()));
+  }
+
+  /// The facts of element `id`'s kind that name an element, each with the elements its picker
+  /// offers (dd::library::element_fact_choices), unsaid (`""`) first:
+  /// `[{ fact, description, choices: [{ value, label }] }]`.
+  [[nodiscard]] std::string elementFactPickers(const std::string& id) const {
+    dd::Json out = dd::Json::array();
+    const dd::Element* e = s_.model().elements.find(id);
+    if (!e) return out.dump();
+    for (const auto& found : dd::library::element_fact_choices(s_.model(), *e, libraries())) {
+      // First, unsaid, as the native apps' pickers list it (dd::host::FactPicker).
+      dd::Json choices = dd::Json::array();
+      choices.as_array().emplace_back(dd::Json::Object{{"value", ""}, {"label", "(none)"}});
+      for (const auto& option : found.elements)
+        choices.as_array().emplace_back(dd::Json::Object{{"value", option.id}, {"label", option.label}});
+      out.as_array().emplace_back(dd::Json::Object{
+          {"fact", found.fact}, {"description", found.description}, {"choices", std::move(choices)}});
+    }
+    return out.dump();
   }
 
   /// The same for relationship `id`.
@@ -1046,6 +1114,7 @@ EMSCRIPTEN_BINDINGS(diadraw) {
       .function("render", &Session::render)
       .function("apply", &Session::apply)
       .function("drop", &Session::drop)
+      .function("reparent", &Session::reparent)
       .function("dropHint", &Session::dropHint)
       .function("resize", &Session::resize)
       .function("reroute", &Session::reroute)
@@ -1068,6 +1137,8 @@ EMSCRIPTEN_BINDINGS(diadraw) {
       .function("relationshipProblems", &Session::relationshipProblems)
       .function("elementFactsHint", &Session::elementFactsHint)
       .function("relationshipFactsHint", &Session::relationshipFactsHint)
+      .function("elementFactPickers", &Session::elementFactPickers)
+      .function("markElementFacts", &Session::markElementFacts)
       .function("elementAt", &Session::elementAt)
       .function("freshViewId", &Session::freshViewId)
       .function("isPort", &Session::isPort)

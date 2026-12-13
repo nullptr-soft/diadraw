@@ -917,3 +917,242 @@ view main { connector "1" go }
   EXPECT_EQ(edit->id, "go");
   EXPECT_TRUE(edit->relationship);
 }
+
+/// A fixed view with a port on `b` (14 units square, centred on b's east edge at 400, 25).
+constexpr const char* kPortSource = R"(model {
+  a = process "A"
+  b = component "B" {
+    http = port "HTTP"
+    grpc = port "gRPC"
+  }
+  c = process "C"
+  a -> c
+  c -> b.http
+}
+
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0 size 100, 50
+  pin b at 300, 0 size 100, 50
+  pin c at 0, 200 size 100, 50
+  style b.http { side east }
+  style b.grpc { side south }
+}
+)";
+
+/// A canvas showing kPortSource, logging reconnects as "<line> <end's element>".
+struct PortCanvasTest : ::testing::Test {
+  dd::editor::Session session{kPortSource};
+  Canvas canvas;
+  std::vector<std::string> log;
+
+  void SetUp() override {
+    auto r = session.render("v");
+    ASSERT_TRUE(r);
+    canvas.show(*r);
+    canvas.callbacks.reconnected = [&](const std::string& id, dd::editor::End, const std::string& element) {
+      log.push_back(id + " " + element);
+    };
+  }
+  /// Drags `end` of `line` to `to`; what it reconnected to, or "" when nothing.
+  std::string drop(const std::string& line, dd::editor::End end, dd::draw::Point to) {
+    canvas.set_selection({{}, {line}});
+    auto from = canvas.end_point(end);
+    EXPECT_TRUE(from);
+    if (!from) return "";
+    auto before = log.size();
+    canvas.press(from->x, from->y, 1, {});
+    canvas.drag(from->x + 40, from->y + 40, {});  // past the drag threshold, then to `to`
+    canvas.drag(to.x, to.y, {});
+    canvas.release(to.x, to.y, {});
+    return log.size() > before ? log.back() : "";
+  }
+  [[nodiscard]] dd::draw::Point center(const std::string& id) const {
+    return canvas.center_of(id).value_or(dd::draw::Point{});
+  }
+};
+
+TEST_F(PortCanvasTest, DroppingAnEndOnAPortAttachesItToThePort) {
+  ASSERT_TRUE(canvas.center_of("b.http"));
+  EXPECT_EQ(drop("a->c", dd::editor::End::Target, center("b.http")), "a->c b.http");
+  // A port is small: a drop just beside it, on its owner or off it, takes it too.
+  auto port = center("b.http");
+  EXPECT_EQ(drop("a->c", dd::editor::End::Target, {port.x - 10, port.y}), "a->c b.http");
+  EXPECT_EQ(drop("a->c", dd::editor::End::Target, {port.x + 10, port.y + 3}), "a->c b.http");
+  // Away from the ports, the owner.
+  auto b = center("b");
+  EXPECT_EQ(drop("a->c", dd::editor::End::Target, {b.x - 30, b.y}), "a->c b");
+}
+
+TEST_F(PortCanvasTest, AnEndOnAPortMovesToAnotherPortButStaysWhenDroppedOnItsOwner) {
+  EXPECT_EQ(drop("c->b.http", dd::editor::End::Target, center("b.grpc")), "c->b.http b.grpc");
+  auto b = center("b");
+  EXPECT_EQ(drop("c->b.http", dd::editor::End::Target, {b.x - 30, b.y}), "");
+  EXPECT_EQ(drop("c->b.http", dd::editor::End::Target, center("b.http")), "");
+}
+
+TEST_F(PortCanvasTest, AnEndCannotGoOnThePortsOfTheOtherEndsElement) {
+  // c -> b.http: its source cannot go on b, nor on b's other port.
+  EXPECT_EQ(drop("c->b.http", dd::editor::End::Source, center("b.grpc")), "");
+  EXPECT_EQ(drop("c->b.http", dd::editor::End::Source, center("b")), "");
+  EXPECT_EQ(drop("c->b.http", dd::editor::End::Source, center("a")), "c->b.http a");
+}
+
+TEST_F(PortCanvasTest, AClickOnAnEndBesideAPortMovesNothing) {
+  // A line into b from the east ends on b's east edge, where b.http sits.
+  dd::editor::Session east{R"(model {
+  b = component "B" {
+    http = port "HTTP"
+  }
+  a = process "A"
+  a -> b
+}
+
+view v {
+  include *
+  layout fixed
+  pin b at 0, 0 size 100, 50
+  pin a at 300, 0 size 100, 50
+  style b.http { side east }
+}
+)"};
+  auto r = east.render("v");
+  ASSERT_TRUE(r);
+  canvas.show(*r);
+  canvas.set_selection({{}, {"a->b"}});
+  auto end = canvas.end_point(dd::editor::End::Target);
+  ASSERT_TRUE(end);
+  canvas.press(end->x, end->y, 1, {});
+  canvas.release(end->x, end->y, {});
+  EXPECT_TRUE(log.empty());
+  // Nor does one whose pointer moves a pixel or two, as a mouse does.
+  canvas.press(end->x, end->y, 1, {});
+  canvas.drag(end->x + 2, end->y + 1, {});
+  canvas.release(end->x + 2, end->y + 1, {});
+  EXPECT_TRUE(log.empty());
+  // A drag onto the port does take it.
+  EXPECT_EQ(drop("a->b", dd::editor::End::Target, center("b.http")), "a->b b.http");
+}
+
+namespace {
+
+constexpr const char* kContainers = R"(model {
+  shop = system "Shop" {
+    web = container "Web app"
+    db = database "Orders"
+    door = port
+  }
+  edge = system "Edge" {
+    cdn = container "CDN"
+  }
+  loose = person "Loose"
+}
+
+view main {
+  include *
+  layout fixed
+  pin shop at 0, 0 size 320, 200
+  pin shop.web at 30, 60 size 110, 60
+  pin shop.db at 180, 60 size 110, 60
+  pin edge at 420, 0 size 320, 240
+  pin edge.cdn at 450, 60 size 110, 60
+  pin loose at 0, 400
+}
+)";
+
+/// A canvas on kContainers that logs drops and reparents.
+struct ReparentTest : ::testing::Test {
+  dd::editor::Session session{kContainers};
+  Canvas canvas;
+  std::vector<std::string> log;
+
+  void SetUp() override {
+    auto r = session.render("main");
+    ASSERT_TRUE(r);
+    canvas.show(*r);
+    canvas.callbacks.dropped = [&](const std::string& id, const dd::Box&, bool) { log.push_back("drop " + id); };
+    canvas.callbacks.reparented = [&](const std::string& id, const std::string& parent, const dd::Box&, bool) {
+      log.push_back("reparent " + id + " into " + (parent.empty() ? "-" : parent));
+    };
+  }
+
+  /// Drags `id` by (dx, dy) diagram units from its middle (center_of is in view coordinates).
+  void drag(const std::string& id, double dx, double dy) {
+    auto c = canvas.center_of(id);
+    ASSERT_TRUE(c);
+    const double scale = 1 / canvas.units_per_pixel();
+    const dd::draw::Point a = *c;
+    const dd::draw::Point b{c->x + dx * scale, c->y + dy * scale};
+    canvas.press(a.x, a.y, 1, {});
+    for (int i = 1; i <= 5; ++i) canvas.drag(a.x + (b.x - a.x) * i / 5, a.y + (b.y - a.y) * i / 5, {});
+    canvas.release(b.x, b.y, {});
+  }
+};
+
+TEST_F(ReparentTest, DropOverAnotherContainerMovesIntoIt) {
+  drag("shop.web", 430, 80);
+  EXPECT_EQ(log, std::vector<std::string>{"reparent shop.web into edge"});
+}
+
+TEST_F(ReparentTest, DropOffItsContainerTakesItOut) {
+  drag("shop.web", 0, 300);
+  EXPECT_EQ(log, std::vector<std::string>{"reparent shop.web into -"});
+}
+
+TEST_F(ReparentTest, DropInsideItsOwnContainerOnlyMovesIt) {
+  drag("shop.web", 20, 60);
+  EXPECT_EQ(log, std::vector<std::string>{"drop shop.web"});
+}
+
+TEST_F(ReparentTest, ATopLevelBoxGoesIntoAContainerAndAContainerNotIntoItself) {
+  drag("loose", 500, -330);
+  EXPECT_EQ(log, std::vector<std::string>{"reparent loose into edge"});
+  // The pointer over the container's own child: still no container to go into but its own.
+  EXPECT_EQ(canvas.reparent_target("shop", {85, 90}), std::nullopt);
+  EXPECT_EQ(canvas.reparent_target("shop.door", {500, 100}), std::nullopt);  // a port stays
+}
+
+TEST_F(ReparentTest, OverlayNamesTheContainer) {
+  const auto a = *canvas.center_of("shop.web");
+  const double scale = 1 / canvas.units_per_pixel();
+  const dd::draw::Point b{a.x + 430 * scale, a.y + 80 * scale};
+  canvas.press(a.x, a.y, 1, {});
+  canvas.drag(b.x, b.y, {});
+  bool named = false;
+  for (const auto& item : canvas.overlay().items)
+    if (item.kind == dd::draw::Item::Label && item.text.content == "into edge") named = true;
+  EXPECT_TRUE(named);
+}
+
+}  // namespace
+
+namespace {
+
+TEST(ReparentAdornment, AnAdornmentOnlyMovesAndItsParentTakesNothing) {
+  dd::editor::Session session(R"(model {
+  comp = process "Component" style "whiteSpace=wrap" prop "drawio.id" "2" {
+    icon = process "" shape module style "anchor=1,0;anchorOffset=-27,7" prop "drawio.id" "3"
+  }
+  other = process "Other"
+}
+
+view v {
+  include *
+  layout fixed
+  pin comp at 170, 180 size 180, 90
+  size comp.icon 20, 20
+  pin other at 600, 180
+}
+)");
+  auto r = session.render("v");
+  ASSERT_TRUE(r);
+  Canvas canvas;
+  canvas.show(*r);
+  canvas.callbacks.reparented = [](const std::string&, const std::string&, const dd::Box&, bool) {};
+  // The icon dragged far off its box, and another box dropped on the box with the icon.
+  EXPECT_EQ(canvas.reparent_target("comp.icon", {700, 600}), std::nullopt);
+  EXPECT_EQ(canvas.reparent_target("other", {260, 225}), std::nullopt);
+}
+
+}  // namespace

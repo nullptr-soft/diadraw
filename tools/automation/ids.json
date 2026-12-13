@@ -1,0 +1,60 @@
+{
+  "$comment": "The automation ids every app gives its controls, so tests find them by id, never by label (docs/decisions/end-to-end-tests-drive-every-app-as-a-person-does.md). tools/gen/automation_ids.mjs writes them into src/host/include/host/automation_ids.hpp for the native apps and src/apps/web/src/automation-ids.ts for the web app. A prefix's ids are the prefix, a dot and a key; for a prefix of fields (fields: true) the web app's camelCase keys are spelled as the native apps' (sourceRole is source-role).",
+  "controls": {
+    "canvas": "The canvas, as much of it as is in sight (the scrolled view around the drawing)",
+    "text-pane": "The text pane's editor",
+    "status": "The status line",
+    "views": "The view picker",
+    "add": "The Add button that shows the Add panel (on the web, the palette)",
+    "add-search": "The Add panel's search field",
+    "inspector": "The properties panel of the selected element or relationship",
+    "styles": "The theme and styles panel, shown when nothing is selected",
+    "steps": "The Steps panel of a sequence view",
+    "steps-add": "The Steps panel's Add picker",
+    "steps-up": "The Steps panel's Move Up button",
+    "steps-down": "The Steps panel's Move Down button",
+    "steps-remove": "The Steps panel's Remove button",
+    "connect-handle": "The handle on the selected element that a line is dragged from to connect it",
+    "source-end": "The selected line's source end, dragged to reconnect it",
+    "target-end": "The selected line's target end, dragged to reconnect it",
+    "rotate-handle": "The handle above the selected element that turns it",
+    "grid-size": "The grid picker (its step, or no grid)",
+    "indent-size": "The Indent Size picker",
+    "wrap-properties": "The Wrap Properties picker",
+    "view-actions": "The picker of view commands: new, rename and remove view"
+  },
+  "prefixes": {
+    "element": {
+      "what": "A field of the selected element in the properties panel, by its key: element.name, element.tags",
+      "fields": true
+    },
+    "relationship": {
+      "what": "A field of the selected relationship, by its key: relationship.label, relationship.source-role",
+      "fields": true
+    },
+    "style": {
+      "what": "A field of the theme and styles panel, by its key: style.theme, style.view-notation",
+      "fields": true
+    },
+    "add": {
+      "what": "An entry of the Add panel, by the kind it adds: add.process, add.aws:lambda",
+      "fields": false
+    },
+    "item": {
+      "what": "An element or line on the canvas, by its id: item.shop.db, item.user->shop",
+      "fields": false
+    },
+    "corner": {
+      "what": "A resize corner of the selected element, from 0 at the top left clockwise: corner.2 is the bottom right",
+      "fields": false
+    },
+    "action": {
+      "what": "A command's button or menu item, by the command: action.undo, action.format",
+      "fields": false
+    },
+    "tab": {
+      "what": "A tab of the web app's ribbon, by its name: tab.file, tab.view",
+      "fields": false
+    }
+  }
+}

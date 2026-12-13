@@ -698,7 +698,7 @@ theme a extends b { background "#111" }
 theme b extends a { edgeColour "#222" style person { glow "#333" } }
 theme b { }
 theme c extends nowhere { }
-theme x.y
+theme x:y
 )");
   auto m = messages(r);
   EXPECT_TRUE(contains(m, "\"dark\" is a built-in theme; give yours another name"));
@@ -708,7 +708,7 @@ theme x.y
 
   EXPECT_TRUE(contains(m, "Theme \"b\" is already declared"));
   EXPECT_TRUE(contains(m, "Unknown theme \"nowhere\" (themes: " + built_in_list() + ", a, b, c)"));
-  EXPECT_TRUE(contains(m, "Unknown theme \"x.y\" (themes: " + built_in_list() + ", a, b, c)"));
+  EXPECT_TRUE(contains(m, "Unknown theme \"x:y\" (themes: " + built_in_list() + ", a, b, c)"));
   // A cycle never hangs the renderer: the view falls back to the default theme.
   ResolvedView v;
   v.theme = "a";
@@ -726,11 +726,11 @@ TEST(Themes, ALibraryThemeExtendsItsOwnThemeOverABuiltInOfTheSameName) {
       "night":{"extends":"midnight"},
       "dusk":{"extends":"dark"}}})");
   library::LibrarySet lib({{{"sea", "^1", "sea"}, std::make_shared<const Json>(*bundle)}});
-  EXPECT_EQ(lib.theme("sea.deep")->base, "sea.ocean");
-  EXPECT_EQ(lib.theme("sea.dark")->base, "dark");  // its own name: the built-in, not a cycle
-  EXPECT_EQ(lib.theme("sea.night")->base, "midnight");
-  EXPECT_EQ(lib.theme("sea.dusk")->base, "sea.dark");  // the library's own `dark`, then the built-in
-  auto t = resolve_theme("sea.deep", {}, lib.theme_resolver());
+  EXPECT_EQ(lib.theme("sea:deep")->base, "sea:ocean");
+  EXPECT_EQ(lib.theme("sea:dark")->base, "dark");  // its own name: the built-in, not a cycle
+  EXPECT_EQ(lib.theme("sea:night")->base, "midnight");
+  EXPECT_EQ(lib.theme("sea:dusk")->base, "sea:dark");  // the library's own `dark`, then the built-in
+  auto t = resolve_theme("sea:deep", {}, lib.theme_resolver());
   ASSERT_TRUE(t);
   EXPECT_EQ(t->edge, "#010203");
   EXPECT_EQ(t->background, "#000000");
@@ -738,18 +738,18 @@ TEST(Themes, ALibraryThemeExtendsItsOwnThemeOverABuiltInOfTheSameName) {
 
 TEST(Themes, ComeFromLibraries) {
   auto lib = brand_library();
-  EXPECT_EQ(lib.theme_refs(), (std::vector<std::string>{"acme.base", "acme.corporate"}));
-  auto def = lib.theme("acme.corporate");
+  EXPECT_EQ(lib.theme_refs(), (std::vector<std::string>{"acme:base", "acme:corporate"}));
+  auto def = lib.theme("acme:corporate");
   ASSERT_TRUE(def);
-  EXPECT_EQ(def->base, "acme.base");  // a sibling theme, qualified with the alias
-  EXPECT_FALSE(lib.theme("acme.missing"));
+  EXPECT_EQ(def->base, "acme:base");  // a sibling theme, qualified with the alias
+  EXPECT_FALSE(lib.theme("acme:missing"));
 
-  auto r = dsl::parse("use \"acme-brand@^1\" as acme\ntheme acme.corporate\nmodel { s = system \"S\" }\n");
+  auto r = dsl::parse("use \"acme-brand@^1\" as acme\ntheme acme:corporate\nmodel { s = system \"S\" }\n");
   EXPECT_TRUE(r.diagnostics.empty()) << (r.diagnostics.empty() ? "" : r.diagnostics[0].message);
-  auto t = resolve_theme("acme.corporate", r.model.themes, lib.theme_resolver());
+  auto t = resolve_theme("acme:corporate", r.model.themes, lib.theme_resolver());
   ASSERT_TRUE(t);
   EXPECT_EQ(t->background, "#fafafa");
-  EXPECT_EQ(t->edge, "#123456");                     // from acme.base
+  EXPECT_EQ(t->edge, "#123456");                     // from acme:base
   EXPECT_EQ(t->edge_text, "#333333");                // from mono
   EXPECT_EQ(theme_node(*t, "system").fill, "#aa0000");
 
@@ -765,7 +765,7 @@ TEST(Themes, ComeFromLibraries) {
   EXPECT_TRUE(has(render_svg(view, geometry), "fill=\"#ffffff\"/>"));
 
   // A document theme can extend a library theme.
-  auto ext = dsl::parse("use \"acme-brand@^1\" as acme\ntheme mine extends acme.corporate { style relationship { stroke \"#00ff00\" } }\n");
+  auto ext = dsl::parse("use \"acme-brand@^1\" as acme\ntheme mine extends acme:corporate { style relationship { stroke \"#00ff00\" } }\n");
   EXPECT_TRUE(ext.diagnostics.empty());
   auto mine = resolve_theme("mine", ext.model.themes, lib.theme_resolver());
   ASSERT_TRUE(mine);
@@ -797,7 +797,7 @@ TEST(Themes, CompletesDeclaredAndLibraryThemesAndThemeKeys) {
   auto names = at_marker("theme brand { }\ntheme |");
   EXPECT_TRUE(contains(names, "brand"));
   EXPECT_TRUE(contains(names, "dark"));
-  EXPECT_TRUE(contains(names, "acme.corporate"));
+  EXPECT_TRUE(contains(names, "acme:corporate"));
   EXPECT_TRUE(contains(at_marker("theme brand extends | { }\n"), "mono"));
   auto keys = at_marker("theme brand {\n  |\n}\n");
   EXPECT_TRUE(contains(keys, "background"));
@@ -891,7 +891,7 @@ TEST(Styles, PersonLabelSitsUnderTheFigureInsideTheBox) {
     EXPECT_TRUE(has(node, "fill=\"#1f2937\">")) << node;         // the default theme's labelText
     EXPECT_FALSE(has(node, "fill=\"#ffffff\">")) << node;
   }
-  EXPECT_TRUE(has(item_svg(svg, "dd-node", "u"), ">[Browser]<"));
+  EXPECT_TRUE(has(item_svg(svg, "dd-node", "u"), ">[Person: Browser]<"));
 }
 
 // A style's fontColor picks the stick figure's label colour; a theme's `style person { fontColor }` is
@@ -981,10 +981,12 @@ view v { include * }
   auto at = [&](const std::string& s) { return web.find(">" + s + "</text>"); };
   ASSERT_NE(at("Lists products."), std::string::npos) << web;
   ASSERT_NE(at("Takes orders."), std::string::npos);
-  EXPECT_LT(at("[React]"), at("Lists products."));
+  EXPECT_LT(at("[Container: React]"), at("Lists products."));
   EXPECT_LT(at("Lists products."), at("Takes orders."));
   EXPECT_TRUE(has(web, "font-size=\"11\" fill=\"#ffffff\">Lists products.</text>")) << web;
-  EXPECT_FALSE(has(item_svg(svg, "dd-node", "plain"), "font-size=\"11\""));
+  // A plain container has its type line and no description.
+  EXPECT_TRUE(has(item_svg(svg, "dd-node", "plain"), ">[Container]</text>"));
+  EXPECT_FALSE(has(item_svg(svg, "dd-node", "plain"), "font-size=\"11\" fill=\"#ffffff\">Plain"));
 }
 
 TEST(Descriptions, MakeTheBoxTallerAndWrapAtAWidthLimit) {
@@ -1028,12 +1030,12 @@ TEST(Descriptions, DrawingsShowThemUnderneathUnlessStyled) {
   ShapeArt art;
   art.body = "<rect width=\"48\" height=\"48\"/>";
   Measure m = create_measure(default_theme(), [art](const std::string& s) -> std::optional<ShapeArt> {
-    return s == "lib.box" ? std::optional(art) : std::nullopt;
+    return s == "lib:box" ? std::optional(art) : std::nullopt;
   });
   Element e;
   e.id = e.name = "a";
   e.kind = "container";
-  e.shape = "lib.box";
+  e.shape = "lib:box";
   Size bare = m.node(e);
   e.description = "Kept for two years";
   EXPECT_GT(m.node(e).height, bare.height);
@@ -1235,7 +1237,7 @@ TEST(ImportedLook, PrintingKeepsWhatABlockForALibraryKindsBaseWouldChange) {
   const char* source = R"(use "flowchart@^1" as fc
 style tag "blue" { fill "#dae8fc" }
 style process tag "blue" { fill "#ff0000" }
-model { t = fc.manual "T" tag "blue" style "fill=#dae8fc" prop "drawio.id" "t" }
+model { t = fc:manual "T" tag "blue" style "fill=#dae8fc" prop "drawio.id" "t" }
 view v { include * }
 )";
   auto parsed = dsl::parse(source);

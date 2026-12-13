@@ -4,7 +4,7 @@ DiaDraw otwiera i zapisuje diagramy w Google Drive i OneDrive we wszystkich apli
 
 ## Jak z tego korzystać
 
-- **Aplikacja webowa:** przycisk **Storage…** na pasku narzędzi otwiera okno z kartą dla każdego miejsca, w którym może leżeć diagram: **This browser** (pamięć samej przeglądarki, jak dotąd), **Google Drive** i **OneDrive**.
+- **Aplikacja webowa:** polecenie **Storage…** na karcie **File** wstążki otwiera okno z kartą dla każdego miejsca, w którym może leżeć diagram: **This browser** (pamięć samej przeglądarki, jak dotąd), **Google Drive** i **OneDrive**.
 - **macOS, Linux i Windows:** polecenie **File › Cloud Storage…** otwiera to samo okno z kartami Google Drive i OneDrive (te aplikacje trzymają diagramy w plikach, więc nie mają karty przeglądarki).
 
 Na karcie usługi w chmurze przycisk **Sign in** otwiera stronę logowania tej usługi (w aplikacji webowej w wyskakującym oknie, w aplikacjach desktopowych w przeglądarce). Po zalogowaniu karta wyświetla Twoje diagramy w tej usłudze, od najnowszego. Z listy możesz:

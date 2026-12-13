@@ -13,8 +13,8 @@ cpack --preset release                                       # diadraw-build/rel
 ```
 
 The DMG holds `DiaDraw.app` and a link to Applications. The app links only system frameworks
-(the core, lunasvg and miniz are static), and carries draw.io's stencil sets with their NOTICE in
-`Contents/Resources/drawio`.
+(the core, lunasvg and miniz are static). It does not carry draw.io's stencil sets, which are
+restricted (`assets/NOTICE`).
 
 ## Running a development build
 

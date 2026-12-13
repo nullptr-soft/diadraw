@@ -37,7 +37,7 @@ view checkout of shop {
 
 `->` draws a plain line and `<->` one with arrowheads at both ends. A relationship can also say
 what kind it is, and the kind brings its drawing: `->>` is an **asynchronous** flow (short for
-`-[async]->`, drawn dashed), and `book -[uml.inherits]-> item` an inheritance, drawn with the uml
+`-[async]->`, drawn dashed), and `book -[uml:inherits]-> item` an inheritance, drawn with the uml
 library's hollow triangle (see [Relationship kinds](#relationship-kinds)). In the model `-->` is
 an error that names `->>` and `->`; inside a scenario, `-->` is a reply (see
 [Scenarios](#scenarios)).
@@ -47,7 +47,8 @@ The words this reference uses:
 - An **element** is a thing in the model (`web = container …`); the canvas draws it as a **box**.
 - A **relationship** connects two elements (`web -> db`); the canvas draws it as a **line**.
 - An element's **name** is the identifier before `=` (`web`); its **label** is the quoted text
-  after the kind (`"Web app"`), which the canvas shows. Without a label, the name is shown. Its
+  after the kind (`"Web app"`), which the canvas shows. Without a label, the name is shown, or
+  the kind's own label for a library kind that draws it ([`kindLabel`](libraries.md#element-kinds)). Its
   **id** is the dotted path of names (`shop.web`), which the inspector shows as Id. The model and
   JSON keep the label in the field `name`.
 - A relationship's **label** is its quoted text (`"writes"`); its **name** is the optional
@@ -58,14 +59,19 @@ The words this reference uses:
   the line UML calls a stereotype and C4 a technology. The kind's drawing shows it: a class or
   an object puts `«entity, Java»` above its name, every other kind `[React, TypeScript]` under
   it, a boundary `Shop [Kubernetes]` beside it, and a relationship `[HTTPS]` under its label, or
-  in its place when it has none. Every UML kind draws it in angle quotes, after the kind's own
-  keyword when it has one: `uml.device "Phone" classifier "iOS"` shows `«device, iOS»` over its
-  name, and `a -[uml.merges]-> b classifier "deep"` is a dashed arrow marked `«merge, deep»`. A
+  in its place when it has none. C4's kinds (`person`, `system`, `container`, `component`,
+  `database`, `queue` and the [c4 library](libraries.md#built-in-libraries)'s) write their type
+  first, as C4 does: `[Container: React, TypeScript]`, `Shop [Software System: Kubernetes]`, and
+  `[Software System]` without a classifier. A library kind can write its label first in the same
+  way (`kindLabel`): `gcp:cloudsql "Orders" classifier "PostgreSQL 15"` shows
+  `[Cloud SQL: PostgreSQL 15]`. Every UML kind draws it in angle quotes, after the kind's own
+  keyword when it has one: `uml:device "Phone" classifier "iOS"` shows `«device, iOS»` over its
+  name, and `a -[uml:merges]-> b classifier "deep"` is a dashed arrow marked `«merge, deep»`. A
   keyword that UML gives a kind of its own is written as that kind, not as a classifier:
-  `uml.enumeration`, not `uml.class … classifier "enumeration"`, and `-[uml.includes]->`, not
-  `-[uml.depends]-> … classifier "include"`. A classifier that is any UML kind's keyword, in
-  any case, gets a warning that shows the kind to write (`uml.node … classifier "device"` is a
-  `uml.device`), and one that repeats its own kind's keyword (`uml.device … classifier "device"`)
+  `uml:enumeration`, not `uml:class … classifier "enumeration"`, and `-[uml:includes]->`, not
+  `-[uml:depends]-> … classifier "include"`. A classifier that is any UML kind's keyword, in
+  any case, gets a warning that shows the kind to write (`uml:node … classifier "device"` is a
+  `uml:device`), and one that repeats its own kind's keyword (`uml:device … classifier "device"`)
   a warning that the kind draws it already. A kind declared on a UML kind is checked as that
   kind.
 
@@ -169,7 +175,7 @@ view page1 {
   `layout fixed` view, where the children are pinned. `fontFamily` names a label's font, on an
   element or a line (`"Courier New"`, or a list such as `"Permanent Marker, cursive"`); a viewer
   without it falls back on the theme's font, or on Helvetica and Arial for an imported item.
-  `gatewayMarker false` draws a `bpmn.exclusive` gateway
+  `gatewayMarker false` draws a `bpmn:exclusive` gateway
   without its X, as BPMN's `isMarkerVisible="false"` does.
   `anchor=X,Y` makes an element in a container (and in no `group`) an adornment of it, as draw.io's
   relative geometry does: in a `layout fixed` view it sits at that fraction of its parent's box
@@ -206,14 +212,14 @@ offline parallel bracket cardfile looplimit table row category arc`. `bar` is a
   name in a header and its children as rows under it, and a `row` is such a row (an ER entity
   and its attributes; see [libraries.md](libraries.md#element-kinds)). `delay` to `cardfile`
   are the flowchart outlines the flowchart library's kinds draw, each named as the kind that draws
-  it (`tape` is `fc.tape`'s reel, `papertape` `fc.papertape`'s strip), except `bracket`, the
-  bracket `fc.comment` draws beside its text. `merge` is `fc.merge`'s triangle; UML's merge node
-  (`uml.merge`) is a diamond, `rhombus`. `looplimit` is a flowchart's loop limit, a box
+  it (`tape` is `fc:tape`'s reel, `papertape` `fc:papertape`'s strip), except `bracket`, the
+  bracket `fc:comment` draws beside its text. `merge` is `fc:merge`'s triangle; UML's merge node
+  (`uml:merge`) is a diamond, `rhombus`. `looplimit` is a flowchart's loop limit, a box
   with its top corners cut; with children it is drawn round them as a loop, the begin limit above
   them and the end limit, its bottom corners cut, below, with a flow line from the begin limit to
   each child no line inside the loop enters and from each child no line inside it leaves to the
   end limit. Lines into the loop end at its begin limit and lines out of it start at its end
-  limit; a line between an `fc.loop` and a step inside it is a warning, since that flow is drawn
+  limit; a line between an `fc:loop` and a step inside it is a warning, since that flow is drawn
   already.
 - `layout fixed` keeps every `pin … at X, Y size W, H` exactly (unpinned elements line up below;
   a container's name moves off a child pinned over it, along its header or below its children);
@@ -268,11 +274,11 @@ view checkout of shop {
 - Selectors: `*` (every element), a kind (`container`), an element's id (`shop.db`), a line's name
   (`calls` for `calls = a -> b`), `tag "…"`, a kind or an element and a tag
   (`container tag "legacy"`), `relationship`, a relationship kind after it (`relationship async`,
-  `relationship uml.inherits`), and `relationship` or a relationship kind with a tag
+  `relationship uml:inherits`), and `relationship` or a relationship kind with a tag
   (`relationship async tag "legacy"`). In a selector, `relationship` and `tag` are keywords, so
   no kind, element, line, scenario or library alias may take either name, and `include` and `exclude` read `tag` the same way. A word means one thing, because a kind's name is
   not an id (see [Semantics](#semantics)): a kind's name picks that kind and every kind built on it
-  (`style container` reaches `kind store = container`, `style bpmn.task` the user tasks, `style bpmn.event` every event), and any
+  (`style container` reaches `kind store = container`, `style bpmn:task` the user tasks, `style bpmn:event` every event), and any
   other name picks the one element, line or scenario that has it. Renaming the element renames the
   selector, and deleting the element deletes the block. A line's name works the same way. A rename
   that undo could not reverse is refused: onto a block's name that no element uses as a kind, or
@@ -282,15 +288,16 @@ view checkout of shop {
 - Each line in a block is `key value`. Keys are the ones inline `style "…"` takes (listed above,
   unknown keys are kept). A value is a string, a number, a word or a dotted name; `true` and
   `false` are stored as `1` and `0`, as draw.io writes them.
-- `shape` in an element block gives the outline: a base shape or `alias.shape`
-  (`style container { shape cylinder }`, `style review { shape c4.database }`). The block that
+- `shape` in an element block gives the outline: a base shape or `alias:shape`
+  (`style container { shape cylinder }`, `style review { shape c4:database }`). The block that
   names the element wins over the others, a draw.io import's own `shape` wins over every block,
   and all of them win over the kind's. It is ignored, with a warning, in a `relationship` block.
 - Precedence, lowest first: the theme, a declared kind's look, `*` blocks, kind blocks (a base
   kind's under the kind's), tag blocks, kind-and-tag blocks, blocks that name the element, those with a tag too (later blocks
   win within one step), then a draw.io import's own `style "…"`. A view's `notation` changes a
   library kind's look in that view, at the step of a kind's own look: over the theme, under every
-  style block. For a relationship: the theme,
+  style block. A `c4:instance` drawn as another element is styled as that element, then by its own
+  blocks from the kind step on (a kind declared on it first, so over the `*` blocks). For a relationship: the theme,
   `relationship` blocks, its kind's drawing, in the view's notation when it has one (so a block
   for every line leaves an inheritance's triangle alone), kind blocks, tag blocks, kind-and-tag blocks, blocks that name the line, then
   a draw.io import's own `style "…"`. For an item imported from draw.io, the steps from tag blocks
@@ -299,7 +306,9 @@ view checkout of shop {
   bold label. A draw.io import's own style (its tag blocks, kind-and-tag blocks, the blocks
   that name it and its `style "…"`) switches it to draw.io's look (white fill, black stroke) for
   what it leaves out. Blocks for a kind that has children restyle its boundary
-  (`fill`, `stroke`, `strokeWidth`, `dashed`, `fontColor`).
+  (`fill`, `stroke`, `strokeWidth`, `dashed`, `rounded`, `fontColor`); a frame's corners are
+  rounded unless `rounded` is `false`, or the kind draws an icon in the corner and `rounded` is
+  not set.
 - `style` and `theme` are top-level statements; `theme` may also appear in a view. Inside
   `model { … }` they stay ordinary names, and `style "…"` on a draw.io import is its own style.
 - `print` writes theme declarations first, then the chosen theme, then the blocks in order, one
@@ -329,8 +338,8 @@ theme brand
   `dividerFill`, `labelText` (labels outside a shape). `fontSize` is the size where no rule sets one;
   a rule's `fontSize` wins for what it reaches.
 - Everything else is `style` rules, written as the document's are: `style *` for every element,
-  `style person` for a kind (a library's too, `style uml.class`), `style tag "external"`,
-  `style relationship` for every line and `style relationship uml.inherits` for a relationship
+  `style person` for a kind (a library's too, `style uml:class`), `style tag "external"`,
+  `style relationship` for every line and `style relationship uml:inherits` for a relationship
   kind, with a tag after any of them. `style note` also colours the note decorations. A theme
   serves any document, so its rules name kinds and tags, never an element or a line (an error),
   and set no `shape` (an error: a theme colours what the document draws). A kind no element,
@@ -347,8 +356,8 @@ theme brand
   which rule to write: `node default` is `style *`, `node external` is `style tag "external"`,
   `edge` is `style relationship { stroke … }` and `edgeText` its `fontColor`.
 - Libraries ship themes too (see [libraries](libraries.md#the-manifest)): with
-  `use "acme-brand@^1" as acme`, `theme acme.corporate` picks one and
-  `theme mine extends acme.corporate { … }` builds on it.
+  `use "acme-brand@^1" as acme`, `theme acme:corporate` picks one and
+  `theme mine extends acme:corporate { … }` builds on it.
 - Unknown keys, unknown `extends` targets, duplicate names, built-in names and `extends` cycles
   are reported; a theme that cannot be resolved draws as `default`.
 
@@ -370,14 +379,17 @@ model {
 }
 ```
 
-- `= base` names the kind it is a kind of: built in, a library's (`acme.service`) or another
+- `= base` names the kind it is a kind of: built in, a library's (`acme:service`) or another
   declared kind. Its elements draw as the base's do, in the base's theme colours, until the
   declaration says otherwise. Without a base, a kind draws as a box in the default colours.
 - `shape` is what its elements draw as when they set no `shape` of their own: a base shape or a
-  library's `alias.shape`.
+  library's `alias:shape`.
 - `compartment name` declares a compartment its elements draw, in the order written, after those
   of its base (see [compartments](#compartments)). Its elements add lines to
   it with its name: `compartment risk` lets `req = requirement "Login" risk "high"` be written.
+  An element with compartment lines says its classifiers above its name, as a class does, so on
+  a library kind that draws its label under the name ([`kindLabel`](libraries.md#element-kinds))
+  it no longer draws that label.
   A kind drawn as a `table` or a `row` takes no compartment lines (its rows are elements inside
   it): a compartment on one is a warning, and a line in one an error.
 - The other keys are a style block's. They draw over the theme (a theme's `style phase { … }`
@@ -400,38 +412,38 @@ kind weak = relationship { dashed true dashPattern "2 3" }
 kind ping = async { stroke "#7c3aed" }
 
 model {
-  book -[uml.inherits]-> item
-  library -[uml.composes]-> item "catalogue"
+  book -[uml:inherits]-> item
+  library -[uml:composes]-> item "catalogue"
   orders ->> billing "order placed"      // -[async]->
   cache -[weak]-> store
   a <-[ping]-> b                         // both ends
 }
 
-style relationship uml.inherits { stroke "#999999" }
+style relationship uml:inherits { stroke "#999999" }
 ```
 
 - `->>` is the built-in kind `async`, drawn dashed. `-[kind]->` names any kind: `async`, a
-  declared one or a library's `alias.kind`; `<-[kind]->` has arrowheads at both ends, except for a
-  kind whose direction is a fact: an association to both ends is `-[bpmn.association]-> …
-towards both`, and `<-[bpmn.association]->` warns.
+  declared one or a library's `alias:kind`; `<-[kind]->` has arrowheads at both ends, except for a
+  kind whose direction is a fact: an association to both ends is `-[bpmn:association]-> …
+towards both`, and `<-[bpmn:association]->` warns.
 - The uml library has `associates`, `connects`, `inherits`, `realizes`, `substitutes`, `binds`,
   `composes`, `aggregates`, `depends`, `requires`, `provides`, `imports`, `merges`, `applies`,
   `deploys`, `manifests`, `flows`, `extension`, `extends`, `includes`, `annotates`, `transition`,
   `controlflow`, `objectflow` and `interrupts`; the bpmn library has `messageflow`, `association`, `dataassociation` and
   `conversationlink`; the flowchart library has `transport`, `link`, `deferred`, `jump` and
   `annotates`.
-- The uml library's keyword dependencies write their keyword on the line: `-[uml.imports]->`
-  draws «import», as `-[uml.includes]->` draws «include» and `-[uml.deploys]->` «deploy». A
-  `classifier` on the line follows the keyword (`-[uml.merges]-> classifier "deep"` draws
-  «merge, deep»); a keyword of another kind is written as a `uml.depends` with that classifier,
-  so a private import is `-[uml.depends]-> classifier "access"`.
-  An interrupting edge (`uml.interrupts`) has a lightning bolt across its middle. Libraries
+- The uml library's keyword dependencies write their keyword on the line: `-[uml:imports]->`
+  draws «import», as `-[uml:includes]->` draws «include» and `-[uml:deploys]->` «deploy». A
+  `classifier` on the line follows the keyword (`-[uml:merges]-> classifier "deep"` draws
+  «merge, deep»); a keyword of another kind is written as a `uml:depends` with that classifier,
+  so a private import is `-[uml:depends]-> classifier "access"`.
+  An interrupting edge (`uml:interrupts`) has a lightning bolt across its middle. Libraries
   declare their own in their manifest's `relationships` (see [libraries](libraries.md#the-manifest)).
 - `kind name = relationship { … }` declares a relationship kind of its own; `kind name = async`,
-  `= uml.depends` or `= weak` builds on another. The keys are a relationship style block's, drawn
+  `= uml:depends` or `= weak` builds on another. The keys are a relationship style block's, drawn
   over the base's drawing. A relationship kind has no `shape`.
 - A style block for a relationship kind starts with `relationship`
-  (`style relationship uml.inherits { … }`), and a kind's block reaches the kinds built on it:
+  (`style relationship uml:inherits { … }`), and a kind's block reaches the kinds built on it:
   `style relationship async` restyles `ping` too, under `ping`'s own block. The bare `style async`
   is an error that shows that spelling, and a library's relationship kind that its library does
   not have is a warning that names the closest one. A line's name stays a bare selector
@@ -458,12 +470,13 @@ view people {
 
 - `*` is every element in the view's scope: the scope's children in a `view … of x` (not its
   ports, which are on its edge), every element otherwise, except what is inside a closed element
-  (a library kind marked `closed`, as `fc.predefined` is): its children are its definition, which
+  (a library kind marked `closed`, as `fc:predefined` is): its children are its definition, which
   a `view … of` it shows, so a view of everything draws it closed. A view that names one of them
-  shows it, and only the steps it names. A kind (`container`, `c4.container`), a tag (`tag "legacy"`) or both
+  shows it, and only the steps it names. A kind (`container`, `c4:browserapp`), a tag (`tag "legacy"`) or both
   (`container tag "legacy"`) pick from the same elements. A kind picks the kinds built on it
-  too: `include bpmn.task` picks the user tasks and the service tasks, and `include process`
-  the elements of `kind phase = process`.
+  too: `include bpmn:task` picks the user tasks and the service tasks, and `include process`
+  the elements of `kind phase = process`. A `c4:instance` is picked as written, by `c4:instance`,
+  a kind declared on it and its own tags, though it is drawn as the element its `of` names.
 - A name is an element when one resolves from the view's scope (`shop.web`, or `web` inside
   `view … of shop`); otherwise it is a kind, when it is built in, a used library's or some
   element's. No element is named after a kind, so the two never meet. Anything else is an
@@ -480,6 +493,13 @@ view people {
 - A kind or a tag in `include` or `exclude` that picks nothing in the view is a warning.
 - A view without `include` includes `*`. A scoped view whose element has nothing inside it (or
   only ports), and that names no element of its own, is a warning: it shows nothing.
+- A view draws a line between two `c4:instance`s in one `c4:environment` for each line between
+  what they are `of`, with that line's label, classifiers, kind, tags and look (the blocks that
+  name the line too). Like a line lifted to a visible ancestor, it is drawn, not written: renaming
+  or removing the container's line changes every deployment diagram, and a line written between
+  the two boxes is drawn instead. A line between elements inside what they are `of`, or a view
+  that draws only the nodes, gives one line between two boxes, the first, as any lifted line does.
+  A drawn line cannot be named by `route` or `connector` yet.
 
 ```
 view containers of shop {
@@ -491,7 +511,8 @@ view containers of shop {
 
 A scenario is the steps of one interaction, such as logging in: who sends which message to whom,
 in order. It lives in the model beside the elements, as `name = scenario "Label" { … }`, and a view
-`of` it draws the steps as a sequence diagram. The same participants can take part in many
+`of` it draws the steps as a sequence diagram, or as numbered lines between boxes (a C4
+dynamic diagram). The same participants can take part in many
 scenarios, and the model's relationships stay a summary of who talks to whom.
 
 ```
@@ -573,17 +594,41 @@ view login of login {
   `view … of login`.
 - The view decides how the steps are drawn: the order of the lifelines (the elements `include`
   names come first, in that order, then every other element the steps name), `exclude` to leave a
-  participant out (its steps are then not drawn, with a warning), and `autonumber` to number the
-  messages.
-- A view of a scenario is drawn with `layout sequence`; without a `layout` statement it gets it,
-  and the printer writes it. With another layout the steps are not drawn, and a warning says so.
+  participant out (in a sequence its steps are then not drawn, with a warning), and `autonumber`
+  to number the messages.
+- A view of a scenario is drawn with `layout sequence`; without a `layout` statement it gets it.
+  The printer writes the layout of every view of a scenario, `layout layered` included.
+- With a box layout (`layered`, `fixed`, `grid`, …) the view draws the scenario on the boxes, as
+  C4's dynamic diagrams do: each element the steps name is a box, drawn as in any view (with its
+  ports, inside its parent when the view shows the parent), and each message is a line between
+  two boxes, labelled with its number and text. The messages are numbered in order, `1.`, `2.`; a
+  frame or a coregion takes one number and numbers the messages in it under that one, on through
+  all its sections, `3.1`, `3.2`, and a frame in it `3.2.1`. The view draws only these lines, not
+  the model's relationships, so a `connector` or `route` in it draws nothing, with a warning. An
+  async message (`->>`) is drawn as an async line; a call and a reply as plain lines. A message
+  to an element the view does not draw (`exclude bank.api.signin`) is drawn to its nearest drawn
+  ancestor, as any line is: that is how a view zooms out. A message with no line keeps its
+  number. One with an end the view does not draw at all gets a warning that names it and that
+  end. One between a box and itself or a box inside it gets no line and no warning, as a written
+  line there does not. A lost, found or gate message has no box at one end, so it is drawn only
+  by the sequence, as the other steps are: notes, activations, refs, dividers, delays,
+  constraints and frames' labels. The messages are always numbered on the boxes, so
+  `autonumber` there gets a warning.
+  (A sequence's `autonumber` counts the messages it draws, `1`, `2`, without an outline.)
+
+  ```
+  view signin of login {
+    layout layered direction right
+  }
+  ```
+
 - A scenario no view draws still gets a diagram: the host adds a view of it, named after it,
   before the default view of everything.
 
 ## Notes and decorations
 
-Notes, free text and boxes belong to one view, not to the model: they annotate a diagram without
-adding elements to it, so other views of the same model stay clean.
+Notes, free text, boxes and legends belong to one view, not to the model: they annotate a diagram
+without adding elements to it, so other views of the same model stay clean.
 
 ```
 view checkout of shop {
@@ -599,6 +644,7 @@ view checkout of shop {
     fill "#fee2e2"
     stroke "#dc2626"
   }
+  legend below db
 }
 ```
 
@@ -608,15 +654,16 @@ view checkout of shop {
 | `text [name] "text" [anchor] [{ look }]`            | free text, a title or caption                                                   |
 | `box [name] ["label"] around a b … [{ look }]`      | a dashed, rounded frame around the boxes of the elements, label at the top left |
 | `box [name] ["label"] at X, Y size W, H [{ look }]` | a frame at fixed coordinates                                                    |
+| `legend [name] [anchor] [{ look }]`                 | a key to what the view draws (below)                                            |
 
 An anchor is `below`, `above`, `left of` or `right of` an element of the view, or `at X, Y` with an
-optional `size W, H`. Without one, text stacks above the diagram and notes stack in a column on its
-right. Decorations are placed after the layout, so they never move elements: one that would cover
+optional `size W, H`. Without one, text stacks above the diagram and notes and legends stack in a
+column on its right. Decorations are placed after the layout, so they never move elements: one that would cover
 a box, a relationship's label or another note steps further out from its element. A note wraps at 200 px.
 
 - The name is optional and must be unique in the view; it lets edits and hosts address the item
   (the SVG carries it as `data-name`, and every decoration has `data-decoration="<index>"` and
-  the class `dd-decoration dd-note|dd-text|dd-box`).
+  the class `dd-decoration dd-note|dd-text|dd-box|dd-legend`).
 - The look is a block of `key value` entries, as a style block takes them, on the decoration's
   line or one to a line: `fill`, `stroke`, `strokeWidth`, `dashed` (boxes are dashed unless
   `dashed false`), `dashPattern`, `rounded`, `opacity`, `fontColor`, `fontSize`, `bold`, `italic`,
@@ -630,12 +677,55 @@ a box, a relationship's label or another note steps further out from its element
 - `style "…"` on a decoration is an error that shows the block to write instead
   (`text "Title" style "fontSize=18;fontStyle=1"` gives `{ fontSize 18 bold true }`), or, when the
   block is there too, says to delete the string. The block it shows holds only the keys a
-  decoration draws, so a `shape=…` in the string does not carry over.
+  decoration draws, so a `shape=…` in the string does not carry over; a string with none of them
+  (`style "shape=hexagon"`) says to delete it.
 - Removing an element removes the decorations attached to it or framing it.
-- `note`, `text`, `box` and `around` are contextual keywords: elements can still have those names.
+- `note`, `text`, `box`, `legend` and `around` are contextual keywords: elements can still have
+  those names. In a list of names, `legend` is always a name (`include api legend db`), since a
+  legend starts its own line.
   A decoration's name that is also an element's id is a warning: `note customer "VIP"` is a free
   note named `customer`, and the warning shows `note "VIP" below customer`, which attaches it.
   Inside a scenario, `note "…" over …` and `note "…" left of …` are steps, not decorations.
+
+### Legend
+
+A legend is a key to the view, made from what the view draws, so it never goes stale. It has no
+text of its own: under the heading "Legend" it lists, each with a sample drawn as the view draws
+it, in the view's theme and with the document's style rules (but without a C4 type line, which
+the label beside it says):
+
+- each element kind the view draws as a box (an element drawn as the boundary round its children
+  is not one), by its library label (`User task`), C4's type for a built-in C4 kind
+  (`Software System`), or its name (`Process`). A `c4:instance` is listed as what it is an instance
+  of, unless its own kind's style rules, or a kind declared on it, give it a look or shape of its
+  own: `Container instance`, or `Container replica` for a `kind replica = c4:instance`;
+- each tag a style rule gives a look of its own, with the kind it is on:
+  `Software System (external)`, `Container instance (hot)` (or `Container (hot) instance` when the
+  tag is on what it is an instance of, and `Container (hot) instance (hot)` when on both). An
+  element with such a tag is listed there and not under its plain kind, and a tag no rule draws
+  differently is not listed;
+- each line kind (`Inherits`, `Aggregates`), and each line tag with a look (`Relationship (async)`),
+  with a plain line (`Relationship`) beside them when the view also draws one.
+
+Within each of these groups, the rows come in the order the view's elements and lines are written.
+In a view of a scenario it lists the participants' kinds; the messages are not listed yet.
+
+Its look takes `fill` (the theme's background unless it says), `stroke`, `strokeWidth`, `dashed`,
+`dashPattern`, `rounded` and `opacity` for its frame, and `fontColor`, `fontSize` and `italic` for
+its text; any other key is a warning, and a `fontStyle` is read for its italic only. Its rows grow
+with `fontSize`. A `size` smaller than its rows does not cut them: they run past the frame. A
+legend placed by an element has no dashed line to it, and goes with the element when that is
+removed, as a note does; a name that is also an element's id warns, and shows
+`legend below <element>`. A word that starts an anchor (`below`, `above`, `left`, `right`, `at`)
+or a look string (`style "…"`) is never a legend's name, so `legend left` is an anchor that lacks
+its `of` and element.
+
+```
+view containers of shop {
+  include **
+  legend key below db { fontSize 12 }
+}
+```
 
 ## Connectors
 
@@ -694,7 +784,7 @@ view main {
   a warning. A line or a link (`on`) to a line drawn as connectors goes to the middle of its short
   line at the source, or at the target when only the target is drawn; the draw.io export ends it
   on that short line too.
-- This is not UML's connector between parts or ports, which is a line of kind `uml.connects`.
+- This is not UML's connector between parts or ports, which is a line of kind `uml:connects`.
 - `connector` is a contextual keyword: in a list, as in `include api connector db`, it is the name
   of an element unless a label in quotes follows.
 
@@ -756,13 +846,13 @@ ModelBody    := "{" ModelItem* "}"
 ModelItem    := ElementDecl | Relationship | Scenario | Group
 
 ElementDecl  := Name "=" Kind Label? Property* ModelBody?
-Kind         := Ident | Alias "." Ident               // built in, declared, or a library's kind
+Kind         := Ident | Alias ":" Ident               // built in, declared, or a library's kind
 Relationship := (Name "=")? QName Arrow QName Label? Property*
 Arrow        := "->" | "<->" (both ends) | "->>" (async) | "-[" Kind "]->" | "<-[" Kind "]->"
 Scenario     := Name "=" "scenario" Label? SeqBody?
 Group        := "group" Label ModelBody
 Property     := "classifier" String               // repeats, as tag does
-              | "shape" QName                      // a base shape, or alias.shape from a library
+              | "shape" QName                      // a base shape, or alias:shape from a library
               | "tag" String
               | "description" String
               | "style" String                     // "key=value;key=value"
@@ -794,9 +884,10 @@ ViewItem     := "include" Selector+
               | "order" QName QName+
               | "autonumber"                       // in a scenario's view: number the messages
               | "theme" QName
-              | "notation" QName                   // a library's notation, alias.name
+              | "notation" QName                   // a library's notation, alias:name
               | ("note" | "text") Name? String Anchor? Look?
               | "box" Name? String? ("around" QName+ | "at" Coord "size" Coord) Look?
+              | "legend" Name? Anchor? Look?        // a key to what the view draws
 Selector     := "*" | "**" | QName | QName? "tag" String  // an element, or a kind and a tag
 Line         := QName | QName Arrow QName ("#" Number)?  // name, or ends
 Algorithm    := Name                               // layered (default), tree, grid, radial, force, fixed, sequence
@@ -825,7 +916,7 @@ FrameKind    := "alt" | "opt" | "loop" | "par" | "critical" | "break" | "group"
               | "seq" | "strict" | "neg" | "assert" | "ignore" | "consider"
 
 Label        := String
-QName        := Name ("." Name)*
+QName        := Name ("." Name)* | Alias ":" Name    // an element's id, or a library's name
 ```
 
 ## Semantics
@@ -855,15 +946,16 @@ QName        := Name ("." Name)*
 | `align a b horizontally`              | `AlignHint` (axis defaults to horizontal)                                               |
 | `order a b c`                         | `OrderHint`                                                                             |
 | `login = scenario "Log in" { … }`     | `model.scenarios[]`: `{ id, name, steps }`; in an element, the id is `shop.login`       |
-| `view v of login`                     | `view.scenario`: the view draws the scenario as a sequence diagram                      |
+| `view v of login`                     | `view.scenario`: the view draws the scenario as a sequence diagram, or on the boxes     |
 | `theme dark`                          | `model.theme` (in a view: `view.theme`)                                                 |
-| `notation er.chen`                    | `view.notation`                                                                         |
+| `notation er:chen`                    | `view.notation`                                                                         |
 | `theme brand extends dark { … }`      | `model.themes[]`: `{ name, extends?, …keys, nodes? }`                                   |
 | `kind phase = process { … }`          | `model.kinds[]`: `{ name, base?, shape?, style?, compartments? }`                       |
 | `attribute "x"` under an element      | a line of the element's compartment `attribute`: `compartments[]`: `{ name, lines }`    |
 | `style container { fill "#438dd5" }`  | `model.styles[]`: `{ target: 'elements', kind, tag?, style }`                           |
 | `note n "x" right of a`               | decoration `{ kind: 'note', name: 'n', placement: 'right-of' }`                         |
 | `box "x" around a b`                  | decoration `{ kind: 'box', around: [a, b] }`                                            |
+| `legend below a`                      | decoration `{ kind: 'legend', placement: 'below', reference: a }`                       |
 
 A kind's name is not an id. No element, line or scenario may be named after a kind, at any level
 of nesting: a built-in kind (`queue`, `decision`, …), `relationship`, `async`, `tag` (which starts a tag in a selector), a kind the file
@@ -886,42 +978,51 @@ owns. Each draws a shape of its own, which a style block's `shape` overrides:
 | `process`                          | `rounded`  |                |           |
 | `decision`                         | `rhombus`  |                |           |
 
-UML's, BPMN's, ER's and the flowchart's kinds are their libraries', written with the alias of a `use`
+C4's further kinds, UML's, BPMN's, ER's, the flowchart's, AWS's and Google Cloud's are their libraries', written with the alias of a `use`
 line, as any library kind is:
 
 | Library                    | Element kinds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `use "uml@^1"`             | classifiers: `uml.class`, `uml.interface`, `uml.datatype`, `uml.enumeration`, `uml.signal`, `uml.component`, `uml.object`, `uml.part`, `uml.association`, `uml.collaboration`, `uml.collaborationuse`; packages: `uml.package`, `uml.model`, `uml.profile`, `uml.stereotype`; annotation: `uml.comment`, `uml.constraint`, `uml.generalizationset`; deployment: `uml.node`, `uml.device`, `uml.executionenvironment`, `uml.artifact`, `uml.deploymentspec`; state machines: `uml.state`, `uml.region`, `uml.initial`, `uml.final`, `uml.shallowhistory`, `uml.deephistory`, `uml.entrypoint`, `uml.exitpoint`, `uml.junction`, `uml.decision`, `uml.terminate`, `uml.fork`, `uml.join`; activities: `uml.activity`, `uml.action`, `uml.callbehavior`, `uml.sendsignal`, `uml.acceptevent`, `uml.accepttime`, `uml.objectnode`, `uml.parameternode`, `uml.inputpin`, `uml.outputpin`, `uml.flowfinal`, `uml.merge`, `uml.partition`, `uml.interruptible`, `uml.structured`, `uml.expansionregion`, `uml.expansionnode`; use cases: `uml.usecase`, `uml.actor` |
-| `use "bpmn@^1"`            | activities `bpmn.task`, `bpmn.usertask`, `bpmn.servicetask`, `bpmn.sendtask`, `bpmn.receivetask`, `bpmn.manualtask`, `bpmn.businessruletask`, `bpmn.scripttask`, `bpmn.subprocess`, `bpmn.transaction`, `bpmn.adhocsubprocess`, `bpmn.eventsubprocess`, `bpmn.callactivity`; events `bpmn.start`, `bpmn.catch`, `bpmn.throw`, `bpmn.boundary`, `bpmn.end`; gateways `bpmn.exclusive`, `bpmn.inclusive`, `bpmn.parallel`, `bpmn.complex`, `bpmn.eventbased`; data `bpmn.dataobject`, `bpmn.datainput`, `bpmn.dataoutput`, `bpmn.datastore`, `bpmn.message`; `bpmn.annotation`, `bpmn.group`, `bpmn.pool`, `bpmn.lane`; choreographies `bpmn.choreographytask`, `bpmn.subchoreography`, `bpmn.callchoreography`; conversations `bpmn.conversation`, `bpmn.subconversation`, `bpmn.callconversation`                                                                                                                                                                                                                                                            |
-| `use "er@^1"`              | `er.entity`, `er.attribute`, `er.relationship`, `er.associative`, `er.category`, `er.arc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `use "flowchart@^1" as fc` | `fc.predefined`, `fc.preparation`, `fc.manual`, `fc.auxiliary`, `fc.merge`, `fc.extract`, `fc.collate`, `fc.sort`, `fc.delay` (built on `process`); `fc.data` and, built on it, `fc.document`, `fc.documents`, `fc.manualinput`, `fc.card`, `fc.carddeck`, `fc.cardfile`, `fc.papertape`, `fc.tape`, `fc.drum`, `fc.disk`, `fc.internal`, `fc.stored`, `fc.offline`, `fc.display`; `fc.parallel`, `fc.loop`, `fc.comment`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `use "uml@^1"`             | classifiers: `uml:class`, `uml:interface`, `uml:datatype`, `uml:enumeration`, `uml:signal`, `uml:component`, `uml:object`, `uml:part`, `uml:association`, `uml:collaboration`, `uml:collaborationuse`; packages: `uml:package`, `uml:model`, `uml:profile`, `uml:stereotype`; annotation: `uml:comment`, `uml:constraint`, `uml:generalizationset`; deployment: `uml:node`, `uml:device`, `uml:executionenvironment`, `uml:artifact`, `uml:deploymentspec`; state machines: `uml:state`, `uml:region`, `uml:initial`, `uml:final`, `uml:shallowhistory`, `uml:deephistory`, `uml:entrypoint`, `uml:exitpoint`, `uml:junction`, `uml:decision`, `uml:terminate`, `uml:fork`, `uml:join`; activities: `uml:activity`, `uml:action`, `uml:callbehavior`, `uml:sendsignal`, `uml:acceptevent`, `uml:accepttime`, `uml:objectnode`, `uml:parameternode`, `uml:inputpin`, `uml:outputpin`, `uml:flowfinal`, `uml:merge`, `uml:partition`, `uml:interruptible`, `uml:structured`, `uml:expansionregion`, `uml:expansionnode`; use cases: `uml:usecase`, `uml:actor` |
+| `use "aws@^1"`             | AWS's 302 services by category (`aws:lambda`, `aws:s3`, `aws:dynamodb`, `aws:sqs`, `aws:eks`, …, built on `database`, `queue`, `container` or `component`) and 445 resources (`aws:ec2instance`, `aws:s3bucket`, `aws:iamrole`, …, built on their service's kind); other looks as shapes (`aws:users`, `aws:internetalt1`, …); `aws:service` (fact `category`); groups `aws:cloud`, `aws:region`, `aws:availabilityzone`, `aws:account`, `aws:publicsubnet`, `aws:privatesubnet`, `aws:securitygroup`, `aws:autoscalinggroup`, … (built on `group`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `use "bpmn@^1"`            | activities `bpmn:task`, `bpmn:usertask`, `bpmn:servicetask`, `bpmn:sendtask`, `bpmn:receivetask`, `bpmn:manualtask`, `bpmn:businessruletask`, `bpmn:scripttask`, `bpmn:subprocess`, `bpmn:transaction`, `bpmn:adhocsubprocess`, `bpmn:eventsubprocess`, `bpmn:callactivity`; events `bpmn:start`, `bpmn:catch`, `bpmn:throw`, `bpmn:boundary`, `bpmn:end`; gateways `bpmn:exclusive`, `bpmn:inclusive`, `bpmn:parallel`, `bpmn:complex`, `bpmn:eventbased`; data `bpmn:dataobject`, `bpmn:datainput`, `bpmn:dataoutput`, `bpmn:datastore`, `bpmn:message`; `bpmn:annotation`, `bpmn:group`, `bpmn:pool`, `bpmn:lane`; choreographies `bpmn:choreographytask`, `bpmn:subchoreography`, `bpmn:callchoreography`; conversations `bpmn:conversation`, `bpmn:subconversation`, `bpmn:callconversation`                                                                                                                                                                                                                                                            |
+| `use "c4@^1"`              | containers `c4:browserapp`, `c4:mobileapp` (built on `container`); deployment `c4:environment`, `c4:node` (fact `instances`), `c4:infrastructure`, `c4:instance` (fact `of`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `use "er@^1"`              | `er:entity`, `er:attribute`, `er:relationship`, `er:associative`, `er:category`, `er:arc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `use "gcp@^1"`             | Google Cloud's 205 products by category (`gcp:cloudrun`, `gcp:cloudsql`, `gcp:bigquery`, `gcp:pubsub`, `gcp:gke`, …, built on `database`, `queue`, `container` or `component`); `gcp:product` (fact `category`); boundaries `gcp:cloud`, `gcp:project`, `gcp:region`, `gcp:zone`, `gcp:subnet`, `gcp:instancegroup`, `gcp:pod` (built on `group`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `use "flowchart@^1" as fc` | `fc:predefined`, `fc:preparation`, `fc:manual`, `fc:auxiliary`, `fc:merge`, `fc:extract`, `fc:collate`, `fc:sort`, `fc:delay` (built on `process`); `fc:data` and, built on it, `fc:document`, `fc:documents`, `fc:manualinput`, `fc:card`, `fc:carddeck`, `fc:cardfile`, `fc:papertape`, `fc:tape`, `fc:drum`, `fc:disk`, `fc:internal`, `fc:stored`, `fc:offline`, `fc:display`; `fc:parallel`, `fc:loop`, `fc:comment`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+A library's kind, relationship kind, shape, theme or notation is written `alias:name`, with no
+space around the colon (`uml:class`, `-[uml:inherits]->`, `shape c4:database`,
+`theme acme:corporate`, `notation er:chen`). A dot joins an element's id (`shop.web`), so a name
+says which it is. The old spelling with a dot, `uml.class`, is an error that shows the new one,
+and so is a colon where an element goes (`a -> shop:web`), which names the dot.
 
 They carry their drawing: a class or an object is a box with the compartments its kind declares
 (see [Compartments](#compartments); an object's name underlined), and so are a data type, an
-enumeration, a signal and a stereotype, headed by their keyword («dataType»); `uml.initial` and
-`uml.junction` are dots and `uml.fork` and `uml.join` are bars, solid in the theme's text colour;
-`uml.final` is a ring; a `uml.interface` is a lollipop with its plain name underneath; history
+enumeration, a signal and a stereotype, headed by their keyword («dataType»); `uml:initial` and
+`uml:junction` are dots and `uml:fork` and `uml:join` are bars, solid in the theme's text colour;
+`uml:final` is a ring; a `uml:interface` is a lollipop with its plain name underneath; history
 states are circles with H or H*, an exit point and a flow final are crossed circles and
-`uml.terminate` is a cross; a send signal action has a point and an accept event action a notch, a
+`uml:terminate` is a cross; a send signal action has a point and an accept event action a notch, a
 time event is an hourglass and a call behavior action has a rake; a component and an artifact have
 their icons, devices, execution environments and deployment specifications their keywords; pins,
 entry and exit points and an n-ary association have their names underneath; pools and lanes are
 swimlanes with their name down the left side, and an activity partition is a swimlane with its name
-at the top. A `uml.comment` is a note that is part of the model, joined to what it explains by
-`-[uml.annotates]->`; a view's `note` is a remark about one picture. An element of a UML kind that
+at the top. A `uml:comment` is a note that is part of the model, joined to what it explains by
+`-[uml:annotates]->`; a view's `note` is a remark about one picture. An element of a UML kind that
 holds others is drawn in its kind's drawing: a package as a folder with its name in the tab, a node
 as a box in three dimensions, a state as a rounded box with a line under its name, an activity as a
 rounded box and an interruptible or expansion region as a dashed one. Each flowchart kind draws its
-symbol (`fc.tape` a tape reel, `fc.parallel` two bars without a name, `fc.comment` its text beside a
-bracket, and a line drawn to it on the canvas is written `-[fc.annotates]->` from it; `fc.loop` is drawn round the steps it repeats with its begin and end limits, and
-`fc.predefined`'s children are its definition, drawn only in a view of it), and a flowchart
-line kind its mark (`-[fc.link]->` a zig-zag, `-[fc.transport]->` a double
+symbol (`fc:tape` a tape reel, `fc:parallel` two bars without a name, `fc:comment` its text beside a
+bracket, and a line drawn to it on the canvas is written `-[fc:annotates]->` from it; `fc:loop` is drawn round the steps it repeats with its begin and end limits, and
+`fc:predefined`'s children are its definition, drawn only in a view of it), and a flowchart
+line kind its mark (`-[fc:link]->` a zig-zag, `-[fc:transport]->` a double
 arrowhead). The `er` library's entity is a table of its attributes, and its line kinds
-(`-[er.relates]->`, `-[er.participates]->`, `-[er.subtype]->`) draw an end's multiplicity as a
+(`-[er:relates]->`, `-[er:participates]->`, `-[er:subtype]->`) draw an end's multiplicity as a
 crow's foot in place of its text (see [libraries.md](libraries.md#built-in-libraries)).
-Since the flowchart's operations are built on `process` and its media on `fc.data`,
-`style process { … }` and `include fc.data` reach them all. The drawing goes by the library's name,
-so `use "uml@^1" as u` with `u.class` draws a class too. A short name such as `class` is an unknown
+Since the flowchart's operations are built on `process` and its media on `fc:data`,
+`style process { … }` and `include fc:data` reach them all. The drawing goes by the library's name,
+so `use "uml@^1" as u` with `u:class` draws a class too. A short name such as `class` is an unknown
 kind, with a warning that says which library has it.
 
 BPMN's kinds are one per BPMN element; what BPMN draws as a marker on it is a fact the element
@@ -929,11 +1030,11 @@ states (see the library's facts in [libraries.md](libraries.md#built-in-librarie
 notation is drawn from them: an event's ring by its kind and `interrupting`, its marker by
 `trigger` (filled on a throw or end event), a task's icon by its kind, the markers along an
 activity's bottom by `loop` and `compensation`, a choreography's bands from its `party` facts
-and `initiator`. `bpmn.event`, `bpmn.gateway` and `bpmn.data` are what the others are built on, so
-`style bpmn.event { … }` and `include bpmn.gateway` reach every event or gateway; no element is
+and `initiator`. `bpmn:event`, `bpmn:gateway` and `bpmn:data` are what the others are built on, so
+`style bpmn:event { … }` and `include bpmn:gateway` reach every event or gateway; no element is
 one of them, and declaring one is an error that lists the kinds to write. A plain `->` between
-BPMN flow nodes is a sequence flow; `-[bpmn.messageflow]->`, `-[bpmn.association]->`,
-`-[bpmn.dataassociation]->` and `-[bpmn.conversationlink]->` are the other lines; an
+BPMN flow nodes is a sequence flow; `-[bpmn:messageflow]->`, `-[bpmn:association]->`,
+`-[bpmn:dataassociation]->` and `-[bpmn:conversationlink]->` are the other lines; an
 association's arrowheads are its `towards` fact (`none`, `target` or `both`). An exclusive
 gateway draws its X unless its style says `gatewayMarker false`.
 
@@ -941,35 +1042,37 @@ gateway draws its X unless its style says `gatewayMarker false`.
 use "bpmn@^1" as bpmn
 
 model {
-  review = bpmn.usertask "Review" loop parallel
-  late = bpmn.boundary "2 days" on review trigger timer interrupting false
-  ok = bpmn.exclusive "Approved?"
+  review = bpmn:usertask "Review" loop parallel
+  late = bpmn:boundary "2 days" on review trigger timer interrupting false
+  ok = bpmn:exclusive "Approved?"
   review -> ok
 }
 ```
 
-The library's names before this version (`bpmn.user_task`, `bpmn.intermediate_catch_event_timer`,
-`-[bpmn.message]->`, …) are errors that show what to write now: `bpmn.catch trigger timer, or
-bpmn.boundary trigger timer on the activity it is on`. A style rule, a kind declaration and a
+The library's names before this version (`bpmn:user_task`, `bpmn:intermediate_catch_event_timer`,
+`-[bpmn:message]->`, …) are errors that show what to write now: `bpmn:catch trigger timer, or
+bpmn:boundary trigger timer on the activity it is on`. A style rule, a kind declaration and a
 view selector take no facts, so there the error names the kind alone and says what its elements
 are written as now; an old name as a `shape` says to write its elements as the kind.
 
 Some kinds also have a size of their own, which a view's `size` line overrides: a lollipop is 24 ×
 24, an actor 48 × 64 and a final node 32 × 32 (an initial node is a 28 × 28 dot, as any unnamed
-circle); history states are 28 × 28, `uml.decision` and `uml.merge` 40 × 40, a pin 12 × 12 and an
+circle); history states are 28 × 28, `uml:decision` and `uml:merge` 40 × 40, a pin 12 × 12 and an
 entry or exit point 16 × 16. An initial node, a final node, a fork, a join, a junction, a
-`uml.decision`, a `uml.merge`, a history state, a terminate, a flow final and an expansion node draw
-no name unless they are given one: `begin = uml.initial` is a dot, and `begin = uml.initial "Start"`
+`uml:decision`, a `uml:merge`, a history state, a terminate, a flow final and an expansion node draw
+no name unless they are given one: `begin = uml:initial` is a dot, and `begin = uml:initial "Start"`
 a dot named Start.
 
 An element with children draws as a boundary around them whatever its shape, unless it is a
 draw.io import with a `style "…"` of its own, its shape is `frame`, `lifeline` or `looplimit` (a
 loop, drawn with its limits above and below them), it is of a UML kind, which draws its own
-drawing (above), or it is a `table` whose children are all `row`s, or ports (an `er.entity` and
-its `er.attribute`s), which draws them as rows under its name. Its table places and sizes a row:
+drawing (above), or it is a `table` whose children are all `row`s, or ports (an `er:entity` and
+its `er:attribute`s), which draws them as rows under its name. Its table places and sizes a row:
 a `pin`, `size` or `rotate` on one, and a `route` for a line to one, is reported as ignored, and
 dragging one on the canvas does nothing. A port on a row makes the table an ordinary container,
 as a row has no edge of its own for it.
+A library kind with a drawing of its own draws it in the boundary's top left corner, with the
+name after it (an `aws:region`'s flag); see [libraries.md](libraries.md#element-kinds).
 
 - A kind written as a shape (`a = cylinder "DB"`) or in another case (`Person`) gets a warning
   that names the kind that draws it (`database`) or the kind it misspells.
@@ -978,7 +1081,7 @@ as a row has no edge of its own for it.
   are the person (`person`, `actor`), the decision (`rhombus`) and the start and end (`stadium`,
   `circle`, `ellipse`); within a family any shape is fine (a `start` with `shape circle`). A
   built-in library's kind draws its own look, so its outline is a family of its own unless it is
-  one of these: `style paid { shape person }` for a `uml.state` is a warning too; a library read
+  one of these: `style paid { shape person }` for a `uml:state` is a warning too; a library read
   from disk is not checked yet. Any other kind takes any shape.
 
 A `person` is drawn as a
@@ -1008,17 +1111,17 @@ them and renames what they name:
 use "uml@^1"
 
 model {
-  order = uml.class "Order" classifier "entity"
+  order = uml:class "Order" classifier "entity"
     attribute "id: UUID"
     attribute "total: Money"
     method "place()"
     method "cancel()"
-  first = uml.object "first: Order"
+  first = uml:object "first: Order"
     slot "id = 42"
-  paid = uml.state "Paid"
+  paid = uml:state "Paid"
     behavior "entry / notify()"
-  line = uml.class "OrderLine"
-  order -[uml.associates]-> line
+  line = uml:class "OrderLine"
+  order -[uml:associates]-> line
     source "order" multiplicity "1" composite qualifier "id: UUID"
     target "lines" multiplicity "1..*" navigable
 }
@@ -1031,15 +1134,15 @@ each is the compartment's name. The `uml` library's kinds declare these:
 
 | Kind              | Compartments, in drawing order                                                                    |
 | ----------------- | ------------------------------------------------------------------------------------------------- |
-| `uml.class`       | `parameter` (template parameters, in a dashed box in the top right corner), `attribute`, `method` |
-| `uml.object`      | `slot`                                                                                            |
-| `uml.interface`   | `attribute`, `method`                                                                             |
-| `uml.datatype`    | `attribute`, `method`                                                                             |
-| `uml.enumeration` | `literal`, `attribute`, `method`                                                                  |
-| `uml.signal`      | `attribute`                                                                                       |
-| `uml.stereotype`  | `attribute`                                                                                       |
-| `uml.state`       | `behavior` (entry, do, exit and internal transitions)                                             |
-| `uml.usecase`     | `extension`, headed "extension points"                                                            |
+| `uml:class`       | `parameter` (template parameters, in a dashed box in the top right corner), `attribute`, `method` |
+| `uml:object`      | `slot`                                                                                            |
+| `uml:interface`   | `attribute`, `method`                                                                             |
+| `uml:datatype`    | `attribute`, `method`                                                                             |
+| `uml:enumeration` | `literal`, `attribute`, `method`                                                                  |
+| `uml:signal`      | `attribute`                                                                                       |
+| `uml:stereotype`  | `attribute`                                                                                       |
+| `uml:state`       | `behavior` (entry, do, exit and internal transitions)                                             |
+| `uml:usecase`     | `extension`, headed "extension points"                                                            |
 
 A document's kind declares its own with `compartment name` (see [your own kinds](#your-own-kinds)),
 after those of the kind it is built on, and a library's kind with `compartments` in its manifest
@@ -1062,9 +1165,9 @@ model {
 - Clauses may go on lines of their own after the declaration's head, as above. Each
   compartment's lines keep the order they are written in, and the kind's order is the drawing's.
 - An element is drawn as a box of compartments when it has a line in one, or when its kind draws
-  one even empty: a `uml.class`, a `uml.datatype`, a `uml.signal` and a `uml.stereotype` always
-  show their attribute compartment, a `uml.enumeration` its literals and a `uml.object` its
-  slots. A `uml.state` keeps its rounded corners; a `uml.interface` with operations is a box, and
+  one even empty: a `uml:class`, a `uml:datatype`, a `uml:signal` and a `uml:stereotype` always
+  show their attribute compartment, a `uml:enumeration` its literals and a `uml:object` its
+  slots. A `uml:state` keeps its rounded corners; a `uml:interface` with operations is a box, and
   without them a lollipop.
 - A word its kind has no compartment for is an error that says which it has, or which clause was
   meant (`tech "Go"` on a container: did you mean classifier?), and the line is dropped. The core
@@ -1106,7 +1209,7 @@ model {
   write: `bpmn.type` (the kind), `bpmn.loop` and `bpmn.loopType` (`loop parallel`),
   `bpmn.eventDefinitions` (`trigger timer`), `bpmn.parallelMultiple`, `bpmn.isInterrupting` and
   `bpmn.cancelActivity` (`interrupting false`), `bpmn.isForCompensation`, `bpmn.triggeredByEvent`
-  (`bpmn.eventsubprocess`), `bpmn.instantiate`, `bpmn.eventGatewayType` (`parallel true`),
+  (`bpmn:eventsubprocess`), `bpmn.instantiate`, `bpmn.eventGatewayType` (`parallel true`),
   `bpmn.isCollection`, `bpmn.initiatingParticipantRef` (`initiator`), `bpmn.default`, and on a
   line `bpmn.isDefault` (`default true`), `bpmn.condition` (`condition "approved"`) and
   `bpmn.associationDirection` (`towards target`). A conditional event's `bpmn.condition` stays a
@@ -1147,14 +1250,14 @@ end. A UML association class and a note about a line sit `on` it, and a dependen
 use "uml@^1"
 
 model {
-  student = uml.class "Student"
-  course = uml.class "Course"
-  enrol = student -[uml.associates]-> course "enrols in"
-  enrolment = uml.class "Enrolment" on enrol
+  student = uml:class "Student"
+  course = uml:class "Course"
+  enrol = student -[uml:associates]-> course "enrols in"
+  enrolment = uml:class "Enrolment" on enrol
     attribute "grade: Grade"
   rule = note "Closes at week 3" on enrol
-  audit = uml.class "Audit"
-  audit -[uml.depends]-> enrol
+  audit = uml:class "Audit"
+  audit -[uml:depends]-> enrol
 }
 ```
 
@@ -1212,11 +1315,11 @@ the keyword's line:
 - The facts end with the keyword's line, so the next line always starts a clause or a statement of
   its own. `source` and `target` are names elsewhere: on a line of their own followed by `=`, `.`
   or an arrow, they start a declaration or a line (`source = queue "In"`, `target -> db`).
-- The uml library's `uml.associates` is an association, drawn as a plain line. `uml.composes` and
-  `uml.aggregates` are associations whose source end is preset to `composite` or `shared`: what
-  `a -[uml.composes]-> b` says is what `a -[uml.associates]-> b source composite` says. A line's own
+- The uml library's `uml:associates` is an association, drawn as a plain line. `uml:composes` and
+  `uml:aggregates` are associations whose source end is preset to `composite` or `shared`: what
+  `a -[uml:composes]-> b` says is what `a -[uml:associates]-> b source composite` says. A line's own
   facts go over its kind's, with a warning when one contradicts a built-in library's kind
-  (`-[uml.composes]-> … source shared`), and a library declares the ends its kinds preset in
+  (`-[uml:composes]-> … source shared`), and a library declares the ends its kinds preset in
   their manifest's `ends` (see [libraries](libraries.md#the-manifest)).
 - `<->` draws an arrowhead at each end and says nothing about the ends; on an association, say
   which end the other reaches with `navigable`.
@@ -1225,7 +1328,7 @@ the keyword's line:
 - The old `multiplicity "src" "tgt"` on a line is an error that shows the ends to write
   (`source multiplicity "1" target multiplicity "*"`); its values are still read, so the drawing
   stays while the file is fixed. Changing an end in the inspector writes both ends in its place.
-- The draw.io importer reads a line as a `uml.associates` with ends when it has a diamond or a
+- The draw.io importer reads a line as a `uml:associates` with ends when it has a diamond or a
   cross at an end, or a multiplicity in a label at one of its ends and no arrowhead but an open
   one (numbered steps on a flowchart's arrows stay labels). A filled diamond is `composite`, a
   hollow one `shared`, a cross `not navigable`, an open arrowhead `navigable`, and a label at the
@@ -1238,10 +1341,10 @@ the keyword's line:
   and as labels at the ends.
 - The PlantUML importer reads a class diagram's associations the same way: `*--`, `o--`, `x--`
   and `-->` and `--` between class boxes (classes, objects, data types, enumerations, signals
-  and stereotypes), or with a multiplicity, are `uml.associates` with ends.
+  and stereotypes), or with a multiplicity, are `uml:associates` with ends.
 - On a page of draw.io's Entity Relation palette, the importer reads crow's feet
   (`ERmandOne`, `ERone`, `ERzeroToOne`, `ERoneToMany`, `ERzeroToMany`, `ERmany`) and Chen's end
-  labels (`1`, `N`, `M`, `(1,1)`) as the multiplicities of `er.relates` and `er.participates`
+  labels (`1`, `N`, `M`, `(1,1)`) as the multiplicities of `er:relates` and `er:participates`
   lines instead (see [libraries](libraries.md#built-in-libraries)); the export writes no label for
   a multiplicity its crow's foot already draws, and redraws the crow's foot of an end edited since.
 
@@ -1337,18 +1440,18 @@ lane lists it, so moving it to another lane changes one clause, not its id:
 use "bpmn@^1" as bpmn
 
 model {
-  shop = bpmn.pool "Shop" {
-    sales = bpmn.lane "Sales"
-    billing = bpmn.lane "Billing"
-    review = bpmn.usertask "Review order" loop parallel in sales
-    charge = bpmn.servicetask "Charge card" in billing audited
+  shop = bpmn:pool "Shop" {
+    sales = bpmn:lane "Sales"
+    billing = bpmn:lane "Billing"
+    review = bpmn:usertask "Review order" loop parallel in sales
+    charge = bpmn:servicetask "Charge card" in billing audited
     review -> charge
   }
-  audited = bpmn.group "Audited"    // a group (a category value) gathers across lanes and pools
+  audited = bpmn:group "Audited"    // a group (a category value) gathers across lanes and pools
 }
 ```
 
-- A `bpmn.lane` owns only its child lanes (a nested lane is declared inside its lane). Anything
+- A `bpmn:lane` owns only its child lanes (a nested lane is declared inside its lane). Anything
   else declared inside a lane is an error that shows the `in` to write.
 - BPMN import and export read and write a lane's members as its `flowNodeRef`s, and a group's as
   the `categoryValueRef` of each flow element in it.
@@ -1361,7 +1464,7 @@ model {
 ### Category sets and exclusive arcs
 
 Two shapes are drawn from the lines `in` them rather than round elements: a category set and an
-exclusive arc. The er library's `er.category` and `er.arc` are drawn this way, and a document's
+exclusive arc. The er library's `er:category` and `er:arc` are drawn this way, and a document's
 own kinds can be too:
 
 ```
@@ -1395,11 +1498,11 @@ model {
   lines run as written.
 - The circle shows `d` for a disjoint set and `o` for an overlapping one, and the stem is double
   when the set is complete: the facts `overlap` and `complete` that the set's kind declares, as
-  `er.category` does (`byKind = er.category "kind" complete true overlap overlapping` draws `o` and
+  `er:category` does (`byKind = er:category "kind" complete true overlap overlapping` draws `o` and
   a double stem). A fact not written takes the kind's default, disjoint and partial for
-  `er.category`. A kind that declares neither, as a document's kind on `group` with `shape category`
+  `er:category`. A kind that declares neither, as a document's kind on `group` with `shape category`
   does, draws `d` and a single stem whatever the set states (with a warning that it has no such
-  fact); for the marks, build the document's kind on `er.category`. The set's name, its
+  fact); for the marks, build the document's kind on `er:category`. The set's name, its
   discriminator, is written beside the circle, and a line's label is the discriminator's value for
   its subtype.
 - An **exclusive arc** (`arc`) is drawn across its lines near the element they all end on, with
@@ -1425,8 +1528,8 @@ lists what a `trigger multiple` event combines (`"message,timer"`), `bpmn.defini
 of its event definitions, and `bpmn.timer`, `bpmn.messageRef` and the like what each names. A
 message flow names the message it carries with its `message` fact when the diagram draws the
 message, and keeps `bpmn.messageRef` when it does not. `bpmn.element` says which BPMN type an
-element was when its kind stands for several (`"implicitThrowEvent"` for a `bpmn.throw`,
-`"dataStore"` for a `bpmn.datastore`); a type the kind cannot be, or the key on a kind not from
+element was when its kind stands for several (`"implicitThrowEvent"` for a `bpmn:throw`,
+`"dataStore"` for a `bpmn:datastore`); a type the kind cannot be, or the key on a kind not from
 the bpmn library, is a warning, and the kind's own type is written. `bpmn.multiplicity` keeps a
 `multiple true` pool's bounds as `"min..max"` when they
 are not 2..2 (`"0..10"`, `".."` for none), and `bpmn.attr.<name>` any other attribute, written back
@@ -1454,9 +1557,9 @@ A document names them through the library's alias, as it names its shapes:
 use "acme-platform@^1" as acme
 
 model {
-  orders = acme.service "Orders" classifier "Go"
-  events = acme.topic "Order events"
-  jobs = acme.queue "Jobs" {
+  orders = acme:service "Orders" classifier "Go"
+  events = acme:topic "Order events"
+  jobs = acme:queue "Jobs" {
     worker = component "Worker"
   }
   orders -> events "publishes"
@@ -1466,10 +1569,10 @@ model {
 - An element of a library kind draws as the kind's shape (a library drawing or a base shape) in
   the kind's colours, unless it sets its own `shape` or `style`. With children it draws as a
   boundary labelled with its classifiers, or without any with the kind's stereotype
-  (`Jobs [queue]`), as C4 kinds are; a kind drawn as a `looplimit` draws as a loop round them,
+  (`Jobs [queue]`), as C4 kinds are, with the kind's drawing, if it has one, in the corner; a kind drawn as a `looplimit` draws as a loop round them,
   and a closed kind's children are its definition, drawn only in a view of it (see `*` under
   [Views and selectors](#views-and-selectors)).
-- The kind is stored as written, `acme.topic`, so the model and the printed text keep it.
+- The kind is stored as written, `acme:topic`, so the model and the printed text keep it.
 - A kind whose alias no `use` declares is a parse warning. A kind the library does not have is
   a warning from `diadraw check`, `diadraw render` and the editor, like an unknown shape, and the
   element draws as a box in the default colours. Either way the document still lowers.
@@ -1478,24 +1581,26 @@ model {
 - A view can draw a library's kinds another way with `notation`, when the library offers one
   (see [Notations](#notations)).
 - A library shape that says which kind of element it draws (its `kind` in the manifest) is a kind
-  too, so `db = c4.database "Orders"` draws the shape, as `db = database "Orders"` with
-  `style db { shape c4.database }` does.
+  too, so `db = team.store "Orders"` draws the shape, as `db = database "Orders"` with
+  `style db { shape team.store }` does. The c4 library's shapes say none: they are looks
+  (`style db { shape c4:database }`), and C4's elements are the built-in kinds and the library's
+  own.
 - A library kind the library has renamed is an error that shows the new spelling, and one that
-  is only built on (`bpmn.event`) is an error that lists the kinds built on it.
+  is only built on (`bpmn:event`) is an error that lists the kinds built on it.
 
 ### Notations
 
 Some diagrams have more than one drawing for the same thing: an ER model can be drawn with crow's
 feet, the Chen way or in IDEF1X. A library that offers several declares them (its manifest's
 `notations`, see [libraries.md](libraries.md#notations)), draws its kinds its own way by
-default, and a view picks another with `notation alias.name`:
+default, and a view picks another with `notation alias:name`:
 
 ```
 use "er@^1"
 
 view lecture {
   include *
-  notation er.chen
+  notation er:chen
 }
 ```
 
@@ -1503,10 +1608,10 @@ view lecture {
   (shape, size, style keys, and whether a line's multiplicities draw as crow's feet or text),
   never what the model says, so two views of one model can use two
   notations. Kinds of other libraries and built-in kinds are drawn as usual.
-- Some notations also draw the model's elements in other places: the `er` library's `er.chen`
+- Some notations also draw the model's elements in other places: the `er` library's `er:chen`
   draws attributes as ovals round their entity, joined to it, and a line between two entities as
-  a diamond between them; `er.idef1x` draws an entity's key attributes first, above a line; and
-  `er.barker` draws a subtype inside a supertype that has no attributes, with no category set. A
+  a diamond between them; `er:idef1x` draws an entity's key attributes first, above a line; and
+  `er:barker` draws a subtype inside a supertype that has no attributes, with no category set. A
   supertype with attributes keeps its table, and a subtype line that shows something of its own
   (a label, a classifier, a tag, its own style, an end clause, a style block naming it, a note
   `on` it or a line to it), cannot go inside its supertype (its subtype sits in a container the
@@ -1525,8 +1630,8 @@ view lecture {
 - One `notation` per view; a second is a warning and the last one wins. Without one, a view
   draws the library's own way. The editors offer the notations of the document's libraries in
   a picker for the current view.
-- The draw.io importer writes `notation er.chen` on a page drawn with Chen's diamonds and ovals or
-  EER's specialization circles, and `notation er.barker` on one with Barker's nested subtypes,
+- The draw.io importer writes `notation er:chen` on a page drawn with Chen's diamonds and ovals or
+  EER's specialization circles, and `notation er:barker` on one with Barker's nested subtypes,
   when nothing on the page belongs to another notation (see
   [libraries](libraries.md#built-in-libraries)); a Chen oval keeps its draw.io place as a `pin`,
   and an EER circle is a category set (see
@@ -1544,11 +1649,11 @@ use "team-flows@^1" as flow
 model {
   buyer = person
   seller = person
-  paid = flow.event "Paid" trigger message
-  review = flow.task "Review" loop standard
-  late = flow.event "2 days" on review trigger timer interrupting false
-  done = flow.end "Done"
-  deal = flow.exchange "Deal" party buyer party seller initiator buyer
+  paid = flow:event "Paid" trigger message
+  review = flow:task "Review" loop standard
+  late = flow:event "2 days" on review trigger timer interrupting false
+  done = flow:end "Done"
+  deal = flow:exchange "Deal" party buyer party seller initiator buyer
   review -> paid "rework" condition "missing items"
   review -> done default true
 }
@@ -1569,7 +1674,7 @@ model {
   kind, or a library shape that draws a kind) has that kind's facts too.
 - A line with no kind (`->` or `<->`) takes the line facts of the library its source element's
   kind comes from (the manifest's `plainRelationship`), so `review -> done default true` says the
-  flow is the default one. A line of a library kind (`-[flow.message]->`) has that kind's.
+  flow is the default one. A line of a library kind (`-[flow:message]->`) has that kind's.
 - A fact the kind does not declare, a value it does not take, a word where it takes a text (or
   the other way round) and a fact that takes one value written twice are warnings that list what
   the kind takes; the element still lowers, and the first value counts. An element a fact names
@@ -1583,9 +1688,9 @@ model {
   close to `b`. A fact keeps
   its place when it is edited, and the printer writes facts after `on` and before tags and `in`.
 - A fact whose value is a word or a name goes before an `in` on the same line, whose list of
-  groups would take its words as groups: `a = er.attribute "a" key true in g`. A text fact ends
+  groups would take its words as groups: `a = er:attribute "a" key true in g`. A text fact ends
   the list, as a compartment's line does. Written after it, it is an error that says so:
-  `` `key` is a fact of er.attribute: write it before `in` ``. On a line, a fact goes on the head
+  `` `key` is a fact of er:attribute: write it before `in` ``. On a line, a fact goes on the head
   or on a line of its own, not after `source` or `target`, whose facts run to the end of their
   line:
   `` `identifying` is a fact of the line: write it before `source`, or on a line of its own ``.
@@ -1610,7 +1715,10 @@ model {
   on disk too where the host passes its libraries to the parser, as the editors, the language
   server, MCP and the CLI do.
 - The inspector shows the facts in a Facts field, one `name value` clause per line, with what the
-  kind declares under it.
+  kind declares under it, and under an element's Facts field a pop-up for each fact of its kind
+  that names one element, which sets that fact's line: the other elements, or for a
+  `c4:instance`'s `of` the systems, containers, databases and queues (the kinds it can be an
+  instance of). Completion after `of` (or another such fact's name) offers the same elements.
 - In model JSON, an element's or a line's `facts` is a list of `{ "name", "values", "valueKind" }`,
   `valueKind` being `text` or `element` and absent for a word.
 
@@ -1619,8 +1727,8 @@ model {
 A relationship's id comes from its endpoints unless it is named. Derived ids follow the
 relationship: moving an endpoint changes the id, and deleting the first of two parallel ones turns `a->b#2`
 into `a->b`. A route names a line by its ends, `route a -> b #2`, never by its derived id: renaming
-an element renames the ends there too, and reconnecting a line on the canvas rewrites its route's
-ends.
+an element renames the ends there too, moving it into another container renames them as its id
+changes, and reconnecting a line on the canvas rewrites its route's ends.
 Naming the relationship, `pay = a -> b`, gives it the id `pay` for good: it survives endpoint changes and
 reordering, and `route pay …` keeps applying (see [Relationship ids](guide/relationships.md#relationship-ids) in the user guide for when
 to name one). The name is used as is, wherever the relationship is declared (it is not prefixed with
@@ -1676,11 +1784,12 @@ Warnings, for lines that would otherwise do nothing or something else than they 
 - `description`, `shape` or `style` written twice on one declaration, and `layout`,
   `theme` or `notation` twice in one view (the last one wins);
 - a view's `notation` whose alias no `use` declares, or one its library does not have;
-- a scenario's view with another layout than `sequence`, a participant the view excludes, and
-  `autonumber` in a view that draws no scenario;
+- a participant a sequence view excludes, `autonumber` in a view that draws no scenario, and,
+  in a view that draws its scenario on the boxes, `autonumber` (always numbered there), a
+  `connector` or a `route`, and each message with an end the view does not draw;
 - a scoped view that can show nothing;
 - a closed element with children (a predefined process) that no view draws inside (no
-  `view … of` it, and no view naming a step in it), and a line between an `fc.loop` and a step
+  `view … of` it, and no view naming a step in it), and a line between an `fc:loop` and a step
   inside it;
 - a second `connector` for one line in a view (the last one wins), a `route` for a line the view
   draws as connectors, a connector with an empty label or with a label that lines to other
@@ -1719,9 +1828,18 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
    a block comment), it is printed afresh instead, without the comments inside it, and the app
    says so (see
    [the guide](guide/scenario-steps.md)).
+   Moving an element into another container on the canvas cuts its declaration, with the comment
+   at the end of its line and the comment lines (or block comment) right above it, and writes it
+   last in the new container's body (or the model block); every reference that names it or
+   something inside it, or that is written inside it, or that its name would now hide, is written
+   again as the shortest reference that resolves from where it stands, and references that still
+   resolve stay as written. When the text cannot be changed in place this way (a reference
+   written there could not name what it names, or a view names a scenario inside it), the move is
+   refused, as a rename is, rather than printing the whole file (see
+   [the guide](guide/moving.md#moving-a-box-into-a-container)).
 3. **Geometric edits become hints, not coordinates.** A drag writes `pin`, `align` or `order`.
-4. **Freeform items still live in text.** Notes, text and boxes are view-level items (`note`,
-   `text`, `box`; see [Notes and decorations](#notes-and-decorations)).
+4. **Freeform items still live in text.** Notes, text, boxes and legends are view-level items
+   (`note`, `text`, `box`, `legend`; see [Notes and decorations](#notes-and-decorations)).
 5. **Importers, not compatibility.** PlantUML, Mermaid, Structurizr and draw.io are imported into
    the model; their syntax is not parsed natively.
 
@@ -1740,6 +1858,9 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
   calls the technology, on elements and on lines alike, and an element may have several.
 - **Shapes are kinds.** Structurizr's `cylinder` and `pipe` styles are the `database` and
   `queue` kinds: `db = database "Orders"` rather than a style on a tagged container.
+- **Instances inherit their lines in the view.** A `c4:instance` takes the lines of what it is
+  `of`, drawn between the instances in one `c4:environment`; there is nothing to copy, and a line
+  written between two instances is drawn instead of the drawn lines.
 
 The Structurizr importer (see [Architecture](architecture.md#integrations)) writes all of this
 for you, with `include *` and the neighbours named one by one.

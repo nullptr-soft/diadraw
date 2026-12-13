@@ -1,5 +1,6 @@
 dist
 dist-dev
+dist-e2e
 node_modules
 .turbo
 coverage
@@ -15,7 +16,6 @@ src/*
 src/wasm/src/core/diadraw.mjs
 src/apps/desktop/src-tauri/target/
 src/apps/desktop/src-tauri/gen/
-src/apps/confluence-drawio/vendor/
 
 # The Python and Rust bindings (their own style); the Node.js addon is a workspace package.
 bindings/*

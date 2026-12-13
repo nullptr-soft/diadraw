@@ -1,8 +1,12 @@
 #include "inspector.hpp"
 
+#include "automation.hpp"
+#include "host/automation_ids.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <string_view>
+#include <type_traits>
 
 namespace dd::winui {
 
@@ -198,6 +202,16 @@ void Inspector::build(Panel<Fields>& panel, const std::vector<std::pair<Spec, st
     field.outline.BorderBrush(Media::SolidColorBrush(kNone));
     field.outline.Margin(ThicknessHelper::FromLengths(0, 0, 0, 6));
     field.outline.Child(widget);
+    // The id the end-to-end tests find the field by (host/automation_ids.hpp): the box typed into
+    // where there is one, else the pop-up, else the group of the field's own controls.
+    std::string id = std::is_same_v<Fields, ElementFields> ? dd::host::automation_id::element(spec.key)
+                                                           : dd::host::automation_id::relationship(spec.key);
+    if (field.box)
+      set_automation_id(field.box, id);
+    else if (field.control)  // several controls in a panel: a group, named as the field
+      set_group_automation_id(widget, id, spec.label);
+    else
+      set_automation_id(widget, id);
     panel.box.Children().Append(field.outline);
     if (std::string_view(spec.key) == "facts") {
       // Under Facts: what the item's kind declares (`facts_hint`), hidden when nothing.
@@ -208,6 +222,13 @@ void Inspector::build(Panel<Fields>& panel, const std::vector<std::pair<Spec, st
       field.hint.Margin(ThicknessHelper::FromLengths(0, -4, 0, 6));
       field.hint.Visibility(Visibility::Collapsed);
       panel.box.Children().Append(field.hint);
+      if constexpr (std::is_same_v<Fields, ElementFields>) {
+        field.pickers = StackPanel();
+        field.pickers.Spacing(4);
+        field.pickers.Margin(ThicknessHelper::FromLengths(0, 0, 0, 6));
+        field.pickers.Visibility(Visibility::Collapsed);
+        panel.box.Children().Append(field.pickers);
+      }
     }
     panel.fields.emplace_back(std::move(field), member);
   }
@@ -251,6 +272,8 @@ void Inspector::show(Panel<Fields>& panel, const std::optional<Fields>& fields, 
       field.hint.Text(wide(fields->facts_hint));
       field.hint.Visibility(fields->facts_hint.empty() ? Visibility::Collapsed : Visibility::Visible);
     }
+    if constexpr (std::is_same_v<Fields, ElementFields>)
+      if (field.pickers) show_fact_pickers(field, fields->fact_pickers, fields->facts);
     if (same && has_focus_within(field.outline)) {
       // A control keeps what is being typed, and shows the rest.
       if (field.control && !field.box) field.control->show_text((*fields).*member, true);
@@ -315,7 +338,7 @@ void Inspector::show_fields(const std::optional<RelationshipFields>& fields) {
   for (auto& [field, member] : relationship_.fields) {
     // Without a name, the field shows the id derived from the ends, greyed.
     if (field.key == "name" && fields) field.box.PlaceholderText(wide(fields->name.empty() ? fields->id : ""));
-    // An end offers the multiplicities its line's kind draws (er.relates' crow's feet).
+    // An end offers the multiplicities its line's kind draws (er:relates' crow's feet).
     if (field.kind == Kind::Multiplicities && fields)
       static_cast<ChoiceEntry&>(*field.control).set_choices(dd::host::multiplicity_choices(choices_, fields->kind));
   }
@@ -380,8 +403,119 @@ void Inspector::revert(TextBox const& box) {
   check_shown();
 }
 
+void Inspector::show_pending_pickers() {
+  if (!pending_pickers_) return;
+  auto [later, text] = std::move(*pending_pickers_);
+  pending_pickers_.reset();
+  for (auto& [field, member] : element_.fields)
+    if (field.pickers) show_fact_pickers(field, later, text);
+}
+
+void Inspector::show_fact_pickers(Field& facts_field, const std::vector<dd::host::FactPicker>& pickers,
+                                  const std::string& facts) {
+  // Not under the pop-up that picked, which is still raising its change: once it returns. (A
+  // thread without a queue, which the UI thread never is, rebuilds now: a ComboBox is reference
+  // counted, and its SelectionChanged handler checks its index against fact_pop_ups_.)
+  auto queue = picking_ && pickers != pickers_shown_
+                   ? winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread()
+                   : nullptr;
+  if (queue) {
+    const bool scheduled = pending_pickers_.has_value();
+    pending_pickers_.emplace(pickers, facts);
+    if (!scheduled) {
+      std::weak_ptr<char> alive = alive_;
+      queue.TryEnqueue([this, alive] {
+        if (!alive.expired()) show_pending_pickers();
+      });
+    }
+    return;
+  }
+  pending_pickers_.reset();  // shown now, so nothing older is left to show
+  if (pickers != pickers_shown_) {
+    facts_field.pickers.Children().Clear();
+    fact_pop_ups_.clear();
+    for (const auto& picker : pickers) {
+      // Its name, then the pop-up across the rest of the width.
+      Grid row;
+      row.ColumnSpacing(6);
+      ColumnDefinition name_column;
+      name_column.Width(GridLengthHelper::Auto());
+      ColumnDefinition pop_up_column;
+      pop_up_column.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+      row.ColumnDefinitions().Append(name_column);
+      row.ColumnDefinitions().Append(pop_up_column);
+      TextBlock label;
+      label.Text(wide(picker.fact));
+      label.FontSize(12);
+      label.VerticalAlignment(VerticalAlignment::Center);
+      FactPopUp pop_up{picker.fact, {}, ComboBox()};
+      for (const auto& c : picker.choices) {
+        pop_up.choice.Items().Append(winrt::box_value(wide(c.label)));
+        pop_up.values.push_back(c.value);
+      }
+      pop_up.choice.HorizontalAlignment(HorizontalAlignment::Stretch);
+      if (!picker.description.empty()) ToolTipService::SetToolTip(pop_up.choice, winrt::box_value(wide(picker.description)));
+      const std::size_t index = fact_pop_ups_.size();
+      pop_up.choice.SelectionChanged([this, index](IInspectable const&, SelectionChangedEventArgs const&) {
+        if (!filling_ && index < fact_pop_ups_.size()) pick_fact(index, fact_pop_ups_[index].choice.SelectedIndex());
+      });
+      Grid::SetColumn(pop_up.choice, 1);
+      row.Children().Append(label);
+      row.Children().Append(pop_up.choice);
+      facts_field.pickers.Children().Append(row);
+      fact_pop_ups_.push_back(std::move(pop_up));
+    }
+    pickers_shown_ = pickers;
+  }
+  facts_field.pickers.Visibility(fact_pop_ups_.empty() ? Visibility::Collapsed : Visibility::Visible);
+  const bool was_filling = filling_;
+  filling_ = true;
+  for (const auto& pop_up : fact_pop_ups_) {
+    // Selects the value written (the list always has it), or none when nothing is.
+    auto it = std::ranges::find(pop_up.values, dd::host::facts_field_value(facts, pop_up.fact));
+    pop_up.choice.SelectedIndex(it == pop_up.values.end() ? -1 : static_cast<int32_t>(it - pop_up.values.begin()));
+  }
+  filling_ = was_filling;
+}
+
+void Inspector::pick_fact(std::size_t index, int32_t at) {
+  if (index >= fact_pop_ups_.size() || at < 0 || static_cast<std::size_t>(at) >= fact_pop_ups_[index].values.size())
+    return;
+  const std::string fact = fact_pop_ups_[index].fact;
+  const std::string value = fact_pop_ups_[index].values[static_cast<std::size_t>(at)];
+  for (auto& [field, member] : element_.fields) {
+    if (!field.pickers) continue;
+    filling_ = true;
+    set_text(field, dd::host::with_fact(field_text(field), fact, value));
+    filling_ = false;
+    picking_ = true;
+    commit_shown();
+    picking_ = false;
+    return;
+  }
+}
+
 template <class Fields>
 bool Inspector::set(Panel<Fields>& panel, const std::string& key, const std::string& value) {
+  if (key.starts_with("fact.")) {
+    // As its pop-up under the Facts field sets it; a value it does not list is refused.
+    if constexpr (std::is_same_v<Fields, ElementFields>) {
+      for (std::size_t i = 0; i < fact_pop_ups_.size(); ++i) {
+        if (fact_pop_ups_[i].fact != key.substr(5)) continue;
+        auto it = std::ranges::find(fact_pop_ups_[i].values, value);
+        if (it == fact_pop_ups_[i].values.end()) return false;
+        const auto at = static_cast<int32_t>(it - fact_pop_ups_[i].values.begin());
+        // Through the pop-up, as a click picks: it commits when its entry changes.
+        if (fact_pop_ups_[i].choice.SelectedIndex() == at) return true;
+        fact_pop_ups_[i].choice.SelectedIndex(at);
+        // The pop-up has raised its change, so its entries are rebuilt now rather than from the
+        // queue: the next step sees them as a person would.
+        show_pending_pickers();
+        return true;
+      }
+    }
+    return false;
+  }
   if (key.starts_with("style.")) {
     for (auto& [field, member] : panel.fields)
       if (auto* editor = dynamic_cast<StyleEditor*>(field.control.get())) return editor->set_key(key.substr(6), value);

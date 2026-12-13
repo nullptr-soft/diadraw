@@ -21,7 +21,7 @@ constexpr std::string_view kKeywords[] = {
     "text",    "box",         "around",      "rotate",     "multiplicity", "on",    "compartment", "source",
     "target",  "navigable",   "not",         "composite",  "shared",       "owned", "qualifier",
     "in", "new", "lost", "found", "destroy", "coregion", "continuation", "invariant", "time", "duration", "before", "seq", "strict", "neg", "assert", "ignore", "consider",
-    "connector", "notation",
+    "connector", "notation", "legend",
 };
 
 bool keyword(std::string_view w) {
@@ -177,14 +177,14 @@ std::vector<Token> highlight(std::string_view text) {
         }
       }
       if (starts(i, "-[") || starts(i, "<-[")) {
-        // `-[uml.inherits]->`: the arrow's ends are operators, the name between them a kind.
+        // `-[uml:inherits]->`: the arrow's ends are operators, the name between them a kind.
         i += at(i) == '<' ? 3 : 2;
         emit(line_start + start, line_start + i, TokenKind::Operator);
         while (at(i) == ' ' || at(i) == '\t') ++i;  // `-[ async ]->` parses too
         std::size_t k = i;
         while (word_start(at(k))) {
           while (word_char(at(k))) ++k;
-          if (at(k) != '.' || !word_start(at(k + 1))) break;
+          if ((at(k) != ':' && at(k) != '.') || !word_start(at(k + 1))) break;
           ++k;
         }
         if (k > i) {
@@ -237,12 +237,18 @@ std::vector<Token> highlight(std::string_view text) {
             kind = TokenKind::Name;
           } else {
             kind = TokenKind::Kind;
-            // A library's kind, `alias.kind`, is one name.
-            if (at(i) == '.' && word_start(at(i + 1))) {
+            // A library's kind, `alias:kind`, is one name (`alias.kind` too, the old spelling
+            // that lowering reports).
+            if ((at(i) == ':' || at(i) == '.') && word_start(at(i + 1))) {
               ++i;
               while (word_char(at(i))) ++i;
             }
           }
+        } else if (at(i) == ':' && word_start(at(i + 1))) {
+          // A library's name, `alias:name`: a kind, a shape, a theme or a notation.
+          ++i;
+          while (word_char(at(i))) ++i;
+          kind = TokenKind::Kind;
         } else {
           std::size_t k = i;
           while (k < line.size())

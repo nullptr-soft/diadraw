@@ -1,0 +1,18 @@
+DiaDraw gcp library: third-party notice
+=======================================
+
+The icons in icons/ are Google's Google Cloud product and category icons, from the downloads at
+https://cloud.google.com/icons ("Core product icons" and "Product category icons", the icon system
+Google introduced in 2025; guide "Google Cloud product icons", updated May 2026). They were
+fetched on 2026-12-11 and written by tools/gen/gcp_library.mjs, which keeps every shape and
+colour as Google drew them: it removes Illustrator comments, metadata and ids, and writes CSS
+classes as fill attributes.
+
+Google publishes these icons for use in diagrams, technical documentation and similar material.
+The downloads state no licence of their own; the icons, Google Cloud and the product names are
+trademarks of Google LLC, and their use here does not imply any endorsement by Google. They are
+shipped in DiaDraw only to draw Google Cloud products in diagrams, as Google publishes them. The
+library's licence field names them LicenseRef-Google-Cloud-Icons.
+
+The rest of the library (its manifest: kinds, boundaries and theme; and parts/other.svg, the plain tile) is original work of the
+DiaDraw project, under DiaDraw's licence.

@@ -1,6 +1,7 @@
 """Tests of the `diadraw` Python package against the C++ core."""
 
 import inspect
+import os
 import warnings
 from pathlib import Path
 
@@ -155,10 +156,10 @@ def test_render_warns_about_libraries_it_cannot_resolve():
 
 def test_render_warns_about_what_a_models_libraries_lack():
     # c4 is built in, so it resolves offline; the shape it does not have is warned about.
-    source = 'use "c4@^1" as c4\nmodel {\n  a = system\n}\nstyle a { shape c4.nosuch }\n'
+    source = 'use "c4@^1" as c4\nmodel {\n  a = system\n}\nstyle a { shape c4:nosuch }\n'
     model, _ = diadraw.parse(source)
     for document in (source, model):
-        with pytest.warns(diadraw.DiaDrawWarning, match='no shape "c4.nosuch"'):
+        with pytest.warns(diadraw.DiaDrawWarning, match='no shape "c4:nosuch"'):
             diadraw.render(document)
 
 
@@ -310,17 +311,19 @@ def test_text_that_is_not_utf8_is_repaired_not_raised():
     assert "�" in str(imported["model"])
 
 
-def test_the_package_ships_drawio_stencils():
-    # The package's own copy, not the source tree's (whose path a build from source also knows).
-    assert (Path(diadraw.__file__).parent / "drawio" / "index.json.gz").is_file()
+def test_the_package_does_not_ship_drawio_stencils():
+    # draw.io restricts its stencils (assets/NOTICE), so the package carries none.
+    assert not (Path(diadraw.__file__).parent / "drawio").exists()
 
 
-def test_drawio_stencils_keep_their_artwork():
+def test_drawio_stencils_import_as_icon_boxes_without_the_sets():
     path = CORPUS / "drawio" / "drawio-diagrams" / "examples_citrix-hybrid-infrastructure.drawio"
     if not path.is_file():
         pytest.skip("draw.io example not in the corpus")
+    if os.environ.get("DIADRAW_DRAWIO"):
+        pytest.skip("$DIADRAW_DRAWIO points at a copy of the stencil sets")
     stats = diadraw.import_diagram(path.read_bytes(), file_name=str(path))["report"]["stats"]
-    assert stats["artwork"] > 0, stats
+    assert stats.get("artwork", 0) == 0, stats
 
 
 def test_export_of_an_unknown_view_lists_the_views():

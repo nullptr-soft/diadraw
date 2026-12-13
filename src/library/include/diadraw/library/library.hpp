@@ -70,7 +70,9 @@ struct LicenseCheck {
   std::string reason;
 };
 const char* to_string(LicenseStatus status);
-/// Licences a library may carry and still be shipped with DiaDraw.
+/// Licences a library may carry and still be shipped with DiaDraw. `check_license` also allows two
+/// vendor exceptions that are not on this list: the built-in gcp library's Google Cloud icons and
+/// the built-in aws library's AWS architecture icons.
 const std::vector<std::string>& allowed_licenses();
 LicenseCheck check_license(const Json& manifest);
 
@@ -182,11 +184,11 @@ struct PaletteItem {
   std::string alias;
   std::string library;
   std::string id;
-  /// `alias.id`, what `shape` refers to (or, for a kind, what an element is declared as).
+  /// `alias:id`, what `shape` refers to (or, for a kind, what an element is declared as).
   std::string ref;
   std::string label;
   std::string category;
-  /// The kind of the element the item adds: built-in (`component`) or a library's (`alias.id`).
+  /// The kind of the element the item adds: built-in (`component`) or a library's (`alias:id`).
   std::optional<std::string> kind;
   std::vector<std::string> keywords;
   std::optional<Art> art;
@@ -195,7 +197,7 @@ struct PaletteItem {
 
 /// A notation a library declares: another way to draw its kinds, which a view picks.
 struct NotationInfo {
-  std::string ref;  ///< `alias.name`, what `notation` names
+  std::string ref;  ///< `alias:name`, what `notation` names
   std::string label;
   std::optional<std::string> description;
 };
@@ -213,17 +215,17 @@ class LibrarySet {
   [[nodiscard]] const std::vector<ResolvedLibrary>& libraries() const { return libraries_; }
   [[nodiscard]] std::vector<std::string> aliases() const;
   [[nodiscard]] const Json* library(std::string_view alias) const;
-  /// Art for `alias.shape`; nullopt for base shapes and unknown references.
+  /// Art for `alias:shape`; nullopt for base shapes and unknown references.
   [[nodiscard]] std::optional<Art> art(std::string_view ref, int depth = 0) const;
   [[nodiscard]] bool has(std::string_view ref) const { return art(ref).has_value(); }
-  /// The element kind `alias.kind` a library adds; nullopt for built-in kinds and unknown ones.
+  /// The element kind `alias:kind` a library adds; nullopt for built-in kinds and unknown ones.
   /// A shape whose manifest entry names a `kind` is a kind as well, drawn with that shape.
-  /// With `notation` (`alias.name`), drawn the way that notation of its library draws it.
+  /// With `notation` (`alias:name`), drawn the way that notation of its library draws it.
   [[nodiscard]] std::optional<KindArt> kind(std::string_view ref, std::string_view notation = {}) const;
-  /// Whether `alias.kind` is a kind of a library: its manifest says so, without building it.
+  /// Whether `alias:kind` is a kind of a library: its manifest says so, without building it.
   [[nodiscard]] bool has_kind(std::string_view ref) const;
   /// What a kind (or, with `relationship`, a relationship kind) the library renamed is written as
-  /// now, with the document's alias (`b.boundary trigger timer`); nullopt when it renamed none.
+  /// now, with the document's alias (`b:boundary trigger timer`); nullopt when it renamed none.
   /// With `kind_only`, the kind alone (renamed_spelling).
   [[nodiscard]] std::optional<std::string> renamed(std::string_view ref, bool relationship = false,
                                                    bool kind_only = false) const;
@@ -231,7 +233,7 @@ class LibrarySet {
   /// `twoWay`: `towards both` for bpmn's association); nullopt for one drawn by `<-[kind]->`.
   [[nodiscard]] std::optional<std::string> two_way(std::string_view ref) const;
   /// The kinds of the library that can be declared and are built on the kind `ref`, as
-  /// `alias.id`: `bpmn.start`, `bpmn.catch` … for the abstract `bpmn.event`.
+  /// `alias:id`: `bpmn:start`, `bpmn:catch` … for the abstract `bpmn:event`.
   [[nodiscard]] std::vector<std::string> kinds_built_on(std::string_view ref) const;
   /// The facts an element of library kind `ref` may state, its own and those of the kinds it is
   /// built on, nearest first: a notation reads one with `fact_value(element.facts, specs,
@@ -244,44 +246,44 @@ class LibrarySet {
   [[nodiscard]] bool draws_sets() const { return draws_sets_; }
   /// A resolver for the renderer.
   [[nodiscard]] ShapeResolver resolver() const;
-  /// The theme `alias.name` declares, its `extends` written as the renderer resolves it.
+  /// The theme `alias:name` declares, its `extends` written as the renderer resolves it.
   [[nodiscard]] std::optional<ThemeDef> theme(std::string_view ref) const;
-  /// Why `alias.name` is not a theme to draw with, for a library the set has: it has no such theme,
+  /// Why `alias:name` is not a theme to draw with, for a library the set has: it has no such theme,
   /// or the theme cannot be read (one written in an older form). Nullopt when it can, or when the
   /// set has no library under the alias.
   [[nodiscard]] std::optional<std::string> theme_problem(std::string_view ref) const;
-  /// Every library theme, as `alias.name`.
+  /// Every library theme, as `alias:name`.
   [[nodiscard]] std::vector<std::string> theme_refs() const;
   [[nodiscard]] ThemeResolver theme_resolver() const;
-  /// The relationship kind `alias.kind` a library adds (`-[uml.inherits]->`): the style its
+  /// The relationship kind `alias:kind` a library adds (`-[uml:inherits]->`): the style its
   /// notation draws with. Nullopt for unknown ones.
-  /// With `notation` (`alias.name`), the style that notation of its library draws it with.
+  /// With `notation` (`alias:name`), the style that notation of its library draws it with.
   [[nodiscard]] std::optional<Style> relationship_kind(std::string_view ref, std::string_view notation = {}) const;
   [[nodiscard]] bool has_relationship_kind(std::string_view ref) const { return relationship_entry(ref) != nullptr; }
-  /// The ends the relationship kind `alias.kind` presets (its manifest's `ends`), source then
+  /// The ends the relationship kind `alias:kind` presets (its manifest's `ends`), source then
   /// target. Nullopt for unknown kinds and kinds that preset none.
   [[nodiscard]] std::optional<std::pair<RelationshipEnd, RelationshipEnd>> relationship_ends(std::string_view ref) const;
-  /// What the relationship kind `alias.kind` draws from its lines' ends and facts (`endArrows`,
+  /// What the relationship kind `alias:kind` draws from its lines' ends and facts (`endArrows`,
   /// `factStyles` in its manifest entry); nullopt when it declares neither.
-  /// With `notation` (`alias.name`), what that notation of its library draws instead.
+  /// With `notation` (`alias:name`), what that notation of its library draws instead.
   [[nodiscard]] std::optional<LineNotation> line_notation(std::string_view ref, std::string_view notation = {}) const;
-  /// The multiplicities an end of a line of kind `alias.kind` offers, each with how a picker shows
+  /// The multiplicities an end of a line of kind `alias:kind` offers, each with how a picker shows
   /// it (`1..*  one or more`): those its manifest's `endArrows` draw as an arrowhead of their own
-  /// (an entry with an `arrow`), in its order (a crow's foot each for `er.relates`). Empty for
+  /// (an entry with an `arrow`), in its order (a crow's foot each for `er:relates`). Empty for
   /// other kinds.
   [[nodiscard]] std::vector<std::pair<std::string, std::string>> end_multiplicities(std::string_view ref) const;
   /// The line kinds the canvas draws between elements of given kinds (their manifests' `connects`),
   /// in library and manifest order: what a line drawn on the canvas becomes.
   [[nodiscard]] std::vector<LineConnection> line_connections() const;
-  /// Every library relationship kind, as `alias.name` and its label, in library and manifest order.
+  /// Every library relationship kind, as `alias:name` and its label, in library and manifest order.
   [[nodiscard]] std::vector<std::pair<std::string, std::string>> relationship_kinds() const;
   [[nodiscard]] RelationshipKindResolver relationship_kind_resolver() const;
-  /// The notation `alias.name` a library declares (`notation er.chen` in a view); nullopt for
+  /// The notation `alias:name` a library declares (`notation er:chen` in a view); nullopt for
   /// unknown ones.
   [[nodiscard]] std::optional<NotationInfo> notation(std::string_view ref) const;
   /// Every library notation, in library and manifest order.
   [[nodiscard]] std::vector<NotationInfo> notations() const;
-  /// Why `alias.name` is not a notation to draw with, for a library the set has; nullopt when it
+  /// Why `alias:name` is not a notation to draw with, for a library the set has; nullopt when it
   /// is one, or when the set has no library under the alias.
   [[nodiscard]] std::optional<std::string> notation_problem(std::string_view ref) const;
   /// The set's manifests by alias, for the fact functions above.
@@ -292,22 +294,22 @@ class LibrarySet {
   [[nodiscard]] LibraryArt renderer() const;
   [[nodiscard]] std::vector<PaletteItem> palette() const;
   /// The palette items an element can be declared as: the libraries' kinds, and their shapes that
-  /// say which kind they draw (`bpmn.user_task`), a shape left out when a kind has its name.
+  /// say which kind they draw (`bpmn:user_task`), a shape left out when a kind has its name.
   [[nodiscard]] static std::vector<PaletteItem> kind_items(const std::vector<PaletteItem>& palette);
   [[nodiscard]] const Json* fragment(std::string_view alias, std::string_view id) const;
   /// A fragment's text with its placeholders filled.
   [[nodiscard]] std::optional<std::string> expand(std::string_view alias, std::string_view id,
                                                   const std::map<std::string, std::string, std::less<>>& values = {}) const;
-  /// Shape names in another format (`plantuml`, `drawio`, `bpmn`…) → `alias.shape`.
+  /// Shape names in another format (`plantuml`, `drawio`, `bpmn`…) → `alias:shape`.
   [[nodiscard]] std::vector<std::pair<std::string, std::string>> mapping(std::string_view format) const;
 
  private:
   /// kind(): what the manifest entry says.
   std::optional<KindArt> kind_entry(std::string_view ref, std::string_view notation = {}) const;
-  /// The kind `alias.kind` is built on, read from its manifest entry alone: what kind_bases()
+  /// The kind `alias:kind` is built on, read from its manifest entry alone: what kind_bases()
   /// and the facts' lineage need, without building the kind and its drawing.
   std::optional<std::string> kind_base(std::string_view ref) const;
-  /// The manifest entry of the relationship kind `alias.kind`, or null.
+  /// The manifest entry of the relationship kind `alias:kind`, or null.
   const Json* relationship_entry(std::string_view ref) const;
   /// relationship_entry() with the notation's drawing of it laid over, kept in `drawn`; the
   /// manifest's own entry without a notation, or when the notation does not draw it.
@@ -339,7 +341,7 @@ struct UnknownReference {
   std::string ref;
   /// The declared kind whose base or shape this is; empty for an element's.
   std::string declared_kind;
-  /// About a relationship (its kind, `-[uml.inherits]->`, or how it is drawn), `element` naming it.
+  /// About a relationship (its kind, `-[uml:inherits]->`, or how it is drawn), `element` naming it.
   bool relationship = false;
   /// A `shape` in the style block at this index of `model.styles`, or with `kind`, the kind its
   /// selector names; `element` is then the selector as written after `style` (`shop.db`,
@@ -384,6 +386,37 @@ std::vector<FactProblem> edited_fact_problems(const Model& model, const Relation
 /// What each fact of `specs` takes, for an inspector's hint: `trigger: none, message or timer;
 /// note: a text in quotes; by: an element`. Empty for none.
 std::string facts_hint(std::span<const FactSpec> specs);
+/// An element fact (one that names an element) that an element's kind declares, with the
+/// elements an inspector's picker offers for it.
+struct ElementFactChoices {
+  std::string fact;
+  std::string description;
+  /// An element it may name, by its full id, and what a picker shows for it: its name and its
+  /// id (`API (bank.api)`), or its id alone when it has no name of its own.
+  struct Option {
+    ElementId id;
+    std::string label;
+    /// False for the one the fact names as written when it is not offered (an instance of a
+    /// person, a name that is not an element's): listed last, so a picker shows what is written.
+    bool offered = true;
+    bool operator==(const Option&) const = default;
+  };
+  /// The elements it may name, in the model's order: every other element, or for a c4
+  /// instance's `of` the systems, containers, databases and queues (and kinds built on them);
+  /// then what the fact says, if it is none of those.
+  std::vector<Option> elements;
+  bool operator==(const ElementFactChoices&) const = default;
+};
+/// The facts of `element`'s kind (element_fact_specs) that name one element, each with its
+/// choices; empty for a kind that declares none. Completion offers the same elements.
+std::vector<ElementFactChoices> element_fact_choices(const Model& model, const Element& element,
+                                                     const LibrarySet& set);
+/// When the facts of `updated` differ from `existing`'s, marks each of them that names elements
+/// (Element or Elements in its kind's element_fact_specs) and is written as words that are all
+/// elements' ids (picked, or typed) as an element reference, so the text writes the shortest name
+/// that reaches each. A fact with no value stays as it is. Every app's element inspector applies
+/// it to its update (Document::update_fields, the web's Session.markElementFacts).
+void mark_element_facts(const Model& model, const Element& existing, Element& updated, const LibrarySet& set);
 
 /// The compartments of the kind `id` of a library's manifest (or of the kind a shape `id` draws),
 /// those of the manifest's kinds it is built on first; nothing when the manifest has no such kind.
@@ -399,7 +432,7 @@ std::string facts_hint(std::span<const FactSpec> specs);
 
 /// "table" or "row" when elements of `kind` are drawn on that base shape: the first `shape` a
 /// declared kind on the way down gives, else the shape of the library kind it comes down to
-/// (`er.entity`, `er.attribute`), which `library_kinds` gives; else empty. A table's rows and a
+/// (`er:entity`, `er:attribute`), which `library_kinds` gives; else empty. A table's rows and a
 /// row's parts are elements inside it, so neither takes compartment lines.
 [[nodiscard]] std::string_view table_drawn(const std::vector<KindDef>& kinds, const std::string& kind,
                                            const KindResolver& library_kinds);

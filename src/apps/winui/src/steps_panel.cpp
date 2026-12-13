@@ -1,5 +1,8 @@
 #include "steps_panel.hpp"
 
+#include "automation.hpp"
+#include "host/automation_ids.hpp"
+
 namespace dd::winui {
 
 using namespace winrt::Microsoft::UI::Xaml;
@@ -40,6 +43,11 @@ StepsPanel::StepsPanel() {
     rebuilding_ = false;
     run(StepEdit::Insert, selected_, text);
   });
+  namespace ids = dd::host::automation_id;
+  set_automation_id(add_, ids::kStepsAdd);
+  set_automation_id(up_, ids::kStepsUp);
+  set_automation_id(down_, ids::kStepsDown);
+  set_automation_id(remove_, ids::kStepsRemove);
   up_.Content(winrt::box_value(L"↑"));
   ToolTipService::SetToolTip(up_, winrt::box_value(L"Move the selected step up"));
   down_.Content(winrt::box_value(L"↓"));
@@ -72,7 +80,7 @@ StepsPanel::StepsPanel() {
   error_.Visibility(Visibility::Collapsed);
   stack.Children().Append(error_);
 
-  root_.Child(stack);
+  root_.Children().Append(stack);
   root_.Visibility(Visibility::Collapsed);
   mark();
 }

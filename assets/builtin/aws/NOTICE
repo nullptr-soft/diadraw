@@ -1,0 +1,18 @@
+DiaDraw aws library: third-party notice
+=======================================
+
+The icons in icons/ are Amazon Web Services' architecture icons, from the icon package at
+https://aws.amazon.com/architecture/icons/ (Icon-package_07312026, the release of 31 July 2026:
+service, resource, category and group icons). They were fetched on 2026-12-11 and written by
+tools/gen/aws_library.mjs, which keeps every shape and colour as AWS drew them: it removes the
+XML declaration, titles, ids, clip paths that clip nothing and empty groups, and rounds numbers to
+two decimals.
+
+AWS allows customers and partners to use these icons to create architecture diagrams. The package
+states no licence of its own; the icons, AWS and the service names are trademarks of Amazon.com,
+Inc. or its affiliates, and their use here does not imply any endorsement by AWS. They are shipped
+in DiaDraw only to draw AWS services in diagrams, as AWS publishes them. The library's licence
+field names them LicenseRef-AWS-Architecture-Icons.
+
+The rest of the library (its manifest: kinds, groups and theme; and parts/other.svg, the plain
+tile) is original work of the DiaDraw project, under DiaDraw's licence.

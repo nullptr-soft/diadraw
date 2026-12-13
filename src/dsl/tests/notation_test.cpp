@@ -198,7 +198,7 @@ TEST(ThemeRules, ALibrarysThemeIsCheckedAndReadByItsKinds) {
     "license":"MIT","kinds":{"topic":{"base":"component"}},"shapes":{"gateway":{"base":"hexagon","kind":"component"}},
     "relationships":{"flow":{"label":"Flow"}},
     "themes":{"new":{"rules":[{"kind":"gateway","style":{"fill":"#00aa00"}},{"kind":"topik","style":{"fill":"#eeeeee"}},
-                              {"kind":"dep.thing","style":{"fill":"#eeeeee"}},
+                              {"kind":"dep:thing","style":{"fill":"#eeeeee"}},
                               {"target":"relationships","kind":"flw","style":{"stroke":"#cccccc"}},
                               {"kind":"system","style":{"strokeWidth":2,"fil":"#000000"}}]}}})");
   ASSERT_TRUE(bundle);
@@ -217,9 +217,9 @@ TEST(ThemeRules, ALibrarysThemeIsCheckedAndReadByItsKinds) {
     "themes":{"new":{"rules":[{"kind":"gateway","style":{"fill":"#00aa00"}}]}}})");
   ASSERT_TRUE(good);
   library::LibrarySet lib({{{"acme-brand", "^1", "acme"}, std::make_shared<const Json>(*good)}});
-  auto def = lib.theme("acme.new");
+  auto def = lib.theme("acme:new");
   ASSERT_TRUE(def);
-  EXPECT_EQ(def->rules.at(0).kind, "acme.gateway");
+  EXPECT_EQ(def->rules.at(0).kind, "acme:gateway");
 }
 
 TEST(ThemeRules, ALibrarysThemeInTheOldFormIsReportedNotTheLibrary) {
@@ -228,15 +228,15 @@ TEST(ThemeRules, ALibrarysThemeInTheOldFormIsReportedNotTheLibrary) {
   auto bundle = library::parse_bundle(text);
   ASSERT_TRUE(bundle);  // the library stays usable
   library::LibrarySet lib({{{"acme-brand", "^1", "acme"}, std::make_shared<const Json>(*bundle)}});
-  EXPECT_TRUE(lib.has("acme.box"));
-  EXPECT_FALSE(lib.theme("acme.old"));
-  EXPECT_TRUE(lib.theme("acme.fine"));
-  EXPECT_FALSE(lib.theme_problem("acme.fine"));
-  EXPECT_EQ(lib.theme_problem("acme.nope"), "No theme \"acme.nope\" in its library");
-  EXPECT_EQ(lib.theme_problem("acme.old"),
-            "The library's theme \"acme.old\" cannot be read: A theme colours lines with a rule: write \"rules\": [{ "
+  EXPECT_TRUE(lib.has("acme:box"));
+  EXPECT_FALSE(lib.theme("acme:old"));
+  EXPECT_TRUE(lib.theme("acme:fine"));
+  EXPECT_FALSE(lib.theme_problem("acme:fine"));
+  EXPECT_EQ(lib.theme_problem("acme:nope"), "No theme \"acme:nope\" in its library");
+  EXPECT_EQ(lib.theme_problem("acme:old"),
+            "The library's theme \"acme:old\" cannot be read: A theme colours lines with a rule: write \"rules\": [{ "
             "\"target\": \"relationships\", \"style\": { \"stroke\": … } }] (the library needs an update)");
-  EXPECT_FALSE(lib.theme_problem("other.old"));
+  EXPECT_FALSE(lib.theme_problem("other:old"));
 }
 
 TEST(ThemeRules, LibraryThemesAreRulesAndNameTheLibrarysKinds) {
@@ -248,9 +248,9 @@ TEST(ThemeRules, LibraryThemesAreRulesAndNameTheLibrarysKinds) {
                      "rules":[{"kind":"system","style":{"shape":"ellipse"}}]}}})");
   ASSERT_TRUE(bundle);
   library::LibrarySet lib({{{"acme-brand", "^1", "acme"}, std::make_shared<const Json>(*bundle)}});
-  auto theme = resolve_theme("acme.new", {}, lib.theme_resolver());
+  auto theme = resolve_theme("acme:new", {}, lib.theme_resolver());
   ASSERT_TRUE(theme);
-  EXPECT_EQ(theme_node(*theme, "acme.gadget").fill, "#eeeeee");
+  EXPECT_EQ(theme_node(*theme, "acme:gadget").fill, "#eeeeee");
   EXPECT_EQ(theme_node(*theme, "system").fill, "#dddddd");
   EXPECT_EQ(theme->edge, "#cccccc");
 
@@ -315,14 +315,14 @@ TEST(NotationKinds, UmlKindsComeFromTheLibraryWithTheirNotation) {
   // The uml library's kinds, under any alias: the renderer goes by the library's name.
   auto r = parse(R"(use "uml@^1" as u
 model {
-  paid  = u.state "Paid"
-  pay   = u.usecase "Pay"
-  clerk = u.actor "Clerk"
-  api   = u.interface "IPayment"
-  begin = u.initial ""
-  done  = u.final ""
-  split = u.fork ""
-  merge = u.join ""
+  paid  = u:state "Paid"
+  pay   = u:usecase "Pay"
+  clerk = u:actor "Clerk"
+  api   = u:interface "IPayment"
+  begin = u:initial ""
+  done  = u:final ""
+  split = u:fork ""
+  merge = u:join ""
 }
 )");
   EXPECT_TRUE(r.diagnostics.empty()) << testing::PrintToString(summary(r));
@@ -332,9 +332,9 @@ model {
       {"initial", "circle"}, {"final", "circle"},    {"fork", "bar"},    {"join", "bar"}};
   for (const auto& [kind, shape] : drawn_as) {
     Element e;
-    e.kind = std::string("u.") + kind;
+    e.kind = std::string("u:") + kind;
     EXPECT_EQ(with_kind(e, art.kinds).shape, std::optional<std::string>(shape)) << kind;
-    EXPECT_EQ(notation_of(e, art.kinds), std::string("uml.") + kind);
+    EXPECT_EQ(notation_of(e, art.kinds), std::string("uml:") + kind);
   }
 
   std::string svg = test::render_with_libraries(with_default_view(r.model), "default");
@@ -427,7 +427,7 @@ kind note = process {}
 kind step = process {}
 kind step = decision {}
 kind odd = widget { colour "#fff" text "#000" }
-kind lib = other.thing {}
+kind lib = other:thing {}
 kind a = b {}
 kind b = a {}
 model {
@@ -468,12 +468,12 @@ TEST(NotationKinds, AQuotedShapeIsTheShapeToo) {
       "kind a = process { shape \"my shape\" }\nkind b = process { shape \"\" }\nkind c = process { shape 3 }\n"
       "kind d = process { shape \"ell\\x69pse\" }\nkind e = process { shape ellipse shape \"my shape\" }\n");
   auto found = summary(odd);
-  EXPECT_EQ(found, (Ids{"1:26 error A shape is a name, such as ellipse or c4.database",
-                        "2:26 error A shape is a name, such as ellipse or c4.database",
-                        "3:26 error A shape is a name, such as ellipse or c4.database",
-                        "4:26 error A shape is a name, such as ellipse or c4.database",
+  EXPECT_EQ(found, (Ids{"1:26 error A shape is a name, such as ellipse or c4:database",
+                        "2:26 error A shape is a name, such as ellipse or c4:database",
+                        "3:26 error A shape is a name, such as ellipse or c4:database",
+                        "4:26 error A shape is a name, such as ellipse or c4:database",
                         // refused, so not a repeat: the first shape stays
-                        "5:40 error A shape is a name, such as ellipse or c4.database"}))
+                        "5:40 error A shape is a name, such as ellipse or c4:database"}))
       << testing::PrintToString(found);
   for (const auto& k : odd.model.kinds) EXPECT_EQ(k.shape.has_value(), k.name == "e") << k.name;
   EXPECT_EQ(odd.model.kinds.back().shape, "ellipse");
@@ -518,15 +518,15 @@ TEST(NotationKinds, LibraryReferencesInDeclarationsAreChecked) {
   ASSERT_TRUE(bundle);
   library::LibrarySet lib({{{"acme", "^1", "acme"}, std::make_shared<const Json>(*bundle)}});
   auto r = parse(R"(use "acme@^1" as acme
-kind good = acme.service { shape acme.gear }
-kind bad = acme.missing { shape acme.nope }
+kind good = acme:service { shape acme:gear }
+kind bad = acme:missing { shape acme:nope }
 )");
   auto unknown = library::unknown_references(r.model, lib);
   ASSERT_EQ(unknown.size(), 2u);
   EXPECT_EQ(unknown[0].declared_kind, "bad");
   EXPECT_TRUE(unknown[0].kind);
-  EXPECT_EQ(unknown[0].ref, "acme.missing");
-  EXPECT_EQ(unknown[1].ref, "acme.nope");
+  EXPECT_EQ(unknown[0].ref, "acme:missing");
+  EXPECT_EQ(unknown[1].ref, "acme:nope");
   EXPECT_FALSE(unknown[1].kind);
   EXPECT_EQ(unknown[1].owner(), "kind bad");
   EXPECT_TRUE(unknown[1].element.empty());
@@ -596,14 +596,14 @@ TEST(NotationKinds, ALibraryShapeThatNamesItsKindIsAKind) {
       "squiggle":{"base":"rect"}}})");
   ASSERT_TRUE(bundle);
   library::LibrarySet lib({{{"bpmn", "^1", "bpmn"}, std::make_shared<const Json>(*bundle)}});
-  auto kind = lib.kind("bpmn.user_task");
+  auto kind = lib.kind("bpmn:user_task");
   ASSERT_TRUE(kind);
-  EXPECT_EQ(kind->shape, "bpmn.user_task");
+  EXPECT_EQ(kind->shape, "bpmn:user_task");
   EXPECT_EQ(kind->label, "User task");
-  EXPECT_FALSE(lib.kind("bpmn.squiggle"));  // a shape that names no kind is only a shape
+  EXPECT_FALSE(lib.kind("bpmn:squiggle"));  // a shape that names no kind is only a shape
   EXPECT_EQ(kind->base, "task");
 
-  auto r = parse("use \"bpmn@^1\"\nmodel {\n  check = bpmn.user_task \"Check order\"\n}\n");
+  auto r = parse("use \"bpmn@^1\"\nmodel {\n  check = bpmn:user_task \"Check order\"\n}\n");
   EXPECT_TRUE(r.diagnostics.empty()) << testing::PrintToString(summary(r));
   EXPECT_TRUE(library::unknown_references(r.model, lib).empty());
 }
@@ -617,14 +617,14 @@ TEST(NotationKinds, AShapeUsedAsAKindTakesTheColoursAndStereotypeOfItsKind) {
   options.kinds = [](const std::string& kind) -> std::optional<KindArt> {
     KindArt art;
     art.shape = "rect";
-    if (kind == "lib.user_task") art.base = "task";
-    else if (kind == "lib.box") art.base = "container";
+    if (kind == "lib:user_task") art.base = "task";
+    else if (kind == "lib:box") art.base = "container";
     else return std::nullopt;
     return art;
   };
   auto model = parse(R"(model {
-  check = lib.user_task "Check"
-  app = lib.box "App" {
+  check = lib:user_task "Check"
+  app = lib:box "App" {
     db = database "DB"
   }
 }
@@ -638,18 +638,18 @@ view all { include * }
 TEST(ThemeRules, ALibraryKindsColoursAreItsLookOverTheTheme) {
   // As a declared kind's look is: the theme's rule for the kind gives only what the kind leaves.
   Theme theme = default_theme();
-  theme.rules.push_back({StyleTarget::Elements, std::string("lib.topic"), std::nullopt,
+  theme.rules.push_back({StyleTarget::Elements, std::string("lib:topic"), std::nullopt,
                          Style{{"fill", "#ff00ff"}, {"stroke", "#123456"}}});
   RenderOptions options;
   options.theme = &theme;
   options.kinds = [](const std::string& kind) -> std::optional<KindArt> {
-    if (kind != "lib.topic") return std::nullopt;
+    if (kind != "lib:topic") return std::nullopt;
     KindArt art;
     art.shape = "rect";
     art.fill = "#fde68a";
     return art;
   };
-  auto model = parse("model {\n  t = lib.topic \"Topic\"\n  u = lib.topic \"Other\"\n}\nstyle u { fill \"#000001\" }\n"
+  auto model = parse("model {\n  t = lib:topic \"Topic\"\n  u = lib:topic \"Other\"\n}\nstyle u { fill \"#000001\" }\n"
                      "view all { include * }\n")
                    .model;
   std::string svg = test::render(model, "all", options);
@@ -662,13 +662,13 @@ TEST(ThemeRules, ALabelOutsideItsShapeTakesTheCanvasTextColour) {
   // figure, on the canvas, where white would not show.
   RenderOptions options;
   options.kinds = [](const std::string& kind) -> std::optional<KindArt> {
-    if (kind != "lib.actor") return std::nullopt;
+    if (kind != "lib:actor") return std::nullopt;
     KindArt art;
     art.shape = "actor";
     return art;
   };
-  auto model = parse("model {\n  bank = lib.actor \"Payment provider\" tag \"external\"\n"
-                     "  web = container \"Web\" tag \"external\"\n  dot = lib.actor \"Dot\" tag \"external\"\n}\n"
+  auto model = parse("model {\n  bank = lib:actor \"Payment provider\" tag \"external\"\n"
+                     "  web = container \"Web\" tag \"external\"\n  dot = lib:actor \"Dot\" tag \"external\"\n}\n"
                      "style dot { fontColor \"#ff0000\" }\nview all { include * }\n")
                    .model;
   std::string svg = test::render(model, "all", options);
@@ -684,9 +684,9 @@ TEST(NotationKinds, AShapeNamingALibraryKindTakesThatKindsLookInAnyOrder) {
   options.kinds = [](const std::string& kind) -> std::optional<KindArt> {
     KindArt art;
     art.shape = "rect";
-    if (kind == "lib.gear") {
-      art.base = "lib.service";
-    } else if (kind == "lib.service") {
+    if (kind == "lib:gear") {
+      art.base = "lib:service";
+    } else if (kind == "lib:service") {
       art.fill = "#abcdef";
       art.stereotype = "service";
     } else {
@@ -695,7 +695,7 @@ TEST(NotationKinds, AShapeNamingALibraryKindTakesThatKindsLookInAnyOrder) {
     return art;
   };
   // No element of lib.service comes first, or at all.
-  auto model = parse("model {\n  h = lib.gear \"H\"\n  g = lib.gear \"G\" {\n    c = process \"C\"\n  }\n}\nview all { include * }\n").model;
+  auto model = parse("model {\n  h = lib:gear \"H\"\n  g = lib:gear \"G\" {\n    c = process \"C\"\n  }\n}\nview all { include * }\n").model;
   std::string svg = test::render(model, "all", options);
   EXPECT_TRUE(test::contains(test::item_svg(svg, "dd-node", "h"), "fill=\"#abcdef\"")) << svg;
   EXPECT_TRUE(test::contains(test::item_svg(svg, "dd-node", "g"), "G [service]")) << svg;
@@ -704,11 +704,11 @@ TEST(NotationKinds, AShapeNamingALibraryKindTakesThatKindsLookInAnyOrder) {
 TEST(NotationKinds, ExportsReadTheKind) {
   auto r = parse(R"(use "bpmn@^1" as b
 use "uml@^1" as u
-kind step = b.task { shape hexagon fill "#ff0000" }
+kind step = b:task { shape hexagon fill "#ff0000" }
 model {
-  check = b.usertask "Check order"
+  check = b:usertask "Check order"
   s = step "Step"
-  go = u.initial ""
+  go = u:initial ""
 }
 view v {
   include *
@@ -735,12 +735,12 @@ view v {
 TEST(NotationKinds, DrawnKindsExportAndClipByTheirOutline) {
   auto r = parse(R"(use "bpmn@^1" as b
 model {
-  t = b.task "Task"
-  sp = b.subprocess "Sub"
-  c = b.conversation "Talk"
-  go = b.start "Go"
-  x = b.exclusive "Which?"
-  u = b.usertask "Approve"
+  t = b:task "Task"
+  sp = b:subprocess "Sub"
+  c = b:conversation "Talk"
+  go = b:start "Go"
+  x = b:exclusive "Which?"
+  u = b:usertask "Approve"
 }
 view v {
   include *
@@ -817,26 +817,26 @@ TEST(NotationKinds, TheBuiltInLibrariesKindsAreTheOnesTheHintsAndExportsKnow) {
       ASSERT_EQ(summary(r).size(), 1u) << id;
       // The flowchart library is suggested with the alias its docs use.
       const std::string use = std::string_view(lib) == "flowchart"
-                                  ? "use \"flowchart@^1\" as fc and write fc."
-                                  : "use \"" + std::string(lib) + "@^1\" and write " + lib + ".";
+                                  ? "use \"flowchart@^1\" as fc and write fc:"
+                                  : "use \"" + std::string(lib) + "@^1\" and write " + lib + ":";
       EXPECT_TRUE(test::contains(summary(r)[0], "add " + use + id)) << summary(r)[0];
     }
 }
 
 TEST(NotationKinds, LibraryKindsGoByTheLibrarysNameWhateverTheAlias) {
   std::optional<std::vector<LibraryUse>> uses = std::vector<LibraryUse>{{"bpmn", "^1", "b"}, {"uml", "^1", "uml"}};
-  EXPECT_EQ(library_named(uses, "b.pool"), "bpmn.pool");
-  EXPECT_EQ(library_named(uses, "uml.class"), "uml.class");
-  EXPECT_EQ(library_named(uses, "x.class"), "x.class");
+  EXPECT_EQ(library_named(uses, "b:pool"), "bpmn:pool");
+  EXPECT_EQ(library_named(uses, "uml:class"), "uml:class");
+  EXPECT_EQ(library_named(uses, "x:class"), "x:class");
   EXPECT_EQ(library_named(uses, "process"), "process");
 
   // The BPMN export reads pools, lanes and tasks under an alias of its own.
   auto r = parse(R"(use "bpmn@^1" as b
 model {
-  shop = b.pool "Shop" {
-    sales = b.lane "Sales"
-    take = b.task "Take order" in sales
-    ok = b.event "Done" in sales
+  shop = b:pool "Shop" {
+    sales = b:lane "Sales"
+    take = b:task "Take order" in sales
+    ok = b:event "Done" in sales
   }
   shop.take -> shop.ok
 }
@@ -866,7 +866,7 @@ TEST(NotationKinds, ImportersWriteTheLibraryKinds) {
   std::vector<std::string> kinds;
   for (const auto& e : classes.model.elements) kinds.push_back(e.kind);
   std::sort(kinds.begin(), kinds.end());
-  EXPECT_EQ(kinds, (Ids{"uml.actor", "uml.class", "uml.usecase"})) << print(classes.model);
+  EXPECT_EQ(kinds, (Ids{"uml:actor", "uml:class", "uml:usecase"})) << print(classes.model);
   ASSERT_TRUE(classes.model.libraries);
   EXPECT_EQ(classes.model.libraries->front().name, "uml");
   for (const auto& e : classes.model.elements) EXPECT_FALSE(e.shape) << e.id;
@@ -878,15 +878,15 @@ TEST(NotationKinds, ImportersWriteTheLibraryKinds) {
   kinds.clear();
   for (const auto& e : states.model.elements) kinds.push_back(e.kind);
   std::sort(kinds.begin(), kinds.end());
-  EXPECT_EQ(kinds, (Ids{"uml.final", "uml.fork", "uml.initial", "uml.state"})) << print(states.model);
+  EXPECT_EQ(kinds, (Ids{"uml:final", "uml:fork", "uml:initial", "uml:state"})) << print(states.model);
 
   io::ImportResult activity =
       io::import_plantuml("@startuml\nstart\n:Pay;\nfork\n:A;\nfork again\n:B;\nend fork\nstop\n@enduml\n");
   kinds.clear();
   for (const auto& e : activity.model.elements)
-    if (e.kind.starts_with("uml.")) kinds.push_back(e.kind);
+    if (e.kind.starts_with("uml:")) kinds.push_back(e.kind);
   std::sort(kinds.begin(), kinds.end());
-  EXPECT_EQ(kinds, (Ids{"uml.final", "uml.fork", "uml.initial", "uml.join"})) << print(activity.model);
+  EXPECT_EQ(kinds, (Ids{"uml:final", "uml:fork", "uml:initial", "uml:join"})) << print(activity.model);
   EXPECT_TRUE(parse(print(activity.model)).diagnostics.empty()) << print(activity.model);
 }
 
@@ -938,16 +938,16 @@ model {
 }
 
 TEST(StyleRules, AShapeKeyIsChecked) {
-  auto r = parse("style relationship { shape cylinder }\nstyle process { shape bpmn.user_task }\n");
+  auto r = parse("style relationship { shape cylinder }\nstyle process { shape bpmn:user_task }\n");
   EXPECT_EQ(summary(r), (Ids{"1:22 warning \"shape\" is ignored on relationships"}))
       << testing::PrintToString(summary(r));
   ASSERT_EQ(r.model.styles.size(), 2u);
-  EXPECT_EQ(*r.model.styles[1].style.find("shape"), "bpmn.user_task");
+  EXPECT_EQ(*r.model.styles[1].style.find("shape"), "bpmn:user_task");
   auto back = parse(print(r.model));
   EXPECT_EQ(back.model.styles, r.model.styles);
   // A shape is a name, as after `shape` on an element.
   auto bad = parse("style container { shape \"two words\" }\n");
-  EXPECT_EQ(summary(bad), (Ids{"1:25 error A shape is a name, such as cylinder or alias.shape"}))
+  EXPECT_EQ(summary(bad), (Ids{"1:25 error A shape is a name, such as cylinder or alias:shape"}))
       << testing::PrintToString(summary(bad));
   EXPECT_FALSE(bad.model.styles.at(0).style.find("shape"));
 }
@@ -1010,9 +1010,9 @@ TEST(StyleRules, AnElementNamedLikeAKindIsAnError) {
 TEST(StyleRules, PoolsAndLanesDrawAsSwimlanesByTheirKind) {
   auto r = parse(R"(use "bpmn@^1" as bpmn
 model {
-  shop = bpmn.pool "Shop" {
-    sales = bpmn.lane "Sales"
-    t = bpmn.task "Take order" in sales
+  shop = bpmn:pool "Shop" {
+    sales = bpmn:lane "Sales"
+    t = bpmn:task "Take order" in sales
   }
 }
 view v {
@@ -1047,7 +1047,7 @@ TEST(StyleRules, EditorsOfferTheShapeKeyAndElements) {
 TEST(Classifiers, EveryKindDrawsThemOnOneLine) {
   auto model = with_default_view(parse(R"(use "uml@^1" as uml
 model {
-  inv = uml.class "Invoice" classifier "entity" classifier "Java"
+  inv = uml:class "Invoice" classifier "entity" classifier "Java"
   api = container "API" classifier "Go" classifier "gRPC"
   ui = process "Checkout" classifier "React"
   shop = system "Shop" classifier "Kubernetes" {
@@ -1059,11 +1059,12 @@ model {
   EXPECT_EQ(model.elements.find("inv")->classifiers, (std::vector<std::string>{"entity", "Java"}));
   std::string svg = test::render_with_libraries(model, "default");
   EXPECT_TRUE(test::contains(test::item_svg(svg, "dd-node", "inv"), "\xC2\xAB" "entity, Java\xC2\xBB")) << svg;
-  EXPECT_TRUE(test::contains(test::item_svg(svg, "dd-node", "api"), "[Go, gRPC]")) << svg;
+  // A C4 kind writes its type before them, as C4 does.
+  EXPECT_TRUE(test::contains(test::item_svg(svg, "dd-node", "api"), "[Container: Go, gRPC]")) << svg;
   EXPECT_TRUE(test::contains(test::item_svg(svg, "dd-node", "ui"), "[React]")) << svg;
-  // A boundary shows its own classifiers instead of its kind's.
+  // A boundary shows its type and its own classifiers.
   std::string shop = test::item_svg(svg, "dd-node", "shop");
-  EXPECT_TRUE(test::contains(shop, "[Kubernetes]")) << shop;
+  EXPECT_TRUE(test::contains(shop, "[Software System: Kubernetes]")) << shop;
   EXPECT_FALSE(test::contains(shop, "[system]")) << shop;
   EXPECT_TRUE(test::contains(test::item_svg(svg, "dd-edge", "ui-&gt;api"), "[HTTPS]")) << svg;
   // The printer writes them back in the order written, and the model survives JSON.
@@ -1078,7 +1079,7 @@ model {
 // The old spellings are gone: `tech` is an unknown clause, and the stereotype property is an
 // ordinary property that draws nothing.
 TEST(Classifiers, TheOldSpellingsAreNotRead) {
-  auto r = parse("use \"uml@^1\" as uml\nmodel {\n  a = uml.class \"A\" prop \"stereotype\" \"entity\"\n}\n");
+  auto r = parse("use \"uml@^1\" as uml\nmodel {\n  a = uml:class \"A\" prop \"stereotype\" \"entity\"\n}\n");
   EXPECT_TRUE(r.diagnostics.empty()) << testing::PrintToString(summary(r));
   EXPECT_TRUE(r.model.elements.find("a")->classifiers.empty());
   EXPECT_FALSE(test::contains(test::render_with_libraries(with_default_view(r.model), "default"), "\xC2\xAB"));

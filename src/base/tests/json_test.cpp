@@ -60,7 +60,7 @@ TEST(ModelJSON, AModelSurvivesARoundTripOrderAndOptionalFieldsIncluded) {
   m.elements.set("db", make_element("db", "database", {}, "shop"));
   m.elements.set("shop.api", make_element("shop.api", "port", {}, "shop"));
   auto r = make_relationship("r1", {"shop.api"}, {"db"}, "writes");
-  r.kind = "uml.inherits";
+  r.kind = "uml:inherits";
   m.relationships.set("r1", r);
   m.groups.set("g", Group{"g", "Group", {}});
   View v = make_view("v", "shop");
@@ -154,6 +154,9 @@ TEST(ModelJSON, EveryOperationSurvivesARoundTrip) {
       op::ReplaceHint{"v", 1, RouteHint{"pay", {{10, 20}}, Point2{1, 0.5}, std::nullopt}},
       op::UseLibrary{{"bpmn", "*", "bpmn"}, {}},
       op::UnuseLibrary{"bpmn"},
+      op::ChangeElementId{"a.b", "a.c", {{"a.b->d", "a.c->d"}}, {{"a.b.g", "a.c.g"}}, "C"},
+      op::MoveElement{"a.b", "e", "e.f", "g", {{"a.b->d", "e.b->d"}}, {{"a.b.g", "e.b.g"}}, {"a.b->d"}, "x->y"},
+      op::MoveElement{"a.b", std::nullopt, std::nullopt, std::nullopt, {}, {}},
       op::Batch{{op::RemoveView{"v"}, op::Batch{{op::RemoveElement{"a"}}}}},
   };
   for (const auto& o : ops) {

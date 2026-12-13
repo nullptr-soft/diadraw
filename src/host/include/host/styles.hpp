@@ -58,7 +58,7 @@ struct DocumentFields {
   std::string theme;
   /// The current view's own `theme`; empty when it uses the document's.
   std::string view_theme;
-  /// The current view's `notation` (`alias.name`); empty when it draws the libraries' own way.
+  /// The current view's `notation` (`alias:name`); empty when it draws the libraries' own way.
   std::string view_notation;
   /// Every `style` block, as `style_lines` writes them.
   std::string styles;

@@ -2,7 +2,8 @@
 
 // Libraries on disk for native hosts (the CLI, the language server, the desktop apps), a port of packages/library/src/node.ts and the `lib`
 // commands of packages/cli/src/lib.ts. Rendering and importing only read the cache, the lockfile,
-// the built-in libraries and the draw.io stencil sets; nothing here uses the network.
+// the built-in libraries and, when a copy is pointed at, the draw.io stencil sets; nothing here uses
+// the network.
 
 #include <optional>
 #include <string>
@@ -22,11 +23,13 @@ const library::DiskLibraries& disk();
 std::string cache_dir();
 /// The library cache as a source: `<cache>/<name>/<version>.json`.
 library::LibrarySource cache_source(const std::string& dir);
-/// The built-in libraries and draw.io's stencil sets (read from disk when a document needs them).
+/// The built-in libraries, and draw.io's stencil sets when a copy is pointed at (read from disk
+/// when a document needs them).
 library::LibrarySource builtin_source();
 std::string integrity_of(const Json& bundle);
-/// Where draw.io's converted stencil sets are read from (`index.json.gz`, `sets/`), for hosts that
-/// ship them somewhere else, such as inside an app bundle. Call before the first lookup.
+/// Where draw.io's converted stencil sets are read from (`index.json.gz`, `sets/`), for a host that
+/// embeds DiaDraw and has its own copy; none by default (`$DIADRAW_DRAWIO` also sets it). Call
+/// before the first lookup.
 void set_drawio_dir(const std::string& dir);
 /// The index of draw.io's stencil sets (style names → library shapes), when the sets are found.
 const Json* drawio_index();

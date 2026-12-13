@@ -8,10 +8,10 @@ importing never touch the network.
 
 ```
 use "c4@^1"
-use "aws-icons@^2.1" as aws
+use "cloud-icons@^2.1" as icons
 
-style user { shape c4.person }
-style fn { shape aws.lambda }
+style user { shape c4:person }
+style fn { shape icons:function }
 
 model {
   user = person "User"
@@ -24,10 +24,10 @@ model {
   last segment of the name with other characters turned into `_` (`@acme/cloud-shapes` →
   `cloud_shapes`). Aliases must be unique in a document, and an alias cannot be `tag` or
   `relationship`, the keywords of a selector, or no rule could name the library's kinds.
-- `shape <alias>.<shape>`, in a style block, refers to a shape or composite of the library. A reference the host
+- `shape <alias>:<shape>`, in a style block, refers to a shape or composite of the library. A reference the host
   cannot resolve draws as the element kind's usual shape, with a warning in `diadraw check`,
   `diadraw render` and the editor.
-- `<id> = <alias>.<kind>` declares an element of a kind the library adds (see
+- `<id> = <alias>:<kind>` declares an element of a kind the library adds (see
   [Element kinds](#element-kinds)). An unknown kind draws as a box, with the same warning.
 - Ranges are semver: `^1`, `~1.2`, `1.x`, `>=1.2 <2`, `1.2 - 1.6`, `^1 || ^2`, exact versions.
 
@@ -158,16 +158,16 @@ A library's source folder holds `diadraw-library.json`:
 | `license`           | SPDX expression for the drawings; `licenseNotes` for terms beyond it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `source`            | where the drawings come from: `original`, `drawio-stencils`, `plantuml-stdlib`, `svg`, `other`, with `url`, `commit`, `sets`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `shapes`            | id (an identifier) → `svg` (file path or inline markup) or `base` (a renderer base shape), `label`, `category`, `kind` for new elements, size, `keywords`, `style`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `composites`        | a shape drawn from `parts`, each a shape of this library (or `dep.shape` of a dependency) placed in the composite's box                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `kinds`             | id (an identifier) → element kind: `shape` (a shape or composite of this library, or `dep.shape`) or `base`, `kind` (the kind it is built on), `fill`, `stroke`, `fontColor`, `stereotype`, `style` (element style keys, its drawing), `width` and `height` (its default size), `hideName`, `owns`, `closed`, `compartments`, `marks` and `factStyles` (below), `facts` (each fact its elements may state, [below](#facts)), `label`, `description`, `category`, `keywords`, `abstract` (only built on), `drawing` and `on` ([below](#kinds))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `composites`        | a shape drawn from `parts`, each a shape of this library (or `dep:shape` of a dependency) placed in the composite's box                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `kinds`             | id (an identifier) → element kind: `shape` (a shape or composite of this library, or `dep:shape`) or `base`, `kind` (the kind it is built on), `fill`, `stroke`, `fontColor`, `stereotype`, `style` (element style keys, its drawing), `width` and `height` (its default size), `hideName`, `kindLabel`, `owns`, `closed`, `compartments`, `marks` and `factStyles` (below), `facts` (each fact its elements may state, [below](#facts)), `label`, `description`, `category`, `keywords`, `abstract` (only built on), `drawing` and `on` ([below](#kinds))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `parts`             | id → `svg`: the drawings a kind's `drawing` is put together from                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `fragments`         | DiaDraw source (a `.draw` file or inline) that goes inside `model { … }`; `${param}` takes a parameter, `${alias}` the alias the library is used under                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `open`              | accept any shape name, drawn as `base` (for icon sets whose names are not listed)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `mappings`          | per format (`plantuml`, `plantuml-include`, `plantuml-local`, `structurizr`, `drawio`, `bpmn`), foreign name → shape id                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `themes`            | id → a theme as in `theme … { … }` ([dsl.md](dsl.md#your-own-themes)): `extends` (a theme of this library, a built-in, or `dep.theme`; this library's theme wins over a built-in of the same name, except when a theme extends its own name), theme keys, `rules` (objects of `target`, `kind`, `tag` and `style`, as in model JSON: a kind is built in, this library's own, read under its alias, or `dep.kind`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `relationships`     | id → a relationship kind (`-[alias.id]->`, [dsl.md](dsl.md#relationship-kinds)): `style` (relationship style keys, its drawing), `label`, `description`, and `ends`: the facts it presets at its `source` and `target` ends (`role`, `multiplicity`, `navigable`, `aggregation` `shared` or `composite`, `owned`, `qualifiers`), which a line's own `source …` and `target …` go over ([dsl.md](dsl.md#a-lines-ends)); `facts` ([below](#facts)); `twoWay`: for a kind whose direction is a fact, the fact clause a line to both ends is written with (bpmn's `towards both`, which `lib build` checks is one of the kind's facts with a `values` list and one of them; `<-[kind]->` then warns); `endArrows`: what each multiplicity draws at both ends, an object `{ "arrow", "fill", "text" }` (`"1..*": { "arrow": "ERoneToMany" }`, a crow's foot, under an end's own diamond or arrowhead, in place of the multiplicity's text): `fill: false` draws the arrowhead hollow, and `text` is written in place of the multiplicity (`""` writes nothing); `sourceArrows`: the same at the source end, over `endArrows` there; `targetFacts`: a fact the line gives its target, while drawing, when it states another (`{ "identifying": "weak" }`: an identifying line's target is weak), which a notation's `factStyles` then draw and `lib build` counts as a fact of every kind; `factStyles`: relationship style keys a fact adds when the line states it and it is not `false` (`"identifying": { "dashed": "0" }`); `participationEnd`: `source` or `target`, the end that counts the relationship an entity takes part in (er's `participates` names its relationship end, `target`); on a line kept from a draw.io import, the draw.io export writes its multiplicity as Chen's `(min,max)` pair and keeps the line double only while its lower bound is 1 or more; `connects`: the pairs of this library's kinds a line drawn on the canvas between them becomes this kind for, each with a `source`, a `target` or both (a side left out takes any element): `[{ "source": ["entity"], "target": ["relationship"] }]` (the first pair in library and manifest order that takes the two ends wins; one that takes them only the other way round turns the line round); the inspector's end fields offer the multiplicities of `endArrows` |
+| `themes`            | id → a theme as in `theme … { … }` ([dsl.md](dsl.md#your-own-themes)): `extends` (a theme of this library, a built-in, or `dep:theme`; this library's theme wins over a built-in of the same name, except when a theme extends its own name), theme keys, `rules` (objects of `target`, `kind`, `tag` and `style`, as in model JSON: a kind is built in, this library's own, read under its alias, or `dep:kind`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `relationships`     | id → a relationship kind (`-[alias:id]->`, [dsl.md](dsl.md#relationship-kinds)): `style` (relationship style keys, its drawing), `label`, `description`, and `ends`: the facts it presets at its `source` and `target` ends (`role`, `multiplicity`, `navigable`, `aggregation` `shared` or `composite`, `owned`, `qualifiers`), which a line's own `source …` and `target …` go over ([dsl.md](dsl.md#a-lines-ends)); `facts` ([below](#facts)); `twoWay`: for a kind whose direction is a fact, the fact clause a line to both ends is written with (bpmn's `towards both`, which `lib build` checks is one of the kind's facts with a `values` list and one of them; `<-[kind]->` then warns); `endArrows`: what each multiplicity draws at both ends, an object `{ "arrow", "fill", "text" }` (`"1..*": { "arrow": "ERoneToMany" }`, a crow's foot, under an end's own diamond or arrowhead, in place of the multiplicity's text): `fill: false` draws the arrowhead hollow, and `text` is written in place of the multiplicity (`""` writes nothing); `sourceArrows`: the same at the source end, over `endArrows` there; `targetFacts`: a fact the line gives its target, while drawing, when it states another (`{ "identifying": "weak" }`: an identifying line's target is weak), which a notation's `factStyles` then draw and `lib build` counts as a fact of every kind; `factStyles`: relationship style keys a fact adds when the line states it and it is not `false` (`"identifying": { "dashed": "0" }`); `participationEnd`: `source` or `target`, the end that counts the relationship an entity takes part in (er's `participates` names its relationship end, `target`); on a line kept from a draw.io import, the draw.io export writes its multiplicity as Chen's `(min,max)` pair and keeps the line double only while its lower bound is 1 or more; `connects`: the pairs of this library's kinds a line drawn on the canvas between them becomes this kind for, each with a `source`, a `target` or both (a side left out takes any element): `[{ "source": ["entity"], "target": ["relationship"] }]` (the first pair in library and manifest order that takes the two ends wins; one that takes them only the other way round turns the line round); the inspector's end fields offer the multiplicities of `endArrows` |
 | `plainRelationship` | `facts` of a plain line (`->`) whose source element's kind is from this library ([below](#facts))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `notations`         | id → another way to draw the library's own kinds, which a view picks with `notation alias.id` ([Notations](#notations)): `label`, `description`, `kinds` (kind id → the drawing keys of a kind: `shape`, `base`, `fill`, `stroke`, `fontColor`, `style`, `width` and `height`, `hideName`, `marks`, `factStyles`, `keyArea`, `attached`, `hidden`), `relationships` (relationship kind id → `style`, `endArrows`, `sourceArrows`, `factStyles`, `participation`, `node`, `nest`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `notations`         | id → another way to draw the library's own kinds, which a view picks with `notation alias:id` ([Notations](#notations)): `label`, `description`, `kinds` (kind id → the drawing keys of a kind: `shape`, `base`, `fill`, `stroke`, `fontColor`, `style`, `width` and `height`, `hideName`, `kindLabel`, `marks`, `factStyles`, `keyArea`, `attached`, `hidden`), `relationships` (relationship kind id → `style`, `endArrows`, `sourceArrows`, `factStyles`, `participation`, `node`, `nest`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `renamed`           | `kinds` and `relationships`, each old id → what to write now (`${alias}` stands for the alias, as in `fragments`), for kinds a version renamed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `dependencies`      | libraries composites build on, `name` → range                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
@@ -185,8 +185,8 @@ flowchart's are the built-in `uml`, `bpmn`, `er` and `flowchart` libraries' kind
 use "team-shapes@^0.1" as team
 
 model {
-  lb = team.edge "Load balancer"
-  orders = team.topic "Orders"
+  lb = team:edge "Load balancer"
+  orders = team:topic "Orders"
   lb -> orders
 }
 ```
@@ -208,7 +208,7 @@ relationships, views) works as for any element.
   kind's name in its library, so it does not matter which alias a document gives the library.
 - **Built on.** `kind` names another kind of the library this one is built on: its facts and
   its look reach this one, and style rules and `include` for that kind reach its elements
-  (`style bpmn.event { … }` reaches every BPMN event). An `abstract` kind is only built on: an
+  (`style bpmn:event { … }` reaches every BPMN event). An `abstract` kind is only built on: an
   element of it is an error that lists the kinds to write.
 - **Facts.** `facts` are what its elements state about themselves (`trigger timer`), as in
   [dsl.md](dsl.md); a kind built on another has its facts too.
@@ -222,14 +222,31 @@ relationships, views) works as for any element.
   only for those values (`{"interrupting": "false"}`, a value or a list), `unlessStyle` not when
   the element's style has that value (`{"gatewayMarker": "0"}`; an on/off key takes `"1"` or
   `"0"`, as in a kind's style), and `row: true` puts it in the row. `lib build` checks that the facts a layer
-  names are the kind's own or those of a kind it is built on.
+  names are the kind's own or those of a kind it is built on. An element of the kind that has
+  children is drawn as a boundary around them with the drawing, 24 × 24, in its top left corner
+  and its name after it (an `aws:region`'s flag, a `gcp:gke`'s icon), unless the drawing's
+  `labelPosition` is `inside` or a style block gives the element a `shape`. Such a frame has
+  square corners unless its style says `rounded`.
 - **Sitting on another element.** `on: true` says its elements sit on another element's edge
-  (`bpmn.boundary … on review`): one without `on` gets a warning, and so does an element with `on`
+  (`bpmn:boundary … on review`): one without `on` gets a warning, and so does an element with `on`
   of another kind built on the same kind, which says to write this one.
 - **Size.** `width` and `height`, given together, are the size its elements are drawn at when a
   view sets none (`size a 40, 40` wins): the `uml` library's lollipop is 24 × 24.
 - **No name.** `hideName: true` draws its elements without a name unless one is written: a `uml`
-  initial node is `begin = uml.initial`, and `begin = uml.initial "Start"` shows Start.
+  initial node is `begin = uml:initial`, and `begin = uml:initial "Start"` shows Start.
+- **The kind under the name.** `kindLabel: true` draws the kind's `label` in the classifier line
+  under its elements' names, before their classifiers:
+  `db = gcp:cloudsql "Orders" classifier "PostgreSQL 15"` draws Orders over
+  `[Cloud SQL: PostgreSQL 15]`. An element whose name is not written (`db = gcp:cloudsql`), or is
+  the label, draws the label once, as its name. The library's kinds built on it draw their own
+  label unless they set `kindLabel: false`; a document's kind built on it draws the library
+  kind's. A notation can turn it on or off for its drawing. The label takes the place of the
+  kind's `stereotype` beside a boundary's written name, and a box with compartment lines, which
+  says its classifiers as a class does, draws no label. `lib build` warns about a kind that
+  draws its label and has a stereotype (its own or its direct base's) or compartments (its own
+  or those it is built on), and about one without a `label` of its own, whose id would be drawn,
+  capitalised; so it does for a kind that draws its label only in a notation, which turns it on
+  for the kind or for one it is built on.
 - **Compartments.** `compartments` lists the compartments its elements draw, in order: each is a
   name (`"slot"`) or `{ "name", "title", "keepEmpty", "placement" }`. A line is written with
   the compartment's name (`slot "id = 42"`), and a word the kind has no compartment for is an
@@ -278,25 +295,25 @@ relationships, views) works as for any element.
   element `in` such a group gets a warning when it is not declared directly in the group's owner,
   is in two groups of one owner, or is in a group and the group that holds it. The language checks
   `owns` for the built-in libraries only.
-- **Where they show up.** The language server completes `alias.` kinds after `=` and warns
+- **Where they show up.** The language server completes `alias:` kinds after `=` and warns
   about kinds the library does not have (at the kind); `diadraw check` and `render` warn the same
   way; the web palette lists them under _Kinds_, and adding one declares an element of that
   kind.
 
-Kinds stay qualified in the model (`team.topic`), so a document keeps them when it is printed.
+Kinds stay qualified in the model (`team:topic`), so a document keeps them when it is printed.
 
 A shape whose manifest entry has a `kind` is a kind as well, drawn with that shape:
-`db = c4.database "Orders"` is a database. A kind or relationship kind the library lists under
-`renamed` is an error that shows what to write now (`"bpmn.user_task" was renamed: write
-bpmn.usertask`). A kind's `kind` says the kind it is built on, a built-in kind or another of the
+`db = team:store "Orders"` is a database. A kind or relationship kind the library lists under
+`renamed` is an error that shows what to write now (`"bpmn:user_task" was renamed: write
+bpmn:usertask`). A kind's `kind` says the kind it is built on, a built-in kind or another of the
 library's (`"merge": { "kind": "process", "base": "merge" }`, `"tape": { "kind": "data", … }`):
 a style block or a selector for that kind reaches it, as for a declared kind, and without a `base`
 or `shape` of its own it draws like that kind: the nearest `shape` up the kinds it is built on,
 and the nearest outline for layout and the exports. It also takes, as a declared kind does, the
 compartments of the library's kinds it is built on (before its own; one it repeats keeps the
-base's place, and `lib build` warns about it), and their nearest `width` and `height` and
-`hideName` when it gives none. A document can also declare kinds of its own, on a library's or a
-built-in base ([dsl.md](dsl.md#your-own-kinds)).
+base's place, and `lib build` warns about it), and their nearest `width` and `height`,
+`hideName` and `kindLabel` when it gives none. A document can also declare kinds of its own, on a
+library's or a built-in base ([dsl.md](dsl.md#your-own-kinds)).
 
 ### Facts
 
@@ -378,7 +395,7 @@ platform, with its ids prefixed again (`lib-<alias>-<shape>-`), and keeps only p
 
 Some diagrams are drawn several ways from the same model: an ER model with crow's feet, the Chen
 way or in IDEF1X. A library draws its kinds its own way (its `kinds` and `relationships`), and can declare
-other ways under `notations`, which a view picks with `notation alias.id`
+other ways under `notations`, which a view picks with `notation alias:id`
 ([dsl.md](dsl.md#notations)):
 
 ```json
@@ -468,32 +485,282 @@ Every library carries a licence, and `lib build`, `lib add` and the built-in gen
 | `disallowed` | non-commercial, no-derivatives, copyleft (CC-BY-NC/ND, GPL, AGPL, LGPL, SSPL, BUSL) in every alternative                                                                                | `lib build` fails                        |
 | `unknown`    | anything else                                                                                                                                                                           | warning                                  |
 
-Only `allowed` libraries are built from `assets/builtin/` into the built-ins. The
-one exception is draw.io's stencil sets, which ship `restricted` by decision (see below and
-[docs/decisions/drawio-stencils-as-built-in-libraries.md](decisions/drawio-stencils-as-built-in-libraries.md)).
+There are two vendor exceptions, each allowed for one built-in library only (its name, the
+vendor's page as its source, no extra terms): `LicenseRef-AWS-Architecture-Icons` for `aws` and
+`LicenseRef-Google-Cloud-Icons` for `gcp`. AWS and Google publish their icons for diagrams with no
+licence of their own, and the libraries ship them as published (see the [`aws` and `gcp`
+libraries](#built-in-libraries)). In any other library they are `unknown`. Only `allowed` libraries are built from
+`assets/builtin/` into the built-ins. draw.io's stencil
+sets are `restricted` and are not shipped at all (see [draw.io stencils](#drawio-stencils) and
+[docs/decisions/drawio-stencils-are-not-shipped.md](decisions/drawio-stencils-are-not-shipped.md)).
 
 ## Built-in libraries
 
 Sources are in `assets/builtin/`; `node tools/gen/builtin_libraries.mjs` (after
 `npm run build -w @diadraw/wasm`) builds them with the core and writes one
 `src/library/src/builtin/<name>.inc` per library, its JSON one value per line, and
-`src/library/src/builtin_libraries.inc`, which includes them; the core compiles them in. Changes
-to different libraries, or to different kinds of one library, then merge without conflicts.
+`src/library/src/builtin_libraries.inc`, which includes them and lists each with its name,
+version and description; the core compiles them in. Changes to different libraries, or to
+different kinds of one library, then merge without conflicts. The core reads a built-in library
+only when a document or a host first asks for it, so a document that uses none pays nothing for
+them, and listing them reads only that list.
 
-- **`c4`**: person, software system, container, component, database, queue, web browser and
-  mobile app, each also as an external variant where C4 has one; a "service with database"
-  composite; "system context" and "web, API and database" fragments. Mappings: the
-  C4-PlantUML macros (`Person`, `System_Ext`, `ContainerDb`, `ComponentQueue`, …) and the
-  Structurizr shapes (`WebBrowser`, `Cylinder`, `Pipe`, …). Original artwork.
-- **`drawio-*`**: draw.io's 204 stencil sets, restricted; see [draw.io stencils](#drawio-stencils).
-- **`plantuml-aws`, `plantuml-azure`, `plantuml-gcp`, `plantuml-kubernetes`,
-  `plantuml-tupadr3`, `plantuml-office`, `plantuml-cloudinsight`, `plantuml-logos`,
-  `plantuml-material`, `plantuml-elastic`, `plantuml-osa`, `plantuml-cloudogu`, `plantuml-ibm`,
-  `plantuml-archimate`**: the PlantUML standard library's icon sets as open libraries. Their
-  `plantuml-include` and `plantuml-local` mappings are how the PlantUML importer recognises
-  `!include <awslib/…>`, the usual URLs and vendored copies; an icon macro such as
-  `Lambda(fn, "Handler")` imports as `style fn { shape aws.Lambda }` with
-  `use "plantuml-aws@^1" as aws`.
+- **`c4`**: the C4 model's kinds that are not built in. C4's abstractions are: `person`,
+  `system`, `container` and `component`, with `database` and `queue`, the level coming from
+  nesting and an external element being `tag "external"`. The library adds:
+  - `c4:browserapp` and `c4:mobileapp`, containers that run on the user's device (built on
+    `container`, so `style container` and `include container` reach them), drawn with the
+    library's browser and phone artwork;
+  - `c4:environment`, a deployment environment, drawn as a boundary round its nodes;
+  - `c4:node`, a deployment node, nested freely, its technology its classifier, with the fact
+    `instances` (text: `"3"`, `"1..N"`), drawn `x3` in its bottom right corner;
+  - `c4:infrastructure`, a DNS service, load balancer or firewall;
+  - `c4:instance`, a running copy of a system, container, database or queue, with the fact `of` (the
+    element it is an instance of). It is drawn as that element (its kind, shape and colours, name,
+    classifiers, description, and its tags before the instance's own), except where the instance
+    says its own; written without a name, it takes the element's. A selector picks it as written, by
+    `c4:instance`, a kind declared on it and its own tags, so `include container` brings in the
+    containers and not their instances. It is styled as that element is, then by the look of a kind
+    declared on it and the blocks for its own kinds, tags and name over that, in their usual order;
+    a block's kind and tag must both be the instance's own (`style c4:instance tag "hot"`). A
+    draw.io export keeps an instance as written, for now, but labelled with the name it is drawn
+    with. An instance with no `of`, or of something else, is a warning; written without a name, one
+    of no element (or of another instance) is drawn with none (its kind's `hideName`). A view draws
+    a line between two instances in one environment for each line between what they are instances of
+    (or the first between elements inside those), with its label, classifiers, kind, tags and look:
+    the lines between instances are drawn, not written. A line written between instances, or from an
+    infrastructure node, is drawn as written.
+
+  ```
+  use "c4@^1"
+
+  model {
+    bank = system "Internet banking" {
+      api = container "API" classifier "Java"
+    }
+    live = c4:environment "Live" {
+      web1 = c4:node "bigbank-web" classifier "Ubuntu 22.04" instances "4" {
+        api = c4:instance of bank.api
+      }
+      lb = c4:infrastructure "Load balancer" classifier "F5"
+    }
+    live.lb -> live.web1 "forwards to" classifier "HTTPS"
+  }
+  ```
+
+  C4's kinds write their type with their technology, `[Deployment Node: Ubuntu 22.04]` (see
+  classifiers in [dsl.md](dsl.md#example)). Its shapes (person, software system, container,
+  component, database, queue, web browser and mobile app, each also external where C4 has one)
+  are looks, `style db { shape c4:database }`, not kinds: `c4:person_ext` and the others are
+  errors that show what to write (`person … tag "external"`, `database`, `c4:browserapp`). A
+  "service with database" composite; "system context" and "web, API and database" fragments.
+  Mappings: the C4-PlantUML macros (`Person`, `System_Ext`, `ContainerDb`, `ComponentQueue`,
+  `Deployment_Node`, `Node`, …) and the Structurizr shapes (`WebBrowser`, `Cylinder`, `Pipe`, …).
+  The Structurizr importer writes a workspace's deployment model as these kinds, and the
+  C4-PlantUML importer a `Deployment_Node` or `Node` as a `c4:node` with its type as its
+  technology.
+  Original artwork.
+
+- **`aws`**: AWS's services and resources as kinds, drawn with AWS's architecture icons (the
+  icon package of 31 July 2026): `db = aws:dynamodb "Orders"`. A kind's id is AWS's name in lower
+  case without spaces or punctuation and without a leading "Amazon" or "AWS" (`aws:lambda`,
+  `aws:apigateway`, `aws:cloudfront`, `aws:stepfunctions`), and where AWS's own short name is what
+  everyone writes, that name: `aws:s3`, `aws:s3glacier`, `aws:sqs`, `aws:sns`, `aws:ses`,
+  `aws:ecs`, `aws:eks`, `aws:ecr`, `aws:iam`, `aws:kms`, `aws:vpc`, `aws:elb`, `aws:ebs`,
+  `aws:efs`, `aws:msk`, `aws:mwaa`, `aws:dms`, `aws:cli`, `aws:cdk`, `aws:evs`, `aws:flink`,
+  `aws:prometheus` and `aws:grafana`. Each is built on a built-in kind, so `include database` and
+  `style container` reach it: data stores on `database` (RDS, Aurora, DynamoDB, S3, EBS, EFS, …),
+  messaging on `queue` (SQS, SNS, MQ, EventBridge, Kinesis, MSK, …), what runs your code on
+  `container` (EC2, Lambda, ECS, EKS, Fargate, App Runner, Step Functions, …), and the rest on
+  `component`. The classifier stays yours (`classifier "MySQL 8"`).
+  - **Services.** There are 302, one for each service icon, with AWS's 26 categories as their
+    categories. A service is drawn with its icon, a glyph on a tile in its category's colour, its
+    name underneath and the service under that (`kindLabel`): Orders over `[Amazon RDS: MySQL 8]`.
+    A resource draws its own label the same way.
+  - **Resources.** There are 445, one for each resource icon that is a thing of its own. A
+    resource's id is its service's id and the resource's name run together (`aws:ec2instance`,
+    `aws:s3bucket`, `aws:lambdafunction`, `aws:iamrole`, `aws:auroramysqlinstance`,
+    `aws:iotthingfreertosdevice`, `aws:iotgreengrasscomponent`, `aws:route53hostedzone`), and it
+    is built on its service's kind, so a bucket is a database as S3 is. AWS's general icons are
+    resources of no service (`aws:client`, `aws:internet`, `aws:officebuilding`, `aws:server`, …).
+    Where an id would be a service's, it ends in `resource`: `aws:cloudmapresource` is Cloud Map's
+    resource called Resource.
+  - **Other looks are shapes.** An icon that draws something that is a kind already is a shape a
+    style block picks, not a kind: AWS's alternate icons (`aws:aurorainstancealternate`,
+    `aws:internetalt1`, …), the resource icons that draw a service again
+    (`aws:ec2autoscalingresource`, `aws:s3onoutpostsresource`, `aws:cloud9resource`,
+    `aws:managementconsoleresource`, `aws:iotlambdafunction`), the general Database and Shield
+    icons (`aws:database`, `aws:shieldresource`), and AWS's person icons (`aws:user`, `aws:users`,
+    `aws:authenticateduser`): `style db { shape aws:aurorainstancealternate }`,
+    `style customers { shape aws:users }` for a `person`. Writing one as a kind gets a note that
+    says so.
+  - `aws:service` is a service the library does not list: its fact `category` (one of the 26
+    category ids, such as `compute` or `databases`) picks the icon, and its classifier names it.
+    Its default, `other`, draws a plain tile of DiaDraw's own.
+  - **Groups.** AWS's groups are kinds built on `group`, drawn as AWS draws them: an outline in
+    the group's colour, dashed where AWS dashes it, square corners, and the group's icon in the
+    top left corner where AWS gives it one: `aws:cloud`, `aws:region`, `aws:availabilityzone`,
+    `aws:account`, `aws:publicsubnet`, `aws:privatesubnet`, `aws:securitygroup`,
+    `aws:autoscalinggroup`, `aws:ec2instancecontents`, `aws:servercontents`,
+    `aws:corporatedatacenter`, `aws:spotfleet` and `aws:iotgreengrassdeployment`. They hold what
+    is written inside them, or what names them with `in` (a subnet is in an Availability Zone and
+    a VPC). A VPC, an Elastic Beanstalk environment, a Step Functions workflow or an IoT
+    Greengrass core is its service with children, drawn in AWS's group colour with the service's
+    icon in the corner and the service after its name unless it has a classifier:
+    `Shop [Amazon Virtual Private Cloud]`. Any other grouping is a plain `group`.
+  - The theme `aws:amazon` draws lines and their labels in AWS's Squid Ink, any other frame (a
+    plain `group`, a system with children) in AWS's generic group's grey, and a plain `group`
+    dashed with square corners, as AWS draws its generic group.
+  - **draw.io.** The draw.io import reads draw.io's AWS icons, resource shapes and groups (its
+    aws4 palette, and the legacy aws3 one) as these kinds, and its Availability Zone and security
+    group boxes as those groups, holding the boxes drawn inside them; the export writes the kinds
+    back as draw.io's AWS shapes. See [draw.io's AWS shapes are read as the aws
+    kinds](decisions/drawios-aws-shapes-are-read-as-the-aws-kinds.md).
+
+  ```
+  use "aws@^1"
+
+  model {
+    cloud = aws:cloud "AWS Cloud" {
+      eu = aws:region "eu-west-1" {
+        vpc = aws:vpc "Shop" {
+          az = aws:availabilityzone "eu-west-1a" {
+            web = aws:ec2instance "Storefront"
+            db = aws:rds "Orders" classifier "MySQL 8"
+          }
+        }
+        orders = aws:sqs "orders"
+        fn = aws:lambda "Fulfilment"
+      }
+    }
+    users = person "Customers"
+    users -> cloud.eu.vpc.az.web
+    cloud.eu.vpc.az.web -> cloud.eu.vpc.az.db
+    cloud.eu.vpc.az.web -> cloud.eu.orders "order placed"
+    cloud.eu.orders -> cloud.eu.fn
+  }
+
+  style users { shape aws:users }
+
+  view shop {
+    include **
+    theme aws:amazon
+  }
+  ```
+
+  The icons are AWS's, as AWS publishes them for diagrams; they carry no licence of their own, so
+  the library's licence is `LicenseRef-AWS-Architecture-Icons`, which the licence check allows for
+  this library only (`assets/builtin/aws/NOTICE`). `node tools/gen/aws_library.mjs` writes the
+  library from AWS's icon package and `tools/gen/aws_catalog.json`.
+
+  Imports write these kinds. The PlantUML importer reads the macros of the standard library's
+  `awslib10` and `awslib14` sets (`awslib` is `awslib14`) and of aws-icons-for-plantuml by its
+  `AWSPuml` URL or a local copy: `Lambda(fn, "Handler")` is `fn = aws:lambda "Handler"`, a
+  group macro holds what is written inside it (`VPCGroup(vpc, "Shop") {` is an `aws:vpc` with
+  children, `AWSCloudGroup(cloud)` without a label is titled AWS Cloud), and AWS's generic groups
+  are the built-in `group`. A third argument that only repeats the service's name is dropped, any
+  other is the classifier. Another look of a kind is that kind with the shape: `Users(u, "Customers")`
+  is a `person` with `style u { shape aws:users }`, an alternate icon its kind with the alternate
+  shape. A service AWS has renamed is today's (`KinesisFirehose` is `aws:datafirehose`); one it
+  has retired (`OpsWorks`) and a category icon (`Analytics`) import as `aws:service` with its
+  category, the retired service's name its classifier; an EC2 instance type is an
+  `aws:ec2instance` whose classifier is the type (`EC2C5Instance` is `classifier "C5"`). The
+  Structurizr importer reads an element tagged by Structurizr's AWS themes
+  (`Amazon Web Services - Lambda`) as its kind, and drops the tag; a tag for a person icon gives
+  the element AWS's shape and keeps its kind (a person's too), an instance stays an
+  instance of what it was, and a deployment node that says how many `instances` it has stays a
+  `c4:node`. `node tools/gen/aws_import_names.mjs` writes the names from
+  `tools/gen/aws_import_names.json`, which places every macro and tag of those sets. The
+  macros of the standard library's older `aws` set, written in capitals (`LAMBDAFUNCTION`), are
+  not among them: they stay icon boxes, `shape image`.
+
+  `plantuml-aws`, which drew PlantUML's AWS names as icon boxes, was retired for this library:
+  `use "plantuml-aws@…"` is reported as a missing library, with a warning that names `aws`.
+
+- **`drawio-*`**: draw.io's 204 stencil sets. They are restricted and not shipped, only read from a
+  copy you point at; see [draw.io stencils](#drawio-stencils).
+- **`gcp`**: Google Cloud's products as kinds, one for each of the 205 products in Google's
+  guide "Google Cloud product icons" (May 2026), with the guide's 26 categories as their
+  categories: `db = gcp:cloudsql "Orders"`. A kind's id is the product's name in lower case
+  without spaces or punctuation and without a leading "Google" or "Google Cloud"
+  (`gcp:cloudrun`, `gcp:bigquery`, `gcp:pubsub`, `gcp:spanner`), and seven long names are
+  shortened, six as Google abbreviates them: `gcp:gke`, `gcp:iam`, `gcp:kms`, `gcp:vpc`,
+  `gcp:secops`, `gcp:managedad` and `gcp:fleetrouting` (Cloud Optimization AI Fleet Routing API). Each is built on a built-in kind, so `include database` and `style container`
+  reach it: data stores on `database` (Cloud SQL, Spanner, BigQuery, Cloud Storage, …), Pub/Sub
+  and Cloud Tasks on `queue`, what runs your code on `container` (Compute Engine, Cloud Run,
+  Cloud Functions, App Engine, GKE, Dataflow, …), and the rest on `component`. The classifier
+  stays yours (`classifier "PostgreSQL 15"`).
+  - A product is drawn with Google's icon, its name underneath: the 19 core products with their
+    own four-colour icons, every other product with its category's two-colour icon, as Google's
+    icon system has it. Under the name it draws the product (`kindLabel`), before the
+    classifiers: Orders over `[Cloud SQL: PostgreSQL 15]`. An unnamed one, `db = gcp:cloudsql`,
+    draws Cloud SQL once.
+  - `gcp:product` is a product the library does not list: its fact `category` (one of the 26
+    category ids, such as `networking` or `databases`) picks the icon, and its classifier names
+    it. Its default, `other`, draws a plain tile of DiaDraw's own.
+  - Google Cloud's boundaries are kinds built on `group`, filled as Google's zone palette fills
+    them: `gcp:cloud`, `gcp:project`, `gcp:region`, `gcp:zone`, `gcp:subnet`,
+    `gcp:instancegroup` and `gcp:pod`. They hold what is written inside them, or what names them
+    with `in`. A VPC network or a GKE cluster is its product with children, drawn as a boundary
+    as any element with children is, with its icon in the corner and the product (and its
+    classifiers) after its name: `Prod [Google Kubernetes Engine]`. The frame is sized to what it
+    holds, not to its title, so a long title can run past it. A user is a `person`, an outside
+    system `system tag "external"`, a data centre `group tag "on-premises"`.
+  - The theme `gcp:google` draws Google's colours: lines blue, grey with `tag "secondary"`,
+    green with `tag "success"`, red with `tag "failure"` and dotted with `tag "optional"`, and
+    an external system's fill.
+
+  ```
+  use "gcp@^1"
+
+  model {
+    shop = gcp:project "shop-prod" {
+      eu = gcp:region "europe-west1" {
+        web = gcp:cloudrun "Storefront"
+        db = gcp:cloudsql "Orders" classifier "PostgreSQL 15"
+        orders = gcp:pubsub "orders"
+      }
+      bq = gcp:bigquery "Analytics"
+    }
+    shop.eu.web -> shop.eu.db
+    shop.eu.web -> shop.eu.orders "order placed"
+    shop.eu.orders -> shop.bq tag "secondary"
+  }
+
+  view shop {
+    include **
+    theme gcp:google
+  }
+  ```
+
+  The icons are Google's, as Google publishes them for diagrams; they carry no licence of their
+  own, so the library's licence is `LicenseRef-Google-Cloud-Icons`, which the licence check allows for
+  this library only (`assets/builtin/gcp/NOTICE`). `node tools/gen/gcp_library.mjs` writes the
+  library from Google's two ZIPs and `tools/gen/gcp_catalog.json`.
+
+  Imports write these kinds. The PlantUML importer reads the macros of the standard library's
+  `gcp1` and `gcp2026` sets and of the older gcp-icons set (`CloudRun(api, "API")`,
+  `Cloud_SQL(db, "Orders", "PostgreSQL")`) as their products, `gcp:cloudrun` and `gcp:cloudsql`;
+  a third argument that only repeats the product's name is dropped, any other is the classifier.
+  A product Google has retired (`CloudTestLab`) and a category icon (`Networking`) import as
+  `gcp:product` with its category, the retired product's name its classifier. The Structurizr
+  importer reads an element tagged by Structurizr's Google Cloud themes
+  (`Google Cloud Platform - Cloud Run`, `Google Cloud - Cloud Run`) as its kind, and drops the
+  tag; an instance stays an instance of what it was, and a deployment node that says how many
+  `instances` it has stays a `c4:node`. `node tools/gen/gcp_import_names.mjs` writes the names
+  from `tools/gen/gcp_import_names.json`, which places every icon file of those sets.
+
+  `plantuml-gcp`, which drew PlantUML's Google Cloud names as icon boxes, was retired for this
+  library: `use "plantuml-gcp@…"` is reported as a missing library, with a warning that names
+  `gcp`.
+
+- **`plantuml-azure`, `plantuml-kubernetes`, `plantuml-tupadr3`, `plantuml-office`,
+  `plantuml-cloudinsight`, `plantuml-logos`, `plantuml-material`, `plantuml-elastic`,
+  `plantuml-osa`, `plantuml-cloudogu`, `plantuml-ibm`, `plantuml-archimate`**: the PlantUML
+  standard library's icon sets as open libraries. Their `plantuml-include` and `plantuml-local`
+  mappings are how the PlantUML importer recognises `!include <azure/…>`, the usual URLs and
+  vendored copies; an icon macro such as `AzureFunction(fn, "Handler")` imports as
+  `style fn { shape azure:AzureFunction }` with `use "plantuml-azure@^1" as azure`.
   The icons themselves are not included (their licences vary), so these shapes draw as icon
   boxes.
 
@@ -501,13 +768,13 @@ to different libraries, or to different kinds of one library, then merge without
   `enumeration`, `component`, …), packages and profiles, comments and constraints, deployment
   (`node`, `device`, `artifact`, …), state machines (`state`, `region`, the pseudostates) and
   activities (`action`, `acceptevent`, `inputpin`, `partition`, …) and use cases
-  (`book = uml.class "Book"`); and its 25 relationship kinds with their drawing, from
+  (`book = uml:class "Book"`); and its 25 relationship kinds with their drawing, from
   `associates`, `inherits` and `composes` to the keyword dependencies (`imports` draws
   «import»), `extends`, `includes`, `transition` and `controlflow`
-  (`book -[uml.inherits]-> item`). [The DSL reference](dsl.md#semantics) lists them all.
+  (`book -[uml:inherits]-> item`). [The DSL reference](dsl.md#semantics) lists them all.
   The PlantUML and draw.io importers write them, with the `use`.
 - **`flowchart`**: the flowchart symbols of Ecma-4, ISO 5807 and draw.io's palette, as 27 element
-  kinds (`use "flowchart@^1" as fc`, `read = fc.data "Read record"`). The operations
+  kinds (`use "flowchart@^1" as fc`, `read = fc:data "Read record"`). The operations
   `predefined`, `preparation`, `manual`, `auxiliary`, `merge`, `extract`, `collate`, `sort` and
   `delay` are built on the built-in `process`; the media `document`, `documents`, `manualinput`,
   `card`, `carddeck`, `cardfile`, `papertape`, `tape`, `drum`, `disk`, `internal`, `stored`,
@@ -594,11 +861,11 @@ to different libraries, or to different kinds of one library, then merge without
   labelled `mxgraph.er.anchor` and boxes) is an entity named by the anchor, and each subtype an
   entity beside it with a `subtype` line to it. Other shapes on the page keep their kinds; IDEF1X's
   composed dots, a page of IDEF1X tables and arcs are not read. The page's view gets
-  `notation er.chen` when it has Chen's diamonds, tied ellipses or EER's circles and no table,
-  crow's foot or line straight between two entities, and `notation er.barker` when it has Barker's
+  `notation er:chen` when it has Chen's diamonds, tied ellipses or EER's circles and no table,
+  crow's foot or line straight between two entities, and `notation er:barker` when it has Barker's
   nested subtypes and no table or Chen shape; on a page in Chen's notation, an attribute keeps its
   draw.io position as a `pin`, where the notation draws it.
-  A view draws the model in another notation with `notation er.chen`, `er.idef1x` or `er.barker`.
+  A view draws the model in another notation with `notation er:chen`, `er:idef1x` or `er:barker`.
   Chen's draws an entity as a box (double when weak: the target of an identifying `relates` line),
   attributes as ovals round their owner (a key underlined, a partial key dashed under, a
   multivalued one double, a derived one dashed), a relationship as a diamond (double when
@@ -631,36 +898,40 @@ to different libraries, or to different kinds of one library, then merge without
   timeout" fragments. Its `bpmn` mapping gives the kind for each BPMN element type, and the BPMN
   importer and export go by the kinds and facts, and the draw.io importer reads draw.io's BPMN
   palette as them (its markers as the facts, its lanes as `in` groups). The names of its version before 1.1 (the shapes
-  `user_task`, `start_event_message`, …, and `-[bpmn.message]->`) are listed under `renamed`.
+  `user_task`, `start_event_message`, …, and `-[bpmn:message]->`) are listed under `renamed`.
   Generated by `tools/gen/bpmn_library.mjs`.
 
 ## draw.io stencils
 
-All of draw.io's stencil sets ship as built-in libraries named `drawio-<set>` (`drawio-aws4`,
-`drawio-azure`, `drawio-cisco19`, `drawio-flowchart`, …): 204 sets, 9,088 shapes, from draw.io
-32.6.9. Use them like any library:
+draw.io's stencil sets convert to libraries named `drawio-<set>` (`drawio-aws4`, `drawio-azure`,
+`drawio-cisco19`, `drawio-flowchart`, …): 204 sets, 9,088 shapes, from draw.io 32.6.9. Once a copy
+is pointed at (below), use them like any library:
 
 ```
 use "drawio-aws4@^32" as aws4
 
-style fn { shape aws4.lambda_function }
+style fn { shape aws4:lambda_function }
 
 model {
   fn = component "Handler"
 }
 ```
 
-**They are restricted.** draw.io is Apache-2.0, but its stencils may not be used in, distributed
-for use with, or incorporated into Atlassian products or the Atlassian marketplace without
-written permission, and vendor sets (AWS, Azure, GCP, Cisco, IBM, …) are subject to the vendors'
-trademark terms. See `assets/NOTICE`. `diadraw lib list` and the web palette mark
-every set as restricted.
+**They are restricted, and DiaDraw does not ship them.** draw.io is Apache-2.0, but its
+stencils may not be used in, distributed for use with, or incorporated into Atlassian products or
+the Atlassian marketplace without written permission, and vendor sets (AWS, Azure, GCP, Cisco,
+IBM, …) are subject to the vendors' trademark terms. See `assets/NOTICE`. So no app, package or
+binding includes them. They are kept gzipped in the repository's `assets/drawio/` for building
+and testing only.
 
-They are stored gzipped in `assets/drawio/` and loaded lazily: a set is read (native hosts,
-and WebAssembly hosts given a file system with `setFileSystem(fs, { drawio })`) or fetched and
-added with `addLibrary` (the web app) only when a document uses it or the palette opens it.
+To use them, point DiaDraw at a folder of converted sets (`index.json.gz` and `sets/`): your own
+conversion, or `assets/drawio/` in a checkout. Native hosts, the VS Code extension and the
+Python package read `$DIADRAW_DRAWIO`, and WebAssembly hosts take
+`setFileSystem(fs, { drawio })`. A set is then read only when a document uses it, and
+`diadraw lib list` marks every set as restricted. Without them, draw.io imports draw stencil
+shapes as icon boxes.
 
-The draw.io importer draws stencil shapes with these libraries, in the cell's fill and stroke
+With the sets pointed at, the draw.io importer draws stencil shapes with these libraries, in the cell's fill and stroke
 colours (resource-icon tiles included). The conversion follows mxStencil: paths, rectangles,
 rounded rectangles and ellipses with fill, stroke, colours, dashes, alpha and save/restore; text,
 images and nested stencils are not drawn, and shapes draw.io draws in code are not stencils.
@@ -680,7 +951,7 @@ or single sets into separate libraries.
 
 - **CLI**: `render` and `check` resolve the document's libraries; `render` draws library shapes.
 - **Language server**: completes library names in `use "…"`, shapes after `shape` (all of them
-  when there are at most 400, else the aliases first) and `alias.` prefixes, library kinds after
+  when there are at most 400, else the aliases first) and `alias:` prefixes, library kinds after
   `=`, and offers fragments as snippets inside `model { … }` with their parameters as
   placeholders. Missing libraries, unknown shapes and unknown kinds are warnings.
 - **Web editor**: the **Add** button opens a panel of the built-in kinds and the built-in
@@ -689,11 +960,15 @@ or single sets into separate libraries.
   and a style block giving it that shape (and the library's `use` if the document has none) as
   one undoable edit;
   clicking a fragment inserts its text at the end of the model.
-- **Notations**: `notation alias.name` in a view draws the library's kinds that way. The
+- **Add's order**: the native apps' Add lists a library's kinds by category, the categories in the
+  order they first come in the manifest's `kinds` and the kinds in the manifest's order inside
+  each. The web's gallery does too when every shape of the library is in a category that holds
+  kinds; otherwise it keeps the core's order, shapes first.
+- **Notations**: `notation alias:name` in a view draws the library's kinds that way. The
   language server completes the notations after `notation` and warns about one the library does
-  not have, as `diadraw check` and `render` do; the web app, GTK and macOS offer them in the
-  theme and styles panel ("This view's notation"), and Windows in a picker beside the views.
-- **Themes**: `theme alias.name` picks a library theme; `RenderOptions.themes`
+  not have, as `diadraw check` and `render` do; every app offers them in the theme and styles
+  panel ("This view's notation").
+- **Themes**: `theme alias:name` picks a library theme; `RenderOptions.themes`
   (`LibrarySet::theme_resolver()`) resolves it, and the CLI and language server warn about a
   theme the library does not have.
 - **Renderer**: `RenderOptions.shapes` resolves references to drawings, which are drawn with the

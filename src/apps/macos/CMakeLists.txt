@@ -37,22 +37,14 @@ target_compile_options(diadraw_macos PRIVATE -fobjc-arc)
 target_link_libraries(diadraw_macos PRIVATE diadraw diadraw_host diadraw_cloud diadraw_export
   "-framework AppKit" "-framework CoreText" "-framework UniformTypeIdentifiers")
 
-# The licence and credits go into the bundle's Resources, and so do draw.io's stencil sets.
+# The licence and credits go into the bundle's Resources. draw.io's stencil sets do not: their
+# licence restricts them (assets/NOTICE).
 add_custom_command(TARGET diadraw_macos POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:diadraw_macos>/Resources"
   COMMAND ${CMAKE_COMMAND} -E copy "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/docs/credits.md"
           "$<TARGET_BUNDLE_CONTENT_DIR:diadraw_macos>/Resources/"
   COMMENT "Copying the licence and credits into DiaDraw.app"
   VERBATIM)
-set(DIADRAW_DRAWIO_SETS "${PROJECT_SOURCE_DIR}/assets/drawio")
-if(EXISTS "${DIADRAW_DRAWIO_SETS}/index.json.gz")
-  add_custom_command(TARGET diadraw_macos POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${DIADRAW_DRAWIO_SETS}"
-            "$<TARGET_BUNDLE_CONTENT_DIR:diadraw_macos>/Resources/drawio"
-    COMMAND ${CMAKE_COMMAND} -E copy "${PROJECT_SOURCE_DIR}/assets/NOTICE"
-            "$<TARGET_BUNDLE_CONTENT_DIR:diadraw_macos>/Resources/drawio/NOTICE"
-    COMMENT "Copying draw.io stencil sets into DiaDraw.app")
-endif()
 
 # Signing: copying resources in invalidates the linker's ad-hoc signature, so the bundle is signed
 # again last. "-" signs ad hoc (runs on this Mac); a "Developer ID Application: …" identity also

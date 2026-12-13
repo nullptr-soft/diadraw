@@ -1,6 +1,6 @@
 # Zakończenia i style linii
 
-Strzałka relacji (`->`, `->>`, `<->`) określa jej podstawowy wygląd: linię ciągłą lub kreskowaną z wypełnionym grotem. Jeśli diagram korzysta z określonej notacji, np. UML, diagramu związków encji lub diagramu przepływu danych, zarówno zakończenia, jak i sama linia mają znaczenie. Rodzaj relacji wnosi swoją notację (`book -[uml.inherits]-> item`, zob. [Rodzaje relacji](../dsl.md#rodzaje-relacji)); w pozostałych przypadkach dobierz je stylem relacji — dla pojedynczej linii albo dla wszystkich linii danego rodzaju lub z danym tagiem.
+Strzałka relacji (`->`, `->>`, `<->`) określa jej podstawowy wygląd: linię ciągłą lub kreskowaną z wypełnionym grotem. Jeśli diagram korzysta z określonej notacji, np. UML, diagramu związków encji lub diagramu przepływu danych, zarówno zakończenia, jak i sama linia mają znaczenie. Rodzaj relacji wnosi swoją notację (`book -[uml:inherits]-> item`, zob. [Rodzaje relacji](../dsl.md#rodzaje-relacji)); w pozostałych przypadkach dobierz je stylem relacji — dla pojedynczej linii albo dla wszystkich linii danego rodzaju lub z danym tagiem.
 
 ## Wybór w aplikacji
 
@@ -12,11 +12,11 @@ Zaznacz linię. W sekcji **Styl** panelu właściwości znajdziesz osobne kontro
 - **Linia podwójna** rysuje dwie cienkie linie zamiast jednej. **Szerokość linii** pozwala pogrubić linię.
 - **Prowadzenie linii** wyznacza trasę pod kątem prostym, **Krzywa** prowadzi gładką krzywą przez punkty załamania, a **Zaokrąglone narożniki** zaokrąglają narożniki linii.
 
-Każda kontrolka zapisuje jeden klucz we właściwości `style "…"` relacji i nie zmienia reszty tekstu. Przywrócenie wartości domyślnej usuwa odpowiedni klucz.
+Każda kontrolka zapisuje jeden klucz w bloku stylu, który nazywa linię (`style places { … }`), i nie zmienia reszty tekstu. Przywrócenie wartości domyślnej usuwa odpowiedni klucz. Linia potrzebuje do tego nazwy: najpierw nadaj ją w polu Name.
 
 ## Zapis w tekście
 
-Te same klucze możesz podać w `style "key=value;…"` po zapisie relacji:
+Te same klucze zapisuje się w bloku stylu, który nazywa linię (linia zaimportowana z draw.io zachowuje zamiast tego `style "key=value;…"` przy deklaracji):
 
 ```
 style places { startArrow ERmandOne endArrow ERzeroToMany }

@@ -20,8 +20,11 @@ The icon sets and stencil libraries included in this software, and any derivativ
 
 This restriction does not apply to end-user diagram output (such as exported images or documents) created using this software.
 
-Accordingly, every drawio-* library is marked "restricted": its manifest carries the restriction
-as licenseNotes, and `diadraw lib list` and the web editor's palette show it.
+Accordingly, DiaDraw does not ship these libraries: no app, package or binding includes or
+fetches them. They are kept in this repository for building and testing only, and are read at run
+time only from a copy the user points at ($DIADRAW_DRAWIO, or the drawio option of the WebAssembly
+setFileSystem). Every drawio-* library is also marked "restricted": its manifest carries the
+restriction as licenseNotes, and `diadraw lib list` shows it.
 
 Vendor icon sets
 ----------------

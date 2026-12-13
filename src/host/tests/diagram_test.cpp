@@ -148,15 +148,15 @@ TEST(ExportDiagram, ANotationThatDrawsOtherElementsIsExportedInTheLibrarysOwnDra
   // elements and lines, so the page is written in the er library's own drawing.
   const char* source = R"(use "er@^1"
 model {
-  a = er.entity "A" {
-    id = er.attribute "id" key true
+  a = er:entity "A" {
+    id = er:attribute "id" key true
   }
-  b = er.entity "B"
-  ab = a -[er.relates]-> b "has"
+  b = er:entity "B"
+  ab = a -[er:relates]-> b "has"
 }
 view chen {
   include *
-  notation er.chen
+  notation er:chen
 }
 )";
   const Model m = with_default_view(dsl::parse(source).model);
@@ -173,70 +173,70 @@ view chen {
   // And the export says so.
   const auto& notes = std::get<host::Exported>(drawio).notes;
   ASSERT_EQ(notes.size(), 1u);
-  EXPECT_NE(notes.front().find("notation er.chen"), std::string::npos) << notes.front();
+  EXPECT_NE(notes.front().find("notation er:chen"), std::string::npos) << notes.front();
   EXPECT_NE(xml.find("id=\"ab\""), std::string::npos) << xml;
 }
 
 TEST(LibraryWarnings, AModelGetsTheWarningsItsSourceWould) {
   // c4 is built in, so it resolves offline; the warning is about the shape it does not have.
-  const char* source = "use \"c4@^1\" as c4\nstyle a { shape c4.nosuch }\nmodel {\n  a = system\n}\n";
+  const char* source = "use \"c4@^1\" as c4\nstyle a { shape c4:nosuch }\nmodel {\n  a = system\n}\n";
   host::Analysis analysis = host::analyze(source, "x.draw");
   ASSERT_EQ(analysis.library_warnings.size(), 1u);
-  EXPECT_NE(analysis.library_warnings.front().find("no shape \"c4.nosuch\""), std::string::npos);
+  EXPECT_NE(analysis.library_warnings.front().find("no shape \"c4:nosuch\""), std::string::npos);
   const Model& parsed = analysis.parse.model;
   EXPECT_EQ(host::library_warnings(parsed, host::resolve_for_model(parsed, "x.draw")), analysis.library_warnings);
 }
 
 TEST(LibraryWarnings, AKindDeclarationNamesItself) {
-  host::Analysis analysis = host::analyze("use \"c4@^1\" as c4\nkind k = c4.nosuch {}\n", "x.draw");
+  host::Analysis analysis = host::analyze("use \"c4@^1\" as c4\nkind k = c4:nosuch {}\n", "x.draw");
   ASSERT_EQ(analysis.library_warnings.size(), 1u);
-  EXPECT_EQ(analysis.library_warnings.front(), "kind k: no kind \"c4.nosuch\" in its library");
+  EXPECT_EQ(analysis.library_warnings.front(), "kind k: no kind \"c4:nosuch\" in its library");
 }
 
 TEST(LibraryWarnings, AnOldNameInAKindDeclarationIsAnErrorAtItsBaseOrShape) {
   // bpmn renamed `user_task`: in a `kind` declaration it is an error, at the name, not dropped.
   host::Analysis analysis = host::analyze(
-      "use \"bpmn@^1\" as b\nkind step = b.user_task {}\nkind other = process { shape b.user_task }\n"
-      "kind late = process { shape b.start_event_timer }\n",
+      "use \"bpmn@^1\" as b\nkind step = b:user_task {}\nkind other = process { shape b:user_task }\n"
+      "kind late = process { shape b:start_event_timer }\n",
       "x.draw");
   std::vector<std::string> errors;
   for (const auto& d : analysis.parse.diagnostics)
     if (d.severity == dsl::Severity::Error) errors.push_back(std::to_string(d.line) + ": " + d.message);
-  EXPECT_EQ(errors, (std::vector<std::string>{"2: \"b.user_task\" was renamed: write b.usertask",
-                                              "3: \"b.user_task\" was renamed: write the kind as its base: kind other = b.usertask { … }",
-                                              "4: \"b.start_event_timer\" was renamed: write the kind as its base: kind late = "
-                                              "b.start { … }; a kind declaration takes no facts: its elements are now "
-                                              "written b.start trigger timer"}));
+  EXPECT_EQ(errors, (std::vector<std::string>{"2: \"b:user_task\" was renamed: write b:usertask",
+                                              "3: \"b:user_task\" was renamed: write the kind as its base: kind other = b:usertask { … }",
+                                              "4: \"b:start_event_timer\" was renamed: write the kind as its base: kind late = "
+                                              "b:start { … }; a kind declaration takes no facts: its elements are now "
+                                              "written b:start trigger timer"}));
 }
 
 TEST(LibraryWarnings, AnOldNameAsAStyleBlocksShapeIsAnErrorAtTheShapeKept) {
   // With `shape` twice the last is kept, and so is the one the error is at, even where the first
   // is a `shape` lowering rejected and still an entry.
-  const std::string styled = "use \"bpmn@^1\" as b\nstyle process {\n  shape 3\n  shape b.user_task\n}\n";
+  const std::string styled = "use \"bpmn@^1\" as b\nstyle process {\n  shape 3\n  shape b:user_task\n}\n";
   host::Analysis in_style = host::analyze(styled, "x.draw");
   std::vector<std::string> at;
   for (const auto& d : in_style.parse.diagnostics)
-    if (d.message.find("b.user_task") != std::string::npos)
+    if (d.message.find("b:user_task") != std::string::npos)
       at.push_back(styled.substr(d.span.from, d.span.to - d.span.from));
-  EXPECT_EQ(at, std::vector<std::string>{"shape b.user_task"});
+  EXPECT_EQ(at, std::vector<std::string>{"shape b:user_task"});
 }
 
 TEST(LibraryWarnings, ARuleForAKindTheLibraryLacksWarnsInTheDocumentAndItsThemes) {
   host::Analysis analysis = host::analyze(
-      "use \"c4@^1\" as c4\nstyle c4.contaner { fill \"#ffffff\" }\ntheme t {\n  style c4.databse { fill \"#ffffff\" }\n}\n",
+      "use \"c4@^1\" as c4\nstyle c4:nod { fill \"#ffffff\" }\ntheme t {\n  style c4:infrastructur { fill \"#ffffff\" }\n}\n",
       "x.draw");
   EXPECT_EQ(analysis.library_warnings,
             (std::vector<std::string>{
-                "style c4.contaner: no kind \"c4.contaner\" in its library; did you mean c4.container?",
-                "theme t, style c4.databse: no kind \"c4.databse\" in its library; did you mean c4.database?"}));
+                "style c4:nod: no kind \"c4:nod\" in its library; did you mean c4:node?",
+                "theme t, style c4:infrastructur: no kind \"c4:infrastructur\" in its library; did you mean c4:infrastructure?"}));
 }
 
 TEST(LibraryWarnings, AViewsNotationTheLibraryLacksNamesTheView) {
   host::Analysis analysis =
-      host::analyze("use \"c4@^1\" as c4\nmodel {\n  a = system\n}\nview v {\n  include *\n  notation c4.chen\n}\n",
+      host::analyze("use \"c4@^1\" as c4\nmodel {\n  a = system\n}\nview v {\n  include *\n  notation c4:chen\n}\n",
                     "x.draw");
   ASSERT_EQ(analysis.library_warnings.size(), 1u);
-  EXPECT_EQ(analysis.library_warnings.front().rfind("view v: no notation \"c4.chen\" in its library", 0), 0u)
+  EXPECT_EQ(analysis.library_warnings.front().rfind("view v: no notation \"c4:chen\" in its library", 0), 0u)
       << analysis.library_warnings.front();
   const Model& parsed = analysis.parse.model;
   EXPECT_EQ(host::library_warnings(parsed, host::resolve_for_model(parsed, "x.draw")), analysis.library_warnings);
@@ -244,19 +244,19 @@ TEST(LibraryWarnings, AViewsNotationTheLibraryLacksNamesTheView) {
 
 namespace {
 
-// Art with one library kind, `acme.thing`, drawn as a box by default and as an ellipse in the
-// notation `acme.round`.
+// Art with one library kind, `acme:thing`, drawn as a box by default and as an ellipse in the
+// notation `acme:round`.
 LibraryArt notation_test_art() {
   LibraryArt art;
   art.kinds = [](const std::string& ref) -> std::optional<KindArt> {
-    if (ref != "acme.thing") return std::nullopt;
+    if (ref != "acme:thing") return std::nullopt;
     KindArt k;
     k.shape = "rect";
     k.label = "Thing";
     return k;
   };
   art.notations = [kinds = art.kinds](const std::string& ref) -> std::optional<NotationArt> {
-    if (ref != "acme.round") return std::nullopt;
+    if (ref != "acme:round") return std::nullopt;
     NotationArt n;
     n.kinds = [kinds](const std::string& kind) -> std::optional<KindArt> {
       auto k = kinds(kind);
@@ -269,7 +269,7 @@ LibraryArt notation_test_art() {
 }
 
 const char* kNotationSource = R"(model {
-  t = acme.thing "T"
+  t = acme:thing "T"
 }
 
 view own {
@@ -278,7 +278,7 @@ view own {
 
 view round {
   include *
-  notation acme.round
+  notation acme:round
 }
 )";
 
@@ -337,28 +337,28 @@ host::Analysis analyze_with_library(const std::string& name, const std::string& 
 TEST(LibraryWarnings, TheBareSpellingOfALinesRuleIsAnErrorForALibraryOnDisk) {
   host::Analysis analysis = analyze_with_library(
       "acme", R"("shapes":{"box":{"base":"rect"}},"relationships":{"flow":{"label":"Flow"}})",
-      "use \"acme@^1\"\n\nstyle acme.flow { dashed true }\nstyle relationship acme.flw {}\nstyle relationship nope {}\n");
+      "use \"acme@^1\"\n\nstyle acme:flow { dashed true }\nstyle relationship acme:flw {}\nstyle relationship nope {}\n");
   EXPECT_EQ(analysis.errors, 1);
   // In order of position, before the core's own warning further down.
   ASSERT_EQ(analysis.parse.diagnostics.size(), 2u);
   EXPECT_EQ(host::format_diagnostic(analysis.parse.diagnostics.front()),
-            "3:7: error: A rule for a relationship kind starts with `relationship`: write `style relationship acme.flow { "
+            "3:7: error: A rule for a relationship kind starts with `relationship`: write `style relationship acme:flow { "
             "… }`");
   EXPECT_EQ(analysis.library_warnings,
-            (std::vector<std::string>{"style relationship acme.flw: no relationship kind \"acme.flw\" in its library; "
-                                      "did you mean acme.flow?"}));
+            (std::vector<std::string>{"style relationship acme:flw: no relationship kind \"acme:flw\" in its library; "
+                                      "did you mean acme:flow?"}));
   // A model without its source gets the error as a warning too.
   const auto model_warnings = host::library_warnings(analysis.parse.model, analysis.libraries);
   ASSERT_EQ(model_warnings.size(), 2u);
   EXPECT_EQ(model_warnings[0],
-            "style acme.flow: a rule for a relationship kind starts with `relationship`: write `style relationship "
-            "acme.flow { … }`");
+            "style acme:flow: a rule for a relationship kind starts with `relationship`: write `style relationship "
+            "acme:flow { … }`");
 }
 
 TEST(LibraryWarnings, ALineInACompartmentALibraryKindOnDiskLacksIsAnError) {
   host::Analysis analysis =
       analyze_with_library("reqs", R"("kinds":{"req":{"base":"rect","compartments":["risk","verify"]}})",
-                           "use \"reqs@^1\"\n\nmodel {\n  a = reqs.req \"A\" risk \"high\" tech \"Go\"\n}\n");
+                           "use \"reqs@^1\"\n\nmodel {\n  a = reqs:req \"A\" risk \"high\" tech \"Go\"\n}\n");
   EXPECT_EQ(analysis.errors, 1);
   ASSERT_EQ(analysis.parse.diagnostics.size(), 1u);
   // Lowering knows the library the host passes it: at the clause, as for a built-in library's kind.

@@ -3,21 +3,26 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
-#include <sstream>
 #include <tuple>
 
 #include "diadraw/base/text.hpp"
+#include "diadraw/canvas/script.hpp"
 #include "diadraw/diadraw.h"
 #include "diadraw/dsl/highlight.hpp"
+#include "automation.hpp"
 #include "files.hpp"
+#include "host/automation_ids.hpp"
 #include "host/about.hpp"
 #include "host/canvas_help.hpp"
 #include "host/credits.hpp"
 #include "host/examples.hpp"
 #include "host/feedback.hpp"
+#include "host/help_pages.hpp"
 #include "host/settings.hpp"
 #include "host/styles.hpp"
 
@@ -103,15 +108,22 @@ std::string windows_version() {
   return name + " (build " + std::to_string(info.dwBuildNumber) + ")";
 }
 
-/// Opens the issue form for `kind` in the browser, with the app, version and Windows version filled in.
-void open_feedback(dd::host::FeedbackKind kind, HWND owner) {
-  auto url = wide(dd::host::feedback_url(kind, {"Windows", windows_version()}));
+/// Opens `address` in the browser. When no browser opens, shows it after `why` (Ctrl+C copies a
+/// message box's text).
+void open_address(const std::string& address, const wchar_t* why, HWND owner) {
+  auto url = wide(address);
   auto result = ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
   if (reinterpret_cast<INT_PTR>(result) > 32) return;
-  // No browser opened: show the address (Ctrl+C copies a message box's text).
-  std::wstring text = L"Could not open a web browser. Open this address to report it:\n\n";
+  std::wstring text = L"Could not open a web browser. ";
+  text += why;
+  text += L"\n\n";
   text += url.c_str();
   MessageBoxW(owner, text.c_str(), L"DiaDraw", MB_OK | MB_ICONWARNING);
+}
+
+/// Opens the issue form for `kind` in the browser, with the app, version and Windows version filled in.
+void open_feedback(dd::host::FeedbackKind kind, HWND owner) {
+  open_address(dd::host::feedback_url(kind, {"Windows", windows_version()}), L"Open this address to report it:", owner);
 }
 
 /// A divider in `panes`' column `column`: a bar with a grip of three dots in its middle, as on the
@@ -270,8 +282,17 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
   Grid::SetColumn(canvas_area, 2);
   panes.Children().Append(canvas_area);
   text_side_.grip = add_divider(panes, 1, left, right, true);
-  // The side panel: the inspector, or a note when there is nothing to edit.
+  // The side panel: the inspector, the document's theme and styles while nothing is selected, or
+  // a note while several items are.
   panels_.Children().Append(inspector_.root());
+  panels_.Children().Append(style_panel_.root());
+  style_panel_.committed = [this](const dd::host::DocumentFields& fields) {
+    sync_from_text();  // the change is computed against what is typed
+    std::string before = doc_->text();
+    auto op = dd::host::document_operation(doc_->session().model(), doc_->view(), fields);
+    if (!op) return flash(op.error().message, true);
+    if (*op) apply(doc_->apply(**op), before);
+  };
   panel_note_.TextWrapping(TextWrapping::Wrap);
   panel_note_.Opacity(0.6);
   panel_note_.Margin(ThicknessHelper::FromUniformLength(12));
@@ -303,6 +324,14 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
   status_.TextTrimming(TextTrimming::CharacterEllipsis);
   Grid::SetRow(status_, 2);
   root_.Children().Append(status_);
+
+  // The ids the end-to-end tests find these by (host/automation_ids.hpp).
+  namespace ids = dd::host::automation_id;
+  set_automation_id(canvas_.root(), ids::kCanvas);
+  set_automation_id(text_, ids::kTextPane);
+  set_automation_id(status_, ids::kStatus);
+  set_group_automation_id(inspector_.root(), ids::kInspector, "Properties");
+  set_group_automation_id(steps_.root(), ids::kSteps, "Steps");
 
   window_.Content(root_);
   window_.AppWindow().Resize(winrt::Windows::Graphics::SizeInt32{1280, 800});
@@ -374,6 +403,16 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
     // The line stays selected under its new id (a derived id follows its endpoints).
     if (!after.empty()) {
       canvas_.canvas().set_selection({{}, {after}});
+      canvas_.redraw();
+      inspect();
+    }
+  };
+  c.reparented = [this](const std::string& id, const std::string& parent, const dd::Box& box, bool freeform) {
+    std::string after, before = doc_->text();
+    apply(doc_->reparent(id, parent, box, freeform, &after), before);
+    // The element stays selected under its new id (`edge.web` for `shop.web` moved into `edge`).
+    if (!after.empty()) {
+      canvas_.canvas().set_selection({{after}, {}});
       canvas_.redraw();
       inspect();
     }
@@ -545,6 +584,16 @@ UIElement DocumentWindow::build_toolbar() {
 
   MenuBarItem help;
   help.Title(L"Help");
+  // Help's pages on the website (host/help_pages.hpp), in the browser.
+  for (const auto& page : dd::host::kHelpPages) {
+    auto title = wide(std::string(page.title));
+    auto item = menu_item(title.c_str(), [this, url = dd::host::help_page_url(page)] {
+      open_address(url, L"Open this address to read it:", handle_of(window_));
+    });
+    ToolTipService::SetToolTip(item, winrt::box_value(wide(std::string(page.about))));
+    help.Items().Append(item);
+  }
+  help.Items().Append(MenuFlyoutSeparator());
   help.Items().Append(menu_item(L"Mouse and Keyboard", [this] { show_help(); }, VirtualKey::F1,
                                 VirtualKeyModifiers::None));
   help.Items().Append(MenuFlyoutSeparator());
@@ -555,6 +604,7 @@ UIElement DocumentWindow::build_toolbar() {
   menu.Items().Append(help);
 
   views_.MinWidth(180);
+  set_automation_id(views_, dd::host::automation_id::kViews);
   views_.SelectionChanged([this](auto const&, auto const&) {
     if (updating_views_) return;
     int i = views_.SelectedIndex();
@@ -562,14 +612,6 @@ UIElement DocumentWindow::build_toolbar() {
       doc_->choose_view(doc_->views()[i]);
       refresh();
     }
-  });
-  notations_.MinWidth(150);
-  ToolTipService::SetToolTip(notations_, winrt::box_value(L"How this view draws its libraries' kinds"));
-  notations_.SelectionChanged([this](auto const&, auto const&) {
-    if (updating_views_) return;
-    int i = notations_.SelectedIndex();
-    if (i == 0) set_notation("");
-    else if (i > 0 && i <= static_cast<int>(notation_refs_.size())) set_notation(notation_refs_[i - 1]);
   });
   // Beside the picker: add, rename and remove views.
   MenuFlyout view_actions;
@@ -585,6 +627,7 @@ UIElement DocumentWindow::build_toolbar() {
                              winrt::box_value(L"Add, rename or remove views, or open what an element holds"));
   // Add: shows the panel of kinds beside the canvas, where clicking one adds an element of it.
   add_button_.Content(winrt::box_value(L"Add"));
+  set_automation_id(add_button_, dd::host::automation_id::kAdd);
   ToolTipService::SetToolTip(add_button_, winrt::box_value(L"Show the kinds of element to add, with their pictures"));
   add_button_.Click([this](auto const&, auto const&) {
     auto checked = add_button_.IsChecked();
@@ -598,7 +641,6 @@ UIElement DocumentWindow::build_toolbar() {
   bar.Children().Append(menu);
   bar.Children().Append(views_);
   bar.Children().Append(view_button);
-  bar.Children().Append(notations_);
   bar.Children().Append(add_button_);
 
   // Give Feedback: always in sight and one click away, at the right end of the toolbar.
@@ -777,28 +819,6 @@ void DocumentWindow::refresh() {
   views_.IsEnabled(views.size() > 1);  // nothing to choose between with one view
   remove_view_item_.IsEnabled(views.size() > 1);  // a document keeps one view
   remove_view_button_item_.IsEnabled(views.size() > 1);
-  // The notation picker: the libraries' notations, and the one the view names if none of them is.
-  // Its items are rebuilt only when that list changes.
-  const dd::View* shown = doc_->session().model().views.find(doc_->view());
-  const std::string current = shown && shown->notation ? *shown->notation : "";
-  std::vector<std::string> refs, labels;
-  for (const auto& c : doc_->notations()) {
-    refs.push_back(c.value);
-    labels.push_back(c.label + " (" + c.value + ")");
-  }
-  if (!current.empty() && std::find(refs.begin(), refs.end(), current) == refs.end()) {
-    refs.push_back(current);
-    labels.push_back(current);
-  }
-  if (refs != notation_refs_ || notations_.Items().Size() == 0) {
-    notation_refs_ = std::move(refs);
-    notations_.Items().Clear();
-    notations_.Items().Append(winrt::box_value(L"Libraries' own drawing"));
-    for (const auto& label : labels) notations_.Items().Append(winrt::box_value(wide(label)));
-  }
-  auto picked = std::find(notation_refs_.begin(), notation_refs_.end(), current);
-  notations_.SelectedIndex(current.empty() ? 0 : static_cast<int>(picked - notation_refs_.begin()) + 1);
-  notations_.Visibility(notation_refs_.empty() ? Visibility::Collapsed : Visibility::Visible);
   updating_views_ = false;
   if (refreshed.render) canvas_.show_render(*refreshed.render);
   else canvas_.clear();
@@ -844,14 +864,19 @@ void DocumentWindow::inspect() {
   else
     inspector_.show_fields(element);
   std::size_t selected = selection.elements.size() + selection.relationships.size();
-  bool note = !element && !relationship;
+  std::optional<dd::host::DocumentFields> document;
+  if (selected == 0) {
+    document = dd::host::document_fields(doc_->session().model(), doc_->view());
+    style_panel_.set_choices(doc_->choices());
+  }
+  style_panel_.show_fields(document);
+  bool note = !element && !relationship && !document;
   panel_note_.Visibility(note ? Visibility::Visible : Visibility::Collapsed);
   if (note)
-    panel_note_.Text(selected > 1    ? wide(std::to_string(selected) +
-                                            " items selected. Select one element or relationship to edit its "
-                                            "properties.")
-                     : selected == 0 ? winrt::hstring(L"Select an element or a relationship to edit its properties.")
-                                     : winrt::hstring(L"Nothing to edit here."));
+    panel_note_.Text(selected > 1 ? wide(std::to_string(selected) +
+                                         " items selected. Select one element or relationship to edit its "
+                                         "properties.")
+                                  : winrt::hstring(L"Nothing to edit here."));
 }
 
 void DocumentWindow::show_caret_diagnostic() {
@@ -913,17 +938,6 @@ void DocumentWindow::rename_view(const std::string& id) {
   sync_from_text();
   std::string before = doc_->text();
   apply(doc_->rename_view(id), before);
-}
-
-void DocumentWindow::set_notation(const std::string& ref) {
-  sync_from_text();
-  std::string before = doc_->text();
-  const dd::Model& model = doc_->session().model();
-  dd::host::DocumentFields fields = dd::host::document_fields(model, doc_->view());
-  fields.view_notation = ref;
-  auto op = dd::host::document_operation(model, doc_->view(), fields);
-  if (!op) return flash(op.error().message, true);
-  if (*op) apply(doc_->apply(**op), before);  // refreshes, which shows the notation picked
 }
 
 void DocumentWindow::remove_view() {
@@ -1319,262 +1333,154 @@ void DocumentWindow::show_side(Side& side, bool show) {
 
 // ── Scripted tests ──
 
+/// The window's side of the shared interpreter (diadraw/canvas/script.hpp): each call does what
+/// the person's gesture or menu command does.
+class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
+ public:
+  explicit WindowScriptShell(DocumentWindow& w) : w_(w) {}
+
+  std::vector<std::string> views() override { return w_.doc_->views(); }
+  std::string current_view() override { return w_.doc_->view(); }
+  void choose_view(const std::string& id) override {
+    w_.doc_->choose_view(id);
+    w_.refresh();
+  }
+
+  void press(dd::draw::Point at, int clicks, dd::canvas::Modifiers modifiers) override {
+    w_.canvas_.press(at.x, at.y, clicks, modifiers);
+  }
+  void drag_to(dd::draw::Point at, dd::canvas::Modifiers modifiers) override {
+    w_.canvas_.drag_to(at.x, at.y, modifiers);
+  }
+  void release(dd::draw::Point at, dd::canvas::Modifiers modifiers) override {
+    w_.canvas_.release(at.x, at.y, modifiers);
+  }
+  bool commit_editing(const std::string& text) override { return w_.canvas_.commit_editing(text); }
+  void select_all() override { w_.canvas_.select_all(); }
+  void delete_selection() override { w_.canvas_.delete_selection(); }
+  void set_grid(double step) override {
+    canvas().set_grid(step);
+    w_.grid_item_.IsChecked(canvas().grid() > 0);
+    w_.canvas_.redraw();
+  }
+
+  void undo() override { w_.undo(); }
+  void redo() override { w_.redo(); }
+  bool add_element(const std::string& kind) override {
+    if (!dd::host::is_add_choice(kind)) return false;
+    w_.add_element(kind);
+    return true;
+  }
+  bool add_port(const std::string& element) override { return w_.add_port(element); }
+  std::string suggested_connector_label(const std::string& relationship) override {
+    return w_.doc_->suggested_connector_label(relationship);
+  }
+  void set_connector(const std::string& relationship, const std::optional<std::string>& label) override {
+    w_.set_connector(relationship, label);
+  }
+  void open_inside(const std::string& element) override { w_.open_inside(element); }
+  void new_view(const std::string& name) override { w_.new_view(name); }
+  void rename_view(const std::string& name) override { w_.rename_view(name); }
+  void remove_view() override { w_.remove_view(); }
+  void clear_canvas() override { w_.clear_canvas(); }
+  std::optional<std::string> element_at_caret() override { return w_.doc_->element_at(w_.caret_byte()); }
+  std::optional<std::string> selected_element_to_rename() override {
+    return w_.doc_->element_to_rename(canvas().selection(), false, dd::host::Document::kNoCaret);
+  }
+  void rename_element(const std::string& element, const std::string& name) override {
+    w_.rename_element(element, name);
+  }
+  void format_text() override { w_.format_text(); }
+  bool set_indent(int size) override {
+    if (std::ranges::find(dd::host::kIndentSizes, size) == std::end(dd::host::kIndentSizes)) return false;
+    w_.keep_indent_ = true;  // for this run: the settings file stays as it is
+    w_.set_indent_size(size, false);
+    return true;
+  }
+  bool set_wrap(const std::string& choice) override {
+    const dd::host::WrapChoice* wrap = dd::host::find_wrap(choice);
+    if (!wrap) return false;
+    w_.keep_wrap_ = true;  // for this run, as the indent size
+    w_.set_wrap(*wrap, false);
+    return true;
+  }
+
+  bool type_line(const std::string& line) override {
+    const std::string expected = w_.committed_ + line + "\n";
+    const int caret = static_cast<int>(dd::utf16_offset(w_.committed_, w_.committed_.size()));
+    w_.text_.Document().GetRange(caret, caret).SetText(text::TextSetOptions::None, wide(line + "\n"));
+    w_.sync_from_text();
+    return w_.committed_ == expected;
+  }
+  /// The column in UTF-16 units, as the RichEditBox counts.
+  void place_caret(int line, int column) override {
+    const std::string& text = w_.committed_;
+    std::size_t at = 0;
+    for (int l = 1; l < line && at < text.size(); ++l) {
+      const std::size_t nl = text.find('\n', at);
+      at = nl == std::string::npos ? text.size() : nl + 1;
+    }
+    // In 64 bits and clamped to the text: a column past the line's end stays in the text.
+    const auto end = static_cast<std::int64_t>(dd::utf16_offset(text, text.size()));
+    const auto offset = std::min(static_cast<std::int64_t>(dd::utf16_offset(text, at)) + column - 1, end);
+    w_.text_.Document().Selection().SetRange(static_cast<int>(offset), static_cast<int>(offset));
+    w_.show_caret_diagnostic();
+  }
+  std::vector<dd::canvas::FoldMarker> folds() override {
+    std::vector<dd::canvas::FoldMarker> out;
+    for (const auto& m : w_.folds_.markers()) out.push_back({m.line, m.folded});
+    return out;
+  }
+  bool toggle_fold(int line) override { return w_.folds_.toggle(line); }
+
+  bool inspecting() override { return w_.inspector_.visible(); }
+  bool set_inspector_field(const std::string& field, const std::string& value) override {
+    return w_.inspector_.set_field(field, value);
+  }
+  bool type_inspector_field(const std::string& field, const std::string& value) override {
+    return w_.inspector_.type_field(field, value);
+  }
+  std::vector<dd::editor::FieldProblem> invalid_fields() override { return w_.inspector_.invalid_fields(); }
+  bool set_style_field(const std::string& field, const std::string& value) override {
+    return w_.style_panel_.set_field(field, value);
+  }
+
+  std::vector<dd::editor::StepRow> step_rows() override { return w_.steps_.rows(); }
+  std::optional<std::size_t> selected_step() override { return w_.steps_.selected(); }
+  std::string step_error() override { return w_.steps_.error(); }
+  bool add_step(const std::string& label) override { return w_.steps_.add(label); }
+  void select_step(std::size_t row) override { w_.steps_.select(row); }
+  bool type_step(std::size_t row, const std::string& text) override { return w_.steps_.type_row(row, text); }
+  bool press_step_button(const std::string& button) override { return w_.steps_.press(button); }
+
+  void toggle_text_pane() override { w_.show_side(w_.text_side_, !DocumentWindow::shown(w_.text_side_)); }
+  void toggle_properties_panel() override { w_.show_side(w_.panel_side_, !DocumentWindow::shown(w_.panel_side_)); }
+  bool text_pane_shown() override { return DocumentWindow::shown(w_.text_side_); }
+  bool properties_panel_shown() override { return DocumentWindow::shown(w_.panel_side_); }
+  bool panel_checks_agree() override {
+    return w_.text_side_.item.IsChecked() == text_pane_shown() &&
+           w_.panel_side_.item.IsChecked() == properties_panel_shown();
+  }
+
+  std::string text() override { return w_.committed_; }
+  std::string status() override { return narrow(w_.status_.Text()); }
+
+ protected:
+  dd::canvas::Canvas& canvas() override { return w_.canvas_.canvas(); }
+  void redraw() override { w_.canvas_.redraw(); }
+  void inspect() override { w_.inspect(); }
+
+ private:
+  DocumentWindow& w_;
+};
+
 std::string DocumentWindow::run_script(const std::string& script) {
-  std::ostringstream log;
   sync_from_text();
   canvas_.scripted = true;
-  std::istringstream lines(script);
-  std::string raw;
-  while (std::getline(lines, raw)) {
-    if (!raw.empty() && raw.back() == '\r') raw.pop_back();
-    std::istringstream words(raw);
-    std::vector<std::string> w;
-    for (std::string word; words >> word;) w.push_back(word);
-    if (w.empty() || w[0][0] == '#') continue;
-    auto rest = [&](std::size_t from) {
-      std::string out;
-      for (std::size_t i = from; i < w.size(); ++i) out += (i > from ? " " : "") + w[i];
-      return out;
-    };
-    auto& c = canvas_.canvas();
-    auto click = [&](dd::draw::Point p, int clicks = 1) {
-      canvas_.press(p.x, p.y, clicks, {});
-      if (clicks == 1) canvas_.release(p.x, p.y, {});
-    };
-    auto drag = [&](dd::draw::Point a, dd::draw::Point b, dd::canvas::Modifiers m) {
-      canvas_.press(a.x, a.y, 1, m);
-      for (int i = 1; i <= 5; ++i) canvas_.drag_to(a.x + (b.x - a.x) * i / 5, a.y + (b.y - a.y) * i / 5, m);
-      canvas_.release(b.x, b.y, m);
-    };
-    const std::string& cmd = w[0];
-    bool ok = true;
-    if (cmd == "view" && w.size() > 1) {
-      doc_->choose_view(w[1]);
-      refresh();
-    } else if (cmd == "select" && w.size() > 1) {
-      auto p = c.center_of(w[1]);
-      if ((ok = p.has_value())) click(*p);
-    } else if (cmd == "resize" && w.size() > 3) {
-      // resize <id> <dx> <dy>: select it and drag its bottom-right corner, in diagram units.
-      auto p = c.center_of(w[1]);
-      if ((ok = p.has_value())) {
-        click(*p);
-        auto corners = c.resize_points();
-        if ((ok = corners.size() > 2)) {
-          double scale = 1 / c.units_per_pixel();
-          dd::draw::Point a = corners[2];
-          drag(a, {a.x + std::stod(w[2]) * scale, a.y + std::stod(w[3]) * scale}, {});
-        }
-      }
-    } else if (cmd == "fit" && w.size() > 1) {
-      // fit <id>: select it and double-click its top-left resize corner, as the toolkit reports
-      // a double-click: two single clicks, then the double-click.
-      auto p = c.center_of(w[1]);
-      if ((ok = p.has_value())) {
-        click(*p);
-        auto corners = c.resize_points();
-        if ((ok = !corners.empty())) {
-          click(corners[0]);
-          click(corners[0]);
-          click(corners[0], 2);
-        }
-      }
-    } else if (cmd == "drag" && w.size() > 3) {
-      auto p = c.center_of(w[1]);
-      if ((ok = p.has_value())) {
-        double scale = 1 / c.units_per_pixel();
-        drag(*p, {p->x + std::stod(w[2]) * scale, p->y + std::stod(w[3]) * scale}, {false, w.size() > 4});
-      }
-    } else if (cmd == "connect" && w.size() > 2) {
-      auto a = c.center_of(w[1]);
-      if ((ok = a.has_value())) {
-        click(*a);
-        auto h = c.handle_point();
-        auto b = c.center_of(w[2]);
-        if ((ok = h && b)) drag(*h, *b, {});
-      }
-    } else if (cmd == "reconnect" && w.size() > 3) {
-      // reconnect <relationship> source|target <element>: select the line, drag that end.
-      auto l = c.label_point(w[1]);
-      auto end = w[2] == "source" ? dd::editor::End::Source : dd::editor::End::Target;
-      if ((ok = l.has_value() && (w[2] == "source" || w[2] == "target"))) {
-        click(*l);
-        auto a = c.end_point(end);
-        auto b = c.center_of(w[3]);
-        if ((ok = a && b)) drag(*a, *b, {});
-      }
-    } else if ((cmd == "rename" || cmd == "relabel") && w.size() > 1) {
-      auto p = cmd == "rename" ? c.center_of(w[1]) : c.label_point(w[1]);
-      if ((ok = p.has_value())) {
-        click(*p, 2);
-        ok = canvas_.commit_editing(rest(2));
-      }
-    } else if (cmd == "selection") {
-      // selection: logs what is selected
-      log << "selected:";
-      for (const auto& id : c.selection().elements) log << " " << id;
-      for (const auto& id : c.selection().relationships) log << " " << id;
-      log << "\n";
-    } else if (cmd == "set" && w.size() > 1) {
-      // set <field> <value…>: types into the inspector of the selected element or relationship and
-      // commits it; `\n` is a new line.
-      std::string value = rest(2);
-      for (std::size_t at; (at = value.find("\\n")) != std::string::npos;) value.replace(at, 2, "\n");
-      ok = inspector_.set_field(w[1], value);
-    } else if (cmd == "enter" && w.size() > 1) {
-      // enter <field> <value…>: types into an inspector field without committing it
-      ok = inspector_.type_field(w[1], rest(2));
-    } else if (cmd == "invalid") {
-      // invalid: logs the inspector fields outlined as invalid, with why
-      log << "invalid:";
-      for (const auto& p : inspector_.invalid_fields()) log << " " << p.field;
-      log << "\n";
-      for (const auto& p : inspector_.invalid_fields()) log << "  " << p.field << ": " << p.message << "\n";
-    } else if (cmd == "delete" && w.size() > 1) {
-      auto p = c.center_of(w[1]);
-      if ((ok = p.has_value())) {
-        click(*p);
-        canvas_.delete_selection();
-      }
-    } else if (cmd == "grid" && w.size() > 1) {
-      // grid <step>: shows the grid with that step in diagram units (0 hides it)
-      c.set_grid(std::stod(w[1]));
-      grid_item_.IsChecked(c.grid() > 0);
-      canvas_.redraw();
-    } else if (cmd == "add" && w.size() > 1) {
-      // add <kind>: chooses that entry of Add (`process`, `flowchart:loop`)
-      ok = dd::host::is_add_choice(w[1]);
-      if (ok) add_element(w[1]);
-    } else if (cmd == "add-port" && w.size() > 1) {
-      // add-port <element>: Edit › Add Port on that element
-      ok = add_port(w[1]);
-    } else if (cmd == "connectors" && w.size() > 1) {
-      // connectors <relationship> [label]: Edit > Draw as Connectors… with that label, or with
-      // the one the dialog suggests
-      auto label = w.size() > 2 ? rest(2) : doc_->suggested_connector_label(w[1]);
-      std::string before = doc_->text();
-      set_connector(w[1], label);
-      ok = doc_->text() != before;
-    } else if (cmd == "draw-line" && w.size() > 1) {
-      // draw-line <relationship>: Edit > Draw as Line
-      std::string before = doc_->text();
-      set_connector(w[1], std::nullopt);
-      ok = doc_->text() != before;
-    } else if (cmd == "open-inside" && w.size() > 1) {
-      // open-inside <element>: View > Open Inside on that element
-      open_inside(w[1]);
-    } else if (cmd == "new-view" && w.size() > 1) {
-      new_view(w[1]);
-    } else if ((cmd == "rename-at" || cmd == "rename-selected") && w.size() > 1) {
-      // rename-at <name>: Rename Element… in the text, on the element named at the cursor;
-      // rename-selected <name>: on the canvas, on the one selected element
-      auto element = cmd == "rename-at" ? doc_->element_at(caret_byte())
-                                        : doc_->element_to_rename(canvas_.canvas().selection(), false,
-                                                                  dd::host::Document::kNoCaret);
-      if ((ok = element.has_value())) rename_element(*element, rest(1));
-    } else if (cmd == "rename-view" && w.size() > 1) {
-      rename_view(w[1]);
-    } else if (cmd == "remove-view") {
-      remove_view();
-    } else if (cmd == "clear-canvas") {
-      clear_canvas();
-    } else if (cmd == "indent" && w.size() > 1) {
-      // indent <size>: chooses Indent Size for this run (the settings file stays as it is)
-      keep_indent_ = true;
-      set_indent_size(std::stoi(w[1]), false);
-    } else if (cmd == "wrap" && w.size() > 1) {
-      // wrap <never|80|100|120|always>: chooses Wrap Properties for this run (the settings file
-      // stays as it is)
-      if (const dd::host::WrapChoice* choice = dd::host::find_wrap(w[1])) {
-        keep_wrap_ = true;
-        set_wrap(*choice, false);
-      } else {
-        ok = false;
-      }
-    } else if (cmd == "format") {
-      format_text();
-    } else if (cmd == "fold" && w.size() > 1) {
-      // fold <line>: clicks the fold marker on that line (1-based), folding or unfolding its block
-      ok = folds_.toggle(std::stoi(w[1]) - 1);
-    } else if (cmd == "folds") {
-      // folds: logs the lines with a fold marker, the folded ones marked with *
-      log << "folds:";
-      for (const auto& m : folds_.markers()) log << " " << m.line + 1 << (m.folded ? "*" : "");
-      log << "\n";
-    } else if (cmd == "notation") {
-      // notation [<alias.name>]: picks the current view's notation (none: the libraries' own
-      // drawing), as the picker beside the views does.
-      set_notation(w.size() > 1 ? w[1] : "");
-    } else if (cmd == "steps") {
-      // steps: logs the scenario's rows, indented, the selected one marked with *, and the last
-      // edit's error
-      log << "steps:\n";
-      for (std::size_t i = 0; i < steps_.rows().size(); ++i) {
-        const auto& r = steps_.rows()[i];
-        log << "  " << (steps_.selected() == i ? "*" : " ") << std::string(static_cast<std::size_t>(r.depth) * 2, ' ')
-            << r.text << "\n";
-      }
-      if (!steps_.error().empty()) log << "  error: " << steps_.error() << "\n";
-    } else if (cmd == "add-step" && w.size() > 1) {
-      // add-step <label…>: chooses that template from the steps panel's Add menu
-      ok = steps_.add(rest(1));
-    } else if (cmd == "select-step" && w.size() > 1) {
-      // select-step <n>: clicks row n (1-based)
-      std::size_t n = std::stoul(w[1]);
-      if ((ok = n >= 1 && n <= steps_.rows().size())) steps_.select(n - 1);
-    } else if (cmd == "edit-step" && w.size() > 2) {
-      // edit-step <n> <text…>: types into row n (1-based) and presses Enter
-      std::size_t n = std::stoul(w[1]);
-      ok = n >= 1 && steps_.type_row(n - 1, rest(2));
-    } else if (cmd == "step-up" || cmd == "step-down" || cmd == "remove-step") {
-      ok = steps_.press(cmd == "step-up" ? "up" : cmd == "step-down" ? "down" : "remove");
-    } else if (cmd == "views") {
-      // views: logs the views, the one on the canvas marked with *
-      log << "views:";
-      for (const auto& id : doc_->views()) log << " " << id << (id == doc_->view() ? "*" : "");
-      log << "\n";
-    } else if (cmd == "text-pane") {
-      // text-pane: View › Show Text Pane, which shows or hides it
-      show_side(text_side_, !shown(text_side_));
-    } else if (cmd == "properties-panel") {
-      show_side(panel_side_, !shown(panel_side_));
-    } else if (cmd == "panels") {
-      // panels: logs the side panels in sight
-      // (and whether the menu's check marks say otherwise)
-      bool menu_differs = text_side_.item.IsChecked() != shown(text_side_) ||
-                          panel_side_.item.IsChecked() != shown(panel_side_);
-      log << "panels:" << (shown(text_side_) ? " text" : "") << (shown(panel_side_) ? " properties" : "")
-          << (shown(text_side_) || shown(panel_side_) ? "" : " none") << (menu_differs ? " (the menu differs)" : "")
-          << "\n";
-    } else if (cmd == "undo") {
-      undo();
-    } else if (cmd == "redo") {
-      redo();
-    } else if (cmd == "type" && w.size() > 1) {
-      // Appends a line at the end of the text, as typing would.
-      std::string t = committed_ + rest(1) + "\n";
-      int caret = static_cast<int>(dd::utf16_offset(committed_, committed_.size()));
-      text_.Document().GetRange(caret, caret).SetText(text::TextSetOptions::None, wide(rest(1) + "\n"));
-      sync_from_text();
-      ok = committed_ == t;
-    } else if (cmd == "caret" && w.size() > 2) {
-      int line = std::stoi(w[1]), column = std::stoi(w[2]);
-      std::size_t at = 0;
-      for (int l = 1; l < line && at < committed_.size(); ++l) {
-        std::size_t nl = committed_.find('\n', at);
-        at = nl == std::string::npos ? committed_.size() : nl + 1;
-      }
-      int offset = static_cast<int>(dd::utf16_offset(committed_, at)) + column - 1;
-      text_.Document().Selection().SetRange(offset, offset);
-      show_caret_diagnostic();
-    } else {
-      ok = false;
-    }
-    log << (ok ? "ok   " : "FAIL ") << raw << "\n";
-  }
+  WindowScriptShell shell(*this);
+  std::string log = dd::canvas::run_script(shell, script);
   canvas_.scripted = false;
-  log << "--- text\n" << committed_ << "--- status\n" << narrow(status_.Text()) << "\n";
-  return log.str();
+  return log;
 }
 
 winrt::fire_and_forget DocumentWindow::snapshot(std::string path, std::function<void()> done) {

@@ -81,6 +81,7 @@ out
 # Nuxt.js build / generate output
 .nuxt
 dist
+dist-e2e
 .output
 
 # Gatsby files
@@ -161,3 +162,9 @@ __pycache__/
 .pytest_cache/
 .venv/
 *.egg-info/
+
+# End-to-end test logs (src/apps/e2e)
+src/apps/e2e/results/
+
+# macOS system files
+.DS_Store

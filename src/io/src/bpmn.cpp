@@ -201,8 +201,8 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
   /// `kind` is nothing for a line, whose kind and ends say its type.
   auto properties = [&](const XmlNode& n, std::string_view type, std::optional<std::string_view> kind) {
     Properties props;
-    // The kind says the type, unless it stands for several (`implicitThrowEvent` is a bpmn.throw,
-    // `dataStore` a bpmn.datastore): then which one it was, for the exporter.
+    // The kind says the type, unless it stands for several (`implicitThrowEvent` is a bpmn:throw,
+    // `dataStore` a bpmn:datastore): then which one it was, for the exporter.
     if (kind && library::bpmn_type_for_kind(*kind) != type) props.set("bpmn.element", std::string(type));
     if (const std::string* id = n.attr("id"); id && !id->empty()) props.set("bpmn.id", *id);
     for (const auto& [k, v] : n.attrs) {
@@ -421,7 +421,7 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
     const DiShape* di = di_shapes.get(id);
     if (type == "participant" || type == "lane") {
       Style s;
-      // bpmn.pool and bpmn.lane turn their name by default, so a horizontal pool says so.
+      // bpmn:pool and bpmn:lane turn their name by default, so a horizontal pool says so.
       s.set("horizontal", di && di->horizontal == false ? "1" : "0");
       style = std::move(s);
     } else if (type == "exclusiveGateway" && di && di->marker_visible == false) {
@@ -430,7 +430,7 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
     }
     std::string description = documentation(n);
     ElementInit init;
-    init.kind = "bpmn." + std::string(*kind);
+    init.kind = "bpmn:" + std::string(*kind);
     init.name = name_of(n, type);
     init.parent = parent;
     init.style = std::move(style);
@@ -589,21 +589,21 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
         facts.push_back(Fact{"condition", {trimmed(text_of(condition))}, FactValueKind::Text});
       if (src && attr(*src, "default") == attr(n, "id")) facts.push_back(word("default", "true"));
     } else if (type == "messageFlow") {
-      kind = "bpmn.messageflow";
+      kind = "bpmn:messageflow";
       // The message it carries, when the diagram draws it.
       if (auto fact = element_fact("message", {attr_or(n, "messageRef")})) {
         facts.push_back(std::move(*fact));
         props.erase("bpmn.messageRef");
       }
     } else if (type == "conversationLink") {
-      kind = "bpmn.conversationlink";
+      kind = "bpmn:conversationlink";
     } else if (type == "association") {
-      kind = "bpmn.association";
+      kind = "bpmn:association";
       auto direction = attr(n, "associationDirection");
       if (direction == "One") facts.push_back(word("towards", "target"));
       else if (direction == "Both") facts.push_back(word("towards", "both"));
     } else {
-      kind = "bpmn.dataassociation";
+      kind = "bpmn:dataassociation";
     }
     std::string label = trimmed(collapse_whitespace(attr_or(n, "name")));
     RelationshipInit init;

@@ -2,8 +2,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <span>
+#include <string>
 #include <utility>
 
 #include "diadraw/base/text.hpp"
@@ -14,50 +18,60 @@ namespace dd::library {
 
 namespace {
 
-// The JSON text in pieces, joined at first use.
-constexpr const char* kPieces[] = {
+// kBuiltinInfos, what the core can tell about each built-in library without parsing it, and
+// kBuiltinPieces, its JSON text in the pieces it is compiled in as, in the same order.
 #include "builtin_libraries.inc"
+
+static_assert(std::size(kBuiltinInfos) == std::size(kBuiltinPieces));
+
+using Ids = std::set<std::string, std::less<>>;
+
+/// A built-in library's shapes that name a kind, and its kinds built on another, each with that
+/// kind: `alias:`-less, and marked when it is the library's own kind (`task`) rather than a
+/// built-in one (`person`).
+struct ShapeKind {
+  std::string kind;
+  bool own = false;
+};
+using ShapeKinds = std::map<std::string, ShapeKind, std::less<>>;
+
+/// What one built-in library becomes when it is first asked for: its JSON, then the ids read from
+/// it. Each is made once (std::call_once), so lookups from any thread only read.
+struct Parsed {
+  std::once_flag json_once;
+  std::shared_ptr<const Json> json;
+  std::atomic<bool> parsed{false};
+  std::once_flag ids_once;
+  Ids kinds, relationships, shapes, closed;
+  ShapeKinds shape_kinds;
 };
 
-}  // namespace
+std::array<Parsed, std::size(kBuiltinInfos)>& parsed_libraries() {
+  static std::array<Parsed, std::size(kBuiltinInfos)> parsed;
+  return parsed;
+}
 
-const Json& builtin_bundles() {
-  static const Json bundles = [] {
+/// The place of the built-in library `name` in kBuiltinInfos, or nullopt.
+std::optional<std::size_t> builtin_index(std::string_view name) {
+  for (std::size_t i = 0; i < std::size(kBuiltinInfos); ++i)
+    if (kBuiltinInfos[i].name == name) return i;
+  return std::nullopt;
+}
+
+/// The library at `index`, parsed the first time.
+const std::shared_ptr<const Json>& parsed_json(std::size_t index) {
+  Parsed& p = parsed_libraries()[index];
+  std::call_once(p.json_once, [&] {
+    const auto pieces = kBuiltinPieces[index];
+    std::size_t size = 0;
+    for (const char* piece : pieces) size += std::char_traits<char>::length(piece);
     std::string text;
-    for (const char* piece : kPieces) text += piece;
-    auto parsed = Json::parse(text);
-    return parsed ? *parsed : Json::array();
-  }();
-  return bundles;
-}
-
-const Json* builtin_bundle(std::string_view name) {
-  for (const auto& b : builtin_bundles().as_array()) {
-    const Json* n = b.get("name");
-    if (n && n->is_string() && n->as_string() == name) return &b;
-  }
-  return nullptr;
-}
-
-namespace {
-
-using IdsByLibrary = std::map<std::string, std::set<std::string, std::less<>>, std::less<>>;
-
-/// The keys of each built-in library's `member` object (`kinds`, `relationships`, `shapes`), by library;
-/// with `keep`, only those of the entries it keeps.
-IdsByLibrary member_ids(std::string_view member, bool (*keep)(const Json& entry) = nullptr) {
-  IdsByLibrary out;
-  const Json& bundles = builtin_bundles();
-  if (bundles.is_array())
-    for (const Json& b : bundles.as_array()) {
-      const Json* lib_name = b.get("name");
-      const Json* entries = b.get(member);
-      if (!lib_name || !lib_name->is_string() || !entries || !entries->is_object()) continue;
-      auto& ids = out[lib_name->as_string()];
-      for (const auto& [id, entry] : entries->as_object())
-        if (!keep || keep(entry)) ids.insert(id);
-    }
-  return out;
+    text.reserve(size);
+    for (const char* piece : pieces) text += piece;
+    if (auto json = Json::parse(text); json && json->is_object()) p.json = std::make_shared<const Json>(std::move(*json));
+    p.parsed.store(true, std::memory_order_release);
+  });
+  return p.json;
 }
 
 /// Whether a manifest's kind is `closed: true`.
@@ -66,18 +80,92 @@ bool closed_kind(const Json& kind) {
   return closed && closed->is_bool() && closed->as_bool();
 }
 
-const std::set<std::string, std::less<>>& ids_of(const IdsByLibrary& all, std::string_view name) {
-  static const std::set<std::string, std::less<>> none;
-  auto it = all.find(name);
-  return it == all.end() ? none : it->second;
+/// The ids of the built-in library `name`, read from it the first time; null for no such library.
+const Parsed* builtin_ids(std::string_view name) {
+  const auto index = builtin_index(name);
+  if (!index) return nullptr;
+  const std::shared_ptr<const Json>& json = parsed_json(*index);
+  Parsed& p = parsed_libraries()[*index];
+  std::call_once(p.ids_once, [&] {
+    if (!json) return;
+    const Json* kinds = json->get("kinds");
+    if (kinds && kinds->is_object())
+      for (const auto& [id, k] : kinds->as_object()) {
+        p.kinds.insert(id);
+        if (closed_kind(k)) p.closed.insert(id);
+      }
+    if (const Json* relationships = json->get("relationships"); relationships && relationships->is_object())
+      for (const auto& [id, _] : relationships->as_object()) p.relationships.insert(id);
+    if (const Json* shapes = json->get("shapes"); shapes && shapes->is_object())
+      for (const auto& [id, shape] : shapes->as_object()) {
+        p.shapes.insert(id);
+        const Json* kind = shape.is_object() ? shape.get("kind") : nullptr;
+        if (!kind || !kind->is_string() || kind->as_string().empty()) continue;
+        p.shape_kinds.emplace(id, ShapeKind{kind->as_string(), p.kinds.contains(kind->as_string())});
+      }
+    // A kind built on another (`merge` on `process`, `tape` on the library's `data`); a shape of
+    // the same id came first.
+    if (kinds && kinds->is_object())
+      for (const auto& [id, k] : kinds->as_object()) {
+        const Json* base = k.is_object() ? k.get("kind") : nullptr;
+        if (base && base->is_string() && !base->as_string().empty() && base->as_string() != id)
+          p.shape_kinds.emplace(id, ShapeKind{base->as_string(), p.kinds.contains(base->as_string())});
+      }
+  });
+  return &p;
+}
+
+const Ids& no_ids() {
+  static const Ids none;
+  return none;
+}
+
+const ShapeKinds& builtin_shape_kinds(std::string_view name) {
+  static const ShapeKinds none;
+  const Parsed* p = builtin_ids(name);
+  return p ? p->shape_kinds : none;
+}
+
+/// The kinds of a built-in library whose manifest marks them `closed`.
+const Ids& builtin_closed_kinds(std::string_view name) {
+  const Parsed* p = builtin_ids(name);
+  return p ? p->closed : no_ids();
 }
 
 }  // namespace
 
-const std::set<std::string, std::less<>>& builtin_kind_ids(std::string_view name) {
-  // Built once, for every built-in library, so that lookups from any thread only read.
-  static const IdsByLibrary all = member_ids("kinds");
-  return ids_of(all, name);
+std::span<const BuiltinLibraryInfo> builtin_libraries() { return kBuiltinInfos; }
+
+const Json& builtin_bundles() {
+  static const Json bundles = [] {
+    Json::Array out;
+    for (std::size_t i = 0; i < std::size(kBuiltinInfos); ++i)
+      if (const auto& json = parsed_json(i)) out.push_back(*json);  // a copy shares the parsed one's storage
+    return Json(std::move(out));
+  }();
+  return bundles;
+}
+
+std::shared_ptr<const Json> builtin_bundle_shared(std::string_view name) {
+  const auto index = builtin_index(name);
+  return index ? parsed_json(*index) : nullptr;
+}
+
+bool builtin_library_parsed(std::string_view name) {
+  const auto index = builtin_index(name);
+  // Set once its call_once has run; read only by tests, after the work they check.
+  return index && parsed_libraries()[*index].parsed.load(std::memory_order_acquire);
+}
+
+const Json* builtin_bundle(std::string_view name) {
+  // The static slot owns it: no shared_ptr copy on this hot path.
+  const auto index = builtin_index(name);
+  return index ? parsed_json(*index).get() : nullptr;
+}
+
+const Ids& builtin_kind_ids(std::string_view name) {
+  const Parsed* p = builtin_ids(name);
+  return p ? p->kinds : no_ids();
 }
 
 std::optional<std::pair<RelationshipEnd, RelationshipEnd>> relationship_ends_of(const Json& entry) {
@@ -98,69 +186,15 @@ std::optional<std::pair<RelationshipEnd, RelationshipEnd>> builtin_relationship_
   return entry ? relationship_ends_of(*entry) : std::nullopt;
 }
 
-const std::set<std::string, std::less<>>& builtin_relationship_kind_ids(std::string_view name) {
-  static const IdsByLibrary all = member_ids("relationships");
-  return ids_of(all, name);
+const Ids& builtin_relationship_kind_ids(std::string_view name) {
+  const Parsed* p = builtin_ids(name);
+  return p ? p->relationships : no_ids();
 }
 
-const std::set<std::string, std::less<>>& builtin_shape_ids(std::string_view name) {
-  // Built once (a magic static), so any thread may read it.
-  static const IdsByLibrary all = member_ids("shapes");
-  return ids_of(all, name);
+const Ids& builtin_shape_ids(std::string_view name) {
+  const Parsed* p = builtin_ids(name);
+  return p ? p->shapes : no_ids();
 }
-
-namespace {
-
-/// A built-in library's shapes that name a kind, and its kinds built on another, each with that
-/// kind: `alias.`-less, and marked when it is the library's own kind (`task`) rather than a
-/// built-in one (`person`).
-struct ShapeKind {
-  std::string kind;
-  bool own = false;
-};
-const std::map<std::string, ShapeKind, std::less<>>& builtin_shape_kinds(std::string_view name) {
-  // Built once, for every built-in library, so that lookups from any thread only read.
-  static const auto all = [] {
-    std::map<std::string, std::map<std::string, ShapeKind, std::less<>>, std::less<>> out;
-    const Json& bundles = builtin_bundles();
-    if (bundles.is_array())
-      for (const Json& b : bundles.as_array()) {
-        const Json* lib_name = b.get("name");
-        const Json* shapes = b.get("shapes");
-        if (!lib_name || !lib_name->is_string()) continue;
-        const Json* kinds = b.get("kinds");
-        auto& into = out[lib_name->as_string()];
-        if (shapes && shapes->is_object())
-          for (const auto& [id, shape] : shapes->as_object()) {
-            const Json* kind = shape.is_object() ? shape.get("kind") : nullptr;
-            if (!kind || !kind->is_string() || kind->as_string().empty()) continue;
-            const bool own = kinds && kinds->is_object() && kinds->get(kind->as_string());
-            into.emplace(id, ShapeKind{kind->as_string(), own});
-          }
-        // A kind built on another (`merge` on `process`, `tape` on the library's `data`).
-        if (kinds && kinds->is_object())
-          for (const auto& [id, k] : kinds->as_object()) {
-            const Json* kind = k.is_object() ? k.get("kind") : nullptr;
-            if (!kind || !kind->is_string() || kind->as_string().empty() || kind->as_string() == id) continue;
-            const bool own = kinds->get(kind->as_string()) != nullptr;
-            into.emplace(id, ShapeKind{kind->as_string(), own});
-          }
-      }
-    return out;
-  }();
-  static const std::map<std::string, ShapeKind, std::less<>> none;
-  auto it = all.find(name);
-  return it == all.end() ? none : it->second;
-}
-
-/// The kinds of each built-in library whose manifest marks them `closed`, by library.
-const std::set<std::string, std::less<>>& builtin_closed_kinds(std::string_view name) {
-  // Built once, for every built-in library, so that lookups from any thread only read.
-  static const IdsByLibrary all = member_ids("kinds", closed_kind);
-  return ids_of(all, name);
-}
-
-}  // namespace
 
 const std::string* compartment_entry_name(const Json& entry) {
   const Json* name = entry.is_object() ? entry.get("name") : &entry;
@@ -209,7 +243,7 @@ KindBaseResolver builtin_kind_bases(const std::optional<std::vector<LibraryUse>>
       std::any_of(uses->begin(), uses->end(), [](const LibraryUse& u) { return !builtin_closed_kinds(u.name).empty(); });
   KindBaseResolver::Closed closed;
   if (any_closed) closed = [uses = *uses](const std::string& ref) {
-    auto dot = ref.find('.');
+    auto dot = ref.find(':');
     if (dot == std::string::npos) return false;
     std::string_view alias(ref.data(), dot);
     for (const auto& use : uses)
@@ -217,7 +251,7 @@ KindBaseResolver builtin_kind_bases(const std::optional<std::vector<LibraryUse>>
     return false;
   };
   return {[uses = *uses](const std::string& ref) -> std::optional<std::string> {
-    auto dot = ref.find('.');
+    auto dot = ref.find(':');
     if (dot == std::string::npos) return std::nullopt;
     std::string_view alias(ref.data(), dot);
     for (const auto& use : uses) {
@@ -225,7 +259,7 @@ KindBaseResolver builtin_kind_bases(const std::optional<std::vector<LibraryUse>>
       const auto& shapes = builtin_shape_kinds(use.name);
       auto it = shapes.find(std::string_view(ref).substr(dot + 1));
       if (it == shapes.end()) return std::nullopt;
-      return it->second.own ? use.alias + "." + it->second.kind : it->second.kind;
+      return it->second.own ? use.alias + ':' + it->second.kind : it->second.kind;
     }
     return std::nullopt;
   }, std::move(closed)};
@@ -307,7 +341,7 @@ std::optional<std::string> renamed_spelling(const Json& bundle, bool relationshi
   if (!now || !now->is_string()) return std::nullopt;
   constexpr std::string_view kAlias = "${alias}";
   std::string_view text = now->as_string();
-  // The kind is the text up to the first space: `${alias}.catch trigger timer, or …`.
+  // The kind is the text up to the first space: `${alias}:catch trigger timer, or …`.
   if (kind_only) {
     text = text.substr(0, text.find(' '));
     if (text.ends_with(',')) text.remove_suffix(1);
@@ -326,11 +360,19 @@ std::optional<std::string> renamed_spelling(const Json& bundle, bool relationshi
 }
 
 std::optional<std::string> renamed_kind_only(const Json& bundle, std::string_view id, std::string_view alias,
-                                             std::string_view place) {
+                                             std::string_view place, bool tags) {
   auto kind = renamed_spelling(bundle, false, id, alias, true);
   if (!kind) return std::nullopt;
   auto full = renamed_spelling(bundle, false, id, alias, false);
   if (!full || *full == *kind) return kind;
+  // `person … tag "external"`: a selector says the kind and the tag, without the name; a kind
+  // declaration says neither the name nor the tag.
+  constexpr std::string_view kNamePlaceholder = " …";
+  const std::string_view rest = std::string_view(*full).substr(kind->size());
+  if (rest.starts_with(kNamePlaceholder) && rest.substr(kNamePlaceholder.size()).starts_with(" tag ")) {
+    if (tags) return *kind + std::string(rest.substr(kNamePlaceholder.size()));
+    return *kind + "; " + std::string(place) + " takes no tag: its elements are now written " + *full;
+  }
   return *kind + "; " + std::string(place) + " takes no facts: its elements are now written " + *full;
 }
 
@@ -577,11 +619,11 @@ LibraryUse new_library_use(const Model& model, std::string_view name) {
   std::string alias = base;
   for (int n = 2; taken(alias); ++n) alias = base + std::to_string(n);
   std::string range = "*";
-  if (const Json* bundle = builtin_bundle(name))
-    if (const Json* version = bundle->get("version"); version && version->is_string()) {
-      const std::string& v = version->as_string();
-      range = "^" + v.substr(0, v.find('.'));
-    }
+  // From the table of built-in libraries, so writing `use "aws@^1"` parses no library.
+  if (const auto i = builtin_index(name)) {
+    const std::string_view v = kBuiltinInfos[*i].version;
+    range = "^" + std::string(v.substr(0, v.find('.')));
+  }
   return LibraryUse{std::string(name), std::move(range), std::move(alias)};
 }
 

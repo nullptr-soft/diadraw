@@ -1,3 +1,9 @@
+import { html, nothing, svg } from 'lit';
+import type { PropertyDeclarations, TemplateResult } from 'lit';
+import { createRef, ref } from 'lit/directives/ref.js';
+import { live } from 'lit/directives/live.js';
+import { repeat } from 'lit/directives/repeat.js';
+import { styleMap } from 'lit/directives/style-map.js';
 import type { Arrow } from './relationship-fields';
 import type { BlockRow, StyleKey, StyleTarget } from './field-editors';
 import { COLOR_SWATCHES } from './swatches';
@@ -7,62 +13,25 @@ import {
   isColorKey,
   selectorTarget,
   fontStyleBits,
-  joinTags,
   normalizedColor,
   otherStyle,
   propertyRows,
   propertyText,
-  splitTags,
   styleKeys,
   styleControlValue,
   styleValue,
   withOtherStyle,
   withStyleSetting,
 } from './field-editors';
+import { LitFieldControl, typingIn } from './lit-field';
 
-// The inspector's controls for fields that are more than a line of text. Each is an element with
-// a text `value` (the field as the inspector reads and writes it) that fires a bubbling `change`
-// when the person changes it, so the panels treat it like an <input>. Setting `value` never fires.
+// The inspector's and the style panel's controls for fields that are more than a line of text,
+// written with Lit (lit-field.ts). Each is an element with a text `value` (the field as the panel
+// reads and writes it) that fires a bubbling `change` when the person changes it, so the panels
+// treat it like an <input>. Setting `value` never fires. The Tags and Properties controls are in
+// tags-control.ts and properties-control.ts.
 
-const escape = (text: string): string =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-/** Whether the person is typing in `element` (or in a control inside it). */
-export const typingIn = (element: Element): boolean =>
-  document.activeElement !== null && element.contains(document.activeElement);
-
-abstract class FieldControl extends HTMLElement {
-  protected text = '';
-
-  get value(): string {
-    return this.text;
-  }
-
-  set value(value: string) {
-    this.text = value;
-    if (this.isConnected) this.render();
-  }
-
-  connectedCallback(): void {
-    if (!this.childElementCount) this.build();
-    this.render();
-  }
-
-  protected abstract build(): void;
-  protected abstract render(): void;
-
-  /** Sets the text as the person changed it and tells the panel. */
-  protected commit(text: string): void {
-    if (text === this.text) return;
-    this.text = text;
-    this.dispatchEvent(new Event('change', { bubbles: true }));
-  }
-
-  /** Events of the inner controls stay inside: the panel hears this element's own. */
-  protected quiet(e: Event): void {
-    if (e.target !== this) e.stopPropagation();
-  }
-}
+export { typingIn } from './lit-field';
 
 // ── Colour ───────────────────────────────────────────────────────────────────────────────────
 
@@ -72,71 +41,117 @@ abstract class FieldControl extends HTMLElement {
  * `#rrggbb`, empty for the default (the button shows a diagonal line), or another value the
  * picker cannot show, kept as is.
  */
-export class ColorControl extends FieldControl {
-  protected build(): void {
+export class ColorControl extends LitFieldControl {
+  readonly #well = createRef<HTMLButtonElement>();
+  readonly #picker = createRef<HTMLInputElement>();
+  readonly #popup = createRef<HTMLElement>();
+
+  override connectedCallback(): void {
+    super.connectedCallback();
     this.classList.add('dd-color');
-    const rows = COLOR_SWATCHES.map(
-      (row) =>
-        `<div class="dd-swatch-row" role="presentation">${row
-          .map(
-            (s) =>
-              `<button type="button" class="dd-swatch" data-color="${s.color}" style="--swatch: ${s.color}" title="${escape(s.name)}  ${s.color}" aria-label="${escape(s.name)}" aria-pressed="false"></button>`,
-          )
-          .join('')}</div>`,
-    ).join('');
-    this.innerHTML =
-      `<button type="button" class="dd-well" aria-haspopup="dialog"></button>` +
-      `<button type="button" class="dd-clear" title="Use the default colour" aria-label="Use the default colour">×</button>` +
-      `<input type="color" tabindex="-1" aria-hidden="true">` +
-      `<div class="dd-swatches" popover role="dialog" aria-label="Colours">${rows}` +
-      `<div class="dd-swatch-actions"><button type="button" class="dd-custom">Custom…</button>` +
-      `<button type="button" class="dd-default">Default</button></div></div>`;
-    const well = this.querySelector<HTMLButtonElement>('.dd-well')!;
-    const picker = this.querySelector<HTMLInputElement>('input')!;
-    const popup = this.querySelector<HTMLElement>('.dd-swatches')!;
-    const pick = (color: string) => {
-      popup.hidePopover();
-      this.commit(color);
-      this.render();
-      well.focus();
-    };
-    well.addEventListener('click', () => popup.togglePopover());
-    popup.addEventListener('toggle', (e) => {
-      if ((e as ToggleEvent).newState !== 'open') return;
-      this.place(popup, well);
-      const current = popup.querySelector<HTMLElement>('[aria-pressed="true"]');
-      (current ?? popup.querySelector<HTMLElement>('.dd-swatch'))?.focus();
-    });
-    popup.addEventListener('click', (e) => {
-      const swatch = (e.target as HTMLElement).closest<HTMLElement>('.dd-swatch');
-      if (swatch) pick(swatch.dataset.color!);
-    });
-    popup.addEventListener('keydown', (e) => this.arrow(e, popup));
-    popup.querySelector('.dd-default')!.addEventListener('click', () => pick(''));
-    popup.querySelector('.dd-custom')!.addEventListener('click', () => {
-      popup.hidePopover();
-      picker.value = normalizedColor(this.text) ?? '#ffffff';
-      try {
-        picker.showPicker();
-      } catch {
-        picker.click();
-      }
-    });
-    picker.addEventListener('input', (e) => e.stopPropagation());
-    picker.addEventListener('change', (e) => {
-      e.stopPropagation();
-      this.commit(picker.value);
-      this.render();
-    });
-    this.querySelector('.dd-clear')!.addEventListener('click', () => {
-      this.commit('');
-      this.render();
-    });
+  }
+
+  protected override willUpdate(): void {
+    this.toggleAttribute('data-unset', !this.text);
+  }
+
+  protected override render() {
+    const color = normalizedColor(this.text);
+    const title = this.text || 'default';
+    return html`<button
+        ${ref(this.#well)}
+        type="button"
+        class="dd-well"
+        aria-haspopup="dialog"
+        style=${styleMap({ '--swatch': color ?? 'transparent' })}
+        title=${title}
+        aria-label="${this.getAttribute('aria-label') ?? 'Colour'}: ${title}"
+        @click=${() => this.#popup.value?.togglePopover()}
+      ></button
+      ><button
+        type="button"
+        class="dd-clear"
+        title="Use the default colour"
+        aria-label="Use the default colour"
+        ?hidden=${!this.text}
+        @click=${() => this.commit('')}
+      >
+        ×</button
+      ><input
+        ${ref(this.#picker)}
+        type="color"
+        tabindex="-1"
+        aria-hidden="true"
+        @input=${this.quiet}
+        @change=${this.#picked}
+      />
+      <div
+        ${ref(this.#popup)}
+        class="dd-swatches"
+        popover
+        role="dialog"
+        aria-label="Colours"
+        @toggle=${this.#opened}
+        @keydown=${this.#arrow}
+      >
+        ${COLOR_SWATCHES.map(
+          (row) =>
+            html`<div class="dd-swatch-row" role="presentation">
+              ${row.map(
+                (s) =>
+                  html`<button
+                    type="button"
+                    class="dd-swatch"
+                    style=${styleMap({ '--swatch': s.color })}
+                    title="${s.name}  ${s.color}"
+                    aria-label=${s.name}
+                    aria-pressed=${String(s.color === color)}
+                    @click=${() => this.#pick(s.color)}
+                  ></button>`,
+              )}
+            </div>`,
+        )}
+        <div class="dd-swatch-actions">
+          <button type="button" class="dd-custom" @click=${this.#custom}>Custom…</button
+          ><button
+            type="button"
+            class="dd-default"
+            ?disabled=${!this.text}
+            @click=${() => this.#pick('')}
+          >
+            Default
+          </button>
+        </div>
+      </div>`;
+  }
+
+  #pick(color: string): void {
+    this.#popup.value?.hidePopover();
+    this.commit(color);
+    this.#well.value?.focus();
+  }
+
+  #custom(): void {
+    this.#popup.value?.hidePopover();
+    const picker = this.#picker.value!;
+    picker.value = normalizedColor(this.text) ?? '#ffffff';
+    try {
+      picker.showPicker();
+    } catch {
+      picker.click();
+    }
+  }
+
+  #picked(e: Event): void {
+    e.stopPropagation();
+    this.commit((e.target as HTMLInputElement).value);
   }
 
   /** Opens the swatches under the colour button, or above it when there is no room below. */
-  private place(popup: HTMLElement, well: HTMLElement): void {
-    const at = well.getBoundingClientRect();
+  #opened(e: ToggleEvent): void {
+    if (e.newState !== 'open') return;
+    const popup = this.#popup.value!;
+    const at = this.#well.value!.getBoundingClientRect();
     const width = popup.offsetWidth;
     const height = popup.offsetHeight;
     const left = Math.max(4, Math.min(at.left, window.innerWidth - width - 4));
@@ -144,17 +159,19 @@ export class ColorControl extends FieldControl {
     const top = below + height <= window.innerHeight - 4 ? below : Math.max(4, at.top - height - 4);
     popup.style.left = `${left}px`;
     popup.style.top = `${top}px`;
+    const current = popup.querySelector<HTMLElement>('[aria-pressed="true"]');
+    (current ?? popup.querySelector<HTMLElement>('.dd-swatch'))?.focus();
   }
 
   /** Arrow keys move between swatches, row by row. */
-  private arrow(e: KeyboardEvent, popup: HTMLElement): void {
+  #arrow(e: KeyboardEvent): void {
     const step = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[
       e.key
     ];
     const from = (e.target as HTMLElement).closest<HTMLElement>('.dd-swatch');
     if (!step || !from) return;
     e.preventDefault();
-    const rows = [...popup.querySelectorAll('.dd-swatch-row')].map((r) => [
+    const rows = [...this.#popup.value!.querySelectorAll('.dd-swatch-row')].map((r) => [
       ...r.querySelectorAll<HTMLElement>('.dd-swatch'),
     ]);
     const row = rows.findIndex((r) => r.includes(from));
@@ -163,66 +180,36 @@ export class ColorControl extends FieldControl {
     const c = Math.max(0, Math.min(rows[r]!.length - 1, col + step[1]!));
     rows[r]![c]!.focus();
   }
-
-  protected render(): void {
-    const well = this.querySelector<HTMLElement>('.dd-well')!;
-    const color = normalizedColor(this.text);
-    well.style.setProperty('--swatch', color ?? 'transparent');
-    this.toggleAttribute('data-unset', !this.text);
-    const title = this.text || 'default';
-    well.title = title;
-    well.setAttribute('aria-label', `${this.getAttribute('aria-label') ?? 'Colour'}: ${title}`);
-    for (const s of this.querySelectorAll<HTMLElement>('.dd-swatch'))
-      s.setAttribute('aria-pressed', String(s.dataset.color === color));
-    this.querySelector<HTMLButtonElement>('.dd-default')!.disabled = !this.text;
-    this.querySelector<HTMLElement>('.dd-clear')!.hidden = !this.text;
-  }
 }
 
 // ── Style editor ─────────────────────────────────────────────────────────────────────────────
 
-const ICONS: Record<string, string> = { B: '<b>B</b>', I: '<i>I</i>', U: '<u>U</u>' };
+const FONT_STYLES = [
+  { bit: 1, name: 'Bold', icon: html`<b>B</b>` },
+  { bit: 2, name: 'Italic', icon: html`<i>I</i>` },
+  { bit: 4, name: 'Underline', icon: html`<u>U</u>` },
+] as const;
 
 /** A pop-up's options, the entries of a group (`Crow's foot`) under its heading. */
 function groupedOptions(
   choices: readonly { value: string; label: string; group: string }[],
-): string {
-  let out = '';
-  let group = '';
+  value: string,
+): TemplateResult[] {
+  const groups: { group: string; choices: (typeof choices)[number][] }[] = [];
   for (const c of choices) {
-    if (c.group !== group) {
-      if (group) out += '</optgroup>';
-      group = c.group;
-      if (group) out += `<optgroup label="${escape(group)}">`;
-    }
-    out += `<option value="${escape(c.value)}">${escape(c.label)}</option>`;
+    const last = groups.at(-1);
+    if (last && last.group === c.group) last.choices.push(c);
+    else groups.push({ group: c.group, choices: [c] });
   }
-  return group ? `${out}</optgroup>` : out;
-}
-
-function keyHtml(k: StyleKey): string {
-  const id = `data-key="${k.key}"`;
-  switch (k.control) {
-    case 'color':
-      return `<dd-color ${id} aria-label="${k.label}"></dd-color>`;
-    case 'number':
-      return `<input type="number" ${id} min="${k.min}" max="${k.max}" step="${k.step}" placeholder="${k.fallback ?? ''}">`;
-    case 'flag':
-      return `<input type="checkbox" ${id}>`;
-    case 'choice':
-      return `<select ${id}>${groupedOptions(k.choices ?? [])}</select>`;
-    case 'fontStyle':
-      return `<span class="dd-toggles" ${id}>${[
-        ['B', 1, 'Bold'],
-        ['I', 2, 'Italic'],
-        ['U', 4, 'Underline'],
-      ]
-        .map(
-          ([t, bit, name]) =>
-            `<button type="button" data-bit="${bit}" aria-pressed="false" title="${name}" aria-label="${name}">${ICONS[t as string]}</button>`,
-        )
-        .join('')}</span>`;
-  }
+  const options = (cs: readonly (typeof choices)[number][]) =>
+    cs.map(
+      (c) => html`<option value=${c.value} ?selected=${c.value === value}>${c.label}</option>`,
+    );
+  return groups.map((g) =>
+    g.group
+      ? html`<optgroup label=${g.group}>${options(g.choices)}</optgroup>`
+      : html`${options(g.choices)}`,
+  );
 }
 
 /**
@@ -231,451 +218,392 @@ function keyHtml(k: StyleKey): string {
  * and underline) and an Other field for the keys it has no control for. Every control writes one
  * key and leaves the rest of the text as it was.
  */
-export class StyleEditor extends FieldControl {
-  get target(): StyleTarget {
-    return this.getAttribute('target') === 'relationships' ? 'relationships' : 'elements';
+export class StyleEditor extends LitFieldControl {
+  static override properties: PropertyDeclarations = {
+    target: {},
+    portKeys: { state: true },
+  };
+
+  /** What the style is for, as the attribute says: `relationships`, or elements. */
+  declare target: string;
+  /** Whether the keys only a port has (`side`) are shown, with their section. */
+  declare private portKeys: boolean;
+
+  constructor() {
+    super();
+    this.target = 'elements';
+    this.portKeys = true;
   }
 
-  protected build(): void {
+  get #target(): StyleTarget {
+    return this.target === 'relationships' ? 'relationships' : 'elements';
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
     this.classList.add('dd-style-editor');
-    const sections: string[] = [];
-    let section = '';
-    for (const k of styleKeys(this.target)) {
-      // A port-only key, and a section of them (Port), is shown for a port only: showPortKeys.
-      const portOnly = k.portOnly ? ' data-port-only' : '';
-      if (k.section !== section) {
-        section = k.section;
-        sections.push(`<div class="dd-section"${portOnly}>${escape(section)}</div>`);
-      }
-      sections.push(
-        `<span class="dd-key"${portOnly}>${escape(k.label)}</span>${k.portOnly ? `<span data-port-only class="dd-port-control">${keyHtml(k)}</span>` : keyHtml(k)}`,
-      );
-    }
-    this.innerHTML = `<div class="dd-style-grid">${sections.join('')}
-      <span class="dd-key">Other</span><input data-key="" class="dd-other" spellcheck="false" placeholder="shadow=1;whiteSpace=wrap"></div>
-      <button type="button" class="dd-clear-style">Clear style</button>`;
-    this.addEventListener('change', (e) => {
-      if (e.target === this) return;
-      e.stopPropagation();
-      this.#changed(e.target as HTMLElement);
-    });
-    this.addEventListener('input', (e) => this.quiet(e));
-    this.addEventListener('click', (e) => {
-      const button = (e.target as HTMLElement).closest('button');
-      if (!button) return;
-      if (button.classList.contains('dd-clear-style')) {
-        this.commit('');
-        this.render();
-      } else if (button.dataset.bit) {
-        const bits =
-          fontStyleBits(styleValue(this.text, 'fontStyle') ?? '') ^ Number(button.dataset.bit);
-        this.#set('fontStyle', String(bits));
-      }
-    });
-    this.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || e.target === this) return;
-      e.stopPropagation();
-      this.render();
-      (e.target as HTMLElement).blur();
-    });
   }
 
   /** Shows or hides the keys only a port has (`side`), with their section. */
   showPortKeys(shown: boolean): void {
-    for (const e of this.querySelectorAll<HTMLElement>('[data-port-only]')) e.hidden = !shown;
+    this.portKeys = shown;
   }
 
   /** Sets one key as its control would; an empty value puts the control back to its default. */
   setKey(key: string, value: string): boolean {
     if (key === 'other') {
-      this.commit(withOtherStyle(this.text, this.target, value));
-      this.render();
+      this.commit(withOtherStyle(this.text, this.#target, value));
       return true;
     }
-    if (!styleKeys(this.target).some((k) => k.key === key)) return false;
+    if (!styleKeys(this.#target).some((k) => k.key === key)) return false;
     this.#set(key, value);
     return true;
   }
 
-  #set(key: string, value: string): void {
-    const spec = styleKeys(this.target).find((k) => k.key === key)!;
-    this.commit(withStyleSetting(this.text, spec, value));
-    this.render();
+  protected override render() {
+    const rows: unknown[] = [];
+    let section = '';
+    for (const k of styleKeys(this.#target)) {
+      const hidden = k.portOnly && !this.portKeys;
+      if (k.section !== section) {
+        section = k.section;
+        rows.push(
+          html`<div class="dd-section" ?data-port-only=${k.portOnly} ?hidden=${hidden}>
+            ${section}
+          </div>`,
+        );
+      }
+      rows.push(
+        html`<span class="dd-key" ?data-port-only=${k.portOnly} ?hidden=${hidden}
+          >${k.label}</span
+        >`,
+      );
+      rows.push(
+        k.portOnly
+          ? html`<span data-port-only class="dd-port-control" ?hidden=${hidden}
+              >${this.#control(k)}</span
+            >`
+          : this.#control(k),
+      );
+    }
+    return html`<div
+        class="dd-style-grid"
+        @input=${this.quiet}
+        @change=${this.#changed}
+        @keydown=${this.#keydown}
+      >
+        ${rows}
+        <span class="dd-key">Other</span
+        ><input
+          data-key=""
+          class="dd-other"
+          spellcheck="false"
+          placeholder="shadow=1;whiteSpace=wrap"
+          .value=${live(this.shown('.dd-other', otherStyle(this.text, this.#target)))}
+        />
+      </div>
+      <button
+        type="button"
+        class="dd-clear-style"
+        ?disabled=${!this.text}
+        @click=${() => this.commit('')}
+      >
+        Clear style
+      </button>`;
   }
 
-  #changed(control: HTMLElement): void {
+  #control(k: StyleKey) {
+    const value = styleControlValue(this.text, k) ?? '';
+    switch (k.control) {
+      case 'color':
+        return html`<dd-color data-key=${k.key} aria-label=${k.label} .value=${value}></dd-color>`;
+      case 'number':
+        return html`<input
+          type="number"
+          data-key=${k.key}
+          min=${k.min ?? nothing}
+          max=${k.max ?? nothing}
+          step=${k.step ?? nothing}
+          placeholder=${k.fallback ?? ''}
+          .value=${live(this.shown(`[data-key="${k.key}"]`, value))}
+        />`;
+      case 'flag':
+        return html`<input
+          type="checkbox"
+          data-key=${k.key}
+          .checked=${live((value || k.fallback) === '1')}
+        />`;
+      case 'choice': {
+        // A value the pop-up does not list is shown as an extra entry, so it is not lost.
+        const extra = value && !k.choices?.some((c) => c.value === value);
+        return html`<select data-key=${k.key}>
+          ${groupedOptions(k.choices ?? [], value)}
+          ${extra ? html`<option value=${value} selected>${value}</option>` : nothing}
+        </select>`;
+      }
+      case 'fontStyle': {
+        const bits = fontStyleBits(value);
+        return html`<span class="dd-toggles" data-key=${k.key}
+          >${FONT_STYLES.map(
+            (f) =>
+              html`<button
+                type="button"
+                aria-pressed=${String((bits & f.bit) !== 0)}
+                title=${f.name}
+                aria-label=${f.name}
+                @click=${() =>
+                  this.#set(
+                    'fontStyle',
+                    String(fontStyleBits(styleValue(this.text, 'fontStyle') ?? '') ^ f.bit),
+                  )}
+              >
+                ${f.icon}
+              </button>`,
+          )}</span
+        >`;
+      }
+    }
+  }
+
+  #set(key: string, value: string): void {
+    const spec = styleKeys(this.#target).find((k) => k.key === key)!;
+    this.commit(withStyleSetting(this.text, spec, value));
+  }
+
+  #changed(e: Event): void {
+    e.stopPropagation();
+    if (this.reverting) return;
+    const control = e.target as HTMLElement;
     const key = control.dataset.key;
     if (key === undefined) return;
     if (key === '') {
-      this.commit(withOtherStyle(this.text, this.target, (control as HTMLInputElement).value));
-      this.render();
-      return;
-    }
-    if (control instanceof HTMLInputElement && control.type === 'checkbox') {
+      this.commit(withOtherStyle(this.text, this.#target, (control as HTMLInputElement).value));
+    } else if (control instanceof HTMLInputElement && control.type === 'checkbox') {
       this.#set(key, control.checked ? '1' : '0');
     } else {
-      const value = (control as HTMLInputElement).value.trim();
-      this.#set(key, value);
+      this.#set(key, (control as HTMLInputElement).value.trim());
     }
+    // A value the control cannot keep (a number out of range) shows what was written.
+    this.requestUpdate();
   }
 
-  protected render(): void {
-    for (const k of styleKeys(this.target)) {
-      const control = this.querySelector<HTMLElement>(`[data-key="${k.key}"]`)!;
-      const value = styleControlValue(this.text, k) ?? '';
-      switch (k.control) {
-        case 'color':
-          (control as ColorControl).value = value;
-          break;
-        case 'number':
-          if (!typingIn(control)) (control as HTMLInputElement).value = value;
-          break;
-        case 'flag':
-          (control as HTMLInputElement).checked = (value || k.fallback) === '1';
-          break;
-        case 'choice': {
-          const select = control as HTMLSelectElement;
-          // A value the pop-up does not list is shown as an extra entry, so it is not lost.
-          select.querySelector('[data-extra]')?.remove();
-          if (value && !k.choices?.some((c) => c.value === value))
-            select.insertAdjacentHTML(
-              'beforeend',
-              `<option data-extra value="${escape(value)}">${escape(value)}</option>`,
-            );
-          select.value = value;
-          break;
-        }
-        case 'fontStyle': {
-          const bits = fontStyleBits(value);
-          for (const b of control.querySelectorAll<HTMLElement>('[data-bit]'))
-            b.setAttribute('aria-pressed', String((bits & Number(b.dataset.bit)) !== 0));
-          break;
-        }
-      }
-    }
-    const other = this.querySelector<HTMLInputElement>('.dd-other')!;
-    if (!typingIn(other)) other.value = otherStyle(this.text, this.target);
-    this.querySelector<HTMLButtonElement>('.dd-clear-style')!.disabled = !this.text;
-  }
-}
-
-// ── Tags ─────────────────────────────────────────────────────────────────────────────────────
-
-/**
- * `<dd-tags>`: tags as chips with a remove button, and a field that adds one on Enter or a comma,
- * suggesting the tags the document uses. Its value is `external, legacy`.
- */
-export class TagsControl extends FieldControl {
-  #suggestions: readonly string[] = [];
-  static #lists = 0;
-
-  set suggestions(tags: readonly string[]) {
-    this.#suggestions = tags;
-    if (this.isConnected) this.#fillList();
-  }
-
-  protected build(): void {
-    this.classList.add('dd-tags');
-    const list = `dd-tag-list-${++TagsControl.#lists}`;
-    this.innerHTML = `<span class="dd-chips"></span><input list="${list}" spellcheck="false" placeholder="${escape(
-      this.getAttribute('placeholder') ?? 'add a tag',
-    )}"><datalist id="${list}"></datalist>`;
-    const input = this.querySelector('input')!;
-    const add = () => {
-      const typed = splitTags(input.value);
-      input.value = '';
-      if (typed.length)
-        this.commit(
-          joinTags([...splitTags(this.text), ...typed].filter((t, i, all) => all.indexOf(t) === i)),
-        );
-      this.render();
-    };
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ',') {
-        e.preventDefault();
-        e.stopPropagation();
-        add();
-      } else if (e.key === 'Backspace' && !input.value) {
-        this.commit(joinTags(splitTags(this.text).slice(0, -1)));
-        this.render();
-      } else if (e.key === 'Escape') {
-        e.stopPropagation();
-        input.value = '';
-        input.blur();
-      }
-    });
-    // Picking a suggestion adds it at once.
-    input.addEventListener('input', (e) => {
-      e.stopPropagation();
-      if (
-        (e as InputEvent).inputType === undefined ||
-        (e as InputEvent).inputType === 'insertReplacementText'
-      )
-        if (this.#suggestions.includes(input.value)) add();
-    });
-    input.addEventListener('change', (e) => {
-      e.stopPropagation();
-      add();
-    });
-    this.addEventListener('click', (e) => {
-      const remove = (e.target as HTMLElement).closest<HTMLElement>('[data-remove]');
-      if (remove) {
-        this.commit(joinTags(splitTags(this.text).filter((t) => t !== remove.dataset.remove)));
-        this.render();
-      } else if (e.target === this) {
-        input.focus();
-      }
-    });
-    this.#fillList();
-  }
-
-  #fillList(): void {
-    const list = this.querySelector('datalist');
-    if (list)
-      list.innerHTML = this.#suggestions.map((t) => `<option value="${escape(t)}">`).join('');
-  }
-
-  protected render(): void {
-    this.querySelector('.dd-chips')!.innerHTML = splitTags(this.text)
-      .map(
-        (t) =>
-          `<span class="dd-chip">${escape(t)}<button type="button" data-remove="${escape(t)}" title="Remove ${escape(t)}" aria-label="Remove ${escape(t)}">×</button></span>`,
-      )
-      .join('');
-  }
-}
-
-// ── Properties ───────────────────────────────────────────────────────────────────────────────
-
-/**
- * `<dd-props>`: the Properties field (`key=value` per line) as a key/value table with + and −.
- * A row without a key is not written, so a new row counts once its key is typed.
- */
-export class PropertiesControl extends FieldControl {
-  protected build(): void {
-    this.classList.add('dd-props');
-    this.innerHTML = `<div class="dd-rows" role="table"></div>
-      <button type="button" class="dd-add" title="Add a property" aria-label="Add a property">+</button>`;
-    this.addEventListener('input', (e) => this.quiet(e));
-    this.addEventListener('change', (e) => {
-      if (e.target === this) return;
-      e.stopPropagation();
-      this.commit(propertyText(this.#rows()));
-    });
-    this.addEventListener('keydown', (e) => {
-      if (e.target === this) return;
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        e.stopPropagation();
-        this.commit(propertyText(this.#rows()));
-        (e.target as HTMLElement).blur();
-      } else if (e.key === 'Escape') {
-        e.stopPropagation();
-        (e.target as HTMLElement).blur();
-        this.render();
-      }
-    });
-    this.addEventListener('click', (e) => {
-      const button = (e.target as HTMLElement).closest('button');
-      if (!button) return;
-      if (button.classList.contains('dd-add')) {
-        this.querySelector('.dd-rows')!.insertAdjacentHTML('beforeend', this.#rowHtml('', ''));
-        this.querySelector<HTMLInputElement>('.dd-row:last-child input')!.focus();
-      } else if (button.classList.contains('dd-remove')) {
-        button.closest('.dd-row')!.remove();
-        this.commit(propertyText(this.#rows()));
-      }
-    });
-  }
-
-  #rowHtml(key: string, value: string): string {
-    return `<div class="dd-row" role="row"><input class="dd-prop-key" value="${escape(key)}" placeholder="key" spellcheck="false" aria-label="Key"><input class="dd-prop-value" value="${escape(value)}" placeholder="value" aria-label="Value"><button type="button" class="dd-remove" title="Remove this property" aria-label="Remove this property">−</button></div>`;
-  }
-
-  #rows(): [string, string][] {
-    return [...this.querySelectorAll('.dd-row')].map((row) => {
-      const [k, v] = row.querySelectorAll('input');
-      return [k!.value, v!.value];
-    });
-  }
-
-  protected render(): void {
-    if (typingIn(this)) return;
-    this.querySelector('.dd-rows')!.innerHTML = propertyRows(this.text)
-      .map(([k, v]) => this.#rowHtml(k, v))
-      .join('');
+  #keydown(e: KeyboardEvent): void {
+    if (e.key !== 'Escape' || !(e.target instanceof HTMLInputElement)) return;
+    e.stopPropagation();
+    this.revert(e.target);
   }
 }
 
 // ── Arrow ────────────────────────────────────────────────────────────────────────────────────
 
-const ARROW_ICONS: Readonly<Record<Arrow, { title: string; svg: string }>> = {
+const ARROW_ICONS: Readonly<Record<Arrow, { title: string; svg: TemplateResult }>> = {
   '->': {
     title: 'One way',
-    svg: '<line x1="3" y1="8" x2="27" y2="8"/><path d="M22 4 L28 8 L22 12"/>',
+    svg: svg`<line x1="3" y1="8" x2="27" y2="8"/><path d="M22 4 L28 8 L22 12"/>`,
   },
   '<->': {
     title: 'Both ends',
-    svg: '<line x1="3" y1="8" x2="27" y2="8"/><path d="M8 4 L2 8 L8 12"/><path d="M22 4 L28 8 L22 12"/>',
+    svg: svg`<line x1="3" y1="8" x2="27" y2="8"/><path d="M8 4 L2 8 L8 12"/><path d="M22 4 L28 8 L22 12"/>`,
   },
 };
 
 /** `<dd-arrow>`: which way a relationship points, as two buttons that draw it. */
-export class ArrowControl extends FieldControl {
-  protected build(): void {
+export class ArrowControl extends LitFieldControl {
+  override connectedCallback(): void {
+    super.connectedCallback();
     this.classList.add('dd-arrow');
     this.setAttribute('role', 'radiogroup');
-    this.innerHTML = (Object.keys(ARROW_ICONS) as Arrow[])
-      .map(
-        (a) =>
-          `<button type="button" role="radio" data-arrow="${escape(a)}" title="${a}  ${ARROW_ICONS[a].title}" aria-label="${ARROW_ICONS[a].title}"><svg viewBox="0 0 30 16" width="30" height="16" fill="none" stroke="currentColor" stroke-width="1.5">${ARROW_ICONS[a].svg}</svg></button>`,
-      )
-      .join('');
-    this.addEventListener('click', (e) => {
-      const button = (e.target as HTMLElement).closest<HTMLElement>('[data-arrow]');
-      if (!button) return;
-      this.commit(button.dataset.arrow!);
-      this.render();
-    });
   }
 
-  protected render(): void {
-    for (const b of this.querySelectorAll<HTMLElement>('[data-arrow]'))
-      b.setAttribute('aria-checked', String(b.dataset.arrow === this.text));
+  protected override render() {
+    return (Object.keys(ARROW_ICONS) as Arrow[]).map(
+      (a) =>
+        html`<button
+          type="button"
+          role="radio"
+          title="${a}  ${ARROW_ICONS[a].title}"
+          aria-label=${ARROW_ICONS[a].title}
+          aria-checked=${String(a === this.text)}
+          @click=${() => this.commit(a)}
+        >
+          <svg
+            viewBox="0 0 30 16"
+            width="30"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          >
+            ${ARROW_ICONS[a].svg}
+          </svg>
+        </button>`,
+    );
   }
 }
-
-customElements.define('dd-color', ColorControl);
-customElements.define('dd-style-editor', StyleEditor);
-customElements.define('dd-tags', TagsControl);
-customElements.define('dd-props', PropertiesControl);
-customElements.define('dd-arrow', ArrowControl);
 
 // ── Theme and styles panel ───────────────────────────────────────────────────────────────────
 
 let lists = 0;
 
+/** A style block as the list shows it, and whether its style editor is open. */
+interface Block {
+  selector: string;
+  style: string;
+  open: boolean;
+}
+
 /**
  * `<dd-style-blocks>`: the Style blocks field (`selector: k=v;…` per line) as a list of blocks,
- * each a selector picker, a remove button and, when opened, the visual style editor.
+ * each a selector picker, a remove button and, when opened, the visual style editor. Set
+ * `selectors` to what the selector pickers suggest.
  */
-export class StyleBlocksControl extends FieldControl {
-  #rows: BlockRow[] = [];
-  #open = new Set<number>();
-  #selectors: readonly string[] = [];
-  #list = `dd-selectors-${++lists}`;
+export class StyleBlocksControl extends LitFieldControl {
+  static override properties: PropertyDeclarations = {
+    selectors: { attribute: false },
+    blocks: { state: true },
+  };
 
-  set selectors(selectors: readonly string[]) {
-    this.#selectors = selectors;
-    const list = this.querySelector('datalist');
-    if (list) list.innerHTML = selectors.map((s) => `<option value="${escape(s)}">`).join('');
+  /** What the selector pickers suggest (field-editors.ts selectorChoices). */
+  declare selectors: readonly string[];
+  /** The blocks shown: the value's, plus a block just added and still without a selector. */
+  declare private blocks: Block[];
+  readonly #list = `dd-selectors-${++lists}`;
+
+  constructor() {
+    super();
+    this.selectors = [];
+    this.blocks = [];
   }
 
-  protected build(): void {
-    this.classList.add('dd-blocks');
-    this.innerHTML = `<datalist id="${this.#list}"></datalist><div class="dd-block-list"></div>
-      <button type="button" class="dd-add-block">Add style block</button>`;
-    this.selectors = this.#selectors;
-    this.addEventListener('input', (e) => this.quiet(e));
-    this.addEventListener('change', (e) => {
-      if (e.target === this) return;
-      e.stopPropagation();
-      const target = e.target as HTMLElement;
-      const block = target.closest<HTMLElement>('.dd-block');
-      if (!block) return;
-      const i = Number(block.dataset.index);
-      const row = this.#rows[i]!;
-      if (target.classList.contains('dd-selector')) {
-        const selector = (target as HTMLInputElement).value.trim();
-        if (selector === row.selector) return;
-        const retarget = selectorTarget(selector) !== selectorTarget(row.selector);
-        this.#rows[i] = { ...row, selector };
-        if (retarget && this.#open.has(i)) this.#build();
-      } else if (target instanceof StyleEditor) {
-        this.#rows[i] = { ...row, style: target.value };
-        block.querySelector('.dd-block-summary')!.textContent = target.value || 'no keys yet';
-      }
-      this.commit(blockText(this.#rows));
-    });
-    this.addEventListener('keydown', (e) => {
-      const input = e.target as HTMLInputElement;
-      if (!input.classList?.contains('dd-selector')) return;
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        e.stopPropagation();
-        input.blur();
-      } else if (e.key === 'Escape') {
-        e.stopPropagation();
-        const block = input.closest<HTMLElement>('.dd-block')!;
-        input.value = this.#rows[Number(block.dataset.index)]!.selector;
-        input.blur();
-      }
-    });
-    this.addEventListener('click', (e) => {
-      const button = (e.target as HTMLElement).closest('button');
-      if (!button) return;
-      const block = button.closest<HTMLElement>('.dd-block');
-      const i = Number(block?.dataset.index);
-      if (button.classList.contains('dd-add-block')) {
-        this.#rows.push({ selector: '', style: '' });
-        this.#open.add(this.#rows.length - 1);
-        this.#build();
-        this.querySelector<HTMLInputElement>('.dd-block:last-child .dd-selector')!.focus();
-      } else if (button.classList.contains('dd-toggle')) {
-        if (this.#open.has(i)) this.#open.delete(i);
-        else this.#open.add(i);
-        this.#build();
-      } else if (button.classList.contains('dd-remove')) {
-        this.#rows.splice(i, 1);
-        this.#open = new Set(
-          [...this.#open].filter((o) => o !== i).map((o) => (o > i ? o - 1 : o)),
-        );
-        this.#build();
-        this.commit(blockText(this.#rows));
-      }
-    });
+  override get value(): string {
+    return super.value;
   }
 
-  protected render(): void {
-    if (typingIn(this)) return;
-    const rows = blockRows(this.text);
+  /**
+   * A new value replaces the blocks, keeping which are open, unless a selector is being typed in
+   * or the blocks already say it. A block just added stays until it gets a selector.
+   */
+  override set value(value: string) {
+    super.value = value;
+    if (typingIn(this) || value === this.#text()) return;
+    const rows = blockRows(value);
     const sameShape =
-      rows.length === this.#rows.length &&
-      rows.every((r, i) => r.selector === this.#rows[i]!.selector) &&
-      this.querySelectorAll('.dd-block').length === rows.length;
-    // Rows written but without a selector (a block just added) stay until they get one.
-    if (!sameShape && this.#rows.some((r) => !r.selector.trim())) return;
-    this.#rows = rows;
-    if (!sameShape) {
-      this.#build();
-      return;
-    }
-    this.querySelectorAll<HTMLElement>('.dd-block').forEach((block, i) => {
-      const style = this.#rows[i]!.style;
-      block.querySelector('.dd-block-summary')!.textContent = style || 'no keys yet';
-      const editor = block.querySelector<StyleEditor>('dd-style-editor');
-      if (editor) editor.value = style;
-    });
+      rows.length === this.blocks.length &&
+      rows.every((r, i) => r.selector === this.blocks[i]!.selector);
+    if (!sameShape && this.blocks.some((b) => !b.selector.trim())) return;
+    this.blocks = rows.map((r, i) => ({ ...r, open: this.blocks[i]?.open ?? false }));
   }
 
-  #build(): void {
-    for (const o of [...this.#open]) if (o >= this.#rows.length) this.#open.delete(o);
-    this.querySelector('.dd-block-list')!.innerHTML = this.#rows
-      .map((r, i) => {
-        const open = this.#open.has(i);
-        return `<div class="dd-block" data-index="${i}">
-          <div class="dd-block-head"><button type="button" class="dd-toggle" aria-expanded="${open}" title="Edit this block's keys" aria-label="Edit this block's keys">${open ? '▾' : '▸'}</button><input class="dd-selector" list="${this.#list}" value="${escape(r.selector)}" spellcheck="false" placeholder='container, tag "external", relationship' aria-label="Selector"><button type="button" class="dd-remove" title="Remove this style block" aria-label="Remove this style block">−</button></div>
-          ${open ? `<dd-style-editor target="${selectorTarget(r.selector)}"></dd-style-editor>` : `<code class="dd-block-summary">${escape(r.style || 'no keys yet')}</code>`}
-        </div>`;
-      })
-      .join('');
-    this.querySelectorAll<HTMLElement>('.dd-block').forEach((block, i) => {
-      const editor = block.querySelector<StyleEditor>('dd-style-editor');
-      if (editor) editor.value = this.#rows[i]!.style;
-      else return;
-      // The summary sits beside an open editor too, hidden, so updates have one place to go.
-      editor.insertAdjacentHTML('beforebegin', '<code class="dd-block-summary" hidden></code>');
-    });
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.classList.add('dd-blocks');
+  }
+
+  protected override render() {
+    return html`<datalist id=${this.#list}>
+        ${this.selectors.map((s) => html`<option value=${s}></option>`)}
+      </datalist>
+      <div class="dd-block-list" @input=${this.quiet}>
+        ${repeat(
+          this.blocks,
+          (b) => b,
+          (b) =>
+            html`<div class="dd-block">
+              <div class="dd-block-head">
+                <button
+                  type="button"
+                  class="dd-toggle"
+                  aria-expanded=${String(b.open)}
+                  title="Edit this block's keys"
+                  aria-label="Edit this block's keys"
+                  @click=${() => {
+                    b.open = !b.open;
+                    this.requestUpdate();
+                  }}
+                >
+                  ${b.open ? '▾' : '▸'}</button
+                ><input
+                  class="dd-selector"
+                  list=${this.#list}
+                  .value=${live(b.selector)}
+                  spellcheck="false"
+                  placeholder='container, tag "external", relationship'
+                  aria-label="Selector"
+                  @change=${(e: Event) => this.#selector(e, b)}
+                  @keydown=${(e: KeyboardEvent) => this.#keydown(e, b)}
+                /><button
+                  type="button"
+                  class="dd-remove"
+                  title="Remove this style block"
+                  aria-label="Remove this style block"
+                  @click=${() => this.#remove(b)}
+                >
+                  −
+                </button>
+              </div>
+              ${
+                b.open
+                  ? html`<dd-style-editor
+                      target=${selectorTarget(b.selector)}
+                      .value=${b.style}
+                      @change=${(e: Event) => this.#style(e, b)}
+                    ></dd-style-editor>`
+                  : html`<code class="dd-block-summary">${b.style || 'no keys yet'}</code>`
+              }
+            </div>`,
+        )}
+      </div>
+      <button type="button" class="dd-add-block" @click=${this.#add}>Add style block</button>`;
+  }
+
+  /** The field's text as the blocks say it. */
+  #text(): string {
+    return blockText(this.blocks.map((b): BlockRow => ({ selector: b.selector, style: b.style })));
+  }
+
+  #write(): void {
+    this.commit(this.#text());
+  }
+
+  #selector(e: Event, block: Block): void {
+    e.stopPropagation();
+    const selector = (e.target as HTMLInputElement).value.trim();
+    if (selector === block.selector) return;
+    block.selector = selector;
+    this.requestUpdate();
+    this.#write();
+  }
+
+  #style(e: Event, block: Block): void {
+    if (e.target !== e.currentTarget) return;
+    e.stopPropagation();
+    block.style = (e.target as StyleEditor).value;
+    this.requestUpdate();
+    this.#write();
+  }
+
+  #keydown(e: KeyboardEvent, block: Block): void {
+    const input = e.target as HTMLInputElement;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      input.blur();
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      input.value = block.selector;
+      input.blur();
+    }
+  }
+
+  async #add(): Promise<void> {
+    this.blocks = [...this.blocks, { selector: '', style: '', open: true }];
+    await this.updateComplete;
+    this.querySelector<HTMLInputElement>('.dd-block:last-child .dd-selector')?.focus();
+  }
+
+  #remove(block: Block): void {
+    this.blocks = this.blocks.filter((b) => b !== block);
+    this.#write();
   }
 }
 
@@ -696,56 +624,71 @@ export const THEME_KEYS: readonly string[] = [
  * `<dd-theme-keys>`: a declared theme's keys (`key=value` per line), a colour well per colour key
  * and a text field for the font keys. Keys without a control are kept.
  */
-export class ThemeKeysControl extends FieldControl {
-  protected build(): void {
+export class ThemeKeysControl extends LitFieldControl {
+  override connectedCallback(): void {
+    super.connectedCallback();
     this.classList.add('dd-theme-keys');
-    this.innerHTML = `<div class="dd-style-grid">${THEME_KEYS.map(
-      (k) =>
-        `<span class="dd-key">${k}</span>${
-          isColorKey(k)
-            ? `<dd-color data-key="${k}" aria-label="${k}"></dd-color>`
-            : `<input data-key="${k}" placeholder="the base theme's" spellcheck="false">`
-        }`,
-    ).join('')}</div>`;
-    this.addEventListener('input', (e) => this.quiet(e));
-    this.addEventListener('change', (e) => {
-      if (e.target === this) return;
-      e.stopPropagation();
-      const control = e.target as HTMLElement & { value: string };
-      const key = control.dataset.key;
-      if (!key) return;
-      const rows = propertyRows(this.text) as [string, string][];
-      const value = control.value.trim();
-      const at = rows.findIndex(([k]) => k === key);
-      if (!value) {
-        if (at >= 0) rows.splice(at, 1);
-      } else if (at >= 0) {
-        rows[at] = [key, value];
-      } else {
-        rows.push([key, value]);
-      }
-      this.commit(propertyText(rows));
-    });
-    this.addEventListener('keydown', (e) => {
-      if (e.target === this || !(e.target instanceof HTMLInputElement)) return;
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        e.stopPropagation();
-        e.target.blur();
-      } else if (e.key === 'Escape') {
-        e.stopPropagation();
-        e.target.blur();
-        this.render();
-      }
-    });
   }
 
-  protected render(): void {
+  protected override render() {
     const rows = propertyRows(this.text);
-    for (const k of THEME_KEYS) {
-      const control = this.querySelector<HTMLElement & { value: string }>(`[data-key="${k}"]`)!;
-      if (control instanceof HTMLInputElement && typingIn(control)) continue;
-      control.value = rows.find(([key]) => key === k)?.[1] ?? '';
+    const valueOf = (k: string) => rows.find(([key]) => key === k)?.[1] ?? '';
+    return html`<div
+      class="dd-style-grid"
+      @input=${this.quiet}
+      @change=${this.#changed}
+      @keydown=${this.#keydown}
+    >
+      ${THEME_KEYS.map(
+        (k) =>
+          html`<span class="dd-key">${k}</span>${
+              isColorKey(k)
+                ? html`<dd-color data-key=${k} aria-label=${k} .value=${valueOf(k)}></dd-color>`
+                : html`<input
+                    data-key=${k}
+                    placeholder="the base theme's"
+                    spellcheck="false"
+                    .value=${live(this.shown(`[data-key="${k}"]`, valueOf(k)))}
+                  />`
+            }`,
+      )}
+    </div>`;
+  }
+
+  #changed(e: Event): void {
+    e.stopPropagation();
+    if (this.reverting) return;
+    const control = e.target as HTMLElement & { value: string };
+    const key = control.dataset.key;
+    if (!key) return;
+    const rows = propertyRows(this.text) as [string, string][];
+    const value = control.value.trim();
+    const at = rows.findIndex(([k]) => k === key);
+    if (!value) {
+      if (at >= 0) rows.splice(at, 1);
+    } else if (at >= 0) {
+      rows[at] = [key, value];
+    } else {
+      rows.push([key, value]);
+    }
+    this.commit(propertyText(rows));
+  }
+
+  #keydown(e: KeyboardEvent): void {
+    if (!(e.target instanceof HTMLInputElement)) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      e.target.blur();
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      this.revert(e.target);
     }
   }
 }
+
+customElements.define('dd-color', ColorControl);
+customElements.define('dd-style-editor', StyleEditor);
+customElements.define('dd-arrow', ArrowControl);
+customElements.define('dd-style-blocks', StyleBlocksControl);
+customElements.define('dd-theme-keys', ThemeKeysControl);

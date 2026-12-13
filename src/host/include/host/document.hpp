@@ -84,6 +84,9 @@ struct ElementFields {
   /// Whether the element is a port (its kind is `port` or built on it), so the style editor
   /// shows the keys only a port has (StyleKey::port_only). Filled by Document::fields.
   bool port = false;
+  /// A picker for each fact of its kind that names an element (a c4 instance's `of`), shown
+  /// under the Facts field. Filled by Document::fields.
+  std::vector<FactPicker> fact_pickers;
 };
 
 /// The element with `fields` applied to it (the parts of `element` the fields do not cover stay).
@@ -116,7 +119,7 @@ struct RelationshipFields {
   std::string classifiers;
   /// `->` or `<->`.
   std::string arrow;
-  /// The relationship's kind (`async`, `uml.inherits`); empty for none.
+  /// The relationship's kind (`async`, `uml:inherits`); empty for none.
   std::string kind;
   /// Comma-separated, as for elements.
   std::string tags;
@@ -156,7 +159,7 @@ Relationship apply_fields(Relationship relationship, const RelationshipFields& f
 RelationshipFields fields_of(const Relationship& relationship);
 /// Which way a relationship points: `->`, or `<->` both ways. Its kind is apart (`kind`).
 std::string arrow_of(const Relationship& relationship);
-/// The arrow as the text writes it, the kind in it: `->`, `->>`, `-[uml.inherits]->`, `<->`, …,
+/// The arrow as the text writes it, the kind in it: `->`, `->>`, `-[uml:inherits]->`, `<->`, …,
 /// for an inspector's title.
 std::string written_arrow(const RelationshipFields& fields);
 
@@ -185,6 +188,11 @@ class Document {
   // Gestures. Each returns the change to apply, nothing when the gesture changes nothing, or an
   // error message. The session already holds the new text.
   Result<std::optional<Change>> drop(const std::string& element, const Box& box, bool freeform);
+  /// A node dropped into another container, or out of its own (`parent` empty: to the top level),
+  /// as the canvas reports it: see editor::Session::reparent. `moved` is its id afterwards, so the
+  /// shell can keep it selected.
+  Result<std::optional<Change>> reparent(const std::string& element, const std::string& parent, const Box& box,
+                                         bool freeform, std::string* moved = nullptr);
   /// Several selected nodes dragged together by `offset`: one change that pins each where it lands.
   Result<std::optional<Change>> move(const std::vector<std::string>& elements, const Point& offset);
   /// A node resized on the canvas: `pin … size` in a fixed view, `size …` in the others.
@@ -296,11 +304,11 @@ class Document {
       "Everything in this diagram is removed, including changes that are not saved. Undo brings it back.";
 
   /// Adds an element of `kind` to the current view's scope; `created` is its id. `kind` is an
-  /// AddChoice's value: a kind as the text writes it (`process`, `fc.loop`), or a built-in
-  /// library's kind as `library:kind` (`flowchart:loop`), written under the alias the document
-  /// gives that library. A document that does not use it yet gets its `use` line in the same
+  /// AddChoice's value: a kind without a library (`process`), or a library's kind as
+  /// `library:kind` (`flowchart:loop`), by the library's name and written under the alias the
+  /// document gives that library. A document that does not use it yet gets its `use` line in the same
   /// change (`use "flowchart@^1" as fc`, or `fc2` when `fc` is taken), so one undo takes both away.
-  /// A kind drawn as a row (`er.attribute`) goes into the one element `selection` holds when that
+  /// A kind drawn as a row (`er:attribute`) goes into the one element `selection` holds when that
   /// is drawn as a table (an entity), or beside it when it is a row (editor::Session::row_parent).
   Result<std::optional<Change>> add(const std::string& kind, std::string* created = nullptr,
                                     const editor::Selection& selection = {});

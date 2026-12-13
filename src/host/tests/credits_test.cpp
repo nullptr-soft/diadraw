@@ -80,7 +80,7 @@ TEST(Credits, EachNativeAppCreditsWhatItShips) {
     SCOPED_TRACE(app);
     EXPECT_TRUE(has(credits, "miniz"));
     EXPECT_TRUE(has(credits, "lunasvg"));
-    EXPECT_TRUE(has(credits, "draw.io stencil sets"));
+    EXPECT_FALSE(has(credits, "draw.io stencil sets"));  // repository only, never shipped
     EXPECT_FALSE(has(credits, "codemirror"));  // the web app's
     for (const auto& c : credits) {
       EXPECT_FALSE(c.version.empty()) << c.name;

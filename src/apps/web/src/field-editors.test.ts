@@ -47,29 +47,29 @@ describe('field choices', () => {
       themes: [{ name: 'brand', extends: 'dark' }, { name: 'dark' }],
     } as unknown as Model;
     const palette = [
-      { type: 'kind', ref: 'aws.lambda', label: 'Lambda', id: 'lambda', alias: 'aws' },
-      { type: 'shape', ref: 'aws.s3', label: '', id: 's3', alias: 'aws' },
+      { type: 'kind', ref: 'aws:lambda', label: 'Lambda', id: 'lambda', alias: 'aws' },
+      { type: 'shape', ref: 'aws:s3', label: '', id: 's3', alias: 'aws' },
       // A shape that names its kind is a kind too, once when a kind has its name.
-      { type: 'shape', ref: 'aws.queue', label: 'Queue', id: 'queue', alias: 'aws', kind: 'task' },
+      { type: 'shape', ref: 'aws:queue', label: 'Queue', id: 'queue', alias: 'aws', kind: 'task' },
       {
         type: 'shape',
-        ref: 'aws.lambda',
+        ref: 'aws:lambda',
         label: 'Lambda',
         id: 'lambda',
         alias: 'aws',
-        kind: 'aws.lambda',
+        kind: 'aws:lambda',
       },
-      { type: 'fragment', ref: 'aws.x', label: 'X', id: 'x', alias: 'aws' },
+      { type: 'fragment', ref: 'aws:x', label: 'X', id: 'x', alias: 'aws' },
     ] as unknown as PaletteItem[];
     const c = fieldChoices(model, palette);
     expect(c.kinds[0]).toEqual({ value: 'person', label: 'person', group: '' });
-    expect(c.kinds).toContainEqual({ value: 'aws.lambda', label: 'Lambda', group: 'aws' });
-    expect(c.kinds.filter((k) => k.value === 'aws.lambda')).toHaveLength(1);
-    expect(c.kinds).toContainEqual({ value: 'aws.queue', label: 'Queue', group: 'aws' });
-    expect(c.shapes).toContainEqual({ value: 'aws.queue', label: 'Queue', group: 'aws' });
+    expect(c.kinds).toContainEqual({ value: 'aws:lambda', label: 'Lambda', group: 'aws' });
+    expect(c.kinds.filter((k) => k.value === 'aws:lambda')).toHaveLength(1);
+    expect(c.kinds).toContainEqual({ value: 'aws:queue', label: 'Queue', group: 'aws' });
+    expect(c.shapes).toContainEqual({ value: 'aws:queue', label: 'Queue', group: 'aws' });
     expect(c.kinds.at(-1)).toEqual({ value: 'quue', label: 'quue', group: 'Used' });
-    expect(c.shapes).toContainEqual({ value: 'aws.s3', label: 's3', group: 'aws' });
-    expect(c.shapes.some((s) => s.value === 'aws.x')).toBe(false);
+    expect(c.shapes).toContainEqual({ value: 'aws:s3', label: 's3', group: 'aws' });
+    expect(c.shapes.some((s) => s.value === 'aws:x')).toBe(false);
     expect(c.tags).toEqual(['async', 'external', 'legacy']);
     expect(c.classifiers).toEqual(['AMQP', 'React']);
     expect(c.themes.map((t) => t.value)).toEqual([
@@ -100,7 +100,7 @@ describe('field choices', () => {
       elements: {},
       relationships: {},
       kinds: [
-        { name: 'fk', base: 'er.relates' },
+        { name: 'fk', base: 'er:relates' },
         { name: 'strong', base: 'fk' },
         { name: 'weak', base: 'relationship' },
       ],
@@ -113,15 +113,15 @@ describe('field choices', () => {
       model,
       [],
       [
-        { ref: 'er.relates', label: 'Relates', alias: 'er', multiplicities },
-        { ref: 'er.subtype', label: 'Subtype', alias: 'er' },
+        { ref: 'er:relates', label: 'Relates', alias: 'er', multiplicities },
+        { ref: 'er:subtype', label: 'Subtype', alias: 'er' },
       ],
     );
     const offered = multiplicities.map((m) => ({ ...m, group: '' }));
-    expect(multiplicityChoices(c, 'er.relates')).toEqual(offered);
+    expect(multiplicityChoices(c, 'er:relates')).toEqual(offered);
     expect(multiplicityChoices(c, 'fk')).toEqual(offered);
     expect(multiplicityChoices(c, 'strong')).toEqual(offered);
-    expect(multiplicityChoices(c, 'er.subtype')).toEqual([]);
+    expect(multiplicityChoices(c, 'er:subtype')).toEqual([]);
     expect(multiplicityChoices(c, 'weak')).toEqual([]);
     expect(multiplicityChoices(c, 'toString')).toEqual([]);
   });

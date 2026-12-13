@@ -9,24 +9,24 @@ use "bpmn@^1" as bpmn
 style relationship { endArrow block endFill true }
 
 model {
-  shop = bpmn.pool "Web shop" {
-    sales = bpmn.lane "Sales"
-    warehouse = bpmn.lane "Warehouse"
+  shop = bpmn:pool "Web shop" {
+    sales = bpmn:lane "Sales"
+    warehouse = bpmn:lane "Warehouse"
 
-    received = bpmn.start "Order received" trigger message in sales
-    check    = bpmn.usertask "Check order" in sales
-    valid    = bpmn.exclusive "Valid?" in sales
-    reject   = bpmn.sendtask "Reject order" in sales
-    rejected = bpmn.end "Rejected" in sales
-    confirm  = bpmn.sendtask "Confirm order" in sales
-    split    = bpmn.parallel "" in warehouse
-    pack     = bpmn.manualtask "Pack goods" in warehouse
-    invoice  = bpmn.servicetask "Create invoice" in warehouse
-    join     = bpmn.parallel "" in warehouse
-    ship     = bpmn.task "Ship parcel" in warehouse
-    late     = bpmn.boundary "2 days" on ship trigger timer in warehouse
-    shipped  = bpmn.end "Shipped" trigger message in warehouse
-    escalate = bpmn.usertask "Chase carrier" in warehouse
+    received = bpmn:start "Order received" trigger message in sales
+    check    = bpmn:usertask "Check order" in sales
+    valid    = bpmn:exclusive "Valid?" in sales
+    reject   = bpmn:sendtask "Reject order" in sales
+    rejected = bpmn:end "Rejected" in sales
+    confirm  = bpmn:sendtask "Confirm order" in sales
+    split    = bpmn:parallel "" in warehouse
+    pack     = bpmn:manualtask "Pack goods" in warehouse
+    invoice  = bpmn:servicetask "Create invoice" in warehouse
+    join     = bpmn:parallel "" in warehouse
+    ship     = bpmn:task "Ship parcel" in warehouse
+    late     = bpmn:boundary "2 days" on ship trigger timer in warehouse
+    shipped  = bpmn:end "Shipped" trigger message in warehouse
+    escalate = bpmn:usertask "Chase carrier" in warehouse
 
     received -> check
     check -> valid
@@ -42,9 +42,9 @@ model {
     ship -> shipped
     overdue = late -> escalate
   }
-  bill = bpmn.dataoutput "Invoice"
+  bill = bpmn:dataoutput "Invoice"
 
-  shop.invoice -[bpmn.dataassociation]-> bill
+  shop.invoice -[bpmn:dataassociation]-> bill
 }
 
 view process {

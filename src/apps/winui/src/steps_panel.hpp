@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "automation.hpp"
 #include "diadraw/editor/steps.hpp"
 
 namespace dd::winui {
@@ -64,7 +65,7 @@ class StepsPanel {
   std::optional<std::size_t> selected_;
   std::string error_text_;
   bool rebuilding_ = false;
-  winrt::Microsoft::UI::Xaml::Controls::Border root_;
+  winrt::Microsoft::UI::Xaml::Controls::StackPanel root_ = group_panel();  // a group to UI Automation
   winrt::Microsoft::UI::Xaml::Controls::ComboBox add_;
   winrt::Microsoft::UI::Xaml::Controls::Button up_;
   winrt::Microsoft::UI::Xaml::Controls::Button down_;

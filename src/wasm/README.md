@@ -40,11 +40,19 @@ server.send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
 
 `on` returns a function that removes the listener. `dispose()` frees a session or a server.
 
+## Gesture scripts
+
+`dd.createScriptRun(shell)` runs a gesture script (`src/apps/shell-tests`) with the interpreter
+the native apps use, one line at a time (`step(line)`, then `finish()` for the log). `shell` is
+the app's side: a `ScriptShell`, whose methods are the C++ `ScriptShell`'s in camelCase. Only the
+web app's test build uses it (`src/apps/web/src/script-shell.ts`).
+
 ## Libraries on disk
 
 In Node, give the core the file system so sessions of saved files and the language server
 resolve libraries like the native CLI: `diadraw-lock.json` next to the document, the library
-cache and draw.io's converted stencil sets.
+cache and, when you point at a copy, draw.io's converted stencil sets (DiaDraw does not ship
+them; see `assets/NOTICE`).
 
 ```ts
 import { nodeFileSystem } from '@diadraw/wasm/node';

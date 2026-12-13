@@ -24,7 +24,6 @@
 #include "files.hpp"
 #include "host/document.hpp"
 #include "host/examples.hpp"
-#include "host/libraries.hpp"
 #include "window.hpp"
 
 namespace {
@@ -148,10 +147,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                          MddBootstrapInitializeOptions_OnNoMatch_ShowUI);
     if (FAILED(hr)) return hr;
   }
-  // draw.io's stencil sets: next to the executable ($DIADRAW_DRAWIO overrides).
-  std::string drawio = env("DIADRAW_DRAWIO");
-  if (drawio.empty()) drawio = dd::winui::executable_dir() + "/drawio";
-  if (std::filesystem::exists(std::filesystem::u8path(drawio + "/index.json.gz"))) dd::host::set_drawio_dir(drawio);
   Application::Start([](auto&&) { winrt::make<App>(); });
   if (!packaged) MddBootstrapShutdown();
   return 0;

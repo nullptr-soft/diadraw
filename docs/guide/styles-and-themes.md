@@ -106,7 +106,7 @@ Click an empty part of the canvas. While nothing is selected, the properties pan
 canvas shows the document:
 
 - **Theme**: the document's `theme` statement. Pick or type a [built-in theme](#built-in-themes), a theme you
-  have declared, or a library theme (`acme.corporate`). Clearing it removes the statement.
+  have declared, or a library theme (`acme:corporate`). Clearing it removes the statement.
 - **This view's theme**: the `theme` inside the current view, which overrides the document's for
   this view only. Empty means the view uses the document's theme.
 - **Style blocks**: every style block in the document, including relationship ones such as
@@ -207,13 +207,13 @@ style container {
   shows as `dashed=1` in the fields. An entry you do not change keeps the word you wrote.
 - **Values** cannot contain `;` in the style fields. Theme keys are one per
   line, so their values can.
-- **Pools and lanes** draw as swimlanes by their kind. A `bpmn.pool` or `bpmn.lane` has its
-  name down the left side, as BPMN tools draw it; `style bpmn.pool { horizontal true }` puts it
+- **Pools and lanes** draw as swimlanes by their kind. A `bpmn:pool` or `bpmn:lane` has its
+  name down the left side, as BPMN tools draw it; `style bpmn:pool { horizontal true }` puts it
   across the top. A lane an automatic layout places is a band across the flow, so its name goes
   where the flow leaves room: down the side when the flow goes right, on top when it goes down.
 - **No element is named like a kind**: `database = component "…"` is an error, so
   `style database { … }` always means the kind. A block for a kind reaches the kinds built on
-  it, so `style container` styles a `kind store = container` too, and `style bpmn.task` the
+  it, so `style container` styles a `kind store = container` too, and `style bpmn:task` the
   user tasks.
 - **Several blocks with one selector** are shown as several lines; the later one wins where they
   set the same key.

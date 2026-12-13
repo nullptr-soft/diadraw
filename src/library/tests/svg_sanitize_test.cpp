@@ -217,10 +217,10 @@ TEST(SvgSanitize, DrawsUnsanitisedBundlesSafely) {
   ASSERT_TRUE(bundle);
   auto r = resolve_uses({{"evil", "^1", "evil"}}, {memory_source({std::make_shared<const Json>(*bundle)})});
   ASSERT_TRUE(r.unresolved.empty());
-  auto bad = r.set.art("evil.bad");
+  auto bad = r.set.art("evil:bad");
   ASSERT_TRUE(bad && bad->shape.body);
   EXPECT_EQ(*bad->shape.body, R"~(<rect width="4"/>)~");
-  auto pair = r.set.art("evil.pair");
+  auto pair = r.set.art("evil:pair");
   ASSERT_TRUE(pair && pair->shape.body);
   expect_inert(*pair->shape.body);
   EXPECT_NE(pair->shape.body->find(R"~(x="0&quot; onload=&quot;alert(1)")~"), std::string::npos) << *pair->shape.body;
@@ -235,7 +235,7 @@ TEST(SvgSanitize, PrefixesIdsAndChecksColoursWhenDrawn) {
                      "viewBox":"0 0 10 10"}}})~");
   ASSERT_TRUE(bundle);
   auto r = resolve_uses({{"evil", "^1", "ev"}}, {memory_source({std::make_shared<const Json>(*bundle)})});
-  auto bad = r.set.art("ev.bad");
+  auto bad = r.set.art("ev:bad");
   ASSERT_TRUE(bad && bad->shape.body);
   EXPECT_EQ(*bad->shape.body,
             R"~(<marker id="lib-ev-bad-arrow"/><rect fill="AAA" d="M0 onclick=alert(1) x" marker-end="url(#lib-ev-bad-arrow)"/>)~"

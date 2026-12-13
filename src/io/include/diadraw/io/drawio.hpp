@@ -110,6 +110,14 @@ ShapeInfo shape_for(const std::vector<std::string>& names,
 /// Style keys DiaDraw understands or deliberately passes through; others are reported.
 bool is_known_style_key(std::string_view key);
 
+/// Whether an element imported from draw.io was read from draw.io's C4 palette into a C4 kind: its
+/// name and classifiers are the model's, so it is drawn and exported as any C4 element (its type
+/// line, the palette's cell). It kept no `c4Type` (a label of its own keeps it), and it is a c4
+/// library kind (`c4_library_kind`) or its `drawio.style` is the palette's (`metaEdit=1`), not a
+/// swimlane. `metaEdit=1` is any draw.io cell's "Edit Data" too, which is accepted: such a cell
+/// without C4 data is rare. See docs/decisions/drawios-c4-palette-is-read-as-the-c4-kinds.md.
+bool from_c4_palette(const Properties& properties, bool c4_library_kind);
+
 ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options = {});
 
 /// One page to export: a view and its layout.

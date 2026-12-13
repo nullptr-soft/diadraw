@@ -1,4 +1,9 @@
+import { html } from 'lit';
+import type { PropertyDeclarations } from 'lit';
+import { styleMap } from 'lit/directives/style-map.js';
 import type { StepEdit, StepRow, StepTemplate } from '@diadraw/wasm';
+import { STEPS_ADD_ID, STEPS_DOWN_ID, STEPS_REMOVE_ID, STEPS_UP_ID } from './automation-ids';
+import { LightElement } from './lit-field';
 import { stepButtons } from './steps';
 
 /** What the panel asks its owner to do; the owner answers with an error message, or undefined. */
@@ -18,161 +23,197 @@ export type StepEditor = (
  * again; an edit the language refuses leaves the row as typed, outlined, with the reason below.
  * Set `rows` to undefined to hide the panel (a view that draws no scenario).
  */
-export class StepsPanel extends HTMLElement {
-  editor: StepEditor | undefined;
-  #rows: readonly StepRow[] = [];
-  #templates: readonly StepTemplate[] = [];
-  #selected: number | undefined;
+export class StepsPanel extends LightElement {
+  static override properties: PropertyDeclarations = {
+    shownRows: { state: true },
+    shownTemplates: { state: true },
+    shownSelected: { state: true },
+    error: { state: true },
+  };
 
-  connectedCallback(): void {
-    if (this.childElementCount) return;
+  editor: StepEditor | undefined;
+  declare private shownRows: readonly StepRow[];
+  declare private shownTemplates: readonly StepTemplate[];
+  declare private shownSelected: number | undefined;
+  /** The last edit's error, and the row it refused when it was a row's own. */
+  declare private error: { message: string; row: number | undefined } | undefined;
+
+  constructor() {
+    super();
+    this.shownRows = [];
+    this.shownTemplates = [];
+    this.shownSelected = undefined;
+    this.error = undefined;
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    if (this.hasUpdated) return;
     this.classList.add('inspector', 'steps-panel');
     this.setAttribute('role', 'region');
     this.setAttribute('aria-label', 'Scenario steps');
-    this.hidden = true;
-    this.innerHTML = `
-      <div class="inspector-head"><strong>Steps</strong></div>
-      <div class="steps-tools">
-        <select data-steps="add" aria-label="Add a step below the selected one" title="Add a step below the selected one (at the end when none is selected)"></select>
-        <button type="button" data-steps="up" title="Move the selected step up">↑</button>
-        <button type="button" data-steps="down" title="Move the selected step down">↓</button>
-        <button type="button" data-steps="remove" title="Remove the selected step, with the steps inside it">Remove</button>
-      </div>
-      <ol class="steps-list"></ol>
-      <p class="steps-error" role="alert" hidden></p>
-    `;
-    const add = this.querySelector<HTMLSelectElement>('[data-steps="add"]')!;
-    add.addEventListener('change', () => {
-      const template = this.#templates[Number(add.value)];
-      add.value = '';
-      if (template) this.#edit('insert', this.#selected, template.text);
-    });
-    for (const [name, edit] of [
-      ['up', 'moveUp'],
-      ['down', 'moveDown'],
-      ['remove', 'remove'],
-    ] as const)
-      this.querySelector(`[data-steps="${name}"]`)!.addEventListener('click', () => {
-        if (this.#selected !== undefined) this.#edit(edit, this.#selected, '');
-      });
   }
 
   /** The rows to show, or undefined to hide the panel. */
   set rows(rows: readonly StepRow[] | undefined) {
     this.hidden = rows === undefined;
     const next = rows ?? [];
-    if (JSON.stringify(next) === JSON.stringify(this.#rows)) return;
-    this.#rows = next;
-    if (this.#selected !== undefined && this.#selected >= next.length)
-      this.#selected = next.length ? next.length - 1 : undefined;
-    this.#render();
+    if (JSON.stringify(next) === JSON.stringify(this.shownRows)) return;
+    this.shownRows = next;
+    this.error = undefined;
+    if (this.shownSelected !== undefined && this.shownSelected >= next.length)
+      this.shownSelected = next.length ? next.length - 1 : undefined;
   }
 
   get rows(): readonly StepRow[] {
-    return this.#rows;
+    return this.shownRows;
   }
 
   /** The Add menu's choices. */
   set templates(templates: readonly StepTemplate[]) {
-    if (JSON.stringify(templates) === JSON.stringify(this.#templates)) return;
-    this.#templates = templates;
-    const add = this.querySelector<HTMLSelectElement>('[data-steps="add"]');
-    if (!add) return;
-    add.replaceChildren(new Option('Add…', ''));
-    templates.forEach((t, i) => add.add(new Option(t.label, String(i))));
-    add.value = '';
+    if (JSON.stringify(templates) !== JSON.stringify(this.shownTemplates))
+      this.shownTemplates = templates;
   }
 
   /** The selected row's index. */
   get selected(): number | undefined {
-    return this.#selected;
+    return this.shownSelected;
   }
 
   set selected(row: number | undefined) {
-    this.#selected = row !== undefined && row < this.#rows.length ? row : undefined;
-    this.#mark();
+    this.shownSelected = row !== undefined && row < this.shownRows.length ? row : undefined;
   }
 
   /** Types into row `row` and commits it, as a person would (scripted tests). */
   commit(row: number, text: string): string | undefined {
-    this.#selected = row;
+    this.shownSelected = row;
     return this.#edit('replace', row, text);
+  }
+
+  protected override render() {
+    const can = stepButtons(this.shownRows, this.shownSelected);
+    return html`<div class="inspector-head"><strong>Steps</strong></div>
+      <div class="steps-tools">
+        <select
+          data-steps="add"
+          id=${STEPS_ADD_ID}
+          aria-label="Add a step below the selected one"
+          title="Add a step below the selected one (at the end when none is selected)"
+          @change=${this.#add}
+        >
+          <option value="" selected>Add…</option>
+          ${this.shownTemplates.map((t, i) => html`<option value=${i}>${t.label}</option>`)}
+        </select>
+        <button
+          type="button"
+          data-steps="up"
+          id=${STEPS_UP_ID}
+          title="Move the selected step up"
+          ?disabled=${!can.up}
+          @click=${() => this.#editSelected('moveUp')}
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          data-steps="down"
+          id=${STEPS_DOWN_ID}
+          title="Move the selected step down"
+          ?disabled=${!can.down}
+          @click=${() => this.#editSelected('moveDown')}
+        >
+          ↓
+        </button>
+        <button
+          type="button"
+          data-steps="remove"
+          id=${STEPS_REMOVE_ID}
+          title="Remove the selected step, with the steps inside it"
+          ?disabled=${!can.remove}
+          @click=${() => this.#editSelected('remove')}
+        >
+          Remove
+        </button>
+      </div>
+      <ol class="steps-list" role="tree" aria-label="Steps">
+        ${this.shownRows.map((row, i) => {
+          const refused = this.error !== undefined && this.error.row === i;
+          // A tree to assistive technology (and the end-to-end tests): how deep each step is
+          // nested, and which one is selected.
+          return html`<li
+            role="treeitem"
+            aria-level=${row.depth + 1}
+            aria-selected=${String(i === this.shownSelected)}
+            data-kind=${row.kind}
+            class=${i === this.shownSelected ? 'selected' : ''}
+            style=${styleMap({ paddingInlineStart: `${row.depth * 1.1}rem` })}
+          >
+            <input
+              .value=${row.text}
+              spellcheck="false"
+              aria-label="Step ${i + 1}"
+              aria-invalid=${String(refused)}
+              title=${refused ? this.error!.message : ''}
+              @focus=${() => (this.shownSelected = i)}
+              @keydown=${(e: KeyboardEvent) => this.#keydown(e, i)}
+              @change=${(e: Event) => this.#commitRow(e.target as HTMLInputElement, i)}
+            />
+          </li>`;
+        })}
+        ${
+          this.shownRows.length === 0
+            ? html`<li class="steps-empty" role="none">
+                No steps yet: add the first one with Add.
+              </li>`
+            : ''
+        }
+      </ol>
+      <p class="steps-error" role="alert" ?hidden=${this.error === undefined}>
+        ${this.error?.message ?? ''}
+      </p>`;
+  }
+
+  #add(e: Event): void {
+    const add = e.target as HTMLSelectElement;
+    const template = this.shownTemplates[Number(add.value)];
+    add.value = '';
+    if (template) this.#edit('insert', this.shownSelected, template.text);
+  }
+
+  #editSelected(edit: StepEdit): void {
+    if (this.shownSelected !== undefined) this.#edit(edit, this.shownSelected, '');
+  }
+
+  #commitRow(input: HTMLInputElement, i: number): void {
+    const row = this.shownRows[i];
+    if (!row || input.value === row.text) return;
+    this.#edit('replace', i, input.value);
+  }
+
+  #keydown(e: KeyboardEvent, i: number): void {
+    const input = e.target as HTMLInputElement;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      this.#commitRow(input, i);
+    } else if (e.key === 'Escape') {
+      input.value = this.shownRows[i]?.text ?? '';
+      this.error = undefined;
+    }
   }
 
   #edit(edit: StepEdit, row: number | undefined, text: string): string | undefined {
     const error = this.editor?.(edit, row, text);
-    this.#showError(error);
+    this.error =
+      error === undefined
+        ? undefined
+        : { message: error, row: edit === 'replace' ? row : undefined };
     // An edit that changes nothing (spacing only) leaves the rows as they were: show them so.
     if (error === undefined)
       this.querySelectorAll<HTMLInputElement>('.steps-list input').forEach((input, i) => {
-        const row = this.#rows[i];
-        if (row && input.value !== row.text) input.value = row.text;
+        const shown = this.shownRows[i];
+        if (shown && input.value !== shown.text) input.value = shown.text;
       });
     return error;
-  }
-
-  #showError(error: string | undefined): void {
-    const p = this.querySelector<HTMLElement>('.steps-error')!;
-    p.hidden = error === undefined;
-    p.textContent = error ?? '';
-  }
-
-  #render(): void {
-    const list = this.querySelector('.steps-list');
-    if (!list) return;
-    list.replaceChildren(
-      ...this.#rows.map((row, i) => {
-        const item = document.createElement('li');
-        item.dataset['kind'] = row.kind;
-        item.style.paddingInlineStart = `${row.depth * 1.1}rem`;
-        const input = document.createElement('input');
-        input.value = row.text;
-        input.spellcheck = false;
-        input.setAttribute('aria-label', `Step ${i + 1}`);
-        input.addEventListener('focus', () => {
-          this.#selected = i;
-          this.#mark();
-        });
-        const commit = () => {
-          if (input.value === row.text) return;
-          const error = this.#edit('replace', i, input.value);
-          input.setAttribute('aria-invalid', String(error !== undefined));
-          input.title = error ?? '';
-        };
-        input.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            commit();
-          } else if (e.key === 'Escape') {
-            input.value = row.text;
-            input.setAttribute('aria-invalid', 'false');
-            input.title = '';
-            this.#showError(undefined);
-          }
-        });
-        input.addEventListener('change', commit);
-        item.append(input);
-        return item;
-      }),
-    );
-    if (this.#rows.length === 0) {
-      const empty = document.createElement('li');
-      empty.className = 'steps-empty';
-      empty.textContent = 'No steps yet: add the first one with Add.';
-      list.append(empty);
-    }
-    this.#mark();
-  }
-
-  /** Marks the selected row and enables the buttons that work with it. */
-  #mark(): void {
-    this.querySelectorAll('.steps-list li').forEach((li, i) =>
-      li.classList.toggle('selected', i === this.#selected),
-    );
-    const can = stepButtons(this.#rows, this.#selected);
-    this.querySelector<HTMLButtonElement>('[data-steps="up"]')!.disabled = !can.up;
-    this.querySelector<HTMLButtonElement>('[data-steps="down"]')!.disabled = !can.down;
-    this.querySelector<HTMLButtonElement>('[data-steps="remove"]')!.disabled = !can.remove;
   }
 }
 

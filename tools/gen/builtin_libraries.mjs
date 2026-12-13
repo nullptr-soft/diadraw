@@ -1,7 +1,7 @@
 // Generates the built-in libraries (assets/builtin/<name>, each a library source folder) built by
 // the core and compiled in as JSON text: src/library/src/builtin/<name>.inc for each library, and
-// src/library/src/builtin_libraries.inc, which includes them in order. Only libraries whose
-// licence lets them ship with DiaDraw are built in. Needs the WebAssembly build:
+// src/library/src/builtin_libraries.inc, which lists them with their names and versions. Only
+// libraries whose licence lets them ship with DiaDraw are built in. Needs the WebAssembly build:
 //   npm run build -w @diadraw/wasm && node tools/gen/builtin_libraries.mjs
 //
 // Each library has its own file, and its JSON is written one value per line in the order the core

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { DiaDraw, JsonRpcMessage, SessionChange, SourceUpdate } from './index.js';
+import type { DiaDraw, JsonRpcMessage, ScriptShell, SessionChange, SourceUpdate } from './index.js';
 import { DiaDrawError, loadDiaDraw } from './index.js';
 import { nodeFileSystem } from './node.js';
 
@@ -201,6 +201,23 @@ describe('Session', () => {
     s.dispose();
   });
 
+  it('moves an element into another container and out again', () => {
+    const text =
+      'model {\n  shop = system {\n    web = container\n  }\n  edge = system\n  me = person\n  me -> shop.web\n}\n\nview v {\n  include *\n}\n';
+    const s = dd.createSession(text);
+    const box = { x: 0, y: 0, width: 100, height: 60 };
+    const into = s.reparent('v', 'shop.web', 'edge', box);
+    expect(into?.id).toBe('edge.web');
+    expect(into?.update.source).toContain('  edge = system {\n    web = container\n  }\n');
+    expect(into?.update.source).toContain('  me -> edge.web\n');
+    expect(s.state().model.elements['edge.web']?.parent).toBe('edge');
+    const out = s.reparent('v', 'edge.web', undefined, box);
+    expect(out?.id).toBe('web');
+    expect(s.state().model.elements['web']?.parent).toBeUndefined();
+    expect(() => s.reparent('v', 'web', 'web', box)).toThrow(DiaDrawError);
+    s.dispose();
+  });
+
   it('says which inspector fields an edit would refuse, changing nothing', () => {
     const text =
       'model {\n  shop = system {\n    web = container\n    db = container\n  }\n  me = person\n  buys = me -> shop.web\n  me -> shop.db\n}\n';
@@ -212,7 +229,7 @@ describe('Session', () => {
     expect(Object.keys(s.elementProblems(web, '9x'))).toEqual(['id']);
     expect(s.elementProblems(web, 'db').id).toMatch(/already/);
     expect(
-      Object.keys(s.elementProblems({ ...web, kind: 'web app', shape: 'aws.lambda' }, 'web')),
+      Object.keys(s.elementProblems({ ...web, kind: 'web app', shape: 'aws:lambda' }, 'web')),
     ).toEqual(['kind']);
     expect(Object.keys(s.elementProblems({ ...web, shape: 'round box' }, 'web'))).toEqual([
       'shape',
@@ -250,6 +267,40 @@ describe('Session', () => {
     expect(s.state().views.map((v) => v.id)).toEqual(['main', 'second']);
     expect(s.removeView('second').source).not.toContain('view second');
     expect(() => s.removeView('main')).toThrow(DiaDrawError);
+    s.dispose();
+  });
+
+  it('offers the elements a fact of an element names', () => {
+    const s = dd.createSession(
+      'use "c4@^1"\n\nmodel {\n  user = person "Customer"\n  bank = system "Bank" {\n    api = container "API"\n  }\n  i = c4:instance\n}\n',
+    );
+    const [of, ...rest] = s.elementFactPickers('i');
+    expect(rest).toEqual([]);
+    expect(of?.fact).toBe('of');
+    // What C4 deploys, not the person or the instance itself.
+    expect(of?.choices).toEqual([
+      { value: '', label: '(none)' },
+      { value: 'bank', label: 'Bank (bank)' },
+      { value: 'bank.api', label: 'API (bank.api)' },
+    ]);
+    expect(s.elementFactPickers('bank.api')).toEqual([]);
+    expect(s.elementFactPickers('nope')).toEqual([]);
+    s.dispose();
+  });
+
+  it("writes a picked element fact as the element's shortest name", () => {
+    const s = dd.createSession(
+      'use "c4@^1"\n\nmodel {\n  bank = system "Bank" {\n    api = container "API"\n    i = c4:instance\n  }\n}\n',
+    );
+    const i = s.state().model.elements['bank.i']!;
+    const element = s.markElementFacts({ ...i, facts: [{ name: 'of', values: ['bank.api'] }] });
+    expect(element.facts).toEqual([{ name: 'of', values: ['bank.api'], valueKind: 'element' }]);
+    // A word that is no element's id stays a word.
+    const nope = s.markElementFacts({ ...i, facts: [{ name: 'of', values: ['nope'] }] });
+    expect(nope.facts).toEqual([{ name: 'of', values: ['nope'] }]);
+    const update = s.apply({ type: 'updateElement', element });
+    // An element reference, as the native apps write it: `api`, not the word `bank.api`.
+    expect(update.source).toContain('    i = c4:instance of api\n');
     s.dispose();
   });
 
@@ -345,10 +396,10 @@ describe('import, export and libraries', () => {
   });
 
   it('offers the palette of the libraries a model uses and draws their shapes', () => {
-    const { model } = dd.parse('use "bpmn@^1" as bpmn\nmodel {\n  t = bpmn.usertask\n}\n');
+    const { model } = dd.parse('use "bpmn@^1" as bpmn\nmodel {\n  t = bpmn:usertask\n}\n');
     const palette = dd.palette(model);
     expect(palette.unresolved).toEqual([]);
-    const task = palette.items.find((i) => i.ref === 'bpmn.usertask');
+    const task = palette.items.find((i) => i.ref === 'bpmn:usertask');
     expect(task?.art?.body).toBeTruthy();
     expect(dd.renderSvg(model, 'default')).toBeTruthy();
     const missing = dd.palette(dd.parse('use "nope@^1" as n\nmodel {\n}\n').model);
@@ -356,10 +407,10 @@ describe('import, export and libraries', () => {
   });
 
   it('offers the multiplicities a line kind draws, and puts a new attribute in its entity', () => {
-    const text = 'use "er@^1"\nmodel {\n  customer = er.entity "Customer"\n  note = process\n}\n';
+    const text = 'use "er@^1"\nmodel {\n  customer = er:entity "Customer"\n  note = process\n}\n';
     const relates = dd
       .palette(dd.parse(text).model)
-      .relationshipKinds.find((k) => k.ref === 'er.relates');
+      .relationshipKinds.find((k) => k.ref === 'er:relates');
     expect(relates?.multiplicities?.map((m) => m.value)).toEqual([
       '1',
       '0..1',
@@ -371,11 +422,11 @@ describe('import, export and libraries', () => {
     ]);
     expect(relates?.multiplicities?.[2]?.label).toBe('1..*  one or more');
     const s = dd.createSession(text);
-    expect(s.rowParent('default', 'er.attribute', 'customer')).toBe('customer');
-    expect(s.rowParent('default', 'er.attribute', 'note')).toBeUndefined();
+    expect(s.rowParent('default', 'er:attribute', 'customer')).toBe('customer');
+    expect(s.rowParent('default', 'er:attribute', 'note')).toBeUndefined();
     expect(s.rowParent('default', 'process', 'customer')).toBeUndefined();
-    expect(s.rowParent('default', 'er.attribute')).toBeUndefined();
-    expect(s.rowParent('nope', 'er.attribute', 'customer')).toBeUndefined();
+    expect(s.rowParent('default', 'er:attribute')).toBeUndefined();
+    expect(s.rowParent('nope', 'er:attribute', 'customer')).toBeUndefined();
     s.dispose();
   });
 
@@ -395,7 +446,7 @@ describe('import, export and libraries', () => {
     expect(built.issues).toEqual([]);
     dd.addLibrary(built.text!);
     const { model } = dd.parse('use "demo-shapes@^1" as demo\nmodel {\n}\n');
-    expect(dd.palette(model).items.map((i) => i.ref)).toEqual(['demo.box']);
+    expect(dd.palette(model).items.map((i) => i.ref)).toEqual(['demo:box']);
   });
 });
 
@@ -477,7 +528,7 @@ describe('events', () => {
       );
       dd.setFileSystem(nodeFileSystem({ DIADRAW_CACHE: join(dir, 'cache') }));
       const text =
-        'use "acme@^1" as acme\nmodel {\n  a = component\n}\nstyle a { shape acme.box }\n';
+        'use "acme@^1" as acme\nmodel {\n  a = component\n}\nstyle a { shape acme:box }\n';
       const session = dd.createSession(text, { path: join(dir, 'project/a.draw') });
       expect(session.render('default').content).toContain('<rect width="10" height="10"/>');
       session.dispose();
@@ -489,13 +540,107 @@ describe('events', () => {
       server.send({
         jsonrpc: '2.0',
         method: 'textDocument/didOpen',
-        params: { textDocument: { uri, version: 1, text: text.replace('acme.box', 'acme.nope') } },
+        params: { textDocument: { uri, version: 1, text: text.replace('acme:box', 'acme:nope') } },
       });
-      expect(JSON.stringify(out[0])).toContain('No shape \\"acme.nope\\"');
+      expect(JSON.stringify(out[0])).toContain('No shape \\"acme:nope\\"');
       server.dispose();
     } finally {
       dd.setFileSystem(undefined);
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('createScriptRun', () => {
+  /** A shell that records what it is asked and answers with what `answers` holds. */
+  function recording(answers: Record<string, unknown>) {
+    const calls: string[] = [];
+    const shell = new Proxy(
+      {},
+      {
+        get:
+          (_, name: string) =>
+          (...args: unknown[]) => {
+            calls.push(`${name}${args.length ? ' ' + JSON.stringify(args) : ''}`);
+            return answers[name];
+          },
+      },
+    ) as ScriptShell;
+    return { shell, calls };
+  }
+
+  it('turns each step into the shell’s gestures and logs it', () => {
+    const { shell, calls } = recording({
+      centerOf: { x: 10, y: 20 },
+      unitsPerPixel: 2,
+      selection: { elements: ['shop'], relationships: [] },
+      text: 'shop = process\n',
+      status: 'a message',
+    });
+    const run = dd.createScriptRun(shell);
+    run.step('drag shop 40 0');
+    run.step('# a comment');
+    run.step('selection');
+    run.step('caret 0 1');
+    expect(run.finish()).toBe(
+      'ok   drag shop 40 0\nselected: shop\nok   selection\nFAIL caret 0 1\n' +
+        '--- text\nshop = process\n--- status\na message\n',
+    );
+    const none = { shift: false, snap: false, toggle: false };
+    expect(calls.slice(0, 4)).toEqual([
+      'centerOf ["shop"]',
+      'unitsPerPixel',
+      `press ${JSON.stringify([{ x: 10, y: 20 }, 1, none])}`,
+      `dragTo ${JSON.stringify([{ x: 14, y: 20 }, none])}`,
+    ]);
+    expect(() => run.step('undo')).toThrow(DiaDrawError);
+  });
+
+  it('reads numbers out of range as the nearest it can use', () => {
+    const { shell } = recording({
+      stepRows: [
+        { depth: -1, text: 'a' },
+        { depth: 1e12, text: 'b' },
+        { depth: Number.NaN, text: 'c' },
+      ],
+      selectedStep: Number.NaN,
+      folds: [{ line: 1e12, folded: true }],
+      views: Object.assign([], { length: 2 ** 32 - 1 }),
+      text: '',
+      status: '',
+    });
+    const run = dd.createScriptRun(shell);
+    run.step('steps');
+    run.step('folds');
+    run.step('views');
+    const log = run.finish();
+    expect(log).toContain('steps:\n   a\n' + '   ' + '  '.repeat(64) + 'b\n   c\nok   steps\n');
+    expect(log).toContain(`folds: ${2 ** 31 - 1}*\nok   folds\nviews:\nok   views\n`);
+  });
+
+  it('ends the run when the shell throws, and refuses a shell that calls back', () => {
+    const throwing = dd.createScriptRun({
+      selection: () => {
+        throw new Error('the shell broke');
+      },
+    } as unknown as ScriptShell);
+    expect(() => throwing.step('selection')).toThrow('the shell broke');
+    expect(() => throwing.finish()).toThrow(DiaDrawError);
+
+    const holder: { run?: ReturnType<DiaDraw['createScriptRun']> } = {};
+    const { shell } = recording({ text: '', status: '' });
+    const reentrant = new Proxy(shell, {
+      get: (target, name) =>
+        name === 'undo' ? () => holder.run!.step('redo') : Reflect.get(target, name),
+    });
+    holder.run = dd.createScriptRun(reentrant);
+    expect(() => holder.run!.step('undo')).toThrow('called back');
+  });
+
+  it('fails a step whose shell answers with nothing where a point is needed', () => {
+    const { shell } = recording({ centerOf: null, labelPoint: undefined, text: '', status: '' });
+    const run = dd.createScriptRun(shell);
+    run.step('select nowhere');
+    expect(run.finish()).toBe('FAIL select nowhere\n--- text\n--- status\n\n');
   });
 });

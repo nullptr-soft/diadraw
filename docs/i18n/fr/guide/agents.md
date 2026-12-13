@@ -16,7 +16,7 @@ Les diagrammes DiaDraw sont du texte brut : un agent IA les écrit aussi facilem
 | `reference` | Liste les types d’éléments, formes, thèmes, dispositions et bibliothèques, ou les types et formes d’une bibliothèque (`library: "c4"`) |
 | `examples`  | Liste les [diagrammes d’exemple](examples.md) et renvoie n’importe lequel, pour que l’agent parte d’un modèle proche de sa tâche       |
 
-Chaque outil prend le document soit en `source` (son texte), soit en `path` (un fichier). Préférez les fichiers de votre projet : le diagramme vit alors dans le contrôle de version comme tout le reste. Les bibliothèques sont résolues hors ligne, comme en ligne de commande : les bibliothèques intégrées, les jeux de gabarits de draw.io et ce que `diadraw lib install` a placé dans le cache.
+Chaque outil prend le document soit en `source` (son texte), soit en `path` (un fichier). Préférez les fichiers de votre projet : le diagramme vit alors dans le contrôle de version comme tout le reste. Les bibliothèques sont résolues hors ligne, comme en ligne de commande : les bibliothèques intégrées et ce que `diadraw lib install` a placé dans le cache.
 
 ## Mise en place
 

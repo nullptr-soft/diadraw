@@ -14,7 +14,11 @@
 - **Nothing is fetched.** `!include <C4/…>` and the usual C4-PlantUML URLs resolve to the
   vendored copy. Icon libraries (AWS, Azure, GCP, Kubernetes, tupadr3, Office, …) are recognised
   by stdlib name, URL or relative path; their macro calls become elements with `icon` and
-  `iconLibrary` properties and `shape image`. Any other remote include is reported as unresolved.
+  `iconLibrary` properties and `shape image`; Google Cloud's are the gcp library's kinds
+  ([PlantUML's and Structurizr's Google Cloud icons are the gcp kinds](plantumls-and-structurizrs-google-cloud-icons-are-the-gcp-kinds.md)),
+  and AWS's the aws library's
+  ([PlantUML's and Structurizr's AWS icons are the aws kinds](plantumls-and-structurizrs-aws-icons-are-the-aws-kinds.md)).
+  Any other remote include is reported as unresolved.
 - **Diagram type is detected from content**, like PlantUML: C4 macros, activity syntax (new and
   legacy), state, class, object, use case, deployment and component keywords are scored, and
   sequence wins only when its own constructs dominate (since `actor` or `database` appear in

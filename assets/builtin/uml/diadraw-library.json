@@ -227,7 +227,7 @@
     "comment": {
       "label": "Comment",
       "category": "Annotation",
-      "description": "A remark on the model: a note with a folded corner. Anchor it with `uml.annotates`.",
+      "description": "A remark on the model: a note with a folded corner. Anchor it with `uml:annotates`.",
       "base": "note",
       "style": {
         "fontStyle": "0"
@@ -236,7 +236,7 @@
     "constraint": {
       "label": "Constraint",
       "category": "Annotation",
-      "description": "A condition the model must meet, such as `{ordered}`: a note. Anchor it with `uml.annotates`.",
+      "description": "A condition the model must meet, such as `{ordered}`: a note. Anchor it with `uml:annotates`.",
       "base": "note",
       "style": {
         "fontStyle": "0"

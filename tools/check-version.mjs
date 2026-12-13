@@ -17,7 +17,7 @@ const packages = [
   'src/apps/desktop',
   'src/apps/vscode',
   'src/apps/confluence',
-  'src/apps/confluence-drawio',
+  'src/apps/e2e',
 ];
 
 /** [file, pattern whose first group is the version] */

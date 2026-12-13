@@ -1,0 +1,6 @@
+# C4 kinds from Add: the c4 library's `use` comes with the first, and an instance is added without
+# `of` and without a name of its own, so it is drawn with the name of what it is `of`.
+add c4:node
+add c4:browserapp
+add c4:instance
+add c4:nosuchkind

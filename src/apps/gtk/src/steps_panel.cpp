@@ -1,5 +1,8 @@
 #include "steps_panel.hpp"
 
+#include "automation.hpp"
+#include "host/automation_ids.hpp"
+
 namespace dd::gtk {
 
 using dd::editor::StepEdit;
@@ -27,6 +30,11 @@ StepsPanel::StepsPanel() : Gtk::Box(Gtk::Orientation::VERTICAL, 6) {
     updating_ = false;
     run(StepEdit::Insert, selected_, text);
   });
+  namespace ids = dd::host::automation_id;
+  set_automation_id(add_, ids::kStepsAdd);
+  set_automation_id(up_, ids::kStepsUp);
+  set_automation_id(down_, ids::kStepsDown);
+  set_automation_id(remove_, ids::kStepsRemove);
   up_.set_tooltip_text("Move the selected step up");
   down_.set_tooltip_text("Move the selected step down");
   remove_.set_tooltip_text("Remove the selected step, with the steps inside it");

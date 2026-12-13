@@ -16,7 +16,7 @@ DiaDraw-Diagramme sind reiner Text, also schreibt ein KI-Agent sie so leicht wie
 | `reference` | Listet Elementarten, Formen, Themes, Layouts und Bibliotheken auf, oder die Arten und Formen einer Bibliothek (`library: "c4"`) |
 | `examples`  | Listet die [Beispieldiagramme](examples.md) auf und liefert jedes davon, damit der Agent mit einem ähnlichen beginnen kann      |
 
-Jedes Werkzeug nimmt das Dokument entweder als `source` (seinen Text) oder als `path` (eine Datei). Arbeite am besten mit Dateien in deinem Projekt: Dann liegt das Diagramm wie alles andere in der Versionsverwaltung. Bibliotheken werden offline aufgelöst, wie auf der Kommandozeile: die eingebauten, die Schablonensätze von draw.io und alles, was `diadraw lib install` in den Cache gelegt hat.
+Jedes Werkzeug nimmt das Dokument entweder als `source` (seinen Text) oder als `path` (eine Datei). Arbeite am besten mit Dateien in deinem Projekt: Dann liegt das Diagramm wie alles andere in der Versionsverwaltung. Bibliotheken werden offline aufgelöst, wie auf der Kommandozeile: die eingebauten und alles, was `diadraw lib install` in den Cache gelegt hat.
 
 ## Einrichtung
 

@@ -21,6 +21,7 @@
 #include "cloud_window.hpp"
 #include "diadraw/dsl/format.hpp"
 #include "inspector.hpp"
+#include "style_panel.hpp"
 #include "text_folds.hpp"
 #include "host/document.hpp"
 #include "host/settings.hpp"
@@ -28,6 +29,7 @@
 namespace dd::winui {
 
 class DocumentWindow;
+class WindowScriptShell;
 
 /// What the window asks of the app (menu items that are not about this document).
 struct AppActions {
@@ -73,9 +75,6 @@ class DocumentWindow {
   void new_view(const std::string& id);
   void rename_view(const std::string& id);
   void remove_view();
-  /// Draws the current view with the notation `ref` (`alias.name`), or the libraries' own way
-  /// for an empty one.
-  void set_notation(const std::string& ref);
   /// Open Inside: shows the view of `element`, adding one when there is none.
   void open_inside(const std::string& element);
   /// Clear Canvas: makes the diagram empty as one undo step. ask_clear_canvas asks first when
@@ -100,6 +99,9 @@ class DocumentWindow {
   winrt::fire_and_forget snapshot(std::string path, std::function<void()> done);
 
  private:
+  /// The gesture scripts' shell (run_script) works the window as a person does.
+  friend class WindowScriptShell;
+
   winrt::Microsoft::UI::Xaml::UIElement build_toolbar();
   void load(const std::string& text);
   void sync_from_text();
@@ -176,7 +178,10 @@ class DocumentWindow {
   winrt::Microsoft::UI::Xaml::Controls::ScrollViewer side_;
   winrt::Microsoft::UI::Xaml::Controls::StackPanel panels_;
   Inspector inspector_;
-  /// In place of the inspector: why there is nothing to edit (nothing or several items selected).
+  /// In place of the inspector while nothing is selected: the document's theme and style blocks,
+  /// and the current view's theme and notation.
+  StylePanel style_panel_;
+  /// In place of the inspector: why there is nothing to edit (several items selected, or one without fields).
   winrt::Microsoft::UI::Xaml::Controls::TextBlock panel_note_;
   /// The steps of the scenario a sequence view draws, in the side panel below the inspector.
   StepsPanel steps_;
@@ -184,11 +189,6 @@ class DocumentWindow {
   AddPanel add_panel_;
   winrt::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton add_button_;
   winrt::Microsoft::UI::Xaml::Controls::ComboBox views_;
-  /// The current view's notation: the libraries' own drawing first, then each notation the
-  /// document's libraries declare (`notation_refs_`, in the same order after that first entry).
-  /// Shown only when there is one to pick or to take off.
-  winrt::Microsoft::UI::Xaml::Controls::ComboBox notations_;
-  std::vector<std::string> notation_refs_;
   winrt::Microsoft::UI::Xaml::Controls::ToggleMenuFlyoutItem grid_item_;  ///< View › Show Grid
   Side text_side_, panel_side_;
   /// Edit › Indent Size: one item per size in host::kIndentSizes, and the size chosen.

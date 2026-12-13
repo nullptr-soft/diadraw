@@ -54,11 +54,11 @@ std::string first_path(const std::string& group) {
 const char* const kFamily = R"(use "flowchart@^1" as fc
 model {
   step = process "Step"
-  merge = fc.merge "Merge"
-  sorted = fc.sort "Sort"
-  input = fc.data "Input"
-  reel = fc.tape "Tape"
-  sheets = fc.documents "Reports"
+  merge = fc:merge "Merge"
+  sorted = fc:sort "Sort"
+  input = fc:data "Input"
+  reel = fc:tape "Tape"
+  sheets = fc:documents "Reports"
 }
 )";
 
@@ -81,25 +81,25 @@ TEST(FlowchartKinds, TheLibraryHasTheVocabulary) {
 TEST(FlowchartKinds, EachKindIsBuiltOnProcessOrOnData) {
   Model model = model_of(kFamily);
   const KindBaseResolver bases = library::builtin_kind_bases(model.libraries);
-  EXPECT_EQ(kind_lineage(model.kinds, "fc.merge", bases), (Ids{"fc.merge", "process"}));
-  EXPECT_EQ(kind_lineage(model.kinds, "fc.tape", bases), (Ids{"fc.tape", "fc.data"}));
-  EXPECT_EQ(kind_lineage(model.kinds, "fc.data", bases), (Ids{"fc.data"}));
+  EXPECT_EQ(kind_lineage(model.kinds, "fc:merge", bases), (Ids{"fc:merge", "process"}));
+  EXPECT_EQ(kind_lineage(model.kinds, "fc:tape", bases), (Ids{"fc:tape", "fc:data"}));
+  EXPECT_EQ(kind_lineage(model.kinds, "fc:data", bases), (Ids{"fc:data"}));
   // The resolved library says the same.
   const LibraryArt art = test::builtin_art(model);
-  auto merge = art.kinds("fc.merge");
+  auto merge = art.kinds("fc:merge");
   ASSERT_TRUE(merge);
   EXPECT_EQ(merge->base, std::optional<std::string>("process"));
   EXPECT_EQ(merge->outline, std::optional<std::string>("merge"));
-  EXPECT_EQ(merge->notation, "flowchart.merge");
-  auto reel = art.kinds("fc.tape");
+  EXPECT_EQ(merge->notation, "flowchart:merge");
+  auto reel = art.kinds("fc:tape");
   ASSERT_TRUE(reel);
-  EXPECT_EQ(reel->base, std::optional<std::string>("fc.data"));
+  EXPECT_EQ(reel->base, std::optional<std::string>("fc:data"));
   EXPECT_EQ(reel->outline, std::optional<std::string>("tape"));
 }
 
 TEST(FlowchartKinds, ASelectorForProcessOrDataReachesTheFamily) {
   Model model = model_of(std::string(kFamily) + R"(view operations { include process }
-view media { include fc.data }
+view media { include fc:data }
 )");
   EXPECT_EQ(shown(model, "operations"), (Ids{"step", "merge", "sorted"}));
   EXPECT_EQ(shown(model, "media"), (Ids{"input", "reel", "sheets"}));
@@ -136,9 +136,9 @@ TEST(FlowchartKinds, EveryNewOutlineIsABaseShapeThatDraws) {
 TEST(FlowchartKinds, ElementsDrawTheirOutlines) {
   Model model = model_of(R"(use "flowchart@^1" as fc
 model {
-  m = fc.merge "Merge"
-  b = fc.parallel
-  c = fc.comment "Nightly"
+  m = fc:merge "Merge"
+  b = fc:parallel
+  c = fc:comment "Nightly"
 }
 )");
   const std::string svg = test::render_with_libraries(model, "default");
@@ -165,9 +165,9 @@ model {
   a -> b
   b -> c
   a )" + link + R"( c
-  c -[fc.transport]-> d
-  d -[fc.jump]-> e
-  e -[fc.annotates]-> a
+  c -[fc:transport]-> d
+  d -[fc:jump]-> e
+  e -[fc:annotates]-> a
 }
 view v {
   include *
@@ -175,7 +175,7 @@ view v {
 }
 )");
   };
-  const std::string svg = test::render_with_libraries(chart("-[fc.link]->"), "v");
+  const std::string svg = test::render_with_libraries(chart("-[fc:link]->"), "v");
   auto corners = [](const std::string& d) {
     return std::ranges::count_if(d, [](char ch) { return ch == 'L' || ch == 'M'; });
   };
@@ -195,10 +195,10 @@ view v {
 TEST(FlowchartKinds, DrawioExportWritesTheFlowchartStencils) {
   Model model = model_of(R"(use "flowchart@^1" as fc
 model {
-  a = fc.manualinput "Key in"
-  b = fc.drum "Drum"
-  c = fc.stored "Stored"
-  d = fc.collate "Collate"
+  a = fc:manualinput "Key in"
+  b = fc:drum "Drum"
+  c = fc:stored "Stored"
+  d = fc:collate "Collate"
 }
 )");
   Geometry g = test::layout_with_libraries(model, "default");
@@ -221,14 +221,14 @@ TEST(FlowchartKinds, ALinkBetweenNeighboursHasItsZigzagStraightOnARoundedLine) {
   const std::string plain =
       first_path(test::item_svg(test::render_with_libraries(chart("->", ""), "default"), "dd-edge", "a-&gt;b"));
   const std::string link =
-      first_path(test::item_svg(test::render_with_libraries(chart("-[fc.link]->", ""), "default"), "dd-edge", "a-&gt;b"));
+      first_path(test::item_svg(test::render_with_libraries(chart("-[fc:link]->", ""), "default"), "dd-edge", "a-&gt;b"));
   ASSERT_FALSE(plain.empty());
   EXPECT_EQ(corners(link), corners(plain) + 4) << link;
   // On a rounded or curved line with bends, the zig-zag's corners stay sharp: straight segments
   // to the same points as on a straight line.
   const std::string bent = "view default {\n  layout fixed\n  pin a at 0, 0 size 120, 60\n  pin b at 300, 240 size 120, 60\n  route a -> b via 360, 30\n}\n";
   const std::string straight =
-      first_path(test::item_svg(test::render_with_libraries(chart("-[fc.link]->", bent), "default"), "dd-edge", "a-&gt;b"));
+      first_path(test::item_svg(test::render_with_libraries(chart("-[fc:link]->", bent), "default"), "dd-edge", "a-&gt;b"));
   const std::string unmarked =
       first_path(test::item_svg(test::render_with_libraries(chart("->", bent), "default"), "dd-edge", "a-&gt;b"));
   ASSERT_EQ(corners(straight), corners(unmarked) + 4) << straight;
@@ -241,7 +241,7 @@ TEST(FlowchartKinds, ALinkBetweenNeighboursHasItsZigzagStraightOnARoundedLine) {
   ASSERT_GE(zig.size(), 2u) << straight;
   for (const char* look : {"style relationship { rounded true }\n", "style relationship { curved true }\n"}) {
     const std::string d = first_path(test::item_svg(
-        test::render_with_libraries(chart("-[fc.link]->", bent + look), "default"), "dd-edge", "a-&gt;b"));
+        test::render_with_libraries(chart("-[fc:link]->", bent + look), "default"), "dd-edge", "a-&gt;b"));
     EXPECT_GT(std::ranges::count(d, 'Q'), 0) << look << d;
     for (const auto& point : zig) EXPECT_TRUE(test::contains(d, point)) << look << point << " in " << d;
   }
@@ -253,12 +253,12 @@ TEST(FlowchartKinds, AShortKindNameHintsAtTheLibrary) {
   const auto has = [&](const std::string& part) {
     return std::ranges::any_of(warnings, [&](const std::string& w) { return w.find(part) != std::string::npos; });
   };
-  EXPECT_TRUE(has("add use \"flowchart@^1\" as fc and write fc.tape")) << testing::PrintToString(warnings);
-  EXPECT_TRUE(has("add use \"flowchart@^1\" as fc and write fc.predefined")) << testing::PrintToString(warnings);
+  EXPECT_TRUE(has("add use \"flowchart@^1\" as fc and write fc:tape")) << testing::PrintToString(warnings);
+  EXPECT_TRUE(has("add use \"flowchart@^1\" as fc and write fc:predefined")) << testing::PrintToString(warnings);
   auto aliased = dsl::parse("use \"flowchart@^1\" as fc\nmodel {\n  t = tape \"Master\"\n}\n");
   const auto aliased_warnings = test::warnings(aliased);
   EXPECT_TRUE(std::ranges::any_of(aliased_warnings,
-                                  [](const std::string& w) { return w.find("write fc.tape") != std::string::npos; }))
+                                  [](const std::string& w) { return w.find("write fc:tape") != std::string::npos; }))
       << testing::PrintToString(aliased_warnings);
   // When the document already has the name `fc` (a library's alias, an element, a named line),
   // the hint takes `fc2`, `fc3`…, as the apps' Add does.
@@ -267,50 +267,50 @@ TEST(FlowchartKinds, AShortKindNameHintsAtTheLibrary) {
     return std::ranges::any_of(ws, [&](const std::string& w) { return w.find(part) != std::string::npos; });
   };
   EXPECT_TRUE(hint_in("use \"c4@^1\" as fc\nmodel {\n  t = tape \"Master\"\n}\n",
-                      "add use \"flowchart@^1\" as fc2 and write fc2.tape"));
+                      "add use \"flowchart@^1\" as fc2 and write fc2:tape"));
   // The element comes after the one with the unknown kind: every name counts, wherever it is.
   EXPECT_TRUE(hint_in("model {\n  t = tape \"Master\"\n  a = system {\n    fc = container \"F\"\n  }\n}\n",
-                      "add use \"flowchart@^1\" as fc2 and write fc2.tape"));
+                      "add use \"flowchart@^1\" as fc2 and write fc2:tape"));
   EXPECT_TRUE(hint_in("use \"c4@^1\" as fc\nmodel {\n  fc2 = system\n  t = tape \"Master\"\n}\n",
-                      "as fc3 and write fc3.tape"));
+                      "as fc3 and write fc3:tape"));
   // A named line, a scenario and a declared kind take the name too.
   for (const char* taken : {"fc = a -> b", "fc = scenario \"S\" {\n    a -> b\n  }"})
     EXPECT_TRUE(hint_in(std::string("model {\n  a = system\n  b = system\n  t = tape \"T\"\n  ") + taken + "\n}\n",
-                        "as fc2 and write fc2.tape"))
+                        "as fc2 and write fc2:tape"))
         << taken;
-  EXPECT_TRUE(hint_in("kind fc = container\nmodel {\n  t = tape \"T\"\n}\n", "as fc2 and write fc2.tape"));
+  EXPECT_TRUE(hint_in("kind fc = container\nmodel {\n  t = tape \"T\"\n}\n", "as fc2 and write fc2:tape"));
   // `merge` is uml's and the flowchart's: the libraries the document uses win, else both are named.
   EXPECT_TRUE(hint_in("use \"uml@^1\" as uml\nuse \"flowchart@^1\" as fc\nmodel {\n  m = merge\n}\n",
-                      "; write uml.merge or fc.merge"));
+                      "; write uml:merge or fc:merge"));
   EXPECT_TRUE(hint_in("model {\n  m = merge\n}\n", "it is the uml and flowchart libraries'"));
   // uml and bpmn are numbered the same way when their name is taken.
   EXPECT_TRUE(
-      hint_in("model {\n  uml = system\n  c = class \"C\"\n}\n", "add use \"uml@^1\" as uml2 and write uml2.class"));
+      hint_in("model {\n  uml = system\n  c = class \"C\"\n}\n", "add use \"uml@^1\" as uml2 and write uml2:class"));
   // `data` is both bpmn's and the flowchart's: a library the document uses wins, else both.
   const auto data_in = [](const std::string& source, const std::string& part) {
     const auto ws = test::warnings(dsl::parse(source));
     return std::ranges::any_of(ws, [&](const std::string& w) { return w.find(part) != std::string::npos; });
   };
-  EXPECT_TRUE(data_in("use \"flowchart@^1\" as fc\nmodel {\n  x = data \"In\"\n}\n", "; write fc.data"));
+  EXPECT_TRUE(data_in("use \"flowchart@^1\" as fc\nmodel {\n  x = data \"In\"\n}\n", "; write fc:data"));
   EXPECT_TRUE(data_in("use \"bpmn@^1\" as b\nuse \"flowchart@^1\" as fc\nmodel {\n  x = data \"In\"\n}\n",
-                      "; write b.data or fc.data"));
+                      "; write b:data or fc:data"));
   EXPECT_TRUE(data_in("model {\n  x = data \"In\"\n}\n",
-                      "it is the bpmn and flowchart libraries'; add use \"bpmn@^1\" and write bpmn.data, or add use "
-                      "\"flowchart@^1\" as fc and write fc.data"));
+                      "it is the bpmn and flowchart libraries'; add use \"bpmn@^1\" and write bpmn:data, or add use "
+                      "\"flowchart@^1\" as fc and write fc:data"));
 }
 
 TEST(FlowchartKinds, DrawioImportReadsTheStencilsTheExportWrites) {
   Model model = model_of(R"(use "flowchart@^1" as fc
 model {
-  a = fc.manualinput "Key in"
-  b = fc.drum "Drum"
-  c = fc.stored "Stored"
-  d = fc.tape "Tape"
-  e = fc.papertape "Paper"
-  f = fc.merge "Merge"
-  g = fc.sort "Sort"
-  h = fc.parallel "Fork"
-  i = fc.comment "Why"
+  a = fc:manualinput "Key in"
+  b = fc:drum "Drum"
+  c = fc:stored "Stored"
+  d = fc:tape "Tape"
+  e = fc:papertape "Paper"
+  f = fc:merge "Merge"
+  g = fc:sort "Sort"
+  h = fc:parallel "Fork"
+  i = fc:comment "Why"
 }
 )");
   Geometry g = test::layout_with_libraries(model, "default");
@@ -319,11 +319,11 @@ model {
   const io::ImportResult r = io::import_drawio(xml);
   // Each comes back as the kind it was, by its label, drawing its own outline (no shape).
   // `offline` and `cardfile` are left out: draw.io has no stencil of their own (they export as
-  // merge_or_storage and card, and read back as `fc.merge` and `fc.card`).
+  // merge_or_storage and card, and read back as `fc:merge` and `fc:card`).
   const std::map<std::string, std::string> expected{
-      {"Key in", "fc.manualinput"}, {"Drum", "fc.drum"},   {"Stored", "fc.stored"},
-      {"Tape", "fc.tape"},          {"Paper", "fc.papertape"}, {"Merge", "fc.merge"},
-      {"Sort", "fc.sort"},          {"Fork", "fc.parallel"}, {"Why", "fc.comment"}};
+      {"Key in", "fc:manualinput"}, {"Drum", "fc:drum"},   {"Stored", "fc:stored"},
+      {"Tape", "fc:tape"},          {"Paper", "fc:papertape"}, {"Merge", "fc:merge"},
+      {"Sort", "fc:sort"},          {"Fork", "fc:parallel"}, {"Why", "fc:comment"}};
   std::map<std::string, std::string> got;
   for (const Element& e : r.model.elements) {
     got[e.name] = e.kind;
