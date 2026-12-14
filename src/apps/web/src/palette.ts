@@ -3,8 +3,8 @@ import type { PropertyDeclarations } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
 import type { DiaDraw, LibraryInfo, Model, PaletteItem } from '@diadraw/wasm';
-import { ADD_PORT, BASIC_KINDS, iconSource, iconSvg } from './add-menu';
-import { ADD_SEARCH_ID, addId } from './automation-ids';
+import { BASIC_KINDS, iconSource, iconSvg } from './add-menu';
+import { addId } from './automation-ids';
 import { galleryOrder } from './gallery-order';
 import { LightElement } from './lit-field';
 import { closeMenu, icon, libraryLabel, libraryOrder, showMenu } from './ribbon';
@@ -20,7 +20,7 @@ export interface InsertDetail {
   readonly library: PaletteLibrary;
 }
 
-/** A Basic entry was clicked: a built-in kind (`process`), or ADD_PORT for a port. */
+/** A Basic entry was clicked: a built-in kind (`process`). */
 export interface AddDetail {
   readonly kind: string;
 }
@@ -56,9 +56,9 @@ const markup = (svg: string) => unsafeHTML(svg);
 const PLAIN_ICON = html`<span class="palette-icon palette-icon-text">□</span>`;
 
 /**
- * `<dd-palette>`, the Edit tab's Find and Add groups: a search field and Port, then Basic (the
- * built-in kinds) and a button for each built-in library, each opening a gallery: the library's
- * kinds, shapes, composites and fragments, by category. Typing in the search field shows what matches in the same gallery.
+ * `<dd-palette>`, the Edit tab's Add group: Basic (the built-in kinds) and a button for each
+ * built-in library, each opening a gallery: the library's kinds, shapes, composites and fragments,
+ * by category.
  * Clicking a Basic entry fires `dd-add` with its kind; clicking any other item fires `dd-insert`
  * with the item and its library.
  *
@@ -67,16 +67,13 @@ const PLAIN_ICON = html`<span class="palette-icon palette-icon-text">□</span>`
  */
 export class ShapePalette extends LightElement {
   static override properties: PropertyDeclarations = {
-    query: { state: true },
     builtin: { state: true },
     gallery: { state: true },
   };
 
-  /** The search, trimmed and in lower case. */
-  declare private query: string;
   declare private builtin: readonly PaletteItem[];
-  /** What the gallery shows: a library's items by name, or the search's matches. */
-  declare private gallery: { library: string } | 'search' | undefined;
+  /** The library whose items the gallery shows, by name. */
+  declare private gallery: { library: string } | undefined;
   /** The Basic kinds' pictures, drawn by the core as the canvas draws them, by kind. */
   #basicIcons = new Map<string, string>();
   /** Library kinds' pictures, drawn by the core when a gallery first shows them, by `ref`. */
@@ -86,7 +83,6 @@ export class ShapePalette extends LightElement {
 
   constructor() {
     super();
-    this.query = '';
     this.builtin = [];
     this.gallery = undefined;
   }
@@ -111,34 +107,6 @@ export class ShapePalette extends LightElement {
 
   protected override render() {
     return html`<div class="rb-group foldable">
-        <button type="button" class="rb-fold" aria-expanded="false">
-          ${markup(icon('search'))}<span>Find</span>
-        </button>
-        <div class="rb-items">
-          <div class="rb-column">
-            <label class="palette-search"
-              >${markup(icon('search'))}<input
-                type="search"
-                id=${ADD_SEARCH_ID}
-                placeholder="Search shapes…"
-                aria-label="Search kinds and shapes"
-                @input=${this.#search}
-                @keydown=${this.#searchKey}
-            /></label>
-            <button
-              type="button"
-              class="rb-small"
-              data-add=${ADD_PORT}
-              title=${'Port\nA port on the selected element, drawn on its edge'}
-              @click=${() => this.#add(ADD_PORT)}
-            >
-              ${markup(icon('port'))}<span>Port on selected</span>
-            </button>
-          </div>
-        </div>
-        <div class="rb-label">Find</div>
-      </div>
-      <div class="rb-group foldable">
         <button type="button" class="rb-fold" aria-expanded="false">
           ${markup(icon('shapes'))}<span>Add</span>
         </button>
@@ -178,29 +146,14 @@ export class ShapePalette extends LightElement {
       })}`;
   }
 
-  /**
-   * The gallery: the built-in kinds (Basic), a library's items by category, or what matches the
-   * search: the built-in kinds first, then the libraries' items by library and category.
-   */
+  /** The gallery: the built-in kinds (Basic), or a library's items by category. */
   #galleryContent() {
     const shown = this.gallery;
     if (!shown) return nothing;
-    const search = shown === 'search';
-    const q = this.query;
-    const items = search
-      ? this.builtin.filter(this.#matches)
-      : galleryOrder(this.builtin.filter((i) => i.library === shown.library));
+    const items = galleryOrder(this.builtin.filter((i) => i.library === shown.library));
     const groups = new Map<string, PaletteItem[]>();
-    for (const i of items) {
-      const key = search ? `${libraryLabel(i.library)} · ${i.category}` : i.category;
-      groups.set(key, [...(groups.get(key) ?? []), i]);
-    }
-    const basic = search
-      ? BASIC_KINDS.filter((kind) => kind.includes(q) || 'basic'.includes(q))
-      : shown.library === BASIC
-        ? BASIC_KINDS
-        : [];
-    if (!basic.length && !groups.size) return html`<p class="palette-empty">Nothing matches.</p>`;
+    for (const i of items) groups.set(i.category, [...(groups.get(i.category) ?? []), i]);
+    const basic = shown.library === BASIC ? BASIC_KINDS : [];
     return html`${
       basic.length
         ? html`<section>
@@ -272,33 +225,11 @@ export class ShapePalette extends LightElement {
         >`;
   }
 
-  #search(e: Event): void {
-    const search = e.target as HTMLInputElement;
-    this.query = search.value.trim().toLowerCase();
-    if (!this.query) {
-      if (this.gallery === 'search') closeMenu();
-      return;
-    }
-    this.gallery = 'search';
-    void this.#show(search);
-  }
-
-  #searchKey(e: KeyboardEvent): void {
-    const search = e.target as HTMLInputElement;
-    if (e.key !== 'Escape' || !search.value) return;
-    search.value = '';
-    this.query = '';
-  }
-
   /** A library's button: opens its gallery, or closes it when it is open. */
   #openGallery(e: Event): void {
     const library = e.currentTarget as HTMLElement;
     const name = library.dataset.gallery!;
-    if (
-      !this.#galleryElement.hidden &&
-      this.gallery !== 'search' &&
-      this.gallery?.library === name
-    ) {
+    if (!this.#galleryElement.hidden && this.gallery?.library === name) {
       closeMenu();
       return;
     }
@@ -363,12 +294,6 @@ export class ShapePalette extends LightElement {
     }
     return this.#kindIcons.get(item.ref);
   }
-
-  #matches = (i: PaletteItem) =>
-    !this.query ||
-    i.label.toLowerCase().includes(this.query) ||
-    i.id.toLowerCase().includes(this.query) ||
-    i.keywords.some((k) => k.toLowerCase().includes(this.query));
 }
 
 customElements.define('dd-palette', ShapePalette);

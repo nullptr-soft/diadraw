@@ -16,7 +16,6 @@ import { EditorView } from '@codemirror/view';
 import {
   actionId,
   addId,
-  ADD_SEARCH_ID,
   CANVAS_ID,
   cornerId,
   CONNECT_HANDLE_ID,
@@ -370,30 +369,33 @@ class WebScriptShell implements ScriptShell {
     this.#click(this.#control(actionId('redo')));
   }
 
-  /** Types the kind's name in Find, clicks it in what matches, and empties Find again. */
+  /**
+   * Opens the gallery of the kind's library (Basic for a built-in kind) and clicks the kind there,
+   * trying the other galleries when it is not in that one; then closes the gallery.
+   */
   addElement(kind: string): boolean {
-    const search = this.#control<HTMLInputElement>(ADD_SEARCH_ID);
-    if (!search) return false;
-    const find = (text: string) => {
-      search.value = text;
-      search.dispatchEvent(new Event('input', { bubbles: true }));
-      flush();
-    };
-    find(kind.slice(kind.indexOf(':') + 1));
-    const choice = this.#control(addId(kind));
-    const found = this.#click(choice);
-    find('');
-    this.#key(search, 'Escape');
+    const colon = kind.indexOf(':');
+    const library = colon < 0 ? ':basic' : kind.slice(0, colon);
+    const galleries = [...document.querySelectorAll<HTMLElement>('[data-gallery]')].sort(
+      (a, b) => Number(b.dataset.gallery === library) - Number(a.dataset.gallery === library),
+    );
+    let found = false;
+    for (const gallery of galleries) {
+      this.#click(gallery);
+      const choice = this.#control(addId(kind));
+      if (choice) {
+        found = this.#click(choice);
+        break;
+      }
+    }
+    this.#key(document.body, 'Escape');
     return found;
   }
 
   addPort(element: string): boolean {
     if (!this.#clickItem(element)) return false;
     const before = this.text();
-    return (
-      this.#click(document.querySelector<HTMLElement>('[data-add=":port"]') ?? undefined) &&
-      this.text() !== before
-    );
+    return this.#click(this.#control(actionId('add-port'))) && this.text() !== before;
   }
 
   /** What Draw as Connectors… suggests: its prompt is opened and dismissed. */

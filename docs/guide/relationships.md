@@ -49,9 +49,9 @@ on the edge of `api`. A style block puts it on a side: `style api.http { side no
 [Ports](../dsl.md#ports)).
 
 To add a port from the canvas, select the element and choose **Edit > Add Port** (in the web app,
-**Port on selected** on the ribbon's **Edit** tab). The new port is written in the element's body
-(`port1 = port "New port"`) and selected, so the inspector can rename it. A port holds nothing,
-so a port cannot get one of its own. A port's style editor has a **Side**: the side of its owner
+**Port on selected** in the **Selection** group of the ribbon's **Edit** tab). The new port is
+written in the element's body (`port1 = port "New port"`) and selected, so the inspector can rename
+it. A port holds nothing, so a port cannot get one of its own. A port's style editor has a **Side**: the side of its owner
 it sits on, or **From its line** to let its first line decide (the west side when it has none).
 
 ## Reconnecting a line

@@ -100,7 +100,7 @@ describe('<dd-palette>', () => {
     expect(gallery(el).hidden).toBe(true);
   });
 
-  it('fires dd-insert for a library item and dd-add for a Basic kind or a port', async () => {
+  it('fires dd-insert for a library item and dd-add for a Basic kind', async () => {
     const { el, events } = await palette();
     el.querySelector<HTMLElement>('[data-gallery="uml"]')!.click();
     await settle(el);
@@ -108,29 +108,9 @@ describe('<dd-palette>', () => {
     el.querySelector<HTMLElement>('[data-gallery=":basic"]')!.click();
     await settle(el);
     gallery(el).querySelector<HTMLElement>('[data-add="process"]')!.click();
-    el.querySelector<HTMLElement>('.rb-small[data-add]')!.click();
     expect(events).toEqual([
       ['insert', { ref: 'uml:class', library: 'uml' }],
       ['add', { kind: 'process' }],
-      ['add', { kind: ':port' }],
     ]);
-  });
-
-  it('shows what matches the search, by library, and says when nothing does', async () => {
-    const { el } = await palette();
-    const search = el.querySelector<HTMLInputElement>('input[type="search"]')!;
-    search.value = 'TERMIN';
-    search.dispatchEvent(new Event('input', { bubbles: true }));
-    await settle(el);
-    expect(gallery(el).hidden).toBe(false);
-    expect(gallery(el).querySelector('h2')!.textContent).toBe('Flowchart · Basic shapes');
-    expect(gallery(el).querySelectorAll('.palette-item')).toHaveLength(1);
-    search.value = 'zzz';
-    search.dispatchEvent(new Event('input', { bubbles: true }));
-    await settle(el);
-    expect(gallery(el).querySelector('.palette-empty')!.textContent).toBe('Nothing matches.');
-    search.value = '';
-    search.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(gallery(el).hidden).toBe(true);
   });
 });

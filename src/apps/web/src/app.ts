@@ -21,6 +21,7 @@ import type {
   StepEdit,
 } from '@diadraw/wasm';
 import { DiaDrawError } from '@diadraw/wasm';
+import { insertion } from './library-insert';
 import { html, nothing } from 'lit';
 import type { PropertyDeclarations } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
@@ -82,7 +83,7 @@ import type { StoragePanel } from './storage-panel';
 import './storage-panel';
 import type { AddDetail, InsertDetail, ShapePalette } from './palette';
 import './palette';
-import { ADD_LIBRARIES, ADD_PORT, insideView } from './add-menu';
+import { ADD_LIBRARIES, insideView } from './add-menu';
 import { decodeSource, encodeSource } from './share';
 import { attachSplitter } from './splitter';
 import { icon, wireRibbon } from './ribbon';
@@ -285,6 +286,7 @@ export class DiaDrawApp extends LightElement {
       clear: () => this.#clearCanvas(),
       share: () => this.#share(),
       'open-inside': () => this.#openInside(),
+      'add-port': () => this.#addPort(),
       'zoom-in': () => {
         this.#canvas.zoom *= ZOOM_STEP;
       },
@@ -326,9 +328,7 @@ export class DiaDrawApp extends LightElement {
       this.#insert((e as CustomEvent<InsertDetail>).detail),
     );
     this.addEventListener('dd-add', (e) => {
-      const { kind } = (e as CustomEvent<AddDetail>).detail;
-      if (kind === ADD_PORT) this.#addPort();
-      else this.#addElement(kind);
+      this.#addElement((e as CustomEvent<AddDetail>).detail.kind);
     });
     this.#wireStorage();
     const header = this.querySelector('header')!;
@@ -1376,6 +1376,16 @@ export class DiaDrawApp extends LightElement {
                 >
                   ${i('inside')}<span>Open inside</span>
                 </button>
+                <button
+                  type="button"
+                  class="rb-small"
+                  data-action="add-port"
+                  id=${actionId('add-port')}
+                  title=${'Port on selected\nAdd a port to the selected element, drawn on its edge'}
+                  ?disabled=${this.selection.elements !== 1}
+                >
+                  ${i('port')}<span>Port on selected</span>
+                </button>
               </div>
             </div>
             <div class="rb-label">Selection</div>
@@ -1839,19 +1849,13 @@ export class DiaDrawApp extends LightElement {
     }
     const scope = model?.views[this.#viewId]?.scope;
     // A library kind is written under the alias the document uses for its library.
-    const own = `${item.alias}.`;
-    const kind =
-      item.type === 'kind'
-        ? `${alias}.${item.id}`
-        : item.kind?.startsWith(own)
-          ? `${alias}.${item.kind.slice(own.length)}`
-          : item.kind;
+    const { kind, shape } = insertion(item, alias);
     let created: string | undefined;
     this.#change(() => {
       // A kind's element is named by the session, as Add names it ("New accept event action",
       // or nothing for a kind whose elements draw no name); a shape's after the shape.
       created = session.create(kind ?? 'component', {
-        ...(item.type !== 'kind' && { name: item.label, shape: `${alias}.${item.id}` }),
+        ...(shape !== undefined && { name: item.label, shape }),
         ...(scope !== undefined && { parent: scope }),
       }).id;
     });

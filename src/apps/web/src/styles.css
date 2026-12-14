@@ -401,10 +401,6 @@ dd-app .examples-menu {
     width: 20px;
     height: 16px;
   }
-
-  dd-app label.palette-search > input {
-    width: 8rem;
-  }
 }
 
 /* Tablets: each group but History folds into one button that opens it as a menu. */
@@ -694,25 +690,6 @@ dd-text[hidden],
   color: var(--muted);
 }
 
-/* The Add tab's search field, with its icon inside. */
-.palette-search {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0 0.4rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--muted);
-}
-
-dd-app .palette-search input {
-  width: 12rem;
-  border: none;
-  padding: 0.2rem 0;
-  outline: none;
-  background: transparent;
-}
-
 dd-app button.rb-small .palette-icon {
   width: 20px;
   height: 15px;
@@ -793,11 +770,6 @@ dd-app .palette-gallery {
   place-items: center;
   font-family: ui-monospace, monospace;
   color: var(--muted);
-}
-
-.palette-empty {
-  color: var(--muted);
-  font-size: 0.85rem;
 }
 
 /* Inspector and the theme and styles panel: the contents of the properties panel. */
