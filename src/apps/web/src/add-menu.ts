@@ -22,9 +22,6 @@ export const BASIC_KINDS: readonly string[] = [
   'note',
 ];
 
-/** The Basic entry that adds a port to the selected element (no kind has this name). */
-export const ADD_PORT = ':port';
-
 /** The id of the one element an Add icon's document declares. */
 const ICON_ELEMENT = 'icon';
 

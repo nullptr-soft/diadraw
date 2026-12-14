@@ -61,7 +61,7 @@
     { "name": "dev", "configurePreset": "dev" },
     { "name": "core", "configurePreset": "core" },
     { "name": "release", "configurePreset": "release" },
-    { "name": "windows", "configurePreset": "windows" },
+    { "name": "windows", "configurePreset": "windows", "jobs": 3 },
     { "name": "wasm", "configurePreset": "wasm" }
   ],
   "packagePresets": [

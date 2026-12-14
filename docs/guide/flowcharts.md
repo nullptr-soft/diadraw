@@ -15,8 +15,7 @@ group holds what you type, and the panel stays open until you close it or press 
 
 In the web app **Add** is a group on the ribbon's **Edit** tab instead: **Basic** and a button for
 each built-in library (**Flowchart**, **UML**, **ER**, **BPMN**, **C4**) each open a gallery of
-kinds, shapes and fragments by group. Typing in the search field beside it shows what matches in
-every library.
+kinds, shapes and fragments by group.
 
 Clicking one adds an element of that kind to the view on the canvas. If the document does not
 use the flowchart library yet, its `use` line is written at the same time:

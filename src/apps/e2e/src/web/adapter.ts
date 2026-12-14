@@ -472,7 +472,7 @@ class WebSession implements Session {
         return w.length > 1 && this.#add(w[1]!);
       case 'add-port': {
         if (w.length < 2 || !(await this.#clickItem(w[1]!))) return false;
-        return this.#changesText(() => this.#click('[data-add=":port"]'));
+        return this.#changesText(() => this.#click(byId('action.add-port')));
       }
       case 'connectors':
       case 'draw-line': {
@@ -809,25 +809,31 @@ class WebSession implements Session {
     return true;
   }
 
-  /** Adds an element of a kind: types its name in Find, then clicks it in what matches. */
+  /**
+   * Adds an element of a kind: opens the gallery of its library (Basic for a built-in kind), as a
+   * person does, then clicks it there. The other galleries are tried when it is not in that one.
+   */
   async #add(kind: string): Promise<boolean> {
     const page = this.#page;
-    const search = await this.#reveal(byId('add-search'));
-    if (!search) return false;
-    await search.click();
-    await page.keyboard.press(`${MOD}+A`);
-    await page.keyboard.type(kind.slice(kind.indexOf(':') + 1));
+    const colon = kind.indexOf(':');
+    const library = colon < 0 ? ':basic' : kind.slice(0, colon);
+    const names = await page
+      .locator('[data-gallery]')
+      .evaluateAll((buttons) => buttons.map((b) => (b as HTMLElement).dataset.gallery!));
+    const tried = [library, ...names.filter((n) => n !== library)].filter((n) => names.includes(n));
     const choice = page.locator(byId(`add.${kind}`));
-    const found = await this.#appears(choice, 1000);
-    if (found) await choice.first().click();
-    // Empties the search, which closes what it showed.
-    if (await search.isVisible()) {
-      await search.click();
-      await page.keyboard.press(`${MOD}+A`);
-      await page.keyboard.press('Delete');
-      await page.keyboard.press('Escape');
+    for (const name of tried) {
+      const gallery = await this.#reveal(`[data-gallery="${name}"]`);
+      if (!gallery) continue;
+      await gallery.click();
+      if (await this.#appears(choice, 500)) {
+        await choice.first().click();
+        return true;
+      }
     }
-    return found;
+    // Closes the last gallery opened.
+    await page.keyboard.press('Escape');
+    return false;
   }
 
   // ── Fields ──
