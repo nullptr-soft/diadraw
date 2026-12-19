@@ -10,6 +10,8 @@
 #include "diadraw/dsl/patch.hpp"
 #include "host/document.hpp"
 
+namespace port_controls_test {
+
 using namespace dd;
 using namespace dd::host;
 
@@ -97,3 +99,5 @@ TEST(PortControls, DroppingALinesEndOnAPortAttachesItThere) {
   drag_target_to("web->api.http", "api");
   EXPECT_EQ(text, on_port);
 }
+
+}  // namespace port_controls_test

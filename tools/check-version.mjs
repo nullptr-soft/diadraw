@@ -31,6 +31,7 @@ const copies = [
     new RegExp(`^ {4}"${dir}": \\{\\n {6}"name": "[^"]+",\\n {6}"version": "([^"]+)"`, 'm'),
   ]),
   ['src/apps/desktop/src-tauri/Cargo.toml', /^version = "([^"]+)"/m],
+  ['src/apps/desktop/src-tauri/Cargo.lock', /^name = "diadraw-desktop"\nversion = "([^"]+)"/m],
   ['bindings/rust/Cargo.toml', /^version = "([^"]+)"/m],
   ['src/apps/desktop/src-tauri/tauri.conf.json', /^ {2}"version": "([^"]+)"/m],
   ['src/apps/gtk/data/com.diadraw.DiaDraw.metainfo.xml', /<release version="([^"]+)"/],

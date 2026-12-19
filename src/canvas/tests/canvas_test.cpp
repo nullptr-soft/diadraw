@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace {
+namespace canvas_test {
 
 using dd::canvas::Canvas;
 using dd::canvas::Edit;
@@ -209,6 +209,30 @@ TEST_F(CanvasTest, ZoomKeepsPointsOnTheirNodes) {
   EXPECT_EQ(canvas.node_at(canvas.to_user(p.x, p.y), false), "shop");
   canvas.set_zoom(100);
   EXPECT_EQ(canvas.zoom(), 8);
+}
+
+TEST_F(CanvasTest, ZoomToFitFitsTheWholeDrawingInTheRoomGiven) {
+  const double w = canvas.width(), h = canvas.height();  // at zoom 1
+  ASSERT_GT(w, 0);
+  ASSERT_GT(h, 0);
+  // The narrower of the two sides decides, with a view pixel to spare.
+  EXPECT_DOUBLE_EQ(canvas.fit_zoom(w / 2 + 1, h + 1), 0.5);
+  EXPECT_DOUBLE_EQ(canvas.fit_zoom(w * 3 + 1, h * 2 + 1), 2);
+  // It does not depend on the zoom the canvas has now.
+  canvas.set_zoom(4);
+  EXPECT_DOUBLE_EQ(canvas.fit_zoom(w / 2 + 1, h + 1), 0.5);
+  canvas.set_zoom(canvas.fit_zoom(w / 2, h));
+  EXPECT_LE(canvas.width(), w / 2 - 1 + 1e-9);
+  EXPECT_LE(canvas.height(), h - 1 + 1e-9);
+  // Kept between 10% and 800%.
+  EXPECT_EQ(canvas.fit_zoom(w / 20, h / 20), Canvas::kMinZoom);
+  EXPECT_EQ(canvas.fit_zoom(w * 1000, h * 1000), Canvas::kMaxZoom);
+  // No room, or nothing drawn: the zoom stays.
+  const double zoom = canvas.zoom();
+  EXPECT_EQ(canvas.fit_zoom(1, h), zoom);
+  EXPECT_EQ(canvas.fit_zoom(w, -1), zoom);
+  canvas.clear();
+  EXPECT_EQ(canvas.fit_zoom(w, h), zoom);
 }
 
 TEST_F(CanvasTest, LaidOutViewsResizeAndTurnNodesButHaveNoBendHandles) {
@@ -519,8 +543,6 @@ TEST_F(FixedCanvasTest, ABendDraggedOntoTheLineBetweenItsNeighboursGoes) {
   drag(handles[0], at((route[0].x + route[2].x) / 2, (route[0].y + route[2].y) / 2 + 1));
   EXPECT_EQ(log.back(), "route pay");
 }
-
-}  // namespace
 
 TEST_F(FixedCanvasTest, TheRotateHandleTurnsAndSnapsToFifteenDegrees) {
   click(at(50, 25));
@@ -1156,3 +1178,106 @@ view v {
 }
 
 }  // namespace
+
+}  // namespace canvas_test
+
+namespace canvas_test {
+
+using dd::canvas::AccessibleItem;
+
+namespace {
+
+dd::draw::Point middle(const dd::Box& b) { return {b.x + b.width / 2, b.y + b.height / 2}; }
+
+const AccessibleItem* find_item(const std::vector<AccessibleItem>& items, AccessibleItem::Kind kind,
+                                const std::string& id = "", std::size_t corner = 0) {
+  auto it = std::find_if(items.begin(), items.end(), [&](const AccessibleItem& i) {
+    return i.kind == kind && i.id == id && i.corner == corner;
+  });
+  return it == items.end() ? nullptr : &*it;
+}
+
+}  // namespace
+
+TEST_F(CanvasTest, AccessibleItemsAreTheElementsAndLinesWherePressesTakeThem) {
+  const auto items = canvas.accessible_items();
+  ASSERT_EQ(items.size(), 4u);  // three elements, one line, no handles
+  for (const char* id : {"user", "shop", "db"}) {
+    const auto* item = find_item(items, AccessibleItem::Kind::Element, id);
+    ASSERT_TRUE(item) << id;
+    EXPECT_EQ(item->name, std::string("name of ") + id);
+    EXPECT_FALSE(item->selected);
+    EXPECT_GT(item->bounds.width, 0);
+    EXPECT_GT(item->bounds.height, 0);
+    const auto c = middle(item->bounds);
+    EXPECT_NEAR(c.x, center(id).x, 1e-9);
+    EXPECT_NEAR(c.y, center(id).y, 1e-9);
+  }
+  const auto* line = find_item(items, AccessibleItem::Kind::Line, "user->shop");
+  ASSERT_TRUE(line);
+  EXPECT_EQ(line->name, "browses");
+  const auto at = canvas.label_point("user->shop");
+  ASSERT_TRUE(at);
+  EXPECT_NEAR(middle(line->bounds).x, at->x, 1e-9);
+  EXPECT_NEAR(middle(line->bounds).y, at->y, 1e-9);
+  // A press in the line's middle takes it.
+  click(middle(line->bounds));
+  EXPECT_EQ(log.back(), "select user->shop");
+}
+
+TEST_F(CanvasTest, AccessibleItemsShowTheSelectionsHandles) {
+  click(center("shop"));
+  auto items = canvas.accessible_items();
+  const auto* shop = find_item(items, AccessibleItem::Kind::Element, "shop");
+  const auto* db = find_item(items, AccessibleItem::Kind::Element, "db");
+  ASSERT_TRUE(shop && db);
+  EXPECT_TRUE(shop->selected);
+  EXPECT_FALSE(db->selected);
+  const auto corners = canvas.resize_points();
+  ASSERT_EQ(corners.size(), 4u);
+  for (std::size_t i = 0; i < corners.size(); ++i) {
+    const auto* corner = find_item(items, AccessibleItem::Kind::Corner, "", i);
+    ASSERT_TRUE(corner) << i;
+    EXPECT_NEAR(middle(corner->bounds).x, corners[i].x, 1e-9);
+    EXPECT_NEAR(middle(corner->bounds).y, corners[i].y, 1e-9);
+  }
+  EXPECT_TRUE(find_item(items, AccessibleItem::Kind::RotateHandle));
+  EXPECT_FALSE(find_item(items, AccessibleItem::Kind::SourceEnd));
+  // Dragging the connect handle from its middle to another element connects them.
+  const auto* handle = find_item(items, AccessibleItem::Kind::ConnectHandle);
+  ASSERT_TRUE(handle);
+  const auto from = middle(handle->bounds);
+  EXPECT_NEAR(from.x, canvas.handle_point()->x, 1e-9);
+  drag(from, center("db"));
+  EXPECT_EQ(log.back(), "connect shop db");
+
+  // A selected line has its two ends, and no element handles.
+  click(*canvas.label_point("user->shop"));
+  items = canvas.accessible_items();
+  const auto* line = find_item(items, AccessibleItem::Kind::Line, "user->shop");
+  ASSERT_TRUE(line);
+  EXPECT_TRUE(line->selected);
+  EXPECT_FALSE(find_item(items, AccessibleItem::Kind::ConnectHandle));
+  EXPECT_FALSE(find_item(items, AccessibleItem::Kind::Corner));
+  const auto* target = find_item(items, AccessibleItem::Kind::TargetEnd);
+  ASSERT_TRUE(target);
+  ASSERT_TRUE(find_item(items, AccessibleItem::Kind::SourceEnd));
+  EXPECT_NEAR(middle(target->bounds).x, canvas.end_point(dd::editor::End::Target)->x, 1e-9);
+}
+
+TEST_F(CanvasTest, AccessibleItemsFollowTheZoomAndAreGoneWhenCleared) {
+  const auto first = canvas.accessible_items();
+  const auto* before = find_item(first, AccessibleItem::Kind::Element, "db");
+  ASSERT_TRUE(before);
+  const dd::Box at_one = before->bounds;
+  canvas.set_zoom(2);
+  const auto items = canvas.accessible_items();
+  const auto* after = find_item(items, AccessibleItem::Kind::Element, "db");
+  ASSERT_TRUE(after);
+  EXPECT_NEAR(after->bounds.width, at_one.width * 2, 1e-9);
+  EXPECT_NEAR(after->bounds.x, at_one.x * 2, 1e-9);
+  canvas.clear();
+  EXPECT_TRUE(canvas.accessible_items().empty());
+}
+
+}  // namespace canvas_test

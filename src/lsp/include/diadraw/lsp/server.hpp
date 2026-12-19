@@ -82,6 +82,9 @@ class Server {
   LibraryResolver libraries_;
   std::map<std::string, Document, std::less<>> documents_;
   bool shutdown_ = false;
+  /// The client takes a completion list's `itemDefaults.editRange` (LSP 3.17): the range every
+  /// item replaces is sent once, not with each item.
+  bool completion_edit_range_ = false;
   std::optional<int> exit_code_;
   std::size_t parses_ = 0;
 };

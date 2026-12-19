@@ -148,7 +148,7 @@ using Facts = std::vector<Fact>;
 [[nodiscard]] const Fact* find_fact(const Facts& facts, std::string_view name);
 [[nodiscard]] Fact* find_fact(Facts& facts, std::string_view name);
 
-/// Whether a fact is written and holds: written with a value other than `false` (`key true`,
+/// Whether a fact is written and holds: its last value is other than `false` (`key true`,
 /// `alternate "AK1"`). A notation draws the look a fact adds only then, so a fact left to its
 /// kind's default draws nothing.
 [[nodiscard]] bool fact_holds(const Facts& facts, std::string_view name);
@@ -178,7 +178,8 @@ struct FactSpec {
 /// The fact spec called `name`, or nullptr.
 [[nodiscard]] const FactSpec* find_fact_spec(std::span<const FactSpec> specs, std::string_view name);
 
-/// The value of the fact `name`: its first written value, else the spec's default, else nullopt.
+/// The value of the fact `name`: its last written value (lowering leaves a single-valued fact
+/// the one that counts), else the spec's default, else nullopt.
 [[nodiscard]] std::optional<std::string> fact_value(const Facts& facts, std::span<const FactSpec> specs,
                                                     std::string_view name);
 
@@ -332,6 +333,17 @@ struct Group {
 };
 
 enum class Direction { Right, Left, Down, Up };
+/// Each Direction as the language and the JSON forms spell it, in the enum's order.
+inline constexpr std::array<std::string_view, 4> kDirectionNames{"right", "left", "down", "up"};
+[[nodiscard]] constexpr std::string_view direction_name(Direction d) {
+  return kDirectionNames[static_cast<std::size_t>(d)];
+}
+/// The direction a word names; nothing for another word.
+[[nodiscard]] constexpr std::optional<Direction> direction_named(std::string_view word) {
+  for (std::size_t i = 0; i < kDirectionNames.size(); ++i)
+    if (kDirectionNames[i] == word) return static_cast<Direction>(i);
+  return std::nullopt;
+}
 
 /// Layout algorithms with an engine of their own, in the order docs and completion list them.
 /// Any other name runs `layered`; the DSL warns about it.
@@ -424,8 +436,16 @@ struct ConnectorHint {
   bool operator==(const ConnectorHint&) const = default;
 };
 
-using LayoutHint =
-    std::variant<PinHint, PinAtHint, RouteHint, AlignHint, OrderHint, SizeHint, RotateHint, ConnectorHint>;
+/// `layout of api direction right`: the container's children flow this way, rather than the way
+/// the level the container sits in flows. Only the `layered` layout reads it.
+struct DirectionHint {
+  ElementId element;
+  Direction direction = Direction::Down;
+  bool operator==(const DirectionHint&) const = default;
+};
+
+using LayoutHint = std::variant<PinHint, PinAtHint, RouteHint, AlignHint, OrderHint, SizeHint, RotateHint,
+                                ConnectorHint, DirectionHint>;
 
 /// The line a hint names: a route's or a connector's; null for the hints that name elements.
 [[nodiscard]] inline const RelationshipId* hint_line(const LayoutHint& hint) {
@@ -685,8 +705,9 @@ struct View {
   std::vector<Selector> exclude;
   LayoutOptions layout;
   std::vector<LayoutHint> hints;
-  /// `view … of login`: the scenario the view draws, as a sequence diagram. Its participants are
-  /// the included elements in `include` order, then the others its steps name.
+  /// `view … of login`: the scenario the view draws, as a sequence diagram or on the boxes. It
+  /// shows the elements `include` picks, or, with `include` empty, every element its steps name;
+  /// `order` hints set the order of the lifelines.
   std::optional<ElementId> scenario;
   /// Number the messages of a scenario's view.
   std::optional<bool> autonumber;

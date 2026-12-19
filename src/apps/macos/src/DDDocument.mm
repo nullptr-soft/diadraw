@@ -20,6 +20,7 @@
 #import "DDStepsPanel.h"
 #import "DDStylePanel.h"
 #import "DDSyntax.h"
+#import "DDTextCompletion.h"
 #import "DDTextFolds.h"
 #include "diadraw/base/text.hpp"
 #include "diadraw/canvas/script.hpp"
@@ -128,6 +129,7 @@ NSString* const kDefaultText =
 - (IBAction)formatDocument:(id)sender;
 - (std::size_t)caretByte;
 - (void)renameElement:(const std::string&)element to:(NSString*)name;
+- (void)flash:(NSString*)text sticky:(BOOL)sticky;
 - (IBAction)toggleTextPane:(id)sender;
 - (IBAction)toggleProperties:(id)sender;
 - (void)mouse:(NSEventType)type at:(NSPoint)p clicks:(NSInteger)clicks flags:(NSEventModifierFlags)flags;
@@ -144,6 +146,7 @@ struct ScriptParts {
   DDCanvasView* canvas;
   NSTextView* text_view;
   DDTextFolds* folds;
+  DDTextCompletion* completion;
   DDInspector* inspector;
   DDStylePanel* style_panel;
   DDStepsPanel* steps;
@@ -166,6 +169,8 @@ std::string run_document_script(const ScriptParts& parts, std::string_view scrip
   NSTextView* _textView;
   /// The fold markers beside the text.
   DDTextFolds* _folds;
+  /// The completion list under the word being typed.
+  DDTextCompletion* _completion;
   DDCanvasView* _canvas;
   DDInspector* _inspector;
   /// The steps of the scenario a sequence view draws, below the properties.
@@ -286,6 +291,13 @@ std::string run_document_script(const ScriptParts& parts, std::string_view scrip
   _textView.textContainer.containerSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
   _textView.delegate = self;
   _folds = [[DDTextFolds alloc] initWithTextView:_textView];
+  __weak DDDocument* weakSelf = self;
+  _completion = [[DDTextCompletion alloc] initWithTextView:_textView
+                                                    source:[weakSelf](std::string_view text, std::size_t caret) {
+                                                      DDDocument* strongSelf = weakSelf;
+                                                      if (!strongSelf || !strongSelf->_doc) return dd::complete::Result{};
+                                                      return strongSelf->_doc->complete(text, caret);
+                                                    }];
 
   NSScrollView* canvasScroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
   canvasScroll.hasVerticalScroller = YES;
@@ -374,7 +386,12 @@ std::string run_document_script(const ScriptParts& parts, std::string_view scrip
     if (!result) return result.error().message;
     [me apply:result before:before];
     [me->_steps selectRow:selected];
+    me->_canvas.selectedStep = selected;
     return std::nullopt;
+  };
+  _steps.onChoose = ^(std::optional<std::size_t> row) {
+    DDDocument* me = weakSelf;
+    if (me) me->_canvas.selectedStep = row;
   };
   _inspector.onCommit = ^(const dd::host::ElementFields& fields) {
     DDDocument* me = weakSelf;
@@ -575,9 +592,19 @@ std::string run_document_script(const ScriptParts& parts, std::string_view scrip
   [self refresh];
 }
 
+- (BOOL)textView:(NSTextView*)view shouldChangeTextInRange:(NSRange)range replacementString:(NSString*)string {
+  if (!_applying) [_completion willReplaceRange:range with:string];
+  return YES;
+}
+
+- (BOOL)textView:(NSTextView*)view doCommandBySelector:(SEL)selector {
+  return [_completion doCommandBySelector:selector];
+}
+
 - (void)textDidChange:(NSNotification*)note {
   DDColourSyntax(_textView);
   [_folds textDidChange];
+  [_completion textChanged:_applying];
   if (_applying) return;
   [_timer invalidate];
   _timer = [NSTimer scheduledTimerWithTimeInterval:0.06
@@ -662,6 +689,7 @@ std::string run_document_script(const ScriptParts& parts, std::string_view scrip
 
 - (void)textViewDidChangeSelection:(NSNotification*)note {
   [_folds selectionDidChange];
+  [_completion selectionDidChange];
   [self showCaretDiagnostic];
 }
 
@@ -699,6 +727,9 @@ std::string run_document_script(const ScriptParts& parts, std::string_view scrip
   }
   [self.undoManager endUndoGrouping];
   _applying = NO;
+  // Lines named for their routes stay selected under their names.
+  if (!change.renamed_lines.empty())
+    _canvas.selection = dd::editor::follow_line_renames(_canvas.selection, change.renamed_lines);
   [self refresh];
   if (change.note) [self flash:ns(*change.note) sticky:NO];
 }
@@ -911,7 +942,7 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
   auto element = [self elementToRename];
   auto fields = element ? _doc->fields(*element) : std::nullopt;
   if (!fields) {
-    [self flash:@"Put the cursor on an element's name, or select one element, to rename it" sticky:NO];
+    [self flash:ns(std::string(dd::host::Document::kNothingToRename)) sticky:NO];
     return;
   }
   std::string id = *element;
@@ -1050,6 +1081,21 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
   [self change:[&] { return _doc->remove(selection); }];
 }
 
+- (void)canvas:(DDCanvasView*)canvas didSelectStep:(std::optional<std::size_t>)row {
+  [_steps selectRow:row];
+}
+
+- (void)canvas:(DDCanvasView*)canvas didEditSteps:(const dd::editor::StepGesture&)gesture {
+  // The step the edit made stays selected, on the canvas and in the steps panel.
+  std::optional<std::size_t> selected;
+  std::string before = _doc->text();
+  auto result = _doc->edit_steps_on_canvas(gesture, &selected);
+  [self apply:result before:before];
+  if (!result || !*result) return;
+  [_steps selectRow:selected];
+  _canvas.selectedStep = selected;
+}
+
 - (std::optional<dd::LayoutHint>)canvas:(DDCanvasView*)canvas
                             previewDrop:(const std::string&)element
                                     box:(const dd::Box&)box
@@ -1103,6 +1149,7 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
           .canvas = _canvas,
           .text_view = _textView,
           .folds = _folds,
+          .completion = _completion,
           .inspector = _inspector,
           .style_panel = _stylePanel,
           .steps = _steps,
@@ -1414,6 +1461,9 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
 - (IBAction)zoomActual:(id)sender {
   _canvas.zoom = 1;
 }
+- (IBAction)zoomToFit:(id)sender {
+  [_canvas zoomToFit];
+}
 
 @end
 
@@ -1485,9 +1535,9 @@ class DocumentScriptShell final : public dd::canvas::CanvasScriptShell {
   void rename_view(const std::string& name) override { [p_.document renameViewTo:ns(name)]; }
   void remove_view() override { [p_.document removeView:nil]; }
   void clear_canvas() override { [p_.document clearCanvasNow]; }
-  std::optional<std::string> element_at_caret() override { return doc().element_at([p_.document caretByte]); }
+  std::optional<std::string> element_at_caret() override { return or_say_why(doc().element_at([p_.document caretByte])); }
   std::optional<std::string> selected_element_to_rename() override {
-    return doc().element_to_rename(canvas().selection(), false, dd::host::Document::kNoCaret);
+    return or_say_why(doc().element_to_rename(canvas().selection(), false, dd::host::Document::kNoCaret));
   }
   void rename_element(const std::string& element, const std::string& name) override {
     [p_.document renameElement:element to:ns(name)];
@@ -1531,6 +1581,31 @@ class DocumentScriptShell final : public dd::canvas::CanvasScriptShell {
     [p_.canvas.window makeFirstResponder:p_.text_view];
     p_.text_view.selectedRange = NSMakeRange(at, 0);
   }
+  bool type_keys(const std::string& keys) override {
+    NSTextView* text = p_.text_view;
+    [p_.canvas.window makeFirstResponder:text];
+    NSString* typed = ns(keys);
+    // One key at a time, as the keyboard types them (a character beyond the BMP is one key).
+    for (NSUInteger at = 0; at < typed.length;) {
+      NSRange key = [typed rangeOfComposedCharacterSequenceAtIndex:at];
+      [text insertText:[typed substringWithRange:key] replacementRange:text.selectedRange];
+      at = NSMaxRange(key);
+    }
+    return true;
+  }
+  bool press_text_key(const std::string& key) override {
+    static const std::pair<const char*, SEL> kKeys[] = {
+        {"up", @selector(moveUp:)},          {"down", @selector(moveDown:)},
+        {"pageup", @selector(scrollPageUp:)}, {"pagedown", @selector(scrollPageDown:)},
+        {"enter", @selector(insertNewline:)}, {"tab", @selector(insertTab:)},
+        {"escape", @selector(cancelOperation:)}, {"complete", @selector(complete:)}};
+    const auto* found = std::ranges::find_if(kKeys, [&](const auto& k) { return key == k.first; });
+    if (found == std::end(kKeys)) return false;
+    [p_.canvas.window makeFirstResponder:p_.text_view];
+    [p_.text_view doCommandBySelector:found->second];  // the delegate's list first, as a key press
+    return true;
+  }
+  dd::canvas::CompletionList completions() override { return [p_.completion list]; }
   std::vector<dd::canvas::FoldMarker> folds() override {
     std::vector<dd::canvas::FoldMarker> markers;
     for (const auto& m : [p_.folds foldMarkers])
@@ -1551,7 +1626,7 @@ class DocumentScriptShell final : public dd::canvas::CanvasScriptShell {
     return [p_.style_panel setField:ns(field) to:ns(value)];
   }
 
-  std::vector<dd::editor::StepRow> step_rows() override { return [p_.steps rows]; }
+  std::vector<dd::editor::StepRow> step_rows() override { return [p_.steps shownRows]; }
   std::optional<std::size_t> selected_step() override { return [p_.steps selectedRow]; }
   std::string step_error() override { return p_.steps.error; }
   bool add_step(const std::string& label) override { return [p_.steps addTemplate:ns(label)]; }
@@ -1578,6 +1653,11 @@ class DocumentScriptShell final : public dd::canvas::CanvasScriptShell {
   void inspect() override { [p_.document inspect]; }
 
  private:
+  /// Rename Element… with nothing to rename says why, as for a person.
+  std::optional<std::string> or_say_why(std::optional<std::string> element) {
+    if (!element) [p_.document flash:ns(std::string(dd::host::Document::kNothingToRename)) sticky:NO];
+    return element;
+  }
   dd::host::Document& doc() { return [p_.document hostDocument]; }
 
   ScriptParts p_;

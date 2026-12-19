@@ -11,6 +11,8 @@
 #include "host/document.hpp"
 #include "host/examples.hpp"
 
+namespace examples_test {
+
 using namespace dd;
 using namespace dd::host;
 
@@ -65,3 +67,5 @@ TEST(Examples, ParseAndRenderEveryView) {
     }
   }
 }
+
+}  // namespace examples_test

@@ -13,6 +13,8 @@
 #include "host/files.hpp"
 #include "host/mcp.hpp"
 
+namespace mcp_test {
+
 using namespace dd;
 using namespace dd::host;
 
@@ -240,7 +242,7 @@ TEST_F(Mcp, FormatsWithTheLibrariesOnDisk) {
       << R"("kinds":{"event":{"base":"ellipse","facts":{"note":{"type":"text"}}}}})";
   std::ofstream(dir_ / "doc.draw") << "use \"flowy@^1\"\nmodel {\n  e = flowy:event \"E\" note \"n\"\n}\n";
   Json result = [&] {
-    const test::ScopedEnv cache("DIADRAW_CACHE", path_utf8(dir_ / "cache"));
+    const dd::test::ScopedEnv cache("DIADRAW_CACHE", path_utf8(dir_ / "cache"));
     return call("format", args({{"path", "doc.draw"}}));
   }();
   ASSERT_FALSE(is_error(result)) << text(result);
@@ -402,3 +404,5 @@ TEST_F(Mcp, IncludesAFolderDepthFirstInNameOrder) {
 }
 
 }  // namespace
+
+}  // namespace mcp_test

@@ -125,7 +125,7 @@ dd_status dd_render(const char* source, const char* file, const char* view_id, d
                     char** out, size_t* out_len, char** error);
 
 /* Imports a diagram in another format: `{ "source": "…DSL…", "model": {…}, "report": { "dropped",
- * "notes", … } }`. `format` is "mermaid", "plantuml", "structurizr", "drawio" or "bpmn", or NULL
+ * "notes", … } }`. `format` is "mermaid", "plantuml", "structurizr", "drawio", "bpmn", "dmn" or "cmmn", or NULL
  * to tell from `file` and the data. Includes (Structurizr `!include`, PlantUML `!include`) are
  * read from disk only when `file` is given: relative to it, or at an absolute path, never over
  * the network. With `file` NULL they are not read and the report says so; pass NULL for data

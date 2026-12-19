@@ -17,6 +17,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace consistency_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -108,6 +110,210 @@ view v {
   EXPECT_EQ(r.model.elements.find("a")->classifiers, (std::vector<std::string>{"Go", "Rust"}));
   EXPECT_EQ(r.model.relationships.find("a->b")->classifiers, (std::vector<std::string>{"HTTP", "gRPC"}));
   EXPECT_EQ(r.model.views.find("v")->layout.algorithm, "grid");
+}
+
+// Every clause that holds one value, written again, warns at the repeat, and the last valid
+// value wins (docs/dsl.md, "A clause written twice").
+TEST(SilentCases, EveryClauseThatHoldsOneValueWarnsWhenWrittenAgainAndTheLastWins) {
+  auto r = parse(R"(kind box = container { fill "#111111" fill "#222222" }
+theme mine { background "#ffffff" background "#eeeeee" }
+style * { stroke "#333333" stroke "#444444" }
+model {
+  a = box "A" prop "k" "1" prop "k" "2"
+  b = box "B"
+  a -> b
+}
+view v {
+  layout tree direction right spacing 10 direction down spacing 20
+  autonumber
+  autonumber
+  pin a at 0, 0
+  pin a at 10, 10
+  size a 100, 50
+  size a 120, 60
+  rotate a 10
+  rotate a 20
+  note n "N" at 0, 0 size 10, 10 { fill "#555555" fill "#666666" }
+  route a -> b via 1, 2
+  route a -> b via 3, 4
+}
+)");
+  EXPECT_EQ(summary(r), (Ids{
+                            "1:39 warning `fill` is already set in this block; the last one wins",
+                            "2:35 warning `background` is already set in this block; the last one wins",
+                            "3:28 warning `stroke` is already set in this block; the last one wins",
+                            "5:28 warning `prop \"k\"` is already set here; the last one wins",
+                            "10:42 warning `direction` is already set here; the last one wins",
+                            "10:57 warning `spacing` is already set here; the last one wins",
+                            "12:3 warning `autonumber` is already set here; remove one",
+                            "12:3 warning `autonumber` numbers the messages of a scenario's view only",
+                            "14:3 warning The view already has a `pin … at` for \"a\"; the last one wins",
+                            "16:3 warning The view already has a `size` for \"a\"; the last one wins",
+                            "18:3 warning The view already has a `rotate` for \"a\"; the last one wins",
+                            "19:51 warning `fill` is already set in this block; the last one wins",
+                            "21:3 warning This line already has a route in the view; the last one wins",
+                        }));
+  EXPECT_EQ(*r.model.kinds.front().style.find("fill"), "#222222");
+  EXPECT_EQ(*r.model.elements.find("a")->properties.find("k"), "2");
+  const View& v = *r.model.views.find("v");
+  EXPECT_EQ(v.layout.direction, Direction::Down);
+  EXPECT_EQ(v.layout.spacing, 20);
+}
+
+// A route is a repeat when it routes the same line, however it names it; one that names no line
+// is not.
+TEST(SilentCases, ARouteIsWrittenTwiceWhenItRoutesTheSameLineByNameOrByItsEnds) {
+  auto r = parse("model {\n  a = person\n  b = person\n  pay = a -> b\n}\n"
+                 "view v {\n  layout fixed\n  route pay via 1, 2\n  route a -> b via 3, 4\n"
+                 "  route a -> c via 5, 6\n  route a -> c via 7, 8\n}\n");
+  Ids repeats;
+  for (const auto& line : summary(r))
+    if (test::contains(line, "already has a route")) repeats.push_back(line);
+  EXPECT_EQ(repeats, (Ids{"9:3 warning This line already has a route in the view; the last one wins"}))
+      << testing::PrintToString(summary(r));
+}
+
+TEST(SilentCases, ALayoutWithAnUnknownAlgorithmDoesNotReplaceAKnownOne) {
+  auto r = parse("model {\n  a = container\n}\nview v {\n  layout tree\n  layout treee\n}\nview w {\n  layout treee\n  layout grid\n}\n");
+  EXPECT_EQ(messages(r), (Ids{
+                             "The view's layout is already set above; remove one",
+                             "Unknown layout \"treee\"; using the `layout` above (known: layered, tree, grid, "
+                             "radial, force, fixed, sequence)",
+                             "Unknown layout \"treee\"; using layered (known: layered, tree, grid, radial, force, "
+                             "fixed, sequence)",
+                             "The view's layout is already set; the last `layout` wins",
+                         }));
+  EXPECT_EQ(r.model.views.find("v")->layout.algorithm, "tree");
+  EXPECT_EQ(r.model.views.find("w")->layout.algorithm, "grid");
+}
+
+// A later value with a message of its own does not replace a valid one above it.
+TEST(SilentCases, AnUnknownThemeNotationOrStyleValueDoesNotReplaceAKnownOne) {
+  auto r = parse(R"(theme dark
+theme drak
+style * { fontSize 30 fontSize big }
+kind box = container { rounded false rounded "1" }
+model {
+  a = box
+}
+view v {
+  theme ocean
+  theme drak
+  notation zz:chen
+  note "N" below a { fontSize 12 fontSize big }
+}
+)");
+  EXPECT_EQ(r.model.theme, std::optional<std::string>("dark"));
+  EXPECT_EQ(*r.model.styles.front().style.find("fontSize"), "30");
+  EXPECT_EQ(*r.model.kinds.front().style.find("rounded"), "0");
+  const View& v = *r.model.views.find("v");
+  EXPECT_EQ(v.theme, std::optional<std::string>("ocean"));
+  EXPECT_EQ(*v.decorations.front().style->find("fontSize"), "12");
+  EXPECT_TRUE(test::contains(testing::PrintToString(messages(r)), "The theme is already set above; remove one"))
+      << testing::PrintToString(messages(r));
+  EXPECT_TRUE(test::contains(testing::PrintToString(messages(r)), "`fontSize` is already set in this block above; remove one"))
+      << testing::PrintToString(messages(r));
+  // With no valid value, the last one is kept, as it would be alone.
+  auto none = parse("theme drak\ntheme dork\nstyle * { fontSize big fontSize huge }\nmodel {\n  a = container\n}\n");
+  EXPECT_EQ(none.model.theme, std::optional<std::string>("dork"));
+  EXPECT_EQ(*none.model.styles.front().style.find("fontSize"), "huge");
+  // A library's theme or notation it does not have, and a notation of no library in use.
+  auto library = parse(R"(use "er@^1" as er
+theme dark
+theme er:nosuch
+model {
+  a = container
+}
+view v {
+  notation er:chen
+  notation er:nosuch
+  notation zz:chen
+}
+)");
+  EXPECT_EQ(library.model.theme, std::optional<std::string>("dark"));
+  const Ids said = messages(library);
+  EXPECT_NE(std::ranges::find(said, "No theme \"er:nosuch\" in its library"), said.end()) << testing::PrintToString(said);
+  EXPECT_NE(std::ranges::find(said, "No notation \"er:nosuch\" in its library"), said.end());
+  // One a later one replaces says so too.
+  auto replaced = parse("use \"er@^1\" as er\ntheme er:nosuch\ntheme dark\nmodel {\n  a = container\n}\n"
+                        "view v {\n  notation er:nosuch\n  notation er:chen\n}\n");
+  const Ids lost = messages(replaced);
+  EXPECT_NE(std::ranges::find(lost, "No theme \"er:nosuch\" in its library"), lost.end()) << testing::PrintToString(lost);
+  EXPECT_NE(std::ranges::find(lost, "No notation \"er:nosuch\" in its library"), lost.end());
+  auto view_theme = parse("use \"er@^1\" as er\nmodel {\n  a = container\n}\nview v {\n  theme er:nosuch\n  theme dark\n}\n");
+  const Ids view_lost = messages(view_theme);
+  EXPECT_NE(std::ranges::find(view_lost, "No theme \"er:nosuch\" in its library"), view_lost.end())
+      << testing::PrintToString(view_lost);
+  EXPECT_EQ(library.model.views.find("v")->notation, std::optional<std::string>("er:chen"));
+}
+
+TEST(SilentCases, AnOnOrInThatDoesNotResolveKeepsTheOneAbove) {
+  auto r = parse(R"(model {
+  ship = container
+  g = container
+  b = component on ship on shpi in g in zz
+  c = component
+  c -> b in g in zz
+}
+view v {
+  pin b at 10, 10 size 100, 50
+  size b 120, 60
+}
+)");
+  const Element& b = *r.model.elements.find("b");
+  EXPECT_EQ(b.on, std::optional<std::string>("ship"));
+  EXPECT_EQ(b.member_of, std::vector<std::string>{"g"});
+  EXPECT_EQ(r.model.relationships.find("c->b")->member_of, std::vector<std::string>{"g"});
+  const Ids all = messages(r);
+  EXPECT_NE(std::ranges::find(all, "`on` is already set above; remove one"), all.end());
+  EXPECT_NE(std::ranges::find(all, "`in` is already set above; remove one"), all.end());
+  EXPECT_NE(std::ranges::find(all, "The view already sizes \"b\" with `pin … at … size`: a fixed layout draws the "
+                                   "`pin … at … size`, the others the `size`; keep one"),
+            all.end());
+  // An earlier clause that a later one replaces is still checked: its mistake is reported.
+  auto earlier = parse("model {\n  a = container\n  g = container\n  x = component on nosuch on a in nogroup in g\n"
+                       "  y = component\n  x -> y in nogroup in g\n}\n");
+  const Ids reported = messages(earlier);
+  EXPECT_EQ(std::ranges::count(reported, std::string("Unknown element \"nosuch\"")), 1) << testing::PrintToString(reported);
+  EXPECT_EQ(std::ranges::count_if(reported, [](const std::string& m) { return m.find("nogroup") != std::string::npos; }),
+            2)
+      << testing::PrintToString(reported);
+  EXPECT_EQ(earlier.model.elements.find("x")->on, std::optional<std::string>("a"));
+  // An `on` that does not count is not checked against the others' attachments, so the order
+  // of the declarations does not matter.
+  for (const char* body : {"  x = component on y on a\n  y = component on x\n", "  y = component on x\n  x = component on y on a\n"}) {
+    auto either = parse(std::string("model {\n  a = container\n") + body + "}\n");
+    EXPECT_EQ(either.model.elements.find("x")->on, std::optional<std::string>("a")) << body;
+    EXPECT_EQ(either.model.elements.find("y")->on, std::optional<std::string>("x")) << body;
+    EXPECT_EQ(test::errors(either), Ids{}) << body;
+  }
+  // When the last `on` would make a loop, it is the error, and the one above it counts.
+  auto loop = parse("model {\n  a = container\n  y = component on x\n  x = component on a on y\n}\n");
+  EXPECT_EQ(test::summary(loop), (Ids{"4:22 warning `on` is already set above; remove one",
+                                      "4:25 error \"y\" is attached to \"x\" already, so this cannot be attached to it"}));
+  EXPECT_EQ(loop.model.elements.find("x")->on, std::optional<std::string>("a"));
+  // A size said by each spelling is told once, at the clause that brings in the second spelling.
+  auto sizes = parse("model {\n  b = container\n}\nview v {\n  pin b at 0, 0\n  size b 10, 10\n  pin b at 1, 1 size 5, 5\n}\n");
+  EXPECT_EQ(messages(sizes), (Ids{"The view already sizes \"b\" with `size`: a fixed layout draws the `pin … at … size`, "
+                                  "the others the `size`; keep one"}));
+  // And renamed with the rest: every `on` records its reference.
+  const std::string renamable = "model {\n  a = container\n  b = container\n  x = component on a on b\n}\n";
+  ParseResult parsed = parse(renamable);
+  auto rename = test::ok(editor::change_element_id_operation(parsed, "a", "z"));
+  ASSERT_TRUE(rename);
+  auto renamed = test::ok(update_source(renamable, *rename, &parsed));
+  EXPECT_NE(renamed.source.find("on z on b"), std::string::npos) << renamed.source;
+  // A decoration's fontStyle written again replaces the bold and italic the one before set.
+  auto font = parse("model {\n  a = container\n}\nview v {\n  note \"N\" below a { fontStyle 1 fontStyle 2 }\n}\n");
+  const Style& look = *font.model.views.find("v")->decorations.front().style;
+  EXPECT_FALSE(look.find("bold"));
+  EXPECT_TRUE(look.find("italic"));
+  // It gives back a key written on its own line before it,
+  auto before = parse("model {\n  a = container\n}\nview v {\n  note \"N\" below a { italic true fontStyle 2 fontStyle 1 }\n}\n");
+  EXPECT_TRUE(before.model.views.find("v")->decorations.front().style->find("italic"));
+  // and keeps one written after it.
+  auto own = parse("model {\n  a = container\n}\nview v {\n  note \"N\" below a { fontStyle 2 italic true fontStyle 1 }\n}\n");
+  EXPECT_TRUE(own.model.views.find("v")->decorations.front().style->find("italic"));
 }
 
 TEST(SilentCases, AScopedViewOfAnElementWithoutChildrenIsReported) {
@@ -225,18 +431,115 @@ TEST(Scenarios, ParticipantsTheStepsUseAreShownUnlessExcluded) {
     note "x" over x
   }
 }
-view v of s {
-  include y
+view all of s {
 }
 view e of s {
   exclude w
 }
 )");
   EXPECT_EQ(messages(r), (Ids{"\"w\" is excluded from view \"e\", so its steps are not drawn"}));
-  // `include` adds participants and puts them first; the others follow from the steps.
-  EXPECT_EQ(visible(r.model, "v"), (Ids{"u", "w", "x", "y"}));
+  // Without `include`, every participant the steps name, and no other element.
+  EXPECT_EQ(visible(r.model, "all"), (Ids{"u", "w", "x"}));
   EXPECT_EQ(visible(r.model, "e"), (Ids{"u", "x"}));
   EXPECT_EQ(sequence_participants(r.model.scenarios.find("s")->steps), (Ids{"u", "w", "x"}));
+}
+
+// `include` in a scenario's view picks exactly what it lists, as in any view, and says which
+// participants it leaves out, since their steps are not drawn.
+TEST(Scenarios, IncludePicksExactlyTheParticipantsItLists) {
+  auto r = parse(R"(model {
+  u = person
+  w = system
+  x = system
+  y = system
+  s = scenario {
+    u -> w "hi"
+    note "x" over x
+  }
+}
+view v of s {
+  include u w y
+}
+view e of s {
+  include u w
+  exclude w
+}
+view boxes of s {
+  include u w
+  layout layered
+}
+)");
+  EXPECT_EQ(visible(r.model, "v"), (Ids{"u", "w", "y"}));
+  EXPECT_EQ(visible(r.model, "e"), (Ids{"u"}));
+  EXPECT_EQ(visible(r.model, "boxes"), (Ids{"u", "w"}));
+  const std::string left_out =
+      "\"x\" takes part in scenario \"s\", but view \"%\" does not include it, so its steps are not drawn; add it "
+      "to `include`, or leave `include` out to draw every participant";
+  auto in = [&](const char* view) {
+    std::string m = left_out;
+    m.replace(m.find('%'), 1, view);
+    return m;
+  };
+  // One warning for each participant left out, at the `include` line; an excluded one keeps its
+  // own. On the boxes only messages are lines, and the note has none.
+  EXPECT_EQ(messages(r), (Ids{in("v"), "\"w\" is excluded from view \"e\", so its steps are not drawn", in("e")}));
+  ASSERT_EQ(r.diagnostics.size(), 3u);
+  EXPECT_EQ(r.diagnostics[0].line, 12);
+}
+
+// A wildcard `exclude` excludes: it is not a participant `include` left out.
+TEST(Scenarios, AWildcardExcludeSaysItExcludes) {
+  auto r = parse(R"(model {
+  u = person
+  w = system
+  s = scenario { u -> w "hi" }
+}
+view a of s {
+  exclude *
+}
+view b of s {
+  include u w
+  exclude *
+}
+)");
+  EXPECT_EQ(messages(r), (Ids{"\"u\" is excluded from view \"a\", so its steps are not drawn",
+                              "\"w\" is excluded from view \"a\", so its steps are not drawn",
+                              "\"u\" is excluded from view \"b\", so its steps are not drawn",
+                              "\"w\" is excluded from view \"b\", so its steps are not drawn"}));
+}
+
+// `include` used to order a sequence's lifelines: one that lists them in another order than they
+// are drawn in, with no `order`, says what to write to keep the drawing.
+TEST(Scenarios, AnIncludeThatWouldHaveOrderedTheLifelinesShowsTheOrder) {
+  const std::string model = R"(model {
+  u = person
+  w = system
+  x = system
+  y = system
+  s = scenario {
+    u -> w "hi"
+    w -> x "on"
+  }
+}
+)";
+  auto warned = [&](const std::string& view) { return messages(parse(model + view)); };
+  auto reorder = [](const std::string& order, bool names_only = true) {
+    return "`include` picks the lifelines but does not order them, so they are drawn in another order than it "
+           "lists; to keep its order, write `" +
+           order + "`" + (names_only ? ", or list them in the order they are drawn" : "");
+  };
+  EXPECT_EQ(warned("view v of s {\n  include x w u\n}\n"),
+            (Ids{reorder("order x w u")}));
+  // An element no step names is drawn after the participants.
+  EXPECT_EQ(warned("view v of s {\n  include y u w x\n}\n"),
+            (Ids{reorder("order y u w x")}));
+  // A name beside a wildcard came first too: the `order` names it and the lifeline it goes
+  // before, and since the wildcard's elements cannot be listed, that is the only fix offered.
+  EXPECT_EQ(warned("view v of s {\n  include w *\n}\n"), (Ids{reorder("order w u", false)}));
+  // In their order, with an `order`, or on the boxes: nothing to say.
+  EXPECT_TRUE(warned("view v of s {\n  include u w x y\n}\n").empty());
+  EXPECT_TRUE(warned("view v of s {\n  include x w u\n  order x w u\n}\n").empty());
+  EXPECT_TRUE(warned("view v of s {\n  include x w u\n  layout layered\n}\n").empty());
 }
 
 // A scenario no view draws gets a view of its own, before the default view of everything.
@@ -385,29 +688,87 @@ const char* const kRoutes = R"(model {
   shop = system "Shop" {
     web = container
     api = container
-    web -> api "reads"
-    web -> api "writes"
+    db = database
+    web -> db "reads"
+    web -> api "calls"
+    retries = web -> api "retries"
     pay = api -> web "pays"
   }
 }
 view v of shop {
   layout fixed
-  route web -> api via 10, 20
-  route web -> api #2 via 30, 40
+  route web -> db via 10, 20
+  route retries via 30, 40
   route pay via 50, 60
-  route shop.web -> shop.api #2 via 70, 80
+}
+view w of shop {
+  layout fixed
+  route shop.web -> shop.db via 70, 80
 }
 )";
 
-TEST(RouteByName, EndsResolveInTheViewsScopeAndANumberPicksAParallelLine) {
+TEST(RouteByName, EndsResolveInTheViewsScopeAndANameNamesOneOfParallelLines) {
   auto r = parse(kRoutes);
   ASSERT_TRUE(r.diagnostics.empty()) << testing::PrintToString(messages(r));
   const auto& hints = r.model.views.find("v")->hints;
-  ASSERT_EQ(hints.size(), 4u);
-  EXPECT_EQ(std::get<RouteHint>(hints[0]).relationship, "shop.web->shop.api");
-  EXPECT_EQ(std::get<RouteHint>(hints[1]).relationship, "shop.web->shop.api#2");
+  ASSERT_EQ(hints.size(), 3u);
+  EXPECT_EQ(std::get<RouteHint>(hints[0]).relationship, "shop.web->shop.db");
+  EXPECT_EQ(std::get<RouteHint>(hints[1]).relationship, "retries");
   EXPECT_EQ(std::get<RouteHint>(hints[2]).relationship, "pay");
-  EXPECT_EQ(std::get<RouteHint>(hints[3]).relationship, "shop.web->shop.api#2");
+  const auto& qualified = r.model.views.find("w")->hints;
+  ASSERT_EQ(qualified.size(), 1u);
+  EXPECT_EQ(std::get<RouteHint>(qualified[0]).relationship, "shop.web->shop.db");
+}
+
+TEST(RouteByName, EndsThatJoinSeveralLinesNameNoneOfThem) {
+  // Which of them a number picks would change as lines before it come and go (principle 5).
+  auto r = parse(R"(model { a = person
+  b = person
+  a -> b "first"
+  a -> b "second"
+  back = b <-> a }
+view v {
+  route a -> b via 1, 2
+  route a -> b #2 via 1, 2
+  route b -> a via 1, 2
+}
+)");
+  // The number says which line was meant, so the message names it as print would.
+  EXPECT_EQ(messages(r), (Ids{
+                             "3 lines go from a to b: name the one meant (name = a -> b) and write route name",
+                             "Lines are named, not numbered: name this one (second = a -> b) and write route second",
+                         }));
+  ASSERT_EQ(r.model.views.find("v")->hints.size(), 1u);
+  EXPECT_EQ(std::get<RouteHint>(r.model.views.find("v")->hints[0]).relationship, "back");
+  // What the ends meant when lines were counted, for an edit to name.
+  const auto& refs = r.source_map.unnamed_line_refs;
+  ASSERT_EQ(refs.size(), 2u);
+  EXPECT_EQ(refs[0].line, "a->b");
+  EXPECT_EQ(refs[1].line, "a->b#2");
+}
+
+TEST(RouteByName, ANumberedRouteSaysWhatToWriteForItsLine) {
+  // Each line its own name, as print would give them, and the line's own head as declared.
+  auto r = parse(R"(model { a = person
+  b = person
+  a -> b "pay"
+  a -> b "pay"
+  b <-> a "sync"
+  a -> b "Sends the order confirmation mail" }
+view v {
+  route a -> b #1 via 1, 2
+  route a -> b #2 via 1, 2
+  route a -> b #3 via 1, 2
+  route a -> b #4 via 1, 2
+}
+)");
+  EXPECT_EQ(messages(r), (Ids{
+                             "Lines are named, not numbered: name this one (pay = a -> b) and write route pay",
+                             "Lines are named, not numbered: name this one (pay2 = a -> b) and write route pay2",
+                             "Lines are named, not numbered: name this one (sync = b <-> a) and write route sync",
+                             "Lines are named, not numbered: name this one (Sends_the_order_confirmation = a -> b) "
+                             "and write route Sends_the_order_confirmation",
+                         }));
 }
 
 TEST(RouteByName, ALineThatIsNotThereIsReported) {
@@ -416,23 +777,26 @@ TEST(RouteByName, ALineThatIsNotThereIsReported) {
   a -> b }
 view v {
   route a -> b #2 via 1, 2
+  route a -> b #1 via 1, 2
   route b -> a via 1, 2
   route nope via 1, 2
 }
 )");
   EXPECT_EQ(messages(r), (Ids{
-                             "There is one line from a to b, so there is no #2",
+                             "One line goes from a to b, so there is no #2: write route a -> b",
+                             "A line is named, not numbered; one line goes from a to b: write route a -> b",
                              "No relationship goes from b to a; there is one from a to b",
                              "No relationship is named \"nope\"; name one (nope = a -> b) or write route a -> b",
                          }));
 }
 
-TEST(RouteByName, ALineNumberCountsFromOneAndIsWhole) {
+TEST(RouteByName, ANumberIsNeverALine) {
   for (const std::string& index : {std::string("#0"), std::string("#1.5"), std::string("#99999999999"), "#" + std::string(400, '9')}) {
     auto r = parse(std::string("model { a = person\n  b = person\n  a -> b }\nview v {\n  route a -> b ") + index +
                    " via 1, 2\n}\n");
     Ids m = messages(r);
-    EXPECT_NE(std::find(m.begin(), m.end(), "A line's number counts from #1"), m.end())
+    EXPECT_NE(std::find(m.begin(), m.end(), "A line is named, not numbered: name it (name = a -> b) and write route name"),
+              m.end())
         << index << ": " << testing::PrintToString(m);
   }
 }
@@ -463,10 +827,36 @@ TEST(RouteByName, ARouteByNameWorksInAOneLineViewBody) {
 
 TEST(RouteByName, ACanvasDragKeepsTheNamesAsWritten) {
   ParseResult parsed = parse(kRoutes);
-  RouteHint moved{"shop.web->shop.api#2", {{1, 2}}, std::nullopt, std::nullopt};
-  auto r = test::ok(update_source(kRoutes, op::ReplaceHint{"v", 1, moved}, &parsed));
+  RouteHint moved{"shop.web->shop.db", {{1, 2}}, std::nullopt, std::nullopt};
+  auto r = test::ok(update_source(kRoutes, op::ReplaceHint{"v", 0, moved}, &parsed));
   EXPECT_TRUE(r.minimal);
-  EXPECT_NE(r.source.find("  route web -> api #2 via 1, 2\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("  route web -> db via 1, 2\n"), std::string::npos) << r.source;
+}
+
+TEST(RouteByName, ACanvasDragOnAnUnnamedLineAmongOthersNamesIt) {
+  ParseResult parsed = parse(kRoutes);
+  RouteHint added{"shop.web->shop.api", {{5, 6}}, std::nullopt, std::nullopt};
+  auto r = test::ok(update_source(kRoutes, op::AddHint{"v", added, std::nullopt}, &parsed));
+  EXPECT_TRUE(r.minimal);
+  EXPECT_TRUE(r.result.diagnostics.empty()) << testing::PrintToString(messages(r.result)) << r.source;
+  EXPECT_NE(r.source.find("    calls = web -> api \"calls\"\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("  route calls via 5, 6\n}"), std::string::npos) << r.source;
+  // The model the edit gives has the ids the text reads back.
+  EXPECT_TRUE(r.model.relationships.contains("calls"));
+  EXPECT_EQ(print(r.result.model), print(r.model));
+}
+
+TEST(RouteByName, ALineAddedBesideARoutedOneNamesTheRoutedLine) {
+  ParseResult parsed = parse(kRoutes);
+  // A second line from web to db: `route web -> db` would name neither, so "reads" takes a name.
+  Relationship added = make_relationship("shop.web->shop.db#2", {"shop.web"}, {"shop.db"});
+  auto r = test::ok(update_source(kRoutes, op::AddRelationship{added}, &parsed));
+  EXPECT_TRUE(r.minimal);
+  EXPECT_TRUE(r.result.diagnostics.empty()) << testing::PrintToString(messages(r.result)) << r.source;
+  EXPECT_NE(r.source.find("    reads = web -> db \"reads\"\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("  route reads via 10, 20\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("  route reads via 70, 80\n"), std::string::npos) << r.source;
+  EXPECT_EQ(print(r.result.model), print(r.model));
 }
 
 TEST(RouteByName, RenamingAnElementRenamesTheEndsAndKeepsTheRoute) {
@@ -475,20 +865,25 @@ TEST(RouteByName, RenamingAnElementRenamesTheEndsAndKeepsTheRoute) {
   ASSERT_TRUE(op);
   auto r = test::ok(update_source(kRoutes, *op, &parsed));
   EXPECT_TRUE(r.minimal);
-  EXPECT_NE(r.source.find("  route store -> api via 10, 20\n"), std::string::npos) << r.source;
-  EXPECT_NE(r.source.find("  route store -> api #2 via 30, 40\n"), std::string::npos) << r.source;
-  EXPECT_NE(r.source.find("  route shop.store -> shop.api #2 via 70, 80\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("  route store -> db via 10, 20\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("  route retries via 30, 40\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("  route shop.store -> shop.db via 70, 80\n"), std::string::npos) << r.source;
   EXPECT_TRUE(r.result.diagnostics.empty()) << testing::PrintToString(messages(r.result));
 }
 
 TEST(RouteByName, ReconnectingALineRoutedByItsEndsNamesItsNewId) {
   ParseResult parsed = parse(kRoutes);
-  auto op = test::ok(editor::reconnect_operation(parsed, "shop.web->shop.api", editor::End::Target,
-                                                Endpoint{"shop.web"}));
+  auto op = test::ok(editor::reconnect_operation(parsed, "shop.web->shop.db", editor::End::Target,
+                                                Endpoint{"shop.api"}));
   ASSERT_TRUE(op);
   auto r = test::ok(update_source(kRoutes, *op, &parsed));
   EXPECT_TRUE(r.result.diagnostics.empty()) << testing::PrintToString(messages(r.result)) << r.source;
   EXPECT_EQ(print(r.result.model), print(r.model));
+  // Now one of three lines from web to api, the line takes a name and its routes write it.
+  EXPECT_TRUE(r.minimal);
+  EXPECT_NE(r.source.find("    reads = web -> api \"reads\"\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("  route reads via 10, 20\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("  route reads via 70, 80\n"), std::string::npos) << r.source;
 }
 
 // ── 5. true and false in inline styles ───────────────────────────────────────────────────────
@@ -800,7 +1195,7 @@ TEST(Cost, ImportedLooksDrawAndPrintInLinearTime) {
   EXPECT_LT(large, 8 * small + 0.01) << small << " s for 400 items, " << large << " s for 1600";
 }
 
-// A route by its ends is found, printed and renumbered by one lookup in an index of the lines:
+// A route by its ends is found, printed and checked by one lookup in an index of the lines:
 // counting the lines for every route grew with routes times lines. Eight times the routes should
 // take about eight times as long; the patch is timed alone, where a quadratic step would show.
 TEST(Cost, RoutesByTheirEndsPatchInLinearTime) {
@@ -809,8 +1204,8 @@ TEST(Cost, RoutesByTheirEndsPatchInLinearTime) {
     for (int i = 0; i < n; ++i) model += "  e" + std::to_string(i) + " = container\n";
     for (int i = 1; i < n; ++i) {
       std::string a = "e" + std::to_string(i - 1), b = "e" + std::to_string(i);
-      model += "  " + a + " -> " + b + "\n  " + a + " -> " + b + "\n";
-      view += "  route " + a + " -> " + b + " #2 via 1, 1\n";
+      model += "  " + a + " -> " + b + "\n  " + b + " -> " + a + "\n";
+      view += "  route " + a + " -> " + b + " via 1, 1\n";
     }
     return model + "}\n" + view + "}\n";
   };
@@ -820,7 +1215,7 @@ TEST(Cost, RoutesByTheirEndsPatchInLinearTime) {
     EXPECT_FALSE(print(r.model).empty());
     double best = 1e9;
     for (int run = 0; run < 3; ++run) {
-      // Deleting a line renumbers the routes by their ends after it, every route looked at once.
+      // Deleting a line checks the routes by their ends after it, every route looked at once.
       auto start = std::chrono::steady_clock::now();
       auto removed = update_source(source, op::RemoveRelationship{"e0->e1"}, &r);
       best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
@@ -922,3 +1317,5 @@ TEST(Cost, RemovingWhatLinesOnLinesHangFromPatchesInLinearTime) {
   // Four times the lines: linear is about 4 times, quadratic about 16.
   EXPECT_LT(large, 10 * small + 0.01) << small << " s for 40, " << large << " s for 160";
 }
+
+}  // namespace consistency_test

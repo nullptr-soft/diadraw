@@ -4,6 +4,8 @@
 
 #include "helpers.hpp"
 
+namespace operations_test {
+
 using namespace dd;
 using namespace dd::test;
 
@@ -402,3 +404,5 @@ TEST(RuleShape, TheMostSpecificRuleGivesTheShape) {
   apply_rule_shape(rules, e);
   EXPECT_EQ(e.shape, std::optional<std::string>("rect"));
 }
+
+}  // namespace operations_test

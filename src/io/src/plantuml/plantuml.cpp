@@ -77,7 +77,7 @@ ImportResult import_plantuml(std::string_view source, const PlantUmlOptions& opt
     }
     std::string type = block.kind == "mindmap" || block.kind == "wbs" ? block.kind : detect_type(pre.lines, pre.libraries);
     ++count(stats, "type:" + type);
-    Ctx ctx{b, pre.lines, pre.libraries, prefix, type, stats, unknown_styles, Direction::Down, std::nullopt, {}, {}, std::nullopt, false, {},
+    Ctx ctx{b, pre.lines, pre.libraries, pre.library_includes, prefix, type, stats, unknown_styles, Direction::Down, std::nullopt, {}, {}, std::nullopt, false, {},
             type == "c4" && pre.c4_dynamic};
     if (type == "c4") parse_c4(ctx);
     else if (type == "activity") parse_activity(ctx);
@@ -86,33 +86,8 @@ ImportResult import_plantuml(std::string_view source, const PlantUmlOptions& opt
     else if (type == "mindmap" || type == "wbs") parse_tree(ctx, type);
     else parse_structural(ctx, type);
 
-    std::set<ElementId, std::less<>> hidden_ids;
-    for (const auto& n : ctx.hidden)
-      if (auto id = b.id(ctx.key(n)); id && !id->empty()) hidden_ids.insert(*id);
-    std::vector<std::string> include;
-    for (const auto& k : ctx.include) {
-      if (std::find(include.begin(), include.end(), k) != include.end()) continue;
-      auto id = b.id(k);
-      if (id && hidden_ids.count(*id)) continue;
-      include.push_back(k);
-    }
-    if (include.empty()) {
-      b.note("Diagram " + std::to_string(index + 1) + " has nothing to show");
-      continue;
-    }
     std::string name = block.name ? *block.name : ctx.title ? *ctx.title : type;
-    ViewInit view;
-    view.algorithm = type == "sequence" ? "sequence" : "layered";
-    view.direction = ctx.direction;
-    view.include = include;
-    for (const auto& h : ctx.hints) {
-      if (const auto* pin = std::get_if<PinHint>(&h))
-        if (!b.model().elements.contains(pin->element) || !b.model().elements.contains(pin->reference)) continue;
-      view.hints.push_back(h);
-    }
-    view.sequence = ctx.sequence;
-    view.autonumber = ctx.autonumber;
-    b.add_view(name, std::move(view));
+    if (!add_view(ctx, name)) b.note("Diagram " + std::to_string(index + 1) + " has nothing to show");
   }
   if (blocks.empty()) b.drop("No PlantUML diagram found");
   ImportResult result = b.result();

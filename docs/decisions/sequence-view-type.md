@@ -4,9 +4,10 @@
   activation, notes, frames with `else` sections, dividers, delays and refs; `view … of login`
   draws them. The steps used to live in the view's `sequence { … }` block, which made a view
   both say what happened and how to draw it, and an interaction could not be drawn twice without
-  copying it. Now the scenario says what happens and the view only how it is drawn: the order of
-  the lifelines (`include` order, then every element the steps name), `exclude`, and
-  `autonumber`. A view of a scenario without `layout` gets `layout sequence`. A scenario no view
+  copying it. Now the scenario says what happens and the view only how it is drawn: which
+  participants it draws (all that the steps name, or what `include` lists), the order of the
+  lifelines (`order`), `exclude`, and `autonumber` (see
+  [`include` picks a scenario view's lifelines, `order` orders them](include-picks-a-scenario-views-lifelines-order-orders-them.md)). A view of a scenario without `layout` gets `layout sequence`. A scenario no view
   draws gets a view of its own, so a document that tells one is never blank. Messages are not
   model relationships, so a reply (`-->`) inside a scenario needs no relationship back.
 - **Its name is an element name.** A scenario shares the elements' namespace, so `view … of login`

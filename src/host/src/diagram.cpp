@@ -82,7 +82,8 @@ std::string format_diagnostic(const dsl::Diagnostic& d) {
 std::optional<io::Format> format_named(std::string_view name) {
   static const std::map<std::string, io::Format, std::less<>> kFormats{
       {"mermaid", io::Format::Mermaid}, {"plantuml", io::Format::PlantUml}, {"structurizr", io::Format::Structurizr},
-      {"drawio", io::Format::Drawio},   {"bpmn", io::Format::Bpmn}};
+      {"drawio", io::Format::Drawio},   {"bpmn", io::Format::Bpmn},
+      {"dmn", io::Format::Dmn},         {"cmmn", io::Format::Cmmn}};
   auto it = kFormats.find(name);
   return it == kFormats.end() ? std::nullopt : std::optional(it->second);
 }
@@ -228,6 +229,7 @@ Analysis analyze_with(std::string_view source, const Resolve& resolve) {
       auto [severity, message] = dsl::fact_problem_message(source, out.parse.model, *at, problem, &in_use);
       add(*at, severity, std::move(message));
     }
+  library::keep_counted_values(out.parse.model, fact_problems);
   // Into the diagnostics, which are sorted by position: once, however many there are.
   if (!added.empty()) {
     auto by_position = [](const dsl::Diagnostic& a, const dsl::Diagnostic& b) { return a.span.from < b.span.from; };
@@ -279,8 +281,8 @@ std::string no_view_message(const Model& model, std::string_view id) {
 
 }  // namespace
 
-Result<LaidOut> layout_view(const Model& model, std::string_view view_id, const LibraryArt& library_art,
-                            bool in_notation) {
+Result<PreparedView> prepare_view(const Model& model, std::string_view view_id, const LibraryArt& library_art,
+                                  bool in_notation) {
   if (!model.views.contains(view_id)) return Error{no_view_message(model, view_id)};
   auto view = resolve_view(model, view_id, kind_bases(library_art.kinds));
   if (!view) return view.error();
@@ -288,9 +290,17 @@ Result<LaidOut> layout_view(const Model& model, std::string_view view_id, const 
   LibraryArt art = notation_art(library_art, view->view.notation);
   draw_in_notation(*view, art);
   Theme theme = theme_for(*view, art.themes);
-  auto geometry = layout(*view, create_measure(theme, art.shapes, art.kinds));
+  Measure measure = create_measure(theme, art.shapes, art.kinds);
+  return PreparedView{std::move(*view), std::move(theme), std::move(measure)};
+}
+
+Result<LaidOut> layout_view(const Model& model, std::string_view view_id, const LibraryArt& library_art,
+                            bool in_notation) {
+  auto prepared = prepare_view(model, view_id, library_art, in_notation);
+  if (!prepared) return prepared.error();
+  auto geometry = layout(prepared->view, prepared->measure);
   if (!geometry) return geometry.error();
-  return LaidOut{std::move(*view), std::move(theme), std::move(*geometry)};
+  return LaidOut{std::move(prepared->view), std::move(prepared->theme), std::move(*geometry)};
 }
 
 Result<RenderedView> render_view(const Model& model, std::string_view view_id, const LibraryArt& library_art) {

@@ -11,6 +11,7 @@
 #include <map>
 #include <numbers>
 #include <set>
+#include <span>
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
@@ -21,13 +22,11 @@
 #include "diadraw/base/text.hpp"
 #include "diadraw/render/svg.hpp"
 
+#include "constants.hpp"
+
 namespace dd {
 
 namespace {
-
-constexpr double kInf = std::numeric_limits<double>::infinity();
-
-Point center(const Box& b) { return {b.x + b.width / 2, b.y + b.height / 2}; }
 
 /// Math.max(...values) / Math.min(...values) over a possibly empty list.
 template <class It, class F>
@@ -52,15 +51,11 @@ Measure default_measure() {
   m.node = [](const Element&) { return kDefaultNodeSize; };
   m.edge_label = [](const Relationship& r, const std::optional<std::string>&) -> std::optional<Size> {
     if (!r.label) return std::nullopt;
-    // Each line of a label written over several is measured alone; the box holds them all.
-    std::size_t widest = 0, lines = 0;
-    const std::string_view label = *r.label;
-    for (std::size_t start = 0; start <= label.size(); ++lines) {
-      const std::size_t nl = std::min(label.find('\n', start), label.size());
-      widest = std::max(widest, utf16_length(label.substr(start, nl - start)));
-      start = nl + 1;
-    }
-    return Size{std::max(20.0, static_cast<double>(widest) * 7), 16.0 * static_cast<double>(lines)};
+    // Each line of a label written over several is measured alone, in the default theme's small
+    // type as create_measure measures it; the box holds them all.
+    static const double size = default_theme().small_font_size;
+    const TextLines label = text_lines(*r.label, Face::Inter);
+    return Size{std::max(20.0, std::ceil(label.widest_ems * size + 8)), 16.0 * static_cast<double>(label.count)};
   };
   return m;
 }
@@ -1008,11 +1003,78 @@ bool placed(const Box& el, const Box& ref, Placement placement) {
 
 }  // namespace
 
+FlowDirections::FlowDirections(const LayoutGraph& graph, const std::vector<LayoutHint>& hints)
+    : view_(graph.options.direction) {
+  // Only the layered engine flows a container its own way (graph_layout's other engines).
+  const std::string& algorithm = graph.options.algorithm;
+  if (is_layout_algorithm(algorithm) && algorithm != "layered") return;
+  for (const auto& h : hints)
+    if (const auto* d = std::get_if<DirectionHint>(&h)) own_[d->element] = d->direction;  // the last one wins
+  if (own_.empty()) return;  // most views: every level flows the view's way
+  parent_.reserve(graph.nodes.size());
+  for (const auto& v : graph.nodes)
+    if (v.parent) parent_.emplace(v.id, *v.parent);
+}
+
+const std::string_view* FlowDirections::parent_of(std::string_view id) const {
+  auto it = parent_.find(id);
+  return it == parent_.end() ? nullptr : &it->second;
+}
+
+Direction FlowDirections::inside(std::string_view container) const {
+  if (own_.empty()) return view_;
+  // A loop of parents cannot happen: the graph's containers are the model's tree. The bound is
+  // there all the same, so a malformed graph cannot hang the walk.
+  std::size_t steps = parent_.size() + 1;
+  for (const std::string_view* at = &container; at && steps-- > 0; at = parent_of(*at))
+    if (auto own = own_.find(*at); own != own_.end()) return own->second;
+  return view_;
+}
+
+Direction FlowDirections::around(std::string_view element) const {
+  if (own_.empty()) return view_;
+  const std::string_view* parent = parent_of(element);
+  return parent ? inside(*parent) : view_;
+}
+
+Direction FlowDirections::between(std::string_view a, std::string_view b) const {
+  if (own_.empty()) return view_;
+  std::unordered_set<std::string_view> above_a;
+  std::size_t steps = parent_.size() + 1;
+  for (const std::string_view* at = parent_of(a); at && steps-- > 0; at = parent_of(*at)) above_a.insert(*at);
+  steps = parent_.size() + 1;
+  for (const std::string_view* at = parent_of(b); at && steps-- > 0; at = parent_of(*at))
+    if (above_a.contains(*at)) return inside(*at);
+  return view_;
+}
+
+namespace {
+
+/// Whether the elements' centres go strictly forward across a flow that goes `direction`.
+bool in_order(const Box& before, const Box& after, Direction direction) {
+  const bool across_x = direction == Direction::Down || direction == Direction::Up;
+  return across_x ? center(after).x > center(before).x : center(after).y > center(before).y;
+}
+
+}  // namespace
+
+bool hint_satisfied(const LayoutHint& hint, const OrderedMap<Box>& nodes, const FlowDirections& flow) {
+  const auto* order = std::get_if<OrderHint>(&hint);
+  if (!order) return hint_satisfied(hint, nodes, flow.view());
+  for (std::size_t i = 1; i < order->elements.size(); ++i) {
+    const Box* a = nodes.find(order->elements[i - 1]);
+    const Box* b = nodes.find(order->elements[i]);
+    if (!a || !b || !in_order(*a, *b, flow.between(order->elements[i - 1], order->elements[i]))) return false;
+  }
+  return order->elements.empty() || nodes.find(order->elements.front()) != nullptr;
+}
+
 bool hint_satisfied(const LayoutHint& hint, const OrderedMap<Box>& nodes, Direction direction) {
-  // Routes, sizes, turns and connectors are applied as they are written, never weighed against
-  // the layout.
+  // Routes, sizes, turns, connectors and directions are applied as they are written, never weighed
+  // against the layout.
   if (std::holds_alternative<RouteHint>(hint) || std::holds_alternative<SizeHint>(hint) ||
-      std::holds_alternative<RotateHint>(hint) || std::holds_alternative<ConnectorHint>(hint))
+      std::holds_alternative<RotateHint>(hint) || std::holds_alternative<ConnectorHint>(hint) ||
+      std::holds_alternative<DirectionHint>(hint))
     return true;
   if (const auto* h = std::get_if<PinHint>(&hint)) {
     const Box* el = nodes.find(h->element);
@@ -1167,11 +1229,29 @@ std::vector<Point> simplify(const std::vector<Point>& points) {
 
 namespace {
 
-/// shortest_orthogonal, keeping `margin` clear of the obstacles.
+/// Whether `p` lies strictly inside `b`, off its outline.
+bool strictly_inside(const Box& b, Point p) {
+  return p.x > b.x && p.x < b.x + b.width && p.y > b.y && p.y < b.y + b.height;
+}
+
+/// A box the search keeps `clearance` clear of, in place of the common margin.
+struct EndBlock {
+  Box box;
+  double clearance;
+};
+
+/// The block a search may not cross to keep `clearance` from `b`: one pixel short of the grid line
+/// it runs on, and the bare box for no clearance (crosses_box allows running along its outline).
+Box block_of(const Box& b, double clearance) { return clearance >= 1 ? inflate(b, clearance - 1) : b; }
+
+/// shortest_orthogonal, keeping `margin` clear of the obstacles and each of `ends` its own
+/// clearance.
 std::optional<std::vector<Point>> shortest_orthogonal_by(Point from, Point to, const std::vector<Box>& obstacles,
-                                                         double margin) {
+                                                         double margin, std::span<const EndBlock> ends = {}) {
   std::vector<Box> blocks;
+  blocks.reserve(obstacles.size() + ends.size());
   for (const auto& o : obstacles) blocks.push_back(inflate(o, margin - 1));
+  for (const auto& e : ends) blocks.push_back(block_of(e.box, e.clearance));
   // A goal inside an obstacle cannot be reached (the last step into it would cross it); without
   // this the search walks the whole grid before it gives up. From the goal itself it is found at
   // once, so that is kept.
@@ -1183,6 +1263,13 @@ std::optional<std::vector<Point>> shortest_orthogonal_by(Point from, Point to, c
   std::set<double> ys{from.y, to.y};
   for (const auto& o : obstacles) {
     Box b = inflate(o, margin);
+    xs.insert(b.x);
+    xs.insert(b.x + b.width);
+    ys.insert(b.y);
+    ys.insert(b.y + b.height);
+  }
+  for (const auto& e : ends) {
+    Box b = inflate(e.box, e.clearance);
     xs.insert(b.x);
     xs.insert(b.x + b.width);
     ys.insert(b.y);
@@ -1260,8 +1347,13 @@ std::vector<Point> route_edge(const Box& source, const Box& target, const std::v
   return route_edge(source, target, obstacles, std::nullopt, std::nullopt);
 }
 
-std::vector<Point> route_edge(const Box& source, const Box& target, const std::vector<Box>& obstacles,
-                              std::optional<PortSide> source_side, std::optional<PortSide> target_side) {
+namespace {
+
+/// route_edge; `keep_ends` false routes as if the line's own boxes were not in its way (a caller
+/// that has put them among the obstacles already).
+std::vector<Point> route_between(const Box& source, const Box& target, const std::vector<Box>& obstacles,
+                                 std::optional<PortSide> source_side, std::optional<PortSide> target_side,
+                                 bool keep_ends) {
   auto to_side = [](PortSide p) {
     return p == PortSide::North ? Side::North : p == PortSide::South ? Side::South : p == PortSide::East ? Side::East : Side::West;
   };
@@ -1273,49 +1365,86 @@ std::vector<Point> route_edge(const Box& source, const Box& target, const std::v
   // A line held to a side (a port's) where shapes stand closer than the margin, so that a stub of
   // its falls in another shape's margin, also tries narrower ones, each at a bend's cost, rather
   // than going a long way round or straight through them. Any other line keeps the full margin.
+  const Box source_margin = inflate(source, kRouteMargin - 1), target_margin = inflate(target, kRouteMargin - 1);
   auto boxed_in = [&] {
     for (Side s : ss)
       for (Side t : ts)
-        for (Point p : {stub(port_of(source, s), s), stub(port_of(target, t), t)})
-          for (const auto& o : obstacles) {
-            const Box block = inflate(o, kRouteMargin - 1);
-            if (p.x > block.x && p.x < block.x + block.width && p.y > block.y && p.y < block.y + block.height)
-              return true;
-          }
+        for (Point p : {stub(port_of(source, s), s), stub(port_of(target, t), t)}) {
+          // The other end boxes a stub in as much as any shape does, when the line keeps clear of
+          // it (at the cost of searching the narrower margins too).
+          if (keep_ends && (strictly_inside(source_margin, p) || strictly_inside(target_margin, p)))
+            return true;
+          for (const auto& o : obstacles)
+            if (strictly_inside(inflate(o, kRouteMargin - 1), p)) return true;
+        }
     return false;
   };
   const bool narrower = (source_side || target_side) && boxed_in();
   double best_cost = kInf;
-  double penalty = 0;
-  for (double margin : {kRouteMargin, kRouteMargin / 2, kRouteMargin / 4}) {
-    for (Side s : ss) {
-      for (Side t : ts) {
-        Point a = port_of(source, s);
-        Point b = port_of(target, t);
-        // No path beats its length and the bends its sides force; one that cannot beat the best
-        // is not searched.
-        if (std::fabs(a.x - b.x) + std::fabs(a.y - b.y) + kBendCost * min_bends(a, b) + penalty >= best_cost)
-          continue;
-        auto middle = shortest_orthogonal_by(stub(a, s, margin), stub(b, t, margin), obstacles, margin);
-        if (!middle) continue;
-        std::vector<Point> joined{a};
-        joined.insert(joined.end(), middle->begin(), middle->end());
-        joined.push_back(b);
-        auto path = simplify(joined);
-        const double cost = path_cost(path) + penalty;
-        if (cost < best_cost) {
-          best_cost = cost;
-          best = std::move(path);
+  // The line's own ends are in its way too: without them it could run through the target to a
+  // port on its far side, or out of the source's back. Each end keeps the widest clearance up to
+  // the margin that leaves the other end's stub outside it; an end that holds the stub (the boxes
+  // overlap, or one holds the other) is no obstacle. Only a line with no way round its ends at
+  // all, through every pair of sides, is routed as if they were not there.
+  auto search = [&](bool keep_ends_clear, bool last_resort) {
+    double penalty = 0;
+    for (double margin : {kRouteMargin, kRouteMargin / 2, kRouteMargin / 4}) {
+      for (Side s : ss) {
+        for (Side t : ts) {
+          Point a = port_of(source, s);
+          Point b = port_of(target, t);
+          // No path beats its length and the bends its sides force; one that cannot beat the best
+          // is not searched.
+          if (std::fabs(a.x - b.x) + std::fabs(a.y - b.y) + kBendCost * min_bends(a, b) + penalty >= best_cost)
+            continue;
+          const Point from = stub(a, s, margin), to = stub(b, t, margin);
+          std::array<EndBlock, 2> ends{};
+          std::size_t n = 0;
+          auto keep_clear = [&](const Box& end, Point other_stub) {
+            for (double c : {margin, margin / 2, margin / 4, 0.0})
+              if (!strictly_inside(block_of(end, c), other_stub)) {
+                ends[n++] = {end, c};
+                return;
+              }
+          };
+          if (keep_ends_clear) {
+            keep_clear(source, to);
+            keep_clear(target, from);
+            // A pair whose stub lies in the other end can only cross it: it is left to the search
+            // without the ends, so that it does not beat a pair that keeps both clear.
+            if (n < 2) continue;
+          }
+          auto middle = shortest_orthogonal_by(from, to, obstacles, margin, std::span(ends.data(), n));
+          if (!middle) continue;
+          std::vector<Point> joined{a};
+          joined.insert(joined.end(), middle->begin(), middle->end());
+          joined.push_back(b);
+          auto path = simplify(joined);
+          const double cost = path_cost(path) + penalty;
+          if (cost < best_cost) {
+            best_cost = cost;
+            best = std::move(path);
+          }
         }
       }
+      // The search through the ends is a last resort: the full margin only.
+      if (!narrower || last_resort) break;
+      penalty += kBendCost;
     }
-    if (!narrower) break;
-    penalty += kBendCost;
-  }
+  };
+  search(keep_ends, false);
+  if (!best && keep_ends) search(false, true);
   if (best) return *best;
   Point a = port_of(source, ss.front());
   Point b = port_of(target, ts.front());
   return simplify({a, {a.x, b.y}, b});
+}
+
+}  // namespace
+
+std::vector<Point> route_edge(const Box& source, const Box& target, const std::vector<Box>& obstacles,
+                              std::optional<PortSide> source_side, std::optional<PortSide> target_side) {
+  return route_between(source, target, obstacles, source_side, target_side, true);
 }
 
 std::vector<Point> route_line(const LayoutEdge& e, const Box& source, const Box& target,
@@ -1328,7 +1457,7 @@ std::vector<Point> route_line(const LayoutEdge& e, const Box& source, const Box&
   std::vector<Box> around = obstacles;
   around.push_back(source);
   around.push_back(target);
-  return route_edge(source, target, around, source_side, target_side);
+  return route_between(source, target, around, source_side, target_side, false);
 }
 
 Box label_on_route(const std::vector<Point>& points, Size size, const std::vector<Box>& obstacles) {
@@ -2266,19 +2395,11 @@ constexpr double kBoxHeader = 20;
 /// A legend's size without a renderer, which alone knows what it lists.
 constexpr Size kLegendEstimate{160, 120};
 
-/// Rough size without a renderer: 7 px a character, 16 px a line.
+/// Size without a renderer: each line in Inter at the default theme's size, 16 px a line.
 Size estimate(const Decoration& d) {
-  std::string_view text = d.text ? std::string_view(*d.text) : std::string_view();
-  double widest = 0, lines = 1, current = 0;
-  for (char c : text) {
-    if (c == '\n') {
-      ++lines;
-      current = 0;
-    } else if ((static_cast<unsigned char>(c) & 0xC0) != 0x80) {
-      widest = std::max(widest, ++current);
-    }
-  }
-  return {std::max(40.0, widest * 7 + 24), lines * 16 + 16};
+  static const double size = default_theme().font_size;
+  const TextLines text = text_lines(d.text ? std::string_view(*d.text) : std::string_view(), Face::Inter);
+  return {std::max(40.0, std::ceil(text.widest_ems * size) + 24), static_cast<double>(text.count) * 16 + 16};
 }
 
 }  // namespace
@@ -2591,7 +2712,8 @@ Result<Geometry> layout(const ResolvedView& view, const Measure& measure) {
   return g;
 }
 
-Geometry layout_nodes(const ResolvedView& view, const Measure& measure, const Geometry* previous) {
+Geometry layout_nodes(const ResolvedView& view, const Measure& measure, const Geometry* previous,
+                      LayeredRouting routing) {
   const auto& algorithm = view.view.layout.algorithm;
   Geometry g;
   if (algorithm == "sequence") {
@@ -2686,7 +2808,7 @@ Geometry layout_nodes(const ResolvedView& view, const Measure& measure, const Ge
         at->x = slot.x;
         at->y = slot.y;
       }
-    g = graph_layout(graph, hints, previous);
+    g = graph_layout(graph, hints, previous, routing);
     for (const auto& [id, size] : unturned) {
       const Box* slot = g.nodes.find(id);
       if (!slot) continue;

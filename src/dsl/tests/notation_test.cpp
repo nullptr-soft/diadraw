@@ -24,6 +24,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace notation_test {
+
 using namespace dd;
 using namespace dd::dsl;
 using dd::test::theme_node;
@@ -1090,3 +1092,5 @@ TEST(Classifiers, EditorsOfferTheClause) {
   EXPECT_TRUE(has(items, "classifier")) << testing::PrintToString(items);
   EXPECT_FALSE(has(items, "tech"));
 }
+
+}  // namespace notation_test

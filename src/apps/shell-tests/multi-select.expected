@@ -30,8 +30,8 @@ model {
 view main {
   include *
   layout layered direction down
-  pin user at 84, 72
-  pin db at 183, 80
+  pin user at 78, 72
+  pin db at 176, 80
 }
 --- status
 

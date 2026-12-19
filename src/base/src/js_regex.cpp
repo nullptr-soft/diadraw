@@ -1,6 +1,10 @@
 #include "diadraw/base/js_regex.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bitset>
+#include <cstdlib>
+#include <span>
 #include <stdexcept>
 
 #include "diadraw/base/text.hpp"
@@ -33,6 +37,32 @@ std::uint32_t lookup(const std::uint32_t (&table)[N][2], std::uint32_t cp) {
     else return table[mid][1];
   }
   return cp;
+}
+
+/// The code point at byte `i` of the input, advancing `i` past it, as next_code_point decodes it;
+/// but a truncated, overlong or otherwise malformed sequence is one byte of U+FFFD, so a match
+/// never ends past its input and a stray lead byte does not swallow the bytes after it.
+std::uint32_t decode(std::string_view s, std::size_t& i) {
+  const auto c = static_cast<unsigned char>(s[i]);
+  if (c < 0x80) {
+    ++i;
+    return c;
+  }
+  // F8..FF never start a sequence (RFC 3629).
+  const std::size_t len = c >= 0xF8 ? 0 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 0;
+  bool ok = len != 0 && i + len <= s.size();
+  for (std::size_t k = 1; ok && k < len; ++k) ok = (static_cast<unsigned char>(s[i + k]) & 0xC0) == 0x80;
+  if (ok) {
+    std::size_t j = i;
+    const std::uint32_t cp = next_code_point(s, j);
+    constexpr std::uint32_t kLeast[] = {0, 0, 0x80, 0x800, 0x10000};
+    if (cp >= kLeast[len] && cp <= 0x10FFFF && (cp < 0xD800 || cp > 0xDFFF)) {
+      i = j;
+      return cp;
+    }
+  }
+  ++i;
+  return 0xFFFD;
 }
 
 bool is_line_terminator(std::uint32_t cp) { return cp == '\n' || cp == '\r' || cp == 0x2028 || cp == 0x2029; }
@@ -118,19 +148,59 @@ struct Regex::Node {
   int min = 0, max = -1;
   /// Capture groups inside this node (for resetting them on each repetition).
   int first_group = 0, end_group = 0;
+  /// A repeat whose atom is a set of alternatives that each match a fixed run of characters, like
+  /// `(?:[^"\\]|\\.)*` or `(a|b)*`: the matcher loops over it instead of recursing per iteration.
+  bool runs = false;
+  /// For a one-character node (Char, Any, Class): which ASCII characters it matches, flags
+  /// included, so the matcher looks ASCII up instead of walking the class (set by prepare()).
+  std::array<std::uint64_t, 2> ascii{};
   std::vector<ClassItem> items;
   std::vector<Node> children;
+  /// For an Alt: the bytes each alternative can start with, every byte for one that can match the
+  /// empty string; empty when no alternative can be skipped by its first byte (set by prepare()).
+  std::vector<std::bitset<256>> starts;
 };
 
 struct Program {
   Regex::Node root;
   int groups = 1;
   bool icase = false, multiline = false, dotall = false, unicode = false;
+  /// The bytes a match can start with, when no match can be empty: exec skips other positions
+  /// without running the matcher. Every byte from 0x80 up is in it when any non-ASCII can start one.
+  std::bitset<256> first;
+  bool any_start = true;
+  /// ASCII text every match contains (compared ignoring case under the `i` flag): exec gives up
+  /// at once when the input does not hold it.
+  std::string required;
 };
 
 namespace {
 
 using Node = Regex::Node;
+
+bool is_single(const Node& n) { return n.kind == Kind::Char || n.kind == Kind::Any || n.kind == Kind::Class; }
+
+/// A non-empty run of single characters: `a`, `[^"]`, `\\.`.
+bool is_run(const Node& n) {
+  return is_single(n) ||
+         (n.kind == Kind::Seq && !n.children.empty() && std::ranges::all_of(n.children, is_single));
+}
+
+/// The alternatives of a repeated atom, when each is a run and no capture sits inside them (a
+/// capture around them all is fine); empty when the atom has another shape.
+std::span<const Node> run_alternatives(const Node& atom) {
+  const Node* n = &atom;
+  if (n->kind == Kind::Group) n = &n->children[0];
+  if (n->kind == Kind::Alt)
+    return std::ranges::all_of(n->children, is_run) ? std::span<const Node>(n->children) : std::span<const Node>();
+  return is_run(*n) ? std::span<const Node>(n, 1) : std::span<const Node>();
+}
+
+/// The alternatives of an atom the parser already found to be runs (Node::runs).
+std::span<const Node> known_run_alternatives(const Node& atom) {
+  const Node& n = atom.kind == Kind::Group ? atom.children[0] : atom;
+  return n.kind == Kind::Alt ? std::span<const Node>(n.children) : std::span<const Node>(&n, 1);
+}
 
 class Parser {
  public:
@@ -157,7 +227,7 @@ class Parser {
   }
   bool at_end() const { return pos_ >= p_.size(); }
   char peek(std::size_t k = 0) const { return pos_ + k < p_.size() ? p_[pos_ + k] : '\0'; }
-  std::uint32_t next_cp() { return next_code_point(p_, pos_); }
+  std::uint32_t next_cp() { return decode(p_, pos_); }
 
   Node alternation() {
     int first = prog_.groups;
@@ -243,6 +313,7 @@ class Parser {
       }
       r.first_group = first;
       r.end_group = prog_.groups;
+      r.runs = !is_single(atom_node) && !run_alternatives(atom_node).empty();
       r.children.push_back(std::move(atom_node));
       atom_node = std::move(r);
     }
@@ -543,6 +614,198 @@ std::uint32_t canonical(std::uint32_t cp, bool unicode) {
   return cp >= 0x80 && u < 0x80 ? cp : u;
 }
 
+/// Whether a one-character node matches `cp`.
+bool single_matches(const Program& p, const Node& n, std::uint32_t cp) {
+  switch (n.kind) {
+    case Kind::Char: return p.icase ? canonical(cp, p.unicode) == canonical(n.cp, p.unicode) : cp == n.cp;
+    case Kind::Any: return p.dotall || !is_line_terminator(cp);
+    case Kind::Class: {
+      auto in = [&](std::uint32_t c) {
+        for (const auto& item : n.items)
+          if (item_matches(item, c)) return true;
+        return false;
+      };
+      bool hit = in(cp);
+      if (!hit && p.icase) {
+        std::uint32_t l = to_lower(cp), u = to_upper(cp);
+        hit = (l != cp && in(l)) || (u != cp && in(u));
+      }
+      return hit != n.negated;
+    }
+    default: return false;
+  }
+}
+
+/// Adds to `set` the first bytes of what `n` can match, and says whether it can match the empty
+/// string (then what follows it can start the match too). Non-ASCII is counted as every byte from
+/// 0x80 up: exec's byte skip relies on the set holding all of those bytes or none of them, so a
+/// sharper set must never hold continuation bytes (0x80 to 0xBF) without the lead bytes.
+/// Needs prepare() to have filled Node::ascii in `n` (an unfilled node would give too few bytes).
+bool add_first_bytes(const Program& p, const Node& n, std::bitset<256>& set) {
+  static const std::bitset<256> kHigh = std::bitset<256>().set() << 0x80;
+  auto high = [&] { set |= kHigh; };
+  // The ASCII bytes a one-character node starts with, from Node::ascii (prepare() runs first).
+  auto ascii = [&] { set |= std::bitset<256>(n.ascii[1]) << 64 | std::bitset<256>(n.ascii[0]); };
+  switch (n.kind) {
+    case Kind::Empty:
+    case Kind::Begin:
+    case Kind::End:
+    case Kind::WordB:
+    case Kind::NotWordB:
+    case Kind::Look: return true;
+    case Kind::Backref: set.set(); return true;
+    case Kind::Char:
+      // An ASCII character matches itself and, under `i`, its other case; without `u` no
+      // non-ASCII character folds to ASCII, with `u` some do (`k` and the Kelvin sign).
+      ascii();
+      if (n.cp >= 0x80 || (p.icase && p.unicode)) high();
+      return false;
+    case Kind::Any:
+    case Kind::Class:
+      ascii();
+      high();
+      return false;
+    case Kind::Seq:
+      for (const auto& c : n.children)
+        if (!add_first_bytes(p, c, set)) return false;
+      return true;
+    case Kind::Alt: {
+      bool empty = false;
+      for (const auto& c : n.children) empty = add_first_bytes(p, c, set) || empty;
+      return empty;
+    }
+    case Kind::Group: return add_first_bytes(p, n.children[0], set);
+    case Kind::Repeat: return add_first_bytes(p, n.children[0], set) || n.min == 0;
+  }
+  return true;
+}
+
+using Ascii = std::bitset<128>;
+
+/// The ASCII characters `item` matches.
+Ascii item_ascii(const ClassItem& item) {
+  auto range = [](std::uint32_t lo, std::uint32_t hi) {
+    if (lo > hi || lo >= 0x80) return Ascii();
+    hi = std::min<std::uint32_t>(hi, 0x7F);
+    return (Ascii().set() >> (0x7F - hi)) & (Ascii().set() << lo);
+  };
+  // The ASCII part of the named classes (prepare() checks them against item_matches in debug builds).
+  const Ascii digit = range('0', '9');
+  const Ascii letter = range('A', 'Z') | range('a', 'z');
+  switch (item.type) {
+    case ClassItem::Range: return range(item.lo, item.hi);
+    case ClassItem::Word: return letter | digit | range('_', '_');
+    case ClassItem::NotWord: return ~(letter | digit | range('_', '_'));
+    case ClassItem::Digit:
+    case ClassItem::Number: return digit;
+    case ClassItem::NotDigit:
+    case ClassItem::NotNumber: return ~digit;
+    case ClassItem::Space: return range('\t', '\r') | range(' ', ' ');
+    case ClassItem::NotSpace: return ~(range('\t', '\r') | range(' ', ' '));
+    case ClassItem::Letter: return letter;
+    case ClassItem::NotLetter: return ~letter;
+  }
+  return {};
+}
+
+/// The ASCII characters a one-character node matches: single_matches() for each of them, without
+/// calling it 128 times.
+Ascii ascii_matches(const Program& p, const Node& n) {
+  Ascii a;
+  // A letter's other case is 0x20 away.
+  static const Ascii kUpper = (Ascii().set() >> (0x7F - 'Z')) & (Ascii().set() << 'A');
+  auto both_cases = [](Ascii& set) { set |= (set & kUpper) << 0x20 | (set & kUpper << 0x20) >> 0x20; };
+  switch (n.kind) {
+    case Kind::Char:
+      if (n.cp < 0x80) {
+        a.set(n.cp);
+        if (p.icase) both_cases(a);
+      } else if (p.icase && p.unicode) {
+        // Some non-ASCII characters fold to ASCII under `iu` (the Kelvin sign to `k`).
+        for (std::uint32_t b = 0; b < 0x80; ++b) a[b] = single_matches(p, n, b);
+      }
+      return a;
+    case Kind::Any:
+      a.set();
+      if (!p.dotall) a.reset('\n').reset('\r');
+      return a;
+    case Kind::Class:
+      for (const auto& item : n.items) a |= item_ascii(item);
+      // Under `i` an ASCII character also matches through its other case, which is ASCII too.
+      if (p.icase) both_cases(a);
+      return n.negated ? ~a : a;
+    default: return a;
+  }
+}
+
+/// Fills Node::ascii for every one-character node and Node::starts for every Alt in `n`.
+void prepare(const Program& p, Node& n) {
+  for (auto& c : n.children) prepare(p, c);
+  switch (n.kind) {
+    case Kind::Char:
+    case Kind::Any:
+    case Kind::Class: {
+      const Ascii a = ascii_matches(p, n);
+      n.ascii[0] = (a & Ascii(~std::uint64_t{0})).to_ullong();
+      n.ascii[1] = (a >> 64).to_ullong();
+#ifndef NDEBUG
+      // The table is a second copy of single_matches()'s rules for ASCII: debug builds, the tests
+      // included, check that the two agree on every pattern they compile.
+      for (std::uint32_t b = 0; b < 0x80; ++b)
+        if (a[b] != single_matches(p, n, b)) std::abort();
+#endif
+      break;
+    }
+    case Kind::Alt: {
+      bool skips = false;
+      n.starts.resize(n.children.size());
+      for (std::size_t i = 0; i < n.children.size(); ++i) {
+        if (add_first_bytes(p, n.children[i], n.starts[i])) n.starts[i].set();
+        skips = skips || !n.starts[i].all();
+      }
+      if (!skips) n.starts = {};
+      break;
+    }
+    default: break;
+  }
+}
+
+/// The longest run of two or more ASCII characters the pattern's top level always matches; "" when
+/// there is none, or when ASCII may match other characters (`k` matches the Kelvin sign under `iu`).
+std::string required_text(const Program& p) {
+  if (p.icase && p.unicode) return {};
+  const std::span<const Node> nodes =
+      p.root.kind == Kind::Seq ? std::span<const Node>(p.root.children) : std::span<const Node>(&p.root, 1);
+  std::string best, run;
+  for (const auto& n : nodes) {
+    if (n.kind == Kind::Char && n.cp < 0x80) {
+      run.push_back(static_cast<char>(n.cp));
+      continue;
+    }
+    if (run.size() > best.size()) best = run;
+    run.clear();
+  }
+  if (run.size() > best.size()) best = run;
+  return best.size() >= 2 ? best : std::string();
+}
+
+bool ascii_equal_ignoring_case(char a, char b) {
+  auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+  return lower(a) == lower(b);
+}
+
+/// Whether `text` holds the program's required text.
+bool holds_required(const Program& p, std::string_view text) {
+  if (p.required.empty()) return true;
+  if (!p.icase) return text.find(p.required) != std::string_view::npos;
+  return !std::ranges::search(text, p.required, ascii_equal_ignoring_case).empty();
+}
+
+/// Whether a match can start at byte `at`.
+bool may_start(const Program& p, std::string_view input, std::size_t at) {
+  return p.any_start || (at < input.size() && p.first[static_cast<unsigned char>(input[at])]);
+}
+
 class Matcher {
  public:
   Matcher(const Program& p, std::string_view s) : p_(p), s_(s), caps_(static_cast<std::size_t>(p.groups), {-1, -1}) {}
@@ -561,44 +824,152 @@ class Matcher {
  private:
   std::uint32_t cp_at(std::size_t pos, std::size_t& len) const {
     std::size_t i = pos;
-    std::uint32_t cp = next_code_point(s_, i);
+    std::uint32_t cp = decode(s_, i);
     len = i - pos;
     return cp;
   }
+  /// The code point that ends at `pos`, as decode() reads the input forwards.
   std::uint32_t cp_before(std::size_t pos) const {
     std::size_t i = pos;
     do --i;
     while (i > 0 && (static_cast<unsigned char>(s_[i]) & 0xC0) == 0x80 && pos - i < 4);
     std::size_t j = i;
-    return next_code_point(s_, j);
+    const std::uint32_t cp = decode(s_, j);
+    return j == pos ? cp : 0xFFFD;
+  }
+  /// Whether byte `pos` is inside a character that decode() reads from an earlier byte.
+  bool inside_char(std::size_t pos) const {
+    if (pos == 0 || pos >= s_.size() || (static_cast<unsigned char>(s_[pos]) & 0xC0) != 0x80) return false;
+    std::size_t i = pos;
+    do --i;
+    while (i > 0 && (static_cast<unsigned char>(s_[i]) & 0xC0) == 0x80 && pos - i < 3);
+    decode(s_, i);
+    return i > pos;
   }
 
   bool single(const Node& n, std::uint32_t cp) const {
-    switch (n.kind) {
-      case Kind::Char:
-        return p_.icase ? canonical(cp, p_.unicode) == canonical(n.cp, p_.unicode) : cp == n.cp;
-      case Kind::Any: return p_.dotall || !is_line_terminator(cp);
-      case Kind::Class: {
-        auto in = [&](std::uint32_t c) {
-          for (const auto& item : n.items)
-            if (item_matches(item, c)) return true;
-          return false;
-        };
-        bool hit = in(cp);
-        if (!hit && p_.icase) {
-          std::uint32_t l = to_lower(cp), u = to_upper(cp);
-          hit = (l != cp && in(l)) || (u != cp && in(u));
-        }
-        return hit != n.negated;
-      }
-      default: return false;
-    }
+    return cp < 0x80 ? ((n.ascii[cp >> 6] >> (cp & 63)) & 1) != 0 : single_matches(p_, n, cp);
   }
-  static bool is_single(const Node& n) { return n.kind == Kind::Char || n.kind == Kind::Any || n.kind == Kind::Class; }
-
   bool seq(const std::vector<Node>& nodes, std::size_t i, std::size_t pos, K k) {
     if (i == nodes.size()) return k(pos);
     return match(nodes[i], pos, [&](std::size_t q) { return seq(nodes, i + 1, q, k); });
+  }
+
+  static constexpr std::size_t kNoMatch = static_cast<std::size_t>(-1);
+
+  /// The end of a run matched at `pos`, or kNoMatch.
+  std::size_t match_run(const Node& run, std::size_t pos) const {
+    auto one = [&](const Node& c) {
+      if (pos >= s_.size()) return false;
+      std::size_t len = 0;
+      if (!single(c, cp_at(pos, len))) return false;
+      pos += len;
+      return true;
+    };
+    if (is_single(run)) return one(run) ? pos : kNoMatch;
+    for (const auto& c : run.children)
+      if (!one(c)) return kNoMatch;
+    return pos;
+  }
+
+  /// A repeat over runs (Node::runs), with the same order of tries as repeat() but its choices kept
+  /// in `frames` rather than on the call stack, so a long input cannot overflow the stack. Frame i
+  /// is the position after i iterations and the next alternative to try from it. No alternative
+  /// matches the empty string, so no iteration is empty.
+  /// Out of line on purpose: inlined into match(), its locals grow every match() frame (152 to 264
+  /// bytes with GCC 13), so the patterns that still recurse would overflow the stack sooner.
+#if defined(_MSC_VER)
+  __declspec(noinline)
+#else
+  __attribute__((noinline))
+#endif
+  bool repeat_runs(const Node& n, std::size_t pos, K k) {
+    const Node& atom = n.children[0];
+    const std::span<const Node> alts = known_run_alternatives(atom);
+    const int capture = atom.kind == Kind::Group ? atom.group : -1;
+    const auto saved = capture >= 0 ? caps_[static_cast<std::size_t>(capture)] : std::pair<std::ptrdiff_t, std::ptrdiff_t>{};
+    struct Frame {
+      std::size_t pos;
+      std::uint32_t alt = 0;  // a handful of alternatives; keeps a frame at 16 bytes
+      bool continued = false;
+    };
+    std::vector<Frame> frames{{pos}};
+    // The continuation after `count` iterations, with the capture set to the last one (or as it was).
+    auto finish = [&](std::size_t count) {
+      if (count < static_cast<std::size_t>(n.min)) return false;
+      if (capture >= 0)
+        caps_[static_cast<std::size_t>(capture)] =
+            count == 0 ? saved
+                       : std::pair{static_cast<std::ptrdiff_t>(frames[count - 1].pos), static_cast<std::ptrdiff_t>(frames[count].pos)};
+      return k(frames[count].pos);
+    };
+    while (!frames.empty()) {
+      const std::size_t count = frames.size() - 1;
+      if (!n.greedy && !frames.back().continued) {
+        frames.back().continued = true;
+        if (finish(count)) return true;
+      }
+      bool pushed = false;
+      if (n.max < 0 || count < static_cast<std::size_t>(n.max)) {
+        while (frames.back().alt < alts.size()) {
+          const std::size_t q = match_run(alts[frames.back().alt++], frames.back().pos);
+          if (q != kNoMatch) {
+            frames.push_back({q});
+            pushed = true;
+            break;
+          }
+        }
+      }
+      if (pushed) continue;
+      if (n.greedy && finish(count)) return true;
+      frames.pop_back();
+    }
+    if (capture >= 0) caps_[static_cast<std::size_t>(capture)] = saved;
+    return false;
+  }
+
+  /// A greedy repeat of one character node: takes as many characters as it can, then gives them
+  /// back one at a time. Each character is decoded once, and the ends of the one-byte characters
+  /// before the first wider one are pos + count, so ASCII text needs no list.
+  /// Out of line for the reason given at repeat_runs().
+#if defined(_MSC_VER)
+  __declspec(noinline)
+#else
+  __attribute__((noinline))
+#endif
+  bool repeat_single_greedy(const Node& n, std::size_t pos, K k) {
+    const Node& child = n.children[0];
+    const std::size_t max = n.max < 0 ? static_cast<std::size_t>(-1) : static_cast<std::size_t>(n.max);
+    const auto min = static_cast<std::size_t>(n.min);
+    std::size_t count = 0, cur = pos, len = 0;
+    bool wide_next = false;
+    while (count < max && cur < s_.size()) {
+      if (!single(child, cp_at(cur, len))) break;
+      if (len != 1) {
+        wide_next = true;
+        break;
+      }
+      ++cur;
+      ++count;
+    }
+    const std::size_t narrow = count;
+    // From the first wide character on, the ends are listed in `wide`.
+    std::vector<std::size_t> wide;
+    if (wide_next) {
+      wide.reserve(64);  // a few growths for long runs, not the input's length on every try
+      cur += len;
+      ++count;
+      wide.push_back(cur);
+      while (count < max && cur < s_.size() && single(child, cp_at(cur, len))) {
+        cur += len;
+        ++count;
+        wide.push_back(cur);
+      }
+    }
+    if (count < min) return false;
+    for (std::size_t c = count + 1; c-- > min;)
+      if (k(c <= narrow ? pos + c : wide[c - narrow - 1])) return true;
+    return false;
   }
 
   bool repeat(const Node& n, int count, std::size_t pos, K k) {
@@ -633,10 +1004,14 @@ class Matcher {
         return single(n, cp) && k(pos + len);
       }
       case Kind::Seq: return seq(n.children, 0, pos, k);
-      case Kind::Alt:
-        for (const auto& c : n.children)
-          if (match(c, pos, k)) return true;
+      case Kind::Alt: {
+        // An alternative that cannot start with the next byte is not tried.
+        const bool skip = !n.starts.empty() && pos < s_.size();
+        const std::size_t byte = skip ? static_cast<unsigned char>(s_[pos]) : 0U;
+        for (std::size_t i = 0; i < n.children.size(); ++i)
+          if ((!skip || n.starts[i][byte]) && match(n.children[i], pos, k)) return true;
         return false;
+      }
       case Kind::Group: {
         if (n.group < 0) return match(n.children[0], pos, k);
         auto g = static_cast<std::size_t>(n.group);
@@ -652,19 +1027,7 @@ class Matcher {
         const Node& child = n.children[0];
         if (is_single(child)) {
           // One character at a time: iterate instead of recursing.
-          if (n.greedy) {
-            std::vector<std::size_t> at{pos};
-            std::size_t cur = pos;
-            while ((n.max < 0 || static_cast<int>(at.size()) - 1 < n.max) && cur < s_.size()) {
-              std::size_t len = 0;
-              if (!single(child, cp_at(cur, len))) break;
-              cur += len;
-              at.push_back(cur);
-            }
-            for (auto c = static_cast<int>(at.size()) - 1; c >= n.min; --c)
-              if (k(at[static_cast<std::size_t>(c)])) return true;
-            return false;
-          }
+          if (n.greedy) return repeat_single_greedy(n, pos, k);
           std::size_t cur = pos;
           for (int c = 0;; ++c) {
             if (c >= n.min && k(cur)) return true;
@@ -674,6 +1037,7 @@ class Matcher {
             cur += len;
           }
         }
+        if (n.runs) return repeat_runs(n, pos, k);
         return repeat(n, 0, pos, k);
       }
       case Kind::Begin:
@@ -694,7 +1058,7 @@ class Matcher {
         bool found = false;
         if (n.behind) {
           for (std::size_t j = pos + 1; j-- > 0;) {
-            if (j < s_.size() && (static_cast<unsigned char>(s_[j]) & 0xC0) == 0x80) continue;
+            if (inside_char(j)) continue;
             if (match(n.children[0], j, [&](std::size_t q) { return q == pos; })) {
               found = true;
               break;
@@ -726,8 +1090,8 @@ class Matcher {
         std::size_t i = 0, j = pos;
         while (i < ref.size()) {
           if (j >= s_.size()) return false;
-          std::uint32_t a = next_code_point(ref, i);
-          std::uint32_t b = next_code_point(s_, j);
+          std::uint32_t a = decode(ref, i);
+          std::uint32_t b = decode(s_, j);
           if (canonical(a, p_.unicode) != canonical(b, p_.unicode)) return false;
         }
         return k(j);
@@ -743,7 +1107,7 @@ class Matcher {
 
 std::size_t advance(std::string_view s, std::size_t i) {
   if (i >= s.size()) return i + 1;
-  next_code_point(s, i);
+  decode(s, i);
   return i;
 }
 
@@ -768,6 +1132,9 @@ Regex::Regex(std::string_view pattern, std::string_view flags) : program_(std::m
   }
   Parser parser(pattern, *program_);
   program_->root = parser.parse();
+  prepare(*program_, program_->root);
+  program_->any_start = add_first_bytes(*program_, program_->root, program_->first);
+  program_->required = required_text(*program_);
 }
 Regex::~Regex() = default;
 Regex::Regex(Regex&&) noexcept = default;
@@ -776,7 +1143,9 @@ Regex& Regex::operator=(Regex&&) noexcept = default;
 std::size_t Regex::group_count() const { return static_cast<std::size_t>(program_->groups) - 1; }
 
 std::optional<Match> Regex::match_at(std::string_view input, std::size_t at) const {
-  if (at > input.size()) return std::nullopt;
+  // Only the start byte: the matcher fails at one position in a few steps, while a search for the
+  // required text would read the rest of the input on every call (quadratic for split()).
+  if (at > input.size() || !may_start(*program_, input, at)) return std::nullopt;
   Matcher m(*program_, input);
   std::size_t end = 0;
   if (!m.run(at, end)) return std::nullopt;
@@ -788,11 +1157,25 @@ std::optional<Match> Regex::match_at(std::string_view input, std::size_t at) con
 }
 
 std::optional<Match> Regex::exec(std::string_view input, std::size_t from) const {
-  Matcher m(*program_, input);
-  const bool anchored = program_->root.kind == Kind::Begin ||
-                        (program_->root.kind == Kind::Seq && !program_->root.children.empty() &&
-                         program_->root.children[0].kind == Kind::Begin);
-  for (std::size_t start = from; start <= input.size(); start = advance(input, start)) {
+  const Program& p = *program_;
+  if (from > input.size()) return std::nullopt;
+  const bool anchored = p.root.kind == Kind::Begin ||
+                        (p.root.kind == Kind::Seq && !p.root.children.empty() && p.root.children[0].kind == Kind::Begin);
+  const bool once = anchored && !p.multiline;
+  // The next position a match can start at. The start bytes hold every byte from 0x80 up or none
+  // of them, so stepping over the others byte by byte stops only where decode() would.
+  auto candidate = [&](std::size_t at) {
+    if (!p.any_start)
+      while (at < input.size() && !p.first[static_cast<unsigned char>(input[at])]) ++at;
+    return at;
+  };
+  // An anchored pattern tries `from` alone. No match can be empty when the start bytes are known,
+  // so none starts at the end.
+  std::size_t start = once ? from : candidate(from);
+  if (!may_start(p, input, start)) return std::nullopt;
+  if (!holds_required(p, input.substr(start))) return std::nullopt;
+  Matcher m(p, input);
+  while (start <= input.size()) {
     std::size_t end = 0;
     if (m.run(start, end)) {
       Match out;
@@ -801,7 +1184,9 @@ std::optional<Match> Regex::exec(std::string_view input, std::size_t from) const
       out.groups_[0] = {static_cast<std::ptrdiff_t>(start), static_cast<std::ptrdiff_t>(end)};
       return out;
     }
-    if (anchored && !program_->multiline) break;
+    if (once) break;
+    start = candidate(advance(input, start));
+    if (!p.any_start && start >= input.size()) break;
   }
   return std::nullopt;
 }
@@ -890,6 +1275,11 @@ std::vector<std::optional<std::string>> Regex::split_with_groups(std::string_vie
   std::vector<std::optional<std::string>> out;
   if (input.empty()) {
     if (!match_at(input, 0)) out.emplace_back("");
+    return out;
+  }
+  // No match anywhere: the whole input, after one search for the required text.
+  if (!holds_required(*program_, input)) {
+    out.emplace_back(std::string(input));
     return out;
   }
   std::size_t p = 0, q = 0;

@@ -83,8 +83,8 @@ void add_c4_type(Element& element, const KindArt* kind) {
 std::string c4_extras(const Element& element, std::string_view notation, const Box& b, const Theme& t) {
   if (notation != "c4:node") return {};
   const Fact* instances = find_fact(element.facts, "instances");
-  if (!instances || instances->values.empty() || instances->values.front().empty()) return {};
-  const std::string& count = instances->values.front();
+  if (!instances || instances->values.empty() || instances->values.back().empty()) return {};
+  const std::string& count = instances->values.back();
   // `3` is drawn `x3`; a count written with its own `x` keeps it.
   const std::string drawn = count.front() == 'x' || count.front() == 'X' ? count : "x" + count;
   // In the bottom right corner, which a boundary's name and a box's label leave free.

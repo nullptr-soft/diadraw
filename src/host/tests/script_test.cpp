@@ -8,6 +8,8 @@
 #include "diadraw/canvas/script.hpp"
 #include "host/document.hpp"
 
+namespace script_test {
+
 using namespace dd;
 using namespace dd::canvas;
 using dd::host::Document;
@@ -104,6 +106,21 @@ class RecordingShell final : public CanvasScriptShell {
   void place_caret(int line, int column) override {
     calls.push_back("caret " + std::to_string(line) + " " + std::to_string(column));
   }
+  bool type_keys(const std::string& text) override {
+    calls.push_back("keys [" + text + "]");
+    return true;
+  }
+  bool press_text_key(const std::string& key) override {
+    calls.push_back("key " + key);
+    return key == "down";
+  }
+  CompletionList completions() override {
+    if (!completing) return {};
+    CompletionList list{{}, 1};
+    for (int i = 0; i < 10; ++i) list.labels.push_back("k" + std::to_string(i));
+    return list;
+  }
+  bool completing = false;
   std::vector<FoldMarker> folds() override { return {{1, false}, {7, true}}; }
   bool toggle_fold(int line) override { return line == 1; }
 
@@ -196,6 +213,23 @@ TEST(Script, WritesWhatObservingStepsSeeBeforeTheirLine) {
             "panels: properties\nok   panels\n");
 }
 
+TEST(Script, TypesKeysAndShowsTheCompletionList) {
+  RecordingShell shell;
+  std::string log = run_script(shell, "keys \\s\\suser ->\\s\ntext-key down\ntext-key f13\ncompletions\n");
+  EXPECT_EQ(shell.calls, (std::vector<std::string>{"keys [  user -> ]", "key down", "key f13"}));
+  EXPECT_EQ(log.substr(0, log.find("--- text")),
+            "ok   keys \\s\\suser ->\\s\nok   text-key down\nFAIL text-key f13\ncompletions: none\nok   completions\n");
+  shell.completing = true;
+  log = run_script(shell, "completions\n");
+  EXPECT_EQ(log.substr(0, log.find("--- text")), "completions: k0 k1* k2 k3 k4 k5 k6 k7 +2\nok   completions\n");
+}
+
+TEST(Script, TypesABackslashAsKeys) {
+  RecordingShell shell;
+  (void)run_script(shell, "keys a\\\\sb\nkeys c\\\n");
+  EXPECT_EQ(shell.calls, (std::vector<std::string>{"keys [a\\sb]", "keys [c\\]"}));
+}
+
 TEST(Script, TypesIntoThePanelThatShows) {
   RecordingShell shell;
   (void)run_script(shell, "set theme dark\n");
@@ -285,3 +319,5 @@ TEST(Script, PerformsEachStepBeforeTheNextAndLogsAtTheEnd) {
   EXPECT_EQ(run.finish(), "ok   select shop\nok   drag shop 30 0\nFAIL nonsense\n--- text\n" + shell.text() +
                               "--- status\n\n");
 }
+
+}  // namespace script_test

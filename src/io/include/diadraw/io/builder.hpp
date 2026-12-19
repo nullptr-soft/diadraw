@@ -54,6 +54,13 @@ struct ImportResult {
   ImportReport report;
 };
 
+/// An importer's counts for ImportReport::stats, in the order each key is first counted.
+struct ImportStats {
+  std::vector<std::pair<std::string, double>> counts;
+  /// The count for key, added at zero the first time.
+  double& operator[](std::string_view key);
+};
+
 Json to_json(const ImportReport& report);
 Json to_json(const ImportResult& result);
 

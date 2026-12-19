@@ -17,6 +17,8 @@
 #include "diadraw/model/json.hpp"
 #include "helpers.hpp"
 
+namespace lines_on_lines_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -533,3 +535,30 @@ TEST(LinesOnLines, ABatchThatPutsALineOnALineAndRemovesItKeepsTheText) {
   EXPECT_TRUE(update.minimal) << update.source;
   EXPECT_TRUE(test::contains(update.source, "// Kept.")) << update.source;
 }
+
+// `on` an element and `on` a line, written together: the last one that attaches counts, and the
+// element is attached to that one alone.
+TEST(LinesOnLines, TheLastOnThatAttachesCountsWhetherItNamesAnElementOrALine) {
+  auto with = [](const std::string& on) {
+    std::string source = kSource;
+    source.replace(source.find("on enrol"), 8, on);
+    return parse(source);
+  };
+  const ParseResult to_line = with("on student on enrol");
+  const Element& a = *to_line.model.elements.find("enrolment");
+  EXPECT_FALSE(a.on);
+  EXPECT_EQ(a.on_relationship, std::optional<std::string>("enrol"));
+  const ParseResult to_element = with("on enrol on student");
+  const Element& b = *to_element.model.elements.find("enrolment");
+  EXPECT_EQ(b.on, std::optional<std::string>("student"));
+  EXPECT_FALSE(b.on_relationship);
+  // A later one that attaches to nothing keeps the one above.
+  const ParseResult kept = with("on enrol on nobody");
+  EXPECT_EQ(kept.model.elements.find("enrolment")->on_relationship, std::optional<std::string>("enrol"));
+  std::vector<std::string> messages;
+  for (const auto& d : kept.diagnostics) messages.push_back(d.message);
+  EXPECT_NE(std::ranges::find(messages, "`on` is already set above; remove one"), messages.end())
+      << testing::PrintToString(messages);
+}
+
+}  // namespace lines_on_lines_test

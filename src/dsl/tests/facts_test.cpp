@@ -16,6 +16,8 @@
 #include "diadraw/model/json.hpp"
 #include "helpers.hpp"
 
+namespace facts_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -124,7 +126,7 @@ TEST(Facts, AFactTheKindDoesNotDeclareWarnsWithTheOnesItHas) {
   EXPECT_EQ(w("e = flowy:event interrupting yes"),
             (std::vector<std::string>{"\"interrupting\" is true or false, not yes"}));
   EXPECT_EQ(w("e = flowy:event trigger timer trigger message"),
-            (std::vector<std::string>{"\"trigger\" is written more than once: the first one counts"}));
+            (std::vector<std::string>{"\"trigger\" is written more than once: the last one counts"}));
   EXPECT_EQ(w("e = flowy:plain trigger timer"),
             (std::vector<std::string>{"Kind flowy:plain has no fact \"trigger\": it declares none"}));
   EXPECT_EQ(w("a -> a condition approved"),
@@ -152,6 +154,86 @@ TEST(Facts, TheWarningIsAtTheClause) {
     EXPECT_EQ(d.line, 3);
     EXPECT_EQ(d.column, 33) << d.message;
   }
+}
+
+// One rule for every clause that holds one value: a warning at each repeat, and the last value
+// the kind takes counts, which is the one value the model keeps.
+TEST(Facts, AFactWrittenTwiceKeepsTheLastValueTheKindTakes) {
+  const std::string head = "use \"flowy@^1\"\nmodel {\n  a = person\n  ";
+  auto element = [&](const std::string& line) {
+    ParseResult r = parse_flowy(head + line + "\n}\n");
+    return std::pair{warnings(r), r.model.elements.find("e")->facts.front().values};
+  };
+  using Values = std::vector<std::string>;
+  auto [w, v] = element("e = flowy:event trigger timer trigger message");
+  EXPECT_EQ(v, Values{"message"});
+  // A value the kind does not take does not replace the one above it.
+  std::tie(w, v) = element("e = flowy:event trigger timer trigger timr");
+  EXPECT_EQ(w, (Values{"\"trigger\" is none, message or timer, not timr; did you mean timer?",
+                       "\"trigger\" is written more than once: the last one it takes counts"}));
+  EXPECT_EQ(v, Values{"timer"});
+  // With no value it takes, the last one stays, as it would alone.
+  std::tie(w, v) = element("e = flowy:event trigger tmer trigger timr");
+  EXPECT_EQ(v, Values{"timr"});
+  // A repeat each time, all but the first.
+  std::tie(w, v) = element("e = flowy:event interrupting true interrupting false interrupting true");
+  EXPECT_EQ(w, (Values{"\"interrupting\" is written more than once: the last one counts",
+                       "\"interrupting\" is written more than once: the last one counts"}));
+  EXPECT_EQ(v, Values{"true"});
+  // An element fact and a line's fact, by the same rule; an `elements` fact repeats.
+  ParseResult r = parse_flowy(head + "b = person\n  c = flowy:choreo initiator a initiator b party a party b\n"
+                                     "  t = flowy:task\n  t -> a condition \"x\" condition \"y\"\n}\n");
+  EXPECT_EQ(warnings(r), (Values{"\"initiator\" is written more than once: the last one counts",
+                                 "\"condition\" is written more than once: the last one counts"}));
+  const Facts& choreo = r.model.elements.find("c")->facts;
+  EXPECT_EQ(find_fact(choreo, "initiator")->values, Values{"b"});
+  EXPECT_EQ(find_fact(choreo, "party")->values, (Values{"a", "b"}));
+  EXPECT_EQ(r.model.relationships.find("t->a")->facts.front().values, Values{"y"});
+}
+
+// Each value is checked as it is written, not as the fact's first clause is.
+TEST(Facts, AFactWrittenTwiceChecksEachValueAsItIsQuoted) {
+  const std::string head = "use \"flowy@^1\"\nmodel {\n  a = person\n  ";
+  using Values = std::vector<std::string>;
+  ParseResult r = parse_flowy(head + "e = flowy:event trigger \"timer\" trigger message trigger zzz\n"
+                                     "  f = flowy:event trigger message trigger \"timer\"\n}\n");
+  EXPECT_EQ(test::summary(r), (Values{
+                                  "4:19 warning \"trigger\" is a word, not a text: trigger timer",
+                                  "4:35 warning \"trigger\" is written more than once: the last one it takes counts",
+                                  "4:51 warning \"trigger\" is none, message or timer, not zzz",
+                                  "4:51 warning \"trigger\" is written more than once: the last one it takes counts",
+                                  "5:35 warning \"trigger\" is a word, not a text: trigger timer",
+                                  "5:35 warning \"trigger\" is written more than once: the last one it takes counts",
+                              }));
+  const Fact& e = r.model.elements.find("e")->facts.front();
+  EXPECT_EQ(e.values, Values{"message"});
+  EXPECT_EQ(e.value_kind, FactValueKind::Word);
+  EXPECT_EQ(r.model.elements.find("f")->facts.front().values, Values{"message"});
+  // With no value the kind takes, the last one is kept as it was written, as it would be alone.
+  ParseResult none = parse_flowy(head + "g = flowy:event trigger zzz trigger \"timer\"\n}\n");
+  EXPECT_EQ(none.model.elements.find("g")->facts.front(), (Fact{"trigger", {"timer"}, FactValueKind::Text}));
+  // A misquoted value the kind does not take either is told the values it takes.
+  EXPECT_EQ(warnings(parse_flowy(head + "g = flowy:event trigger \"zzz\" trigger timer\n}\n")),
+            (Values{"\"trigger\" is none, message or timer, not \"zzz\"",
+                    "\"trigger\" is written more than once: the last one counts"}));
+  // An element fact, by the same rule.
+  ParseResult element = parse_flowy(head + "b = person\n  c = flowy:choreo initiator \"a\" initiator b\n}\n");
+  EXPECT_EQ(warnings(element), (Values{"\"initiator\" names an element, not a text: initiator a",
+                                       "\"initiator\" is written more than once: the last one counts"}));
+  EXPECT_EQ(find_fact(element.model.elements.find("c")->facts, "initiator")->values, Values{"b"});
+  // A text fact, by the same rule.
+  ParseResult t = parse_flowy(head + "t = flowy:task\n  t -> a condition \"x\" condition y\n}\n");
+  EXPECT_EQ(warnings(t), (Values{"\"condition\" is a text in quotes: condition \"y\"",
+                                 "\"condition\" is written more than once: the last one it takes counts"}));
+  EXPECT_EQ(t.model.relationships.find("t->a")->facts.front().values, Values{"x"});
+}
+
+TEST(Facts, AFactWrittenTwiceIsEditedAsTheOneValueThatCounts) {
+  const std::string source = "use \"flowy@^1\"\nmodel {\n  e = flowy:event trigger timer trigger message\n}\n";
+  Element edited = *parse_flowy(source).model.elements.find("e");
+  ASSERT_EQ(edited.facts.front().values, std::vector<std::string>{"message"});
+  edited.facts.front().values = {"none"};
+  EXPECT_EQ(patched(source, op::UpdateElement{edited}).source, "use \"flowy@^1\"\nmodel {\n  e = flowy:event trigger none\n}\n");
 }
 
 TEST(Facts, ALookOrAMisspeltClauseIsReportedAsWhatItIs) {
@@ -712,7 +794,8 @@ TEST(Facts, CompletionsOfferTheKindsFactsAndTheirValues) {
   EXPECT_NE(std::find(names.begin(), names.end(), "interrupting"), names.end());
   EXPECT_NE(std::find(names.begin(), names.end(), "classifier"), names.end());
   EXPECT_EQ(labels(head + "trigger "), (std::vector<std::string>{"none", "message", "timer"}));
-  EXPECT_EQ(labels(head + "interrupting f"), (std::vector<std::string>{"true", "false"}));
+  EXPECT_EQ(labels(head + "interrupting "), (std::vector<std::string>{"true", "false"}));
+  EXPECT_EQ(labels(head + "interrupting f"), (std::vector<std::string>{"false"}));  // what is typed narrows them
   // On a line under the head.
   EXPECT_EQ(labels(head + "\n    trigger "), (std::vector<std::string>{"none", "message", "timer"}));
   // An element fact offers elements; a plain line its library's line facts.
@@ -771,3 +854,5 @@ TEST(Cost, FactsAreCheckedInLinearTime) {
   const double edit_large = edit(large_doc);
   EXPECT_LT(edit_large, 2 * edit_small + 0.002) << edit_small << " s in 300 items, " << edit_large << " s in 1200";
 }
+
+}  // namespace facts_test

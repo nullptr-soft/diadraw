@@ -12,6 +12,8 @@
 #include "diadraw/model/views.hpp"
 #include "helpers.hpp"
 
+namespace c4_instance_lines_test {
+
 using namespace dd;
 
 namespace {
@@ -314,3 +316,5 @@ view v {
   EXPECT_EQ(*containers.relationships.front().style->find("stroke"), "#ff0000");
   EXPECT_EQ(deployment.relationships.front().style, containers.relationships.front().style);
 }
+
+}  // namespace c4_instance_lines_test

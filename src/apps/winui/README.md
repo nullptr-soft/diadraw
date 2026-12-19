@@ -16,10 +16,11 @@ the canvas, `dd::host::Document` for the document, `dd::dsl::highlight` for synt
 
 ## Build
 
-Needs Visual Studio 2022 (Desktop development with C++, a Windows 11 SDK), CMake 3.25+ and
-Ninja (both ship with Visual Studio), and the Windows App Runtime 1.6 installed
+Needs Visual Studio 2022 version 17.5 or newer (Desktop development with C++, a Windows 11 SDK),
+CMake 3.25+ and Ninja (both ship with Visual Studio), and the Windows App Runtime 1.6 installed
 (`winget install Microsoft.WindowsAppRuntime.1.6`, or the installer from Microsoft's Windows App
-SDK downloads page). Open an "x64 Native Tools Command Prompt for VS 2022" at the repository root:
+SDK downloads page). From PowerShell or a Command Prompt at the repository root (CMake finds
+Visual Studio itself; see "Building" in `src/README.md`):
 
 ```bat
 cmake --preset windows
@@ -40,8 +41,9 @@ From the repository root, after the build:
   with `DiaDraw.exe`, the `diadraw` CLI and the bootstrapper and Win2D DLLs. draw.io's stencil
   sets are not included; they are restricted (`assets/NOTICE`). It needs the Windows App Runtime 1.6 installed (see Build).
 - **MSIX:** `powershell -ExecutionPolicy Bypass -File .\src\apps\winui\msix\pack.ps1 -Build ..\diadraw-build\windows -Pfx cert.pfx -Password <pw>`.
-  The package declares the Windows App Runtime as a dependency, so Windows installs it with the
-  app, and registers `.draw` files. The certificate's subject must equal `DIADRAW_MSIX_PUBLISHER`
+  Run it from an "x64 Native Tools Command Prompt", which puts the Windows SDK's `makeappx` and
+  `signtool` on PATH. The package declares the Windows App Runtime as a dependency, so Windows
+  installs it with the app, and registers `.draw` files. The certificate's subject must equal `DIADRAW_MSIX_PUBLISHER`
   (`CN=DiaDraw` by default). For a local test, a self-signed one does:
 
   ```powershell

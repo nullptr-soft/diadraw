@@ -13,6 +13,8 @@
 #include "diadraw/library/library.hpp"
 #include "diadraw/model/json.hpp"
 
+namespace svg_sanitize_test {
+
 using namespace dd;
 using namespace dd::library;
 
@@ -265,3 +267,5 @@ TEST(SvgSanitize, StaysLinearOnHostileInput) {
   // About 2 s under the sanitizers; a quadratic loop takes minutes.
   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(60));
 }
+
+}  // namespace svg_sanitize_test

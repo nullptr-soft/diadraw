@@ -1,0 +1,7 @@
+model {
+  user = person "Customer"
+  shop = system "Shop" {
+    web = container "Web app"
+    api = container "API"
+  }
+}

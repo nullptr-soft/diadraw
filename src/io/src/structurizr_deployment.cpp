@@ -12,8 +12,6 @@ namespace {
 
 constexpr std::string_view kEnvironmentKey = "environment:";
 
-bool truthy(const std::optional<std::string>& v) { return v && !v->empty(); }
-
 }  // namespace
 
 bool Deployment::is_deployment(ElementType type) {

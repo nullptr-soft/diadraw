@@ -104,6 +104,12 @@ void StepsPanel::show_steps(const std::optional<std::vector<StepRow>>& rows,
   rebuild();
 }
 
+std::vector<StepRow> StepsPanel::shown_rows() const {
+  std::vector<StepRow> out = rows_;
+  for (std::size_t i = 0; i < out.size() && i < boxes_.size(); ++i) out[i].text = narrow(boxes_[i].Text());
+  return out;
+}
+
 void StepsPanel::select(std::optional<std::size_t> row) {
   selected_ = row && *row < rows_.size() ? row : std::nullopt;
   mark();
@@ -142,9 +148,12 @@ void StepsPanel::rebuild() {
     box.Margin(ThicknessHelper::FromLengths(16.0 * row.depth, 0, 0, 0));
     box.IsSpellCheckEnabled(false);
     ToolTipService::SetToolTip(box, winrt::box_value(wide("Step " + std::to_string(i + 1) + ": Enter applies the change")));
-    box.GotFocus([this, i](auto const&, auto const&) {
+    box.GotFocus([this, i](auto const& sender, auto const&) {
       selected_ = i;
       mark();
+      // Only the person's choice: focus the panel gives a row itself (after a rebuild) is not one.
+      const bool programmatic = sender.template as<TextBox>().FocusState() == FocusState::Programmatic;
+      if (chosen && !rebuilding_ && !programmatic) chosen(selected_);
     });
     box.LostFocus([this, i](auto const&, auto const&) { commit(i); });
     box.KeyDown([this, i](auto const&, Input::KeyRoutedEventArgs const& e) {

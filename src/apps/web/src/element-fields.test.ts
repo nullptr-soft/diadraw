@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   applyFields,
   compartmentsFromText,
-  compartmentsProblem,
   factValue,
   factsProblem,
   fieldsOf,
@@ -140,16 +139,11 @@ describe('compartment and attachment fields', () => {
     expect('compartments' in bare).toBe(false);
   });
 
-  it('says when a line starts with a word no compartment can have', () => {
+  it('keeps a line that starts with a word no compartment can have, for the core to refuse', () => {
     expect(compartmentsFromText('attribute x\ntag y')).toEqual([
       { name: 'attribute', lines: ['x'] },
       { name: 'tag', lines: ['y'] },
     ]);
-    expect(compartmentsProblem(compartmentsFromText('attribute x\nmethod y()'))).toBeUndefined();
-    expect(compartmentsProblem(compartmentsFromText('tag y'))).toMatch(
-      /"tag" cannot name a compartment/,
-    );
-    expect(compartmentsProblem(compartmentsFromText('+ id: Int'))).toMatch(/"\+" cannot name/);
   });
 });
 

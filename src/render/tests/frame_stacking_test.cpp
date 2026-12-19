@@ -8,6 +8,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace frame_stacking_test {
+
 using namespace dd;
 
 namespace {
@@ -43,3 +45,5 @@ TEST(FrameStacking, ANodeRoundAnEarlierFrameStaysInFront) {
   const std::string svg = stacked(order, "");
   EXPECT_LT(at(svg, "sd"), at(svg, "zone"));
 }
+
+}  // namespace frame_stacking_test

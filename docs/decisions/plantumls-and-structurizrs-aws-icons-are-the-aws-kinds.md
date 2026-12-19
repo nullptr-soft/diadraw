@@ -49,10 +49,30 @@ This is stream 3 of the "AWS elements for DiaDraw" design, which the owner appro
 - **`plantuml-aws` is retired** (principle 2: two libraries for the same services): its include
   mappings move to `aws`, and `use "plantuml-aws@…"` is reported as a library that cannot be found
   is, with a warning that names `aws` (write `use "aws@^1"`), as `plantuml-gcp` is. An icon macro
-  under an AWS include that is not one of these names (the stdlib's older `aws` set, whose macros
-  are written in capitals, or a release newer than the table) stays an icon box with
-  `shape image`; with another icon set included too, it gets that set's shape, as for Google
-  Cloud, since the importer cannot tell which include defined it.
+  under an AWS include that is not one of these names (a release newer than the table) stays an
+  icon box with `shape image`; with another icon set included too, it gets that set's shape, as
+  for Google Cloud, since the importer cannot tell which include defined it.
+- **The stdlib's older `aws` set is read too** (added after #205): its capital-letter macros
+  (`LAMBDAFUNCTION`, `MESSAGING_AMAZONPINPOINT`, and the large icons' `LAMBDAFUNCTION_LARGE`) are
+  placed in the same JSON, by the icon file that defines them (`plantumlAws`), and come in as the
+  same kinds. What such a macro takes after the label is PlantUML's element type (`node`), so it
+  is dropped, not made the classifier, in a C4 diagram too. An RDS engine's icon, which the
+  library has no kind for, is `aws:rds` with the engine as its classifier, as an EC2 instance type
+  is. This set has no file that includes the others, so a diagram includes each icon's own file
+  by its path: where two of the set's files define one macro for different things (`TOPIC` of
+  SNS and of IoT, `RULE`, `STACK`, …), the importer reads the folder of the one included before
+  the macro's line (the later, if both are, as PlantUML expands a macro with the definition in
+  force there; a large icon's file defines only the `_LARGE` macros), and only when neither is (a local
+  copy under another path) takes the more common meaning `plantumlAwsShared` names. A stereotype
+  written after the element type and colour is still dropped, as any icon macro's further
+  arguments are.
+- **AWS's generic groups keep their colour** (added after #205): they stay the built-in `group`,
+  as above, with the outline colour aws-icons-for-plantuml gives each (`GenericBlueGroup`
+  `#C925D1`, the plain ones AWS's grey `#7D8998`) as a `stroke` in its style block, drawn solid as
+  AWS draws them, but for the plain `GenericGroup`, which AWS dashes as the `group` already is.
+  The colours are aws-icons-for-plantuml's, AWS's current palette (the aws library's group
+  colours), not the older awslib14's, since the macros have the same names in both and every
+  icon is drawn in today's look.
 
 Not done here: a diagram of the sets' participant macros (`LambdaParticipant(fn, "Handler")`) is
 not recognised as a sequence diagram, as for Google Cloud; and a sprite written in a label

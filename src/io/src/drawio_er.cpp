@@ -108,7 +108,7 @@ bool is_plain(const Line& l) {
 /// A line drawn without arrowheads, single or double (`shape=link`, which draws none whatever
 /// arrowheads its style names): EER's lines to a specialization circle, double for total
 /// participation.
-bool is_plain_or_double(const Line& l) { return is_plain(l) || is(*l.style, "shape", "link"); }
+bool is_plain_or_double(const Line& l) { return is_plain(l) || drawio::is_double_line(*l.style); }
 
 /// Vertices by id (a later one with the same id wins, as in the importer) and their children.
 struct Tree {
@@ -776,7 +776,7 @@ Reading read_page(const Tree& tree, const std::vector<Vertex>& vertices, const s
     if (const std::string_view name = js_trim(lines[stem.first].label); !name.empty() && !is_subset_mark(name))
       set.name = std::string(name);
     if (spec->mark == 'o') add_fact(set.facts, "overlap", "overlapping");
-    if (is(*lines[stem.first].style, "shape", "link")) add_fact(set.facts, "complete");
+    if (drawio::is_double_line(*lines[stem.first].style)) add_fact(set.facts, "complete");
     set.stem = std::string(stem.second->id);
     r.shapes.emplace(std::string(v.id), std::move(set));
     r.stems.emplace(stem.first, std::string(v.id));
@@ -943,7 +943,7 @@ Reading read_page(const Tree& tree, const std::vector<Vertex>& vertices, const s
       };
       for (auto& text : lines_of(reading.reverse ? l.target_labels : l.source_labels)) read(std::move(text), false);
       for (auto& text : lines_of(reading.reverse ? l.source_labels : l.target_labels)) read(std::move(text), true);
-      if (is(*l.style, "shape", "link") && !theirs.multiplicity) theirs.multiplicity = "1..*";
+      if (drawio::is_double_line(*l.style) && !theirs.multiplicity) theirs.multiplicity = "1..*";
       reading.source_end = std::move(entity);
       reading.target_end = std::move(theirs);
     } else if (((ks == "entity" || ks == "attribute") && (kt == "entity" || kt == "attribute")) || source_arrow ||

@@ -23,6 +23,10 @@
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/editor/steps.hpp"
 
+namespace dd::complete {
+class Completer;
+}
+
 namespace dd::canvas {
 
 /// A fold marker in the text pane: its line (0-based) and whether its block is folded.
@@ -30,6 +34,16 @@ struct FoldMarker {
   int line = 0;
   bool folded = false;
 };
+
+/// The completion list in the text pane: its labels as it shows them, best first, and the
+/// selected one. No labels while it is closed.
+struct CompletionList {
+  std::vector<std::string> labels;
+  std::size_t selected = 0;
+};
+
+/// The list a completer shows, as `completions` logs it.
+[[nodiscard]] CompletionList completion_list(const complete::Completer& completer);
 
 /// What the interpreter asks of an app. Points are in the canvas view's coordinates. A native
 /// app, whose canvas is a `Canvas`, derives from CanvasScriptShell, which answers the canvas
@@ -54,6 +68,10 @@ class ScriptShell {
   /// Diagram units per view unit, at the canvas's zoom.
   [[nodiscard]] virtual double units_per_pixel() = 0;
   [[nodiscard]] virtual editor::Selection selection() = 0;
+  /// Sequence views: where line `line` of the scenario is drawn, a point that picks it; and the
+  /// point on `element`'s lifeline at the height of gap `gap` (Canvas::step_point, lifeline_point).
+  [[nodiscard]] virtual std::optional<draw::Point> step_point(std::size_t line) = 0;
+  [[nodiscard]] virtual std::optional<draw::Point> lifeline_point(const std::string& element, std::size_t gap) = 0;
   /// Selects nothing, so the panel shows the document's theme and styles.
   virtual void clear_selection() = 0;
 
@@ -98,7 +116,8 @@ class ScriptShell {
   virtual void remove_view() = 0;
   virtual void clear_canvas() = 0;
   /// The element Rename Element… acts on in the text (named at the cursor), or on the canvas
-  /// (the one selected element); nothing when there is none.
+  /// (the one selected element); nothing when there is none, and then the app says why, as
+  /// Rename Element… does for a person.
   [[nodiscard]] virtual std::optional<std::string> element_at_caret() = 0;
   [[nodiscard]] virtual std::optional<std::string> selected_element_to_rename() = 0;
   /// Rename Element… once the person typed `name` into its dialog.
@@ -116,6 +135,13 @@ class ScriptShell {
   [[nodiscard]] virtual bool type_line(const std::string& line) = 0;
   /// Puts the cursor on `line`, `column` (both from 1; the column in the toolkit's text units).
   virtual void place_caret(int line, int column) = 0;
+  /// Types `text` at the caret one key at a time, as a person types it, so the completion list
+  /// opens, filters and closes as it would; false when the text did not take it.
+  [[nodiscard]] virtual bool type_keys(const std::string& text) = 0;
+  /// Presses a key in the text pane: `up`, `down`, `pageup`, `pagedown`, `enter`, `tab`,
+  /// `escape`, or `complete` (Ctrl+Space; ⌥Esc on macOS); false for any other.
+  [[nodiscard]] virtual bool press_text_key(const std::string& key) = 0;
+  [[nodiscard]] virtual CompletionList completions() = 0;
   [[nodiscard]] virtual std::vector<FoldMarker> folds() = 0;
   /// Clicks the fold marker on `line` (0-based); false when it has none.
   [[nodiscard]] virtual bool toggle_fold(int line) = 0;
@@ -133,6 +159,7 @@ class ScriptShell {
   /// Types `value` into a field of the theme and styles panel and commits it.
   [[nodiscard]] virtual bool set_style_field(const std::string& field, const std::string& value) = 0;
 
+  /// The Steps panel's rows as they show: a row the language refused shows what was typed.
   [[nodiscard]] virtual std::vector<editor::StepRow> step_rows() = 0;
   [[nodiscard]] virtual std::optional<std::size_t> selected_step() = 0;
   /// The last step edit's error, or empty.
@@ -172,6 +199,10 @@ class CanvasScriptShell : public ScriptShell {
   [[nodiscard]] draw::Point to_view(double x, double y) override { return canvas().to_view(x, y); }
   [[nodiscard]] double units_per_pixel() override { return canvas().units_per_pixel(); }
   [[nodiscard]] editor::Selection selection() override { return canvas().selection(); }
+  [[nodiscard]] std::optional<draw::Point> step_point(std::size_t line) override { return canvas().step_point(line); }
+  [[nodiscard]] std::optional<draw::Point> lifeline_point(const std::string& element, std::size_t gap) override {
+    return canvas().lifeline_point(element, gap);
+  }
   void clear_selection() override {
     canvas().set_selection({});
     redraw();

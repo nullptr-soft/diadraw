@@ -45,7 +45,6 @@ model {
 }
 
 view checkout of checkout {
-  include shopper web orders stock pay mail
   layout sequence
   autonumber
 }

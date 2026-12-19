@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { CLOUD_HOSTS, contentSecurityPolicy } from './csp';
 
 const directives = (policy: string) =>
@@ -29,5 +30,18 @@ describe('contentSecurityPolicy', () => {
 
   it('lets Vite’s development client connect to its server', () => {
     expect(directives(contentSecurityPolicy({ dev: true })).get('connect-src')).toContain('ws:');
+  });
+});
+
+describe('the desktop app’s policy', () => {
+  // Tauri ignores the page's <meta> policy and sends its own from tauri.conf.json; it must be the
+  // web app's, or the desktop app cannot compile the WebAssembly core.
+  const config = JSON.parse(
+    readFileSync(new URL('../../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'),
+  ) as { app: { security: { csp: string; devCsp: string } } };
+
+  it('is the web app’s policy', () => {
+    expect(config.app.security.csp).toBe(contentSecurityPolicy());
+    expect(config.app.security.devCsp).toBe(contentSecurityPolicy({ dev: true }));
   });
 });

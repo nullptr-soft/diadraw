@@ -87,6 +87,12 @@ void StepsPanel::show_steps(const std::optional<std::vector<StepRow>>& rows,
   rebuild();
 }
 
+std::vector<StepRow> StepsPanel::shown_rows() const {
+  std::vector<StepRow> out = rows_;
+  for (std::size_t i = 0; i < out.size() && i < entries_.size(); ++i) out[i].text = entries_[i]->get_text().raw();
+  return out;
+}
+
 void StepsPanel::select(std::optional<std::size_t> row) {
   selected_ = row && *row < rows_.size() ? row : std::nullopt;
   mark();
@@ -120,6 +126,7 @@ void StepsPanel::rebuild() {
     focus->signal_enter().connect([this, i] {
       selected_ = i;
       mark();
+      if (chosen && !updating_) chosen(selected_);
     });
     // Leaving the row after a change applies it, as Enter does.
     focus->signal_leave().connect([this, i, entry] {

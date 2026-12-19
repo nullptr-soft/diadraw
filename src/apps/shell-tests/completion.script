@@ -1,0 +1,30 @@
+# Completion in the text pane: the list opens as the person types (after a space, `=`, `.`, `"`, or
+# a word's first letter), filters as they go on, takes Up, Down, Enter, Tab and Esc, and opens on
+# Ctrl+Space (⌥Esc on macOS). Every app shows the core's items in the core's order.
+caret 7 1
+keys \s\suser ->\s
+completions
+keys s
+completions
+keys hop.
+completions
+text-key down
+completions
+text-key enter
+completions
+keys \n\s\sbot =\s
+completions
+keys conta
+completions
+text-key escape
+completions
+text-key complete
+completions
+text-key tab
+keys \n
+caret 1 1
+keys \n
+caret 1 1
+keys use "flow
+completions
+text-key enter

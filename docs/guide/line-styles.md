@@ -100,6 +100,10 @@ A `dashPattern` only shows on a dashed line; the app's Line style control sets b
 - The gap in a double line is painted in the page's background colour, so where a double line
   crosses a filled group or container the gap shows the page colour.
 - On export to draw.io, the ends, `dashPattern`, `curved` and `rounded` go with the line;
-  `double` does not, as draw.io draws double lines as a different kind of line.
-- When importing from draw.io, the ends come over, but a line's curves, rounded corners and
-  dash pattern do not yet, so imported pages look as they did before this was added.
+  `double` does not, as draw.io draws double lines as a different kind of line, without
+  arrowheads. A double line imported from draw.io goes back as it came, unless it
+  was imported without its draw.io properties.
+- When importing from draw.io, the ends, curves, rounded corners and a dashed line's
+  `dashPattern` come over. draw.io's double line (`shape=link`) comes over as `double` with no
+  arrowheads, as draw.io draws it; on an ER line it is total participation, which the ER
+  notation draws.

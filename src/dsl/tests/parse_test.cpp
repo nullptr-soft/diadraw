@@ -7,6 +7,8 @@
 #include "diadraw/dsl/print.hpp"
 #include "helpers.hpp"
 
+namespace parse_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -306,11 +308,11 @@ TEST(Parse, ExplicitRelationshipIdsKeepTheirIdentity) {
 
 view v {
   route pay via 10, 20
-  route a -> b #3 via 30, 40
+  route b -> c via 30, 40
 }
 )";
   auto r = parse(source);
-  EXPECT_TRUE(summary(r).empty());
+  EXPECT_EQ(summary(r), (Ids{"14:9 error No relationship goes from b to c"}));
   // Naming one edge does not shift the derived ids of its siblings.
   EXPECT_TRUE((r.model.relationships.keys() == Ids{"a->b", "pay", "a->b#2", "call", "writes"}));
   const Relationship* pay = r.model.relationships.find("pay");
@@ -329,13 +331,12 @@ view v {
   check_round_trip(r.model);
   EXPECT_TRUE(print(r.model).find("  pay = a -> b \"pays\"\n") != std::string::npos);
 
-  // Moving an endpoint keeps the id, so the route by name still applies; a route by its ends
-  // counts the lines left.
+  // Moving an endpoint keeps the id, so the route by name still applies.
   std::string moved(source);
   moved.replace(moved.find("pay = a -> b"), 12, "pay = c -> b");
   moved.erase(moved.find("  a -> b\n"), 9);
   auto r2 = parse(moved);
-  EXPECT_EQ(summary(r2), (Ids{"13:9 error There is one line from a to b, so there is no #3"}));
+  EXPECT_EQ(summary(r2), (Ids{"13:9 error No relationship goes from b to c; there is one from c to b"}));
   EXPECT_TRUE(r2.model.relationships.find("pay")->source.element == "c");
   EXPECT_TRUE(std::get<RouteHint>(r2.model.views.find("v")->hints[0]).relationship == "pay");
 }
@@ -673,32 +674,50 @@ TEST(Parse, RoutesPrintByNameOrByEnds) {
   const char* source = R"(model {
   a = process
   b = process
+  c = process
   a -> b
   pay = a -> b
   a -> b
+  b -> c
 }
 
 view v {
   include *
   layout fixed
   route pay via 1, 2
-  route a -> b #3 via 3, 4
+  route b -> c via 3, 4
 }
 )";
   auto r = parse(source);
   EXPECT_TRUE(summary(r).empty());
   const View* v = r.model.views.find("v");
   ASSERT_TRUE(v);
-  // #3 counts every line from a to b, the named one too; the id it finds is the second derived one.
-  EXPECT_TRUE((v->hints == std::vector<LayoutHint>{RouteHint{"pay", {{1, 2}}, std::nullopt, std::nullopt}, RouteHint{"a->b#2", {{3, 4}}, std::nullopt, std::nullopt}}));
+  EXPECT_TRUE((v->hints == std::vector<LayoutHint>{RouteHint{"pay", {{1, 2}}, std::nullopt, std::nullopt},
+                                                   RouteHint{"b->c", {{3, 4}}, std::nullopt, std::nullopt}}));
   std::string printed = print(r.model);
   EXPECT_NE(printed.find("  route pay via 1, 2\n"), std::string::npos);
-  EXPECT_NE(printed.find("  route a -> b #3 via 3, 4\n"), std::string::npos);
+  EXPECT_NE(printed.find("  route b -> c via 3, 4\n"), std::string::npos);
   check_round_trip(r.model);
+  // A route on a line its ends do not single out (from JSON, say) names the line: print gives it
+  // a name, made from its ends when it has no label, and the derived ids after it read back.
+  Model unnamed = r.model;
+  View routed = *v;
+  routed.hints.emplace_back(RouteHint{"a->b#2", {{5, 6}}, std::nullopt, std::nullopt});
+  unnamed.views.set("v", std::move(routed));
+  printed = print(unnamed);
+  EXPECT_NE(printed.find("  a -> b\n  pay = a -> b\n  a_b = a -> b\n"), std::string::npos) << printed;
+  EXPECT_NE(printed.find("  route a_b via 5, 6\n"), std::string::npos) << printed;
+  auto back = parse(printed);
+  EXPECT_TRUE(summary(back).empty());
+  EXPECT_TRUE((back.model.relationships.keys() == Ids{"a->b", "pay", "a_b", "b->c"}));
   // The quoted id is an error that shows the route to write.
   auto quoted = parse("model {\n  a = process\n  b = process\n  a -> b\n  pay = a -> b\n  a -> b\n}\n"
                       "view v { route \"a->b#2\" via 1, 2 }\n");
-  EXPECT_TRUE((messages(quoted) == Ids{"A route names its line, not its id: write route a -> b #3"}));
+  EXPECT_EQ(messages(quoted), (Ids{"A route names its line, not its id: name the line (name = a -> b) and write route name"}));
+  auto single = parse("model {\n  a = process\n  b = process\n  a -> b\n}\nview v { route \"a->b\" }\n");
+  EXPECT_EQ(messages(single), (Ids{"A route names its line, not its id: write route a -> b"}));
   auto named = parse("model {\n  a = process\n  b = process\n  pay = a -> b\n}\nview v { route \"pay\" }\n");
   EXPECT_TRUE((messages(named) == Ids{"A route names its line, not its id: write route pay"}));
 }
+
+}  // namespace parse_test

@@ -33,10 +33,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 tools/check-move-order.py
+      - run: python3 tools/check-no-std-regex.py
       - run: sudo apt-get update && sudo apt-get install -y ninja-build libgtkmm-4.0-dev libcurl4-openssl-dev xvfb
       - run: cmake --workflow --preset dev-headless
       # The gtkmm app under a virtual display: the shared gesture scripts.
       - run: xvfb-run -a ctest --preset dev-gui
+
+  unity:
+    # The presets compile sources in unity batches. Built one by one, a source that only compiles
+    # thanks to an earlier source's includes fails; built as one unit per target, so do private
+    # names that would clash in some other batching.
+    name: Linux (core, ${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: each source on its own
+            unity: -DCMAKE_UNITY_BUILD=OFF
+          - name: each target as one unit
+            unity: -DCMAKE_UNITY_BUILD_BATCH_SIZE=0
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libcurl4-openssl-dev
+      - run: cmake --preset core -B build/check ${{ matrix.unity }} -DDIADRAW_SANITIZE=OFF
+      - run: cmake --build build/check
 
   macos:
     name: macOS (core, CLI, AppKit app)
@@ -52,7 +73,7 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-      - uses: ilammy/msvc-dev-cmd@v1
+      # No developer environment, as from a plain shell: cmake/MSVCEnvironment.cmake finds MSVC.
       - run: cmake --workflow --preset windows-headless
 
   node:

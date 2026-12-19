@@ -7,6 +7,8 @@
 
 #include <cstdlib>
 
+namespace libraries_test {
+
 namespace {
 
 TEST(Libraries, DrawioSetsAreNotFoundWithoutAnExplicitCopy) {
@@ -15,3 +17,5 @@ TEST(Libraries, DrawioSetsAreNotFoundWithoutAnExplicitCopy) {
 }
 
 }  // namespace
+
+}  // namespace libraries_test

@@ -85,6 +85,64 @@ struct StepChange {
                                                                     std::optional<std::size_t> row,
                                                                     std::string_view text = {});
 
+// Editing a scenario from a sequence view's canvas. Lines and gaps are counted as
+// SequenceGeometry::lines and ::gaps count them (StepLine): the scenario's printed lines without
+// its head and closing brace, and the places between them.
+
+/// Moves line `line` of scenario `id` to gap `gap`, as can_move_step_line allows: a step, or a frame
+/// or coregion with its steps; a frame's section line among its frame's steps; a closing brace,
+/// so its block takes in the steps below it or lets go of its last ones. Nothing when it stays
+/// where it is; an error that says why for a gap it cannot go to. The row selected afterwards is
+/// the moved one's (a brace's block's).
+[[nodiscard]] Result<std::optional<StepChange>> move_scenario_line(std::string_view source,
+                                                                   const dsl::ParseResult& parsed,
+                                                                   std::string_view id, std::size_t line,
+                                                                   std::size_t gap);
+
+/// Adds `text`, one step, at gap `gap` of scenario `id`; an error as for StepEdit::Insert.
+[[nodiscard]] Result<std::optional<StepChange>> insert_scenario_step(std::string_view source,
+                                                                     const dsl::ParseResult& parsed,
+                                                                     std::string_view id, std::size_t gap,
+                                                                     std::string_view text);
+
+/// Puts an end of the message on row `row` of scenario `id` on participant `element`'s lifeline:
+/// its sender with `source_end`, else its receiver. A lost, found or gate end becomes the
+/// lifeline. Nothing when it is there already; an error when the row is not a message or the
+/// scenario would not read back (the language's own message).
+[[nodiscard]] Result<std::optional<StepChange>> reconnect_scenario_message(std::string_view source,
+                                                                           const dsl::ParseResult& parsed,
+                                                                           std::string_view id, std::size_t row,
+                                                                           bool source_end, const ElementId& element);
+
+/// The message a canvas adds when a line is drawn from one lifeline to another:
+/// `user -> web "message"`, naming them as scenario `id`'s steps do.
+[[nodiscard]] std::string message_step(const Model& model, std::string_view id, const ElementId& from,
+                                       const ElementId& to);
+
+/// What a sequence view's canvas does to its scenario's steps.
+struct StepGesture {
+  enum class Kind {
+    Move,       ///< line `line` dragged to gap `gap` (move_scenario_line)
+    Add,        ///< a message drawn from lifeline `from` to lifeline `to` at gap `gap`
+    Reconnect,  ///< an end of the message on row `row` dropped on lifeline `to` (`source_end`: its sender)
+    Remove,     ///< row `row` deleted
+  };
+  Kind kind = Kind::Move;
+  std::size_t line = 0;
+  std::size_t gap = 0;
+  std::size_t row = 0;
+  bool source_end = false;
+  ElementId from = {};
+  ElementId to = {};
+  bool operator==(const StepGesture&) const = default;
+};
+
+/// Makes `gesture` on scenario `id`: one of the edits above, or StepEdit::Remove.
+[[nodiscard]] Result<std::optional<StepChange>> edit_scenario_on_canvas(std::string_view source,
+                                                                        const dsl::ParseResult& parsed,
+                                                                        std::string_view id,
+                                                                        const StepGesture& gesture);
+
 /// One choice of a steps panel's Add menu.
 struct StepTemplate {
   /// What the menu says: `Message`, `Reply`, `Create`, `alt frame`, …

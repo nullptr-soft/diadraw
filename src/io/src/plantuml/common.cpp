@@ -1,11 +1,14 @@
 // Port of packages/import/src/plantuml/common.ts (and unsupportedConstruct from structural.ts).
 
 #include <algorithm>
+#include <set>
+#include <variant>
 
 #include "diadraw/base/text.hpp"
 #include "../aws_import.hpp"
 #include "../gcp_import.hpp"
 #include "plantuml.hpp"
+#include "scan.hpp"
 
 namespace dd::io::plantuml {
 
@@ -21,15 +24,6 @@ std::vector<std::string> split(std::string_view s, char sep) {
       out.emplace_back(s.substr(start, i - start));
       start = i + 1;
     }
-  return out;
-}
-
-std::string join(const std::vector<std::string>& parts, std::string_view sep) {
-  std::string out;
-  for (std::size_t i = 0; i < parts.size(); ++i) {
-    if (i) out += sep;
-    out += parts[i];
-  }
   return out;
 }
 
@@ -49,6 +43,34 @@ void Ctx::drop(int line, const std::string& construct, const std::optional<std::
 void Ctx::style(int, const std::string& what) {
   ++count(stats, "styling");
   ++count(unknown_styles, what);
+}
+
+bool add_view(Ctx& ctx, const std::string& name) {
+  ModelBuilder& b = ctx.b;
+  std::set<ElementId, std::less<>> hidden_ids;
+  for (const auto& n : ctx.hidden)
+    if (auto id = b.id(ctx.key(n)); id && !id->empty()) hidden_ids.insert(*id);
+  std::vector<std::string> include;
+  std::set<std::string_view, std::less<>> seen;  // views into ctx.include, which outlives the loop
+  for (const auto& k : ctx.include) {
+    if (!seen.insert(k).second) continue;
+    if (auto id = b.id(k); id && hidden_ids.contains(*id)) continue;
+    include.push_back(k);
+  }
+  if (include.empty()) return false;
+  ViewInit view;
+  view.algorithm = ctx.type == "sequence" ? "sequence" : "layered";
+  view.direction = ctx.direction;
+  view.include = std::move(include);
+  for (const auto& h : ctx.hints) {
+    if (const auto* pin = std::get_if<PinHint>(&h))
+      if (!b.model().elements.contains(pin->element) || !b.model().elements.contains(pin->reference)) continue;
+    view.hints.push_back(h);
+  }
+  view.sequence = std::move(ctx.sequence);
+  view.autonumber = ctx.autonumber;
+  b.add_view(name, std::move(view));
+  return true;
 }
 
 bool Ctx::has_library(std::string_view name) const {
@@ -175,49 +197,32 @@ std::vector<Block> split_blocks(std::string_view source) {
 
 namespace {
 
-int score(const std::vector<SourceLine>& lines, const Regex& re) {
+int score(const std::vector<SourceLine>& lines, Detector d) {
   int n = 0;
   for (const auto& l : lines)
-    if (re.test(l.text)) ++n;
+    if (detects(d, l.text)) ++n;
   return n;
 }
 
 }  // namespace
 
 std::string detect_type(const std::vector<SourceLine>& lines, const std::vector<std::string>& libraries) {
-  static const Regex kC4Call(
-      R"re(^\s*(Person|System|Container|Component|Rel|BiRel|Lay|Boundary|System_Boundary|Container_Boundary|Enterprise_Boundary|Deployment_Node|Node|SystemDb|SystemQueue|ContainerDb|ContainerQueue|ComponentDb|ComponentQueue)(_\w+)?\s*\()re");
-  static const Regex kActivity(
-      R"re(^\s*(start|stop|kill|detach|endif|endwhile|end fork|end split|endswitch)\s*$|^\s*:[^:]*[;|<>\]}/]\s*$|^\s*(if\s*\(.*\)\s*(then|is)|while\s*\(.*\)|repeat\b|fork\s*$|partition\b|split\s*$|switch\s*\()|^\s*\|[^|]+\|\s*$)re");
-  static const Regex kLegacy(R"re(\(\*(top)?\))re");
-  static const Regex kSequenceOnly(
-      R"re(^\s*(participant|activate|deactivate|autonumber|alt\b|opt\b|loop\b|ref\s+over|note\s+over|return\b)|^\s*[\w"]+\s*-+>>?\s*[\w"]+\s*:)re");
-  static const Regex kState(
-      R"re(^\s*state\s+|\[\*\]|\[H\*?\]|<<(fork|join|choice|end|history|history\*|entryPoint|exitPoint|inputPin|outputPin|expansionInput|expansionOutput)>>)re");
-  static const Regex kClass(
-      R"re(^\s*(abstract(\s+class)?|class|interface|enum|annotation|entity|struct|protocol|exception|metaclass|stereotype|record|dataclass|circle|diamond)\s+["\w]|<\|--|--\|>|<\|\.\.|\.\.\|>|\*--|--\*|o--|--o|\}\|--|\|\{)re");
-  static const Regex kObject(R"re(^\s*(object|map)\s+["\w])re");
-  static const Regex kUsecase(R"re(^\s*usecase\s+|\(\s*[^)*]+\s*\)\s*(as\s+\w+)?\s*$|^\s*\([^)*]+\)\s*(-|\.))re");
-  static const Regex kDeployment(R"re(^\s*(node|cloud|artifact|storage|stack|frame|card)\s+["\w])re");
-  static const Regex kComponent(
-      R"re(^\s*(component|database|folder|package|rectangle|queue|file|agent|collections|hexagon|interface|port|portin|portout|label|person)\s+["\w[]|^\s*\[[^\]]+\]|^\s*\(\)\s*)re");
-  static const Regex kSequence(
-      R"re(^\s*(participant|actor|boundary|control|entity|database|collections|queue)\s+["\w].*?(as\s+\w+)?(\s+order\s+\d+)?(\s*#\w+)?\s*$|^\s*(activate|deactivate|destroy|create|return|autonumber|alt|else|opt|loop|par|par2|break|critical|group|ref\s+over|note\s+over|end\s*$|==.*==|\.\.\.|\|\|\|))re");
-
-  if (std::find(libraries.begin(), libraries.end(), "C4") != libraries.end() || score(lines, kC4Call) > 0)
+  using enum Detector;
+  if (std::find(libraries.begin(), libraries.end(), "C4") != libraries.end() ||
+      std::ranges::any_of(lines, [](const SourceLine& l) { return detects(C4Call, l.text); }))
     return "c4";
-  int activity = score(lines, kActivity);
-  int legacy = score(lines, kLegacy);
+  int activity = score(lines, Activity);
+  int legacy = score(lines, Legacy);
   if (legacy > 0 && activity <= legacy) return "activity-legacy";
-  int sequence_only = score(lines, kSequenceOnly);
+  int sequence_only = score(lines, SequenceOnly);
   if (activity > 0 && activity >= sequence_only) return "activity";
-  std::vector<std::pair<std::string, int>> scores{{"state", score(lines, kState)},
-                                                  {"class", score(lines, kClass)},
-                                                  {"object", score(lines, kObject)},
-                                                  {"usecase", score(lines, kUsecase)},
-                                                  {"deployment", score(lines, kDeployment)},
-                                                  {"component", score(lines, kComponent)}};
-  int seq = score(lines, kSequence);
+  std::vector<std::pair<std::string, int>> scores{{"state", score(lines, State)},
+                                                  {"class", score(lines, Class)},
+                                                  {"object", score(lines, Object)},
+                                                  {"usecase", score(lines, Usecase)},
+                                                  {"deployment", score(lines, Deployment)},
+                                                  {"component", score(lines, Component)}};
+  int seq = score(lines, Sequence);
   // Sequence keywords like `actor` and `database` also appear elsewhere: they only win alone.
   std::stable_sort(scores.begin(), scores.end(), [](const auto& a, const auto& b) { return b.second < a.second; });
   const auto& best = scores.front();

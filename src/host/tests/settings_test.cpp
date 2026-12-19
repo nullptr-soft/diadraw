@@ -10,6 +10,8 @@
 
 #include "host/settings.hpp"
 
+namespace settings_test {
+
 namespace fs = std::filesystem;
 using namespace dd::host;
 
@@ -79,3 +81,5 @@ TEST(Settings, FileFollowsTheConfigFolder) {
   else unsetenv("XDG_CONFIG_HOME");
 #endif
 }
+
+}  // namespace settings_test

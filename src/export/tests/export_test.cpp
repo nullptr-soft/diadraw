@@ -9,6 +9,8 @@
 #include "diadraw/export/export.hpp"
 #include "miniz.h"
 
+namespace export_test {
+
 using namespace dd::exporting;
 
 namespace {
@@ -119,3 +121,5 @@ TEST(Export, PdfDrawsEachRunOfALabelInItsFace) {
   for (auto at = content.find(" re f"); at != std::string::npos; at = content.find(" re f", at + 1)) ++bars;
   EXPECT_EQ(bars, 2U) << content;
 }
+
+}  // namespace export_test

@@ -109,10 +109,10 @@ def render(
 ) -> bytes: ...
 def import_diagram(
     data: str | bytes,
-    format: Literal["mermaid", "plantuml", "structurizr", "drawio", "bpmn"] | None = None,
+    format: Literal["mermaid", "plantuml", "structurizr", "drawio", "bpmn", "dmn", "cmmn"] | None = None,
     *,
     file_name: str = "",
     keep_geometry: bool = True,
     keep_drawio_properties: bool = True,
 ) -> dict[str, Any]:
-    """Converts a Mermaid, PlantUML, Structurizr, draw.io or BPMN diagram."""
+    """Converts a Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN diagram."""

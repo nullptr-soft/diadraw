@@ -1,0 +1,50 @@
+ok   caret 7 1
+ok   keys \s\suser ->\s
+completions: user* shop shop.web shop.api
+ok   completions
+ok   keys s
+completions: shop* shop.web shop.api
+ok   completions
+ok   keys hop.
+completions: shop.web* shop.api
+ok   completions
+ok   text-key down
+completions: shop.web shop.api*
+ok   completions
+ok   text-key enter
+completions: none
+ok   completions
+ok   keys \n\s\sbot =\s
+completions: person* system container component database queue process decision +5
+ok   completions
+ok   keys conta
+completions: container*
+ok   completions
+ok   text-key escape
+completions: none
+ok   completions
+ok   text-key complete
+completions: container*
+ok   completions
+ok   text-key tab
+ok   keys \n
+ok   caret 1 1
+ok   keys \n
+ok   caret 1 1
+ok   keys use "flow
+completions: flowchart*
+ok   completions
+ok   text-key enter
+--- text
+use "flowchart@^1" as fc
+model {
+  user = person "Customer"
+  shop = system "Shop" {
+    web = container "Web app"
+    api = container "API"
+  }
+  user -> shop.api
+  bot = container
+}
+--- status
+

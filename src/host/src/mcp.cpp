@@ -177,7 +177,7 @@ Json tools_list() {
     Json p = document_props("diagram in another format");
     Json from = prop("string", "The source format; guessed from the file name and content when left out.");
     Json formats = Json::array();
-    for (const char* f : {"mermaid", "plantuml", "structurizr", "drawio", "bpmn"}) formats.push(f);
+    for (const char* f : {"mermaid", "plantuml", "structurizr", "drawio", "bpmn", "dmn", "cmmn"}) formats.push(f);
     from.set("enum", std::move(formats));
     p.set("from", std::move(from));
     Json properties = prop("string",
@@ -189,7 +189,7 @@ Json tools_list() {
     p.set("drawio_properties", std::move(properties));
     p.set("output", prop("string", "Also write the DiaDraw document to this file (.draw)."));
     tools.push(tool("import", "Import a diagram",
-                    "Converts a Mermaid, PlantUML, Structurizr, draw.io or BPMN diagram into a DiaDraw document, "
+                    "Converts a Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN diagram into a DiaDraw document, "
                     "and reports what could not be carried over.",
                     schema(std::move(p)), false));
   }
@@ -433,7 +433,7 @@ class Tools {
     std::optional<io::Format> format;
     if (const std::string* from = string_arg(args, "from")) {
       format = format_named(*from);
-      if (!format) return text_result("`from` is mermaid, plantuml, structurizr, drawio or bpmn", true);
+      if (!format) return text_result("`from` is mermaid, plantuml, structurizr, drawio, bpmn, dmn or cmmn", true);
     } else {
       format = io::detect_format(doc->on_disk ? doc->file : "", doc->source);
       if (!format) return text_result("cannot tell the format; pass `from`", true);

@@ -24,13 +24,7 @@
     </header>
     <main>
       <section class="text">
-        <textarea
-          id="source"
-          spellcheck="false"
-          autocapitalize="off"
-          autocomplete="off"
-          aria-label="DiaDraw text"
-        ></textarea>
+        <dd-text id="source" aria-label="DiaDraw text"></dd-text>
         <ul id="problems" aria-live="polite"></ul>
       </section>
       <section id="preview" class="preview" aria-label="Preview"></section>
@@ -54,7 +48,7 @@
           <input
             type="file"
             id="import-file"
-            accept=".mmd,.mermaid,.puml,.plantuml,.pu,.iuml,.dsl,.drawio,.xml,.bpmn,.txt"
+            accept=".mmd,.mermaid,.puml,.plantuml,.pu,.iuml,.dsl,.drawio,.xml,.bpmn,.dmn,.cmmn,.txt"
         /></label>
         <textarea id="import-source" spellcheck="false" aria-label="Diagram to import"></textarea>
         <p id="import-notes" class="error" aria-live="polite"></p>

@@ -15,6 +15,7 @@
 
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
+#include "diadraw/dsl/names.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/library/builtin.hpp"
 #include "diadraw/library/library.hpp"
@@ -22,12 +23,6 @@
 #include "diadraw/model/views_dynamic.hpp"
 
 namespace dd::editor {
-
-namespace {
-
-Point center(const Box& b) { return {b.x + b.width / 2, b.y + b.height / 2}; }
-
-}  // namespace
 
 bool hint_places(const LayoutHint& hint, std::string_view id) {
   if (const auto* h = std::get_if<PinHint>(&hint)) return h->element == id;
@@ -112,6 +107,24 @@ Result<Operation> place_operation(const Model& model, std::string_view view_id, 
   for (std::size_t i = placing.size() - (in_place ? 1 : 0); i-- > 0;)
     batch.operations.emplace_back(op::RemoveHint{std::string(view_id), placing[i]});
   if (!in_place) batch.operations.emplace_back(op::AddHint{std::string(view_id), std::move(hint), std::nullopt});
+  return Operation{std::move(batch)};
+}
+
+Result<Operation> order_operation(const Model& model, std::string_view view_id, LayoutHint order) {
+  const View* view = model.views.find(view_id);
+  if (!view) return fail("View \"", view_id, "\" not found");
+  // The view's first `order` becomes the new one where it stands; any others go, last first.
+  std::vector<std::size_t> orders;
+  for (std::size_t i = 0; i < view->hints.size(); ++i)
+    if (std::holds_alternative<OrderHint>(view->hints[i])) orders.push_back(i);
+  op::Batch batch;
+  if (orders.empty()) {
+    batch.operations.emplace_back(op::AddHint{std::string(view_id), std::move(order), std::nullopt});
+    return Operation{std::move(batch)};
+  }
+  batch.operations.emplace_back(op::ReplaceHint{std::string(view_id), orders.front(), std::move(order)});
+  for (std::size_t i = orders.size(); i-- > 1;)
+    batch.operations.emplace_back(op::RemoveHint{std::string(view_id), orders[i]});
   return Operation{std::move(batch)};
 }
 
@@ -535,6 +548,13 @@ std::optional<Error> relationship_name_problem(const Model& model, const Relatio
   if (!name && name_of(existing))
     if (auto by = named_by(model, existing.id))
       return Error{"\"" + *by + "\" names this line, so it keeps a name"};
+  // A route or a connector finds a line by its ends only when no other line joins them.
+  if (!name && name_of(existing) && dsl::lines_between(model, existing) > 1)
+    for (const auto& view : model.views)
+      for (const auto& hint : view.hints)
+        if (const RelationshipId* line = hint_line(hint); line && *line == existing.id)
+          return Error{"View \"" + view.id +
+                       "\" routes or connects this line, and other lines join its ends, so it keeps a name"};
   if (!name || name == name_of(existing)) return std::nullopt;
   if (!dsl::is_identifier(*name))
     return Error{"\"" + *name + "\" is not a name: use letters, digits and _, not starting with a digit"};
@@ -563,24 +583,10 @@ Result<std::optional<Operation>> update_relationship_operation(const Model& mode
     if (auto problem = relationship_name_problem(model, *existing, name)) return *problem;
     // Ids as reading the text back gives them: names stay, derived ids count the lines between
     // the same ends declared before them.
-    std::set<std::string, std::less<>> assigned;
-    for (const auto& r : model.relationships) {
-      std::string now;
-      if (r.id == relationship.id && name) {
-        now = *name;
-      } else if (r.id != relationship.id && dsl::is_identifier(r.id)) {
-        now = r.id;
-      } else {
-        int index = 1;
-        while (assigned.count(dsl::relationship_id(r.source, r.target, index))) ++index;
-        now = dsl::relationship_id(r.source, r.target, index);
-      }
-      assigned.insert(now);
-      if (r.id == relationship.id) id = now;
-      if (now != r.id) rename.renames.push_back({r.id, now});
-    }
+    rename = dsl::rederive_relationship_ids(model, {{relationship.id, name.value_or(std::string())}});
+    for (const auto& r : rename.renames)
+      if (r.from == relationship.id) id = r.to;
   }
-
   Relationship updated = relationship;
   updated.id = id;
   Relationship renamed_existing = *existing;
@@ -987,6 +993,18 @@ Result<dsl::SourceUpdate> Session::apply(const Operation& requested) {
   return adopt(op, std::move(update));
 }
 
+RelationshipId follow_line_renames(RelationshipId id, const std::vector<op::RenameRelationships::Rename>& renames) {
+  for (const auto& r : renames)
+    if (r.from == id) return r.to;
+  return id;
+}
+
+Selection follow_line_renames(Selection selection, const std::vector<op::RenameRelationships::Rename>& renames) {
+  if (renames.empty()) return selection;
+  for (auto& line : selection.relationships) line = follow_line_renames(std::move(line), renames);
+  return selection;
+}
+
 Result<std::pair<Operation, dsl::SourceUpdate>> Session::prepare(const Operation& requested) const {
   // A document without views is drawn in an implied `view default`, and a scenario no view draws
   // in a view of its own; neither is in the text. A change to such a view (a drag, a resize)
@@ -1024,6 +1042,13 @@ Result<std::optional<StepChange>> Session::edit_steps(std::string_view id, StepE
   return change;
 }
 
+Result<std::optional<StepChange>> Session::edit_steps_on_canvas(std::string_view id, const StepGesture& gesture) {
+  auto change = edit_scenario_on_canvas(source_, parsed_, id, gesture);
+  if (!change || !*change) return change;
+  (*change)->update = adopt(op::Batch{}, std::move((*change)->update));
+  return change;
+}
+
 dsl::SourceUpdate Session::adopt(const Operation& op, dsl::SourceUpdate update) {
   std::string before = std::exchange(source_, update.source);
   parsed_ = update.result;
@@ -1044,6 +1069,13 @@ dsl::SourceUpdate Session::adopt(const Operation& op, dsl::SourceUpdate update) 
       node.key() = to;
       last_.insert(std::move(node));
     }
+  }
+  // Lines named for their routes keep their last layout under their new ids.
+  if (!update.renamed_lines.empty()) {
+    std::vector<std::pair<std::string, std::string>> lines;
+    lines.reserve(update.renamed_lines.size());
+    for (const auto& r : update.renamed_lines) lines.emplace_back(r.from, r.to);
+    for (auto& [view, geometry] : last_) geometry.edges.rename_all(lines);
   }
   model_ = with_default_view(parsed_.model);
   update_shapes();
@@ -1072,6 +1104,27 @@ Result<std::optional<LayoutHint>> Session::drop_hint(std::string_view view_id, c
   if ((*last)->row_tables.count(id)) return std::optional<LayoutHint>{};
   auto view = resolve_view(model_, view_id, kind_bases(art_.kinds));
   if (!view) return view.error();
+  // A lifeline goes between the lifelines its middle is dropped between: an `order` of them all.
+  if (view->view.layout.algorithm == "sequence") {
+    const auto& seq = (*last)->sequence;
+    if (!seq || !seq->lifelines.contains(id)) return std::optional<LayoutHint>{};
+    const std::vector<ElementId> now = seq->lifelines.keys();
+    const double x = dropped.x + dropped.width / 2;
+    OrderHint order;
+    order.elements.reserve(now.size());
+    bool placed = false;
+    for (const auto& other : now) {
+      if (other == id) continue;
+      if (!placed && x < seq->lifelines.find(other)->x) {
+        order.elements.push_back(id);
+        placed = true;
+      }
+      order.elements.push_back(other);
+    }
+    if (!placed) order.elements.push_back(id);
+    if (order.elements == now) return std::optional<LayoutHint>{};
+    return std::optional<LayoutHint>{std::move(order)};
+  }
   // A fixed layout ignores relative hints, so a node goes exactly where it is dropped; an
   // adornment gets no hint at all, it keeps riding on its parent.
   if (view->view.layout.algorithm == "fixed") {
@@ -1119,7 +1172,8 @@ Result<std::optional<dsl::SourceUpdate>> Session::drop(std::string_view view_id,
   auto hint = drop_hint(view_id, id, dropped, freeform);
   if (!hint) return hint.error();
   if (!*hint) return std::optional<dsl::SourceUpdate>{};
-  auto op = place_operation(model_, view_id, id, std::move(**hint));
+  Result<Operation> op = std::holds_alternative<OrderHint>(**hint) ? order_operation(model_, view_id, std::move(**hint))
+                                                                    : place_operation(model_, view_id, id, std::move(**hint));
   if (!op) return op.error();
   auto update = apply(*op);
   if (!update) return update.error();
@@ -1338,6 +1392,7 @@ Result<std::optional<Session::Reconnected>> Session::reconnect(const Relationshi
   RelationshipId after = renamed == reconnect.renames.end() ? id : renamed->second;
   auto update = apply(**op);
   if (!update) return update.error();
+  after = follow_line_renames(std::move(after), update->renamed_lines);
   return std::optional<Reconnected>{Reconnected{std::move(after), std::move(*update)}};
 }
 
@@ -1451,6 +1506,7 @@ Result<std::optional<dsl::SourceUpdate>> Session::update_relationship(const Rela
   if (!*op) return std::optional<dsl::SourceUpdate>{};
   auto update = apply(**op);
   if (!update) return update.error();
+  if (renamed) *renamed = follow_line_renames(std::move(*renamed), update->renamed_lines);
   return std::optional<dsl::SourceUpdate>{std::move(*update)};
 }
 

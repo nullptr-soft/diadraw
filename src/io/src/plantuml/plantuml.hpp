@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "diadraw/base/js_regex.hpp"
+#include "diadraw/base/text.hpp"
 #include "diadraw/io/builder.hpp"
 #include "diadraw/io/plantuml.hpp"
 
@@ -32,6 +33,9 @@ struct PreprocessResult {
   std::vector<PreprocessIssue> issues;
   /// Stdlib libraries in use, in the order first seen: `C4` and icon sets such as `aws`.
   std::vector<std::string> libraries;
+  /// The includes that named one of those icon sets (`<aws/Messaging/AmazonSNS/topic/topic>`), as
+  /// written, each at the line of its first include, in order.
+  std::vector<SourceLine> library_includes;
   std::vector<std::string> unresolved;
   /// Whether it includes C4_Dynamic: its relationships are the numbered steps of one interaction.
   bool c4_dynamic = false;
@@ -54,6 +58,8 @@ struct Ctx {
   ModelBuilder& b;
   const std::vector<SourceLine>& lines;
   const std::vector<std::string>& libraries;
+  /// The includes that named an icon set, as written, in order (PreprocessResult::library_includes).
+  const std::vector<SourceLine>& library_includes;
   std::string prefix;
   /// The diagram type, for the constructs in the report.
   std::string type;
@@ -61,13 +67,13 @@ struct Ctx {
   Counts& unknown_styles;
   Direction direction = Direction::Down;
   std::optional<std::string> title;
-  std::vector<LayoutHint> hints;
+  std::vector<LayoutHint> hints{};
   /// Elements to show, in order (sequence participants), when the diagram lists them.
-  std::vector<std::string> include;
-  std::optional<std::vector<SequenceItem>> sequence;
+  std::vector<std::string> include{};
+  std::optional<std::vector<SequenceItem>> sequence{};
   bool autonumber = false;
   /// Elements hidden with `hide`/`remove`.
-  std::set<std::string, std::less<>> hidden;
+  std::set<std::string, std::less<>> hidden{};
   /// A C4_Dynamic diagram: its relationships are written as the steps of `sequence`.
   bool c4_dynamic = false;
 
@@ -81,6 +87,10 @@ struct Ctx {
   void style(int line, const std::string& what);
   [[nodiscard]] bool has_library(std::string_view name) const;
 };
+
+/// Adds the view of what a diagram parser read (its included elements less the hidden ones, its
+/// hints, steps and direction), named `name`; false, adding none, when it has nothing to show.
+[[nodiscard]] bool add_view(Ctx& ctx, const std::string& name);
 
 // ── common.ts ──────────────────────────────────────────────────────────────────────────────────
 
@@ -153,7 +163,6 @@ std::string first_word(std::string_view t);
 std::string utf16_prefix(std::string_view s, std::size_t n);
 /// `s.split(',')`, untrimmed.
 std::vector<std::string> split(std::string_view s, char sep);
-std::string join(const std::vector<std::string>& parts, std::string_view sep);
 
 // ── The diagram parsers ────────────────────────────────────────────────────────────────────────
 

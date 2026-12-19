@@ -27,7 +27,7 @@ What each call does matches a command of the CLI:
 - `render` is `diadraw render`: SVG, PNG, PDF, draw.io or BPMN, picked with `format=`. Pass the
   file's path as `file=` so libraries resolve from the lockfile next to it, as they do on the
   command line.
-- `import_diagram` is `diadraw import`: Mermaid, PlantUML, Structurizr, draw.io and BPMN, with a
+- `import_diagram` is `diadraw import`: Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN and CMMN, with a
   report of what could not be carried over.
 
 A diagram with errors raises `diadraw.DiaDrawError`, whose `diagnostics` list each problem with

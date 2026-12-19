@@ -1,3 +1,40 @@
+/*
+ * Inter, the font the diagram is drawn in and that layout measures text in (the core's
+ * base/text_metrics.hpp), shipped with the app so that text fits its boxes on every system.
+ * Generated into fonts/ by tools/gen/inter.py; SIL Open Font License 1.1 (assets/fonts/OFL.txt).
+ */
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/Inter-Regular.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./fonts/Inter-SemiBold.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: Inter;
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/Inter-Italic.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: Inter;
+  font-style: italic;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./fonts/Inter-SemiBoldItalic.woff2') format('woff2');
+}
+
 :root {
   --bg: #ffffff;
   --fg: #0f172a;
@@ -907,8 +944,9 @@ dd-app .palette-gallery {
   border-radius: 2px;
 }
 
-/* Fields with a control of their own (controls.ts): a caption above the control. */
-.inspector .field {
+/* Fields with a control of their own (controls.ts): a caption above the control. A hidden one
+   stays hidden (the theme's keys and rules while the view's theme is not declared). */
+.inspector .field:not([hidden]) {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;

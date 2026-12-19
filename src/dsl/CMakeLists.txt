@@ -4,6 +4,7 @@ target_sources(diadraw PRIVATE
   src/lower.cpp
   src/print.cpp
   src/format.cpp
+  src/names.cpp
   src/patch.cpp
   src/json.cpp
 )

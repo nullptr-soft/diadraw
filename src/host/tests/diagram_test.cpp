@@ -22,6 +22,8 @@
 #include "helpers.hpp"
 #include "host/diagram.hpp"
 
+namespace diagram_test {
+
 using namespace dd;
 
 namespace {
@@ -371,3 +373,5 @@ TEST(LibraryWarnings, ALineInACompartmentALibraryKindOnDiskLacksIsAnError) {
 TEST(HintWarning, IsWordedOnce) {
   EXPECT_EQ(host::hint_warning("{\"type\":\"pin\"}"), "layout could not honour hint {\"type\":\"pin\"}");
 }
+
+}  // namespace diagram_test

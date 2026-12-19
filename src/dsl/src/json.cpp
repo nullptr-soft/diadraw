@@ -131,11 +131,17 @@ Json to_json(const SourceUpdate& update, std::string_view before) {
   Json edits = Json::array();
   for (const auto& e : update.edits)
     edits.push(Json(Json::Object{{"from", u(e.from)}, {"to", u(e.to)}, {"insert", e.insert}}));
-  return Json(Json::Object{{"source", update.source},
-                           {"edits", edits},
-                           {"model", dd::to_json(update.model)},
-                           {"minimal", update.minimal},
-                           {"diagnostics", diagnostics_json(update.result.diagnostics, update.source)}});
+  Json out(Json::Object{{"source", update.source},
+                        {"edits", edits},
+                        {"model", dd::to_json(update.model)},
+                        {"minimal", update.minimal},
+                        {"diagnostics", diagnostics_json(update.result.diagnostics, update.source)}});
+  if (!update.renamed_lines.empty()) {
+    Json renamed = Json::array();
+    for (const auto& r : update.renamed_lines) renamed.push(Json(Json::Object{{"from", r.from}, {"to", r.to}}));
+    out.set("renamedLines", std::move(renamed));
+  }
+  return out;
 }
 
 Json highlight_json(std::string_view text) {

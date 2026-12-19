@@ -10,6 +10,7 @@ import { COLOR_SWATCHES } from './swatches';
 import {
   blockRows,
   blockText,
+  blockWritten,
   isColorKey,
   selectorTarget,
   fontStyleBits,
@@ -450,6 +451,8 @@ interface Block {
   selector: string;
   style: string;
   open: boolean;
+  /** Added and not written until it has a key (BlockRow.fresh). */
+  fresh?: boolean;
 }
 
 /**
@@ -465,7 +468,7 @@ export class StyleBlocksControl extends LitFieldControl {
 
   /** What the selector pickers suggest (field-editors.ts selectorChoices). */
   declare selectors: readonly string[];
-  /** The blocks shown: the value's, plus a block just added and still without a selector. */
+  /** The blocks shown: the value's, plus a block just added and still without a selector or a key. */
   declare private blocks: Block[];
   readonly #list = `dd-selectors-${++lists}`;
 
@@ -481,16 +484,14 @@ export class StyleBlocksControl extends LitFieldControl {
 
   /**
    * A new value replaces the blocks, keeping which are open, unless a selector is being typed in
-   * or the blocks already say it. A block just added stays until it gets a selector.
+   * or the blocks already say it: so a block just added stays, until it gets a selector and a key,
+   * while the value is the field's own (dd::host::keeps_unwritten), and text from elsewhere (an
+   * undo, an edit in the text) replaces it.
    */
   override set value(value: string) {
     super.value = value;
     if (typingIn(this) || value === this.#text()) return;
     const rows = blockRows(value);
-    const sameShape =
-      rows.length === this.blocks.length &&
-      rows.every((r, i) => r.selector === this.blocks[i]!.selector);
-    if (!sameShape && this.blocks.some((b) => !b.selector.trim())) return;
     this.blocks = rows.map((r, i) => ({ ...r, open: this.blocks[i]?.open ?? false }));
   }
 
@@ -558,11 +559,21 @@ export class StyleBlocksControl extends LitFieldControl {
 
   /** The field's text as the blocks say it. */
   #text(): string {
-    return blockText(this.blocks.map((b): BlockRow => ({ selector: b.selector, style: b.style })));
+    return blockText(
+      this.blocks.map((b): BlockRow => ({
+        selector: b.selector,
+        style: b.style,
+        ...(b.fresh && { fresh: true }),
+      })),
+    );
   }
 
   #write(): void {
-    this.commit(this.#text());
+    const text = this.#text();
+    // A block once written is no longer fresh: emptying its keys leaves it, as one read from the
+    // text (dd::host::write_blocks).
+    for (const b of this.blocks) if (blockWritten(b)) b.fresh = false;
+    this.commit(text);
   }
 
   #selector(e: Event, block: Block): void {
@@ -596,7 +607,7 @@ export class StyleBlocksControl extends LitFieldControl {
   }
 
   async #add(): Promise<void> {
-    this.blocks = [...this.blocks, { selector: '', style: '', open: true }];
+    this.blocks = [...this.blocks, { selector: '', style: '', open: true, fresh: true }];
     await this.updateComplete;
     this.querySelector<HTMLInputElement>('.dd-block:last-child .dd-selector')?.focus();
   }

@@ -13,6 +13,8 @@
 
 #include "diadraw/base/text.hpp"
 
+namespace text_test {
+
 using dd::normalize_line_breaks;
 using dd::to_valid_utf8;
 
@@ -126,3 +128,5 @@ TEST(SplitDots, GivesEachPartOfADottedId) {
   EXPECT_EQ(dd::split_dots(""), (std::vector<std::string>{""}));
   EXPECT_EQ(dd::split_dots("a..b."), (std::vector<std::string>{"a", "", "b", ""}));
 }
+
+}  // namespace text_test

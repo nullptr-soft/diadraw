@@ -24,6 +24,14 @@ struct Selection {
   std::vector<RelationshipId> relationships;
 };
 
+/// `selection` after an edit named lines for their routes (dsl::SourceUpdate::renamed_lines): each
+/// selected line under its id afterwards, so the selection stays on the lines it was on.
+[[nodiscard]] Selection follow_line_renames(Selection selection,
+                                            const std::vector<op::RenameRelationships::Rename>& renames);
+/// `id` afterwards, as above.
+[[nodiscard]] RelationshipId follow_line_renames(RelationshipId id,
+                                                 const std::vector<op::RenameRelationships::Rename>& renames);
+
 /// Distance (px) within which a dropped node snaps into alignment with another node.
 inline constexpr double kAlignTolerance = 14;
 
@@ -50,6 +58,10 @@ AdornmentMove adornment_move(const Model& model, const Geometry& geometry, const
 /// them is the same sort of hint (a `pin … at` moved or resized), it is rewritten where it stands;
 /// otherwise `hint` is appended. A `pin … at` without a size keeps the size of the one it replaces.
 Result<Operation> place_operation(const Model& model, std::string_view view_id, const ElementId& id, LayoutHint hint);
+/// Sets a view's `order` to `order` (an OrderHint), as one undoable batch: its first `order` line
+/// is rewritten where it stands and any others are removed; without one, it is appended. A
+/// lifeline dragged in a sequence view writes it.
+Result<Operation> order_operation(const Model& model, std::string_view view_id, LayoutHint order);
 
 /// Moves several elements of a view together by `offset`, as one undoable batch: each gets a
 /// `pin id at X, Y` (rounded) where `geometry` (the view's last layout) has it plus the offset, keeping
@@ -437,6 +449,9 @@ class Session {
   /// nothing.
   Result<std::optional<StepChange>> edit_steps(std::string_view id, StepEdit edit, std::optional<std::size_t> row,
                                                std::string_view text = {});
+  /// A sequence view's canvas edit of scenario `id` (see edit_scenario_on_canvas); nullopt when it
+  /// changes nothing.
+  Result<std::optional<StepChange>> edit_steps_on_canvas(std::string_view id, const StepGesture& gesture);
   /// Sets a relationship's label, classifiers, arrow, tags, style, props and name (see
   /// update_relationship_operation); `renamed` is its id afterwards.
   Result<std::optional<dsl::SourceUpdate>> update_relationship(const Relationship& relationship,

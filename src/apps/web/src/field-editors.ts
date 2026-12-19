@@ -236,6 +236,11 @@ export function propertyText(rows: readonly Row[]): string {
 export interface BlockRow {
   readonly selector: string;
   readonly style: string;
+  /**
+   * Added with Add style block and not written yet: it is written once it has a key, so that
+   * adding a block in steps writes no empty one (`style relationship {}`).
+   */
+  readonly fresh?: boolean;
 }
 
 /** Empty lines are skipped; a line without a colon is all selector. */
@@ -260,10 +265,14 @@ export function blockRows(text: string): BlockRow[] {
   return out;
 }
 
-/** The other way, one `selector: style` per line; rows without a selector are left out. */
+/** Whether blockText writes `row`: it has a selector and, when fresh, a key. */
+export const blockWritten = (row: BlockRow): boolean =>
+  !!row.selector.trim() && !(row.fresh && !row.style.trim());
+
+/** The other way, one `selector: style` per line; rows blockWritten leaves out are left out. */
 export const blockText = (rows: readonly BlockRow[]): string =>
   rows
-    .filter((r) => r.selector.trim())
+    .filter(blockWritten)
     .map((r) => `${r.selector.trim()}: ${r.style.trim()}`)
     .join('\n');
 

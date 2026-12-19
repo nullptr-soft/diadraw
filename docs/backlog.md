@@ -4,7 +4,7 @@ Everything the plan in `docs/` promises that `main` does not do yet, plus a few 
 marked _beyond plan_. This is the single list of open work: other documents link here instead of
 keeping their own open-point lists. A copy is kept in a Claude Doc; this file is the source.
 
-Checked against `main` at `3a94661` (2026-12-12, after PRs #214 to #219). When an item lands on `main`, take it
+Checked against `main` at `9dec11b` (2026-12-17, after PR #247). When an item lands on `main`, take it
 off this list; the history of done work is in the git log and the pull requests.
 
 ## DSL
@@ -44,26 +44,26 @@ off this list; the history of done work is in the git log and the pull requests.
 
 - [ ] **Drag decorations**: moving a note, text or box on the canvas does not write its new `at`
       back to the text.
-- [ ] **Sequence views on the canvas** (messages, frames, activations). A scenario's steps are
-      edited from a panel in every app (#143), but not by dragging on the diagram itself.
 - [ ] **`order` hints from drags**. Today drags write only `pin` and `align`.
 - [ ] **Real-time collaboration** on the operation log (planned for later).
 
 ## Layout
 
-- [ ] **Incremental layering** that keeps unchanged nodes in their layers, for stability on large
-      graphs. Today the previous layout only seeds the order (200 nodes: no gain, see
-      [benchmarks.md](benchmarks.md)).
-- [ ] **Fewer bends**: the one benchmark metric still worse than ELK (+0.8%).
-- [ ] **Real font metrics** instead of approximate glyph widths.
 - [ ] **A runnable benchmark** again (`@diadraw/bench` was removed; only saved results remain),
       and a larger corpus (planned: a few hundred real diagrams).
-- [ ] **Route all edges with the orthogonal router** and compare with ELK's routing
-      (from [benchmarks.md](benchmarks.md)).
+- [ ] **A bounded grid for the lines between containers**: in a layered view whose containers
+      flow different ways (`layout of`), the lines routed afterwards cost four to eight times as
+      much, as `shortest_orthogonal_by`'s grid takes every box's sides (see
+      [the decision](decisions/a-container-can-flow-its-own-way.md)). Keep its obstacles to the
+      boxes between a line's ends, and time a nested mixed-direction view.
 
 ## Rendering and export
 
 - [ ] **PDF writer**: gradients, filters and images in library art.
+- [ ] **Inter in exported SVG and PNG.** Layout measures text in Inter and the apps ship it (#259),
+      but an exported SVG only names the font, so a viewer without Inter draws a fallback, and
+      PNG export (lunasvg) draws in the system's fonts. Embed a subset of Inter in exported SVG,
+      and hand lunasvg the bundled file (`lunasvg_add_font_face_from_file`).
 - [ ] **PDF export in the web app.**
 - [ ] **Export the `double` line style to draw.io** (#20 draws it but does not export it).
 - [ ] **The 945 draw.io shapes drawn in code** (floor-plan walls and doors, arrows, mock-ups,
@@ -82,24 +82,25 @@ off this list; the history of done work is in the git log and the pull requests.
 
 ## Import
 
-- [ ] **Mermaid beyond flowcharts**: sequence, class, state, ER and the other diagram types.
-- [ ] **Mermaid per-subgraph direction.**
-- [ ] **BPMN**: associations to flows, data associations to process properties, choreography
-      participant bands.
-- [ ] **PlantUML's AWS gaps** (from #205): the stdlib's older `aws` set (capital-letter macros
-      like `LAMBDAFUNCTION`) is not mapped and stays `shape image` icon boxes, and AWS's coloured
-      generic groups lose their colour.
-- [ ] **Share more between the `aws` and `gcp` imports** (from #205): only the test helpers are
-      shared. `gcp_names.inc` should move to the string pool, as the aws table did,
-      and the draw.io import should stop parsing `gcp` for every page.
-      The native Add panels still parse all six Add libraries when they open (from #209).
-- [ ] **DMN and CMMN** (separate metamodels; judged expensive).
-- [ ] **draw.io edge styles on import**: `curved` and `rounded` come over since #160, but a
-      line's `dashPattern` is still left out on purpose (see
-      [the draw.io decision](decisions/drawio-import-and-export.md)), and draw.io's double line
-      (`shape=link`) is read only on ER lines. Decide whether to import both. Then update
-      [line-styles.md](guide/line-styles.md), which still says curves and rounded corners are not
-      imported.
+- [ ] **PlantUML state diagrams in the uml kinds' lines**: a transition is still a plain line with
+      an open arrow and a choice a `decision`, where the Mermaid import writes `uml:transition` and
+      `uml:decision` (see [the Mermaid decision](decisions/mermaid-import.md)).
+- [ ] **DMN and CMMN beyond import**: export back to DMN and CMMN; DMN decision logic
+      (decision tables, literal expressions) is reported, not drawn; a decision service's
+      divider line is not drawn; a stage's and the case plan's decorators (`autocomplete`,
+      `required`, …) are not drawn on containers; the native Add panels list neither library (nor
+      `bpmn`). Lowering does not warn about `encapsulated` on a decision in no decision service:
+      it needs a manifest key for a fact that holds only `in` a group of a given kind.
+- [ ] **A command that strips import fields from a diagram** that is already open, for a file
+      that will be edited as DiaDraw text and not sent back: draw.io's `drawio.*` properties
+      (`id`, `style`, `label`, `key`, `keyWidth`, `nameWidth`, `anchor`, `attachment`, `layer`,
+      `derived`) and Structurizr's `structurizr.style`. Today only the draw.io import can leave
+      them out, and only at import time (File › Import Without draw.io Properties…,
+      `--drawio-properties drop`; see [the draw.io decision](decisions/drawio-import-and-export.md)).
+      PlantUML writes no prefixed field, so decide whether its plain C4 ones (`sprite`, `type`,
+      `order`, `tags`) count. Also decide on `drawio.id`, which the import keeps because it holds
+      the draw.io look. Per the platform parity rule: the CLI, MCP, and every app (macOS, GTK,
+      WinUI, web).
 
 ## Language server
 
@@ -107,47 +108,41 @@ The planned set (diagnostics, outline, go to definition, hover, completion) is d
 
 - [ ] _Beyond plan:_ find references and code actions. (Formatting, rename and folding are
       done.)
-- [ ] **A context-aware completion engine in every editor** (required). While typing, the editor
-      offers only what fits where the cursor is: the statements valid there, an element's clauses,
-      the allowed values of the property being written (`kind`, `shape`, `layout`, `theme`, style
-      keys and their values), the element and relationship names in scope, and library aliases
-      and their kinds. The engine lives in the core and every editor uses it: the web, GTK, macOS
-      and WinUI editors have no completion today. The language server's completion
-      (`src/lsp/src/features.cpp`) is already context-aware, mostly by reading the text before
-      the cursor, and works only in VS Code. Move it into the core and base it on the parse tree,
-      so that it keeps up with the grammar and works in files that do not parse. The design is
-      waiting on Andriy's answers to its open questions.
+- [ ] _Beyond plan:_ **completion, after its first version** ([the guide](guide/completion.md)):
+      kinds of libraries the document does not use yet (accepting one adds its `use` line too),
+      statement templates and ranking by what the person picks. (The Confluence macro's editor has
+      completion since #247.)
 
 ## Apps and distribution
 
-- [ ] **Build the macOS and WinUI apps on the shared script interpreter** (#219, merged without
-      being compiled on either): run `ctest -L gui` on the Mac and on Windows, `winui_multi-select`
-      especially, since it is new on Windows, and check WinUI's new Ctrl+A. The macOS AppKit,
+- [ ] **Build the macOS app on the shared script interpreter** (#219, merged without being
+      compiled on the Mac): run `ctest -L gui` there. On Windows, #239 fixed the start-up crash
+      that failed all 33 WinUI gesture tests; confirm they pass, `winui_multi-select` especially,
+      and check WinUI's new Ctrl+A. The macOS AppKit,
       WinUI and GTK apps also still need a local look at the colon kind names (#208), the port
       drop (#206) and the shared automation ids (#214: Accessibility Inspector on the Mac,
       Accessibility Insights on Windows), and `diadraw_tests` in the Xcode build (#209).
 - [ ] **Update the WinUI README.** Its "Not yet built" section says the app has not been run, but
-      the Windows thread reported that it runs and its two GUI tests pass. Confirm, then rewrite
+      it builds by default on Windows since #238 and its gesture tests ran there for #239. Rewrite
       that section, and the WinUI rows of `src/README.md`, which still say "not yet built" and
       "not yet compiled".
-- [ ] **Windows ZIP and MSIX packages** (written, not built).
-- [ ] **Build the WinUI app with the latest changes.** Since #4, many changes reached WinUI code
-      or the shared canvas (among them rotate #9, the grid #17 and #19, views #31, splitters #37,
-      multi-line names #60, the Help dialog #82, folding #83 and formatting #84), and CI, which
-      would build it with the `windows-headless` preset, has not run since 2026-11-20 (see
-      below). Build it on Windows and run its GUI tests.
-- [ ] **Run the web app with the latest changes.** The web inspector and theme panel (#11, #12)
-      and the Add drop-down (#4) were not run, because the web app needs the WASM module and the
-      cloud has no emsdk (`npm run dev:web`).
+- [ ] **Run the Release workflow** (#224) for the first time: a `vX.Y.Z` tag on the public
+      repository builds and packages the macOS, Linux (tar.gz, DEB, RPM, Flatpak), Windows (ZIP,
+      MSIX with a certificate) and web apps into a draft release. None of these packages has been
+      built yet; signing needs the `release` environment's secrets
+      ([releasing.md](releasing.md)).
 - [ ] **Look over the new macOS panels by hand.** The inspector controls (#7, #8), the theme and
       styles panel (#10) and the End pop-up previews (#21, light and dark mode) were tested by
       script only, because the snapshot hook does not draw these controls.
-- [ ] **Tauri on macOS**: needs Rust 1.77.2 or newer (the Mac has 1.68).
 - [ ] **Publish the VS Code extension** (`vsce`, a publisher id).
 - [ ] **Publish `@diadraw/wasm`** as an npm library (every package is private today).
 - [ ] **Markdown outside the bundled plugins**: the GitHub Action that draws each `diadraw` block
       into an SVG for GitHub and GitLab, and the MkDocs / Python-Markdown extension. Both are
       "planned" in [the Markdown guide](guide/markdown.md#not-yet-supported).
+- [ ] **Help, after its first step** ([the Help design](design/help.md)): #229 opens the
+      website's pages from every app's Help. Still to come: the Help pane with an offline bundle
+      in each package (phase 2), search and F1 on a word (3), a tutorial that checks (4), "Learn
+      more" on diagnostics (5), and answers to the design's open questions 1 and 3 to 9.
 - [ ] **Decide on the render server** that the README's vision still promises ("a render server
       later"): build it or take it out. (The Markdown plugins are done, #48.)
 
@@ -157,16 +152,14 @@ The plan is [the end-to-end decision](decisions/end-to-end-tests-drive-every-app
 Steps 1 (shared automation ids, #214) and 2 (the shared interpreter and the web runs, #215 to
 #219) are done.
 
-- [ ] **The web app's 9 differing scenarios** (listed in the
-      [e2e README](../src/apps/e2e/README.md#what-the-web-app-does-differently-today)): 4 depend on
-      text measurement (fit, grid, multi-select, panels; the GTK app fails these in the cloud too),
-      and 5 are wording or behaviour differences from the native apps (format, invalid-fields,
-      rename, steps, styles). Make the apps agree, or decide which side is right.
-- [ ] **GTK ids need GTK 4.22**: GTK shows the buildable id to AT-SPI only from 4.22, so
-      Ubuntu 24.04's GTK 4.14 shows none (from #214; needed for step 4).
-- [ ] **Step 3**: build the Tauri app, on Linux in the cloud first, then on the Mac.
+- [ ] **Step 3**: build the Tauri app on the Mac (after a Rust update; the steps are in the
+      [desktop README](../src/apps/desktop/README.md#macos)). It builds and runs on Linux since
+      #265, where WebKitGTK shows the HTML ids to AT-SPI.
 - [ ] **Step 4**: GTK and Linux Tauri real input (the GTK canvas's accessible children, the
-      dogtail helper and its adapter, under Xvfb).
+      AT-SPI helper and its adapter, under Xvfb). Begun: the canvas items, the helper and the GTK
+      adapter for the canvas commands, Add, undo and typing (11 scenarios pass). Still to do: the
+      properties and style panels, views, Steps, folding and the menus' dialogs on GTK, and the
+      Linux Tauri app once step 3 builds it.
 - [ ] **Step 5**: macOS real input (the AppKit canvas's accessible children and the Mac2
       adapter). Needs the Mac.
 - [ ] **Step 6**: Windows real input (the WinUI canvas's accessible children and the
@@ -177,6 +170,11 @@ Steps 1 (shared automation ids, #214) and 2 (the shared interpreter and the web 
 
 ## Documentation and website
 
+- [ ] **A keyword reference**: one page that lists every DSL keyword with what it means and a
+      link to where [dsl.md](dsl.md) explains it, including the contextual keywords (`note`,
+      `text`, `box`, `legend`, `around`) and the words that are keywords only in a selector or
+      after another word. Today they are spread over `dsl.md` and the guides. English page only;
+      the translations follow in their own pull request.
 - [ ] **Say that the docs and the website copy were written with AI**, in a short note that readers
       see on the site, in `docs/` and in the in-app guide.
 - [ ] **Rate the text on each page.** A small widget on every docs and site page (for example
@@ -189,7 +187,7 @@ Steps 1 (shared automation ids, #214) and 2 (the shared interpreter and the web 
 
 - [ ] **Fix GitHub Actions billing.** Since 2026-11-20 every CI job fails without starting
       ("recent account payments have failed or your spending limit needs to be increased"), still
-      on `3a94661` (2026-12-12), so neither CI nor the GitHub Pages site (#32) is built.
+      on `9dec11b` (2026-12-15), so neither CI nor the GitHub Pages site (#32) is built.
 - [ ] **Let the cloud build the C++ core and the WASM module without workarounds.** The
       e2e work (#214 to #219) built the core, the GTK app and the WASM module in the cloud with
       emsdk 6.0.10, but the pinned dependency tarballs still could not be downloaded through the

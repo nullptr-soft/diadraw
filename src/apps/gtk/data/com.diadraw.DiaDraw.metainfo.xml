@@ -15,8 +15,8 @@
       deleting on the canvas edits the text, so both always agree.
     </p>
     <p>
-      It imports Mermaid, PlantUML, Structurizr, draw.io and BPMN, and exports SVG, PNG, PDF,
-      draw.io and BPMN.
+      It imports Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN and CMMN, and exports SVG, PNG,
+      PDF, draw.io and BPMN.
     </p>
   </description>
   <launchable type="desktop-id">com.diadraw.DiaDraw.desktop</launchable>
@@ -27,6 +27,7 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.0.15" date="2026-12-19"/>
     <release version="0.0.14" date="2026-12-14"/>
     <release version="0.0.13" date="2026-12-13"/>
     <release version="0.0.12" date="2026-12-07"/>

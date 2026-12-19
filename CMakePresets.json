@@ -5,7 +5,10 @@
       "name": "base",
       "hidden": true,
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/../diadraw-build/${presetName}"
+      "binaryDir": "${sourceDir}/../diadraw-build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_UNITY_BUILD": "ON"
+      }
     },
     {
       "name": "dev",
@@ -37,7 +40,7 @@
     },
     {
       "name": "windows",
-      "displayName": "Windows: MSVC Release with the WinUI app (run from a VS developer prompt)",
+      "displayName": "Windows: MSVC Release with the WinUI app",
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
@@ -61,7 +64,7 @@
     { "name": "dev", "configurePreset": "dev" },
     { "name": "core", "configurePreset": "core" },
     { "name": "release", "configurePreset": "release" },
-    { "name": "windows", "configurePreset": "windows", "jobs": 3 },
+    { "name": "windows", "configurePreset": "windows", "jobs": 2 },
     { "name": "wasm", "configurePreset": "wasm" }
   ],
   "packagePresets": [

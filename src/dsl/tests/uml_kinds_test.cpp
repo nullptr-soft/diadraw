@@ -13,6 +13,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace uml_kinds_test {
+
 using namespace dd;
 
 namespace {
@@ -377,3 +379,5 @@ view v {
   EXPECT_LT(text_x("send", "S"), 50);   // left of the middle, away from the point
   EXPECT_GT(text_x("wait", "W"), 250);  // right of the middle, away from the notch
 }
+
+}  // namespace uml_kinds_test

@@ -14,6 +14,8 @@
 #include <unistd.h>
 #endif
 
+namespace facts_fields_test {
+
 using namespace dd;
 using namespace dd::host;
 
@@ -99,8 +101,8 @@ TEST(FactsFields, AHintAndProblemsFromALibraryOnDisk) {
       << R"("interrupting":{"type":"bool"},"note":{"type":"text"},"by":{"type":"element"}}},)"
       << R"("step":{"base":"rect","facts":{"stage":{"values":["start","end"]}}}},)"
       << R"("plainRelationship":{"facts":{"condition":{"type":"text"}}}})";
-  const test::RemoveDirectory remove(cache);
-  test::ScopedEnv env("DIADRAW_CACHE", cache.string());
+  const dd::test::RemoveDirectory remove(cache);
+  dd::test::ScopedEnv env("DIADRAW_CACHE", cache.string());
   Document doc("use \"flowy@^1\"\nmodel {\n  e = flowy:event trigger timer\n  u = person\n  e -> u\n}\n",
                (cache / "x.draw").string());
   doc.refresh();
@@ -140,6 +142,16 @@ TEST(FactsFields, AHintAndProblemsFromALibraryOnDisk) {
   for (const auto& d : analysis.parse.diagnostics) diagnostics.push_back(d.message);
   EXPECT_EQ(diagnostics, (Lines{"A declaration starts with its name: other = person \"…\""}));
   EXPECT_EQ(analysis.parse.diagnostics.at(0).severity, dsl::Severity::Error);
+  // A fact of one value written twice: a warning, and the last value its kind takes counts.
+  const Analysis twice = analyze("use \"flowy@^1\"\nmodel {\n  e = flowy:event trigger timer trigger message "
+                                 "trigger timr\n}\n",
+                                 (cache / "z.draw").string());
+  Lines repeated;
+  for (const auto& d : twice.parse.diagnostics) repeated.push_back(d.message);
+  EXPECT_EQ(repeated, (Lines{"\"trigger\" is written more than once: the last one it takes counts",
+                             "\"trigger\" is none, message or timer, not timr; did you mean timer?",
+                             "\"trigger\" is written more than once: the last one it takes counts"}));
+  EXPECT_EQ(twice.parse.model.elements.find("e")->facts.front().values, Lines{"message"});
 }
 
 TEST(FactsFields, ATextFactOfALibraryOnDiskIsReadAsAFact) {
@@ -154,8 +166,8 @@ TEST(FactsFields, ATextFactOfALibraryOnDiskIsReadAsAFact) {
       << R"("note":{"type":"text"}},"compartments":["detail"]},"card":{"base":"rect","compartments":["detail"]},)"
       << R"("alarm":{"kind":"event","compartments":["when"]}},"shapes":{"tev":{"base":"ellipse","kind":"event"}},)"
       << R"("plainRelationship":{"facts":{"condition":{"type":"text"}}}})";
-  const test::RemoveDirectory remove(cache);
-  test::ScopedEnv env("DIADRAW_CACHE", cache.string());
+  const dd::test::RemoveDirectory remove(cache);
+  dd::test::ScopedEnv env("DIADRAW_CACHE", cache.string());
   const std::string file = (cache / "x.draw").string();
   const auto diagnostics = [&](const std::string& body) {
     const Analysis a = analyze("use \"flowy@^1\"\nmodel {\n  u = person\n" + body + "}\n", file);
@@ -174,7 +186,7 @@ TEST(FactsFields, ATextFactOfALibraryOnDiskIsReadAsAFact) {
   // A compartment the library's kind declares stays a compartment's line.
   const Element& c = *analysis.parse.model.elements.find("c");
   EXPECT_TRUE(c.facts.empty());
-  EXPECT_EQ(test::compartment_lines_of(c, "detail"), Lines{"d"});
+  EXPECT_EQ(dd::test::compartment_lines_of(c, "detail"), Lines{"d"});
   EXPECT_EQ(analysis.parse.model.relationships.find("e->u")->facts,
             (Facts{{"condition", {"paid"}, FactValueKind::Text}}));
 
@@ -188,14 +200,14 @@ TEST(FactsFields, ATextFactOfALibraryOnDiskIsReadAsAFact) {
     const Element& el = *both.parse.model.elements.find(id);
     ASSERT_EQ(el.facts.size(), 1U) << id;
     EXPECT_EQ(el.facts[0].name, "note");
-    EXPECT_EQ(test::compartment_lines_of(el, "detail").size(), 1U) << id;
+    EXPECT_EQ(dd::test::compartment_lines_of(el, "detail").size(), 1U) << id;
   }
-  EXPECT_EQ(test::compartment_lines_of(*both.parse.model.elements.find("a"), "when"), Lines{"y"});
+  EXPECT_EQ(dd::test::compartment_lines_of(*both.parse.model.elements.find("a"), "when"), Lines{"y"});
   // A shape that draws the kind has its compartments, for lowering and for the host's check.
   const Analysis shape = analyze("use \"flowy@^1\"\nmodel {\n  t = flowy:tev \"T\" note \"n\" detail \"d\"\n}\n", file);
   EXPECT_TRUE(shape.parse.diagnostics.empty()) << shape.parse.diagnostics[0].message;
   EXPECT_TRUE(shape.library_warnings.empty()) << shape.library_warnings[0];
-  EXPECT_EQ(test::compartment_lines_of(*shape.parse.model.elements.find("t"), "detail"), Lines{"d"});
+  EXPECT_EQ(dd::test::compartment_lines_of(*shape.parse.model.elements.find("t"), "detail"), Lines{"d"});
   EXPECT_EQ(shape.parse.model.elements.find("t")->facts.size(), 1U);
   // On a line, a compartment's word says it belongs on an element.
   EXPECT_EQ(diagnostics("  e = flowy:event\n  e -> u detail \"x\"\n"),
@@ -233,3 +245,5 @@ TEST(FactsFields, ATextFactOfALibraryOnDiskIsReadAsAFact) {
   EXPECT_TRUE(again.fields("e")->compartments.empty());
 }
 #endif
+
+}  // namespace facts_fields_test

@@ -13,13 +13,14 @@
 #include <iterator>
 #include <limits>
 #include <map>
-#include <regex>
 #include <set>
 #include <tuple>
 #include <utility>
 #include <unordered_map>
 #include <unordered_set>
 
+#include "diadraw/base/js_regex.hpp"
+#include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/io/codec.hpp"
 #include "diadraw/io/xml.hpp"
@@ -240,27 +241,38 @@ const std::unordered_map<std::string_view, std::string_view>& exact_shapes() {
 }
 
 /// A BPMN 1 shape's symbol that names a gateway, compiled once.
-const std::regex& gateway_symbol() {
-  static const std::regex re("gw|gateway", std::regex::icase);
+const js::Regex& gateway_symbol() {
+  static const js::Regex re("gw|gateway", "i");
   return re;
 }
 
-const std::vector<std::pair<std::regex, std::string>>& families() {
-  static const std::vector<std::pair<std::regex, std::string>> f{
-      {std::regex("^mxgraph\\.(aws\\d*|azure\\d*|gcp\\d*)\\.(group|groupCenter)"), "rect"},
-      {std::regex("^mxgraph\\.(aws\\d*|azure\\d*|gcp\\d*|alibaba_cloud|ibm|kubernetes|veeam\\d*|citrix\\d*|cisco\\w*|"
-                  "network\\d*|rack|office|vvd|sap\\w*|android|ios\\d*|eip|electrical|pid\\d*|signs|weblogos|lean_mapping|"
-                  "cabinets|floorplan|mscae|openstack|salesforce|webicons|atlassian|gmdl|dfd|ios7\\w*|cisco_safe|"
-                  "fluidpower|lean|kpi|infographic|networks\\d*|bootstrap|cloud_rack)\\."),
+struct Family {
+  js::Regex re;
+  std::string base;
+};
+
+const std::vector<Family>& families() {
+  static const std::vector<Family> f = [] {
+    const std::pair<const char*, const char*> patterns[] = {
+      {"^mxgraph\\.(aws\\d*|azure\\d*|gcp\\d*)\\.(group|groupCenter)", "rect"},
+      {"^mxgraph\\.(aws\\d*|azure\\d*|gcp\\d*|alibaba_cloud|ibm|kubernetes|veeam\\d*|citrix\\d*|cisco\\w*|"
+       "network\\d*|rack|office|vvd|sap\\w*|android|ios\\d*|eip|electrical|pid\\d*|signs|weblogos|lean_mapping|"
+       "cabinets|floorplan|mscae|openstack|salesforce|webicons|atlassian|gmdl|dfd|ios7\\w*|cisco_safe|"
+       "fluidpower|lean|kpi|infographic|networks\\d*|bootstrap|cloud_rack)\\.",
        "image"},
-      {std::regex("^mxgraph\\.bpmn\\."), "rounded"},
-      {std::regex("^mxgraph\\.flowchart\\."), "rect"},
-      {std::regex("^mxgraph\\.(arrows\\d*)\\."), "arrow"},
-      {std::regex("^mxgraph\\.(basic|general)\\."), "rect"},
-      {std::regex("^mxgraph\\.(er|uml\\d*|sysml|archimate\\d*|c4)\\."), "rect"},
-      {std::regex("^mxgraph\\.(mockup|mockups|ios|android|bootstrap)\\."), "rect"},
-      {std::regex("^mxgraph\\.lean_mapping\\."), "image"},
-  };
+      {"^mxgraph\\.bpmn\\.", "rounded"},
+      {"^mxgraph\\.flowchart\\.", "rect"},
+      {"^mxgraph\\.(arrows\\d*)\\.", "arrow"},
+      {"^mxgraph\\.(basic|general)\\.", "rect"},
+      {"^mxgraph\\.(er|uml\\d*|sysml|archimate\\d*|c4)\\.", "rect"},
+      {"^mxgraph\\.(mockup|mockups|ios|android|bootstrap)\\.", "rect"},
+      {"^mxgraph\\.lean_mapping\\.", "image"},
+    };
+    std::vector<Family> out;
+    out.reserve(std::size(patterns));
+    for (const auto& [pattern, base] : patterns) out.push_back({js::Regex(pattern), base});
+    return out;
+  }();
   return f;
 }
 
@@ -298,7 +310,7 @@ ShapeInfo shape_for(const std::vector<std::string>& names, const Values& values)
     // BPMN 1 shapes: the symbol says whether it is a gateway (diamond) or an event (circle).
     const std::string* symbol = value_of(values, "symbol");
     bool gateway = (shape->size() >= 8 && shape->compare(shape->size() - 8, 8, "gateway2") == 0) ||
-                   (symbol && std::regex_search(*symbol, gateway_symbol())) ||
+                   (symbol && gateway_symbol().test(*symbol)) ||
                    (perimeter && *perimeter == "rhombusPerimeter");
     return info(gateway ? "rhombus" : "circle", *shape);
   }
@@ -318,17 +330,16 @@ ShapeInfo shape_for(const std::vector<std::string>& names, const Values& values)
   if (shape) {
     if (auto it = exact.find(*shape); it != exact.end()) return info(by_perimeter(std::string(it->second)), *shape);
     if (shape->rfind("stencil(", 0) == 0) return info("image", "stencil");
-    for (const auto& [re, base] : families()) {
-      // Every family is anchored at the start: match_continuous tries that position only, where
-      // regex_search would try every position of the name before failing.
-      if (std::regex_search(*shape, re, std::regex_constants::match_continuous)) {
-        ShapeInfo s = info(by_perimeter(base), *shape);
-        s.stencil = base == "image";
-        return s;
+    if (shape->starts_with("mxgraph.")) {
+      // Every family is a `mxgraph.` name, matched at the start only.
+      for (const auto& [re, base] : families()) {
+        if (re.match_at(*shape, 0)) {
+          ShapeInfo s = info(by_perimeter(base), *shape);
+          s.stencil = base == "image";
+          return s;
+        }
       }
-    }
-    // Any other library stencil: an icon box with its label, like the known icon families.
-    if (shape->rfind("mxgraph.", 0) == 0) {
+      // Any other library stencil: an icon box with its label, like the known icon families.
       ShapeInfo s = info("image", *shape);
       s.stencil = true;
       return s;
@@ -900,7 +911,7 @@ Point2 point_of(const XmlNode& n) { return {number_attr(n, "x"), number_attr(n, 
 
 /// One end of a message: its terminal's box in absolute coordinates, how the terminal's outline
 /// takes a connection, and the point a fixed exit or entry (exitX, entryDy, …) pins it to.
-struct MessageEnd {
+struct MessageTerminal {
   double x = 0, y = 0, width = 0, height = 0;
   /// A lifeline takes connections on its line, below a head `head` deep; any other terminal (an
   /// activation bar) on the side of its box that faces the message, as orthogonalPerimeter does.
@@ -930,7 +941,7 @@ struct MessageRoute {
 /// draw.io's route for a message from `s` to `t` with the waypoints `points` (absolute), or
 /// nothing for one it draws through its waypoints as they are (more than one, not a self-call).
 /// `self`: both ends are on one lifeline, so the message is a loop out to the right and back.
-std::optional<MessageRoute> message_route(const MessageEnd& s, const MessageEnd& t, bool self,
+std::optional<MessageRoute> message_route(const MessageTerminal& s, const MessageTerminal& t, bool self,
                                           const std::vector<Point2>& points) {
   constexpr double kSelfCallSize = 30;  // draw.io's sequenceSelfCallSize: the loop's width and height
   if (self && points.size() <= 2) {
@@ -946,7 +957,7 @@ std::optional<MessageRoute> message_route(const MessageEnd& s, const MessageEnd&
   // The x of draw.io's routed point: halfway between the centres, out of both terminals.
   double mx = (s.center_x() + t.center_x()) / 2;
   const double dir = s.center_x() <= t.center_x() ? 1 : -1;
-  auto clear = [&](const MessageEnd& end, double side) {
+  auto clear = [&](const MessageTerminal& end, double side) {
     if (mx > end.x && mx < end.x + end.width) mx = side > 0 ? end.x + end.width : end.x;
   };
   clear(s, dir);
@@ -954,7 +965,7 @@ std::optional<MessageRoute> message_route(const MessageEnd& s, const MessageEnd&
   if (s.pinned || t.pinned) {
     // A pinned end gives the y; out of the other end's reach, the line runs straight to the pin.
     const Point2 pin = s.pinned ? *s.pinned : *t.pinned;
-    const MessageEnd& floating = s.pinned ? t : s;
+    const MessageTerminal& floating = s.pinned ? t : s;
     const Point2 other = floating.anchor(pin.y < floating.top() || pin.y > floating.bottom() ? pin : Point2{mx, pin.y});
     return s.pinned ? MessageRoute{pin, {}, other} : MessageRoute{other, {}, pin};
   }
@@ -1440,8 +1451,16 @@ Style style_for(const Values& v, bool edge) {
   if (edge) {
     for (const char* k : {"startArrow", "endArrow", "startFill", "endFill", "edgeStyle", "rounded", "curved"})
       copy(k, k);
+    // A dash pattern draws only on a dashed line, in draw.io as in DiaDraw.
+    if (const std::string* dashed = value_of(v, "dashed"); dashed && *dashed == "1") copy("dashPattern", "dashPattern");
+    // draw.io's double line (`shape=link`) is two lines with the background between them, as
+    // `double` draws one, and draws no arrowheads whatever its style names.
+    if (drawio::is_double_line(v)) {
+      for (const char* k : {"startArrow", "startFill", "endArrow", "endFill"}) out.erase(k);
+      out.set("double", "1");  // in the same order whatever arrowheads the style named
+      out.set("endArrow", "none");
+    }
   } else {
-    // An edge's dash pattern stays out, as docs/decisions/drawio-import-and-export.md records; a shape's is its outline.
     for (const char* k : {"dashPattern", "rounded", "align", "verticalAlign", "labelPosition", "verticalLabelPosition",
                           "whiteSpace"})
       copy(k, k);
@@ -1458,7 +1477,6 @@ void count(std::vector<std::pair<std::string, int>>& into, const std::string& ke
   into.emplace_back(key, 1);
 }
 
-double round2(double v) { return js_round(v * 100) / 100; }
 double round4(double v) { return js_round(v * 10000) / 10000; }
 
 /// A UML lifeline (shape=umlLifeline), which takes connections on its line.
@@ -1895,8 +1913,9 @@ void apply_er_shape(ElementInit& init, const drawio_er::Shape& shape, const std:
 void keep_er_look(Style& style, const drawio_er::LineReading& line, const RelationshipEnd& source,
                   const RelationshipEnd& target, const drawio::Values& drawn, bool reversed) {
   if (line.solid) style.set("dashed", "0");
-  if (const std::string* shape = value_of(drawn, "shape"); shape && *shape == "link") {
-    for (const char* k : {"startArrow", "endArrow", "startFill", "endFill"}) style.erase(k);
+  if (drawio::is_double_line(drawn)) {
+    // The notation draws the double line (total participation), not the line's own style.
+    for (const char* k : {"startArrow", "endArrow", "startFill", "endFill", "double"}) style.erase(k);
     return;
   }
   if (!reversed && !value_of(drawn, "endArrow")) style.set("endArrow", "classic");
@@ -1995,9 +2014,10 @@ void share_looks(Model& model) {
         if (auto w = colour_word(*v)) return *w;
     return std::string(otherwise);
   };
-  auto dashed = [](const Style& style) {
-    const std::string* v = style.find("dashed");
-    return v && *v == "1" ? "dashed " : "";
+  // The word for a key the style turns on ("dashed ", "double "), or nothing.
+  auto flag = [](const Style& style, const char* key) {
+    const std::string* v = style.find(key);
+    return v && *v == "1" ? std::string(key) + " " : std::string();
   };
   std::vector<Element> elements;
   elements.reserve(model.elements.size());
@@ -2011,7 +2031,7 @@ void share_looks(Model& model) {
     std::string shape = drawn.substr(drawn.rfind(':') + 1);
     std::replace(shape.begin(), shape.end(), '_', ' ');
     Element tagged = e;
-    tagged.tags.push_back(tag_for(shared, false, word(shared, {"fill", "stroke"}, "plain") + " " + dashed(shared) + shape));
+    tagged.tags.push_back(tag_for(shared, false, word(shared, {"fill", "stroke"}, "plain") + " " + flag(shared, "dashed") + shape));
     elements.push_back(std::move(tagged));
   }
   for (auto& e : elements) {
@@ -2025,7 +2045,7 @@ void share_looks(Model& model) {
     const Style shared = shared_part(*r.style);
     if (shared.empty()) continue;
     Relationship tagged = r;
-    tagged.tags.push_back(tag_for(shared, true, word(shared, {"stroke"}, "black") + " " + dashed(shared) + "line"));
+    tagged.tags.push_back(tag_for(shared, true, word(shared, {"stroke"}, "black") + " " + flag(shared, "dashed") + flag(shared, "double") + "line"));
     lines.push_back(std::move(tagged));
   }
   for (auto& r : lines) {
@@ -2456,10 +2476,10 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
     auto message_end = [&](const Cell& c, const Cell& edge, std::string_view prefix) {
       const Point2 o = origin(c.parent);  // a layer adds nothing: it is no vertex
       const Point2 l = local(c);
-      MessageEnd m;
+      MessageTerminal m;
       m.x = o.x + l.x;
       m.y = o.y + l.y;
-      // A negative size would turn the clamps in MessageEnd::anchor around.
+      // A negative size would turn the clamps in MessageTerminal::anchor around.
       m.width = std::max(c.geometry->width, 0.0);
       m.height = std::max(c.geometry->height, 0.0);
       m.lifeline = is_lifeline(c);
@@ -2635,13 +2655,13 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         for (const auto& p : c.geometry->points) points.push_back({offset.x + p.x, offset.y + p.y});
         double y = 0;
         if (source && target) {
-          const MessageEnd s = message_end(*source, c, "exit");
-          const MessageEnd t = message_end(*target, c, "entry");
+          const MessageTerminal s = message_end(*source, c, "exit");
+          const MessageTerminal t = message_end(*target, c, "entry");
           const auto route = message_route(s, t, from == to, points);
           y = route ? route->start.y : points.front().y;  // no route: drawn through its waypoints
         } else {
           const Cell& at = source ? *source : *target;
-          const MessageEnd m = message_end(at, c, source ? "exit" : "entry");
+          const MessageTerminal m = message_end(at, c, source ? "exit" : "entry");
           const std::optional<Point2>& loose = source ? c.geometry->target_point : c.geometry->source_point;
           y = m.pinned ? m.pinned->y : loose ? offset.y + loose->y : m.center_y();
         }
@@ -2715,12 +2735,12 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
                       : arrow && *arrow == "open" ? MessageStyle::Async
                                                   : MessageStyle::Sync;
             if (ev.from && ev.to && ev.from != ev.to && !seen.contains(ev.to) && find(c.target) == ev.to) {
-              // The line takes no point above the head's foot (MessageEnd::top), so one at the
+              // The line takes no point above the head's foot (MessageTerminal::top), so one at the
               // foot was drawn to the head.
               // Only a lifeline whose head starts below the middle of its sender's was drawn lower
               // (a pixel or two is a hand's slip).
-              const MessageEnd head = message_end(*ev.to, c, "entry");
-              const MessageEnd sender = message_end(*ev.from, c, "exit");
+              const MessageTerminal head = message_end(*ev.to, c, "entry");
+              const MessageTerminal sender = message_end(*ev.from, c, "exit");
               m.create = head.y > (sender.y + sender.top()) / 2 && ev.y <= head.top();
             }
             if (ev.from) seen.insert(ev.from);
@@ -3276,9 +3296,8 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         const std::string* icon = value_of(v.style, "resIcon");
         if (!icon) icon = value_of(v.style, "prIcon");
         const std::string* style_shape = value_of(v.style, "shape");
-        static const std::regex tile_re("^mxgraph\\.(aws4\\.(resourceIcon|productIcon)|cisco19\\.rect)$", std::regex::icase);
-        // ^…$ spans the whole name, so regex_match checks it once where regex_search would retry at every position.
-        bool tile = icon && style_shape && std::regex_match(*style_shape, tile_re);
+        static const js::Regex tile_re("^mxgraph\\.(aws4\\.(resourceIcon|productIcon)|cisco19\\.rect)$", "i");
+        bool tile = icon && style_shape && tile_re.match_at(*style_shape, 0);
         std::optional<std::string> name;
         if (tile)
           name = icon->find('.') != std::string::npos ? *icon : style_shape->substr(0, style_shape->rfind('.')) + "." + *icon;
@@ -4139,6 +4158,11 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       const EndLabels& child_end_labels = found_end_labels == end_labels.end() ? kNoEndLabels : found_end_labels->second;
       // A flowchart line's kind. An annotation runs from its comment, whichever way it was drawn.
       bool reversed = false;
+      // A double line draws no arrowheads, so none of those its style names says a kind or an
+      // end: the flowchart and UML readers read its style as drawn, with none at either end.
+      const bool double_line = drawio::is_double_line(e.style);
+      const Values without_heads = double_line ? drawio::without_arrowheads(e.style) : Values{};
+      const Values& drawn_heads = double_line ? without_heads : e.style;
       std::optional<std::string_view> flow_line;
       // A line from or to a flowchart step has no UML ends, whatever kind it reads as.
       // A loose end is no step.
@@ -4151,7 +4175,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       const std::string_view target_kind = kind_at(target_id, attached_to);
       const bool flow_ends = !source_kind.empty() || !target_kind.empty();
       if (!flow_kinds.empty() && attached_from && attached_to) {
-        flow_line = drawio_flowchart::line_kind(e.style, source_kind, target_kind);
+        flow_line = drawio_flowchart::line_kind(drawn_heads, source_kind, target_kind);
         if (flow_line) {
           stat("flowchart lines")++;
           // line_kind gives `annotates` only when exactly one end is a comment.
@@ -4197,7 +4221,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         EndLabels with_own = child_end_labels;
         auto& side = own_at < 0 ? with_own.source : with_own.target;
         side.insert(side.begin(), own);
-        ends = end_facts(e.style, with_own);
+        ends = end_facts(drawn_heads, with_own);
         own_at_end = ends.association;
       }
       if (er_line) {
@@ -4209,7 +4233,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         for (const auto* texts : {&child_end_labels.source, &child_end_labels.target})
           ends.rest.insert(ends.rest.end(), texts->begin(), texts->end());
       } else if (!own_at_end) {
-        ends = end_facts(e.style, child_end_labels);
+        ends = end_facts(drawn_heads, child_end_labels);
       }
       if (own_at_end) label = middle;
       for (const auto& rest : ends.rest) label = label.empty() ? rest : label + " " + rest;
@@ -4273,7 +4297,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         rel.source_end = std::move(ends.source);
         rel.target_end = std::move(ends.target);
       } else if (uml_ends) {
-        if (auto line = drawio_uml::line_kind(e.style, label, kind_of_end(uml_kinds, e.source), kind_of_end(uml_kinds, e.target), uml_page)) {
+        if (auto line = drawio_uml::line_kind(drawn_heads, label, kind_of_end(uml_kinds, e.source), kind_of_end(uml_kinds, e.target), uml_page)) {
           rel.kind = b.use_library("uml", "^1", "uml") + ':' + line->kind;
           ++uml_lines;
           rel.classifiers = line->classifiers;
@@ -4286,7 +4310,8 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
       // An association's arrowheads are what its ends say, not a second direction; an er line's
       // are its ends' multiplicities; a BPMN line's are its kind's or facts' notation.
       const bool notation_ends = bpmn_line && (!bpmn_line->kind.empty() || bpmn_line->notation_start);
-      rel.bidirectional = !ends.association && !er_line && !notation_ends && start && !start->empty() && *start != "none" && end_arrow != "none";
+      rel.bidirectional = !ends.association && !er_line && !notation_ends && !double_line && start && !start->empty() &&
+                          *start != "none" && end_arrow != "none";
       rel.style = style_for(e.style, true);
       if (flow_line) keep_drawio_look(*rel.style, e.style, "relationships", *flow_line);
       // An association's arrowheads that its ends read (a diamond, a cross, an open one) are the
@@ -4302,11 +4327,11 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
           if (read || (kind && (*kind == "none" || kind->empty()))) {
             rel.style->erase(arrow);
             rel.style->erase(fill);
-          } else if (!kind && std::string_view(arrow) == "endArrow") {
+          } else if (!kind && !double_line && std::string_view(arrow) == "endArrow") {
             rel.style->set(arrow, "classic");
           }
         }
-      if (reversed) {
+      if (reversed && !double_line) {
         // The look stays as drawn: the arrowheads change ends with the line.
         auto value = [&](std::string_view k) {
           const std::string* v = value_of(e.style, k);
@@ -4330,12 +4355,12 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         if (kind_draws_ends || bpmn_line->notation_start)
           for (const char* k : {"startArrow", "startFill"}) rel.style->erase(k);
         if (kind_draws_ends)  // and its dashes: a message flow's, an association's
-          for (const char* k : {"endArrow", "endFill", "dashed", "dashPattern"}) rel.style->erase(k);
+          for (const char* k : {"endArrow", "endFill", "dashed", "dashPattern", "double"}) rel.style->erase(k);
       }
       // Which side of its spot the label sits on; a line with no text has none to place. A
       // conditional flow's text is its condition.
       const Fact* condition = find_fact(rel.facts, "condition");
-      const bool shows_text = rel.label || (condition && !condition->values.empty() && !condition->values.front().empty());
+      const bool shows_text = rel.label || (condition && !condition->values.empty() && !condition->values.back().empty());
       if (shows_text)
         for (const char* k : {"align", "verticalAlign"})
           if (const std::string* v = value_of(e.style, k); v && !v->empty()) rel.style->set(k, *v);
@@ -4430,8 +4455,8 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
         const Cell* target = message ? find(e.target) : nullptr;
         if (source && target && source->vertex && target->vertex && source->geometry && target->geometry) {
           // A UML message: routed as draw.io routes it, its ends kept as fractions of their boxes.
-          const MessageEnd s = message_end(*source, e, "exit");
-          const MessageEnd t = message_end(*target, e, "entry");
+          const MessageTerminal s = message_end(*source, e, "exit");
+          const MessageTerminal t = message_end(*target, e, "entry");
           // draw.io's lifeline of a terminal: the terminal or the lifeline it sits on.
           auto lifeline_of = [&](const Cell& c, bool lifeline) {
             if (lifeline) return &c;
@@ -4439,7 +4464,7 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
             return parent && parent->vertex && is_lifeline(*parent) ? parent : &c;
           };
           if (auto route = message_route(s, t, lifeline_of(*source, s.lifeline) == lifeline_of(*target, t.lifeline), points)) {
-            auto fraction = [](const MessageEnd& m, Point2 p) {
+            auto fraction = [](const MessageTerminal& m, Point2 p) {
               return Point2{m.width > 0 ? round4((p.x - m.x) / m.width) : 0.5,
                             m.height > 0 ? round4((p.y - m.y) / m.height) : 0.5};
             };
@@ -4509,7 +4534,9 @@ ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options)
                "\", after connector \"" + mark + "\", is not kept: the joined line keeps \"" + *rel.label + "\"");
       }
       // The joined line's flowchart kind, from its two steps, as an unbroken line would read.
-      if (auto kind = drawio_flowchart::line_kind(leave.edge->style, leave.kind, reach.kind);
+      const bool doubled = drawio::is_double_line(leave.edge->style);
+      const Values without_heads = doubled ? drawio::without_arrowheads(leave.edge->style) : Values{};
+      if (auto kind = drawio_flowchart::line_kind(doubled ? without_heads : leave.edge->style, leave.kind, reach.kind);
           kind && *kind != "annotates") {
         rel.kind = b.use_library("flowchart", "^1", "fc") + ':' + std::string(*kind);
         if (!rel.style) rel.style = Style{};

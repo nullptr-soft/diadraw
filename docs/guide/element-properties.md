@@ -182,10 +182,11 @@ view main {
 ```
 
 Naming or unnaming a line can change the derived ids of other lines between the same two elements,
-since their `#2`, `#3` count the unnamed lines before them. Their routes name them by their ends,
-where `#2` counts every line, named or not, so nothing that was routed by hand loses its route. A
-name that is not an identifier, or that another relationship already has, is refused and the
-status line says why.
+since their `#2`, `#3` count the unnamed lines before them. No route uses those ids, so nothing
+that was routed by hand loses its route. A name that is not an identifier, or that another
+relationship already has, is refused and the status line says why. So is clearing the name of a
+line that a view routes or draws as connectors when other lines join the same ends: its route
+could not say which line it means without it.
 
 ## What happens to your text
 

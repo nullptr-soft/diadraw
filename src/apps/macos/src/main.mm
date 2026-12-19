@@ -145,6 +145,7 @@ NSMenu* build_menu() {
   [view addItem:item(@"Zoom In", @selector(zoomIn:), @"+")];
   [view addItem:item(@"Zoom Out", @selector(zoomOut:), @"-")];
   [view addItem:item(@"Actual Size", @selector(zoomActual:), @"0")];
+  [view addItem:item(@"Zoom to Fit", @selector(zoomToFit:), @"h", NSEventModifierFlagCommand | NSEventModifierFlagShift)];
   [view addItem:NSMenuItem.separatorItem];
   [view addItem:item(@"New View…", @selector(newView:), @"n", NSEventModifierFlagCommand | NSEventModifierFlagOption)];
   [view addItem:item(@"Rename View…", @selector(renameView:), @"")];
@@ -434,7 +435,7 @@ NSMenu* build_menu() {
 
 - (void)importKeepingDrawioProperties:(BOOL)keep {
   NSOpenPanel* panel = [NSOpenPanel openPanel];
-  panel.message = @"Import a Mermaid, PlantUML, Structurizr, draw.io or BPMN file";
+  panel.message = @"Import a Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN file";
   if ([panel runModal] != NSModalResponseOK) return;
   auto result = dd::host::import_file(panel.URL.path.UTF8String, keep);
   if (!result) {

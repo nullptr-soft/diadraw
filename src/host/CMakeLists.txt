@@ -92,6 +92,8 @@ if(WIN32 OR (CURL_FOUND AND Threads_FOUND))
     DIADRAW_ONEDRIVE_CLIENT_ID="${DIADRAW_ONEDRIVE_CLIENT_ID}")
   if(WIN32)
     target_link_libraries(diadraw_cloud PRIVATE winhttp ws2_32)
+    # windows.h without winsock.h, which clashes with winsock2.h when the sources share a unity file.
+    target_compile_definitions(diadraw_cloud PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
   else()
     target_link_libraries(diadraw_cloud PRIVATE CURL::libcurl Threads::Threads)
   endif()

@@ -21,6 +21,8 @@
 #include "diadraw/model/operations.hpp"
 #include "helpers.hpp"
 
+namespace view_notations_test {
+
 using namespace dd;
 using namespace dd::library;
 
@@ -457,3 +459,5 @@ TEST(ViewNotations, ANotationRedrawsALinesEnds) {
   EXPECT_EQ(drawio.substr(second).find("ERoneToMany"), std::string::npos) << drawio;
   EXPECT_NE(drawio.substr(second).find("r-target-multiplicity"), std::string::npos) << drawio;
 }
+
+}  // namespace view_notations_test

@@ -27,7 +27,6 @@ using Color = winrt::Windows::UI::Color;
 
 namespace {
 
-constexpr Color kTransparent{0, 255, 255, 255};
 constexpr Color kInk{255, 31, 31, 31};  ///< the window's text colour (it keeps the light theme)
 constexpr Color kDefaultLine{255, 0xe1, 0x1d, 0x48};  ///< #e11d48, as the other apps draw "default"
 
@@ -901,7 +900,7 @@ StyleBlocks::StyleBlocks() {
   add.Content(winrt::box_value(L"Add style block"));
   add.HorizontalAlignment(HorizontalAlignment::Left);
   add.Click([this](IInspectable const&, RoutedEventArgs const&) {
-    rows_.push_back({"", ""});
+    rows_.push_back({"", "", true});
     open_.push_back(true);
     rebuild();
     blocks_.back().selector->entry().Focus(FocusState::Programmatic);
@@ -920,14 +919,15 @@ void StyleBlocks::set_selectors(const std::vector<std::string>& selectors) {
 
 void StyleBlocks::show_text(const std::string& text, bool keep_typing) {
   if (keep_typing && editing()) return;
-  // Blocks just added and without a selector yet are not in the text: keep them while they are.
-  const bool pending =
-      std::ranges::any_of(rows_, [](const auto& r) { return dd::trim(r.selector).empty(); });
+  // A block being added is not in the text yet: it stays while the rest is what the text says.
+  if (dd::host::keeps_unwritten(rows_, text, keep_typing)) {
+    text_ = text;
+    return;
+  }
   auto rows = dd::host::block_rows(text);
   const bool same_shape = blocks_.size() == rows_.size() &&
                           std::ranges::equal(rows, rows_, [](const auto& a, const auto& b) { return a.selector == b.selector; });
   text_ = text;
-  if (!same_shape && pending && text == dd::host::block_text(rows_)) return;
   rows_ = std::move(rows);
   open_.resize(rows_.size(), false);
   if (same_shape)
@@ -1053,7 +1053,7 @@ void StyleBlocks::selector_typed(std::size_t i) {
 
 void StyleBlocks::commit_rows() {
   if (rebuilding_) return;  // a box removed while the blocks are rebuilt may report losing the focus
-  std::string text = dd::host::block_text(rows_);
+  std::string text = dd::host::write_blocks(rows_);
   if (text == text_) return;
   text_ = std::move(text);
   notify();

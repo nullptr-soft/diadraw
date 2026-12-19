@@ -26,7 +26,7 @@
 #include <unistd.h>
 #endif
 
-namespace dd::host::cloud {
+namespace dd::host::cloud::cloud_test {
 namespace {
 
 /// A transport that records requests and answers from a queue.
@@ -533,4 +533,4 @@ TEST(Cloud, LoopbackStopsOnCancelAndTimeout) {
 #endif
 
 }  // namespace
-}  // namespace dd::host::cloud
+}  // namespace dd::host::cloud::cloud_test

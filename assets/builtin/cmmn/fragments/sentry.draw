@@ -1,0 +1,4 @@
+${first} = ${alias}:humantask "${first_name}"
+${second} = ${alias}:humantask "${second_name}"
+${after} = ${alias}:entrycriterion on ${second}
+${first} -[${alias}:onpart]-> ${after} event complete

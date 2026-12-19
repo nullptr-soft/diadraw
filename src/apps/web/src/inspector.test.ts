@@ -186,4 +186,15 @@ describe('<dd-inspector>', () => {
     expect(updates).toHaveLength(1);
     expect((updates[0] as { relationship: Relationship }).relationship.label).toBe('reads');
   });
+
+  it('hides a relationship when nothing is shown instead', async () => {
+    const { el } = await inspector();
+    el.relationship = writes;
+    await el.updateComplete;
+    expect(el.hidden).toBe(false);
+    el.element = undefined;
+    await el.updateComplete;
+    expect(el.hidden).toBe(true);
+    expect(el.relationship).toBeUndefined();
+  });
 });

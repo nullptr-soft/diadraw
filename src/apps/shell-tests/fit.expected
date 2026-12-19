@@ -14,7 +14,7 @@ model {
 view main {
   include *
   layout layered direction down
-  size shop 202, 104
+  size shop 189, 104
 }
 --- status
 

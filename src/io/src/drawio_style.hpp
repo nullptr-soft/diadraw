@@ -2,6 +2,8 @@
 
 // A parsed draw.io style, shared by the importer's translation units and the export.
 
+#include <algorithm>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -23,6 +25,24 @@ void parse_style(const std::string& style, std::vector<std::string>& names, Valu
   for (const auto& [k, v] : values)
     if (k == key) return &v;
   return nullptr;
+}
+
+/// Whether a parsed edge style is draw.io's double line (`shape=link`), which draws no arrowheads
+/// whatever its style names.
+[[nodiscard]] inline bool is_double_line(const Values& style) {
+  const std::string* shape = value_of(style, "shape");
+  return shape && *shape == "link";
+}
+
+/// A double line's style as draw.io draws it: no arrowhead at either end, whatever it names.
+[[nodiscard]] inline Values without_arrowheads(const Values& style) {
+  Values out;
+  std::ranges::copy_if(style, std::back_inserter(out), [](const auto& kv) {
+    return kv.first != "startArrow" && kv.first != "endArrow" && kv.first != "startFill" && kv.first != "endFill";
+  });
+  out.emplace_back("startArrow", "none");
+  out.emplace_back("endArrow", "none");
+  return out;
 }
 
 /// A fontStyle's bits (bold 1, italic 2, underline 4, dotted underline 16), read as draw.io

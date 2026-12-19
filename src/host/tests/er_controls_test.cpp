@@ -12,6 +12,8 @@
 #include "host/document.hpp"
 #include "host/field_editors.hpp"
 
+namespace er_controls_test {
+
 using namespace dd;
 using namespace dd::host;
 using dd::host::test::add_group;
@@ -152,3 +154,5 @@ TEST(ErControls, AnEndOfAnErLineOffersTheMultiplicitiesItDrawsAsCrowsFeet) {
   EXPECT_TRUE(multiplicity_choices(choices, "").empty());
   EXPECT_TRUE(multiplicity_choices(choices, "async").empty());
 }
+
+}  // namespace er_controls_test

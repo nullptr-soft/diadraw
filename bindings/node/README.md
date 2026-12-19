@@ -38,7 +38,7 @@ const { ok, diagnostics, libraryWarnings } = check(source, { file });
 writeFileSync('containers.svg', renderSvg(source, { file, view: 'containers' }));
 writeFileSync('containers.png', renderPng(source, { file, view: 'containers', scale: 2 }));
 
-// Import Mermaid, PlantUML, Structurizr, draw.io or BPMN, and write DiaDraw source.
+// Import Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN, and write DiaDraw source.
 const { model, report } = importDiagram(readFileSync('flow.mmd', 'utf8'), 'flow.mmd');
 writeFileSync('flow.draw', print(model));
 ```

@@ -107,10 +107,10 @@ bool is_node(std::string_view name) {
          name == "Node_L" || name == "Node_R";
 }
 
-struct ElementFrame {
+struct C4ElementFrame {
   std::string key;
 };
-struct GroupFrame {
+struct C4GroupFrame {
   GroupId id;
 };
 
@@ -140,20 +140,20 @@ void add_dynamic_step(Ctx& ctx, const std::string& from, const std::string& to, 
 
 void parse_c4(Ctx& ctx) {
   ModelBuilder& b = ctx.b;
-  std::vector<std::variant<ElementFrame, GroupFrame>> stack;
+  std::vector<std::variant<C4ElementFrame, C4GroupFrame>> stack;
   std::vector<std::pair<std::string, Style>> tag_styles;
   std::vector<std::pair<std::string, std::vector<std::string>>> tagged;
   int last_rel = 0;
 
   auto parent = [&]() -> std::optional<std::string> {
     for (auto it = stack.rbegin(); it != stack.rend(); ++it)
-      if (const auto* f = std::get_if<ElementFrame>(&*it)) return f->key;
+      if (const auto* f = std::get_if<C4ElementFrame>(&*it)) return f->key;
     return std::nullopt;
   };
   auto group = [&]() -> std::optional<GroupId> {
     for (auto it = stack.rbegin(); it != stack.rend(); ++it) {
-      if (const auto* f = std::get_if<GroupFrame>(&*it)) return f->id;
-      if (std::holds_alternative<ElementFrame>(*it)) return std::nullopt;
+      if (const auto* f = std::get_if<C4GroupFrame>(&*it)) return f->id;
+      if (std::holds_alternative<C4ElementFrame>(*it)) return std::nullopt;
     }
     return std::nullopt;
   };
@@ -242,17 +242,17 @@ void parse_c4(Ctx& ctx) {
     if (const char* kind = element_kind(base)) {
       std::string key = element(get(args, "$alias").value_or("e" + ln), kind, args, std::nullopt,
                                 name.size() >= 4 && name.compare(name.size() - 4, 4, "_Ext") == 0);
-      if (opens) stack.emplace_back(ElementFrame{key});
+      if (opens) stack.emplace_back(C4ElementFrame{key});
       continue;
     }
     if (const char* kind = boundary_kind(name)) {
       if (std::string_view(kind) == "group") {
         std::string label = get(args, "$label") ? *get(args, "$label") : get(args, "$alias").value_or("Boundary");
         GroupId id = b.add_group(plain_label(label), group());
-        if (opens) stack.emplace_back(GroupFrame{id});
+        if (opens) stack.emplace_back(C4GroupFrame{id});
       } else {
         std::string key = element(get(args, "$alias").value_or("b" + ln), kind, args);
-        if (opens) stack.emplace_back(ElementFrame{key});
+        if (opens) stack.emplace_back(C4ElementFrame{key});
       }
       continue;
     }
@@ -265,7 +265,7 @@ void parse_c4(Ctx& ctx) {
       }
       const std::string kind = b.use_library("c4", "^1", "c4") + ":node";
       std::string key = element(get(args, "$alias").value_or("n" + ln), kind, node);
-      if (opens) stack.emplace_back(ElementFrame{key});
+      if (opens) stack.emplace_back(C4ElementFrame{key});
       continue;
     }
     if (auto m = kRel.exec(name)) {
@@ -369,9 +369,14 @@ void parse_c4(Ctx& ctx) {
     if (ctx.libraries.size() > 1 && has(args, "$alias")) {
       Args with_label = args;
       if (!get(args, "$label")) with_label["$label"] = *arg(args, "$alias");
+      // The older aws set takes PlantUML's element type and colour there, not a technology.
+      if (aws_type_argument(ctx, name)) {
+        with_label.erase("$techn");
+        with_label.erase("$descr");
+      }
       std::string key = element(*arg(args, "$alias"), "component", with_label, icon_shape(ctx, name));
       b.set_property(key, "icon", name);
-      if (!gcp_kind(ctx, key, name)) aws_kind(ctx, key, name);
+      if (!gcp_kind(ctx, key, name)) aws_kind(ctx, key, name, line);
       continue;
     }
     ctx.drop(line, "C4 " + name, t);

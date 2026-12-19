@@ -1,0 +1,419 @@
+{
+  "name": "cmmn",
+  "version": "1.0.0",
+  "description": "CMMN 1.1's case plan models: stages, tasks, milestones, event listeners and case file items with their decorators, the entry and exit criteria of sentries, and the on parts that trigger them.",
+  "license": "MIT",
+  "author": "DiaDraw",
+  "source": { "kind": "original" },
+  "kinds": {
+    "caseplan": {
+      "label": "Case plan model",
+      "description": "The outermost stage of a case, holding everything in its plan: a box with its name on a tab above it.",
+      "category": "Stages",
+      "keywords": ["case", "case plan model"],
+      "base": "folder",
+      "width": 640,
+      "height": 400,
+      "fill": "#ffffff",
+      "stroke": "#1f2937",
+      "fontColor": "#1f2937",
+      "style": { "tabPosition": "left", "tabWidth": "160", "tabHeight": "26" },
+      "facts": {
+        "autocomplete": {
+          "type": "bool",
+          "default": false,
+          "description": "Whether it completes by itself once its required items are done (CMMN draws a small filled square, not drawn yet)"
+        }
+      }
+    },
+    "stage": {
+      "label": "Stage",
+      "description": "A part of the case plan holding its own plan items, which it can repeat: a box with its corners cut off.",
+      "category": "Stages",
+      "base": "octagon",
+      "width": 360,
+      "height": 240,
+      "fill": "#ffffff",
+      "stroke": "#1f2937",
+      "fontColor": "#1f2937",
+      "style": { "size": "12" },
+      "facts": {
+        "discretionary": {
+          "type": "bool",
+          "default": false,
+          "description": "Whether it is planned by a case worker at run time rather than always part of the plan: a dashed outline"
+        },
+        "required": {
+          "type": "bool",
+          "default": false,
+          "description": "Whether it must be done before its stage or case can complete (CMMN draws a \"!\", not drawn on a stage yet)"
+        },
+        "repetition": {
+          "type": "bool",
+          "default": false,
+          "description": "Whether it can happen again once it is done (CMMN draws a \"#\", not drawn on a stage yet)"
+        },
+        "manual": {
+          "type": "bool",
+          "default": false,
+          "description": "Whether someone must start it once it is enabled (CMMN draws a play triangle, not drawn on a stage yet)"
+        },
+        "autocomplete": {
+          "type": "bool",
+          "default": false,
+          "description": "Whether it completes by itself once its required items are done (CMMN draws a small filled square, not drawn yet)"
+        }
+      },
+      "factStyles": { "discretionary": { "dashed": "1" } }
+    },
+    "planfragment": {
+      "label": "Plan fragment",
+      "description": "A set of plan items and sentries that is planned as one, only ever discretionary: a dashed rounded box.",
+      "category": "Stages",
+      "keywords": ["plan fragment"],
+      "base": "rounded",
+      "width": 320,
+      "height": 200,
+      "fill": "#ffffff",
+      "stroke": "#1f2937",
+      "fontColor": "#1f2937",
+      "style": { "dashed": "1" }
+    },
+    "task": {
+      "label": "Task",
+      "description": "A unit of work: a rounded box.",
+      "category": "Tasks",
+      "base": "rounded",
+      "facts": {
+        "discretionary": {
+          "type": "bool",
+          "default": false,
+          "description": "Whether it is planned by a case worker at run time rather than always part of the plan: a dashed outline"
+        },
+        "required": {
+          "type": "bool",
+          "default": false,
+          "description": "Whether it must be done before its stage or case can complete: a \"!\""
+        },
+        "repetition": {
+          "type": "bool",
+          "default": false,
+          "description": "Whether it can happen again once it is done: a \"#\""
+        },
+        "manual": {
+          "type": "bool",
+          "default": false,
+          "description": "Whether someone must start it once it is enabled: a play triangle"
+        }
+      },
+      "drawing": {
+        "width": 100,
+        "height": 80,
+        "labelPosition": "inside",
+        "row": { "x": 50, "y": 68.5, "step": 16 },
+        "layers": [
+          { "part": "task", "if": { "discretionary": "false" } },
+          { "part": "task_dashed", "if": { "discretionary": "true" } },
+          { "part": "required", "if": { "required": "true" }, "row": true },
+          { "part": "manual", "if": { "manual": "true" }, "row": true },
+          { "part": "repetition", "if": { "repetition": "true" }, "row": true }
+        ]
+      }
+    },
+    "humantask": {
+      "kind": "task",
+      "label": "Human task",
+      "description": "A task a person does: a rounded box with a person while the case waits for it (blocking), or a hand when it does not.",
+      "category": "Tasks",
+      "keywords": ["human task", "user"],
+      "base": "rounded",
+      "facts": {
+        "blocking": {
+          "type": "bool",
+          "default": true,
+          "description": "Whether the case waits until the person has done it: a person, else a hand"
+        }
+      },
+      "drawing": {
+        "width": 100,
+        "height": 80,
+        "labelPosition": "inside",
+        "row": { "x": 50, "y": 68.5, "step": 16 },
+        "layers": [
+          { "part": "task", "if": { "discretionary": "false" } },
+          { "part": "task_dashed", "if": { "discretionary": "true" } },
+          { "part": "icon_user", "if": { "blocking": "true" } },
+          { "part": "icon_manual", "if": { "blocking": "false" } },
+          { "part": "required", "if": { "required": "true" }, "row": true },
+          { "part": "manual", "if": { "manual": "true" }, "row": true },
+          { "part": "repetition", "if": { "repetition": "true" }, "row": true }
+        ]
+      }
+    },
+    "processtask": {
+      "kind": "task",
+      "label": "Process task",
+      "description": "A task that starts a business process (often BPMN): a rounded box with a chevron.",
+      "category": "Tasks",
+      "keywords": ["process task", "bpmn"],
+      "base": "rounded",
+      "drawing": {
+        "width": 100,
+        "height": 80,
+        "labelPosition": "inside",
+        "row": { "x": 50, "y": 68.5, "step": 16 },
+        "layers": [
+          { "part": "task", "if": { "discretionary": "false" } },
+          { "part": "task_dashed", "if": { "discretionary": "true" } },
+          { "part": "icon_process" },
+          { "part": "required", "if": { "required": "true" }, "row": true },
+          { "part": "manual", "if": { "manual": "true" }, "row": true },
+          { "part": "repetition", "if": { "repetition": "true" }, "row": true }
+        ]
+      }
+    },
+    "casetask": {
+      "kind": "task",
+      "label": "Case task",
+      "description": "A task that starts another case: a rounded box with a folder.",
+      "category": "Tasks",
+      "keywords": ["case task"],
+      "base": "rounded",
+      "drawing": {
+        "width": 100,
+        "height": 80,
+        "labelPosition": "inside",
+        "row": { "x": 50, "y": 68.5, "step": 16 },
+        "layers": [
+          { "part": "task", "if": { "discretionary": "false" } },
+          { "part": "task_dashed", "if": { "discretionary": "true" } },
+          { "part": "icon_case" },
+          { "part": "required", "if": { "required": "true" }, "row": true },
+          { "part": "manual", "if": { "manual": "true" }, "row": true },
+          { "part": "repetition", "if": { "repetition": "true" }, "row": true }
+        ]
+      }
+    },
+    "decisiontask": {
+      "kind": "task",
+      "label": "Decision task",
+      "description": "A task that evaluates a decision (often DMN): a rounded box with a table.",
+      "category": "Tasks",
+      "keywords": ["decision task", "dmn"],
+      "base": "rounded",
+      "drawing": {
+        "width": 100,
+        "height": 80,
+        "labelPosition": "inside",
+        "row": { "x": 50, "y": 68.5, "step": 16 },
+        "layers": [
+          { "part": "task", "if": { "discretionary": "false" } },
+          { "part": "task_dashed", "if": { "discretionary": "true" } },
+          { "part": "icon_decision" },
+          { "part": "required", "if": { "required": "true" }, "row": true },
+          { "part": "manual", "if": { "manual": "true" }, "row": true },
+          { "part": "repetition", "if": { "repetition": "true" }, "row": true }
+        ]
+      }
+    },
+    "milestone": {
+      "label": "Milestone",
+      "description": "An achievable target of the case, reached when its entry criteria hold: a box with round ends.",
+      "category": "Milestones and events",
+      "base": "stadium",
+      "facts": {
+        "required": {
+          "type": "bool",
+          "default": false,
+          "description": "Whether it must be done before its stage or case can complete: a \"!\""
+        },
+        "repetition": {
+          "type": "bool",
+          "default": false,
+          "description": "Whether it can happen again once it is done: a \"#\""
+        }
+      },
+      "drawing": {
+        "width": 100,
+        "height": 40,
+        "labelPosition": "inside",
+        "row": { "x": 50, "y": 31, "step": 16 },
+        "layers": [
+          { "part": "milestone" },
+          { "part": "required_milestone", "if": { "required": "true" }, "row": true },
+          { "part": "repetition_milestone", "if": { "repetition": "true" }, "row": true }
+        ]
+      }
+    },
+    "eventlistener": {
+      "label": "Event listener",
+      "description": "Something that can happen while the case runs: a double circle.",
+      "category": "Milestones and events",
+      "keywords": ["event listener", "event"],
+      "base": "circle",
+      "drawing": { "width": 36, "height": 36, "layers": [{ "part": "listener" }] }
+    },
+    "timereventlistener": {
+      "kind": "eventlistener",
+      "label": "Timer event listener",
+      "description": "A point or span of time passing: a double circle with a clock.",
+      "category": "Milestones and events",
+      "keywords": ["timer"],
+      "base": "circle",
+      "drawing": {
+        "width": 36,
+        "height": 36,
+        "layers": [{ "part": "listener" }, { "part": "listener_timer" }]
+      }
+    },
+    "usereventlistener": {
+      "kind": "eventlistener",
+      "label": "User event listener",
+      "description": "Something a person does, such as pressing a button: a double circle with a person.",
+      "category": "Milestones and events",
+      "keywords": ["user event"],
+      "base": "circle",
+      "drawing": {
+        "width": 36,
+        "height": 36,
+        "layers": [{ "part": "listener" }, { "part": "listener_user" }]
+      }
+    },
+    "casefileitem": {
+      "label": "Case file item",
+      "description": "Information the case works on: a page with a folded corner.",
+      "category": "Case file",
+      "keywords": ["case file item", "document"],
+      "base": "document",
+      "drawing": { "width": 36, "height": 50, "layers": [{ "part": "casefileitem" }] }
+    },
+    "entrycriterion": {
+      "label": "Entry criterion",
+      "description": "Starts the plan item it is on, or reaches it, when the lines to it fire and its condition holds: a hollow diamond on the edge.",
+      "category": "Criteria",
+      "keywords": ["entry criterion", "sentry"],
+      "base": "rhombus",
+      "hideName": true,
+      "on": true,
+      "facts": {
+        "condition": {
+          "type": "text",
+          "description": "The sentry's condition (its if part), which must also hold"
+        }
+      },
+      "drawing": { "width": 20, "height": 28, "layers": [{ "part": "entry" }] }
+    },
+    "exitcriterion": {
+      "label": "Exit criterion",
+      "description": "Ends the plan item it is on when the lines to it fire and its condition holds: a filled diamond on the edge.",
+      "category": "Criteria",
+      "keywords": ["exit criterion", "sentry"],
+      "base": "rhombus",
+      "hideName": true,
+      "on": true,
+      "facts": {
+        "condition": {
+          "type": "text",
+          "description": "The sentry's condition (its if part), which must also hold"
+        }
+      },
+      "drawing": { "width": 20, "height": 28, "layers": [{ "part": "exit" }] }
+    },
+    "annotation": {
+      "label": "Text annotation",
+      "description": "A comment on the diagram: an open bracket with the text.",
+      "category": "Artifacts",
+      "base": "note",
+      "drawing": {
+        "width": 100,
+        "height": 30,
+        "labelPosition": "inside",
+        "layers": [{ "part": "annotation" }]
+      }
+    }
+  },
+  "parts": {
+    "task": { "svg": "parts/task.svg" },
+    "task_dashed": { "svg": "parts/task_dashed.svg" },
+    "icon_user": { "svg": "parts/icon_user.svg" },
+    "icon_manual": { "svg": "parts/icon_manual.svg" },
+    "icon_process": { "svg": "parts/icon_process.svg" },
+    "icon_case": { "svg": "parts/icon_case.svg" },
+    "icon_decision": { "svg": "parts/icon_decision.svg" },
+    "required": { "svg": "parts/required.svg" },
+    "manual": { "svg": "parts/manual.svg" },
+    "repetition": { "svg": "parts/repetition.svg" },
+    "required_milestone": { "svg": "parts/required_milestone.svg" },
+    "repetition_milestone": { "svg": "parts/repetition_milestone.svg" },
+    "milestone": { "svg": "parts/milestone.svg" },
+    "listener": { "svg": "parts/listener.svg" },
+    "listener_timer": { "svg": "parts/listener_timer.svg" },
+    "listener_user": { "svg": "parts/listener_user.svg" },
+    "casefileitem": { "svg": "parts/casefileitem.svg" },
+    "entry": { "svg": "parts/entry.svg" },
+    "exit": { "svg": "parts/exit.svg" },
+    "annotation": { "svg": "parts/annotation.svg" }
+  },
+  "fragments": {
+    "sentry": {
+      "label": "Task started by another",
+      "category": "Fragments",
+      "description": "Two human tasks, the second with an entry criterion that the first one completing triggers.",
+      "params": [
+        { "name": "first", "default": "review" },
+        { "name": "first_name", "default": "Review claim" },
+        { "name": "second", "default": "pay" },
+        { "name": "second_name", "default": "Pay claim" },
+        { "name": "after", "default": "reviewed" }
+      ],
+      "text": "fragments/sentry.draw"
+    }
+  },
+  "relationships": {
+    "onpart": {
+      "label": "On part",
+      "description": "A plan item or case file item whose event triggers a criterion: a dash-dotted line from the item to the criterion.",
+      "style": { "dashed": "1", "dashPattern": "10 5 2 5", "endArrow": "none" },
+      "facts": {
+        "event": {
+          "values": [
+            "complete",
+            "create",
+            "disable",
+            "enable",
+            "exit",
+            "fault",
+            "manualstart",
+            "occur",
+            "parentresume",
+            "parentsuspend",
+            "reactivate",
+            "reenable",
+            "resume",
+            "start",
+            "suspend",
+            "terminate",
+            "close",
+            "addchild",
+            "addreference",
+            "removechild",
+            "removereference",
+            "replace",
+            "update"
+          ],
+          "description": "The lifecycle transition of the source that triggers the criterion"
+        }
+      }
+    },
+    "planning": {
+      "label": "Discretionary item",
+      "description": "A human task whose planning table offers a discretionary item to the case worker: a dashed line from the task to the item.",
+      "style": { "dashed": "1", "dashPattern": "3 5", "endArrow": "none" }
+    },
+    "association": {
+      "label": "Association",
+      "description": "Links a text annotation to another element: dotted, without arrowheads.",
+      "style": { "dashed": "1", "dashPattern": "2 3", "endArrow": "none" }
+    }
+  }
+}

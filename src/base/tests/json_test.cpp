@@ -5,6 +5,8 @@
 #include "diadraw/model/json.hpp"
 #include "helpers.hpp"
 
+namespace base_json_test {
+
 using namespace dd;
 
 TEST(Json, ParsesAndPrintsKeepingMemberOrder) {
@@ -165,3 +167,5 @@ TEST(ModelJSON, EveryOperationSurvivesARoundTrip) {
     EXPECT_TRUE(*back == o);
   }
 }
+
+}  // namespace base_json_test

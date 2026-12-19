@@ -9,7 +9,7 @@
 # dependencies (miniz, lunasvg) are given to CMake as sources, since the build has no network.
 app-id: com.diadraw.DiaDraw
 runtime: org.gnome.Platform
-runtime-version: '47'
+runtime-version: '51'
 sdk: org.gnome.Sdk
 command: diadraw-gtk
 finish-args:

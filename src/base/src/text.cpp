@@ -317,14 +317,14 @@ std::string collapse_whitespace(std::string_view s) {
 }
 
 namespace {
-constexpr double kInf = std::numeric_limits<double>::infinity();
+constexpr double kInfinity = std::numeric_limits<double>::infinity();
 }  // namespace
 
 double js_to_number(std::string_view raw) {
   std::string_view s = js_trim(raw);
   if (s.empty()) return 0;
-  if (s == "Infinity" || s == "+Infinity") return kInf;
-  if (s == "-Infinity") return -kInf;
+  if (s == "Infinity" || s == "+Infinity") return kInfinity;
+  if (s == "-Infinity") return -kInfinity;
   if (s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X' || s[1] == 'o' || s[1] == 'O' || s[1] == 'b' || s[1] == 'B')) {
     int base = (s[1] == 'x' || s[1] == 'X') ? 16 : (s[1] == 'o' || s[1] == 'O') ? 8 : 2;
     double v = 0;
@@ -350,7 +350,7 @@ double js_to_number(std::string_view raw) {
   if (!digit || body.front() == 'e' || body.front() == 'E') return std::nan("");
   double v = 0;
   auto [end, ec] = from_chars_double(body.data(), body.data() + body.size(), v);
-  if (ec == std::errc::result_out_of_range) v = kInf;
+  if (ec == std::errc::result_out_of_range) v = kInfinity;
   else if (ec != std::errc() || end != body.data() + body.size()) return std::nan("");
   return negative ? -v : v;
 }

@@ -32,7 +32,7 @@ void c4_problems(const Model& model, const LibrarySet& set, std::vector<UnknownR
       warn(e, "An instance says what it is an instance of: write `of` and a system or a container");
       continue;
     }
-    const Element* target = model.elements.find(of->values.front());
+    const Element* target = model.elements.find(of->values.back());
     if (!target) continue;  // an element fact naming no element is reported where facts are read
     if (!c4_deployable(model, bases, *target))
       warn(e, "\"" + target->id + "\" is a " + target->kind +

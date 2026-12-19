@@ -57,6 +57,8 @@ std::vector<std::string> asks_for(std::string_view kind) {
   static constexpr std::pair<std::string_view, std::string_view> kAsks[] = {
       {"c4:instance", "write `of`"},
       {"bpmn:boundary", "write `on`"},
+      {"cmmn:entrycriterion", "write `on`"},
+      {"cmmn:exitcriterion", "write `on`"},
       {"er:category", "is drawn alone: write `in "},
       {"er:arc", "drawn across two lines or more: write `in "},
   };

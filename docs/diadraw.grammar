@@ -159,7 +159,10 @@ ViewSelector [@dynamicPrecedence=1] { QualifiedName? Tag }
 
 Wildcard { "*" | "**" }  // `**`: with the scope's neighbours, in `include`
 
-LayoutStmt [@dynamicPrecedence=1] { kw<"layout"> Algorithm layoutOption* }
+// `layout of api direction right`: one container's children. Lowering asks for its direction and
+// reports a `spacing`, which is the view's. After `of`, syntax.cpp reads any word on the line as
+// the Direction, so that lowering can name a wrong one; after an algorithm only the four words.
+LayoutStmt [@dynamicPrecedence=1] { kw<"layout"> (Algorithm | kw<"of"> QualifiedName) layoutOption* }
 
 Algorithm { Identifier }
 
@@ -183,8 +186,9 @@ Resize [@dynamicPrecedence=1] { kw<"size"> QualifiedName Coord }
 
 Rotate [@dynamicPrecedence=1] { kw<"rotate"> QualifiedName Number }
 
-// The line: a relationship's name, or its ends with `#n` for the n-th line between them. The id
-// in quotes was the spelling before; it is read only so that the error can show the route to write.
+// The line: a relationship's name, or its ends when no other line joins them. The id in quotes
+// and a `#n` after the ends were spellings before; they are read only so that the error can say
+// what to write (the line's name, for one of several lines between the same ends).
 Route [@dynamicPrecedence=1] { kw<"route"> (String | line) (kw<"via"> Coord+)? Exit? Entry? }
 
 // How `route` and `connector` name a line.

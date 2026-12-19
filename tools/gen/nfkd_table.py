@@ -1,4 +1,4 @@
-"""Generates src/io/nfkd_table.inc: for each code point whose NFKD form, minus the combining
+"""Generates src/dsl/src/nfkd_table.inc: for each code point whose NFKD form, minus the combining
 marks U+0300–U+036F, differs from itself, that replacement in UTF-8. This reproduces
 `text.normalize('NFKD').replace(/[̀-ͯ]/g, '')` from the TypeScript importers for every
 code point where it matters for identifiers (see below)."""

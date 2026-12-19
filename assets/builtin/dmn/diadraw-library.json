@@ -1,0 +1,154 @@
+{
+  "name": "dmn",
+  "version": "1.0.0",
+  "description": "DMN's decision requirements diagrams: decisions, business knowledge models, decision services, input data and knowledge sources, and the information, knowledge and authority requirements between them.",
+  "license": "MIT",
+  "author": "DiaDraw",
+  "source": { "kind": "original" },
+  "kinds": {
+    "decision": {
+      "label": "Decision",
+      "description": "Determines an output from its inputs by its decision logic (a decision table, an expression): a box.",
+      "category": "Decisions",
+      "base": "rect",
+      "drawing": {
+        "width": 180,
+        "height": 80,
+        "labelPosition": "inside",
+        "layers": [{ "part": "decision" }]
+      },
+      "facts": {
+        "question": { "type": "text", "description": "The question the decision answers" },
+        "answers": { "type": "text", "description": "The answers it allows, as DMN writes them" },
+        "encapsulated": {
+          "type": "bool",
+          "default": false,
+          "description": "For a decision `in` a decision service: `true` when the service uses it only inside, rather than as one of its outputs (in several services, when it is an output of none)"
+        }
+      }
+    },
+    "businessknowledgemodel": {
+      "label": "Business knowledge model",
+      "description": "Reusable decision logic, a function that decisions invoke: a box with two corners cut off.",
+      "category": "Decisions",
+      "keywords": ["business knowledge model", "bkm", "function"],
+      "base": "rect",
+      "drawing": {
+        "width": 135,
+        "height": 46,
+        "labelPosition": "inside",
+        "layers": [{ "part": "bkm" }]
+      }
+    },
+    "decisionservice": {
+      "label": "Decision service",
+      "description": "A set of decisions that can be invoked as one: a rounded box round the decisions that are `in` it, which stay in the model and may be in other services too.",
+      "category": "Decisions",
+      "base": "rounded",
+      "width": 320,
+      "height": 240,
+      "fill": "#ffffff",
+      "stroke": "#1f2937",
+      "fontColor": "#1f2937",
+      "style": { "dashed": "0", "strokeWidth": "1.5", "rounded": "1" }
+    },
+    "inputdata": {
+      "label": "Input data",
+      "description": "Information a decision takes from outside: a box with round ends.",
+      "category": "Inputs",
+      "keywords": ["input data"],
+      "base": "stadium",
+      "drawing": {
+        "width": 125,
+        "height": 45,
+        "labelPosition": "inside",
+        "layers": [{ "part": "inputdata" }]
+      }
+    },
+    "knowledgesource": {
+      "label": "Knowledge source",
+      "description": "The authority for a decision or a business knowledge model (a policy, a regulation, an expert): a page with a wavy bottom edge.",
+      "category": "Inputs",
+      "keywords": ["knowledge source", "authority"],
+      "base": "document",
+      "drawing": {
+        "width": 100,
+        "height": 63,
+        "labelPosition": "inside",
+        "layers": [{ "part": "knowledgesource" }]
+      }
+    },
+    "annotation": {
+      "label": "Text annotation",
+      "description": "A comment on the diagram: an open bracket with the text.",
+      "category": "Artifacts",
+      "base": "note",
+      "drawing": {
+        "width": 100,
+        "height": 30,
+        "labelPosition": "inside",
+        "layers": [{ "part": "annotation" }]
+      }
+    },
+    "group": {
+      "label": "Group",
+      "description": "Gathers elements that are `in` it, without owning them: a dash-dotted box.",
+      "category": "Artifacts",
+      "base": "rounded",
+      "drawing": {
+        "width": 200,
+        "height": 120,
+        "labelPosition": "inside",
+        "layers": [{ "part": "group" }]
+      }
+    }
+  },
+  "parts": {
+    "decision": { "svg": "parts/decision.svg" },
+    "inputdata": { "svg": "parts/inputdata.svg" },
+    "knowledgesource": { "svg": "parts/knowledgesource.svg" },
+    "bkm": { "svg": "parts/bkm.svg" },
+    "annotation": { "svg": "parts/annotation.svg" },
+    "group": { "svg": "parts/group.svg" }
+  },
+  "fragments": {
+    "requirements": {
+      "label": "Decision and its requirements",
+      "category": "Fragments",
+      "description": "A decision with the input data, business knowledge model and knowledge source it requires.",
+      "params": [
+        { "name": "decision", "default": "eligibility" },
+        { "name": "decision_name", "default": "Eligibility" },
+        { "name": "input", "default": "applicant" },
+        { "name": "input_name", "default": "Applicant" },
+        { "name": "rules", "default": "rules" },
+        { "name": "rules_name", "default": "Eligibility rules" },
+        { "name": "policy", "default": "policy" },
+        { "name": "policy_name", "default": "Lending policy" }
+      ],
+      "text": "fragments/requirements.draw"
+    }
+  },
+  "relationships": {
+    "information": {
+      "label": "Information requirement",
+      "description": "A decision needs the output of another decision or an input data: a solid line with a filled arrowhead.",
+      "style": { "endArrow": "block", "endFill": "1" }
+    },
+    "knowledge": {
+      "label": "Knowledge requirement",
+      "description": "A decision or business knowledge model invokes a business knowledge model: a dashed line with an open arrowhead.",
+      "style": { "dashed": "1", "dashPattern": "6 3", "endArrow": "open" }
+    },
+    "authority": {
+      "label": "Authority requirement",
+      "description": "A knowledge source is the authority for a decision, a business knowledge model or another knowledge source: a dashed line ending in a filled dot.",
+      "style": { "dashed": "1", "dashPattern": "6 3", "endArrow": "oval", "endFill": "1" }
+    },
+    "association": {
+      "label": "Association",
+      "description": "Links a text annotation to another element: dotted, without arrowheads.",
+      "style": { "dashed": "1", "dashPattern": "2 3", "endArrow": "none" }
+    }
+  }
+}

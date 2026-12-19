@@ -52,7 +52,7 @@ bool line_terminator_at(std::string_view s, std::size_t i) {
 }
 
 /// `s` without trailing JavaScript whitespace (`s.replace(/\s*$/, '')`).
-std::string_view trim_end(std::string_view s) {
+std::string_view js_trim_end(std::string_view s) {
   std::string_view t = js_trim(s);
   return s.substr(0, static_cast<std::size_t>(t.data() - s.data()) + t.size());
 }
@@ -66,7 +66,7 @@ std::string_view trim_start(std::string_view s) {
 std::vector<std::string> tag_list(std::string_view s) { return split_list(s, ','); }
 
 /// `text.split(/\r?\n/)`.
-std::vector<std::string> split_lines(std::string_view text) {
+std::vector<std::string> dsl_lines(std::string_view text) {
   std::vector<std::string> out;
   std::size_t start = 0;
   for (std::size_t i = 0; i <= text.size(); ++i)
@@ -99,18 +99,18 @@ std::vector<Statement> statements(std::string_view source, const std::optional<s
     }
     text.push_back(source[i++]);
   }
-  std::vector<std::string> lines = split_lines(text);
+  std::vector<std::string> lines = dsl_lines(text);
   for (std::size_t i = 0; i < lines.size(); ++i) {
     std::string raw = lines[i];
     const int line = static_cast<int>(i) + 1;
     // Line continuations, but not inside comments.
-    auto continued = [](std::string_view r) { return ends_with(trim_end(r), "\\"); };
+    auto continued = [](std::string_view r) { return ends_with(js_trim_end(r), "\\"); };
     auto comment = [](std::string_view r) {
       std::string_view t = trim_start(r);
       return starts_with(t, "#") || starts_with(t, "//");
     };
     while (continued(raw) && !comment(raw) && i + 1 < lines.size()) {
-      std::string_view kept = trim_end(raw);
+      std::string_view kept = js_trim_end(raw);
       raw = std::string(kept.substr(0, kept.size() - 1)) + " " + lines[++i];
     }
     // Text blocks: """ … """ on following lines.
@@ -122,7 +122,7 @@ std::vector<Statement> statements(std::string_view source, const std::optional<s
         first = false;
         parts += js_trim(lines[i]);
       }
-      std::string_view kept = trim_end(raw);
+      std::string_view kept = js_trim_end(raw);
       std::string escaped;
       for (char c : parts) {
         if (c == '"') escaped += "\\\"";
@@ -342,7 +342,7 @@ using Frame = std::variant<SkipFrame, WorkspaceFrame, ModelFrame, ViewsFrame, St
                            EnvironmentFrame, ViewFrame, ParallelFrame, StyleFrame, PropertiesFrame, RelationshipFrame,
                            ArchetypesFrame, ArchetypeFrame, PerspectivesFrame>;
 
-std::string join(const std::vector<Token>& t, std::size_t from, const char* sep = " ") {
+std::string join_tokens(const std::vector<Token>& t, std::size_t from, const char* sep = " ") {
   std::string out;
   for (std::size_t i = from; i < t.size(); ++i) {
     if (i > from) out += sep;
@@ -475,7 +475,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
           std::string field(s.substr(0, f));
           std::string_view rest = trim_start(s.substr(f));
           if (!field.empty() && starts_with(rest, "==")) {
-            std::string_view value = trim_end(trim_start(rest.substr(2)));
+            std::string_view value = js_trim_end(trim_start(rest.substr(2)));
             bool single_line = true;
             for (std::size_t i = 0; i < value.size(); ++i) single_line = single_line && !line_terminator_at(value, i);
             if (single_line) m = std::make_pair(field, std::string(value));
@@ -564,7 +564,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
       auto skip_if_open = [&] {
         if (st.open) stack.emplace_back(SkipFrame{});
       };
-      auto not_imported = [&] { return "Not imported: " + utf16_prefix(join(t, 0), 60); };
+      auto not_imported = [&] { return "Not imported: " + utf16_prefix(join_tokens(t, 0), 60); };
 
       if (frame && std::holds_alternative<SkipFrame>(*frame)) {
         skip_if_open();
@@ -597,7 +597,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
         else if (lower == "perspectives" && st.open)
           stack.emplace_back(PerspectivesFrame{std::nullopt, &rel.properties});
         else {
-          drop(st, "Not imported: " + utf16_prefix(join(t, 0), 60), "relationship " + lower_or("undefined"));
+          drop(st, "Not imported: " + utf16_prefix(join_tokens(t, 0), 60), "relationship " + lower_or("undefined"));
           skip_if_open();
         }
         continue;
@@ -644,12 +644,12 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
         Record* into = f->into;
         if (!into && f->key)
           if (IrElement* el = element_at(*f->key)) into = &el->properties;
-        if (into && !t.empty()) into->set("perspective." + t[0].text, join(t, 1));
+        if (into && !t.empty()) into->set("perspective." + t[0].text, join_tokens(t, 1));
         skip_if_open();
         continue;
       }
       if (auto* f = frame ? std::get_if<StyleFrame>(frame) : nullptr) {
-        if (t.size() >= 2) f->style->props.set(t[0].text, join(t, 1));
+        if (t.size() >= 2) f->style->props.set(t[0].text, join_tokens(t, 1));
         else if (!t.empty()) f->style->props.set(t[0].text, "true");
         skip_if_open();
         continue;
@@ -657,7 +657,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
 
       // Directives, anywhere.
       if (lower == "!constant" || lower == "!const" || lower == "!var") {
-        if (t.size() > 1) constants.set(t[1].text, join(t, 2));
+        if (t.size() > 1) constants.set(t[1].text, join_tokens(t, 2));
         continue;
       }
       if (lower == "!identifiers" || lower == "!impliedrelationships") {
@@ -819,7 +819,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
           std::vector<std::string> rest;
           for (std::size_t i = arrow + 2; i < t.size(); ++i) rest.push_back(t[i].text);
           if (!from || from->empty() || !to || to->empty()) {
-            drop(st, "Relationship to an unknown element: " + join(t, 0), "relationship");
+            drop(st, "Relationship to an unknown element: " + join_tokens(t, 0), "relationship");
             skip_if_open();
           } else {
             auto rel = std::make_shared<IrRelationship>();
@@ -1053,7 +1053,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
           continue;
         }
         if (lower == "theme" || lower == "themes") {
-          drop(st, "Themes are not fetched: " + join(t, 1), "theme");
+          drop(st, "Themes are not fetched: " + join_tokens(t, 1), "theme");
           continue;
         }
         if ((lower == "branding" || lower == "terminology" || lower == "properties" || lower == "configuration") &&
@@ -1137,7 +1137,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
         } else if (lower == "properties" && st.open) {
           stack.emplace_back(SkipFrame{});
         } else {
-          drop(st, "View statement not imported: " + utf16_prefix(join(t, 0), 60), "view " + lower_or("statement"));
+          drop(st, "View statement not imported: " + utf16_prefix(join_tokens(t, 0), 60), "view " + lower_or("statement"));
           skip_if_open();
         }
         continue;
@@ -1153,7 +1153,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
           // Colour-scheme specific styles: kept with the default ones.
           stack.emplace_back(StylesFrame{});
         } else if (lower == "theme" || lower == "themes") {
-          drop(st, "Themes are not fetched: " + join(t, 1), "theme");
+          drop(st, "Themes are not fetched: " + join_tokens(t, 1), "theme");
         } else {
           drop(st, "Style not imported: " + lower_or("undefined"), "styles " + lower_or("undefined"));
           skip_if_open();

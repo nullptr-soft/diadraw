@@ -14,9 +14,12 @@
 #include "../src/drawio_gcp.hpp"
 #include "diadraw/io/drawio.hpp"
 #include "diadraw/layout/layout.hpp"
+#include "diadraw/library/builtin.hpp"
 #include "diadraw/model/views.hpp"
 #include "drawio_test_helpers.hpp"
 #include "helpers.hpp"
+
+namespace drawio_gcp_test {
 
 using namespace dd;
 using namespace dd::io;
@@ -65,6 +68,22 @@ std::string gcp_icon() { return vertex("gi", "", std::string(kGcp3) + "cloudrun;
 gcp::Page read(const std::vector<Raw>& raws) { return read_raw(raws, [](auto v) { return gcp::read_page(v); }); }
 
 }  // namespace
+
+// A page with no Google Cloud shape never builds the products, so it parses no gcp library.
+TEST(DrawioGcp, APageWithoutGoogleCloudParsesNoLibrary) {
+  // ctest runs each test in a process of its own; in one run of every test, an earlier one has
+  // parsed the library already, and this one can tell nothing.
+  if (library::builtin_library_parsed("gcp")) GTEST_SKIP() << "gcp was parsed earlier in this process";
+  ImportResult plain = import_drawio(page(vertex("a", "Box", "rounded=0;", 0, 0, 100, 50)));
+  EXPECT_NE(cell(plain.model, "a"), nullptr);
+  EXPECT_FALSE(library::builtin_library_parsed("gcp"));
+  // The products come from the table of the library's kinds: reading a Google Cloud page's
+  // vertices parses nothing either.
+  const gcp::Page p = read({{"a", "1", std::string(kGcp3) + "cloudsql;", "Cloud SQL"}});
+  ASSERT_TRUE(p.meanings.contains("a"));
+  EXPECT_EQ(p.meanings.at("a").kind, "cloudsql");
+  EXPECT_FALSE(library::builtin_library_parsed("gcp"));
+}
 
 TEST(DrawioGcp, ReadsTheIconsOfEachPalette) {
   auto kind = [](const std::string& shape, const std::string& label) -> std::string {
@@ -379,3 +398,5 @@ TEST(DrawioGcp, AOneWordProductNameIsNotTheId) {
   EXPECT_EQ(cell(r.model, "c")->name, "Ledger");
   EXPECT_EQ(last_name(cell(r.model, "c")->id), "Ledger");
 }
+
+}  // namespace drawio_gcp_test

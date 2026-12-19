@@ -34,7 +34,7 @@ constexpr double kHeader = 26;      // the heading's row, at least
 constexpr double kRow = 32;         // one entry's row, at least
 constexpr double kSampleW = 44;     // the samples' column
 constexpr double kSampleH = 24;     // a sample's height at most
-constexpr double kGap = 10;         // between a sample and its label
+constexpr double kSampleGap = 10;   // between a sample and its label
 constexpr double kBottom = 6;       // under the last row
 constexpr std::string_view kHeading = "Legend";
 constexpr std::string_view kPlainLine = "Relationship";  // a line of no kind
@@ -292,7 +292,7 @@ Size size_of(const Decoration& legend, const std::vector<Entry>& listed, const T
   const double font = label_size(legend, theme);
   double widest = 0;
   for (const auto& e : listed) widest = std::max(widest, text_width(e.label, font));
-  const double width = std::max(kPad + kSampleW + kGap + widest + kPad, kPad + text_width(kHeading, font) + 2 * kPad);
+  const double width = std::max(kPad + kSampleW + kSampleGap + widest + kPad, kPad + text_width(kHeading, font) + 2 * kPad);
   const Rows rows = rows_for(font);
   return {std::ceil(width), rows.header + static_cast<double>(listed.size()) * rows.row + kBottom};
 }
@@ -393,7 +393,7 @@ std::string legend_svg(const Decoration& legend, const Box& box, const ResolvedV
     label.kind = DecorationKind::Text;
     label.text = entry.label;
     label.style = label_look;
-    const double x = cell.x + cell.width + kGap;
+    const double x = cell.x + cell.width + kSampleGap;
     geometry.decorations.push_back(
         {samples.view.decorations.size(), {x, top, box.x + box.width - kPad - x, rows.row}, {}});
     samples.view.decorations.push_back(std::move(label));

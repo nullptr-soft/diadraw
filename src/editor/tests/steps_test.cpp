@@ -6,6 +6,8 @@
 
 #include "diadraw/editor/editor.hpp"
 
+namespace steps_test {
+
 using namespace dd;
 using namespace dd::editor;
 
@@ -412,3 +414,5 @@ TEST(ScenarioSteps, TemplatesOfAModelWithOneElementOrNone) {
   ASSERT_FALSE(templates.empty());
   for (const auto& t : templates) EXPECT_EQ(edit(none, StepEdit::Insert, std::nullopt, t.text).error, "") << t.text;
 }
+
+}  // namespace steps_test

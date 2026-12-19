@@ -15,6 +15,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace container_header_test {
+
 using namespace dd;
 
 namespace {
@@ -99,8 +101,9 @@ TEST(ContainerHeader, StaysWhereChildrenOnlyReachItsPadding) {
     std::string look;
     double left, right, below;  // where the name's text is drawn, and a y under it in the header
   };
-  // Its width as measured, plus the slack for a boundary's semibold name.
-  const double styled = text_width("Wide name", 13), boundary = text_width("Wide name", 11) * 1.1;
+  // Its width as measured, in the face and size it is drawn in: a styled container's in draw.io's
+  // 12px Helvetica, a boundary's in semibold Inter.
+  const double styled = text_width("Wide name", 12, Face::Helvetica), boundary = text_width("Wide name", 11, Face::InterSemiBold);
   for (const Case& c : {Case{kStyled, 200 - styled / 2, 200 + styled / 2, 22},
                         Case{std::string(), 10, 10 + boundary, 21}}) {
     const std::string kids = "    a = process \"A\"\n    b = process \"B\"\n";
@@ -385,3 +388,84 @@ view v {
                          .model;
   EXPECT_TRUE(test::contains(test::item_svg(test::render(tall, "v"), "dd-node", "lane"), "rotate(-90"));
 }
+
+TEST(ContainerHeader, AnOctagonOrFolderKindKeepsItsOutlineRoundItsChildren) {
+  // A CMMN case plan model is a folder with its name in the tab, a stage an octagon whose corners
+  // its `size` cuts.
+  const Model cmmn = test::parse_clean(R"(use "cmmn@^1"
+
+model {
+  plan = cmmn:caseplan "Claim" {
+    stage = cmmn:stage "Investigate" {
+      task = cmmn:task "Score"
+    }
+  }
+}
+
+view v {
+  include *
+  layout fixed
+  pin plan at 0, 0 size 640, 400
+  pin plan.stage at 40, 60 size 360, 240
+  pin plan.stage.task at 100, 120 size 100, 80
+}
+)")
+                         .model;
+  const std::string svg = test::render_with_libraries(cmmn, "v");
+  const std::string stage = test::item_svg(svg, "dd-node", "plan.stage");
+  EXPECT_TRUE(test::contains(stage, "<polygon points=\"52,60 388,60 400,72")) << stage;
+  EXPECT_FALSE(test::contains(stage, "stroke-dasharray")) << stage;
+  const std::string plan = test::item_svg(svg, "dd-node", "plan");
+  EXPECT_FALSE(test::contains(plan, "stroke-dasharray")) << plan;
+  // The name is in the 160 by 26 tab at the top left.
+  const auto name = test::text_box(svg, "plan", 5);
+  ASSERT_TRUE(name);
+  EXPECT_TRUE(test::inside(*name, Box{0, 0, 160, 26})) << name->x << "," << name->y;
+  // A document's own octagon kind keeps its outline too; a style block's shape draws the
+  // boundary, on a library kind's element or a built-in kind's (PlantUML's `folder` imports so).
+  const Model own = test::parse_clean(R"(use "c4@^1"
+
+kind phase = process { shape octagon }
+
+model {
+  p = phase "Phase" {
+    a = process "A"
+  }
+  env = c4:environment "Live" {
+    b = process "B"
+  }
+  docs = system "Docs" {
+    c = process "C"
+  }
+  q = phase "Q" {
+    d = process "D"
+  }
+}
+
+style env { shape octagon }
+style docs { shape folder }
+style q { shape octagon }
+
+view v {
+  include *
+  layout fixed
+  pin p at 0, 0 size 300, 200
+  pin p.a at 50, 60 size 100, 60
+  pin env at 400, 0 size 300, 200
+  pin env.b at 450, 60 size 100, 60
+  pin docs at 800, 0 size 300, 200
+  pin docs.c at 850, 60 size 100, 60
+  pin q at 0, 300 size 300, 200
+  pin q.d at 50, 360 size 100, 60
+}
+)")
+                        .model;
+  const std::string drawn = test::render_with_libraries(own, "v");
+  EXPECT_TRUE(test::contains(test::item_svg(drawn, "dd-node", "p"), "<polygon")) << drawn;
+  EXPECT_TRUE(test::contains(test::item_svg(drawn, "dd-node", "env"), "stroke-dasharray")) << drawn;
+  EXPECT_TRUE(test::contains(test::item_svg(drawn, "dd-node", "docs"), "stroke-dasharray")) << drawn;
+  // A style block that restates the kind's own shape keeps the outline.
+  EXPECT_TRUE(test::contains(test::item_svg(drawn, "dd-node", "q"), "<polygon")) << drawn;
+}
+
+}  // namespace container_header_test

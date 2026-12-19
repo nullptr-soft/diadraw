@@ -29,6 +29,29 @@ them. Rows leave out the braces: the indentation shows what is inside what.
   few presses take it anywhere.
 - **Remove** takes the selected row out, with the steps inside it.
 
+## On the canvas
+
+A sequence diagram's steps are edited on the diagram too, in every app:
+
+- **Click** a message, a frame's top edge or its operator tag, an `else` line, a frame's bottom
+  edge, an end of an activation bar, a note, a divider, a delay, a ref or another step to select
+  it. Its row is selected in the Steps panel, and a row selected in the panel is outlined on the
+  diagram.
+- **Drag a step up or down** to move it: a line shows where it will go. A frame dragged by its top
+  edge or tag moves with every step inside it, and never into itself. An `else` line moves among
+  its frame's steps, so the section takes in more or fewer of them, and a frame's bottom edge
+  moves up past its last steps or down past the steps below it, but not into another frame. An
+  activation bar's ends are its `activate` and `deactivate` steps, and a coregion's brackets its
+  first and last line, so they move the same way.
+- **Drag from one lifeline to another** to add a message there, at the place you pressed:
+  `user -> web "message"`. Change its text in the Steps panel.
+- A selected message shows a handle on each end. **Drag an end onto another lifeline** to send
+  the message from, or to, that participant.
+- **Delete** (Backspace) removes the selected step, with the steps inside it. Escape clears the
+  selection.
+- **Drag a participant's head sideways** to give it another place: this writes the view's `order`
+  with every lifeline in its new order (see the [DSL reference](../dsl.md)).
+
 Each edit is one change to the text, so one **Undo** takes it back. It changes only the lines
 of the steps it is about: a changed step keeps its indentation and a comment at the end of its
 line, a moved step takes the comments above it along, and the other steps stay as they are

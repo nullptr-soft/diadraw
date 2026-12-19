@@ -21,7 +21,7 @@ together:
 | `check`     | Reports errors and warnings as `line:column: severity: message`, and lists the document's views                      |
 | `render`    | Draws one view and returns it as a PNG image (or SVG); can also write an `.svg`, `.png` or `.pdf` file               |
 | `format`    | Returns the document in canonical form, or rewrites the file                                                         |
-| `import`    | Converts Mermaid, PlantUML, Structurizr, draw.io and BPMN into a DiaDraw document                                    |
+| `import`    | Converts Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN and CMMN into a DiaDraw document                         |
 | `reference` | Lists element kinds, shapes, themes, layouts and libraries, or one library's kinds and shapes (`library: "c4"`)      |
 | `examples`  | Lists the [example diagrams](examples.md) and returns any of them, so the agent can start from one close to its task |
 

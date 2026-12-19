@@ -31,11 +31,12 @@ Commands:
                                    --scale sets the PNG pixel density, above 0 and at most 8
   check <file.draw>                Report syntax and model errors
   format <file.draw> [--write]     Print the file in canonical form
-  import <file> [-o out.draw] [--from mermaid|plantuml|structurizr|drawio|bpmn] [--geometry keep|drop]
-         [--drawio-properties keep|drop]
-                                   Convert a Mermaid, PlantUML, Structurizr, draw.io or BPMN file
-                                   (.drawio, .xml, .drawio.svg, .drawio.png, .bpmn); draw.io pages
-                                   and BPMN diagrams keep their positions unless --geometry drop
+  import <file> [-o out.draw] [--from mermaid|plantuml|structurizr|drawio|bpmn|dmn|cmmn]
+         [--geometry keep|drop] [--drawio-properties keep|drop]
+                                   Convert a Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or
+                                   CMMN file (.drawio, .xml, .drawio.svg, .drawio.png, .bpmn, .dmn,
+                                   .cmmn); draw.io pages and BPMN, DMN and CMMN diagrams keep their
+                                   positions unless --geometry drop
                                    (a draw.io page of only a sequence diagram is a scenario
                                    either way);
                                    --drawio-properties drop leaves out every drawio.* property but
@@ -126,7 +127,7 @@ int import_command(const std::string& file, const std::string& source, const Arg
   else format = dd::io::detect_format(file, source);
   if (!format) {
     std::cerr << "import: cannot tell the format of " << file
-              << "; pass --from mermaid|plantuml|structurizr|drawio|bpmn\n";
+              << "; pass --from mermaid|plantuml|structurizr|drawio|bpmn|dmn|cmmn\n";
     return 2;
   }
   const auto properties = args.get("drawio-properties");

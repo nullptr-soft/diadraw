@@ -18,6 +18,8 @@
 #include "diadraw/model/views.hpp"
 #include "helpers.hpp"
 
+namespace drawio_c4_test {
+
 using namespace dd;
 using namespace dd::io;
 namespace c4 = dd::io::drawio_c4;
@@ -766,3 +768,5 @@ TEST(DrawioC4, AnInstanceWithoutANameIsLabelledByWhatItIsOf) {
   EXPECT_TRUE(dd::test::contains(drawio, "id=\"n.twice\" value=\"\"")) << drawio;
   EXPECT_TRUE(dd::test::contains(drawio, "id=\"orphan\" value=\"\"")) << drawio;
 }
+
+}  // namespace drawio_c4_test

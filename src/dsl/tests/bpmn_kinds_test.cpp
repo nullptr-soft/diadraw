@@ -18,6 +18,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace bpmn_kinds_test {
+
 using namespace dd;
 
 namespace {
@@ -331,6 +333,48 @@ model {
   EXPECT_EQ(count(node.substr(0, node.find(">Seller</text>")), "fill-opacity=\"0.15\""), 1u);
 }
 
+// A view that draws the activity and not its participants (an imported choreography, whose bands
+// are not pools) still names them in its bands.
+TEST(BpmnKinds, ABandNamesAParticipantTheViewDoesNotDraw) {
+  auto r = dsl::parse(R"(use "bpmn@^1" as b
+model {
+  buyer = b:pool "Big Buyer"
+  seller = b:pool "Seller Co"
+  order = b:choreographytask "Order" party buyer party seller initiator buyer
+}
+view only {
+  include order
+}
+)");
+  for (const auto& d : r.diagnostics) ADD_FAILURE() << d.message;
+  const std::string svg = test::render_with_libraries(r.model, "only");
+  EXPECT_TRUE(test::contains(svg, ">Big Buyer</text>")) << svg;
+  EXPECT_TRUE(test::contains(svg, ">Seller Co</text>")) << svg;
+}
+
+// Only an association ends on a line in BPMN: another bpmn line that does warns with the kind to
+// write.
+TEST(BpmnKinds, OnlyAnAssociationEndsOnALine) {
+  auto r = dsl::parse(R"(use "bpmn@^1" as b
+model {
+  s = b:start
+  e = b:end
+  t = b:task
+  m = b:message
+  why = b:annotation "Why"
+  go = s -> e
+  why -[b:association]-> go
+  t -[b:messageflow]-> go message m
+}
+)");
+  std::vector<std::string> messages;
+  for (const auto& d : r.diagnostics) messages.push_back(d.message);
+  ASSERT_EQ(messages.size(), 1u) << testing::PrintToString(messages);
+  EXPECT_EQ(r.diagnostics[0].severity, dsl::Severity::Warning);
+  EXPECT_EQ(messages[0], "Only an association ends on a line in BPMN, and the export writes this line as one: write "
+                         "-[b:association]->");
+}
+
 TEST(BpmnKinds, AKindIsBuiltOnceAndSharedByTheRenderer) {
   // Rendering asks for an element's kind on every frame: the drawing is built the first time only.
   const auto set = bpmn_set();
@@ -375,3 +419,5 @@ model {
   ASSERT_NE(at, std::string::npos);
   EXPECT_EQ(count(svg.substr(at, svg.find("</g>", at) - at), "<text"), 1u);
 }
+
+}  // namespace bpmn_kinds_test

@@ -8,6 +8,7 @@
 #include <unordered_set>
 
 #include "diadraw/base/text.hpp"
+#include "diadraw/dsl/names.hpp"
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/model/json.hpp"
@@ -17,34 +18,6 @@ namespace dd::io {
 
 namespace {
 
-const std::unordered_set<std::string_view> kKeywords{
-    "model", "view", "of", "group", "port", "classifier", "shape", "tag", "description", "include", "exclude", "layout",
-    "direction", "spacing", "pin", "at", "below", "above", "left", "right", "up", "down", "align", "horizontally",
-    "vertically", "order", "north", "south", "east", "west", "style", "prop", "size", "route", "via", "from", "to",
-    "scenario", "activate", "deactivate", "over", "divider", "delay", "ref", "autonumber", "alt", "opt", "loop",
-    "par", "critical", "break", "else", "in", "new", "lost", "found", "destroy", "coregion", "continuation",
-    "invariant", "time", "duration", "before", "seq", "strict", "neg", "assert", "ignore", "consider"};
-
-struct Decomposition {
-  std::uint32_t cp;
-  const char* text;
-};
-
-/// NFKD of a code point without combining marks, where it can change an identifier.
-const Decomposition kNfkd[] = {
-#include "nfkd_table.inc"
-};
-
-const char* decompose(std::uint32_t cp) {
-  static const std::unordered_map<std::uint32_t, const char*> table = [] {
-    std::unordered_map<std::uint32_t, const char*> m;
-    for (const auto& d : kNfkd) m.emplace(d.cp, d.text);
-    return m;
-  }();
-  auto it = table.find(cp);
-  return it == table.end() ? nullptr : it->second;
-}
-
 /// The value `/<tag\s*\/?>/i`-style helpers below look for: does `s` at `i` start a tag named `name`?
 bool tag_at(std::string_view s, std::size_t i, std::string_view name) {
   return i <= s.size() && starts_with_ascii_icase(s.substr(i), name);
@@ -53,38 +26,7 @@ bool tag_at(std::string_view s, std::size_t i, std::string_view name) {
 }  // namespace
 
 std::string to_identifier(std::string_view text, std::string_view fallback) {
-  // normalize('NFKD').replace(/[̀-ͯ]/g, '')
-  std::string decomposed;
-  for (std::size_t i = 0; i < text.size();) {
-    std::uint32_t cp = next_code_point(text, i);
-    if (cp >= 0x300 && cp <= 0x36F) continue;
-    if (const char* d = decompose(cp))
-      decomposed += d;
-    else
-      append_utf8(decomposed, cp);
-  }
-  // .replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '')
-  std::string id;
-  bool in_run = false;
-  for (char c : decomposed) {
-    if (is_ascii_word(c)) {
-      id.push_back(c);
-      in_run = false;
-    } else if (!in_run) {
-      id.push_back('_');
-      in_run = true;
-    }
-  }
-  std::size_t start = id.find_first_not_of('_');
-  if (start == std::string::npos) {
-    id.clear();
-  } else {
-    id = id.substr(start, id.find_last_not_of('_') - start + 1);
-  }
-  if (id.empty()) id = std::string(fallback);
-  if (id.front() >= '0' && id.front() <= '9') id = "n" + id;
-  if (kKeywords.count(id)) id += "_";
-  return id;
+  return dsl::to_identifier(text, fallback);
 }
 
 namespace {
@@ -356,27 +298,6 @@ std::optional<RelationshipId> ModelBuilder::add_relationship(const std::string& 
   return add_relationship(Endpoint{*source}, Endpoint{*target}, std::move(init), line);
 }
 
-namespace {
-
-/// The last name of an end, for a name made from the ends: an element's, or a line's own.
-std::string_view end_name(const Endpoint& e) {
-  return e.relationship ? std::string_view(*e.relationship) : last_name(e.element);
-}
-
-/// A line name from `text` that no line, element or kind in use has.
-std::string unique_line_name(const Model& model, const NameSet& kinds, const NameSet& nested, std::string_view text) {
-  const std::string base = to_identifier(text, "line");
-  std::string name = base;
-  // Nor the last name of a nested element (`nested`): in its block, `on name` would name it.
-  for (int n = 2; model.relationships.contains(name) || model.elements.contains(name) || nested.contains(name) ||
-                  is_kind_name(model, name, kinds);
-       ++n)
-    name = base + std::to_string(n);
-  return name;
-}
-
-}  // namespace
-
 void ModelBuilder::attach_to_line(std::string_view source_id, const RelationshipId& line) {
   patch(source_id, [&](Element& e) {
     e.on.reset();
@@ -390,10 +311,10 @@ std::optional<RelationshipId> ModelBuilder::add_relationship(Endpoint s, Endpoin
   while (model_.relationships.contains(dsl::relationship_id(s, t, index))) ++index;
   std::string rid = dsl::relationship_id(s, t, index);
   if (init.named) {
-    rid = unique_line_name(model_, kinds_in_use_, nested_names_, init.label && !init.label->empty() ? *init.label
-                                   : std::string(end_name(s)) + "_" + std::string(end_name(t)));
+    rid = dsl::unique_line_name(model_, init.label && !init.label->empty() ? *init.label : dsl::ends_name(s, t),
+                                &kinds_in_use_, nested_names_);
   } else if (init.style && !init.style->empty() && !(init.properties && keeps_inline_look(*init.properties))) {
-    std::string base = std::string(end_name(s)) + "_" + std::string(end_name(t));
+    std::string base = dsl::ends_name(s, t);
     rid = base;
     // An element's name is not a line's (and no element added later takes the line's); kinds
     // that take the name, now or later, are seen to in result().
@@ -419,6 +340,12 @@ std::optional<RelationshipId> ModelBuilder::add_relationship(Endpoint s, Endpoin
   r.facts = std::move(init.facts);
   apply(op::AddRelationship{std::move(r)});
   return rid;
+}
+
+double& ImportStats::operator[](std::string_view key) {
+  for (auto& [k, v] : counts)
+    if (k == key) return v;
+  return counts.emplace_back(std::string(key), 0).second;
 }
 
 ImportResult ModelBuilder::result() const {
@@ -471,6 +398,49 @@ ImportResult ModelBuilder::result() const {
   return {std::move(model), {dropped_, std::move(notes), {}, {}, {}}};
 }
 
+namespace {
+
+/// An importer lists a scenario view's lifelines in `include`, in the order it read them; some
+/// steps may name others, which it expects after them. A view's `include` picks exactly what it
+/// lists and its `order` orders the lifelines, so the view keeps `include` only for elements no
+/// step names (all of the lifelines then), and gets an `order` where the steps alone would put
+/// the lifelines in another order.
+void lifelines_by_order(View& v, const Scenario& scenario, const Model& model) {
+  const std::vector<ElementId> participants = sequence_participants(scenario.steps);
+  auto has = [](const std::vector<std::string>& in, const std::string& id) {
+    return std::find(in.begin(), in.end(), id) != in.end();
+  };
+  std::vector<ElementId> lifelines, extras;
+  bool wildcard = false;
+  for (const auto& s : v.include) {
+    if (is_wildcard_selector(s)) {
+      wildcard = true;
+    } else if (!has(lifelines, s)) {
+      lifelines.push_back(s);
+      if (!has(participants, s)) extras.push_back(s);
+    }
+  }
+  for (const auto& id : participants)
+    if (!has(lifelines, id)) lifelines.push_back(id);
+  // A name the model does not have draws no lifeline, so an `order` leaves it out.
+  std::erase_if(lifelines, [&](const ElementId& id) { return !model.elements.contains(id); });
+  if (wildcard || !extras.empty()) {
+    for (const auto& id : participants)
+      if (!has(v.include, id)) v.include.push_back(id);
+  } else {
+    v.include.clear();
+  }
+  if (v.layout.algorithm != "sequence" || lifelines.size() < 2) return;
+  // Without a hint the view draws them as unhinted_lifelines has them, the elements in the
+  // model's order.
+  std::vector<std::string_view> drawn;
+  for (const auto& e : model.elements)
+    if (has(lifelines, e.id)) drawn.push_back(e.id);
+  if (unhinted_lifelines(scenario.steps, drawn) != lifelines) v.hints.emplace_back(OrderHint{std::move(lifelines)});
+}
+
+}  // namespace
+
 ViewId ModelBuilder::add_view(const std::string& name, ViewInit init) {
   std::string base = to_identifier(name, "main");
   std::string view_id = base;
@@ -499,6 +469,8 @@ ViewId ModelBuilder::add_view(const std::string& name, ViewInit init) {
   v.layout.algorithm = init.algorithm.value_or("layered");
   v.layout.direction = init.direction.value_or(Direction::Down);
   v.hints = std::move(init.hints);
+  if (v.scenario)
+    if (const Scenario* scenario = model_.scenarios.find(*v.scenario)) lifelines_by_order(v, *scenario, model_);
   if (init.autonumber) v.autonumber = true;
   v.notation = std::move(init.notation);
   apply(op::AddView{std::move(v)});

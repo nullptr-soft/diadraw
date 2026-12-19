@@ -37,6 +37,20 @@ struct BuiltinLibraryInfo {
 /// PlantUML importer's includes, need.
 [[nodiscard]] std::span<const BuiltinLibraryInfo> builtin_libraries();
 
+/// An element kind of a built-in library as the core knows it without parsing the library: its
+/// id, and its manifest's `label` and `category` as written there (empty for none; a kind with no
+/// label of its own may still inherit one, see builtin_kind_name).
+struct BuiltinKindInfo {
+  std::string_view id;
+  std::string_view label;
+  std::string_view category;
+};
+
+/// The element kinds of the built-in library `name`, in its manifest's order, without parsing it:
+/// what lists every kind of a library need (the apps' Add). Empty for no such library. Read once,
+/// from any thread; the views last as long as the process.
+[[nodiscard]] std::span<const BuiltinKindInfo> builtin_kind_infos(std::string_view name);
+
 /// The built-in bundles, as JSON (an array of `LibraryBundle`). Parses every library, about 10 ms:
 /// for tests. Everything else reads builtin_libraries() and builtin_bundle() for the ones it needs.
 [[nodiscard]] const Json& builtin_bundles();
@@ -147,6 +161,9 @@ bool is_uml_keyword_kind(std::string_view kind);
 /// or `fc2`, `fc3`… when a `use` or a declared kind has that name, or an element, a named line (at
 /// any depth) or a scenario has it as its last name, which docs/dsl.md forbids beside an alias.
 [[nodiscard]] LibraryUse new_library_use(const Model& model, std::string_view name);
+/// The same, with `uses` for the model's `use` lines: completion leaves out the one being written.
+[[nodiscard]] LibraryUse new_library_use(const Model& model, std::string_view name,
+                                         std::span<const LibraryUse> uses);
 
 /// What the shapes and kinds of the built-in libraries a document uses are built on, by the alias
 /// the document gives each: `bpmn:task` for `bpmn:usertask`, `container` for `c4:browserapp`,

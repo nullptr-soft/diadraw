@@ -22,6 +22,7 @@
 #include "host/feedback.hpp"
 #include "host/help_pages.hpp"
 #include "host/libraries.hpp"
+#include "painter.hpp"
 #include "window.hpp"
 
 #ifdef __APPLE__
@@ -121,6 +122,7 @@ class App : public Gtk::Application {
     set_accel_for_action("win.zoom-in", "<Primary>plus");
     set_accel_for_action("win.zoom-out", "<Primary>minus");
     set_accel_for_action("win.zoom-actual", "<Primary>0");
+    set_accel_for_action("win.zoom-fit", "<Primary><Shift>h");
     set_accel_for_action("win.grid", "<Primary>apostrophe");
     set_accel_for_action("win.text-pane", "<Primary>b");
     set_accel_for_action("win.properties-panel", "<Primary><Alt>b");
@@ -303,7 +305,7 @@ class App : public Gtk::Application {
 
   void choose_and_import(bool keep_drawio_properties) {
     auto dialog = Gtk::FileDialog::create();
-    dialog->set_title("Import a Mermaid, PlantUML, Structurizr, draw.io or BPMN file");
+    dialog->set_title("Import a Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN file");
     dialog->open([this, dialog, keep_drawio_properties](const Glib::RefPtr<Gio::AsyncResult>& result) {
       std::string path;
       try {
@@ -356,6 +358,7 @@ class App : public Gtk::Application {
 int main(int argc, char* argv[]) {
   // The UI is English; keep the C++ global locale as is (macOS's libc++ lacks some locales).
   Glib::set_init_to_users_preferred_locale(false);
+  dd::gtk::load_bundled_font();
   App app;
   return app.run(argc, argv);
 }

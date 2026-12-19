@@ -14,6 +14,12 @@ in your Confluence site.
 2. The editor opens with a small example. Replace it with your diagram: the text is on the left
    and the drawing on the right updates as you type. Errors are listed under the text with their
    line and column; click one to jump to it.
+
+   The text pane is the web app's: line numbers, syntax colours, errors underlined where they
+   are, folding, [completion as you type](completion.md), Find (Ctrl+F, ⌘F on a Mac) and
+   **Format** (Shift+Alt+F) with its **Indent** and **Wrap** settings. It turns dark with the
+   page's dark theme.
+
 3. Pick the **View** to show when the text has more than one, and a **Theme**.
 4. Press **Save** (or Ctrl+S, ⌘S on a Mac). **Cancel** leaves the macro as it was.
 
@@ -46,7 +52,8 @@ the view has its own `theme` line, the picker changes that one.
 ## Importing Mermaid, PlantUML and other diagrams
 
 **Import…** converts a diagram from another tool into DiaDraw text: paste it, or pick a file, and
-choose the format (Mermaid, PlantUML, Structurizr DSL, draw.io or BPMN 2.0). The import replaces
+choose the format (Mermaid, PlantUML, Structurizr DSL, draw.io, BPMN 2.0, DMN or
+CMMN 1.1). The import replaces
 the text in the editor, and Ctrl+Z brings the old text back. Anything the importer could not
 carry over is listed under the editor, so you can add it by hand. This is a quick way to move
 diagrams from Mermaid or PlantUML macros to DiaDraw.

@@ -129,11 +129,23 @@ std::string property_text(const std::vector<std::pair<std::string, std::string>>
 struct BlockRow {
   std::string selector;
   std::string style;
+  /// Added with Add style block and not written yet: it is written once it has a key, so that
+  /// adding a block in steps writes no empty one (`style relationship {}`).
+  bool fresh = false;
   bool operator==(const BlockRow&) const = default;
 };
 std::vector<BlockRow> block_rows(std::string_view text);
-/// The other way, one `selector: style` per line; rows without a selector are left out.
-std::string block_text(const std::vector<BlockRow>& rows);
+/// Whether block_text writes `row`: it has a selector and, when fresh, a key.
+[[nodiscard]] bool block_written(const BlockRow& row);
+/// The other way, one `selector: style` per line; rows that block_written rejects are skipped.
+[[nodiscard]] std::string block_text(const std::vector<BlockRow>& rows);
+/// block_text for a block list writing its rows: the rows it writes are no longer fresh, so
+/// emptying the keys of a block once written leaves the block, as for one read from the text.
+[[nodiscard]] std::string write_blocks(std::vector<BlockRow>& rows);
+/// Whether a block list keeps its rows `shown` instead of reading `text`: it has a block that
+/// block_text skips (one being added), `text` is what its other rows write, and the text is still
+/// its own (`keep_typing`; false when the field is set from outside or shows another theme).
+[[nodiscard]] bool keeps_unwritten(const std::vector<BlockRow>& shown, std::string_view text, bool keep_typing);
 /// Whether a style block's selector picks relationships (`relationship`, `relationship tag "…"`).
 StyleTarget selector_target(std::string_view selector);
 /// The selectors a block picker offers: `*`, `relationship`, every kind, and `tag "…"` and

@@ -1,6 +1,7 @@
 add_subdirectory(base)
 add_subdirectory(canvas)
 add_subdirectory(capi)
+add_subdirectory(complete)
 add_subdirectory(dsl)
 add_subdirectory(editor)
 add_subdirectory(export)

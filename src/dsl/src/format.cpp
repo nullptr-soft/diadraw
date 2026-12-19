@@ -396,7 +396,7 @@ std::vector<Wrapped> plan(std::string_view s, const std::vector<Piece>& pieces, 
 }
 
 /// A node of the source's tree that the formatted text's tree reads differently.
-struct Span {
+struct Mismatch {
   std::uint32_t from = 0;
   std::uint32_t to = 0;
 };
@@ -412,7 +412,7 @@ bool same(const Node& a, const Node& b) {
 /// deepest nodes of `a` that differ, all of them, in source order. When the two lists of children
 /// differ in length, the children both start and end with are passed over, and the ones between
 /// differ (or, when `a` has none there, the one before the extra ones in `b`, which was cut).
-void differences(const Node& a, const Node& b, std::vector<Span>& out) {
+void differences(const Node& a, const Node& b, std::vector<Mismatch>& out) {
   if (a.type != b.type) {
     out.push_back({a.from, a.to});
     return;
@@ -453,7 +453,7 @@ std::string format_source(std::string_view source, const FormatOptions& options)
   // and every statement that overlaps a node that reads differently keeps its lines. When no
   // statement overlaps one, or after a few tries, none is wrapped.
   constexpr int kTries = 4;
-  std::vector<Span> wrong;
+  std::vector<Mismatch> wrong;
   for (int attempt = 0;; ++attempt) {
     std::vector<Piece> laid = pieces;
     std::vector<std::size_t> columns(pieces.size(), kNoColumn);
@@ -479,7 +479,7 @@ std::string format_source(std::string_view source, const FormatOptions& options)
     // ones overlapping a span end just before the first that starts after it.
     std::vector<bool> drop(wraps.size(), false);
     bool blamed = false;
-    for (const Span& d : wrong) {
+    for (const Mismatch& d : wrong) {
       auto k = static_cast<std::size_t>(
           std::lower_bound(wraps.begin(), wraps.end(), d.to, [](const Wrapped& w, std::uint32_t at) { return w.from < at; }) -
           wraps.begin());

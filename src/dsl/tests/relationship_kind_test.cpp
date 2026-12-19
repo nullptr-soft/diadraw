@@ -22,6 +22,8 @@
 #include "diadraw/model/json.hpp"
 #include "helpers.hpp"
 
+namespace relationship_kind_test {
+
 using namespace dd;
 using dd::test::contains;
 using dd::test::item_svg;
@@ -88,12 +90,13 @@ TEST(RelationshipKinds, DashedArrowInTheModelIsAnErrorThatSaysWhatToWrite) {
 
 TEST(RelationshipKinds, ARouteFindsItsLineByItsEndsNotItsKind) {
   auto r = dsl::parse(
-      "model {\n  a = process\n  b = process\n  a -> b\n}\nview v {\n  include *\n  route a -[x]-> b via 1, 2\n  "
-      "route a <-> b via 1, 2\n  route a ->> b via 1, 2\n  route a --> b via 1, 2\n}\n");
+      "model {\n  a = process\n  b = process\n  a -> b\n}\nview v {\n  route a -[x]-> b via 1, 2\n}\n"
+      "view w {\n  route a <-> b via 1, 2\n}\nview x {\n  route a ->> b via 1, 2\n}\n"
+      "view y {\n  route a --> b via 1, 2\n}\n");
   EXPECT_EQ(messages(r), (std::vector<std::string>{
-                             "A route finds its line by its ends and #n, not its kind: write route a -> b",
-                             "A route finds its line by its ends and #n, not its kind: write route a -> b",
-                             "A route finds its line by its ends and #n: write route a -> b"}));
+                             "A route finds its line by its name or its ends, not its kind: write route a -> b",
+                             "A route finds its line by its name or its ends, not its kind: write route a -> b",
+                             "A route finds its line by its name or its ends: write route a -> b"}));
 }
 
 TEST(RelationshipKinds, MalformedArrowsAreErrorsAndHighlightSafely) {
@@ -593,8 +596,9 @@ TEST(RelationshipKinds, CompletionOffersKindsInAnArrow) {
   std::vector<std::string> labels;
   for (const auto& c : lsp::completions(text, text.size(), r, &lib)) labels.push_back(c.label);
   ASSERT_GE(labels.size(), 3u);
-  EXPECT_EQ(labels[0], "async");
-  EXPECT_EQ(labels[1], "weak");
+  // The document's own kinds first, then the language's, then the libraries'.
+  EXPECT_EQ(labels[0], "weak");
+  EXPECT_EQ(labels[1], "async");
   EXPECT_NE(std::find(labels.begin(), labels.end(), "uml:inherits"), labels.end());
   // After the closing `]->`, the target.
   std::string after = text + "uml:inherits]-> ";
@@ -673,3 +677,5 @@ TEST(RelationshipKinds, AnUnfinishedRelationshipSelectorLeavesTheNextStatementAl
   ASSERT_FALSE(messages(t).empty());
   EXPECT_EQ(messages(t)[0].find("Unknown relationship kind"), std::string::npos) << messages(t)[0];
 }
+
+}  // namespace relationship_kind_test

@@ -54,6 +54,8 @@ export const IMPORT_FORMATS = [
   { id: 'structurizr', label: 'Structurizr DSL', fileName: 'workspace.dsl' },
   { id: 'drawio', label: 'draw.io', fileName: 'diagram.drawio' },
   { id: 'bpmn', label: 'BPMN 2.0', fileName: 'diagram.bpmn' },
+  { id: 'dmn', label: 'DMN', fileName: 'diagram.dmn' },
+  { id: 'cmmn', label: 'CMMN 1.1', fileName: 'diagram.cmmn' },
 ] as const;
 
 export type ImportFormat = (typeof IMPORT_FORMATS)[number]['id'];

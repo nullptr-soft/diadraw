@@ -13,6 +13,8 @@
 #include "diadraw/model/views.hpp"
 #include "helpers.hpp"
 
+namespace neighbours_test {
+
 using namespace dd;
 
 namespace {
@@ -319,3 +321,5 @@ TEST(Neighbours, ANeighbourTheViewNamesKeepsItsParentsOutline) {
   auto members = view_members(r.model, *r.model.views.find("w"));
   EXPECT_TRUE(members.outlines.contains("bank"));
 }
+
+}  // namespace neighbours_test

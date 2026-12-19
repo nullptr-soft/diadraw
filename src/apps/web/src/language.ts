@@ -70,7 +70,7 @@ const language = StreamLanguage.define<State>({
     }
     if (stream.match(/^"(?:[^"\\\n]|\\.)*"?/)) return 'string';
     if (stream.match(/^-?\d+(?:\.\d+)?/)) return 'number';
-    // `#2` in `route a -> b #2`: which of the lines from a to b.
+    // `#2` in `route a -> b #2`: an error (a line among others is named), read so it can say so.
     if (stream.match(/^#\d+/)) return 'number';
     // `-[uml:inherits]->`: the arrow's ends are operators, the kind between them a type.
     if (stream.match(/^<?-\[/)) {

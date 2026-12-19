@@ -9,6 +9,8 @@
 #include "document_helpers.hpp"
 #include "host/document.hpp"
 
+namespace flowchart_controls_test {
+
 using namespace dd;
 using namespace dd::host;
 using dd::host::test::add_group;
@@ -265,3 +267,5 @@ TEST(FlowchartControls, AKindChainDownToACommentAttachesItAndACycleDoesNot) {
   text = applied(doc, text, doc.connect("y", "z"));
   EXPECT_NE(text.find("y -> z"), std::string::npos) << text;
 }
+
+}  // namespace flowchart_controls_test

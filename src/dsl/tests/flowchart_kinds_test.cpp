@@ -22,6 +22,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace flowchart_kinds_test {
+
 using namespace dd;
 
 namespace {
@@ -331,3 +333,5 @@ model {
   }
   for (const auto& [label, want] : expected) EXPECT_EQ(got[label], want) << label;
 }
+
+}  // namespace flowchart_kinds_test

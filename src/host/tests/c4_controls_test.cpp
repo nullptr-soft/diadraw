@@ -15,6 +15,8 @@
 #include "document_helpers.hpp"
 #include "host/document.hpp"
 
+namespace c4_controls_test {
+
 using namespace dd;
 using namespace dd::host;
 using dd::host::test::add_group;
@@ -117,3 +119,5 @@ TEST(C4Controls, TheSessionWritesAnInstanceWithoutANameAsAddDoes) {
   EXPECT_NE(doc.session().source().find("  node1 = k:node \"New deployment node\"\n"), std::string::npos)
       << doc.session().source();
 }
+
+}  // namespace c4_controls_test

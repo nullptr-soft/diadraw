@@ -8,6 +8,8 @@
 #include "host/document.hpp"
 #include "host/field_editors.hpp"
 
+namespace rename_test {
+
 using namespace dd;
 using namespace dd::host;
 using dd::host::test::applied;
@@ -155,3 +157,5 @@ TEST(DocumentFields, ATokenFieldsSpellingOfTheClassifiersChangesNothing) {
   text = applied(doc, text, doc.update(*rel));
   EXPECT_NE(text.find("a -> b \"uses\" classifier \" Java, Spring \"\n"), std::string::npos) << text;
 }
+
+}  // namespace rename_test

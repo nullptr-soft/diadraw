@@ -339,6 +339,8 @@ pub enum ImportFormat {
     Structurizr,
     Drawio,
     Bpmn,
+    Dmn,
+    Cmmn,
 }
 
 impl ImportFormat {
@@ -349,6 +351,8 @@ impl ImportFormat {
             ImportFormat::Structurizr => c"structurizr",
             ImportFormat::Drawio => c"drawio",
             ImportFormat::Bpmn => c"bpmn",
+            ImportFormat::Dmn => c"dmn",
+            ImportFormat::Cmmn => c"cmmn",
         }
     }
 }
@@ -362,7 +366,7 @@ pub struct ImportOptions<'a> {
     /// an untrusted source.
     pub file: Option<&'a Path>,
     pub format: Option<ImportFormat>,
-    /// Keep the positions of formats that have them (draw.io, BPMN).
+    /// Keep the positions of formats that have them (draw.io, BPMN, DMN, CMMN).
     pub keep_geometry: bool,
 }
 

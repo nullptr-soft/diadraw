@@ -18,6 +18,8 @@
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/model/json.hpp"
 
+namespace patch_property_test {
+
 using namespace dd;
 
 namespace {
@@ -280,3 +282,5 @@ TEST(UpdateSourceProperty, RandomEditsParseBackToTheExpectedModel) {
   EXPECT_GT(scenario_edits, 50);
   EXPECT_GT(static_cast<double>(minimal) / total, 0.9);
 }
+
+}  // namespace patch_property_test

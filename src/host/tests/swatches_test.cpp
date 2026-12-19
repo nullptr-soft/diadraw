@@ -8,6 +8,8 @@
 
 #include "host/field_editors.hpp"
 
+namespace swatches_test {
+
 using namespace dd::host;
 
 TEST(Swatches, ReadsRowsOfColoursAndNames) {
@@ -53,3 +55,5 @@ TEST(Swatches, BuiltInPaletteIsAGridOfDistinctNamedColours) {
   EXPECT_TRUE(colors.contains("#000000"));
   EXPECT_EQ(&color_swatches(), &rows) << "read once";
 }
+
+}  // namespace swatches_test

@@ -15,6 +15,8 @@
 #include "diadraw/model/views.hpp"
 #include "helpers.hpp"
 
+namespace er_test {
+
 using namespace dd;
 
 namespace {
@@ -816,3 +818,5 @@ TEST(ErLibrary, AnErLineOffersTheMultiplicitiesItDrawsAsArrowheads) {
   EXPECT_TRUE(set.end_multiplicities("e:subtype").empty());
   EXPECT_TRUE(set.end_multiplicities("e:nope").empty());
 }
+
+}  // namespace er_test

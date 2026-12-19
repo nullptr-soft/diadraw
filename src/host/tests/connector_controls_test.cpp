@@ -9,6 +9,8 @@
 #include "diadraw/dsl/patch.hpp"
 #include "host/document.hpp"
 
+namespace connector_controls_test {
+
 using namespace dd;
 using namespace dd::host;
 
@@ -74,3 +76,5 @@ TEST(ConnectorControls, ConnectorsNeedAView) {
   EXPECT_FALSE(doc.set_connector("a->b", "A"));
   EXPECT_EQ(doc.text(), kSource);
 }
+
+}  // namespace connector_controls_test

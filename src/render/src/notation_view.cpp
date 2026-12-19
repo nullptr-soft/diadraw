@@ -232,6 +232,9 @@ void draw_in_notation(ResolvedView& view, const LibraryArt& art) {
       }
       std::erase_if(e.member_of, [&](const std::string& g) { return hidden.count(g) > 0; });
     }
+    // A hidden element keeps its name for the facts that name it (a choreography's bands).
+    for (const Element& e : view.elements)
+      if (hidden.count(e.id)) view.named_by_facts.emplace(e.id, e.name);
     std::erase_if(view.elements, [&](const Element& e) { return hidden.count(e.id) > 0; });
     reindex();
     std::erase_if(view.shared_ends, [&](const auto& entry) { return hidden.count(entry.first) > 0; });

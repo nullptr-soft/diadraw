@@ -108,7 +108,12 @@
   with draw.io's defaults, not the theme's: 12px Helvetica that wraps 2px in from each side
   (Helvetica runs about a tenth narrower than the renderer's estimate), 1px outlines and lines,
   and dashes 3px on and 3px off times the width. A `text` cell that sets a fill or a line colour is a
-  box (draw.io's `text` style is only a box without either). A line keeps `rounded` and `curved`.
+  box (draw.io's `text` style is only a box without either). A line keeps `rounded` and `curved`,
+  and a dashed line its `dashPattern` (a pattern on a solid line draws nothing in either app, so
+  it stays out). draw.io's double line (`shape=link`) becomes `double true` with no arrowheads,
+  as draw.io draws it whatever ends its style names; on an er line it is total participation,
+  which the notation draws, and a BPMN conversation link is its kind's line
+  (`bpmn:conversationlink`).
   An imported right-angled line through waypoints bends as draw.io's SegmentConnector bends it: each
   waypoint sets one segment, the segments alternate, and the first waypoint against the source
   (or the last against the target) says whether the first runs across or down; where a floating
@@ -203,11 +208,8 @@
   a quarter of jgraph/drawio-diagrams under 100 KB, Apache-2.0); see its README. Every file must
   import without throwing, match the shape and connector counts of the source XML, and render
   every page; three are snapshot-tested.
-- **Limits:** stencil graphics are not drawn (icon boxes instead); an edge's `curved`, `rounded`
-  and `dashPattern` are not imported (so imported pages keep rendering as they did; a flowchart
-  line whose kind is dashed keeps its pattern), and curved edges are drawn straight through
-  their bend points, though a relationship styled `curved=1` in DiaDraw is drawn curved and
-  exported with it; rotation, gradients, shadows, sketch style, images' pixels
+- **Limits:** stencil graphics are not drawn (icon boxes instead); the gap of a double
+  line is DiaDraw's, not the link's `width`; rotation, gradients, shadows, sketch style, images' pixels
   and rich text other than bold, italic, underline and strike-through (colours, fonts and sizes
   of parts of a label) are kept only in the passthrough copy; edge label offsets are not
   applied (labels sit on the longest segment).

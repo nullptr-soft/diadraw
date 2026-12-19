@@ -38,8 +38,8 @@
   worker does not work: it detects the worker context and installs itself as the worker's
   message handler. In Node the bundled build is imported lazily.
 - **Text is measured without a DOM**, using approximate per-glyph widths for a sans font, so the
-  CLI, a future render server and the browser get the same layout. Real font metrics can replace
-  `textWidth` later.
+  CLI, a future render server and the browser get the same layout. Real font metrics have since
+  replaced the estimate ([Text is measured in Inter, which every app ships](text-is-measured-in-inter-which-every-app-ships.md)).
 - **Share links keep the document in the URL hash** (`#v1:` + base64url of deflate-raw), using
   `CompressionStream`. No server is needed; very large documents make long URLs.
 - **Benchmark metrics** are crossings, bends, area, edge length, node overlaps, label overlaps,

@@ -2,25 +2,27 @@
 
 #include <algorithm>
 
+#include "canvas_accessible.hpp"
 #include "painter.hpp"
 
 namespace dd::gtk {
 
 CanvasView::CanvasView() {
-  // The double-click below comes after the drag gesture's own press for the second click.
-  canvas_.set_double_click_repeats_press(true);
-  set_child(area_);
-  area_.set_focusable(true);
-  area_.set_draw_func(sigc::mem_fun(*this, &CanvasView::draw));
-  area_.set_halign(Gtk::Align::START);
-  area_.set_valign(Gtk::Align::START);
+  // The area is a C type of ours (its accessible children are the items); the overlay owns it.
+  GtkWidget* area = canvas_area_new();
+  gtk_overlay_set_child(gobj(), area);
+  area_ = Glib::wrap(GTK_DRAWING_AREA(area));
+  area_->set_focusable(true);
+  area_->set_draw_func(sigc::mem_fun(*this, &CanvasView::draw));
+  area_->set_halign(Gtk::Align::START);
+  area_->set_valign(Gtk::Align::START);
 
   // Press, move and release; a drag starts at once and the canvas applies its own threshold.
   auto drag = Gtk::GestureDrag::create();
   drag->set_button(GDK_BUTTON_PRIMARY);
   drag->signal_drag_begin().connect([this, drag](double x, double y) {
     if (edit_) return;
-    area_.grab_focus();
+    area_->grab_focus();
     drag_x_ = x;
     drag_y_ = y;
     press(x, y, 1, modifiers_of(drag->get_current_event_state()));
@@ -31,7 +33,7 @@ CanvasView::CanvasView() {
   drag->signal_drag_end().connect([this, drag](double dx, double dy) {
     if (!edit_) release(drag_x_ + dx, drag_y_ + dy, modifiers_of(drag->get_current_event_state()));
   });
-  area_.add_controller(drag);
+  area_->add_controller(drag);
 
   // Double-click: rename or relabel in place.
   auto click = Gtk::GestureClick::create();
@@ -39,7 +41,7 @@ CanvasView::CanvasView() {
   click->signal_pressed().connect([this](int n, double x, double y) {
     if (n == 2 && !edit_) press(x, y, 2, {});
   });
-  area_.add_controller(click);
+  area_->add_controller(click);
 
   auto keys = Gtk::EventControllerKey::create();
   keys->signal_key_pressed().connect(
@@ -61,7 +63,7 @@ CanvasView::CanvasView() {
         return false;
       },
       false);
-  area_.add_controller(keys);
+  area_->add_controller(keys);
 
   // Ctrl+scroll and pinch zoom.
   auto scroll = Gtk::EventControllerScroll::create();
@@ -74,12 +76,12 @@ CanvasView::CanvasView() {
         return true;
       },
       false);
-  area_.add_controller(scroll);
+  area_->add_controller(scroll);
   auto pinch = Gtk::GestureZoom::create();
   auto start_zoom = std::make_shared<double>(1);
   pinch->signal_begin().connect([this, start_zoom](Gdk::EventSequence*) { *start_zoom = zoom(); });
   pinch->signal_scale_changed().connect([this, start_zoom](double scale) { set_zoom(*start_zoom * scale); });
-  area_.add_controller(pinch);
+  area_->add_controller(pinch);
 
   // The inline editor: Enter commits (a new line in a name, where Ctrl+Enter commits), Escape
   // cancels, leaving it commits.
@@ -124,6 +126,13 @@ CanvasView::CanvasView() {
   editor_.add_controller(focus);
 }
 
+CanvasView::~CanvasView() {
+  // The area and its gesture controllers, whose handlers use this view's members, go first, as
+  // they did when the area was a member: the overlay would otherwise drop them after the members.
+  gtk_overlay_set_child(gobj(), nullptr);
+  area_ = nullptr;
+}
+
 dd::canvas::Modifiers CanvasView::modifiers_of(Gdk::ModifierType state) {
   auto has = [&](Gdk::ModifierType m) { return (state & m) != Gdk::ModifierType{}; };
   return {has(Gdk::ModifierType::SHIFT_MASK), has(Gdk::ModifierType::ALT_MASK), has(Gdk::ModifierType::CONTROL_MASK)};
@@ -147,9 +156,17 @@ void CanvasView::set_zoom(double zoom) {
   redraw();
 }
 
+void CanvasView::redraw() {
+  area_->queue_draw();
+  auto items = canvas_.accessible_items();
+  if (items == accessible_) return;
+  accessible_ = std::move(items);
+  set_canvas_items(GTK_WIDGET(area_->gobj()), accessible_);
+}
+
 void CanvasView::update_size() {
-  area_.set_content_width(std::max(1, static_cast<int>(canvas_.width() + 0.5)));
-  area_.set_content_height(std::max(1, static_cast<int>(canvas_.height() + 0.5)));
+  area_->set_content_width(std::max(1, static_cast<int>(canvas_.width() + 0.5)));
+  area_->set_content_height(std::max(1, static_cast<int>(canvas_.height() + 0.5)));
 }
 
 void CanvasView::draw(const Cairo::RefPtr<Cairo::Context>& cr, int width, int height) {
@@ -166,16 +183,22 @@ void CanvasView::draw(const Cairo::RefPtr<Cairo::Context>& cr, int width, int he
 }
 
 void CanvasView::press(double x, double y, int clicks, dd::canvas::Modifiers modifiers) {
+  // The drag gesture sends the second click's own press before the double-click only sometimes
+  // (with real input under GTK 4.22 it sends none), so tell the canvas which press was the first.
+  if (clicks >= 2) canvas_.set_double_click_repeats_press(pressed_since_release_);
+  else pressed_since_release_ = true;
   std::optional<dd::canvas::Edit> edit;
   if (canvas_.press(x, y, clicks, modifiers, &edit)) redraw();
   if (edit) start_editing(*edit);
 }
 
 void CanvasView::drag_to(double x, double y, dd::canvas::Modifiers modifiers) {
-  if (canvas_.drag(x, y, modifiers)) redraw();
+  // A drag only moves the gesture: the accessible items cannot change before the release.
+  if (canvas_.drag(x, y, modifiers)) area_->queue_draw();
 }
 
 void CanvasView::release(double x, double y, dd::canvas::Modifiers modifiers) {
+  pressed_since_release_ = false;
   if (canvas_.release(x, y, modifiers)) redraw();
 }
 
@@ -205,7 +228,7 @@ void CanvasView::finish_editing(bool save) {
   edit_.reset();
   std::string value = editor_.get_buffer()->get_text();
   editor_frame_.set_visible(false);
-  area_.grab_focus();
+  area_->grab_focus();
   if (save) canvas_.commit_edit(edit, value);
 }
 

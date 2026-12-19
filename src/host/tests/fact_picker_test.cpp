@@ -10,6 +10,8 @@
 #include "host/document.hpp"
 #include "host/field_editors.hpp"
 
+namespace fact_picker_test {
+
 using namespace dd;
 using namespace dd::host;
 using dd::host::test::applied;
@@ -83,6 +85,8 @@ TEST(FactPicker, APickSetsTheFactsLine) {
   EXPECT_EQ(with_fact("offset 2", "of", "a"), "offset 2\nof a");
   EXPECT_EQ(facts_field_value("offset 2\n of  bank.api \n", "of"), "bank.api");
   EXPECT_EQ(facts_field_value("offset 2", "of"), "");
+  // A fact written twice counts by its last line.
+  EXPECT_EQ(facts_field_value("of bank.web\nof bank.api", "of"), "bank.api");
   // Text pasted with CRLF line ends reads the same.
   EXPECT_EQ(facts_field_value("of bank.api\r\nnote 1", "of"), "bank.api");
   EXPECT_EQ(with_fact("of\r\nnote 1\r", "of", "bank.api"), "of bank.api\nnote 1\r");
@@ -174,3 +178,5 @@ TEST(FactPicker, AnUpdateMarksOnlyFactsWhoseValuesAreElements) {
   ASSERT_TRUE(initiator);
   EXPECT_EQ(initiator->value_kind, FactValueKind::Word);
 }
+
+}  // namespace fact_picker_test

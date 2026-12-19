@@ -122,6 +122,12 @@ class JsScriptShell final : public dd::canvas::ScriptShell {
     return {.elements = strings(s["elements"]), .relationships = strings(s["relationships"])};
   }
   void clear_selection() override { call("clearSelection"); }
+  std::optional<Point> step_point(std::size_t line) override {
+    return point(call("stepPoint", static_cast<double>(line)));
+  }
+  std::optional<Point> lifeline_point(const std::string& element, std::size_t gap) override {
+    return point(call("lifelinePoint", element, static_cast<double>(gap)));
+  }
 
   std::vector<std::string> views() override { return strings(call("views")); }
   std::string current_view() override { return string_of(call("currentView")); }
@@ -163,6 +169,14 @@ class JsScriptShell final : public dd::canvas::ScriptShell {
 
   bool type_line(const std::string& line) override { return truth(call("typeLine", line)); }
   void place_caret(int line, int column) override { call("placeCaret", line, column); }
+  bool type_keys(const std::string& text) override { return truth(call("typeKeys", text)); }
+  bool press_text_key(const std::string& key) override { return truth(call("pressTextKey", key)); }
+  dd::canvas::CompletionList completions() override {
+    const val list = call("completions");
+    if (absent(list)) return {};
+    return {.labels = strings(list["labels"]),
+            .selected = static_cast<std::size_t>(whole(list["selected"], 0, std::numeric_limits<int>::max() - 1))};
+  }
   std::vector<FoldMarker> folds() override {
     return items(call("folds"), [](const val& f) {
       return FoldMarker{.line = whole(f["line"], 0, std::numeric_limits<int>::max() - 1), .folded = truth(f["folded"])};

@@ -1,6 +1,6 @@
 # DiaDraw for Windows: a WinUI 3 shell (C++/WinRT, code only, no XAML files) over the C++ core.
-# Built with the `windows` preset (DIADRAW_BUILD_WINUI) in a Visual Studio developer
-# prompt: diadraw-build/windows/apps/winui/DiaDraw.exe. See README.md here.
+# Built by default with MSVC (DIADRAW_BUILD_WINUI), for example with the `windows` preset:
+# diadraw-build/windows/apps/winui/DiaDraw.exe. See README.md here.
 #
 # The NuGet packages it needs are downloaded at configure time, and the C++/WinRT projection
 # headers are generated from their metadata, so no Visual Studio project or NuGet client is used.
@@ -75,6 +75,7 @@ add_executable(diadraw_winui WIN32
   src/files.cpp
   src/cloud_window.cpp
   src/text_folds.cpp
+  src/text_completion.cpp
   src/inspector.cpp
   src/style_panel.cpp
   src/field_controls.cpp
@@ -90,12 +91,16 @@ target_link_libraries(diadraw_winui PRIVATE diadraw diadraw_host diadraw_cloud d
   "${WASDK}/lib/win10-${ARCH}/Microsoft.WindowsAppRuntime.Bootstrap.lib"
   ole32 shell32 comdlg32)
 
-# Next to the executable: the bootstrapper and Win2D.
+# Next to the executable: the bootstrapper and Win2D, and Inter (the font layout measures text in,
+# painter.cpp) in fonts\.
 add_custom_command(TARGET diadraw_winui POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           "${WASDK}/runtimes/win-${ARCH}/native/Microsoft.WindowsAppRuntime.Bootstrap.dll"
           "${WIN2D}/runtimes/win-${ARCH}/native/Microsoft.Graphics.Canvas.dll"
-          "$<TARGET_FILE_DIR:diadraw_winui>")
+          "$<TARGET_FILE_DIR:diadraw_winui>"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:diadraw_winui>/fonts"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/assets/fonts/Inter.ttc"
+          "${PROJECT_SOURCE_DIR}/assets/fonts/OFL.txt" "$<TARGET_FILE_DIR:diadraw_winui>/fonts")
 
 # Installed layout (the portable ZIP, and the MSIX's contents): everything in one folder.
 install(TARGETS diadraw_winui RUNTIME DESTINATION . COMPONENT app)
@@ -106,6 +111,8 @@ install(FILES
   "${PROJECT_SOURCE_DIR}/LICENSE"
   "${PROJECT_SOURCE_DIR}/docs/credits.md"
   DESTINATION . COMPONENT app)
+install(FILES "${PROJECT_SOURCE_DIR}/assets/fonts/Inter.ttc" "${PROJECT_SOURCE_DIR}/assets/fonts/OFL.txt"
+        DESTINATION fonts COMPONENT app)
 
 # The MSIX manifest, with the Windows App Runtime framework this build needs.
 set(DIADRAW_MSIX_PUBLISHER "CN=DiaDraw" CACHE STRING "MSIX publisher: the subject of the signing certificate")

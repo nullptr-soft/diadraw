@@ -1,8 +1,9 @@
 // Writes the built-in libraries as C++ includes (see builtin_libraries.mjs): one
 // builtin/<name>.inc per library and builtin_libraries.inc, which includes each into an array of
 // its own and lists them in two tables of the same order: their names, versions, descriptions
-// and PlantUML include patterns (kBuiltinInfos), and their pieces (kBuiltinPieces), so that the
-// core parses a library only when it is first asked for (builtin.cpp).
+// and PlantUML include patterns (kBuiltinInfos), their element kinds' ids, labels and categories
+// (kBuiltinKinds), and their pieces (kBuiltinPieces), so that the core parses a library only when
+// it is first asked for (builtin.cpp), and lists its kinds (the apps' Add) without parsing it.
 //
 // A library's JSON is written as the core built it, member order kept, indented one value per
 // line, each line a raw string literal. Adjacent literals concatenate, and an element of the array
@@ -90,6 +91,33 @@ function libraryInc(text) {
 }
 
 /**
+ * A library's element kinds as C++ literals, one kind a line, `id\tlabel\tcategory\n` in the
+ * manifest's order, its `label` and `category` as written (empty for none). A line is a literal
+ * of its own and adjacent ones join into elements of kElementLimit bytes at most, so that a
+ * library's kinds cost a pointer per element, not per kind.
+ */
+function kindLines(name, kinds) {
+  const out = [];
+  let element = 0;
+  for (const [id, kind] of Object.entries(kinds ?? {})) {
+    // JSON.parse puts integer-like keys first, which would change the manifest's order.
+    if (/^(0|[1-9][0-9]*)$/.test(id)) throw new Error(`${name}: a kind id that is a number: ${id}`);
+    const fields = [id, kind?.label ?? '', kind?.category ?? ''];
+    for (const f of fields)
+      if (typeof f !== 'string' || [...f].some((c) => c < ' '))
+        throw new Error(`${name}: kind ${id}: a label or category that is not one line of text`);
+    const line = `${fields.join('\t')}\n`;
+    if (element && element + bytesOf(line) > kElementLimit) {
+      out[out.length - 1] += ',';
+      element = 0;
+    }
+    element += bytesOf(line);
+    out.push(`    ${JSON.stringify(line)}`);
+  }
+  return out;
+}
+
+/**
  * Writes the files under `dir` (src/library/src) for `libraries`, each `{ name, text }` with the
  * core's compact JSON text, and returns the number of bytes of JSON compiled in.
  */
@@ -121,6 +149,7 @@ export function writeBuiltinLibraries(dir, libraries) {
   // other library's lines.
   const index = [];
   const infos = [];
+  const kinds = [];
   const pieces = [];
   const arrays = new Set();
   for (const { name, text } of libraries) {
@@ -128,7 +157,7 @@ export function writeBuiltinLibraries(dir, libraries) {
     if (arrays.has(id)) throw new Error(`two built-in libraries are both ${id} in C++`);
     arrays.add(id);
     index.push(`constexpr const char* kPieces_${id}[] = {`, `#include "builtin/${name}.inc"`, '};');
-    const { version, description, mappings } = JSON.parse(text);
+    const { version, description, mappings, kinds: kindsOf } = JSON.parse(text);
     if (typeof version !== 'string') throw new Error(`${name}: no version`);
     if (description !== undefined && typeof description !== 'string')
       throw new Error(`${name}: a description that is not text`);
@@ -145,9 +174,17 @@ export function writeBuiltinLibraries(dir, libraries) {
     infos.push(
       `    {${literal(name)}, ${literal(version)}, ${literal(description ?? '')}, ${patternSpan}},`,
     );
+    const lines = kindLines(name, kindsOf);
+    let kindSpan = '{}';
+    if (lines.length) {
+      index.push(`constexpr const char* kKinds_${id}[] = {`, ...lines, '};');
+      kindSpan = `kKinds_${id}`;
+    }
+    kinds.push(`    ${kindSpan},`);
     pieces.push(`    kPieces_${id},`);
   }
   index.push('constexpr BuiltinLibraryInfo kBuiltinInfos[] = {', ...infos, '};');
+  index.push('constexpr std::span<const char* const> kBuiltinKinds[] = {', ...kinds, '};');
   index.push('constexpr std::span<const char* const> kBuiltinPieces[] = {', ...pieces, '};');
   writeFileSync(
     join(dir, 'builtin_libraries.inc'),

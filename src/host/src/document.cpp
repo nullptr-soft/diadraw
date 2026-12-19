@@ -32,6 +32,14 @@ namespace dd::host {
 
 namespace {
 
+/// `1 error`, `2 errors`: a count and its noun, as the status line and the web app write it.
+std::string counted(std::size_t n, std::string_view noun) {
+  std::string out = std::to_string(n) + " ";
+  out += noun;
+  if (n != 1) out += 's';
+  return out;
+}
+
 std::string trimmed(std::string_view s) {
   auto space = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
   while (!s.empty() && space(s.front())) s.remove_prefix(1);
@@ -419,10 +427,6 @@ const AddLibrary* add_library(std::string_view name) {
   return nullptr;
 }
 
-std::string json_text(const Json* v, std::string fallback = {}) {
-  return v && v->is_string() ? v->as_string() : std::move(fallback);
-}
-
 }  // namespace
 
 const std::vector<AddChoice>& add_choices() {
@@ -432,15 +436,15 @@ const std::vector<AddChoice>& add_choices() {
                           "database", "queue", "note"})
       out.push_back({k, k, "", ""});
     for (const auto& l : kAddLibraries) {
-      const Json* bundle = library::builtin_bundle(l.name);
-      const Json* kinds = bundle ? bundle->get("kinds") : nullptr;
-      if (!kinds || !kinds->is_object()) continue;
+      // From the table of the library's kinds: opening the Add panel parses no library.
+      const auto kinds = library::builtin_kind_infos(l.name);
       // One section per category, in the order the categories first come in the manifest, so a
       // category whose kinds are written apart (uml's `initial` and its `merge`) is one section.
       const std::size_t first = out.size();
-      for (const auto& [id, kind] : kinds->as_object())
-        out.push_back({std::string(l.name) + ":" + id, json_text(kind.get("label"), id), std::string(l.group),
-                       json_text(kind.get("category"))});
+      for (const auto& kind : kinds)
+        out.push_back({std::string(l.name).append(":").append(kind.id),
+                       std::string(kind.label.empty() ? kind.id : kind.label), std::string(l.group),
+                       std::string(kind.category)});
       std::vector<std::string> sections;
       for (auto it = out.begin() + static_cast<std::ptrdiff_t>(first); it != out.end(); ++it)
         if (std::ranges::find(sections, it->section) == sections.end()) sections.push_back(it->section);
@@ -573,6 +577,7 @@ Document::Document(std::string text, std::string file)
 }
 
 void Document::set_text(const std::string& text) {
+  typing_parse_.reset();
   if (text != session_.source()) session_.set_source(text);
 }
 
@@ -581,13 +586,13 @@ Document::Refreshed Document::refresh() {
   if (std::find(views_.begin(), views_.end(), view_) == views_.end()) view_ = views_.empty() ? "" : views_.front();
   Refreshed out;
   std::string first;
-  int errors = 0;
+  std::size_t errors = 0;
   for (const auto& d : session_.parsed().diagnostics)
     if (d.severity == dsl::Severity::Error && errors++ == 0) first = "line " + std::to_string(d.line) + ": " + d.message;
   if (!view_.empty()) {
     if (auto r = session_.render(view_)) {
       if (!r->geometry.ignored_hints.empty() && errors == 0)
-        out.status = std::to_string(r->geometry.ignored_hints.size()) + " layout hint(s) could not be honoured";
+        out.status = counted(r->geometry.ignored_hints.size(), "layout hint") + " could not be honoured.";
       out.render = std::move(*r);
     } else {
       out.status = "Layout failed: " + r.error().message;
@@ -595,7 +600,7 @@ Document::Refreshed Document::refresh() {
     }
   }
   if (errors) {
-    out.status = std::to_string(errors) + " error(s), first on " + first + ". The diagram shows what could be read.";
+    out.status = counted(errors, "error") + ", first on " + first + ". The diagram shows what could be read.";
     out.error = true;
   }
   return out;
@@ -609,6 +614,7 @@ Result<std::optional<Change>> Document::changed(Result<dsl::SourceUpdate> update
   if (change.edits.empty()) change.edits.push_back({0, static_cast<std::uint32_t>(before.size()), update->source});
   std::sort(change.edits.begin(), change.edits.end(), [](const auto& a, const auto& b) { return a.from > b.from; });
   if (!update->minimal) change.note = "Reformatted the file to apply that change";
+  change.renamed_lines = std::move(update->renamed_lines);
   return std::optional(std::move(change));
 }
 
@@ -855,6 +861,19 @@ Result<std::optional<Change>> Document::edit_steps(editor::StepEdit edit, std::o
   if (id.empty()) return Error{"This view draws no scenario"};
   std::string before = session_.source();
   auto change = session_.edit_steps(id, edit, row, text);
+  if (!change) return change.error();
+  if (!*change) return std::optional<Change>();
+  if (selected) *selected = (*change)->row;
+  return changed(std::move((*change)->update), before);
+}
+
+Result<std::optional<Change>> Document::edit_steps_on_canvas(const editor::StepGesture& gesture,
+                                                             std::optional<std::size_t>* selected) {
+  if (selected) selected->reset();
+  std::string id = scenario();
+  if (id.empty()) return Error{"This view draws no scenario"};
+  std::string before = session_.source();
+  auto change = session_.edit_steps_on_canvas(id, gesture);
   if (!change) return change.error();
   if (!*change) return std::optional<Change>();
   if (selected) *selected = (*change)->row;
@@ -1148,9 +1167,32 @@ const Document::Libraries& Document::libraries() const {
   if (!libraries_ || libraries_->key != key) {
     auto set = resolve_for_file(session_.model().libraries.value_or(std::vector<LibraryUse>{}), file_).set;
     FieldChoices choices = library_choices(set);
-    libraries_.emplace(Libraries{std::move(key), std::move(set), std::move(choices)});
+    libraries_.emplace(Libraries{std::move(key), std::move(set), std::move(choices), std::nullopt});
   }
   return *libraries_;
+}
+
+complete::Result Document::complete(std::string_view text, std::size_t caret) const {
+  libraries();  // resolved for the document's `use` lines
+  Libraries& libs = *libraries_;
+  if (!libs.completion) {
+    auto available = complete::builtin_available();
+    for (const auto& [name, versions] : list_cache(cache_dir()))
+      if (std::ranges::none_of(available, [&](const auto& a) { return a.name == name; }))
+        available.push_back({name, versions[0], std::nullopt});
+    libs.completion.emplace(libs.set, std::move(available));
+  }
+  // The text view is a keystroke or so ahead of the document while the person types: its parse
+  // is read up to the first change. A new line typed before the document has it is parsed once,
+  // and the rest of that line reads that parse.
+  const complete::Libraries* completion_libs = &*libs.completion;
+  if (auto r = complete::complete_reading(text, caret, session_.parsed(), session_.source(), completion_libs))
+    return std::move(*r);
+  if (typing_parse_)
+    if (auto r = complete::complete_reading(text, caret, typing_parse_->parsed, typing_parse_->text, completion_libs))
+      return std::move(*r);
+  typing_parse_.emplace(TypingParse{std::string(text), dsl::parse(text)});
+  return complete::complete(text, caret, typing_parse_->parsed, completion_libs);
 }
 
 const std::vector<Choice>& Document::notations() const { return libraries().choices.notations; }

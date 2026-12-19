@@ -228,7 +228,8 @@ export class ElementInspector extends LightElement {
   set element(element: Element | undefined) {
     const same = element !== undefined && element.id === this.shownElement?.id;
     this.shownElement = element;
-    if (element) this.shownRelationship = undefined;
+    // An element, or nothing (the selection cleared after a line), replaces a line shown.
+    this.shownRelationship = undefined;
     this.#shown(same);
   }
 
@@ -239,7 +240,7 @@ export class ElementInspector extends LightElement {
   set relationship(relationship: Relationship | undefined) {
     const same = relationship !== undefined && relationship.id === this.shownRelationship?.id;
     this.shownRelationship = relationship;
-    if (relationship) this.shownElement = undefined;
+    this.shownElement = undefined;
     this.#shown(same);
   }
 

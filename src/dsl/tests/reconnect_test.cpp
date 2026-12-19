@@ -16,6 +16,8 @@
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/model/json.hpp"
 
+namespace reconnect_test {
+
 using namespace dd;
 using namespace dd::dsl;
 using editor::End;
@@ -116,32 +118,30 @@ view main {
 }
 
 TEST(Reconnect, ParallelLinesKeepTheirOwnRoutes) {
-  // Moving the first of two parallel lines renumbers the second from #2 to the plain id, which
-  // was the first one's: each route must stay with the line it was drawn for.
+  // Parallel lines are routed by their names, which reconnecting keeps: each route stays with
+  // the line it was drawn for, whichever moves.
   const std::string src = R"(model {
   order   = container
   billing = container
   ledger  = container
-  order -> billing "charge"
-  order -> billing "audit"
+  charge = order -> billing "charge"
+  audit = order -> billing "audit"
 }
 
 view main {
   include *
-  route order -> billing via 10, 10
-  route order -> billing #2 via 20, 20
+  route charge via 10, 10
+  route audit via 20, 20
 }
 )";
-  auto r = reconnect(src, "order->billing", End::Target, to("ledger"));
+  auto r = reconnect(src, "charge", End::Target, to("ledger"));
   EXPECT_TRUE(r.minimal);
-  EXPECT_EQ(rel(r, "order->ledger").label, "charge");
-  EXPECT_EQ(rel(r, "order->billing").label, "audit");
-  EXPECT_FALSE(r.result.model.relationships.contains("order->billing#2"));
-  EXPECT_NE(r.source.find("route order -> ledger via 10, 10"), std::string::npos);
-  EXPECT_NE(r.source.find("route order -> billing via 20, 20"), std::string::npos);
+  EXPECT_EQ(rel(r, "charge").target.element, "ledger");
+  EXPECT_EQ(rel(r, "audit").target.element, "billing");
+  EXPECT_NE(r.source.find("  route charge via 10, 10\n  route audit via 20, 20\n"), std::string::npos) << r.source;
 }
 
-TEST(Reconnect, JoiningAPairRenumbersTheLaterLine) {
+TEST(Reconnect, JoiningAPairNamesTheRoutedLine) {
   const std::string src = R"(model {
   a = system
   b = system
@@ -155,11 +155,13 @@ view main {
   route a -> b via 5, 5
 }
 )";
+  // Two lines from a to b now: `route a -> b` would say neither, so its line takes a name.
   auto r = reconnect(src, "a->c", End::Target, to("b"));
   EXPECT_TRUE(r.minimal);
   EXPECT_EQ(rel(r, "a->b").label, "first");
-  EXPECT_EQ(rel(r, "a->b#2").label, "second");
-  EXPECT_NE(r.source.find("route a -> b #2 via 5, 5"), std::string::npos);
+  EXPECT_EQ(rel(r, "second").label, "second");
+  EXPECT_NE(r.source.find("  second = a -> b \"second\"\n"), std::string::npos) << r.source;
+  EXPECT_NE(r.source.find("route second via 5, 5"), std::string::npos) << r.source;
 }
 
 TEST(Reconnect, NamingOneLineLeavesItsNeighboursAlone) {
@@ -226,13 +228,12 @@ TEST(Reconnect, UndoesWithItsInverse) {
   billing = container
   ledger  = container
   order -> billing "charge"
-  order -> billing "audit"
+  audit = order -> billing "audit"
 }
 
 view main {
   include *
-  route order -> billing via 10, 10
-  route order -> billing #2 via 20, 20
+  route audit via 20, 20
 }
 )";
   ParseResult parsed = parse(src);
@@ -348,29 +349,10 @@ TEST(Reconnect, RandomReconnectsOverTheCorpusPatchInPlaceAndKeepEveryRoute) {
   EXPECT_GT(static_cast<double>(minimal) / total, 0.9);
 }
 
-TEST(Reconnect, RoutesByTheirEndsOfParallelLinesFollowTheirNumbers) {
-  // A named or two-way line counts among the lines a route by its ends numbers, so moving one
-  // renumbers the others' routes in place; the rest of the text stays as written.
-  const std::string named = R"(model {
-  a = container "A"  // the a
-  b = container "B"
-  c = container "C"
-  pay = a -> b
-  a -> b "other"  // keep me
-}
-
-view v {
-  include *
-  layout fixed
-  route a -> b #2 via 2, 2
-}
-)";
-  auto r = reconnect(named, "pay", End::Target, to("c"));
-  EXPECT_TRUE(r.minimal);
-  EXPECT_NE(r.source.find("  route a -> b via 2, 2\n"), std::string::npos) << r.source;
-  EXPECT_NE(r.source.find("// keep me"), std::string::npos);
-
-  // Onto a pair that already has a later line: that line becomes #2.
+TEST(Reconnect, ALineMovedOntoARoutedPairNamesTheRoutedLine) {
+  // A named or two-way line counts among the lines a route by its ends finds, so moving one onto
+  // the ends of a routed line leaves that route saying neither: the routed line takes a name, in
+  // place; the rest of the text stays as written.
   const std::string onto = R"(model {
   a = container "A"
   b = container "B"
@@ -387,26 +369,28 @@ view v {
 )";
   auto o = reconnect(onto, "pay", End::Source, to("a"));
   EXPECT_TRUE(o.minimal);
-  EXPECT_NE(o.source.find("  route a -> b #2 via 2, 2\n"), std::string::npos) << o.source;
+  EXPECT_NE(o.source.find("  a_b = a -> b  // keep me\n"), std::string::npos) << o.source;
+  EXPECT_NE(o.source.find("  route a_b via 2, 2\n"), std::string::npos) << o.source;
 
   // A two-way line counts from its target too.
   const std::string two_way = R"(model {
   a = container "A"
   b = container "B"
   c = container "C"
-  b <-> a
-  a -> b  // keep me
+  b <-> c
+  a -> b "calls"  // keep me
 }
 
 view v {
   include *
   layout fixed
-  route a -> b #2 via 2, 2
+  route a -> b via 2, 2
 }
 )";
-  auto t = reconnect(two_way, "b->a", End::Target, to("c"));
+  auto t = reconnect(two_way, "b->c", End::Target, to("a"));
   EXPECT_TRUE(t.minimal);
-  EXPECT_NE(t.source.find("  route a -> b via 2, 2\n"), std::string::npos) << t.source;
+  EXPECT_NE(t.source.find("  calls = a -> b \"calls\"  // keep me\n"), std::string::npos) << t.source;
+  EXPECT_NE(t.source.find("  route calls via 2, 2\n"), std::string::npos) << t.source;
 }
 
 TEST(Reconnect, AMovedLinesRouteKeepsItsEndsShortInAScopedView) {
@@ -430,21 +414,21 @@ view v of shop {
   EXPECT_NE(r.source.find("  route web -> db via 2, 2\n"), std::string::npos) << r.source;
 }
 
-TEST(Reconnect, DeletingALineRenumbersTheRoutesByEndsAfterIt) {
+TEST(Reconnect, DeletingALineLeavesTheOthersRoutesAsWritten) {
   const std::string src = R"(model {
   a = container "A"  // the a
   b = container "B"
   pay = a -> b
-  a -> b
-  a -> b "third"
+  second = a -> b
+  third = a -> b "third"
 }
 
 view v {
   include *
   layout fixed
   route pay via 1, 1
-  route a -> b #2 via 2, 2
-  route a -> b #3 via 3, 3
+  route second via 2, 2
+  route third via 3, 3
 }
 )";
   ParseResult parsed = parse(src);
@@ -452,18 +436,16 @@ view v {
   ASSERT_TRUE(r.ok());
   EXPECT_TRUE(r->minimal);
   EXPECT_EQ(r->source.find("route pay"), std::string::npos) << r->source;
-  EXPECT_NE(r->source.find("  route a -> b via 2, 2\n  route a -> b #2 via 3, 3\n"), std::string::npos) << r->source;
+  EXPECT_NE(r->source.find("  route second via 2, 2\n  route third via 3, 3\n"), std::string::npos) << r->source;
   EXPECT_NE(r->source.find("// the a"), std::string::npos);
 }
 
-TEST(Reconnect, ARouteWrittenFromATwoWayLinesFarEndKeepsItsLineWhenAnotherLineGoes) {
+TEST(Reconnect, ARouteWrittenFromATwoWayLinesFarEndKeepsItsLine) {
   const std::string src = R"(model {
   a = container "A"  // the a
   b = container "B"
   c = container "C"
-  b -> a
   a <-> b
-  b -> a
   junk = a -> c
   away = c -> a
 }
@@ -471,37 +453,28 @@ TEST(Reconnect, ARouteWrittenFromATwoWayLinesFarEndKeepsItsLineWhenAnotherLineGo
 view v {
   include *
   layout fixed
-  route b -> a #2 via 1, 1
-  route a -> b via 2, 2
-  route b -> a # 3 via 3, 3
+  route b -> a via 1, 1
 }
 )";
   ParseResult parsed = parse(src);
-  // A line that joins other ends shifts no number: nothing in the view changes.
+  // A line that joins other ends changes nothing in the view.
   auto r = update_source(src, op::RemoveRelationship{"junk"}, &parsed);
   ASSERT_TRUE(r.ok());
   EXPECT_TRUE(r->minimal);
-  EXPECT_NE(r->source.find("  route b -> a #2 via 1, 1\n  route a -> b via 2, 2\n  route b -> a # 3 via 3, 3\n"),
-            std::string::npos)
-      << r->source;
+  EXPECT_NE(r->source.find("  route b -> a via 1, 1\n"), std::string::npos) << r->source;
   EXPECT_NE(r->source.find("// the a"), std::string::npos);
 
-  // The first line from b to a goes: the two-way line is now the first from b, the last the second.
-  r = update_source(src, op::RemoveRelationship{"b->a"}, &parsed);
+  // A line moved onto its far end: `b -> a` finds two lines now, and `a -> b` still one, so the
+  // route is written from the line's source.
+  r = update_source(src, op::ReconnectRelationship{"away", {"b"}, {"a"}, {}}, &parsed);
   ASSERT_TRUE(r.ok());
-  EXPECT_TRUE(r->minimal);
-  EXPECT_NE(r->source.find("  route b -> a via 1, 1\n  route a -> b via 2, 2\n  route b -> a #2 via 3, 3\n"),
-            std::string::npos)
-      << r->source;
-
-  // An unrelated line reconnected keeps the view as written.
-  r = update_source(src, op::ReconnectRelationship{"away", {"c"}, {"b"}, {}}, &parsed);
-  ASSERT_TRUE(r.ok());
-  EXPECT_TRUE(r->minimal);
-  EXPECT_NE(r->source.find("  route b -> a #2 via 1, 1\n"), std::string::npos) << r->source;
+  EXPECT_TRUE(r->minimal) << r->source;
+  EXPECT_NE(r->source.find("  a <-> b\n"), std::string::npos) << r->source;
+  EXPECT_NE(r->source.find("  route a -> b via 1, 1\n"), std::string::npos) << r->source;
+  EXPECT_TRUE(r->result.diagnostics.empty()) << r->result.diagnostics[0].message;
 }
 
-TEST(Reconnect, ALineMadeTwoWayOrOneWayRenumbersTheRoutesFromItsTarget) {
+TEST(Reconnect, ALineMadeTwoWayOrOneWayKeepsTheRoutesFromItsTargetRight) {
   const std::string src = R"(model {
   a = container "A"  // the a
   b = container "B"
@@ -518,21 +491,34 @@ view v {
   ParseResult parsed = parse(src);
   Relationship pay = *parsed.model.relationships.find("pay");
   pay.bidirectional = true;
-  // Two-way, `pay` is the first line from b to a: the route to the other one is now its #2.
+  // Two-way, `pay` goes from b to a too: the route to the other line names it.
   auto r = update_source(src, op::UpdateRelationship{pay}, &parsed);
   ASSERT_TRUE(r.ok());
   EXPECT_TRUE(r->minimal);
   EXPECT_NE(r->source.find("pay = a <-> b"), std::string::npos) << r->source;
-  EXPECT_NE(r->source.find("  route b -> a #2 via 1, 1\n"), std::string::npos) << r->source;
+  EXPECT_NE(r->source.find("  b_a = b -> a\n"), std::string::npos) << r->source;
+  EXPECT_NE(r->source.find("  route b_a via 1, 1\n"), std::string::npos) << r->source;
   EXPECT_NE(r->source.find("// the a"), std::string::npos);
 
-  // And back: a route written from b to the two-way line is written from its source again.
+  // And back: a route written from b to the two-way line is written by its name.
+  const std::string two_way = R"(model {
+  a = container "A"
+  b = container "B"
+  pay = a <-> b
+}
+
+view v {
+  include *
+  layout fixed
+  route b -> a via 2, 2
+}
+)";
+  ParseResult parsed_two_way = parse(two_way);
   pay.bidirectional = false;
-  const std::string with_route = r->source + "\nview w {\n  include *\n  layout fixed\n  route b -> a via 2, 2\n}\n";
-  ParseResult two_way = parse(with_route);
-  auto back = update_source(with_route, op::UpdateRelationship{pay}, &two_way);
+  auto back = update_source(two_way, op::UpdateRelationship{pay}, &parsed_two_way);
   ASSERT_TRUE(back.ok());
   EXPECT_TRUE(back->minimal);
-  EXPECT_NE(back->source.find("  route b -> a via 1, 1\n"), std::string::npos) << back->source;
   EXPECT_NE(back->source.find("  route pay via 2, 2\n"), std::string::npos) << back->source;
 }
+
+}  // namespace reconnect_test

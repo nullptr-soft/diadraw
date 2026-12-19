@@ -19,6 +19,7 @@
 #include "inspector.hpp"
 #include "steps_panel.hpp"
 #include "style_panel.hpp"
+#include "text_completion.hpp"
 #include "text_folds.hpp"
 #include "host/document.hpp"
 #include "host/settings.hpp"
@@ -49,6 +50,8 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   void redo();
   void zoom_by(double factor);
   void zoom_actual();
+  /// View › Zoom to Fit: the zoom that shows the whole drawing in the canvas's room.
+  void zoom_to_fit();
   void export_as(const std::string& extension);
   void add_element(const std::string& kind);
   /// Add Port: a port on `owner`, selected; false when none was added.
@@ -136,6 +139,7 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   Gtk::TextView text_;
   /// The fold markers beside the text; made once the text has its buffer.
   std::unique_ptr<TextFolds> folds_;
+  std::unique_ptr<TextCompletion> completion_;
   CanvasView canvas_;
   /// Add's panel of kinds, left of the canvas; the Add button shows and hides it.
   AddPanel add_panel_;
@@ -156,8 +160,9 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   /// takes the room of while hidden.
   Glib::RefPtr<Gio::SimpleAction> text_pane_action_;
   Glib::RefPtr<Gio::SimpleAction> properties_action_;
-  Gtk::ScrolledWindow* text_scroll_ = nullptr;  ///< owned by the window's paned
-  Gtk::Paned* canvas_side_ = nullptr;           ///< the canvas | properties paned, owned likewise
+  Gtk::ScrolledWindow* text_scroll_ = nullptr;    ///< owned by the window's paned
+  Gtk::Paned* canvas_side_ = nullptr;             ///< the canvas | properties paned, owned likewise
+  Gtk::ScrolledWindow* canvas_scroll_ = nullptr;  ///< around the canvas, owned by the widget tree
   /// The properties panel's width when it was last hidden, given back when it is shown.
   int panel_width_ = 280;
   Glib::RefPtr<Gio::SimpleAction> indent_action_;

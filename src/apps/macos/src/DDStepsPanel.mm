@@ -135,6 +135,12 @@ std::string str(NSString* s) { return s.UTF8String ?: ""; }
   return _rows;
 }
 
+- (std::vector<dd::editor::StepRow>)shownRows {
+  std::vector<dd::editor::StepRow> out = _rows;
+  for (NSUInteger i = 0; i < _fields.count && i < out.size(); ++i) out[i].text = str(_fields[i].stringValue);
+  return out;
+}
+
 - (std::string)error {
   return _error.hidden ? std::string() : str(_error.stringValue);
 }
@@ -176,6 +182,7 @@ std::string str(NSString* s) { return s.UTF8String ?: ""; }
       if (!me) return;
       me->_selected = i;
       [me mark];
+      if (me.onChoose) me.onChoose(me->_selected);
     };
     NSStackView* line = [NSStackView stackViewWithViews:@[ field ]];
     line.edgeInsets = NSEdgeInsetsMake(0, 16.0 * row.depth, 0, 0);

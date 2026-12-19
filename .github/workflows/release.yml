@@ -168,7 +168,7 @@ jobs:
     needs: version
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-47
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
       options: --privileged
     steps:
       - uses: actions/checkout@v4
@@ -269,7 +269,12 @@ jobs:
   release:
     name: Draft release
     needs: [version, macos, linux, flatpak, windows, web]
-    if: needs.version.outputs.release == 'true'
+    # The Flatpak is extra: when only it fails, the draft goes out without it, and the job summary
+    # says so ("Re-run failed jobs" runs both again and adds it).
+    if: >-
+      always() && needs.version.outputs.release == 'true' && needs.macos.result == 'success' &&
+      needs.linux.result == 'success' && needs.windows.result == 'success' &&
+      needs.web.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -292,3 +297,7 @@ jobs:
               --title "DiaDraw $VERSION" --generate-notes
           fi
           echo "Draft release: $(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
+      - if: needs.flatpak.result != 'success'
+        run: |
+          echo "::warning::The Flatpak build failed, so the draft has no Flatpak. Re-run the failed jobs to add it."
+          echo "The draft has no Flatpak: its build failed. Re-run the failed jobs to add it." >> "$GITHUB_STEP_SUMMARY"

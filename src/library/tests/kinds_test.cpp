@@ -16,6 +16,8 @@
 #include "diadraw/lsp/server.hpp"
 #include "helpers.hpp"
 
+namespace kinds_test {
+
 using namespace dd;
 using namespace dd::library;
 
@@ -452,3 +454,5 @@ TEST(LibraryKinds, AWalkUpTheKindsStopsAtAKindBuiltOnItsOwnName) {
   for (const auto& c : view->compartments) names.push_back(c.name);
   EXPECT_EQ(names, (std::vector<std::string>{"field"}));
 }
+
+}  // namespace kinds_test

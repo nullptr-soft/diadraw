@@ -89,6 +89,38 @@ export interface FoldRange {
   readonly endLine: number;
 }
 
+/** One entry of the completion list: what it shows, and what it writes. */
+export interface CompletionItem {
+  readonly label: string;
+  /** `keyword`, `element`, `kind`, `style-key`, `value`, `library`, `snippet`, … */
+  readonly kind: string;
+  /** One line beside the label; absent when there is nothing to say. */
+  readonly detail?: string;
+  /** The text that replaces the word. */
+  readonly insert: string;
+  /** A snippet's first field, `[from, to]` in `insert` (UTF-16): selected after it is written. */
+  readonly field?: readonly [number, number];
+  /** The parts of the label the typed word matched, `[from, to]` in UTF-16, for drawing in bold. */
+  readonly matched: readonly (readonly [number, number])[];
+}
+
+/**
+ * Whether the text pane's completion list is open, as the core's controller
+ * (dd::complete::Completer) keeps it for every app, and the word its items replace (UTF-16).
+ */
+export type CompletionState =
+  { readonly open: false } | { readonly open: true; readonly from: number; readonly to: number };
+
+/** The completion list with its items, best first. */
+export type CompletionList =
+  | { readonly open: false }
+  | {
+      readonly open: true;
+      readonly from: number;
+      readonly to: number;
+      readonly items: readonly CompletionItem[];
+    };
+
 export interface TextEdit {
   readonly from: number;
   readonly to: number;
@@ -103,6 +135,11 @@ export interface SourceUpdate {
   /** False when the change could not be made in place and the file was reprinted. */
   readonly minimal: boolean;
   readonly diagnostics: readonly Diagnostic[];
+  /**
+   * Lines the change named so that a route could refer to them, and derived ids that moved with
+   * them (old id to new, all at once); absent when none. A selection follows them.
+   */
+  readonly renamedLines?: readonly { readonly from: string; readonly to: string }[];
 }
 
 /** Inspector fields an edit would refuse, each with why: `{ id: '"2x" is not a name: …' }`. */
@@ -160,7 +197,54 @@ export interface RenderedView {
    * reconnect those with a route of their own in `edges`.
    */
   readonly ends: Readonly<Record<string, { readonly source: string; readonly target: string }>>;
+  /** A sequence view's steps, for its canvas to pick and move; null for any other view. */
+  readonly sequence: SequenceSteps | null;
 }
+
+/**
+ * One line of a scenario's steps as they print, without the scenario's own head and closing
+ * brace: a step, a frame's or coregion's head (`open`), a frame's further section and a closing
+ * brace. `row` is its steps panel row (a closing brace gives its block's), `end` an `open` line's
+ * closing brace (any other line: itself).
+ */
+export interface StepLine {
+  readonly kind: 'step' | 'open' | 'section' | 'close';
+  readonly depth: number;
+  readonly row: number;
+  readonly end: number;
+}
+
+/** Where a sequence view draws its scenario's steps, as the C++ SequenceGeometry has them. */
+export interface SequenceSteps {
+  readonly lines: readonly StepLine[];
+  /** The height of the place before each line, then after the last. */
+  readonly gaps: readonly number[];
+  /** Where each line is drawn: a message's parts carry its index in `messages`. */
+  readonly hits: readonly { readonly box: Box; readonly line: number; readonly message?: number }[];
+  readonly lifelines: Readonly<
+    Record<string, { readonly x: number; readonly top: number; readonly bottom: number }>
+  >;
+  /** Each drawn message's points, from its sender to its receiver. */
+  readonly messages: readonly (readonly Point[])[];
+  readonly left: number;
+  readonly right: number;
+}
+
+/**
+ * An edit a sequence view's canvas makes to its scenario: `move` line `line` to gap `gap`; `add`
+ * a message from lifeline `from` to `to` at gap `gap`; `reconnect` an `end` of the message on row
+ * `row` to lifeline `to`; `remove` row `row`.
+ */
+export type StepGesture =
+  | { readonly kind: 'move'; readonly line: number; readonly gap: number }
+  | { readonly kind: 'add'; readonly gap: number; readonly from: string; readonly to: string }
+  | {
+      readonly kind: 'reconnect';
+      readonly row: number;
+      readonly end: 'source' | 'target';
+      readonly to: string;
+    }
+  | { readonly kind: 'remove'; readonly row: number };
 
 /** What an importer could not carry over. */
 export interface ImportReport {
@@ -513,6 +597,21 @@ export interface Session {
    * declaration or in a reference to it (`shop` or `web` in `shop.web`); undefined elsewhere.
    */
   elementAt(offset: number): string | undefined;
+  /**
+   * The text pane's completion list, through the controller the native apps use, so it opens,
+   * filters and closes alike everywhere. Offsets are UTF-16 in the session's text: set the
+   * editor's text (setSource) before telling of a key. The person typed `inserted` ('' for a
+   * deletion) and the caret is at `caret` after it.
+   */
+  completionTyped(inserted: string, caret: number): CompletionState;
+  /** Ctrl+Space (⌥Esc on macOS): the list at `caret` whatever was typed. */
+  completionInvoke(caret: number): CompletionState;
+  /** The caret moved with no typing: the list closes when it left the word. */
+  completionCaret(caret: number): CompletionState;
+  /** Esc, an accepted item, or the editor losing the focus. */
+  completionClose(): void;
+  /** The list's items, read when the editor draws them. */
+  completionList(): CompletionList;
   /** A free id for a new view: `view1`, `view2`, … */
   freshViewId(): string;
   /** Whether an element is a port: its kind is `port`, or built on it here or in a library. */
@@ -557,6 +656,14 @@ export interface Session {
     edit: StepEdit,
     row: number | undefined,
     text?: string,
+  ): { row: number | undefined; update: SourceUpdate | undefined };
+  /**
+   * A sequence view canvas's edit of scenario `id`, as `editSteps` returns it. Throws with why
+   * when the line cannot go there or the scenario would not read back.
+   */
+  editStepsOnCanvas(
+    id: string,
+    gesture: StepGesture,
   ): { row: number | undefined; update: SourceUpdate | undefined };
   /** Draws library shapes again, after `addLibrary` made more libraries available. */
   refreshLibraries(): void;
@@ -730,6 +837,10 @@ export interface ScriptShell {
   labelPoint(relationship: string): ScriptPoint | null;
   handlePoint(): ScriptPoint | null;
   endPoint(end: 'source' | 'target'): ScriptPoint | null;
+  /** Sequence views: where line `line` of the scenario is drawn, at a point that picks it. */
+  stepPoint(line: number): ScriptPoint | null;
+  /** Sequence views: on `element`'s lifeline ('' for the first) at the height of gap `gap`. */
+  lifelinePoint(element: string, gap: number): ScriptPoint | null;
   /** From the top left clockwise. */
   resizePoints(): readonly ScriptPoint[];
   /** A point in diagram units, on the canvas. */
@@ -770,6 +881,12 @@ export interface ScriptShell {
   setWrap(choice: string): boolean;
 
   typeLine(line: string): boolean;
+  /** Types at the caret one key at a time, as a person types, so the completion list follows. */
+  typeKeys(text: string): boolean;
+  /** `up`, `down`, `pageup`, `pagedown`, `enter`, `tab`, `escape` or `complete` (Ctrl+Space). */
+  pressTextKey(key: string): boolean;
+  /** The completion list's labels as shown, and the selected one (from 0); null when closed. */
+  completions(): { readonly labels: readonly string[]; readonly selected: number } | null;
   /** Both from 1. */
   placeCaret(line: number, column: number): void;
   /** `line` from 0. */
@@ -924,6 +1041,12 @@ function wrapSession(
     markElementFacts: (element) =>
       decode<Element>(live().markElementFacts(JSON.stringify(element))),
     elementAt: (offset) => live().elementAt(offset) || undefined,
+    completionTyped: (inserted, caret) =>
+      decode<CompletionState>(live().completionTyped(inserted, caret)),
+    completionInvoke: (caret) => decode<CompletionState>(live().completionInvoke(caret)),
+    completionCaret: (caret) => decode<CompletionState>(live().completionCaret(caret)),
+    completionClose: () => live().completionClose(),
+    completionList: () => decode<CompletionList>(live().completionList()),
     freshViewId: () => live().freshViewId(),
     isPort: (id) => live().isPort(id),
     newLibraryAlias: (name) => live().newLibraryAlias(name),
@@ -936,6 +1059,12 @@ function wrapSession(
     editSteps: (id, edit, row, text = '') => {
       const r = decode<{ row: number | null; update: SourceUpdate | null }>(
         live().editSteps(id, edit, row ?? -1, text),
+      );
+      return { row: r.row ?? undefined, update: r.update ?? undefined };
+    },
+    editStepsOnCanvas: (id, gesture) => {
+      const r = decode<{ row: number | null; update: SourceUpdate | null }>(
+        live().editStepsOnCanvas(id, JSON.stringify(gesture)),
       );
       return { row: r.row ?? undefined, update: r.update ?? undefined };
     },

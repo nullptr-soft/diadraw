@@ -454,7 +454,8 @@ void parse_structural(Ctx& ctx, const std::string& type) {
     if (auto m = kNote.exec(t); m && kNoteStart.test(t)) {
       std::optional<std::string> body = m->get(3);
       std::string target = trim(m->view(2));
-      if (!body) {
+      // `note "text" as N` carries its text on the line: it has no body to read.
+      if (!body && !kFloatingQuoted.test(target)) {
         std::vector<std::string> rest;
         while (++i < lines.size() && !kEndNote.test(trim(lines[i].text))) rest.push_back(trim(lines[i].text));
         body = join(rest, "\n");
@@ -666,7 +667,7 @@ void parse_structural(Ctx& ctx, const std::string& type) {
       }
       // A gcp or aws macro is its own name (`$Cloud_SQL(db, …) as orders`, whose first argument is
       // an alias); a wrapper names the icon first (`$AWSIcon(Lambda, …)`).
-      auto icon_kind = [&](std::string_view icon) { return gcp_kind(ctx, key, icon) || aws_kind(ctx, key, icon); };
+      auto icon_kind = [&](std::string_view icon) { return gcp_kind(ctx, key, icon) || aws_kind(ctx, key, icon, line); };
       if (!icon_kind(m->str(1)) && !part(0).empty()) icon_kind(part(0));
       continue;
     }
@@ -682,11 +683,12 @@ void parse_structural(Ctx& ctx, const std::string& type) {
       for (const auto& l : ctx.libraries)
         if (l != "C4" && l != kGcpLibrary && l != kAwsLibrary) libs.push_back(l);  // their macros are kinds
       if (!libs.empty()) b.set_property(key, "iconLibrary", join(libs, ","));
-      if (args.size() > 1 && !args[1].empty()) {
+      // The older aws set takes PlantUML's element type there (`LAMBDAFUNCTION(fn, "Handler", node)`).
+      if (args.size() > 1 && !args[1].empty() && !aws_type_argument(ctx, icon)) {
         std::string tech = args[1];
         b.patch(key, [&](Element& e) { append_classifier(e, tech); });
       }
-      if (!gcp_kind(ctx, key, icon)) aws_kind(ctx, key, icon, args.empty() || args[0].empty());
+      if (!gcp_kind(ctx, key, icon)) aws_kind(ctx, key, icon, line, args.empty() || args[0].empty());
       if (m->has(4)) stack.emplace_back(ElementFrame{key, m->str(2)});
       continue;
     }

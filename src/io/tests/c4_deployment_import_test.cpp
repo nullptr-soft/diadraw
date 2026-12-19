@@ -16,6 +16,8 @@
 #include "diadraw/model/views.hpp"
 #include "helpers.hpp"
 
+namespace c4_deployment_import_test {
+
 using namespace dd;
 using namespace dd::io;
 
@@ -290,3 +292,5 @@ TEST(C4DeploymentImport, AnOfThatReadsAsAnotherElementAndDeploymentGroupsAreRepo
     return n.find("Deployment groups are not read") != std::string::npos;
   }));
 }
+
+}  // namespace c4_deployment_import_test

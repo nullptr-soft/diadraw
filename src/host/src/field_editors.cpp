@@ -223,11 +223,13 @@ std::string join_tags(const std::vector<std::string>& tags) {
 // ── Element facts ────────────────────────────────────────────────────────────────────────────
 
 std::string facts_field_value(std::string_view facts, std::string_view fact) {
+  // The last line that states it: a fact written twice counts by its last value.
+  std::string_view found;
   for (std::string_view rest = facts; !rest.empty();) {
     const auto [stated, value] = detail::fact_line(detail::take(rest, '\n'));
-    if (stated == fact) return std::string(value);
+    if (stated == fact) found = value;
   }
-  return {};
+  return std::string(found);
 }
 
 std::string with_fact(std::string_view facts, std::string_view fact, std::string_view value) {
@@ -324,15 +326,30 @@ std::vector<BlockRow> block_rows(std::string_view text) {
   return out;
 }
 
+bool block_written(const BlockRow& row) {
+  return !trim_ascii(row.selector).empty() && !(row.fresh && trim_ascii(row.style).empty());
+}
+
 std::string block_text(const std::vector<BlockRow>& rows) {
   std::string out;
   for (const auto& r : rows) {
+    if (!block_written(r)) continue;
     auto selector = trim_ascii(r.selector);
-    if (selector.empty()) continue;
     if (!out.empty()) out.push_back('\n');
     out += std::string(selector) + ": " + std::string(trim_ascii(r.style));
   }
   return out;
+}
+
+std::string write_blocks(std::vector<BlockRow>& rows) {
+  for (auto& r : rows)
+    if (block_written(r)) r.fresh = false;
+  return block_text(rows);
+}
+
+bool keeps_unwritten(const std::vector<BlockRow>& shown, std::string_view text, bool keep_typing) {
+  if (!keep_typing || std::ranges::all_of(shown, block_written)) return false;
+  return text == block_text(shown);
 }
 
 StyleTarget selector_target(std::string_view selector) {

@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
-#include <regex>
 
+#include "diadraw/base/js_regex.hpp"
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/layout/types.hpp"
@@ -170,8 +170,6 @@ Style map_relationship_style(const Record& props, Counts& unknown) {
   }
   return style;
 }
-
-bool truthy(const std::optional<std::string>& s) { return s && !s->empty(); }
 
 template <class T>
 void push_unique(std::vector<T>& out, const T& v) {
@@ -371,15 +369,14 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
                     const std::vector<std::string>& base) -> std::vector<std::string> {
     std::string e(js_trim(expr));
     if (e == "*") return base;
-    std::smatch m;
-    static const std::regex kTag("^element\\.tag\\s*==\\s*(.+)$", std::regex::icase);
-    static const std::regex kType("^element\\.type\\s*==\\s*(.+)$", std::regex::icase);
-    static const std::regex kArrows("^(->)?\\s*([\\w.-]+)\\s*(->)?$");
-    static const std::regex kSplit("[=\\s]");
+    static const js::Regex kTag("^element\\.tag\\s*==\\s*(.+)$", "i");
+    static const js::Regex kType("^element\\.type\\s*==\\s*(.+)$", "i");
+    static const js::Regex kArrows("^(->)?\\s*([\\w.-]+)\\s*(->)?$");
+    static const js::Regex kSplit("[=\\s]");
     std::vector<std::string> out;
-    if (std::regex_search(e, m, kTag)) {
+    if (auto m = kTag.exec(e)) {
       std::vector<std::string> tags;
-      for (const auto& part : split(m[1].str(), ',')) tags.emplace_back(js_trim(part));
+      for (const auto& part : split(m->str(1), ',')) tags.emplace_back(js_trim(part));
       for (const auto& x : ws.elements)
         for (const auto& t : all_tags(*x))
           if (includes(tags, t)) {
@@ -388,9 +385,9 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
           }
       return out;
     }
-    if (std::regex_search(e, m, kType)) {
+    if (auto m = kType.exec(e)) {
       std::vector<std::string> types;
-      for (const auto& part : split(m[1].str(), ',')) {
+      for (const auto& part : split(m->str(1), ',')) {
         std::string t = ascii_lower(js_trim(part));
         std::string squeezed;
         for (std::size_t i = 0; i < t.size();) {
@@ -403,19 +400,19 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
         if (includes(types, ascii_lower(type_name(x->type)))) out.push_back(x->key);
       return out;
     }
-    if (std::regex_search(e, m, kArrows) && (m[1].matched || m[3].matched)) {
-      auto key = resolve_ref(m[2].str());
+    if (auto m = kArrows.exec(e); m && (m->has(1) || m->has(3))) {
+      auto key = resolve_ref(m->str(2));
       if (!key) return {};
       out.push_back(*key);
       for (const auto& r : ws.relationships) {
-        if (m[1].matched && r->destination == *key) out.push_back(r->source);
-        if (m[3].matched && r->source == *key) out.push_back(r->destination);
+        if (m->has(1) && r->destination == *key) out.push_back(r->source);
+        if (m->has(3) && r->source == *key) out.push_back(r->destination);
       }
       return out;
     }
     if (ascii_lower(e).rfind("relationship", 0) == 0 || e.find("->") != std::string::npos) {
-      std::smatch sm;
-      std::string first = std::regex_search(e, sm, kSplit) ? e.substr(0, static_cast<std::size_t>(sm.position(0))) : e;
+      const auto sep = kSplit.exec(e);
+      std::string first = sep ? e.substr(0, sep->index()) : e;
       count(unknown_styles, "view expression " + first);
       return {};
     }

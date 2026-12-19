@@ -33,7 +33,7 @@ using js::Regex;
 namespace {
 
 
-std::string trim(std::string_view s) { return std::string(js_trim(s)); }
+std::string js_trimmed(std::string_view s) { return std::string(js_trim(s)); }
 
 /// For a dependency's name written with a dot (`c4.database`, the old spelling): how it is written
 /// now, `c4:database`, as a clause to add to the message; empty for any other name.
@@ -1310,7 +1310,7 @@ const std::vector<std::string>& allowed_licenses() {
 
 LicenseCheck check_license(const Json& m) {
   const std::string* license = string_of(m.get("license"));
-  std::string expr = license ? trim(*license) : "";
+  std::string expr = license ? js_trimmed(*license) : "";
   if (expr.empty()) return {LicenseStatus::Unknown, "No licence"};
   static const Regex kUnlicensed("^UNLICENSED$", "i");
   const Json* source = m.get("source");
@@ -1343,7 +1343,7 @@ LicenseCheck check_license(const Json& m) {
   std::vector<std::vector<std::string>> alternatives;
   for (const auto& alt : kOr.split(kParens.replace(expr, " ", true))) {
     std::vector<std::string> ids;
-    for (const auto& x : kAnd.split(alt)) ids.push_back(kPlus.replace(trim(x), "", false));
+    for (const auto& x : kAnd.split(alt)) ids.push_back(kPlus.replace(js_trimmed(x), "", false));
     alternatives.push_back(std::move(ids));
   }
   auto ok = [](const std::string& id) {
@@ -1355,7 +1355,7 @@ LicenseCheck check_license(const Json& m) {
                   [&](const auto& alt) { return std::all_of(alt.begin(), alt.end(), ok); })) {
     const std::string* notes = string_of(m.get("licenseNotes"));
     if (notes && !js_trim(*notes).empty())
-      return {LicenseStatus::Restricted, expr + " with extra terms: " + trim(*notes)};
+      return {LicenseStatus::Restricted, expr + " with extra terms: " + js_trimmed(*notes)};
     return {LicenseStatus::Allowed, expr};
   }
   static const Regex kDisallowed("^(CC-BY(-SA)?-NC|CC-BY(-NC)?-ND|GPL|AGPL|LGPL|SSPL|BUSL|proprietary)", "i");
@@ -1579,7 +1579,7 @@ BuildResult build_bundle(const Json& manifest, const FileReader& read) {
   Json fragments = Json::object();
   for (const auto& [id, f] : members(manifest.get("fragments"))) {
     std::string raw = js_string(f.get("text"));
-    std::string path = trim(raw);
+    std::string path = js_trimmed(raw);
     std::optional<std::string> text = kDrawFile.test(path) ? read(path) : std::optional<std::string>(raw);
     if (!text) {
       result.issues.push_back({true, "Cannot read " + raw, "fragments." + id + ".text"});
@@ -2682,6 +2682,8 @@ std::string_view any_library_alias(std::span<const std::string> lineage) {
   return {};
 }
 
+}  // namespace
+
 std::string quote_list(const std::vector<std::string>& words) {
   std::string out;
   for (std::size_t i = 0; i < words.size(); ++i) {
@@ -2690,8 +2692,6 @@ std::string quote_list(const std::vector<std::string>& words) {
   }
   return out;
 }
-
-}  // namespace
 
 std::vector<FactSpec> read_fact_specs(const Json* facts) {
   std::vector<FactSpec> out;
@@ -2806,6 +2806,9 @@ class FactChecker {
     return *this;
   }
 
+  /// Values the caller has reported as quoted otherwise than the kind takes.
+  void misquoted(const MisquotedValue& m) { misquoted_ = &m; }
+
   void element(const Element& e) {
     if (e.facts.empty()) return;
     const Entry& entry = element_entry(e.written_kind());
@@ -2885,7 +2888,7 @@ class FactChecker {
     for (std::size_t i = 0; i < facts.size(); ++i) {
       const Fact& f = facts[i];
       auto add = [&](std::optional<std::size_t> value, bool error, std::string message, bool statement = false) {
-        out_.push_back({owner, relationship, i, value, error, statement, std::move(message)});
+        out_.push_back({owner, relationship, i, value, error, statement, std::move(message), std::nullopt});
       };
       // A look written as a clause: lowering reports it as one, and no fact can have its name.
       if (is_style_key(f.name)) {
@@ -2903,10 +2906,12 @@ class FactChecker {
         add(std::nullopt, false, message + entry.note, !near);
         continue;
       }
-      if (spec->type != FactType::Elements && f.values.size() > 1)
-        add(1, false, "\"" + f.name + "\" is written more than once: the first one counts");
+      // The last value the kind takes counts, as for every clause written twice.
+      std::optional<std::size_t> last_taken;
       for (std::size_t v = 0; v < f.values.size(); ++v) {
         const std::string& value = f.values[v];
+        if (misquoted_ && *misquoted_ && (*misquoted_)(owner, relationship, f.name, v)) continue;  // not taken
+        const std::size_t problems = out_.size();
         switch (spec->type) {
           case FactType::Values:
           case FactType::Bool: {
@@ -2944,6 +2949,15 @@ class FactChecker {
             break;
           }
         }
+        if (out_.size() == problems) last_taken = v;
+      }
+      if (spec->type == FactType::Elements || f.values.size() < 2) continue;
+      const std::size_t counted = last_taken.value_or(f.values.size() - 1);
+      const std::string which = counted + 1 == f.values.size() ? "the last one counts"
+                                                               : "the last one it takes counts";
+      for (std::size_t v = 1; v < f.values.size(); ++v) {
+        add(v, false, "\"" + f.name + "\" is written more than once: " + which);
+        out_.back().counted = counted;
       }
     }
   }
@@ -2952,7 +2966,8 @@ class FactChecker {
   void check_looks(const std::string& owner, bool relationship, const Facts& facts) {
     for (std::size_t i = 0; i < facts.size(); ++i)
       if (is_style_key(facts[i].name))
-        out_.push_back({owner, relationship, i, std::nullopt, true, false, fact_look_message(owner, relationship, facts[i])});
+        out_.push_back(
+            {owner, relationship, i, std::nullopt, true, false, fact_look_message(owner, relationship, facts[i]), std::nullopt});
   }
 
   static std::string fact_look_message(const std::string& owner, bool relationship, const Fact& f) {
@@ -2967,6 +2982,7 @@ class FactChecker {
   const KindBaseResolver& bases_;
   const std::function<bool(std::string_view alias)>& skip_;
   std::vector<FactProblem>& out_;
+  const MisquotedValue* misquoted_ = nullptr;
   bool looks_ = false;
   std::map<std::string, Entry, std::less<>> elements_;
   std::map<std::string, Entry, std::less<>> relationships_;
@@ -2976,12 +2992,41 @@ class FactChecker {
 }  // namespace
 
 std::vector<FactProblem> fact_problems(const Model& model, const LibraryLookup& library, const KindBaseResolver& bases,
-                                       const std::function<bool(std::string_view alias)>& skip) {
+                                       const std::function<bool(std::string_view alias)>& skip,
+                                       const MisquotedValue& misquoted) {
   std::vector<FactProblem> out;
   FactChecker checker(model, library, bases, skip, out);
+  checker.misquoted(misquoted);
   for (const auto& e : model.elements) checker.element(e);
   for (const auto& r : model.relationships) checker.relationship(r);
   return out;
+}
+
+void keep_counted_values(Model& model, std::span<const FactProblem> problems) {
+  // A fact written n times has n - 1 such problems: the first collapses it, the rest find it kept.
+  auto needs = [](const Facts& facts, const FactProblem& p) {
+    return p.fact < facts.size() && facts[p.fact].values.size() > 1 && *p.counted < facts[p.fact].values.size();
+  };
+  auto keep = [](Facts& facts, const FactProblem& p) {
+    auto& values = facts[p.fact].values;
+    values = {std::move(values[*p.counted])};
+  };
+  for (const auto& p : problems) {
+    if (!p.counted) continue;
+    if (p.relationship) {
+      const Relationship* r = model.relationships.find(p.owner);
+      if (!r || !needs(r->facts, p)) continue;
+      Relationship updated = *r;
+      keep(updated.facts, p);
+      model.relationships.set(p.owner, std::move(updated));
+    } else {
+      const Element* e = model.elements.find(p.owner);
+      if (!e || !needs(e->facts, p)) continue;
+      Element updated = *e;
+      keep(updated.facts, p);
+      model.elements.set(p.owner, std::move(updated));
+    }
+  }
 }
 
 std::optional<dsl::ParseOptions> parse_options(std::shared_ptr<const LibrarySet> set) {
@@ -3057,7 +3102,7 @@ std::vector<ElementFactChoices> element_fact_choices(const Model& model, const E
     // What is written, when it is not offered, so a picker does not show the fact as unsaid.
     const Fact* written = find_fact(element.facts, spec.name);
     if (!written || written->values.empty()) continue;
-    const std::string& value = written->values.front();
+    const std::string& value = written->values.back();  // the one that counts
     if (std::ranges::find(choices.elements, value, &ElementFactChoices::Option::id) != choices.elements.end()) continue;
     const Element* named = model.elements.find(value);
     choices.elements.push_back({value, named ? label(*named) : value, false});

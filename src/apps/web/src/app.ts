@@ -19,6 +19,7 @@ import type {
   SessionChange,
   SessionState,
   StepEdit,
+  StepGesture,
 } from '@diadraw/wasm';
 import { DiaDrawError } from '@diadraw/wasm';
 import { insertion } from './library-insert';
@@ -39,7 +40,7 @@ import {
   VIEWS_ID,
 } from './automation-ids';
 import { LightElement } from './lit-field';
-import { compartmentsProblem, localId } from './element-fields';
+import { localId } from './element-fields';
 import type { AboutDialog } from './about';
 import './about';
 import type { HelpDialog } from './help';
@@ -254,6 +255,17 @@ export class DiaDrawApp extends LightElement {
     );
     this.#text.formatter = (text, options) => dd.formatSource(text, options);
     this.#text.folds = (text) => dd.foldRanges(text);
+    this.#text.completion = () => {
+      const session = this.#session;
+      if (!session) return undefined;
+      return {
+        typed: (inserted, caret) => session.completionTyped(inserted, caret),
+        invoke: (caret) => session.completionInvoke(caret),
+        caret: (caret) => session.completionCaret(caret),
+        close: () => session.completionClose(),
+        list: () => session.completionList(),
+      };
+    };
     this.#text.diagnostics = (text) => {
       this.#sync(text);
       return this.#diagnostics;
@@ -296,6 +308,7 @@ export class DiaDrawApp extends LightElement {
       'zoom-actual': () => {
         this.#canvas.zoom = 1;
       },
+      'zoom-fit': () => this.#canvas.zoomToFit(),
       import: (value) => {
         if (value === 'keep' || value === 'drop') void this.#import(value);
       },
@@ -399,12 +412,10 @@ export class DiaDrawApp extends LightElement {
           if (check.problem !== undefined) problems.id = check.problem;
         }
       } catch (error) {
-        // An element the core cannot read back is refused on commit, with the reason; a
-        // compartment's name (a reserved word or a style key) is the one such field.
-        const compartments =
-          compartmentsProblem(element.compartments) ??
-          (error instanceof Error && element.compartments?.length ? error.message : undefined);
-        if (compartments !== undefined) problems.compartments = compartments;
+        // An element the core cannot read back is refused on commit, with the reason. (A
+        // compartment's name the language refuses is one of the problems, as in the native apps.)
+        if (error instanceof Error && element.compartments?.length)
+          problems.compartments = error.message;
       }
       // As #updateElement: shared styles count only when that field was edited.
       if (typed.sharedStyles !== sharedStyles(model, before)) {
@@ -569,6 +580,24 @@ export class DiaDrawApp extends LightElement {
     on<{ selection: Selection }>('dd-delete', ({ selection }) =>
       this.#change(() => this.#session!.remove(selection)),
     );
+    // Sequence views: a step picked on the canvas is the steps panel's row, and an edit made
+    // there keeps the step it made selected in both.
+    on<{ row: number | undefined }>('dd-step-select', ({ row }) => {
+      this.#steps.selected = row;
+    });
+    on<{ gesture: StepGesture }>('dd-step', ({ gesture }) => {
+      const scenario = this.#scenario();
+      if (!this.#session || scenario === undefined) return;
+      this.#change(() => {
+        const result = this.#session!.editStepsOnCanvas(scenario, gesture);
+        if (result.update === undefined) return;
+        this.#steps.selected = result.row;
+        this.#canvas.selectedStep = result.row;
+      });
+    });
+    this.#steps.addEventListener('dd-step-choose', (e) => {
+      this.#canvas.selectedStep = (e as CustomEvent<{ row: number }>).detail.row;
+    });
     on<{ zoom: number }>('dd-zoom', ({ zoom }) => this.#showZoom(zoom));
     on('dd-undo', () => this.#text.undo());
     on('dd-redo', () => this.#text.redo());
@@ -602,6 +631,13 @@ export class DiaDrawApp extends LightElement {
         e.preventDefault();
         const grid = readGrid();
         this.#setGrid({ ...grid, show: !grid.show });
+        return;
+      }
+      if (e.shiftKey && !e.altKey && e.code === 'KeyH') {
+        // ⇧⌘H / Ctrl+Shift+H zooms so that the whole diagram shows, as in the native apps (and
+        // draw.io's Fit Window).
+        e.preventDefault();
+        this.#canvas.zoomToFit();
         return;
       }
       if (e.key.toLowerCase() === 's') {
@@ -659,8 +695,18 @@ export class DiaDrawApp extends LightElement {
 
   /** The session changed: take its state, and bring the editor along when a gesture made it. */
   #changed(change: SessionChange): void {
-    this.#adopt(change.state);
     const update = change.update;
+    // Lines named for their routes stay selected under their names (before the inspector reads
+    // the selection).
+    if (update?.renamedLines?.length) {
+      const renamed = new Map(update.renamedLines.map(({ from, to }) => [from, to]));
+      const { elements, relationships } = this.#canvas.selection;
+      this.#canvas.selection = {
+        elements,
+        relationships: relationships.map((id) => renamed.get(id) ?? id),
+      };
+    }
+    this.#adopt(change.state);
     const before = this.#text.text;
     if (!update || update.source === before) return;
     // The editor follows the session as one transaction (it then reports the text we have).
@@ -749,6 +795,7 @@ export class DiaDrawApp extends LightElement {
     try {
       const result = this.#session.editSteps(scenario, edit, row, text);
       this.#steps.selected = result.row;
+      this.#canvas.selectedStep = result.row;
       return undefined;
     } catch (error) {
       return (error as Error).message;
@@ -1248,7 +1295,7 @@ export class DiaDrawApp extends LightElement {
                 class="rb-big"
                 data-action="import"
                 data-value="keep"
-                title="Import Mermaid, PlantUML, Structurizr, draw.io or BPMN"
+                title="Import Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN"
               >
                 ${i('import')}<span>Import…</span>
               </button>
@@ -1532,6 +1579,15 @@ export class DiaDrawApp extends LightElement {
                 >
                   ${i('zoom-actual')}<span>Actual Size</span>
                 </button>
+                <button
+                  type="button"
+                  class="rb-small"
+                  data-action="zoom-fit"
+                  id=${actionId('zoom-fit')}
+                  title="Zoom so the whole diagram shows (⇧⌘H)"
+                >
+                  ${i('zoom-fit')}<span>Zoom to Fit</span>
+                </button>
                 <output class="zoom-level" aria-label="Zoom">${zoomLabel(this.zoom)}</output>
               </div>
             </div>
@@ -1732,6 +1788,8 @@ export class DiaDrawApp extends LightElement {
       '.png',
       '.vsdx',
       '.bpmn',
+      '.dmn',
+      '.cmmn',
     ]);
     if (!opened) return;
     // draw.io's stencils import as icon boxes: the web app does not ship the drawio-* sets.

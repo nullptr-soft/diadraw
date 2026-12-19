@@ -79,6 +79,22 @@ group's members) first, with the same algorithm, then place the container as one
 neighbours. Lines between elements in different containers are routed around the boxes in
 between.
 
+In a `layered` view a container can flow its own way: `layout of` names it and gives its
+direction, and the containers inside it flow that way too, unless they say otherwise.
+
+```
+view pipeline {
+  layout layered direction down
+  layout of build direction right     // build's steps in a row, the rest of the view top to bottom
+}
+```
+
+`layout of` takes only `direction`: the algorithm and the spacing are the view's. Only `layered`
+reads it. It is a warning in a view with another algorithm, for the view's own scope (whose
+children are the view's top level, so the view's `direction` is the one to set), and for an
+element the view does not draw or draws no child of. Mermaid's `direction` inside a `subgraph`
+imports as this line.
+
 ## Hints still apply
 
 `pin a below b`, `align a b horizontally` and `order a b c` work with every automatic algorithm.

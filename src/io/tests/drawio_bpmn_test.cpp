@@ -12,6 +12,8 @@
 
 #include "../src/drawio_bpmn.hpp"
 
+namespace drawio_bpmn_test {
+
 namespace {
 
 using Fact = dd::io::drawio_bpmn::NamedValue;
@@ -338,3 +340,5 @@ TEST(DrawioBpmn, Lines) {
 }
 
 }  // namespace
+
+}  // namespace drawio_bpmn_test

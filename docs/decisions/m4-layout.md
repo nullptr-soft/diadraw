@@ -20,7 +20,8 @@
   crossing minimisation, fed in the previous order) and "interactive" (all of ELK's phases
   interactive). It keeps the candidate with the lowest drift among those with no more
   crossings and no more unmet hints than the fresh one. Interactive phases need the same options
-  on every compound node when hierarchy handling is on.
+  on every compound node when hierarchy handling is on. (Superseded in part for edited views: see
+  [Laying a view out again keeps its layers](laying-a-view-out-again-keeps-its-layers.md).)
 - **Drift is measured after removing the overall shift** (median dx, dy), so a diagram that only
   moved as a whole counts as stable.
 - **The M1 baseline was re-run** with the two new columns (drift, order flips). Every original

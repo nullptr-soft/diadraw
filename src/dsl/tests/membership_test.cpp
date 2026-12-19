@@ -13,6 +13,8 @@
 #include "diadraw/model/json.hpp"
 #include "helpers.hpp"
 
+namespace membership_test {
+
 using namespace dd;
 using namespace dd::dsl;
 using dd::test::inside;
@@ -123,6 +125,26 @@ TEST(Membership, ReportsWhatCannotBeAGroup) {
   EXPECT_TRUE(errors(twice).empty());
   ASSERT_EQ(warnings(twice).size(), 1u);
   EXPECT_EQ(warnings(twice)[0], "\"g\" is named twice; remove one");
+}
+
+// An unknown group gathers the element names for suggestions, and the next `in` replaces an
+// element under the same id: the suggestion for a later misspelling still reads that name.
+TEST(Membership, SuggestsAnElementAfterAnInReplacedIt) {
+  auto result = parse(
+      "model {\n"
+      "  lane = group \"Lane\"\n"
+      "  first = process \"First\" in lame\n"
+      "  task = process \"Task\" in lane\n"
+      "}\n"
+      "view main {\n"
+      "  include *\n"
+      "  pin tasj at 10, 10 size 100, 60\n"
+      "}\n");
+  ASSERT_EQ(errors(result).size(), 2u);
+  EXPECT_EQ(errors(result)[1], "Unknown element \"tasj\"; did you mean task?");
+  const Element* task = result.model.elements.find("task");
+  ASSERT_NE(task, nullptr);
+  EXPECT_EQ(task->member_of, std::vector<std::string>{"lane"});
 }
 
 TEST(Membership, OperationsCheckAndKeepTheGroups) {
@@ -286,7 +308,7 @@ TEST(ScenarioSteps, RemovingAParticipantDropsItsStepsAndConstraints) {
 }
 
 TEST(ScenarioSteps, LayOutCreateDestroyAndConstraints) {
-  std::string source = std::string(kSteps) + "view login of login {\n  include user web api\n}\n";
+  std::string source = std::string(kSteps) + "view login of login {\n  order user web api\n}\n";
   auto parsed = parse(source);
   ASSERT_TRUE(errors(parsed).empty()) << errors(parsed)[0];
   Geometry g = test::ok(layout(test::ok(resolve_view(parsed.model, "login")), create_measure()));
@@ -722,6 +744,12 @@ TEST(Membership, APortIsNeitherAGroupNorInOne) {
             "Port \"api.http\" holds nothing, so nothing can be in it");
   EXPECT_EQ(first_error("model {\n  g = group \"G\"\n  api = container \"API\" {\n    http = port \"HTTP\" in g\n  }\n}\n"),
             "A port sits on its owner's edge, so it is in no group: put `in` on its owner");
+  // At each `in` it writes.
+  auto twice = parse("model {\n  g = group \"G\"\n  h = group \"H\"\n  api = container \"API\" {\n    http = port \"HTTP\" in g in h\n  }\n}\n");
+  EXPECT_EQ(std::ranges::count_if(twice.diagnostics, [](const Diagnostic& d) {
+              return d.message == "A port sits on its owner's edge, so it is in no group: put `in` on its owner";
+            }),
+            2);
 
   Model model = parse("model {\n  g = group \"G\"\n  api = container \"API\" {\n    http = port \"HTTP\"\n  }\n  db = process\n}\n").model;
   Element db = *model.elements.find("db");
@@ -1088,3 +1116,5 @@ TEST(Membership, AGroupNamedLikeAClauseWrittenSecondSaysToWriteItFirst) {
   EXPECT_EQ(first_error("model {\n  g = group \"G\"\n  a = process \"A\" in g composite\n}\n"),
             "\"composite\" says what a line says about its end; an element has none");
 }
+
+}  // namespace membership_test
