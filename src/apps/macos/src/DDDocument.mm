@@ -369,7 +369,6 @@ std::string run_document_script(const ScriptParts& parts, std::string_view scrip
   [_stylePanel.widthAnchor constraintEqualToAnchor:panels.widthAnchor].active = YES;
   [noteBox.widthAnchor constraintEqualToAnchor:panels.widthAnchor].active = YES;
   [_steps.widthAnchor constraintEqualToAnchor:panels.widthAnchor].active = YES;
-  __weak DDDocument* weakSelf = self;
   _addPanel.onChoose = ^(NSString* value) {
     [weakSelf addElementOfKind:value];
   };
