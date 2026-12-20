@@ -64,11 +64,20 @@ struct ResolvedView {
   /// For each element a line of the view is `in`: the end the model's lines in it share
   /// (shared_end), over all of them, so a category set draws alike whatever lines a view shows.
   std::map<ElementId, SharedEnd, std::less<>> shared_ends;
+  /// Elements the view does not draw, by name, for the element facts that name them (a
+  /// choreography's `party`): those resolve_view leaves out, and those a notation hides.
+  std::map<ElementId, std::string, std::less<>> named_by_facts;
 };
 
 /// The elements a scenario's steps name (messages, activations, notes and refs), in the
 /// order they first appear.
 std::vector<ElementId> sequence_participants(const std::vector<SequenceItem>& steps);
+
+/// The lifelines of a sequence view before any `order` hint, left to right: of the elements in
+/// `drawn`, the participants the steps name, in the order they first name them, then the others
+/// in `drawn`'s order. The layout, the lowering's warnings and the importers all go by this.
+[[nodiscard]] std::vector<ElementId> unhinted_lifelines(const std::vector<SequenceItem>& steps,
+                                          const std::vector<std::string_view>& drawn);
 /// Whether a scenario line that starts with `word` is read as a step of that kind (`activate`,
 /// `alt`, `before` …), so a message cannot be named `word`.
 [[nodiscard]] bool is_step_word(std::string_view word);
@@ -107,9 +116,10 @@ struct ViewMembers {
 /// kind built on it (kind_lineage, through the declared kinds and `library`). `**` adds to `*`
 /// the scope itself and its neighbours: the elements outside it with a relationship to or from
 /// anything inside it, each with its parent as an outline; without a scope it is `*`. A view of a
-/// scenario also shows the participants its steps name: a sequence as lifelines, a box layout as
-/// boxes with their ports, as any element. `exclude` removes from all of that (a kind or tag from
-/// whatever the view would hold), and a parent it removes is not added for its neighbour.
+/// scenario with an empty `include` shows the participants its steps name (with one, what it
+/// picks, as any view): a sequence as lifelines, a box layout as boxes with their ports, as any
+/// element. `exclude` removes from all of that (a kind or tag from whatever the view would
+/// hold), and a parent it removes is not added for its neighbour.
 [[nodiscard]] ViewMembers view_members(const Model& model, const View& view, const KindBaseResolver& library = {});
 
 /// Whether an element's kind, or a kind it is built on (kind_lineage), passes `test`; each kind's

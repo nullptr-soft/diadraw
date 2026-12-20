@@ -31,6 +31,7 @@ have since been removed, and the C++ core carries the same decisions (see
 
 ## Language
 
+- [A clause written twice warns, and the last valid one wins](a-clause-written-twice-warns-and-the-last-valid-one-wins.md)
 - [A database and a queue are kinds](a-database-and-a-queue-are-kinds.md)
 - [A decoration's look is a block](a-decorations-look-is-a-block.md)
 - [A kind's name is not an id](a-kinds-name-is-not-an-id.md)
@@ -50,12 +51,14 @@ have since been removed, and the C++ core carries the same decisions (see
 - [Connectors are drawn by the view](connectors-are-drawn-by-the-view.md)
 - [DSL consistency fixes that break no file](dsl-consistency-fixes-that-break-no-file.md)
 - [Element kinds from libraries](element-kinds-from-libraries.md)
+- [`include` picks a scenario view's lifelines, `order` orders them](include-picks-a-scenario-views-lifelines-order-orders-them.md)
 - [Kinds carry the rest of their notation](kinds-carry-the-rest-of-their-notation.md)
 - [Kinds carry their notation](kinds-carry-their-notation.md)
 - [Looks live in style rules](looks-live-in-style-rules.md)
 - [Members and references are language](members-and-references-are-language.md)
 - [`name "text"` is a fact or a compartment's line by the kind](name-text-is-a-fact-or-a-compartments-line-by-the-kind.md)
 - [One classifier for tech and the stereotype](one-classifier-for-tech-and-the-stereotype.md)
+- [One of parallel lines is named, not numbered](one-of-parallel-lines-is-named-not-numbered.md)
 - [Relationships have kinds](relationships-have-kinds.md)
 - [Sequence view type](sequence-view-type.md)
 - [Small consistency fixes](small-consistency-fixes.md)
@@ -89,12 +92,14 @@ have since been removed, and the C++ core carries the same decisions (see
 - [A draw.io ER page is imported in its notation](a-drawio-er-page-is-imported-in-its-notation.md)
 - [A draw.io flowchart imports as the flowchart library's kinds](a-drawio-flowchart-imports-as-the-flowchart-librarys-kinds.md)
 - [BPMN import and export](bpmn-import-and-export.md)
+- [DMN and CMMN import](dmn-and-cmmn-import.md)
 - [draw.io import and export](drawio-import-and-export.md)
 - [draw.io's AWS shapes are read as the aws kinds](drawios-aws-shapes-are-read-as-the-aws-kinds.md)
 - [draw.io's C4 palette is read as the C4 kinds](drawios-c4-palette-is-read-as-the-c4-kinds.md)
 - [draw.io's Entity Relation palette is read as the er library](drawios-entity-relation-palette-is-read-as-the-er-library.md)
 - [draw.io's Google Cloud shapes are read as the gcp kinds](drawios-google-cloud-shapes-are-read-as-the-gcp-kinds.md)
 - [Imported draw.io kanban boards, labels and fixed ends](imported-drawio-kanban-boards-labels-and-fixed-ends.md)
+- [Mermaid import](mermaid-import.md)
 - [PlantUML import](plantuml-import.md)
 - [PlantUML's and Structurizr's AWS icons are the aws kinds](plantumls-and-structurizrs-aws-icons-are-the-aws-kinds.md)
 - [PlantUML's and Structurizr's Google Cloud icons are the gcp kinds](plantumls-and-structurizrs-google-cloud-icons-are-the-gcp-kinds.md)
@@ -102,10 +107,13 @@ have since been removed, and the C++ core carries the same decisions (see
 
 ## Layout and editing on the canvas
 
+- [A container can flow its own way](a-container-can-flow-its-own-way.md)
+- [Laying a view out again keeps its layers](laying-a-view-out-again-keeps-its-layers.md)
 - [More layout algorithms](more-layout-algorithms.md)
 - [Resizing and bend points in fixed views](resizing-and-bend-points-in-fixed-views.md)
 - [Selecting and moving several elements](selecting-and-moving-several-elements.md)
 - [Size and rotation in every view](size-and-rotation-in-every-view.md)
+- [Text is measured in Inter, which every app ships](text-is-measured-in-inter-which-every-app-ships.md)
 
 ## Apps
 
@@ -117,6 +125,8 @@ have since been removed, and the C++ core carries the same decisions (see
 - [Flowchart editor controls](flowchart-editor-controls.md)
 - [Google Cloud editor controls](google-cloud-editor-controls.md)
 - [Google Drive and OneDrive](google-drive-and-onedrive.md)
+- [One completion engine for every editor](one-completion-engine-for-every-editor.md)
+- [The canvas edits a sequence by its printed lines](the-canvas-edits-a-sequence-by-its-printed-lines.md)
 - [The Steps panel edits a scenario line by line](the-steps-panel-edits-a-scenario-line-by-line.md)
 - [The web app's elements move to Lit](the-web-apps-elements-move-to-lit.md)
 - [UML editor controls](uml-editor-controls.md)

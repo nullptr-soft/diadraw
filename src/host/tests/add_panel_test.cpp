@@ -5,7 +5,10 @@
 #include <algorithm>
 #include <vector>
 
+#include "diadraw/library/builtin.hpp"
 #include "host/document.hpp"
+
+namespace add_panel_test {
 
 using dd::host::add_choice_heading;
 using dd::host::add_choice_icon;
@@ -46,6 +49,21 @@ bool inside_page(const dd::draw::DisplayList& icon, double slack) {
 }
 
 }  // namespace
+
+// The panel lists every library's kinds when it opens, from the table of their kinds: no library
+// is parsed until an entry's picture is drawn.
+TEST(AddPanel, OpeningThePanelParsesNoLibrary) {
+  // ctest runs each test in a process of its own; in one run of every test, an earlier one has
+  // parsed the library already, and this one can tell nothing.
+  for (const char* name : {"aws", "gcp"})
+    if (dd::library::builtin_library_parsed(name)) GTEST_SKIP() << name << " was parsed earlier in this process";
+  const auto& all = add_choices();
+  EXPECT_TRUE(std::ranges::any_of(all, [](const AddChoice& c) { return c.value == "aws:lambda"; }));
+  EXPECT_TRUE(std::ranges::any_of(all, [](const AddChoice& c) { return c.value == "gcp:cloudrun"; }));
+  EXPECT_TRUE(dd::host::is_add_choice("aws:s3"));
+  EXPECT_FALSE(dd::library::builtin_library_parsed("aws"));
+  EXPECT_FALSE(dd::library::builtin_library_parsed("gcp"));
+}
 
 TEST(AddPanel, SearchFindsAnEntryByItsLabelValueGroupOrSectionInAnyCase) {
   AddChoice loop{"flowchart:loop", "Loop", "Flowchart", "Flow control"};
@@ -111,3 +129,5 @@ TEST(AddPanel, AValueThatIsNoEntryHasNoPicture) {
   EXPECT_FALSE(add_choice_icon("", 32));
   EXPECT_FALSE(add_choice_icon("process", 0));
 }
+
+}  // namespace add_panel_test

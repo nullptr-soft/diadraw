@@ -19,7 +19,6 @@ namespace {
 constexpr float kIcon = 36;
 constexpr double kCell = 74, kPanelWidth = 264;
 constexpr std::size_t kColumns = 3;
-constexpr Color kTransparent{0, 255, 255, 255};
 
 }  // namespace
 

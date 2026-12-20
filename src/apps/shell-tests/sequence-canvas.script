@@ -1,0 +1,18 @@
+# A scenario's steps edited on a sequence view's canvas. Lines and gaps count the scenario's
+# printed lines (steps, frame heads, sections and closing braces) from 0.
+view login
+click-step 0
+steps
+drag-step 8 1
+steps
+drag-step 7 9
+steps
+undo
+message-end 4 target user
+steps
+draw-message user web 9
+steps
+click-step 1
+delete-selection
+steps
+drag user 260 0

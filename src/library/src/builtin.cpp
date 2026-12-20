@@ -8,7 +8,9 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "diadraw/base/text.hpp"
 
@@ -18,11 +20,13 @@ namespace dd::library {
 
 namespace {
 
-// kBuiltinInfos, what the core can tell about each built-in library without parsing it, and
-// kBuiltinPieces, its JSON text in the pieces it is compiled in as, in the same order.
+// kBuiltinInfos, what the core can tell about each built-in library without parsing it,
+// kBuiltinKinds, its element kinds as lines of text, and kBuiltinPieces, its JSON text in the
+// pieces it is compiled in as, in the same order.
 #include "builtin_libraries.inc"
 
 static_assert(std::size(kBuiltinInfos) == std::size(kBuiltinPieces));
+static_assert(std::size(kBuiltinInfos) == std::size(kBuiltinKinds));
 
 using Ids = std::set<std::string, std::less<>>;
 
@@ -44,6 +48,9 @@ struct Parsed {
   std::once_flag ids_once;
   Ids kinds, relationships, shapes, closed;
   ShapeKinds shape_kinds;
+  /// Read from kBuiltinKinds, not from the JSON.
+  std::once_flag kind_infos_once;
+  std::vector<BuiltinKindInfo> kind_infos;
 };
 
 std::array<Parsed, std::size(kBuiltinInfos)>& parsed_libraries() {
@@ -135,6 +142,26 @@ const Ids& builtin_closed_kinds(std::string_view name) {
 }  // namespace
 
 std::span<const BuiltinLibraryInfo> builtin_libraries() { return kBuiltinInfos; }
+
+std::span<const BuiltinKindInfo> builtin_kind_infos(std::string_view name) {
+  const auto index = builtin_index(name);
+  if (!index) return {};
+  Parsed& p = parsed_libraries()[*index];
+  std::call_once(p.kind_infos_once, [&] {
+    // Each piece is whole lines, `id\tlabel\tcategory\n` (tools/gen/builtin_libraries_inc.mjs).
+    for (std::string_view piece : kBuiltinKinds[*index])
+      while (!piece.empty()) {
+        const std::size_t end = piece.find('\n');
+        const std::string_view line = piece.substr(0, end);
+        piece.remove_prefix(end == std::string_view::npos ? piece.size() : end + 1);
+        const std::size_t tab1 = line.find('\t');
+        const std::size_t tab2 = tab1 == std::string_view::npos ? tab1 : line.find('\t', tab1 + 1);
+        if (tab2 == std::string_view::npos) continue;  // the generator writes none
+        p.kind_infos.push_back({line.substr(0, tab1), line.substr(tab1 + 1, tab2 - tab1 - 1), line.substr(tab2 + 1)});
+      }
+  });
+  return p.kind_infos;
+}
 
 const Json& builtin_bundles() {
   static const Json bundles = [] {
@@ -414,6 +441,7 @@ constexpr std::pair<std::string_view, std::string_view> kBpmnKindTypes[] = {
     {"eventBasedGateway", "eventbased"},
     {"dataObjectReference", "dataobject"},
     {"dataObject", "dataobject"},
+    {"property", "dataobject"},
     {"dataInput", "datainput"},
     {"dataOutput", "dataoutput"},
     {"dataStoreReference", "datastore"},
@@ -605,9 +633,13 @@ std::string preferred_library_alias(std::string_view name) {
 }
 
 LibraryUse new_library_use(const Model& model, std::string_view name) {
+  return new_library_use(model, name, model.libraries ? std::span<const LibraryUse>(*model.libraries)
+                                                       : std::span<const LibraryUse>());
+}
+
+LibraryUse new_library_use(const Model& model, std::string_view name, std::span<const LibraryUse> uses) {
   const auto taken = [&](std::string_view alias) {
-    if (model.libraries && std::ranges::any_of(*model.libraries, [&](const auto& u) { return u.alias == alias; }))
-      return true;
+    if (std::ranges::any_of(uses, [&](const auto& u) { return u.alias == alias; })) return true;
     if (find_kind(model.kinds, alias)) return true;
     const auto named = [&](const auto& map) {
       return std::ranges::any_of(map, [&](const auto& v) { return last_name(v.id) == alias; });

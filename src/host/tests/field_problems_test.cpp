@@ -5,6 +5,8 @@
 
 #include "host/document.hpp"
 
+namespace field_problems_test {
+
 using namespace dd;
 using namespace dd::host;
 
@@ -230,3 +232,5 @@ TEST(FieldProblems, AGroupTheUpdateWouldRefuse) {
   line.in = "nowhere";
   EXPECT_EQ(fields_of(doc.problems(line)), Fields{"in"});
 }
+
+}  // namespace field_problems_test

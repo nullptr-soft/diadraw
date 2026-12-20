@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "diadraw/base/text.hpp"
+#include "diadraw/base/text_metrics.hpp"
 #include "diadraw/export/export.hpp"
 #include "diadraw/render/display_list.hpp"
 #include "miniz.h"
@@ -18,8 +19,6 @@
 namespace dd::exporting {
 
 namespace {
-
-#include "helvetica_metrics.inc"
 
 using namespace dd::draw;
 
@@ -54,11 +53,11 @@ std::string to_win_ansi(std::string_view text) {
   return out;
 }
 
-double text_width(const std::string& win_ansi, bool bold, double size) {
+double pdf_text_width(const std::string& win_ansi, bool bold, double size) {
   double w = 0;
   for (char ch : win_ansi) {
     auto c = static_cast<unsigned char>(ch);
-    if (c >= 0x20) w += bold ? kHelveticaBold[c - 0x20] : kHelvetica[c - 0x20];
+    w += helvetica_win_ansi_width(c, bold);
   }
   return w * size / 1000;
 }
@@ -166,7 +165,7 @@ class Writer {
     for_each_span(t, [&](std::string_view run, bool bold, bool italic, bool underline, bool strike) {
       std::string bytes = to_win_ansi(run);
       if (bytes.empty()) return;
-      const double w = text_width(bytes, bold, t.font_size);
+      const double w = pdf_text_width(bytes, bold, t.font_size);
       width += w;
       runs.push_back({std::move(bytes), bold, italic, underline, strike, w});
     });

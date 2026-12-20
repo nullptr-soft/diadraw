@@ -96,6 +96,9 @@ std::string look_message(std::string_view owner, bool relationship, std::string_
 /// against and completed from. Empty for text and element facts.
 std::vector<std::string> fact_words(const FactSpec& spec);
 
+/// `a, b or c`: the words of a list joined, unquoted, as the messages about facts name them.
+std::string quote_list(const std::vector<std::string>& words);
+
 /// The manifest of the library the document uses as `alias`, or nullptr.
 using LibraryLookup = std::function<const Json*(std::string_view alias)>;
 
@@ -128,15 +131,31 @@ struct FactProblem {
   /// is a kind (`b person`).
   bool statement = false;
   std::string message;
+  /// For a single-valued fact written more than once: the index in its `values` of the value that
+  /// counts, the last one its kind takes (or the last one, when it takes none of them).
+  /// keep_counted_values leaves the fact that one value.
+  std::optional<std::size_t> counted;
 };
+
+/// Whether a fact's value was written in quotes where its kind takes a word, or the other way
+/// round, when the fact's other values were not (a fact keeps the first clause's `value_kind`).
+using MisquotedValue =
+    std::function<bool(std::string_view owner, bool relationship, std::string_view fact, std::size_t value)>;
 
 /// The fact problems of a model whose libraries `library` finds: an unknown fact (with the
 /// facts the kind has), a value not in the list (with the ones it takes), a text written as a
-/// word or the other way round, a single-valued fact written more than once, an element that is
-/// not in the model. Facts of items whose kinds come from no library `library` finds are left
-/// out, as are those of libraries `skip` says are checked elsewhere.
+/// word or the other way round, a single-valued fact written more than once (at each value after
+/// the first, with the value that counts), an element that is not in the model. Facts of items
+/// whose kinds come from no library `library` finds are left out, as are those of libraries
+/// `skip` says are checked elsewhere. Values `misquoted` names, which its caller has reported,
+/// are not taken and not reported again.
 std::vector<FactProblem> fact_problems(const Model& model, const LibraryLookup& library, const KindBaseResolver& bases,
-                                       const std::function<bool(std::string_view alias)>& skip = {});
+                                       const std::function<bool(std::string_view alias)>& skip = {},
+                                       const MisquotedValue& misquoted = {});
+
+/// Leaves each single-valued fact written more than once (a problem with `counted`) the one value
+/// that counts, once its problems are reported: what is drawn, exported and edited is that value.
+void keep_counted_values(Model& model, std::span<const FactProblem> problems);
 
 // ── bundles ────────────────────────────────────────────────────────────────────────────────────
 

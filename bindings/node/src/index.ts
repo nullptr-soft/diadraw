@@ -100,7 +100,8 @@ export interface CheckResult {
   readonly ok: boolean;
 }
 
-export type ImportFormat = 'mermaid' | 'plantuml' | 'structurizr' | 'drawio' | 'bpmn';
+export type ImportFormat =
+  'mermaid' | 'plantuml' | 'structurizr' | 'drawio' | 'bpmn' | 'dmn' | 'cmmn';
 
 export interface ImportOptions {
   /** The format; detected from the file name and the content by default. */

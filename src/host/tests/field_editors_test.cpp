@@ -14,6 +14,8 @@
 #include "host/document.hpp"
 #include "host/styles.hpp"
 
+namespace field_editors_test {
+
 using namespace dd;
 using namespace dd::host;
 
@@ -377,6 +379,38 @@ TEST(StyleBlocks, SplitAtTheFirstColonOutsideQuotes) {
   EXPECT_EQ(block_text(rows), "container: fill=#438dd5\ntag \"a:b\": dashed=1\nrelationship: ");
   EXPECT_EQ(block_text({{"", "fill=#fff"}, {"person", "fill=#08427b;text=#ffffff"}}),
             "person: fill=#08427b;text=#ffffff");
+  // A block just added is written once it has a key; one read from the text is written without.
+  EXPECT_EQ(block_text({{"relationship", "", true}, {"person", ""}}), "person: ");
+  EXPECT_EQ(block_text({{"relationship", "dashed=1", true}}), "relationship: dashed=1");
+  EXPECT_FALSE(block_written({"relationship", " ", true}));
+  EXPECT_FALSE(block_written({"", "dashed=1", true}));
+  EXPECT_TRUE(block_written({"relationship", "dashed=1", true}));
+}
+
+TEST(StyleBlocks, ABlockOnceWrittenIsNoLongerFresh) {
+  std::vector<BlockRow> rows{{"person", "fill=#fff"}, {"relationship", "", true}};
+  EXPECT_EQ(write_blocks(rows), "person: fill=#fff");
+  EXPECT_TRUE(rows[1].fresh);
+  rows[1].style = "dashed=1";
+  EXPECT_EQ(write_blocks(rows), "person: fill=#fff\nrelationship: dashed=1");
+  EXPECT_FALSE(rows[1].fresh);
+  rows[1].style.clear();  // emptying its keys keeps it
+  EXPECT_EQ(write_blocks(rows), "person: fill=#fff\nrelationship: ");
+}
+
+TEST(StyleBlocks, AListKeepsABlockBeingAddedOnlyWhileTheTextIsItsOwn) {
+  const std::vector<BlockRow> adding{{"person", "fill=#fff"}, {"relationship", "", true}};
+  // Its own text, written again (another block changed, or the text was shown once more).
+  EXPECT_TRUE(keeps_unwritten(adding, "person: fill=#fff", true));
+  // Another block removed meanwhile: the text says the rest.
+  EXPECT_TRUE(keeps_unwritten({{"relationship", "", true}}, "", true));
+  // Text from elsewhere (an undo, another theme's rules), or set from outside: the rows go.
+  EXPECT_FALSE(keeps_unwritten(adding, "person: fill=#000", true));
+  EXPECT_FALSE(keeps_unwritten(adding, "person: fill=#fff", false));
+  // Nothing being added: nothing to keep.
+  EXPECT_FALSE(keeps_unwritten({{"person", "fill=#fff"}}, "person: fill=#fff", true));
+  // A selector cleared on a written block: the text no longer has it, so the rows stay.
+  EXPECT_TRUE(keeps_unwritten({{"person", "fill=#fff"}, {"", "dashed=1"}}, "person: fill=#fff", true));
 }
 
 TEST(StyleBlocks, KnowWhatTheyStyle) {
@@ -807,3 +841,5 @@ TEST(FieldChoices, TheDocumentListsTheNotationsItsChoicesHave) {
   EXPECT_EQ(notations, doc.choices().notations);
   EXPECT_EQ(&notations, &doc.notations());
 }
+
+}  // namespace field_editors_test

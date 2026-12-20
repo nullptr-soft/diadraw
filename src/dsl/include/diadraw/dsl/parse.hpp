@@ -116,15 +116,27 @@ struct ScenarioSource {
 
 /// What names the line of a `route` hint, as written.
 struct RouteSource {
-  /// The quoted id, the name, or `a -> b #2` whole.
+  /// The quoted id, the name, or `a -> b` whole.
   Span ref;
-  /// For a route by its ends: the ends (`a -> b`), and the `#2` after them when written.
+  /// For a route by its ends: the ends (`a -> b`), and the `#2` after them when written. A route
+  /// that reads has no `#n` (UnnamedLineRef); the patcher writes one for a moment, between steps.
   std::optional<Span> ends;
   std::optional<Span> number;
   /// The number written after `#` (1 when none).
   int written_number = 1;
   /// Whether the ends are written from the line's target: a two-way line found from its far end.
   bool reversed = false;
+};
+
+/// A `route` or a `connector` whose ends join more lines than one, so that it names none of them
+/// (an error: such a line needs a name). `line` is the one the ends meant when lines were counted:
+/// the `#n`-th, or the first without a `#`. The patcher names that line and writes its name here.
+struct UnnamedLineRef {
+  /// `a -> b` or `a -> b #2` whole.
+  Span ref;
+  RelationshipId line;
+  /// The scope its view resolves names in (`shop`, `api` in `view v of shop.api`), or empty.
+  std::vector<std::string> scope;
 };
 
 struct ViewSource {
@@ -238,6 +250,8 @@ struct SourceMap {
   std::vector<ReferenceSource> references;
   /// The parts of every reference, one after another (kept flat: one allocation for them all).
   std::vector<Span> reference_parts;
+  /// Every route and connector by its ends that more than one line joins, in source order.
+  std::vector<UnnamedLineRef> unnamed_line_refs;
 
   /// A reference's parts.
   [[nodiscard]] std::span<const Span> parts(const ReferenceSource& ref) const {

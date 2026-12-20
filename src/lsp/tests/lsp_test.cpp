@@ -11,6 +11,9 @@
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/lsp/features.hpp"
 #include "diadraw/lsp/server.hpp"
+#include "helpers.hpp"
+
+namespace lsp_test {
 
 using namespace dd;
 
@@ -325,7 +328,7 @@ TEST(LanguageFeatures, KnowScenarios) {
   // Completions: steps inside the scenario, scenarios after `view … of`, no scenario as a kind's base.
   auto steps = lsp::completions(text, at("\"order\"\n      ", 14), parsed, nullptr);
   EXPECT_TRUE(has(steps, "activate"));
-  EXPECT_TRUE(has(steps, "shop.b"));
+  EXPECT_TRUE(has(steps, "b"));  // as the scenario in shop names it
   auto of = lsp::completions(text, at("view w of ", 10), parsed, nullptr);
   EXPECT_TRUE(has(of, "shop.buy"));
   EXPECT_TRUE(has(of, "shop"));
@@ -503,3 +506,100 @@ TEST(LanguageServer, ReadsTheFactsOfALibraryItWasGivenOnce) {
   EXPECT_EQ(server.parse_count(), 3U);
   EXPECT_EQ(messages(), std::vector<std::string>{});
 }
+
+namespace {
+
+/// The server's answer to a completion request at a line and character of a document it opened.
+Json complete_at(lsp::Server& server, std::vector<Json>& sent, const std::string& text, int line, int character) {
+  Json open(Json::Object{{"jsonrpc", Json("2.0")}, {"method", Json("textDocument/didOpen")}});
+  open.set("params", Json(Json::Object{{"textDocument", Json(Json::Object{{"uri", Json("untitled:c")},
+                                                                         {"version", Json(1)},
+                                                                         {"text", Json(text)}})}}));
+  server.handle(open);
+  server.handle(message(R"({"jsonrpc":"2.0","id":9,"method":"textDocument/completion","params":{"textDocument":{"uri":"untitled:c"},"position":{"line":)" +
+                        std::to_string(line) + R"(,"character":)" + std::to_string(character) + "}}}"));
+  const Json* result = sent.back().get("result");
+  EXPECT_NE(result, nullptr);
+  return result ? *result : Json(Json::Array{});
+}
+
+std::string systems(int count) {
+  std::string s = "model {\n";
+  for (int i = 0; i < count; ++i)
+    s += "  s" + std::to_string(i) + " = system {\n    web = container\n    api = container\n    web -> api\n  }\n";
+  return s + "  s0.web -> \n}\n";
+}
+
+}  // namespace
+
+TEST(LanguageServer, CompletesAnOldSpellingInTheEditor) {
+  std::vector<Json> sent;
+  lsp::Server server([&](const Json& m) { sent.push_back(m); });
+  const Json items = complete_at(server, sent, "use \"uml@^1\"\nmodel {\n  a = uml.cla\n}\n", 2, 13);
+  ASSERT_FALSE(items.as_array().empty());
+  const Json& first = items.as_array()[0];
+  EXPECT_EQ(first.get("label")->as_string(), "uml:class");
+  // VS Code matches what is typed (`uml.cla`) against filterText, then writes the colon.
+  EXPECT_EQ(first.get("filterText")->as_string(), "uml.class");
+  EXPECT_EQ(first.get("textEdit")->get("newText")->as_string(), "uml:class");
+  EXPECT_EQ(first.get("textEdit")->get("range")->get("start")->get("character")->as_number(), 6);
+  EXPECT_EQ(first.get("textEdit")->get("range")->get("end")->get("character")->as_number(), 13);
+}
+
+TEST(LanguageServer, SendsASnippetIndentedForTheEditorToWriteAsItIs) {
+  std::vector<Json> sent;
+  lsp::Server server([&](const Json& m) { sent.push_back(m); });
+  const Json items = complete_at(server, sent, "use \"c4\"\nmodel {\n  c4:conta\n}\n", 2, 10);
+  ASSERT_TRUE(items.is_array());
+  const auto& all = items.as_array();
+  const auto found = std::ranges::find_if(all, [](const Json& i) { return i.get("label")->as_string() == "c4:containers"; });
+  ASSERT_NE(found, all.end());
+  EXPECT_EQ(found->get("insertTextFormat")->as_number(), 2);
+  EXPECT_EQ(found->get("insertTextMode")->as_number(), 1);  // asIs: the lines are indented already
+  EXPECT_NE(found->get("textEdit")->get("newText")->as_string().find("\n    web = "), std::string::npos);
+}
+
+// Every item replaces the same word: the server works out its range once, not once per item.
+TEST(Cost, LanguageServerCompletionTakesTimeInTheDocumentsLength) {
+  auto seconds = [](int count) {
+    std::vector<Json> sent;
+    lsp::Server server([&](const Json& m) { sent.push_back(m); });
+    const std::string text = systems(count);
+    const int line = 5 * count + 1;
+    return test::fastest_seconds([&] {
+      const Json items = complete_at(server, sent, text, line, 12);
+      EXPECT_GE(items.as_array().size(), static_cast<std::size_t>(2 * count));
+    });
+  };
+  const double a = seconds(200), b = seconds(800);
+  EXPECT_LT(b, 6 * a + 0.002) << a << " s for 200 systems, " << b << " s for 800";
+}
+
+TEST(LanguageServer, SendsTheRangeOnceToAClientThatTakesIt) {
+  std::vector<Json> sent;
+  lsp::Server server([&](const Json& m) { sent.push_back(m); });
+  server.handle(message(
+      R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"textDocument":{"completion":{"completionList":{"itemDefaults":["editRange"]}}}}}})"));
+  const Json list = complete_at(server, sent, "use \"uml@^1\"\nmodel {\n  a = uml.cla\n}\n", 2, 13);
+  ASSERT_TRUE(list.is_object());
+  ASSERT_NE(list.get("itemDefaults"), nullptr);
+  const Json* range = list.get("itemDefaults")->get("editRange");
+  ASSERT_NE(range, nullptr);
+  EXPECT_EQ(range->get("start")->get("character")->as_number(), 6);
+  const auto& items = list.get("items")->as_array();
+  ASSERT_FALSE(items.empty());
+  EXPECT_EQ(items[0].get("label")->as_string(), "uml:class");
+  EXPECT_EQ(items[0].get("textEdit"), nullptr);
+  EXPECT_EQ(items[0].get("textEditText"), nullptr);  // the label is what it writes
+  ASSERT_NE(items[0].get("filterText"), nullptr);
+  EXPECT_EQ(items[0].get("filterText")->as_string(), "uml.class");
+  // An item that writes more than its label says what.
+  const Json strings = complete_at(server, sent, R"(use "u")" "\n", 0, 6);
+  const auto& libraries = strings.get("items")->as_array();
+  ASSERT_FALSE(libraries.empty());
+  ASSERT_NE(libraries[0].get("textEditText"), nullptr);
+  EXPECT_EQ(libraries[0].get("textEditText")->as_string().rfind(libraries[0].get("label")->as_string() + "@^", 0), 0u);
+  EXPECT_EQ(libraries[0].get("textEdit"), nullptr);
+}
+
+}  // namespace lsp_test

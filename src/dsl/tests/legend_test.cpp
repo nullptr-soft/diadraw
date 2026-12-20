@@ -15,6 +15,8 @@
 #include "diadraw/model/json.hpp"
 #include "helpers.hpp"
 
+namespace legend_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -195,7 +197,7 @@ TEST(LegendSyntax, Completes) {
   EXPECT_TRUE(contains(at("  "), "legend"));
   EXPECT_TRUE(contains(at("  legend "), "below"));
   EXPECT_TRUE(contains(at("  legend key "), "right of"));
-  EXPECT_TRUE(contains(at("  legend below "), "shop.web"));
+  EXPECT_TRUE(contains(at("  legend below "), "web"));  // as the view of shop names it
   // Its look's keys are its own, not a note's.
   const auto keys = at("  legend { ");
   EXPECT_TRUE(contains(keys, "fontColor"));
@@ -215,3 +217,5 @@ TEST(LegendSyntax, IsAKeyword) {
     }
   EXPECT_TRUE(found);
 }
+
+}  // namespace legend_test

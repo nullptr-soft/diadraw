@@ -68,10 +68,12 @@ A `from` or `to` already on the route (where the line leaves and enters its boxe
 route with no bend points left and no `from` or `to` is removed, and the line is drawn straight
 again.
 
-An unnamed relationship is routed by its ends, such as `route web -> db`, with `#2` for the second
-of two lines between them. Reconnecting or deleting a line on the canvas, or making it one-way
-or two-way, rewrites the routes whose number changes, but if you change the ends by hand or
-reorder parallel lines, the route may stop applying or move to another line, so
+An unnamed relationship is routed by its ends, such as `route web -> db`, when it is the only line
+between them. One of several lines between the same ends is routed by its name: when you bend an
+unnamed one, the canvas names it first, from its label or else its ends (`writes = web -> db
+"writes"`, then `route writes via …`). Reconnecting a line on the canvas, or making it one-way or
+two-way, names a routed line that it gives a parallel line the same way. If you change the ends by
+hand, the route may stop applying, so
 [name the relationship](relationships.md#when-to-name-a-relationship) if you shape its line by
 hand: `writes = web -> db`.
 

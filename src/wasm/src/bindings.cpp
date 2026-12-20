@@ -8,17 +8,21 @@
 #include <emscripten/bind.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/result.hpp"
 #include "diadraw/base/text.hpp"
+#include "diadraw/complete/completer.hpp"
 #include "diadraw/diadraw.h"
 #include "diadraw/dsl/format.hpp"
 #include "diadraw/dsl/json.hpp"
@@ -59,6 +63,42 @@ dd::Result<std::vector<std::string>> parse_ids(const std::string& ids_json) {
     ids.push_back(item.as_string());
   }
   return ids;
+}
+
+/// Compartments as an inspector typed them (`[{ name, lines }]`), whatever their names, each
+/// name once with its lines in order; nothing when the JSON is not of that shape.
+std::optional<std::vector<dd::Compartment>> typed_compartments(const dd::Json& list) {
+  if (!list.is_array()) return std::nullopt;
+  dd::Element scratch;  // gathers them as element_from_json does
+  for (const auto& c : list.as_array()) {
+    const dd::Json* name = c.is_object() ? c.get("name") : nullptr;
+    const dd::Json* lines = c.is_object() ? c.get("lines") : nullptr;
+    if (!name || !name->is_string() || !lines || !lines->is_array()) return std::nullopt;
+    for (const auto& line : lines->as_array()) {
+      if (!line.is_string()) return std::nullopt;
+      dd::add_compartment_line(scratch, name->as_string(), line.as_string());
+    }
+  }
+  return std::move(scratch.compartments);
+}
+
+/// The element an inspector's typed fields make, for elementProblems. Its compartments are taken
+/// as typed, so that element_problems refuses a name no compartment can have with the core's
+/// reason, as the native apps' inspectors do; element_from_json would refuse the whole element.
+dd::Result<dd::Element> typed_element(dd::Json json) {
+  std::optional<std::vector<dd::Compartment>> compartments;
+  if (json.is_object()) {
+    auto& members = json.as_object();
+    const auto at = std::ranges::find(members, std::string_view("compartments"), &dd::Json::Member::first);
+    // Compartments of another shape stay, for element_from_json to say what is wrong with them.
+    if (at != members.end()) {
+      compartments = typed_compartments(at->second);
+      if (compartments) members.erase(at);
+    }
+  }
+  auto element = dd::element_from_json(json);
+  if (element && compartments) element->compartments = std::move(*compartments);
+  return element;
 }
 
 dd::library::Resolution resolve_libraries(const dd::Model& model);
@@ -476,6 +516,42 @@ dd::Json strings_json(const Strings& v) {
   return out;
 }
 
+/// A sequence view's steps for its canvas: `{ lines: [{ kind, depth, row, end }], gaps, hits:
+/// [{ box, line, message? }], lifelines: { id: { x, top, bottom } }, messages: [[{ x, y }]], left,
+/// right }` (see dd::SequenceGeometry; `kind` is step, open, section or close).
+dd::Json sequence_steps_json(const dd::SequenceGeometry& seq) {
+  dd::Json lines = dd::Json::array(), gaps = dd::Json::array(), hits = dd::Json::array(), messages = dd::Json::array();
+  constexpr std::array<const char*, 4> kKinds{"step", "open", "section", "close"};
+  for (const auto& l : seq.lines)
+    lines.push(dd::Json(dd::Json::Object{{"kind", kKinds[static_cast<std::size_t>(l.kind)]},
+                                         {"depth", static_cast<double>(l.depth)},
+                                         {"row", static_cast<double>(l.row)},
+                                         {"end", static_cast<double>(l.end)}}));
+  for (double g : seq.gaps) gaps.push(g);
+  for (const auto& h : seq.hits) {
+    dd::Json hit(dd::Json::Object{{"box", dd::to_json(h.box)}, {"line", static_cast<double>(h.line)}});
+    if (h.message) hit.add("message", static_cast<double>(*h.message));
+    hits.push(std::move(hit));
+  }
+  dd::Json lifelines = dd::Json::object();
+  for (const auto& id : seq.lifelines.keys()) {
+    const dd::Lifeline& l = *seq.lifelines.find(id);
+    lifelines.add(id, dd::Json(dd::Json::Object{{"x", l.x}, {"top", l.top}, {"bottom", l.bottom}}));
+  }
+  for (const auto& m : seq.messages) {
+    dd::Json points = dd::Json::array();
+    for (const auto& p : m.points) points.push(dd::Json(dd::Json::Object{{"x", p.x}, {"y", p.y}}));
+    messages.push(std::move(points));
+  }
+  return dd::Json(dd::Json::Object{{"lines", std::move(lines)},
+                                   {"gaps", std::move(gaps)},
+                                   {"hits", std::move(hits)},
+                                   {"lifelines", std::move(lifelines)},
+                                   {"messages", std::move(messages)},
+                                   {"left", seq.left},
+                                   {"right", seq.right}});
+}
+
 /// The document facade for UIs: source text, parse, layouts and canvas gestures. Every method
 /// that changes the document returns the text update (`{ source, edits, model, minimal,
 /// diagnostics }`, offsets in UTF-16) so the text editor can apply it as a transaction, and
@@ -504,6 +580,10 @@ class Session {
       listener_(std::string("change"), event.dump());
     });
   }
+
+  // The completion list's source points back at the session.
+  Session(const Session&) = delete;
+  Session& operator=(const Session&) = delete;
 
   [[nodiscard]] std::string source() const { return s_.source(); }
   /// Draws library shapes again after the host added libraries.
@@ -551,6 +631,10 @@ class Session {
         ends.add(c.relationship.id, dd::Json(dd::Json::Object{{"source", c.relationship.source.element},
                                                               {"target", c.relationship.target.element}}));
     }
+    // A sequence view's steps, for its canvas to pick and move (see dd::SequenceGeometry).
+    dd::Json sequence;
+    if (const auto& seq = r->geometry.sequence; seq && r->view.view.layout.algorithm == "sequence")
+      sequence = sequence_steps_json(*seq);
     return dd::Json(dd::Json::Object{{"content", r->scene.content},
                                      {"viewBox", r->scene.view_box},
                                      {"width", r->scene.width},
@@ -570,7 +654,8 @@ class Session {
                                      {"attached", strings_json(roles.attached)},
                                      {"holders", strings_json(roles.holders)},
                                      {"rowTables", row_tables},
-                                     {"ends", ends}})
+                                     {"ends", ends},
+                                     {"sequence", std::move(sequence)}})
         .dump();
   }
 
@@ -842,6 +927,53 @@ class Session {
         .dump();
   }
 
+  /// A sequence view canvas's edit of scenario `id` (see dd::editor::edit_scenario_on_canvas):
+  /// `gesture` is `{ kind: "move" | "add" | "reconnect" | "remove", line, gap, row, end, from, to }`.
+  /// `{ row, update }` as editSteps.
+  std::string editStepsOnCanvas(const std::string& id, const std::string& gesture_json) {
+    auto json = dd::Json::parse(gesture_json);
+    if (!json || !json->is_object()) return error_json("A step gesture is a JSON object");
+    dd::editor::StepGesture g;
+    const dd::Json* kind = json->get("kind");
+    const std::string k = kind && kind->is_string() ? kind->as_string() : "";
+    if (k == "move") g.kind = dd::editor::StepGesture::Kind::Move;
+    else if (k == "add") g.kind = dd::editor::StepGesture::Kind::Add;
+    else if (k == "reconnect") g.kind = dd::editor::StepGesture::Kind::Reconnect;
+    else if (k == "remove") g.kind = dd::editor::StepGesture::Kind::Remove;
+    else return error_json("Unknown step gesture \"" + k + "\"");
+    // A whole number from 0 the gesture needs; nullopt when it is missing or not one.
+    auto index = [&](const char* key) -> std::optional<std::size_t> {
+      const dd::Json* v = json->get(key);
+      if (!v || !v->is_number()) return std::nullopt;
+      const double n = v->as_number();
+      if (!(n >= 0 && n < 1e9) || n != std::floor(n)) return std::nullopt;
+      return static_cast<std::size_t>(n);
+    };
+    auto text = [&](const char* key) {
+      const dd::Json* v = json->get(key);
+      return v && v->is_string() ? v->as_string() : std::string();
+    };
+    using Kind = dd::editor::StepGesture::Kind;
+    const auto line = index("line"), gap = index("gap"), row = index("row");
+    if (g.kind == Kind::Move && !line) return error_json("A step move needs a line");
+    if ((g.kind == Kind::Move || g.kind == Kind::Add) && !gap) return error_json("A step gesture needs a gap");
+    if ((g.kind == Kind::Reconnect || g.kind == Kind::Remove) && !row) return error_json("A step gesture needs a row");
+    g.line = line.value_or(0);
+    g.gap = gap.value_or(0);
+    g.row = row.value_or(0);
+    g.source_end = text("end") == "source";
+    g.from = text("from");
+    g.to = text("to");
+    std::string before = s_.source();
+    auto change = s_.edit_steps_on_canvas(id, g);
+    if (!change) return error_json(change.error().message);
+    if (!*change) return dd::Json(dd::Json::Object{{"row", dd::Json()}, {"update", dd::Json()}}).dump();
+    const auto& selected = (*change)->row;
+    return dd::Json(dd::Json::Object{{"row", selected ? dd::Json(static_cast<double>(*selected)) : dd::Json()},
+                                     {"update", dd::dsl::to_json((*change)->update, before)}})
+        .dump();
+  }
+
   /// The text update, or `null` when the name stays.
   std::string renameView(const std::string& id, const std::string& to) {
     auto op = dd::editor::rename_view_operation(s_.parsed().model, id, std::string(dd::trim(to)));
@@ -868,7 +1000,7 @@ class Session {
   std::string elementProblems(const std::string& element_json, const std::string& local_id) const {
     auto json = dd::Json::parse(element_json);
     if (!json) return error_json(json.error().message);
-    auto element = dd::element_from_json(*json);
+    auto element = typed_element(std::move(*json));
     if (!element) return error_json(element.error().message);
     auto problems = dd::editor::element_problems(s_.source(), s_.parsed(), *element, dd::trim(local_id), s_.art().kinds);
     add_fact_problem(problems, s_.model().elements.find(element->id), *element);
@@ -938,6 +1070,67 @@ class Session {
     return problems_json(problems);
   }
 
+  // ── Completion in the text pane, through the controller the native apps use ──
+  // Offsets are UTF-16, as the text editor counts, in the session's text: the editor sets it
+  // (setSource) before it tells of a key. Each returns `{ open, from, to }` (completion_state),
+  // and the items are read with completionList only when the editor draws them.
+
+  /// The person typed `inserted` ("" for a deletion) and the caret is at `caret` after it.
+  std::string completionTyped(const std::string& inserted, double caret) {
+    const std::string& text = s_.source();
+    const std::size_t at = byte_at(caret);
+    // Most keys neither open nor filter a list.
+    const std::size_t typed_from = at >= inserted.size() ? at - inserted.size() : 0;
+    const char before = typed_from > 0 ? text[typed_from - 1] : '\0';
+    if (!inserted.empty() && !completer_.wants(inserted, before)) return completion_state().dump();
+    completer_.text_changed(text, inserted, at);
+    return completion_state().dump();
+  }
+  /// Ctrl+Space (⌥Esc on macOS).
+  std::string completionInvoke(double caret) {
+    completer_.invoke(s_.source(), byte_at(caret));
+    return completion_state().dump();
+  }
+  /// The caret moved with no typing.
+  std::string completionCaret(double caret) {
+    completer_.caret_moved(byte_at(caret));
+    return completion_state().dump();
+  }
+  void completionClose() { completer_.close(); }
+  /// `{ open, from, to, items: [{ label, kind, detail, insert, field, matched: [[from, to]] }] }`:
+  /// the state with the items best first, `matched` the parts of a label the typed word matched.
+  /// `insert` is the text an item writes; a snippet's `field` is the part of it selected after.
+  [[nodiscard]] std::string completionList() const {
+    dd::Json state = completion_state();
+    if (!completer_.is_open()) return state.dump();
+    dd::Json::Array items;
+    items.reserve(completer_.items().size());
+    for (const auto& item : completer_.items()) {
+      dd::Json::Array matched;
+      for (const auto& m : item.matched)
+        matched.emplace_back(dd::Json::Array{dd::Json(static_cast<double>(dd::utf16_offset(item.label, m.from))),
+                                             dd::Json(static_cast<double>(dd::utf16_offset(item.label, m.to)))});
+      const std::string& insert = item.insert.empty() ? item.label : item.insert;
+      dd::Json entry(dd::Json::Object{{"label", dd::Json(item.label)},
+                                      {"kind", dd::Json(std::string(dd::complete::kind_name(item.kind)))},
+                                      {"matched", dd::Json(std::move(matched))}});
+      if (item.snippet) {
+        // Expanded here, as the native apps do, so every app writes the same text.
+        auto expanded = dd::complete::expand_snippet(insert);
+        entry.set("field", dd::Json(dd::Json::Array{
+                               dd::Json(static_cast<double>(dd::utf16_offset(expanded.text, expanded.first.from))),
+                               dd::Json(static_cast<double>(dd::utf16_offset(expanded.text, expanded.first.to)))}));
+        entry.set("insert", dd::Json(std::move(expanded.text)));
+      } else {
+        entry.set("insert", dd::Json(insert));
+      }
+      if (!item.detail.empty()) entry.set("detail", dd::Json(item.detail));
+      items.push_back(std::move(entry));
+    }
+    state.set("items", dd::Json(std::move(items)));
+    return state.dump();
+  }
+
   /// The element whose name is written at `offset` (UTF-16, as the text editor counts), in its
   /// declaration or a reference to it; "" elsewhere.
   std::string elementAt(double offset) {
@@ -968,6 +1161,58 @@ class Session {
   static std::string update(const std::string& before, const dd::Result<dd::dsl::SourceUpdate>& r) {
     if (!r) return error_json(r.error().message);
     return dd::dsl::to_json(*r, before).dump();
+  }
+
+  /// `{ open, from, to }`: whether the list is open, and the word its items replace (UTF-16).
+  [[nodiscard]] dd::Json completion_state() const {
+    if (!completer_.is_open()) return dd::Json(dd::Json::Object{{"open", dd::Json(false)}});
+    const dd::dsl::Span replaced = completer_.replaced();
+    const auto utf16 = [&](std::size_t byte) {
+      return dd::Json(static_cast<double>(dd::utf16_offset(s_.source(), byte)));
+    };
+    return dd::Json(dd::Json::Object{{"open", dd::Json(true)}, {"from", utf16(replaced.from)}, {"to", utf16(replaced.to)}});
+  }
+
+  /// A UTF-16 offset into the session's text as a byte offset; a bad one is its end.
+  [[nodiscard]] std::size_t byte_at(double caret) const {
+    const std::string& text = s_.source();
+    if (!(caret >= 0)) return text.size();
+    return dd::byte_offset(text, static_cast<std::size_t>(std::min(caret, static_cast<double>(text.size()))));
+  }
+
+  /// What fits at `caret` in `text`, with the session's parse when it is of that text.
+  [[nodiscard]] dd::complete::Result complete(std::string_view text, std::size_t caret) const {
+    const auto& libs = completion_libraries();
+    return dd::complete::complete(text, caret, s_.parsed(), s_.source(), &libs);
+  }
+
+  /// The document's libraries as completion reads them, and the ones a `use` can name: the
+  /// built-in ones and those the person added. Made again when the `use` lines or the added
+  /// libraries change.
+  [[nodiscard]] const dd::complete::Libraries& completion_libraries() const {
+    // The added libraries by name and version: one replaced by another of the same count counts.
+    std::string key = dd::library_uses_key(s_.model().libraries);
+    for (const auto& b : added_libraries()) {
+      const dd::Json* name = b->get("name");
+      const dd::Json* version = b->get("version");
+      key += '#';
+      if (name && name->is_string()) key += name->as_string();
+      key += '@';
+      if (version && version->is_string()) key += version->as_string();
+    }
+    if (!completion_libraries_ || completion_libraries_->first != key) {
+      auto available = dd::complete::builtin_available();
+      for (const auto& b : added_libraries()) {
+        const dd::Json* name = b->get("name");
+        const dd::Json* version = b->get("version");
+        if (!name || !name->is_string() || !version || !version->is_string()) continue;
+        const dd::Json* d = b->get("description");
+        available.push_back({name->as_string(), version->as_string(),
+                             d && d->is_string() ? std::optional(d->as_string()) : std::nullopt});
+      }
+      completion_libraries_.emplace(std::move(key), dd::complete::Libraries(libraries(), std::move(available)));
+    }
+    return completion_libraries_->second;
   }
 
   /// The libraries of the document, resolved as for drawing, by the `use` lines they were
@@ -1017,6 +1262,8 @@ class Session {
   emscripten::val listener_;
   std::string path_;
   mutable std::optional<std::pair<std::string, dd::library::LibrarySet>> libraries_;
+  mutable std::optional<std::pair<std::string, dd::complete::Libraries>> completion_libraries_;
+  dd::complete::Completer completer_{[this](std::string_view text, std::size_t caret) { return complete(text, caret); }};
 };
 
 /// The language server (dd::lsp::Server): `send(messageJson)` hands it one JSON-RPC message;
@@ -1140,6 +1387,11 @@ EMSCRIPTEN_BINDINGS(diadraw) {
       .function("elementFactPickers", &Session::elementFactPickers)
       .function("markElementFacts", &Session::markElementFacts)
       .function("elementAt", &Session::elementAt)
+      .function("completionTyped", &Session::completionTyped)
+      .function("completionInvoke", &Session::completionInvoke)
+      .function("completionCaret", &Session::completionCaret)
+      .function("completionClose", &Session::completionClose)
+      .function("completionList", &Session::completionList)
       .function("freshViewId", &Session::freshViewId)
       .function("isPort", &Session::isPort)
       .function("newLibraryAlias", &Session::newLibraryAlias)
@@ -1149,6 +1401,7 @@ EMSCRIPTEN_BINDINGS(diadraw) {
       .function("renameView", &Session::renameView)
       .function("scenarioSteps", &Session::scenarioSteps)
       .function("editSteps", &Session::editSteps)
+      .function("editStepsOnCanvas", &Session::editStepsOnCanvas)
       .function("refreshLibraries", &Session::refreshLibraries);
 
 }

@@ -16,6 +16,8 @@
 #include "diadraw/library/library.hpp"
 #include "helpers.hpp"
 
+namespace bpmn_membership_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -401,3 +403,5 @@ TEST(BpmnMembership, TheImportSkipsReferencesToNothing) {
   const Element& t = element(imported.model, "t");
   EXPECT_EQ(groups(t.member_of), (std::vector<std::string>{"l"}));
 }
+
+}  // namespace bpmn_membership_test

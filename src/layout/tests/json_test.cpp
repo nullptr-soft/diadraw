@@ -2,7 +2,7 @@
 
 #include <gtest/gtest.h>
 
-namespace dd {
+namespace dd::layout_json_test {
 
 TEST(LayoutJson, WritesGeometryInTheTypeScriptShape) {
   Geometry g;
@@ -65,4 +65,4 @@ TEST(LayoutJson, ReadsBackTheSequenceGeometryItWrites) {
   EXPECT_EQ(sequence_from_json(*Json::parse(R"({"messages":[1,{"style":7}]})")).messages.size(), 1u);
 }
 
-}  // namespace dd
+}  // namespace dd::layout_json_test

@@ -16,6 +16,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace kind_notation_test {
+
 using namespace dd;
 
 namespace {
@@ -330,3 +332,5 @@ view v {
   for (const char* id : {"shop.a", "shop.b"}) EXPECT_GE(box(g, id).x, lane.x + 30) << id;
   EXPECT_GE(lane.x, box(g, "shop").x + 30);
 }
+
+}  // namespace kind_notation_test

@@ -4,6 +4,13 @@
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTKMM REQUIRED IMPORTED_TARGET gtkmm-4.0)
+# The bundled font goes to Pango through fontconfig where Pango is older than 1.56 (painter.cpp).
+pkg_check_modules(PANGO REQUIRED pango)
+set(diadraw_gtk_fontconfig OFF)
+if(NOT APPLE AND PANGO_VERSION VERSION_LESS 1.56)
+  pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
+  set(diadraw_gtk_fontconfig ON)
+endif()
 
 if(NOT TARGET diadraw_cloud)
   message(FATAL_ERROR "DiaDraw for Linux needs libcurl for Google Drive and OneDrive: install libcurl4-openssl-dev (or libcurl-devel)")
@@ -13,6 +20,7 @@ add_executable(diadraw_gtk
   src/main.cpp
   src/window.cpp
   src/canvas_view.cpp
+  src/canvas_accessible.cpp
   src/inspector.cpp
   src/steps_panel.cpp
   src/add_panel.cpp
@@ -20,12 +28,18 @@ add_executable(diadraw_gtk
   src/style_panel.cpp
   src/painter.cpp
   src/cloud_dialog.cpp
-  src/text_folds.cpp)
+  src/text_folds.cpp
+  src/text_completion.cpp)
 set_target_properties(diadraw_gtk PROPERTIES OUTPUT_NAME diadraw-gtk)
 target_link_libraries(diadraw_gtk PRIVATE diadraw diadraw_host diadraw_cloud diadraw_export PkgConfig::GTKMM)
 # About's logo when the app runs from the build tree, before its icons are installed.
+# The same for the bundled font (Inter, which layout measures text in).
 target_compile_definitions(diadraw_gtk PRIVATE
-                           DIADRAW_SOURCE_ICON="${CMAKE_CURRENT_SOURCE_DIR}/../icons/hicolor/128.png")
+                           DIADRAW_SOURCE_ICON="${CMAKE_CURRENT_SOURCE_DIR}/../icons/hicolor/128.png"
+                           DIADRAW_SOURCE_FONT="${PROJECT_SOURCE_DIR}/assets/fonts/Inter.ttc")
+if(diadraw_gtk_fontconfig)
+  target_link_libraries(diadraw_gtk PRIVATE PkgConfig::FONTCONFIG)
+endif()
 if(APPLE)
   target_link_libraries(diadraw_gtk PRIVATE objc)
 endif()
@@ -49,6 +63,9 @@ install(FILES ${icons}/diadraw.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hi
         RENAME ${app_id}.svg COMPONENT app)
 install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/docs/credits.md"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/diadraw COMPONENT app)
+# Inter, the font the canvas draws in and layout measures text in (painter.cpp), with its licence.
+install(FILES "${PROJECT_SOURCE_DIR}/assets/fonts/Inter.ttc" "${PROJECT_SOURCE_DIR}/assets/fonts/OFL.txt"
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/diadraw/fonts COMPONENT app)
 
 # Scripted gesture tests, the same scripts as the macOS app's (label "gui": they open a window).
 if(DIADRAW_BUILD_TESTS)

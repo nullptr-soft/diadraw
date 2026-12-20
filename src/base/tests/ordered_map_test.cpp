@@ -5,6 +5,8 @@
 
 #include "diadraw/base/ordered_map.hpp"
 
+namespace ordered_map_test {
+
 using dd::OrderedMap;
 
 namespace {
@@ -83,3 +85,5 @@ TEST(OrderedMap, EraseIfInTheMiddleKeepsTheIndexBeforeAndAfter) {
   EXPECT_EQ(*m.find("b"), 20);
   EXPECT_EQ(*m.find("d"), 40);
 }
+
+}  // namespace ordered_map_test

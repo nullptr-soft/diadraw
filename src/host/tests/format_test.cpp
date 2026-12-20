@@ -6,6 +6,8 @@
 #include "diadraw/dsl/patch.hpp"
 #include "host/document.hpp"
 
+namespace format_test {
+
 using namespace dd;
 using namespace dd::host;
 
@@ -47,3 +49,5 @@ TEST(DocumentFormat, EditsEndOnWholeCharacters) {
   ASSERT_TRUE(change.ok() && change->has_value());
   EXPECT_EQ(dsl::apply_edits(source, (*change)->edits), "model {\n  a = process \"Café\"\n  b = process \"Ölçü\"\n}\n");
 }
+
+}  // namespace format_test

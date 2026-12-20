@@ -44,9 +44,15 @@ const cmakeJsArgs = [
   ...Object.entries(options).map(([k, v]) => `--CD${k}=${v}`),
   ...process.argv.slice(2).filter((a) => a.startsWith('--CD')),
 ];
+// On Windows cmake-js picks the Visual Studio generator, whose MSBuild runs the 32-bit-hosted
+// compiler unless told otherwise, and that one runs out of heap (C1060) on the core's larger files.
+// MSBuild also needs PROCESSOR_ARCHITECTURE for it, which turbo.json passes through. CMake keeps
+// the choice in the build folder, so one made before this needs the folder deleted once.
+const env = { PreferredToolArchitecture: 'x64', ...process.env };
 const run = (command, extra = []) =>
   execFileSync(process.execPath, [cmakeJs, command, ...cmakeJsArgs, ...extra], {
     stdio: 'inherit',
+    env,
   });
 // Configure every time (CMake only redoes what changed), so `--debug` and `--CD` options reach an
 // existing build folder; then build only the addon.

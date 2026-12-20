@@ -36,6 +36,9 @@ struct Box {
   bool operator==(const Box&) const = default;
 };
 
+/// The middle of a box.
+[[nodiscard]] constexpr Point center(const Box& b) { return {b.x + b.width / 2, b.y + b.height / 2}; }
+
 /// Whether two boxes overlap; boxes that only touch do not.
 [[nodiscard]] constexpr bool overlaps(const Box& a, const Box& b) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -304,7 +307,56 @@ struct DelayGeometry {
   std::optional<std::string> label;
 };
 
+/// One line of a scenario's steps as print writes them (dsl::print_scenario), without the
+/// scenario's own head and closing brace: a step, the head of a frame or coregion, a frame's
+/// further section (`} else "x" {`) or a closing brace. A canvas moves steps by these lines.
+struct StepLine {
+  enum class Kind : std::uint8_t {
+    Step,     ///< one step on its line
+    Open,     ///< a frame's head with its first section, or a coregion's head
+    Section,  ///< `} else "x" {`: a frame's further section
+    Close,    ///< the closing brace of a frame or coregion
+  };
+  Kind kind = Kind::Step;
+  /// How deep the line is: 0 for the scenario's own steps; a section and a closing brace are as
+  /// deep as their frame's head.
+  int depth = 0;
+  /// The steps panel's row it is (editor::scenario_steps): every line but a closing brace is a
+  /// row; a closing brace gives its frame's or coregion's.
+  std::size_t row = 0;
+  /// Open: the line of its closing brace. Any other line: itself.
+  std::size_t end = 0;
+  bool operator==(const StepLine&) const = default;
+};
+
+/// Whether line `line` of `lines` can move to gap `gap` (the place before line `gap`; `lines.size()`
+/// is after the last), so that the steps still nest as they did and something changes:
+/// - a step, or a frame or coregion with all its lines, goes to any gap outside itself;
+/// - a section's line moves between the lines of its own frame, past steps of its frame's
+///   sections, so the steps it passes change section;
+/// - a closing brace moves up past its block's last steps, which leave it, or down past steps
+///   that follow its block, which join its last section.
+/// In both of the last two it passes no line of a block nested deeper, and no gap inside one.
+[[nodiscard]] bool can_move_step_line(const std::vector<StepLine>& lines, std::size_t line, std::size_t gap);
+/// Every gap line `line` can move to, by `can_move_step_line`, found in one pass: entry g is
+/// whether it can go to gap g. A drag works it out once and looks up each gap as the pointer moves.
+[[nodiscard]] std::vector<bool> movable_step_gaps(const std::vector<StepLine>& lines, std::size_t line);
+
+/// Where a drawn part of a step is, for a canvas to pick it: the line it stands for and, for a
+/// message, its index in SequenceGeometry::messages.
+struct StepHit {
+  Box box;
+  std::size_t line = 0;
+  std::optional<std::size_t> message = std::nullopt;
+};
+
 struct SequenceGeometry {
+  /// The scenario's lines (StepLine), where each gap between them is drawn (`gaps[i]`, the y of the
+  /// place before line i; one more, after the last) and where the steps are drawn, for a canvas
+  /// that edits them by dragging. Not drawn, and not in the JSON (to_json).
+  std::vector<StepLine> lines;
+  std::vector<double> gaps;
+  std::vector<StepHit> hits;
   OrderedMap<Lifeline> lifelines;
   std::vector<SequenceMessageGeometry> messages;
   std::vector<std::pair<ElementId, Box>> activations;
@@ -345,6 +397,17 @@ struct ArcGeometry {
   std::vector<Point> crossings;
 };
 
+/// The layer the layered engine put a node in, counted along the flow within its container.
+struct NodeLayer {
+  /// The container's node id; empty for the view's top level.
+  std::string container;
+  int layer = 0;
+  /// Where the node was placed across the flow before its lines were straightened, in the
+  /// level's own frame (the flow going down, across on the level's own axis): what the next layout
+  /// orders the layer by, so that an unchanged view comes out as it was.
+  std::optional<double> across;
+};
+
 /// Layout output.
 struct Geometry {
   double width = 0;
@@ -377,6 +440,9 @@ struct Geometry {
   /// Exclusive arcs (an element of the base shape `arc`), by id: the arc across its member lines
   /// near the element they share. Its box in `nodes` is round the arc.
   OrderedMap<ArcGeometry> arcs;
+  /// The layered engine's layer of each node it laid out, by node id: the next layout of the view
+  /// (its `previous`) keeps the nodes in these layers where it can. Empty for the other engines.
+  std::map<std::string, NodeLayer, std::less<>> layers;
 };
 
 struct ResolvedView;  // diadraw/model/views.hpp

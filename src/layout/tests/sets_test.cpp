@@ -18,6 +18,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace sets_test {
+
 using namespace dd;
 using namespace dd::dsl;
 using dd::test::errors;
@@ -856,3 +858,5 @@ TEST(CategorySet, ItsStemTakesALoopsLimitAsAnyLineDoes) {
   EXPECT_GT(stem->points.back().x, loop.x);
   EXPECT_LT(stem->points.back().x, loop.x + loop.width);
 }
+
+}  // namespace sets_test

@@ -14,6 +14,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace svg_escape_test {
+
 using namespace dd;
 
 namespace {
@@ -258,3 +260,5 @@ TEST(SvgEscaping, DrawioStencils) {
   ASSERT_EQ(set.shapes.size(), 1u);
   EXPECT_EQ(checked_payload_attributes("<svg>" + set.shapes[0].body + "</svg>"), 5);
 }
+
+}  // namespace svg_escape_test

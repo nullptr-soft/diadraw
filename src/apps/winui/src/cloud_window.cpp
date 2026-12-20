@@ -60,7 +60,7 @@ void accent(Button const& b, bool on) {
     return;
   }
   auto style = Application::Current().Resources().TryLookup(winrt::box_value(L"AccentButtonStyle"));
-  if (auto s = style.try_as<Style>()) b.Style(s);
+  if (auto s = style.try_as<winrt::Microsoft::UI::Xaml::Style>()) b.Style(s);
 }
 
 }  // namespace

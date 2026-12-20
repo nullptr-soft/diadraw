@@ -18,6 +18,8 @@
 #include "diadraw/model/views.hpp"
 #include "helpers.hpp"
 
+namespace er_notations_test {
+
 using namespace dd;
 
 namespace {
@@ -529,3 +531,5 @@ TEST(ErNotations, ManifestsAreChecked) {
                 "E notations.m.relationships.r.node: node is a kind of this library, whose drawing in the notation the "
                 "line takes (t, a, b); its look goes under the notation's kinds"}));
 }
+
+}  // namespace er_notations_test

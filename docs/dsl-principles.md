@@ -81,8 +81,8 @@ Every line either has an effect or gets a message.
 **Test:** if this line is ignored, does the user hear about it?
 
 - In: a warning for a style key one or two letters from a known one, for a selector that picks
-  nothing, for a clause written twice, for a kind nothing has; an error that shows the spelling
-  to write where an old one was removed.
+  nothing, for a clause written twice (the last valid value wins, whatever the clause), for a
+  kind nothing has; an error that shows the spelling to write where an old one was removed.
 - Out: a value, clause or statement that is parsed and then dropped, or read as something else,
   without a diagnostic.
 
@@ -188,9 +188,10 @@ classifier "device"`), or on a uml line that is a keyword dependency's keyword, 
   `use "flowchart@^1" as fc`, the alias the docs write, and a draw.io stencil set's under its name
   without `drawio-` (`use "drawio-aws4@^…" as aws4`), as its importer has always written it (`fc2`,
   `fc3`… when the document has the name). The unknown-kind hint, the apps' Add (the web's too), the
-  web palette, the draw.io importer and MCP's `reference` write them (`preferred_library_alias` and
-  `new_library_use` in `src/library/src/builtin.cpp`): no manifest key gives a library's preferred
-  alias yet.
+  web palette, the draw.io importer, MCP's `reference` and completion in `use "…"` write them
+  (`preferred_library_alias` and `new_library_use` in `src/library/src/builtin.cpp`); completion
+  keeps the library's own name when the document already writes names under it. No manifest key
+  gives a library's preferred alias yet.
 - **Add's flowchart, uml, er, c4, gcp and aws kinds:** the apps' Add offers the flowchart, uml, er,
   c4, gcp and aws libraries' kinds (`kAddLibraries` in `src/host/src/document.cpp`,
   `ADD_LIBRARIES` in `src/apps/web/src/add-menu.ts`): no manifest key says that Add offers a

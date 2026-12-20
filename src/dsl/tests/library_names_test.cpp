@@ -10,6 +10,8 @@
 #include "diadraw/lsp/features.hpp"
 #include "helpers.hpp"
 
+namespace library_names_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -153,3 +155,5 @@ TEST(LibraryNames, AReferenceUnderTheCursorIsNotHalfALibrarysName) {
 }
 
 }  // namespace
+
+}  // namespace library_names_test

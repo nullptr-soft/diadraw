@@ -17,6 +17,8 @@
 #include "diadraw/model/json.hpp"
 #include "helpers.hpp"
 
+namespace connector_test {
+
 using namespace dd;
 using namespace dd::dsl;
 using dd::test::contains;
@@ -94,19 +96,79 @@ TEST(Connectors, ReadByNameOrEndsAndPrintedBack) {
   EXPECT_EQ(json.views.find("main")->hints, v->hints);
 }
 
-TEST(Connectors, TheSecondOfParallelLinesByItsNumber) {
+TEST(Connectors, OneOfParallelLinesByItsName) {
   auto r = parse(R"(model {
+  a = process
+  b = process
+  a -> b
+  again = a -> b "again"
+}
+view v {
+  connector "X" again
+  connector "Y" a -> b
+  connector "Z" a -> b #2
+}
+)");
+  // Ends that join two lines name neither, with or without a number: the line takes a name.
+  EXPECT_EQ(summary(r), (Ids{
+                            "9:17 error 2 lines go from a to b: name the one meant (name = a -> b) and write "
+                            "connector \"Y\" name",
+                            "10:17 error Lines are named, not numbered: write connector \"Z\" again",
+                        }));
+  ASSERT_EQ(r.model.views.find("v")->hints.size(), 1u);
+  EXPECT_EQ(r.model.views.find("v")->hints[0], (LayoutHint{ConnectorHint{"again", "X"}}));
+  EXPECT_EQ(print_hint(r.model.views.find("v")->hints[0], r.model), "connector \"X\" again");
+}
+
+TEST(Connectors, PrintNamesAnUnnamedLineAmongOthers) {
+  Model m = parse(R"(model {
   a = process
   b = process
   a -> b
   a -> b "again"
 }
-view v { connector "X" a -> b #2 }
-)");
-  EXPECT_TRUE(r.diagnostics.empty()) << summary(r)[0];
-  EXPECT_EQ(r.model.views.find("v")->hints[0], (LayoutHint{ConnectorHint{"a->b#2", "X"}}));
-  EXPECT_EQ(print_hint(r.model.views.find("v")->hints[0], r.model, RouteNumbers(r.model)),
-            "connector \"X\" a -> b #2");
+view v { include * }
+)").model;
+  View v = *m.views.find("v");
+  v.hints.emplace_back(ConnectorHint{"a->b#2", "X"});
+  m.views.set("v", std::move(v));
+  const std::string text = print(m);
+  EXPECT_TRUE(contains(text, "  again = a -> b \"again\"\n")) << text;
+  EXPECT_TRUE(contains(text, "  connector \"X\" again\n")) << text;
+  auto back = parse(text);
+  EXPECT_TRUE(back.diagnostics.empty()) << summary(back)[0];
+}
+
+TEST(Connectors, PrintedNamesAvoidWhatTheTextHasAndFoldAccents) {
+  Model m = parse(R"(model {
+  a = process
+  b = process
+  shop = system {
+    via = container
+  }
+  a -> b "via"
+  a -> b "a"
+  a -> b "Prüfen"
+  a -> b "true"
+  a -> b
+  a -> b
+  a -> b "€"
+}
+view v { include * }
+)").model;
+  View v = *m.views.find("v");
+  for (const char* id : {"a->b", "a->b#2", "a->b#3", "a->b#4", "a->b#5", "a->b#6", "a->b#7"})
+    v.hints.emplace_back(RouteHint{id, {{1, 1}}, std::nullopt, std::nullopt});
+  m.views.set("v", std::move(v));
+  const std::string text = print(m);
+  // A keyword gets `_`, an element's id or last name, a value word or a name taken a number,
+  // accents fold, and a label with nothing to keep, or none, gives way to the ends.
+  for (const char* line : {"via_ = a -> b \"via\"", "a2 = a -> b \"a\"", "Prufen = a -> b \"Prüfen\"",
+                           "true2 = a -> b \"true\"", "a_b = a -> b\n", "a_b2 = a -> b\n", "a_b3 = a -> b \"€\""})
+    EXPECT_TRUE(contains(text, line)) << line << "\n" << text;
+  auto back = parse(text);
+  EXPECT_TRUE(back.diagnostics.empty()) << summary(back)[0];
+  EXPECT_EQ(back.model.views.find("v")->hints.size(), 7u);
 }
 
 TEST(Connectors, ReportWhatTheyCannotDo) {
@@ -189,7 +251,7 @@ view v {
 )");
   const auto s = summary(r);
   ASSERT_EQ(s.size(), 1u) << testing::PrintToString(s);
-  EXPECT_TRUE(contains(s[0], "A connector finds its line by its ends and #n: write connector \"R\" a -> b")) << s[0];
+  EXPECT_TRUE(contains(s[0], "A connector finds its line by its name or its ends: write connector \"R\" a -> b")) << s[0];
 }
 
 TEST(Connectors, ReportLinesTheViewMergesOrDrops) {
@@ -836,3 +898,5 @@ view v { connector "A" bill -> pack }
   EXPECT_TRUE(within("connector:source:bill->pack", "finance"));
   EXPECT_TRUE(within("connector:target:bill->pack", "logistics"));
 }
+
+}  // namespace connector_test

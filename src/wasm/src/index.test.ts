@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { DiaDraw, JsonRpcMessage, ScriptShell, SessionChange, SourceUpdate } from './index.js';
+import type {
+  DiaDraw,
+  JsonRpcMessage,
+  ScriptShell,
+  SessionChange,
+  SourceUpdate,
+  StepGesture,
+} from './index.js';
 import { DiaDrawError, loadDiaDraw } from './index.js';
 import { nodeFileSystem } from './node.js';
 
@@ -234,6 +241,14 @@ describe('Session', () => {
     expect(Object.keys(s.elementProblems({ ...web, shape: 'round box' }, 'web'))).toEqual([
       'shape',
     ]);
+    // A compartment's name the language refuses: the core's reason, as the native apps give it.
+    const compartment = (name: string) =>
+      s.elementProblems({ ...web, compartments: [{ name, lines: ['x'] }] }, 'web').compartments;
+    expect(compartment('tag')).toBe(
+      'Element "shop.web" has a compartment named "tag", which is not a compartment\'s name',
+    );
+    expect(compartment('+')).toMatch(/"\+", which is not a compartment's name/);
+    expect(compartment('fill')).toMatch(/"fill" is a style key/);
     const derived = relationships['me->shop.db']!;
     expect(s.relationshipProblems(derived)).toEqual({});
     expect(s.relationshipProblems(derived, 'pays')).toEqual({});
@@ -330,6 +345,41 @@ describe('Session', () => {
     s.dispose();
   });
 
+  it("edits a scenario's steps from a sequence view's canvas", () => {
+    const s = dd.createSession(
+      'model {\n  a = person\n  b = person\n  c = person\n  login = scenario "Log in" {\n    a -> b "hi"\n    b -> a "ok"\n  }\n}\n\nview seq of login {\n}\n',
+    );
+    const seq = s.render('seq').sequence;
+    expect(seq?.lines.map((l) => l.kind)).toEqual(['step', 'step']);
+    expect(seq?.gaps).toHaveLength(3);
+    expect(seq?.hits.some((h) => h.message === 0 && h.line === 0)).toBe(true);
+    const moved = s.editStepsOnCanvas('login', { kind: 'move', line: 1, gap: 0 });
+    expect(moved.row).toBe(0);
+    expect(moved.update?.source).toContain('    b -> a "ok"\n    a -> b "hi"\n');
+    const added = s.editStepsOnCanvas('login', { kind: 'add', gap: 2, from: 'a', to: 'c' });
+    expect(added.row).toBe(2);
+    expect(added.update?.source).toContain('    a -> c');
+    const reconnected = s.editStepsOnCanvas('login', {
+      kind: 'reconnect',
+      row: 0,
+      end: 'target',
+      to: 'c',
+    });
+    expect(reconnected.update?.source).toContain('    b -> c "ok"\n');
+    expect(s.editStepsOnCanvas('login', { kind: 'move', line: 0, gap: 0 }).update).toBeUndefined();
+    expect(() =>
+      s.editStepsOnCanvas('login', { kind: 'add', gap: 0, from: 'a', to: 'nobody' }),
+    ).toThrow(DiaDrawError);
+    // A gesture without the number it needs edits nothing.
+    expect(() =>
+      s.editStepsOnCanvas('login', { kind: 'remove' } as unknown as StepGesture),
+    ).toThrow(DiaDrawError);
+    expect(s.editStepsOnCanvas('login', { kind: 'remove', row: 2 }).update?.source).not.toContain(
+      'a -> c',
+    );
+    s.dispose();
+  });
+
   it('reports view edits against the text before them', () => {
     const before =
       'model {\n  a = process "Café ☕"\n}\n\nview one {\n  include *\n}\n\nview two {\n  include *\n}\n';
@@ -360,6 +410,28 @@ describe('Session', () => {
     expect(s.source).toContain('route a -> c via 10, 10');
     expect(() => s.reconnect('nope', 'target', 'c')).toThrow(DiaDrawError);
     s.dispose();
+  });
+});
+
+describe('completion', () => {
+  it('says where the list is open per key, and gives the items when asked', () => {
+    const text = 'use "c4"\nmodel {\n  \n}\n';
+    const s = dd.createSession(text);
+    const at = text.indexOf('  \n') + 2;
+    s.setSource(text.slice(0, at) + 'c' + text.slice(at));
+    expect(s.completionTyped('c', at + 1)).toEqual({ open: true, from: at, to: at + 1 });
+    const list = s.completionList();
+    expect(list.open).toBe(true);
+    if (!list.open) return;
+    // A snippet comes expanded, with the first field to select after it is written.
+    const containers = list.items.find((i) => i.label === 'c4:containers');
+    expect(containers?.insert).toMatch(/^app = system "Application" \{\n {4}web = /);
+    expect(containers?.field).toEqual([0, 3]);
+    expect(s.completionCaret(0)).toEqual({ open: false });
+    expect(s.completionList()).toEqual({ open: false });
+    // A key within a word, with the list closed, does nothing.
+    s.setSource(text.slice(0, at) + 'cx' + text.slice(at));
+    expect(s.completionTyped('x', at + 2)).toEqual({ open: false });
   });
 });
 

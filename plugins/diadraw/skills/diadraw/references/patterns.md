@@ -94,7 +94,6 @@ model {
 }
 
 view login of login {
-  include user web api db
   layout sequence
   autonumber
 }

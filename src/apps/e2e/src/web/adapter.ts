@@ -96,6 +96,10 @@ const COMMANDS = [
   'step-up',
   'step-down',
   'remove-step',
+  'click-step',
+  'drag-step',
+  'draw-message',
+  'message-end',
   'views',
   'text-pane',
   'properties-panel',
@@ -284,7 +288,7 @@ class WebSession implements Session {
 
   /**
    * The native status bar's line: the last message since the text last changed, else what the
-   * diagnostics say (`1 error(s), first on line …`), else nothing. The web app shows a message
+   * diagnostics say (`1 error, first on line …`), else nothing. The web app shows a message
    * for 2.5 s and the diagnostics above the canvas, so the session keeps the message (#message).
    */
   async status(): Promise<string> {
@@ -533,6 +537,38 @@ class WebSession implements Session {
           observed: `folds:${markers.map((m) => ` ${m.line}${m.folded ? '*' : ''}`).join('')}\n`,
         };
       }
+      case 'click-step': {
+        const at = await this.#sequencePoint('step', number(1));
+        if (!at) return false;
+        await page.mouse.click(at.x, at.y);
+        return true;
+      }
+      case 'drag-step': {
+        const from = await this.#sequencePoint('step', number(1));
+        const gap = await this.#sequencePoint('lifeline', number(2), '');
+        if (!from || !gap) return false;
+        await this.#drag(from, { x: from.x, y: gap.y });
+        return true;
+      }
+      case 'draw-message': {
+        if (w.length < 4) return false;
+        const from = await this.#sequencePoint('lifeline', number(3), w[1]!);
+        const to = await this.#sequencePoint('lifeline', number(3), w[2]!);
+        if (!from || !to) return false;
+        await this.#drag(from, to);
+        return true;
+      }
+      case 'message-end': {
+        if (w.length < 4 || (w[2] !== 'source' && w[2] !== 'target')) return false;
+        const message = await this.#sequencePoint('step', number(1));
+        if (!message) return false;
+        await page.mouse.click(message.x, message.y);
+        const end = await this.#sequencePoint(w[2], 0);
+        const to = await this.#sequencePoint('lifeline', 0, w[3]!);
+        if (!end || !to) return false;
+        await this.#drag(end, { x: to.x, y: end.y });
+        return true;
+      }
       case 'steps':
         return { ok: true, observed: await this.#steps() };
       case 'add-step':
@@ -714,6 +750,35 @@ class WebSession implements Session {
       const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(ctm);
       return { x: p.x, y: p.y };
     });
+  }
+
+  /**
+   * Where a sequence view's canvas draws a part, on the page: line `n` of the scenario (`step`),
+   * `element`'s lifeline at gap `n` ('' for the first lifeline), or an end of the selected message.
+   */
+  async #sequencePoint(
+    what: 'step' | 'lifeline' | 'source' | 'target',
+    n: number,
+    element = '',
+  ): Promise<Point | undefined> {
+    const p = await this.#page
+      .locator('dd-canvas')
+      .first()
+      .evaluate(
+        (canvas, [what, n, element]) => {
+          type At = { x: number; y: number } | undefined;
+          const c = canvas as unknown as {
+            stepPoint(line: number): At;
+            lifelinePoint(element: string, gap: number): At;
+            messageEnd(end: string): At;
+          };
+          if (what === 'step') return c.stepPoint(n as number) ?? null;
+          if (what === 'lifeline') return c.lifelinePoint(element as string, n as number) ?? null;
+          return c.messageEnd(what as string) ?? null;
+        },
+        [what, n, element] as const,
+      );
+    return p ? this.#toScreen(p.x, p.y) : undefined;
   }
 
   /** Selects an element by clicking it. */

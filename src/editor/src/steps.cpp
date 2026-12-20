@@ -8,6 +8,7 @@
 
 #include "diadraw/base/text.hpp"
 #include "diadraw/dsl/print.hpp"
+#include "diadraw/layout/types.hpp"
 #include "diadraw/model/views.hpp"
 
 namespace dd::editor {
@@ -378,9 +379,17 @@ std::vector<StepRow> scenario_steps(const Model& model, std::string_view id) {
   return rows_of(scenario_lines(model, *scenario));
 }
 
-Result<std::optional<StepChange>> edit_scenario_steps(std::string_view source, const dsl::ParseResult& parsed,
-                                                      std::string_view id, StepEdit edit,
-                                                      std::optional<std::size_t> row, std::string_view text) {
+namespace {
+
+/// A scenario about to be edited: its printed lines, and the text's own lines when they match.
+struct Prepared {
+  const Scenario* scenario = nullptr;
+  dsl::Span decl;
+  std::vector<std::string> lines;
+  std::optional<SourceLines> src;
+};
+
+Result<Prepared> prepare(std::string_view source, const dsl::ParseResult& parsed, std::string_view id) {
   const Scenario* scenario = parsed.model.scenarios.find(id);
   auto declared = parsed.source_map.scenarios.find(id);
   if (!scenario || declared == parsed.source_map.scenarios.end()) return fail("There is no scenario \"", id, "\"");
@@ -389,116 +398,41 @@ Result<std::optional<StepChange>> edit_scenario_steps(std::string_view source, c
   for (const auto& d : parsed.diagnostics)
     if (d.severity == dsl::Severity::Error && d.span.from >= decl.from && d.span.from < decl.to)
       return fail("Fix this scenario's text first: ", d.message);
-  std::vector<std::string> lines = scenario_lines(parsed.model, *scenario);
-  const std::vector<std::size_t> rows = row_lines(lines);
-  if (row && *row >= rows.size()) return fail("There is no step ", std::to_string(*row + 1));
-  if (!row && edit != StepEdit::Insert) return fail("Select a step first");
-  const std::size_t line = row ? rows[*row] : 0;
-  const std::string typed(trim(text));
+  Prepared out;
+  out.scenario = scenario;
+  out.decl = decl;
+  out.lines = scenario_lines(parsed.model, *scenario);
   // The text's own lines, edited in step with the printed ones when the text lays the scenario out
   // as print does; otherwise the declaration is printed afresh, and the update says so.
-  std::optional<SourceLines> src = source_lines(source, declared->second, lines);
+  out.src = source_lines(source, declared->second, out.lines);
+  return out;
+}
 
-  std::size_t selected = 0;     // the line of the row to select afterwards
-  std::size_t placed_from = 0;  // the lines [placed_from, placed_to) take the indentation of
-  std::size_t placed_to = 0;    // their new depth
-  switch (edit) {
-    case StepEdit::Insert: {
-      if (auto problem = text_problem(typed)) return fail(*problem);
-      std::size_t at = row ? line + 1 : lines.size() - 1;
-      if (kind_of_text(typed) == StepRow::Kind::Section && !inside_frame(lines, at))
-        return fail("An else section goes inside a frame: select the frame's row or a step in it");
-      auto added = lines_of_text(typed);
-      lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), added.begin(), added.end());
-      if (src) {
-        std::vector<Slot> slots;
-        for (const auto& a : added) slots.push_back({{}, a + src->cr, {}});
-        // Right below the row: the blank lines under it go under the new lines.
-        std::swap(slots.back().blanks, src->slots[at - 1].blanks);
-        src->slots.insert(src->slots.begin() + static_cast<std::ptrdiff_t>(at), slots.begin(), slots.end());
-      }
-      selected = at;
-      placed_from = at;
-      placed_to = at + added.size();
-      break;
-    }
-    case StepEdit::Replace: {
-      if (auto problem = text_problem(typed)) return fail(*problem);
-      auto current = row_of_line(lines[line]);
-      if (auto problem = kind_problem(current->kind, typed)) return fail(*problem);
-      std::string replaced = lines_of_text(typed).front();
-      if (replaced == lines[line]) return std::optional<StepChange>();
-      lines[line] = replaced;
-      if (src) {
-        auto split = split_source_line(src->slots[line].line);
-        src->slots[line].line = split->indent + replaced + split->tail;
-      }
-      selected = line;
-      break;
-    }
-    case StepEdit::Remove: {
-      std::size_t end = block_end(lines, line);
-      lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(line),
-                  lines.begin() + static_cast<std::ptrdiff_t>(end) + 1);
-      if (src) {
-        // Comments stay: those inside the block go above the line after it.
-        std::vector<std::string> kept;
-        for (std::size_t i = line; i <= end; ++i) {
-          auto& c = src->slots[i].comments;
-          kept.insert(kept.end(), c.begin(), c.end());
-        }
-        // At the indentation of the line they are now above.
-        const std::string to = leading_space(src->slots[end + 1].line);
-        for (auto& c : kept)
-          if (!trim(c).empty()) c = to + std::string(trim(c)) + (c.ends_with('\r') ? "\r" : "");
-        auto& next = src->slots[end + 1].comments;
-        next.insert(next.begin(), kept.begin(), kept.end());
-        src->slots.erase(src->slots.begin() + static_cast<std::ptrdiff_t>(line),
-                         src->slots.begin() + static_cast<std::ptrdiff_t>(end) + 1);
-      }
-      selected = line;
-      break;
-    }
-    case StepEdit::MoveUp:
-    case StepEdit::MoveDown: {
-      if (closes(lines[line])) return fail("A section moves with its frame");
-      std::size_t end = block_end(lines, line);
-      std::size_t at = 0;
-      if (edit == StepEdit::MoveUp) {
-        if (line <= 1) return std::optional<StepChange>();
-        at = line - 1;
-      } else {
-        if (end + 2 >= lines.size()) return std::optional<StepChange>();
-        at = line + 1;  // past the line below, which moves up by the block's length
-      }
-      move_block(lines, line, end, at);
-      if (src) {
-        // The block takes the comments above it along; the blank lines below it stay.
-        auto& kept = src->slots[end].blanks;
-        auto& before = src->slots[line - 1].blanks;
-        before.insert(before.end(), kept.begin(), kept.end());
-        kept.clear();
-        move_block(src->slots, line, end, at);
-      }
-      selected = at;
-      placed_from = at;
-      placed_to = at + (end - line + 1);
-      break;
-    }
-  }
+/// What an edit did to the prepared lines.
+struct Edited {
+  std::size_t selected = 0;     ///< the line of the row to select afterwards
+  std::size_t placed_from = 0;  ///< the lines [placed_from, placed_to) take the indentation of
+  std::size_t placed_to = 0;    ///< their new depth
+  /// For a removal: the row removed, so the row now in its place is selected.
+  std::optional<std::size_t> removed;
+};
 
+/// Reads the edited lines back and makes the change: the text's own lines when they still read
+/// back as the printed ones do, else the declaration printed afresh.
+Result<std::optional<StepChange>> finish(std::string_view source, const dsl::ParseResult& parsed, std::string_view id,
+                                         Prepared& p, const Edited& e) {
   // The printed lines read back: the scenario the edit makes, and the language's errors.
-  auto printed = read_back(source, decl.from, decl.to, join(lines, "\n"), id);
+  auto printed = read_back(source, p.decl.from, p.decl.to, join(p.lines, "\n"), id);
   if (!printed) return printed.error();
   const Scenario& made = *printed->parsed.model.scenarios.find(id);
-  if (made.steps == scenario->steps) return std::optional<StepChange>();
+  if (made.steps == p.scenario->steps) return std::optional<StepChange>();
 
   std::optional<ReadBack> written;
   bool minimal = false;
-  if (src) {
-    auto level = levels(lines);
-    for (std::size_t i = placed_from; i < placed_to; ++i) reindent(src->slots[i], indent_for(*src, level[i]));
-    auto edited = read_back(source, src->from, src->to, join_slots(src->slots), id);
+  if (p.src) {
+    auto level = levels(p.lines);
+    for (std::size_t i = e.placed_from; i < e.placed_to; ++i) reindent(p.src->slots[i], indent_for(*p.src, level[i]));
+    auto edited = read_back(source, p.src->from, p.src->to, join_slots(p.src->slots), id);
     if (edited && edited->parsed.model.scenarios.find(id)->steps == made.steps) {
       written = std::move(*edited);
       minimal = true;
@@ -506,11 +440,11 @@ Result<std::optional<StepChange>> edit_scenario_steps(std::string_view source, c
   }
   if (!written) {
     // Printed afresh at the declaration's indentation, as the patcher prints a scenario.
-    const std::string indent = line_indent_at(source, decl.from);
+    const std::string indent = line_indent_at(source, p.decl.from);
     auto fresh = split_lines(dsl::print_scenario(made, 0, &parsed.model));
     for (std::size_t i = 1; i < fresh.size(); ++i)
       if (!fresh[i].empty()) fresh[i] = indent + fresh[i];
-    auto reprinted = read_back(source, decl.from, decl.to, join(fresh, "\n"), id);
+    auto reprinted = read_back(source, p.decl.from, p.decl.to, join(fresh, "\n"), id);
     if (!reprinted) return reprinted.error();
     written = std::move(*reprinted);
   }
@@ -523,13 +457,288 @@ Result<std::optional<StepChange>> edit_scenario_steps(std::string_view source, c
   change.update.minimal = minimal;
   // The row to select, among the rows of what was made.
   std::vector<std::string> after = scenario_lines(parsed.model, made);
-  if (edit == StepEdit::Remove) {
+  if (e.removed) {
     std::size_t count = row_lines(after).size();
-    if (count > 0) change.row = std::min(*row, count - 1);
-  } else if (after.size() == lines.size()) {
-    change.row = row_at_line(after, selected);
+    if (count > 0) change.row = std::min(*e.removed, count - 1);
+  } else if (after.size() == p.lines.size()) {
+    change.row = row_at_line(after, e.selected);
   }
   return std::optional<StepChange>(std::move(change));
+}
+
+/// Adds `typed`'s lines before printed line `at`.
+Result<Edited> insert_at(Prepared& p, std::size_t at, const std::string& typed) {
+  if (auto problem = text_problem(typed)) return fail(*problem);
+  if (kind_of_text(typed) == StepRow::Kind::Section && !inside_frame(p.lines, at))
+    return fail("An else section goes inside a frame: select the frame's row or a step in it");
+  auto added = lines_of_text(typed);
+  p.lines.insert(p.lines.begin() + static_cast<std::ptrdiff_t>(at), added.begin(), added.end());
+  if (p.src) {
+    std::vector<Slot> slots;
+    for (const auto& a : added) slots.push_back({{}, a + p.src->cr, {}});
+    // Right below the line before: the blank lines under it go under the new lines.
+    std::swap(slots.back().blanks, p.src->slots[at - 1].blanks);
+    p.src->slots.insert(p.src->slots.begin() + static_cast<std::ptrdiff_t>(at), slots.begin(), slots.end());
+  }
+  return Edited{at, at, at + added.size(), std::nullopt};
+}
+
+/// Sets the text of the row on printed line `line`.
+Result<std::optional<Edited>> replace_at(Prepared& p, std::size_t line, const std::string& typed) {
+  if (auto problem = text_problem(typed)) return fail(*problem);
+  auto current = row_of_line(p.lines[line]);
+  if (auto problem = kind_problem(current->kind, typed)) return fail(*problem);
+  std::string replaced = lines_of_text(typed).front();
+  if (replaced == p.lines[line]) return std::optional<Edited>();
+  p.lines[line] = replaced;
+  if (p.src) {
+    auto split = split_source_line(p.src->slots[line].line);
+    p.src->slots[line].line = split->indent + replaced + split->tail;
+  }
+  return std::optional<Edited>(Edited{line, 0, 0, std::nullopt});
+}
+
+/// Moves printed lines [line, end] so that they start at index `at` of what is left without them.
+Edited move_lines(Prepared& p, std::size_t line, std::size_t end, std::size_t at) {
+  const std::size_t was = line;
+  move_block(p.lines, line, end, at);
+  if (p.src) {
+    // The block takes the comments above it along; the blank lines below it stay.
+    auto& kept = p.src->slots[end].blanks;
+    auto& before = p.src->slots[line - 1].blanks;
+    before.insert(before.end(), kept.begin(), kept.end());
+    kept.clear();
+    move_block(p.src->slots, line, end, at);
+  }
+  // The lines it passed change depth when it is a brace or a section, so all of them from where it
+  // was to where it went take their new indentation.
+  const std::size_t count = end - line + 1;
+  return Edited{at, std::min(was, at), std::max(was + count, at + count), std::nullopt};
+}
+
+/// The scenario's lines as layout's SequenceGeometry::lines has them, from its printed lines.
+std::vector<StepLine> step_lines(const std::vector<std::string>& lines) {
+  std::vector<StepLine> out;
+  if (lines.size() < 2) return out;
+  auto level = levels(lines);
+  std::vector<std::size_t> open;  // the heads of the blocks open, by index into `out`
+  std::size_t rows = 0;
+  for (std::size_t i = 1; i + 1 < lines.size(); ++i) {
+    const std::size_t at = out.size();
+    StepLine l;
+    l.depth = level[i] - 1;
+    l.end = at;
+    if (lines[i] == "}") {
+      l.kind = StepLine::Kind::Close;
+      if (!open.empty()) {
+        l.row = out[open.back()].row;
+        out[open.back()].end = at;
+        open.pop_back();
+      }
+    } else if (closes(lines[i])) {
+      l.kind = StepLine::Kind::Section;
+      l.row = rows++;
+    } else {
+      l.kind = opens(lines[i]) ? StepLine::Kind::Open : StepLine::Kind::Step;
+      l.row = rows++;
+      if (opens(lines[i])) open.push_back(at);
+    }
+    out.push_back(l);
+  }
+  return out;
+}
+
+/// The step on row `row` of `items` (rows counted as scenario_steps counts them), counting `row`
+/// down past the rows before it; null when it is a section's row or past the end.
+const SequenceItem* step_at_row(const std::vector<SequenceItem>& items, std::size_t& row) {
+  for (const auto& item : items) {
+    if (row == 0) return &item;
+    --row;
+    if (const auto* f = std::get_if<SequenceFrame>(&item)) {
+      for (std::size_t i = 0; i < f->sections.size(); ++i) {
+        if (i > 0) {
+          if (row == 0) return nullptr;
+          --row;
+        }
+        if (const auto* found = step_at_row(f->sections[i].items, row)) return found;
+      }
+    } else if (const auto* c = std::get_if<SequenceCoregion>(&item)) {
+      if (const auto* found = step_at_row(c->items, row)) return found;
+    }
+  }
+  return nullptr;
+}
+
+/// How a step of scenario `id` names element `element`, as print writes it.
+std::string step_name_in(const Model& model, std::string_view id, const ElementId& element) {
+  const auto dot = id.rfind('.');
+  if (dot == std::string_view::npos || !model.elements.contains(id.substr(0, dot))) return element;
+  return dsl::step_name(model, id.substr(0, dot), element);
+}
+
+}  // namespace
+
+Result<std::optional<StepChange>> edit_scenario_steps(std::string_view source, const dsl::ParseResult& parsed,
+                                                      std::string_view id, StepEdit edit,
+                                                      std::optional<std::size_t> row, std::string_view text) {
+  auto prepared = prepare(source, parsed, id);
+  if (!prepared) return prepared.error();
+  Prepared& p = *prepared;
+  const std::vector<std::size_t> rows = row_lines(p.lines);
+  if (row && *row >= rows.size()) return fail("There is no step ", std::to_string(*row + 1));
+  if (!row && edit != StepEdit::Insert) return fail("Select a step first");
+  const std::size_t line = row ? rows[*row] : 0;
+  const std::string typed(trim(text));
+
+  Edited e;
+  switch (edit) {
+    case StepEdit::Insert: {
+      auto inserted = insert_at(p, row ? line + 1 : p.lines.size() - 1, typed);
+      if (!inserted) return inserted.error();
+      e = *inserted;
+      break;
+    }
+    case StepEdit::Replace: {
+      auto replaced = replace_at(p, line, typed);
+      if (!replaced) return replaced.error();
+      if (!*replaced) return std::optional<StepChange>();
+      e = **replaced;
+      break;
+    }
+    case StepEdit::Remove: {
+      std::size_t end = block_end(p.lines, line);
+      p.lines.erase(p.lines.begin() + static_cast<std::ptrdiff_t>(line),
+                    p.lines.begin() + static_cast<std::ptrdiff_t>(end) + 1);
+      if (p.src) {
+        // Comments stay: those inside the block go above the line after it.
+        std::vector<std::string> kept;
+        for (std::size_t i = line; i <= end; ++i) {
+          auto& c = p.src->slots[i].comments;
+          kept.insert(kept.end(), c.begin(), c.end());
+        }
+        // At the indentation of the line they are now above.
+        const std::string to = leading_space(p.src->slots[end + 1].line);
+        for (auto& c : kept)
+          if (!trim(c).empty()) c = to + std::string(trim(c)) + (c.ends_with('\r') ? "\r" : "");
+        auto& next = p.src->slots[end + 1].comments;
+        next.insert(next.begin(), kept.begin(), kept.end());
+        p.src->slots.erase(p.src->slots.begin() + static_cast<std::ptrdiff_t>(line),
+                           p.src->slots.begin() + static_cast<std::ptrdiff_t>(end) + 1);
+      }
+      e = Edited{line, 0, 0, *row};
+      break;
+    }
+    case StepEdit::MoveUp:
+    case StepEdit::MoveDown: {
+      if (closes(p.lines[line])) return fail("A section moves with its frame");
+      std::size_t end = block_end(p.lines, line);
+      std::size_t at = 0;
+      if (edit == StepEdit::MoveUp) {
+        if (line <= 1) return std::optional<StepChange>();
+        at = line - 1;
+      } else {
+        if (end + 2 >= p.lines.size()) return std::optional<StepChange>();
+        at = line + 1;  // past the line below, which moves up by the block's length
+      }
+      e = move_lines(p, line, end, at);
+      // Only the block changes depth: the line it passed keeps its own.
+      e.placed_from = at;
+      e.placed_to = at + (end - line + 1);
+      break;
+    }
+  }
+  return finish(source, parsed, id, p, e);
+}
+
+Result<std::optional<StepChange>> move_scenario_line(std::string_view source, const dsl::ParseResult& parsed,
+                                                     std::string_view id, std::size_t line, std::size_t gap) {
+  auto prepared = prepare(source, parsed, id);
+  if (!prepared) return prepared.error();
+  Prepared& p = *prepared;
+  const std::vector<StepLine> lines = step_lines(p.lines);
+  if (line >= lines.size()) return fail("There is no such line in the scenario");
+  if (gap > lines.size()) return fail("There is no such place in the scenario");
+  if (gap == line) return std::optional<StepChange>();
+  const std::size_t end = lines[line].kind == StepLine::Kind::Open ? lines[line].end : line;
+  if (gap == end + 1) return std::optional<StepChange>();
+  if (!can_move_step_line(lines, line, gap)) {
+    switch (lines[line].kind) {
+      case StepLine::Kind::Section: return fail("A section's line moves only among its frame's steps");
+      case StepLine::Kind::Close: return fail("A frame's end moves only past steps at its own depth");
+      default: return fail("A frame cannot go inside itself");
+    }
+  }
+  // Printed lines are one on from step lines (the scenario's head comes first).
+  const std::size_t from = line + 1, to = end + 1;
+  const std::size_t at = gap + 1 > to ? gap + 1 - (to - from + 1) : gap + 1;
+  Edited e = move_lines(p, from, to, at);
+  // A brace selects its block's head, which stays where it was.
+  if (lines[line].kind == StepLine::Kind::Close)
+    for (std::size_t i = 0; i < line; ++i)
+      if (lines[i].kind == StepLine::Kind::Open && lines[i].end == line) e.selected = i + 1;
+  return finish(source, parsed, id, p, e);
+}
+
+Result<std::optional<StepChange>> insert_scenario_step(std::string_view source, const dsl::ParseResult& parsed,
+                                                       std::string_view id, std::size_t gap, std::string_view text) {
+  auto prepared = prepare(source, parsed, id);
+  if (!prepared) return prepared.error();
+  Prepared& p = *prepared;
+  if (gap + 2 > p.lines.size()) return fail("There is no such place in the scenario");
+  auto inserted = insert_at(p, gap + 1, std::string(trim(text)));
+  if (!inserted) return inserted.error();
+  return finish(source, parsed, id, p, *inserted);
+}
+
+Result<std::optional<StepChange>> reconnect_scenario_message(std::string_view source, const dsl::ParseResult& parsed,
+                                                             std::string_view id, std::size_t row, bool source_end,
+                                                             const ElementId& element) {
+  auto prepared = prepare(source, parsed, id);
+  if (!prepared) return prepared.error();
+  Prepared& p = *prepared;
+  std::size_t left = row;
+  const auto* item = step_at_row(p.scenario->steps, left);
+  const auto* message = item ? std::get_if<SequenceMessage>(item) : nullptr;
+  if (!message) return fail("Step ", std::to_string(row + 1), " is not a message");
+  if (!parsed.model.elements.contains(element)) return fail("There is no element \"", element, "\"");
+  SequenceMessage changed = *message;
+  if (source_end) {
+    changed.from = element;
+    changed.from_end = MessageEnd::Lifeline;
+  } else {
+    changed.to = element;
+    changed.to_end = MessageEnd::Lifeline;
+  }
+  if (changed == *message) return std::optional<StepChange>();
+  std::vector<std::string> out;
+  dsl::print_sequence({SequenceItem(changed)}, 0, out,
+                      [&](const std::string& e) { return step_name_in(parsed.model, id, e); });
+  const std::vector<std::size_t> rows = row_lines(p.lines);
+  if (row >= rows.size() || out.size() != 1) return fail("Step ", std::to_string(row + 1), " is not a message");
+  auto replaced = replace_at(p, rows[row], std::string(trim(out.front())));
+  if (!replaced) return replaced.error();
+  if (!*replaced) return std::optional<StepChange>();
+  return finish(source, parsed, id, p, **replaced);
+}
+
+Result<std::optional<StepChange>> edit_scenario_on_canvas(std::string_view source, const dsl::ParseResult& parsed,
+                                                          std::string_view id, const StepGesture& gesture) {
+  switch (gesture.kind) {
+    case StepGesture::Kind::Move: return move_scenario_line(source, parsed, id, gesture.line, gesture.gap);
+    case StepGesture::Kind::Add:
+      if (!parsed.model.elements.contains(gesture.from) || !parsed.model.elements.contains(gesture.to))
+        return fail("A message goes from one lifeline to another");
+      return insert_scenario_step(source, parsed, id, gesture.gap,
+                                  message_step(parsed.model, id, gesture.from, gesture.to));
+    case StepGesture::Kind::Reconnect:
+      return reconnect_scenario_message(source, parsed, id, gesture.row, gesture.source_end, gesture.to);
+    case StepGesture::Kind::Remove: return edit_scenario_steps(source, parsed, id, StepEdit::Remove, gesture.row);
+  }
+  return std::optional<StepChange>();
+}
+
+std::string message_step(const Model& model, std::string_view id, const ElementId& from, const ElementId& to) {
+  return step_name_in(model, id, from) + " -> " + step_name_in(model, id, to) + " \"message\"";
 }
 
 std::vector<StepTemplate> step_templates(const Model& model, std::string_view id) {

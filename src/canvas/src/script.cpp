@@ -1,5 +1,6 @@
 #include "diadraw/canvas/script.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <memory>
@@ -7,6 +8,7 @@
 #include <system_error>
 
 #include "diadraw/base/text.hpp"
+#include "diadraw/complete/completer.hpp"
 
 namespace dd::canvas {
 
@@ -321,6 +323,49 @@ bool ScriptRun::Run::perform() {
     if (const std::string error = shell_.step_error(); !error.empty()) log_ << "  error: " << error << "\n";
     return true;
   }
+  if (cmd == "click-step" && n > 1) {
+    // click-step <line>: clicks where line <line> of the scenario is drawn (from 0, as the canvas
+    // counts the scenario's lines: steps, frame heads, sections and closing braces)
+    const auto line = whole(w[1]);
+    auto p = line && *line >= 0 ? shell_.step_point(static_cast<std::size_t>(*line)) : std::nullopt;
+    if (p) click(*p);
+    return p.has_value();
+  }
+  if (cmd == "drag-step" && n > 2) {
+    // drag-step <line> <gap>: drags line <line> straight up or down to the height of gap <gap>
+    // (the place before line <gap>)
+    const auto line = whole(w[1]);
+    const auto gap = whole(w[2]);
+    if (!line || !gap || *line < 0 || *gap < 0) return false;
+    auto a = shell_.step_point(static_cast<std::size_t>(*line));
+    if (!a) return false;
+    // The first lifeline gives the gap's height.
+    auto b = shell_.lifeline_point("", static_cast<std::size_t>(*gap));
+    if (b) drag(*a, {a->x, b->y});
+    return b.has_value();
+  }
+  if (cmd == "draw-message" && n > 3) {
+    // draw-message <from> <to> <gap>: drags from one lifeline to another at the height of gap <gap>
+    const auto gap = whole(w[3]);
+    if (!gap || *gap < 0) return false;
+    auto a = shell_.lifeline_point(w[1], static_cast<std::size_t>(*gap));
+    auto b = shell_.lifeline_point(w[2], static_cast<std::size_t>(*gap));
+    if (a && b) drag(*a, *b);
+    return a && b;
+  }
+  if (cmd == "message-end" && n > 3) {
+    // message-end <line> source|target <element>: clicks the message on line <line> and drags that
+    // end onto <element>'s lifeline
+    if (w[2] != "source" && w[2] != "target") return false;
+    const auto line = whole(w[1]);
+    auto p = line && *line >= 0 ? shell_.step_point(static_cast<std::size_t>(*line)) : std::nullopt;
+    if (!p) return false;
+    click(*p);
+    auto a = shell_.end_point(w[2] == "source" ? editor::End::Source : editor::End::Target);
+    auto b = shell_.lifeline_point(w[3], 0);
+    if (a && b) drag(*a, {b->x, a->y});
+    return a && b;
+  }
   if (cmd == "add-step" && n > 1) return shell_.add_step(rest(1));
   if ((cmd == "select-step" || cmd == "edit-step") && n > (cmd == "edit-step" ? 2U : 1U)) {
     // select-step <n>: clicks row n (1-based); edit-step <n> <text…>: types into it and presses Enter
@@ -370,6 +415,37 @@ bool ScriptRun::Run::perform() {
     // type <text…>: appends a line at the end of the text, as typing would
     return shell_.type_line(rest(1));
   }
+  if (cmd == "keys" && n > 1) {
+    // keys <text…>: typed at the caret key by key; `\s` is a space (the line's words are
+    // joined by one, and a space at either end would be lost), `\n` a line break, typed as
+    // it is (Enter would indent the new line as each editor does), and `\\` a backslash
+    const std::string written = rest(1);
+    std::string text;
+    text.reserve(written.size());
+    for (std::size_t at = 0; at < written.size(); ++at) {
+      const char next = at + 1 < written.size() ? written[at + 1] : '\0';
+      if (written[at] != '\\' || (next != 's' && next != 'n' && next != '\\')) {
+        text += written[at];
+        continue;
+      }
+      text += next == 's' ? ' ' : next == 'n' ? '\n' : '\\';
+      ++at;
+    }
+    return shell_.type_keys(text);
+  }
+  if (cmd == "text-key" && n > 1) return shell_.press_text_key(w[1]);
+  if (cmd == "completions") {
+    // completions: the list's first labels, the selected one starred, and how many more
+    constexpr std::size_t kShown = 8;
+    const CompletionList list = shell_.completions();
+    log_ << "completions:";
+    for (std::size_t i = 0; i < std::min(list.labels.size(), kShown); ++i)
+      log_ << ' ' << list.labels[i] << (i == list.selected ? "*" : "");
+    if (list.labels.size() > kShown) log_ << " +" << list.labels.size() - kShown;
+    if (list.labels.empty()) log_ << " none";
+    log_ << "\n";
+    return true;
+  }
   if (cmd == "caret" && n > 2) {
     // caret <line> <column>: both from 1
     const auto line = whole(w[1]);
@@ -385,6 +461,15 @@ ScriptRun::ScriptRun(ScriptShell& shell) : run_(std::make_unique<Run>(shell)) {}
 ScriptRun::~ScriptRun() = default;
 void ScriptRun::step(std::string_view line) { run_->step(line); }
 std::string ScriptRun::finish() { return run_->finish(); }
+
+CompletionList completion_list(const complete::Completer& completer) {
+  CompletionList out;
+  if (!completer.is_open()) return out;
+  out.labels.reserve(completer.items().size());
+  for (const auto& item : completer.items()) out.labels.push_back(item.label);
+  out.selected = completer.selected();
+  return out;
+}
 
 std::vector<std::string> script_words(std::string_view line) {
   std::vector<std::string> words;

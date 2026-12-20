@@ -27,11 +27,23 @@
 // bend point lands on one. Option/Alt drops still go by the neighbours; turns keep their 15° steps.
 // Holding Shift while dragging a corner keeps the node's proportions; that resize ignores the grid.
 //
+// In a sequence view the scenario's steps are edited on the diagram (their text is the steps
+// panel's, see editor::edit_scenario_on_canvas). A click on a step (a message, a note, a frame's
+// tag, an activation's end, …) selects it, reported as its steps panel row; Delete removes it.
+// Dragging it up or down moves it, with a frame or coregion all its steps, to the gap the line
+// marks; dragging a frame's or coregion's bottom edge takes in the steps below it or lets go of
+// its last ones, a section's separator moves steps between sections, and an activation's top or
+// bottom end moves its `activate` or `deactivate`. A selected message has handles on its ends:
+// dropped on another lifeline, that end goes there. Dragging from one lifeline to another adds a
+// message there, and dragging a participant's head sideways puts its lifeline where it is let go
+// (an `order` of them all, through `dropped`).
+//
 // A shell forwards pointer and key events in view coordinates (pixels, y down, origin at the
 // canvas's top-left), paints `list()` and then `overlay()` with its own painter, and turns the
 // callbacks into core calls. Inline editing is the shell's (a native text field): `press` returns
 // what to edit and where, and `commit_edit` reports the result.
 
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <optional>
@@ -80,6 +92,10 @@ struct Callbacks {
   std::function<void(const std::string& relationship, const std::vector<Point>& points)> rerouted;
   /// The hint a drop would write, for the preview while dragging.
   std::function<std::optional<LayoutHint>(const std::string& element, const Box& box, bool freeform)> preview_drop;
+  /// Sequence views: a step selected on the canvas (its steps panel row), or none.
+  std::function<void(std::optional<std::size_t> row)> step_selected;
+  /// Sequence views: an edit of the scenario's steps made on the canvas.
+  std::function<void(const editor::StepGesture& gesture)> stepped;
   std::function<std::string(const std::string& element)> name_of;
   std::function<std::string(const std::string& relationship)> label_of;
 };
@@ -96,6 +112,29 @@ struct Edit {
   [[nodiscard]] bool multiline() const { return !relationship; }
 };
 
+/// Something on the canvas that the accessibility API shows as a child of the canvas, so that a
+/// screen reader can name it and the end-to-end tests can find where to press: each element and
+/// line drawn, then the selection's handles. Each shell wraps these in its toolkit's accessible
+/// type and gives each its automation id (`item.<id>`, `connect-handle`, `corner.<n>`,
+/// `source-end`, `target-end`, `rotate-handle`).
+struct AccessibleItem {
+  enum class Kind { Element, Line, ConnectHandle, Corner, SourceEnd, TargetEnd, RotateHandle };
+  Kind kind = Kind::Element;
+  /// The element's or the line's id; empty for a handle.
+  std::string id;
+  /// A corner's number, from 0 at the top left clockwise (as `resize_points`); 0 otherwise.
+  std::size_t corner = 0;
+  /// The element's name or the line's label, else its id; empty for a handle, which the shell names.
+  std::string name;
+  /// Where it is, in view coordinates. A press in the middle takes it, as the scripted gestures
+  /// press: an element's middle (`center_of`; the box is the turned box's bounds), a line's
+  /// `label_point` (a small square there, not the whole route), a handle's middle.
+  Box bounds;
+  bool selected = false;
+
+  bool operator==(const AccessibleItem&) const = default;
+};
+
 class Canvas {
  public:
   Callbacks callbacks;
@@ -107,8 +146,15 @@ class Canvas {
   /// under the grid.
   [[nodiscard]] const std::optional<draw::DisplayList>& list() const { return bare_ ? bare_ : list_; }
 
+  static constexpr double kMinZoom = 0.1;  ///< the least zoom, 10%
+  static constexpr double kMaxZoom = 8;    ///< the most zoom, 800%
+
   [[nodiscard]] double zoom() const { return zoom_; }
   void set_zoom(double zoom);
+  /// View › Zoom to Fit: the zoom at which the whole drawing fits, with a view pixel to spare, in
+  /// a scroll view of `width` × `height` view pixels, kept between the least and the most zoom;
+  /// the current zoom when nothing is drawn or there is no room.
+  [[nodiscard]] double fit_zoom(double width, double height) const;
   /// The drawing's size in view pixels at the current zoom (0 × 0 when empty).
   [[nodiscard]] double width() const;
   [[nodiscard]] double height() const;
@@ -126,11 +172,19 @@ class Canvas {
   [[nodiscard]] const editor::Selection& selection() const { return selection_; }
   /// Sets the selection without reporting it (the host already knows).
   void set_selection(editor::Selection selection) { selection_ = std::move(selection); }
+  /// Sequence views: the step selected on the canvas, as its steps panel row.
+  [[nodiscard]] std::optional<std::size_t> selected_step() const { return step_; }
+  /// Selects a step (the steps panel's row) without reporting it through `step_selected`. In a
+  /// sequence view it takes the place of any element or relationship selected, and reports that
+  /// cleared selection through `selected`; in any other view no step is selected. Nothing selects
+  /// no step.
+  void set_selected_step(std::optional<std::size_t> row);
 
   /// How the shell reports a double-click. By default (AppKit) each physical press is one `press`
   /// carrying its click count. Toolkits whose double-click event comes on top of the second
-  /// press's own single `press` (gtkmm, WinUI) set this, so the canvas knows which press began
-  /// the double-click.
+  /// press's own single `press` (WinUI) set this, so the canvas knows which press began the
+  /// double-click; gtkmm sends that press only sometimes, so the GTK shell sets it at each
+  /// double-click from whether a press came since the last release.
   void set_double_click_repeats_press(bool repeats) { double_click_repeats_press_ = repeats; }
 
   // Events, in view coordinates. Each returns true when the canvas must be repainted.
@@ -185,12 +239,30 @@ class Canvas {
   /// Bend handles of the one selected relationship in a fixed view (view coordinates): its bend
   /// points, then the middle of each segment, where dragging adds a bend point.
   [[nodiscard]] std::vector<draw::Point> bend_points() const;
+  /// Sequence views: a point where line `line` of the scenario (SequenceGeometry::lines) is drawn
+  /// that picks it, in view coordinates; nothing when it is not drawn.
+  [[nodiscard]] std::optional<draw::Point> step_point(std::size_t line) const;
+  /// Sequence views: the point on `element`'s lifeline (with an empty `element`, the first
+  /// lifeline's) at the height of gap `gap`, in view coordinates.
+  [[nodiscard]] std::optional<draw::Point> lifeline_point(const std::string& element, std::size_t gap) const;
+  /// Sequence views: the step line a click at `user` picks (the smallest part drawn there).
+  [[nodiscard]] std::optional<std::size_t> step_at(draw::Point user) const;
+  /// Sequence views: the lifeline at `user` (on its line or its head), the nearest one.
+  [[nodiscard]] std::optional<std::string> lifeline_at(draw::Point user) const;
+  /// The elements and lines drawn, in the view's order, then the handles of the selection: what
+  /// the accessibility API shows on the canvas (see AccessibleItem). Empty when nothing is shown.
+  [[nodiscard]] std::vector<AccessibleItem> accessible_items() const;
   /// What a click at `user` is on: a node or a line, at most one of them. Leaf nodes win over
   /// lines, and lines over the containers they cross.
   [[nodiscard]] std::pair<std::optional<std::string>, std::optional<std::string>> hit(draw::Point user) const;
 
  private:
-  enum class GestureKind { Idle, Press, Move, Connect, Resize, Rotate, Bend, Reconnect, Band };
+  enum class GestureKind {
+    Idle, Press, Move, Connect, Resize, Rotate, Bend, Reconnect, Band,
+    StepMove,  ///< a step's line dragged up or down (`line`); `gap` where it would go
+    StepAdd,   ///< a message drawn from lifeline `id` at gap `gap`; `target` the lifeline it would go to
+    StepEnd,   ///< an end (`end`) of the message on line `line` dragged; `target` the lifeline it would go to
+  };
   struct Gesture {
     GestureKind kind = GestureKind::Idle;
     std::string id;
@@ -209,8 +281,23 @@ class Canvas {
     /// that node alone (a drag moves them all).
     bool narrow = false;
     bool keep_aspect = false;  ///< Resize: Shift is held, so the width and height scale together
-    editor::End end = editor::End::Target;  ///< the end a Reconnect moves
+    editor::End end = editor::End::Target;  ///< the end a Reconnect or StepEnd moves
+    std::size_t line = 0;                    ///< StepMove, StepEnd: the scenario's line
+    std::optional<std::size_t> gap = std::nullopt;  ///< StepMove, StepAdd: where it would go
+    std::vector<bool> movable = {};  ///< StepMove: the gaps the line can go to (movable_step_gaps)
   };
+
+  [[nodiscard]] const SequenceGeometry* sequence() const;
+  /// The selected step's message: its index in SequenceGeometry::messages and its line.
+  [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> selected_message() const;
+  /// The handle on an end of the selected message.
+  [[nodiscard]] std::optional<Box> message_end_box(editor::End end) const;
+  /// The gap nearest `y` that the dragged line (`gesture_.line`) can move to, by `gesture_.movable`,
+  /// or nothing when the nearest is where it is.
+  [[nodiscard]] std::optional<std::size_t> move_gap(double y) const;
+  /// The gap nearest `y`.
+  [[nodiscard]] std::optional<std::size_t> nearest_gap(double y) const;
+  void pick_step(std::optional<std::size_t> row);
 
   void select(editor::Selection selection);
   /// The route a line is drawn by: its own, or for a line drawn as connectors the short line at
@@ -269,10 +356,14 @@ class Canvas {
   std::map<std::string, std::string, std::less<>> port_owner_;
   bool fixed_ = false;
   bool sequence_ = false;
+  /// Sequence views: the selected step, as its steps panel row.
+  std::optional<std::size_t> step_;
   /// Relationships of the view, lines drawn as connectors among them, with their ends; implied
   /// ones are left out (they are not in the text). Only those with a route of their own can be
   /// reconnected.
   std::map<std::string, std::pair<std::string, std::string>, std::less<>> ends_;
+  /// The keys of `ends_` in the view's order.
+  std::vector<std::string> lines_;
   editor::Selection selection_;
   Gesture gesture_;
   /// The node and resize handle the last single press took (none when it took none), and the one

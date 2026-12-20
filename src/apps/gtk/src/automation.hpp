@@ -13,8 +13,9 @@ namespace dd::gtk {
 
 /// Names the widget `id` (as GTK Inspector shows it) and makes `id` its buildable id, which GTK
 /// 4.22 and later show to AT-SPI as the widget's accessible id; older GTK shows no accessible id
-/// at all. GtkBuilder is the only caller of gtk_buildable_set_buildable_id, so this calls the
-/// widget's own set_id, which the public GtkBuildableIface declares for that purpose.
+/// at all, so the end-to-end runs use an image with GTK 4.22 (src/apps/e2e/gtk/Dockerfile).
+/// GtkBuilder is the only caller of gtk_buildable_set_buildable_id, so this calls the widget's
+/// own set_id, which the public GtkBuildableIface declares for that purpose.
 inline void set_automation_id(Gtk::Widget& widget, std::string_view id) {
   const std::string text(id);
   widget.set_name(text);

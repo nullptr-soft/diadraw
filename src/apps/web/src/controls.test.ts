@@ -194,7 +194,7 @@ describe('<dd-style-blocks>', () => {
     expect(changes).toEqual(['component: fill=#fff', 'component: fill=#fff;strokeWidth=2']);
   });
 
-  it('keeps a block just added until it has a selector, and removes a block', async () => {
+  it('keeps a block just added while the value is its own, and removes a block', async () => {
     const { el, changes } = await make<StyleBlocksControl>(
       'dd-style-blocks',
       'container: fill=#fff',
@@ -202,13 +202,41 @@ describe('<dd-style-blocks>', () => {
     el.querySelector<HTMLButtonElement>('.dd-add-block')!.click();
     await el.updateComplete;
     (document.activeElement as HTMLElement | null)?.blur();
-    el.value = 'node: fill=#000';
+    el.value = 'container: fill=#fff';
     await el.updateComplete;
     expect(selectors(el)).toEqual(['container', '']);
     el.querySelector<HTMLButtonElement>('.dd-remove')!.click();
     await el.updateComplete;
     expect(selectors(el)).toEqual(['']);
     expect(changes).toEqual(['']);
+    // Text from elsewhere (an undo) replaces a block being added.
+    el.value = 'node: fill=#000';
+    await el.updateComplete;
+    expect(selectors(el)).toEqual(['node']);
+  });
+
+  it('writes a block just added once it has a selector and a key, not before', async () => {
+    const { el, changes } = await make<StyleBlocksControl>(
+      'dd-style-blocks',
+      'container: fill=#fff',
+    );
+    el.querySelector<HTMLButtonElement>('.dd-add-block')!.click();
+    await el.updateComplete;
+    type(el.querySelectorAll<HTMLInputElement>('.dd-selector')[1]!, 'relationship');
+    await el.updateComplete;
+    expect(changes).toEqual([]);
+    // Another block's change leaves it in place, still unwritten.
+    type(el.querySelectorAll<HTMLInputElement>('.dd-selector')[0]!, 'component');
+    el.value = 'component: fill=#fff';
+    await el.updateComplete;
+    expect(selectors(el)).toEqual(['component', 'relationship']);
+    const editor = el.querySelector<StyleEditor>('dd-style-editor')!;
+    await editor.updateComplete;
+    type(editor.querySelector<HTMLInputElement>('[data-key="strokeWidth"]')!, '2');
+    expect(changes).toEqual([
+      'component: fill=#fff',
+      'component: fill=#fff\nrelationship: strokeWidth=2',
+    ]);
   });
 
   it('suggests the selectors it is given', async () => {

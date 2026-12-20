@@ -3,10 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
-#include <regex>
 #include <set>
 
 #include "bpmn_model.hpp"
+#include "diadraw/base/js_regex.hpp"
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/library/builtin.hpp"
@@ -48,6 +48,14 @@ struct LinkedMap {
     return it == index.end() ? nullptr : &items[it->second].second;
   }
   [[nodiscard]] bool has(std::string_view key) const { return index.find(key) != index.end(); }
+};
+
+/// A participant band of a choreography activity's shape: which participant, and where
+/// (`top_initiating`, `bottom_non_initiating`, `middle_…`), top to bottom.
+struct Band {
+  std::string participant;
+  std::string kind;
+  double y = 0;
 };
 
 struct Plane {
@@ -112,23 +120,12 @@ bool is_non_visual(std::string_view t) {
   return kNonVisual.count(t) > 0;
 }
 
-bool ends_with(std::string_view s, std::string_view suffix) {
-  return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;
-}
-
-double round2(double v) { return js_round(v * 100) / 100; }
-
 }  // namespace
 
 ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
   ModelBuilder b;
   const bool keep = options.keep_geometry;
-  std::vector<std::pair<std::string, double>> stats{{"elements", 0}, {"relationships", 0}, {"views", 0}, {"planes", 0}};
-  auto stat = [&](const std::string& key) -> double& {
-    for (auto& [k, v] : stats)
-      if (k == key) return v;
-    return stats.emplace_back(key, 0).second;
-  };
+  ImportStats stats{{{"elements", 0}, {"relationships", 0}, {"views", 0}, {"planes", 0}}};
 
   auto doc = parse_xml(xml);
   const XmlNode* definitions = nullptr;
@@ -140,16 +137,21 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
   if (!definitions) {
     b.drop("Not a BPMN 2.0 file: no <definitions>", std::nullopt, "definitions");
     ImportResult r = b.result();
-    r.report.stats = stats;
+    r.report.stats = std::move(stats.counts);
     return r;
   }
   b.use_library("bpmn", "^1", "bpmn");
 
   // Every element by id (the last one wins).
   std::map<std::string, const XmlNode*, std::less<>> by_id;
+  // And the element each property is a child of.
+  std::map<const XmlNode*, const XmlNode*> parent_node;
   auto index = [&](auto& self, const XmlNode& n) -> void {
     if (const std::string* id = n.attr("id"); id && !id->empty()) by_id[*id] = &n;
-    for (const auto& c : n.children) self(self, *c);
+    for (const auto& c : n.children) {
+      if (local(c->name) == "property") parent_node[c.get()] = &n;
+      self(self, *c);
+    }
   };
   index(index, *definitions);
   auto lookup = [&](std::string_view id) -> const XmlNode* {
@@ -163,15 +165,32 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
   // ---------------------------------------------------------------- diagram interchange
   std::vector<Plane> planes;
   LinkedMap<DiShape> di_shapes;
+  // Participant bands, by the choreography activity whose shape they are drawn on. A band's shape
+  // names the participant, not the activity: it is a part of the activity's drawing, not a pool.
+  std::map<std::string, std::vector<Band>, std::less<>> bands_of;
   for (const XmlNode* diagram : kids(*definitions, "BPMNDiagram")) {
     for (const XmlNode* plane : kids(*diagram, "BPMNPlane")) {
       Plane p;
       std::string dn = attr_or(*diagram, "name"), pe = attr_or(*plane, "bpmnElement"), di = attr_or(*diagram, "id");
       p.name = !dn.empty() ? dn : !pe.empty() ? pe : !di.empty() ? di : "diagram";
+      // The element each shape of the plane draws, by the shape's id, for the bands that name it.
+      std::map<std::string, std::string, std::less<>> drawn_by;
+      for (const XmlNode* s : kids(*plane, "BPMNShape"))
+        if (std::string sid = attr_or(*s, "id"); !sid.empty()) drawn_by[sid] = attr_or(*s, "bpmnElement");
       for (const XmlNode* s : kids(*plane, "BPMNShape")) {
         const XmlNode* bounds = kid(*s, "Bounds");
         std::string ref = attr_or(*s, "bpmnElement");
         if (!bounds || ref.empty()) continue;
+        if (const std::string* on = s->attr("choreographyActivityShape")) {
+          // A participant's first band is the one that orders the facts: another diagram drawing the
+          // activity draws the same participants.
+          if (auto activity = drawn_by.find(*on); activity != drawn_by.end() && !activity->second.empty()) {
+            auto& bands = bands_of[activity->second];
+            if (std::ranges::find(bands, ref, &Band::participant) == bands.end())
+              bands.push_back({ref, attr_or(*s, "participantBandKind"), number_or_zero(bounds->attr("y"))});
+          }
+          continue;
+        }
         DiShape shape;
         shape.bounds = {number_or_zero(bounds->attr("x")), number_or_zero(bounds->attr("y")),
                         number_or_zero(bounds->attr("width")), number_or_zero(bounds->attr("height"))};
@@ -192,7 +211,7 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
       planes.push_back(std::move(p));
     }
   }
-  stat("planes") = static_cast<double>(planes.size());
+  stats["planes"] = static_cast<double>(planes.size());
   auto di_of = [&](const XmlNode& n) { return di_shapes.get(attr_or(n, "id")); };
 
   // ---------------------------------------------------------------- elements
@@ -236,10 +255,17 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
     for (const auto& [k, _] : props)
       if (k.rfind("bpmn.attr.", 0) == 0 && k.find(':') != std::string::npos) add_prefix(k.substr(10, k.find(':') - 10));
     if (const std::string* ext_text = props.find("bpmn.extensions")) {
-      static const std::regex kPrefix("<\\/?([\\w.-]+):");
-      for (auto it = std::sregex_iterator(ext_text->begin(), ext_text->end(), kPrefix); it != std::sregex_iterator();
-           ++it)
-        add_prefix((*it)[1].str());
+      static const js::Regex kPrefix("<\\/?([\\w.-]+):");
+      // Every match starts at '<': try only there instead of running the matcher at every byte.
+      const std::string_view text = *ext_text;
+      for (std::size_t at = text.find('<'); at != std::string_view::npos; at = text.find('<', at)) {
+        if (auto m = kPrefix.match_at(text, at)) {
+          add_prefix(m->str(1));
+          at = m->end();  // where match_all would resume: a match is never empty
+        } else {
+          ++at;
+        }
+      }
     }
     for (const auto& prefix : prefixes) {
       auto it = namespaces.find(prefix);
@@ -325,13 +351,43 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
       // Participants are pools; one the diagram does not draw cannot be named, so it is reported.
       std::vector<std::string> refs;
       for (const XmlNode* r : kids(n, "participantRef")) refs.push_back(trimmed(text_of(r)));
+      // Its bands say which participant is drawn where: the library draws the first party at the
+      // top and the second at the bottom, so the top band's comes first, the bottom band's second
+      // and the middle bands' after them, top to bottom. Participants without a band follow.
+      std::string band_initiator;
+      if (auto found = bands_of.find(attr_or(n, "id")); found != bands_of.end()) {
+        auto rank = [](const Band& band) {
+          return band.kind.starts_with("top") ? 0 : band.kind.starts_with("bottom") ? 1 : 2;
+        };
+        std::vector<Band> bands = found->second;
+        std::ranges::stable_sort(bands, [&](const Band& a, const Band& c) {
+          return rank(a) != rank(c) ? rank(a) < rank(c) : a.y < c.y;
+        });
+        std::vector<std::string> ordered;
+        for (const Band& band : bands) {
+          if (std::ranges::find(refs, band.participant) == refs.end()) {
+            b.drop("<" + std::string(type) + " id=\"" + attr_or(n, "id") + "\"> has a band for " +
+                       band.participant + ", which is not one of its participants",
+                   std::nullopt, "participantBandKind");
+            continue;
+          }
+          ordered.push_back(band.participant);
+          if (band_initiator.empty() && band.kind.ends_with("_initiating") && !band.kind.ends_with("non_initiating"))
+            band_initiator = band.participant;
+        }
+        for (const auto& ref : refs)
+          if (std::ranges::find(ordered, ref) == ordered.end()) ordered.push_back(ref);
+        refs = std::move(ordered);
+      }
       if (auto fact = element_fact("party", refs)) facts.push_back(std::move(*fact));
       for (const auto& ref : refs)
         if (!b.has(ref))
           b.drop("<" + std::string(type) + " id=\"" + attr_or(n, "id") + "\"> names participant " + ref +
                      ", which is not drawn",
                  std::nullopt, "participantRef");
+      // The initiating band says it when the activity does not.
       std::string initiator = attr_or(n, "initiatingParticipantRef");
+      if (initiator.empty()) initiator = band_initiator;
       if (auto fact = element_fact("initiator", {initiator})) facts.push_back(std::move(*fact));
       else if (!initiator.empty())
         b.drop("<" + std::string(type) + " id=\"" + attr_or(n, "id") + "\"> is initiated by " + initiator +
@@ -440,8 +496,8 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
     describe(n, defs, *init.properties);
     init.facts = facts_of(n, type, *kind, defs);
     b.add_element(id, std::move(init));
-    ++stat("elements");
-    ++stat("type:" + type);
+    ++stats["elements"];
+    ++stats["type:" + type];
     return id;
   };
 
@@ -487,7 +543,7 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
     for (const auto& child : container.children) {
       const XmlNode& n = *child;
       std::string type(local(n.name));
-      if (is_non_visual(type) || is_flow(type) || ends_with(type, "EventDefinition")) continue;
+      if (is_non_visual(type) || is_flow(type) || type.ends_with("EventDefinition")) continue;
       if (type == "boundaryEvent") {
         later.push_back(&n);
         continue;
@@ -534,6 +590,8 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
 
   Nodes processes = kids(*definitions, "process");
   std::set<std::string, std::less<>> used;
+  // The pool each process drawn as one is in.
+  std::map<const XmlNode*, std::string> pool_of_process;
   Nodes collaborations = kids(*definitions, "collaboration");
   for (const XmlNode* c : kids(*definitions, "choreography")) collaborations.push_back(c);
   for (const XmlNode* c : kids(*definitions, "globalConversation")) collaborations.push_back(c);
@@ -544,6 +602,7 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
       const XmlNode* process = lookup(attr_or(*participant, "processRef"));
       if (process && local(process->name) == "process" && !used.count(attr_or(*process, "id"))) {
         used.insert(attr_or(*process, "id"));
+        pool_of_process[process] = *key;
         std::string pname = attr_or(*process, "name");
         if (!pname.empty()) b.set_property(*key, "bpmn.processName", pname);
         std::string exec = attr_or(*process, "isExecutable");
@@ -567,12 +626,70 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
       add_node(*child, type, std::nullopt);
   }
 
+  // A process's (or a sub-process's) properties are its data, which BPMN does not draw. One that
+  // a data association reads or writes is a data object of the process (`bpmn.element
+  // "property"`), so the association is a line to it; views from diagram interchange leave it
+  // out, as the diagram does.
+  auto walk_properties = [&](auto& self, const XmlNode& n) -> void {
+    for (const auto& child : n.children) {
+      const XmlNode& c = *child;
+      std::string type(local(c.name));
+      if (type == "dataInputAssociation" || type == "dataOutputAssociation") {
+        Nodes ends = kids(c, "sourceRef");
+        if (const XmlNode* target = kid(c, "targetRef")) ends.push_back(target);
+        for (const XmlNode* end : ends) {
+          std::string ref = trimmed(text_of(end));
+          const XmlNode* property = lookup(ref);
+          if (!property || local(property->name) != "property" || b.has(ref)) continue;
+          auto owner = parent_node.find(property);
+          if (owner == parent_node.end()) continue;
+          const XmlNode& container = *owner->second;
+          const std::string container_type(local(container.name));
+          // An activity's or an event's own properties are its insides, which the import does not
+          // draw: a data association to one is reported, as before.
+          std::optional<std::string> parent;
+          if (container_type == "process") {
+            if (auto pool = pool_of_process.find(&container); pool != pool_of_process.end()) parent = pool->second;
+          } else if (is_subprocess(container_type) && b.has(attr_or(container, "id"))) {
+            parent = attr_or(container, "id");
+          } else {
+            continue;
+          }
+          add_node(*property, "property", parent);
+        }
+      }
+      self(self, c);
+    }
+  };
+  walk_properties(walk_properties, *definitions);
+
   // ---------------------------------------------------------------- flows
+  // The flows an association is drawn to: they are named, so the association can name them.
+  std::set<std::string, std::less<>> associated_flows;
+  auto find_associated = [&](auto& self, const XmlNode& n) -> void {
+    for (const auto& child : n.children) {
+      if (local(child->name) == "association")
+        for (const char* end : {"sourceRef", "targetRef"})
+          if (const XmlNode* other = lookup(attr_or(*child, end)); other && is_flow(local(other->name)))
+            associated_flows.insert(attr_or(*child, end));
+      self(self, *child);
+    }
+  };
+  find_associated(find_associated, *definitions);
   std::map<std::string, RelationshipId, std::less<>> flow_ids;
+  /// An end of a flow: a drawn element, or for an association (`on_lines`) a flow added already
+  /// and named for it.
+  auto end_of = [&](const std::optional<std::string>& ref, bool on_lines) -> std::optional<Endpoint> {
+    if (!ref || ref->empty()) return std::nullopt;
+    if (key_of(*ref)) return Endpoint{*b.id(*ref)};
+    if (!on_lines || !associated_flows.count(*ref)) return std::nullopt;
+    if (auto flow = flow_ids.find(*ref); flow != flow_ids.end()) return Endpoint{ElementId{}, flow->second};
+    return std::nullopt;
+  };
   auto add_flow = [&](const XmlNode& n, const std::string& type, const std::optional<std::string>& source,
                       const std::optional<std::string>& target) {
-    bool s = source && !source->empty() && key_of(*source);
-    bool t = target && !target->empty() && key_of(*target);
+    auto s = end_of(source, type == "association");
+    auto t = end_of(target, type == "association");
     if (!s || !t) {
       b.drop(type + " " + attr_or(n, "id") + " connects " + (source ? *source : "?") + " → " +
                  (target ? *target : "?") + ", which are not both drawn elements",
@@ -611,18 +728,25 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
     init.kind = std::move(kind);
     init.properties = std::move(props);
     init.facts = std::move(facts);
-    auto rel = b.add_relationship(*source, *target, std::move(init));
-    if (!rel) return;
     std::string id = attr_or(n, "id");
+    init.named = !id.empty() && associated_flows.count(id) > 0;
+    auto rel = b.add_relationship(*s, *t, std::move(init));
+    if (!rel) return;
     if (!id.empty()) flow_ids[id] = *rel;
-    ++stat("relationships");
-    ++stat("type:" + type);
+    ++stats["relationships"];
+    ++stats["type:" + type];
   };
+  // Associations drawn to a flow, added once the flows are.
+  Nodes to_flows;
   auto walk_flows = [&](auto& self, const XmlNode& n) -> void {
     for (const auto& child : n.children) {
       const XmlNode& c = *child;
       std::string type(local(c.name));
-      if (type == "sequenceFlow" || type == "messageFlow" || type == "association" || type == "conversationLink") {
+      if (type == "association" &&
+          (associated_flows.count(attr_or(c, "sourceRef")) || associated_flows.count(attr_or(c, "targetRef")))) {
+        to_flows.push_back(&c);
+      } else if (type == "sequenceFlow" || type == "messageFlow" || type == "association" ||
+                 type == "conversationLink") {
         add_flow(c, type, attr(c, "sourceRef"), attr(c, "targetRef"));
       } else if (type == "dataInputAssociation" || type == "dataOutputAssociation") {
         // Inside an activity: data → activity, or activity → data.
@@ -643,6 +767,9 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
     }
   };
   walk_flows(walk_flows, *definitions);
+  // A line ending on a line is drawn to its middle (one drawn to an association that is itself
+  // drawn to a flow comes after it, and is dropped when that one comes later in the file).
+  for (const XmlNode* n : to_flows) add_flow(*n, "association", attr(*n, "sourceRef"), attr(*n, "targetRef"));
 
   // Groups: a group shows a category value, and the flow elements that name that value in their
   // categoryValueRef are `in` the group, without it owning them.
@@ -702,7 +829,8 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
         }
         include.push_back(ref);
         const Bounds& box = shape.bounds;
-        hints.emplace_back(PinAtHint{*id, round2(box.x), round2(box.y), round2(box.width), round2(box.height)});
+        hints.emplace_back(
+            PinAtHint{*id, round2(box.x), round2(box.y), round2(box.width), round2(box.height)});
       }
       for (const auto& [ref, points] : plane.edges.items) {
         auto it = flow_ids.find(ref);
@@ -713,7 +841,8 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
         const DiShape* source_shape = plane.shapes.get(source_key ? *source_key : std::string());
         const DiShape* target_shape = plane.shapes.get(target_key ? *target_key : std::string());
         RouteHint route{it->second, {}, std::nullopt, std::nullopt};
-        for (std::size_t i = 1; i + 1 < points.size(); ++i) route.points.push_back({round2(points[i].x), round2(points[i].y)});
+        for (std::size_t i = 1; i + 1 < points.size(); ++i)
+          route.points.push_back({round2(points[i].x), round2(points[i].y)});
         if (source_shape) route.exit = relative(source_shape->bounds, points.front());
         if (target_shape) route.entry = relative(target_shape->bounds, points.back());
         hints.emplace_back(std::move(route));
@@ -724,20 +853,20 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
       view.include = std::move(include);
       view.hints = std::move(hints);
       b.add_view(plane.name, std::move(view));
-      ++stat("views");
+      ++stats["views"];
     }
   }
-  if (stat("views") == 0 && !b.model().elements.empty()) {
+  if (stats["views"] == 0 && !b.model().elements.empty()) {
     ViewInit view;
     view.algorithm = "layered";
     view.direction = Direction::Right;
     b.add_view("process", std::move(view));
-    ++stat("views");
+    ++stats["views"];
     if (keep && planes.empty()) b.note("The file has no diagram interchange; the view is laid out automatically");
   }
 
   ImportResult r = b.result();
-  r.report.stats = stats;
+  r.report.stats = std::move(stats.counts);
   return r;
 }
 

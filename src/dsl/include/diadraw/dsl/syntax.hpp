@@ -105,7 +105,7 @@ enum class NodeType : std::uint8_t {
   Resize,  ///< `size a 160, 80` in a view
   Rotate,  ///< `rotate a 30` in a view
   // Added later, at the end so the other values keep their numbers
-  RouteIndex,    ///< `#2` after `route a -> b`: the second of the lines from a to b
+  RouteIndex,    ///< `#2` after `route a -> b`: no longer a line, read so that the error can say so
   ViewSelector,  ///< `container tag "x"` or `tag "x"` in `include`/`exclude`: elements by kind and tag
   KindDef,       ///< `kind state = process { shape rounded … }`: a kind the document declares
   KindBase,      ///< `= process`: the kind a declared kind is a kind of

@@ -154,7 +154,7 @@ export class StepsPanel extends LightElement {
               aria-label="Step ${i + 1}"
               aria-invalid=${String(refused)}
               title=${refused ? this.error!.message : ''}
-              @focus=${() => (this.shownSelected = i)}
+              @focus=${() => this.#choose(i)}
               @keydown=${(e: KeyboardEvent) => this.#keydown(e, i)}
               @change=${(e: Event) => this.#commitRow(e.target as HTMLInputElement, i)}
             />
@@ -171,6 +171,12 @@ export class StepsPanel extends LightElement {
       <p class="steps-error" role="alert" ?hidden=${this.error === undefined}>
         ${this.error?.message ?? ''}
       </p>`;
+  }
+
+  /** The person picked row `i`: `dd-step-choose { row }` lets the canvas outline its step. */
+  #choose(i: number): void {
+    this.shownSelected = i;
+    this.dispatchEvent(new CustomEvent('dd-step-choose', { detail: { row: i }, bubbles: true }));
   }
 
   #add(e: Event): void {

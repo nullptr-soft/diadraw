@@ -16,6 +16,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace gcp_kinds_test {
+
 using namespace dd;
 
 namespace {
@@ -198,3 +200,5 @@ view v {
   const std::string p = test::item_svg(test::render_with_libraries(r.model, "v"), "dd-node", "p");
   EXPECT_TRUE(test::contains(p, "Mine [Google Cloud product]")) << p;
 }
+
+}  // namespace gcp_kinds_test

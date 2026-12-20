@@ -13,6 +13,8 @@
 #include "diadraw/model/operations.hpp"
 #include "helpers.hpp"
 
+namespace compartments_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -409,3 +411,5 @@ TEST(Compartments, AKindReadFromJsonHasNamesTheTextCanWrite) {
   EXPECT_FALSE(read(R"(["fill"])").ok());
   EXPECT_FALSE(read(R"(["a b"])").ok());
 }
+
+}  // namespace compartments_test

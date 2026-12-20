@@ -149,10 +149,11 @@ view page1 {
   the label, as after an edit; while they apply, `fontStyle` and `lineFontStyles` do not), `align`, `verticalAlign`, `labelPosition`,
   `verticalLabelPosition`, `spacingTop`, `spacingLeft`, `spacingRight`, `spacingBottom` (room kept
   clear around the label), `boundedLbl=1` (the label stays off a cube's depth, a note's fold and a
-  folder's tab), and draw.io's shape keys: `size` (a cube's depth, a note's folded corner),
+  folder's tab), and draw.io's shape keys: `size` (a cube's depth, a note's folded corner, how far an octagon's
+  corners are cut),
   `direction` of a cube (`east` puts the depth at the top left, `south` top right, `west` bottom
   right, `north` bottom left), `tabWidth`, `tabHeight` and `tabPosition` (`left` or `right`) of a
-  folder's square tab, and `jettyWidth` and `jettyHeight` of a module's two jetties. A port's `side` (`north`, `south`,
+  folder's square tab (a folder with a square tab that holds elements writes its name in the tab), and `jettyWidth` and `jettyHeight` of a module's two jetties. A port's `side` (`north`, `south`,
   `east` or `west`) is the side of its owner it sits on (see [Ports](#ports)). A `frame`'s
   name tab is `tabWidth` × `tabHeight` too (at least 10 × 15; without them it fits the name),
   `fill` colours the tab, and `bodyFill` the rest of the frame, which is otherwise unfilled; a
@@ -229,11 +230,14 @@ offline parallel bracket cardfile looplimit table row category arc`. `bar` is a
   bend would bring it in along the side, it turns 20 pixels out from the side first. An imported
   draw.io line (`prop "drawio.id"`) with no `via` whose `to` is on the side facing its source
   bends halfway between the two boxes instead, as draw.io does. The line is named as
-  other hints name elements: by its ends, resolved in the view's scope (`route a -> b #2` is the
-  second line from `a` to `b` in the order they are declared, a `<->` line counting in both
-  directions), or by the relationship's name (`route pay`); `print` and canvas edits write the name
-  when the line has one, else its ends. The id in quotes (`route "a->b#2"`) was the spelling before
-  and is an error that shows the route to write. In a list, as in `include api route db`, `route`
+  other hints name elements: by its ends, resolved in the view's scope, when no other line joins
+  them (`route a -> b`; every line from `a` to `b` counts, named or not, and a `<->` line in both
+  directions), or by the relationship's name (`route pay`). Ends that more than one line joins are
+  an error that asks for the line's name, and so is a number after them (`route a -> b #2`): which
+  line it picks would change when a line before it goes. `print`, importers and canvas edits write
+  the name when the line has one, else its ends; when the ends do not single the line out, they
+  name it first (see [References](#references)). The id in quotes (`route "a->b#2"`) was the
+  spelling before and is an error that shows the route to write. In a list, as in `include api route db`, `route`
   is still the name of an element, unless an arrow, `via`, `from` or `to` follows the next name.
   Without `from`/`to` the line leaves towards its first bend point. On the canvas of a fixed
   view, moving or resizing a box rewrites its `pin … at … size`, and dragging bend points rewrites
@@ -540,7 +544,6 @@ model {
 }
 
 view login of login {
-  include user web api
   autonumber
 }
 ```
@@ -592,10 +595,25 @@ view login of login {
 - The scenario's name is one of the element names: no element may have it, and naming it where an
   element is expected (`include login`, `a -> login`) is an error that says to draw it with
   `view … of login`.
-- The view decides how the steps are drawn: the order of the lifelines (the elements `include`
-  names come first, in that order, then every other element the steps name), `exclude` to leave a
-  participant out (in a sequence its steps are then not drawn, with a warning), and `autonumber`
-  to number the messages.
+- The view decides how the steps are drawn. Which participants it draws: without `include`, every
+  element the steps name; with `include`, exactly what it lists, as in any view
+  (`include user web api`); `exclude` leaves one out. In a sequence the steps of a participant the
+  view does not draw are not drawn, with a warning. The order of the lifelines: they come in the
+  order the steps first name them, and `order api web user` puts those in that order, each pulled
+  forward to just before the first one that must follow it, the others keeping their order. As in
+  a layered view, it orders each two names next to each other in it: a name the view does not
+  draw breaks the chain there, and the `order` is reported as not followed. With no `order`, an
+  `include` whose names would have put the lifelines in another order (as `include` used to,
+  names beside a wildcard or a selector too) gets a warning that shows the `order` to write.
+  `autonumber` numbers the messages.
+
+  ```
+  view authentication of login {
+    include user web              // these two, and no other participant
+    order web user
+  }
+  ```
+
 - A view of a scenario is drawn with `layout sequence`; without a `layout` statement it gets it.
   The printer writes the layout of every view of a scenario, `layout layered` included.
 - With a box layout (`layered`, `fixed`, `grid`, …) the view draws the scenario on the boxes, as
@@ -741,8 +759,8 @@ view main {
 }
 ```
 
-- `connector "label" line` names its line as `route` does: by its ends, with `#n` for the n-th line
-  between them (`connector "A" a -> b #2`), or by the relationship's name (`connector "A" retry`).
+- `connector "label" line` names its line as `route` does: by its ends when no other line joins
+  them (`connector "A" a -> b`), or by the relationship's name (`connector "A" retry`).
   The label is required; it is what the two connectors of a pair have in common.
 - When the view shows both ends of the line, it draws a pair: a short line from the source into a
   circle, and from a second circle into the target. The line's label and classifiers go on the
@@ -810,8 +828,7 @@ view main {
   Block strings work wherever a string does. `format` prints a `description` that spans lines
   as a block string, and every other string with `\n`.
 
-- Numbers: `-?digits(.digits)?`. `#` and a number (`#2`) pick one of several lines in a `route`
-  or a `connector`.
+- Numbers: `-?digits(.digits)?`.
 - Keywords are contextual: `use as model view of group classifier shape tag
 description style prop include exclude layout direction spacing right left down up pin below
 above at size rotate route via from to align horizontally vertically order scenario activate
@@ -875,6 +892,7 @@ ViewBlock    := "view" Name ("of" QName)? "{" ViewItem* "}"   // QName: an eleme
 ViewItem     := "include" Selector+
               | "exclude" Selector+
               | "layout" Algorithm ("direction" Dir | "spacing" Number)*
+              | "layout" "of" QName "direction" Dir    // a container's children, in a layered view
               | "pin" QName (Placement QName | "at" Coord ("size" Coord)?)
               | "route" Line ("via" Coord+)? ("from" Coord)? ("to" Coord)?
               | "size" QName Coord                 // width, height in this view
@@ -933,10 +951,11 @@ QName        := Name ("." Name)* | Alias ":" Name    // an element's id, or a li
 | `a.http -> b`                         | `http = port` in `a`: the line ends at that port, on `a`'s edge (see [Ports](#ports))   |
 | `group "Build" { … }`                 | a group; elements inside get `group` set                                                |
 | `view v of shop`                      | view scoped to the children of `shop`                                                   |
-| `include *`                           | every element in scope; a view without `include` includes `*`                           |
+| `include *`                           | every element in scope; no `include` is `*`, or in a scenario's view every participant  |
 | `include **`                          | in `view … of x`: `*`, `x` as an outline, and the elements with a line into `x`         |
 | `include container tag "x"`           | the elements in scope of that kind with that tag (`kind:container tag:x`)               |
 | `layout …`                            | the view's algorithm, direction and spacing (default `layered`)                         |
+| `layout of api direction right`       | `DirectionHint`: `api`'s children, and theirs, flow right (layered views)               |
 | `pin a below b`                       | `PinHint` with placement `Below`                                                        |
 | `pin a at 10, 20 size 120, 60`        | `PinAtHint` with position and optional size (freeform opt-in)                           |
 | `route a -> b via 1, 2 from … to …`   | `RouteHint`: bend points, exit and entry (0–1 of the box)                               |
@@ -944,7 +963,7 @@ QName        := Name ("." Name)* | Alias ":" Name    // an element's id, or a li
 | `rotate a 30`                         | `RotateHint`: turned 30° clockwise about its centre (leaves only)                       |
 | `connector "A" a -> b`                | `ConnectorHint`: the line drawn as a pair of connectors, or off-page at one end         |
 | `align a b horizontally`              | `AlignHint` (axis defaults to horizontal)                                               |
-| `order a b c`                         | `OrderHint`                                                                             |
+| `order a b c`                         | `OrderHint`; in a sequence, the lifelines' order                                        |
 | `login = scenario "Log in" { … }`     | `model.scenarios[]`: `{ id, name, steps }`; in an element, the id is `shop.login`       |
 | `view v of login`                     | `view.scenario`: the view draws the scenario as a sequence diagram, or on the boxes     |
 | `theme dark`                          | `model.theme` (in a view: `view.theme`)                                                 |
@@ -978,7 +997,7 @@ owns. Each draws a shape of its own, which a style block's `shape` overrides:
 | `process`                          | `rounded`  |                |           |
 | `decision`                         | `rhombus`  |                |           |
 
-C4's further kinds, UML's, BPMN's, ER's, the flowchart's, AWS's and Google Cloud's are their libraries', written with the alias of a `use`
+C4's further kinds, UML's, BPMN's, DMN's, CMMN's, ER's, the flowchart's, AWS's and Google Cloud's are their libraries', written with the alias of a `use`
 line, as any library kind is:
 
 | Library                    | Element kinds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -986,7 +1005,9 @@ line, as any library kind is:
 | `use "uml@^1"`             | classifiers: `uml:class`, `uml:interface`, `uml:datatype`, `uml:enumeration`, `uml:signal`, `uml:component`, `uml:object`, `uml:part`, `uml:association`, `uml:collaboration`, `uml:collaborationuse`; packages: `uml:package`, `uml:model`, `uml:profile`, `uml:stereotype`; annotation: `uml:comment`, `uml:constraint`, `uml:generalizationset`; deployment: `uml:node`, `uml:device`, `uml:executionenvironment`, `uml:artifact`, `uml:deploymentspec`; state machines: `uml:state`, `uml:region`, `uml:initial`, `uml:final`, `uml:shallowhistory`, `uml:deephistory`, `uml:entrypoint`, `uml:exitpoint`, `uml:junction`, `uml:decision`, `uml:terminate`, `uml:fork`, `uml:join`; activities: `uml:activity`, `uml:action`, `uml:callbehavior`, `uml:sendsignal`, `uml:acceptevent`, `uml:accepttime`, `uml:objectnode`, `uml:parameternode`, `uml:inputpin`, `uml:outputpin`, `uml:flowfinal`, `uml:merge`, `uml:partition`, `uml:interruptible`, `uml:structured`, `uml:expansionregion`, `uml:expansionnode`; use cases: `uml:usecase`, `uml:actor` |
 | `use "aws@^1"`             | AWS's 302 services by category (`aws:lambda`, `aws:s3`, `aws:dynamodb`, `aws:sqs`, `aws:eks`, …, built on `database`, `queue`, `container` or `component`) and 445 resources (`aws:ec2instance`, `aws:s3bucket`, `aws:iamrole`, …, built on their service's kind); other looks as shapes (`aws:users`, `aws:internetalt1`, …); `aws:service` (fact `category`); groups `aws:cloud`, `aws:region`, `aws:availabilityzone`, `aws:account`, `aws:publicsubnet`, `aws:privatesubnet`, `aws:securitygroup`, `aws:autoscalinggroup`, … (built on `group`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `use "bpmn@^1"`            | activities `bpmn:task`, `bpmn:usertask`, `bpmn:servicetask`, `bpmn:sendtask`, `bpmn:receivetask`, `bpmn:manualtask`, `bpmn:businessruletask`, `bpmn:scripttask`, `bpmn:subprocess`, `bpmn:transaction`, `bpmn:adhocsubprocess`, `bpmn:eventsubprocess`, `bpmn:callactivity`; events `bpmn:start`, `bpmn:catch`, `bpmn:throw`, `bpmn:boundary`, `bpmn:end`; gateways `bpmn:exclusive`, `bpmn:inclusive`, `bpmn:parallel`, `bpmn:complex`, `bpmn:eventbased`; data `bpmn:dataobject`, `bpmn:datainput`, `bpmn:dataoutput`, `bpmn:datastore`, `bpmn:message`; `bpmn:annotation`, `bpmn:group`, `bpmn:pool`, `bpmn:lane`; choreographies `bpmn:choreographytask`, `bpmn:subchoreography`, `bpmn:callchoreography`; conversations `bpmn:conversation`, `bpmn:subconversation`, `bpmn:callconversation`                                                                                                                                                                                                                                                            |
+| `use "cmmn@^1"`            | the case plan `cmmn:caseplan`, `cmmn:stage`, `cmmn:planfragment`; tasks `cmmn:task`, `cmmn:humantask`, `cmmn:processtask`, `cmmn:casetask`, `cmmn:decisiontask`; `cmmn:milestone`; event listeners `cmmn:eventlistener`, `cmmn:timereventlistener`, `cmmn:usereventlistener`; `cmmn:casefileitem`; sentries' `cmmn:entrycriterion`, `cmmn:exitcriterion` (`on` a plan item); `cmmn:annotation`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `use "c4@^1"`              | containers `c4:browserapp`, `c4:mobileapp` (built on `container`); deployment `c4:environment`, `c4:node` (fact `instances`), `c4:infrastructure`, `c4:instance` (fact `of`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `use "dmn@^1"`             | `dmn:decision`, `dmn:businessknowledgemodel`, `dmn:decisionservice`, `dmn:inputdata`, `dmn:knowledgesource`, `dmn:annotation`, `dmn:group`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `use "er@^1"`              | `er:entity`, `er:attribute`, `er:relationship`, `er:associative`, `er:category`, `er:arc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `use "gcp@^1"`             | Google Cloud's 205 products by category (`gcp:cloudrun`, `gcp:cloudsql`, `gcp:bigquery`, `gcp:pubsub`, `gcp:gke`, …, built on `database`, `queue`, `container` or `component`); `gcp:product` (fact `category`); boundaries `gcp:cloud`, `gcp:project`, `gcp:region`, `gcp:zone`, `gcp:subnet`, `gcp:instancegroup`, `gcp:pod` (built on `group`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `use "flowchart@^1" as fc` | `fc:predefined`, `fc:preparation`, `fc:manual`, `fc:auxiliary`, `fc:merge`, `fc:extract`, `fc:collate`, `fc:sort`, `fc:delay` (built on `process`); `fc:data` and, built on it, `fc:document`, `fc:documents`, `fc:manualinput`, `fc:card`, `fc:carddeck`, `fc:cardfile`, `fc:papertape`, `fc:tape`, `fc:drum`, `fc:disk`, `fc:internal`, `fc:stored`, `fc:offline`, `fc:display`; `fc:parallel`, `fc:loop`, `fc:comment`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -1030,12 +1051,16 @@ states (see the library's facts in [libraries.md](libraries.md#built-in-librarie
 notation is drawn from them: an event's ring by its kind and `interrupting`, its marker by
 `trigger` (filled on a throw or end event), a task's icon by its kind, the markers along an
 activity's bottom by `loop` and `compensation`, a choreography's bands from its `party` facts
-and `initiator`. `bpmn:event`, `bpmn:gateway` and `bpmn:data` are what the others are built on, so
+and `initiator` (the first party's band at the top, the second's at the bottom, which is how the
+BPMN import and export read and write them). `bpmn:event`, `bpmn:gateway` and `bpmn:data` are what the others are built on, so
 `style bpmn:event { … }` and `include bpmn:gateway` reach every event or gateway; no element is
 one of them, and declaring one is an error that lists the kinds to write. A plain `->` between
 BPMN flow nodes is a sequence flow; `-[bpmn:messageflow]->`, `-[bpmn:association]->`,
 `-[bpmn:dataassociation]->` and `-[bpmn:conversationlink]->` are the other lines; an
-association's arrowheads are its `towards` fact (`none`, `target` or `both`). An exclusive
+association's arrowheads are its `towards` fact (`none`, `target` or `both`). An association may
+end on a named line (`note -[bpmn:association]-> pay`, a note on a sequence flow); another bpmn
+line that ends on a line warns, since BPMN has none, and the export writes any line that ends on
+a line as an association. An exclusive
 gateway draws its X unless its style says `gatewayMarker false`.
 
 ```
@@ -1066,8 +1091,11 @@ a dot named Start.
 An element with children draws as a boundary around them whatever its shape, unless it is a
 draw.io import with a `style "…"` of its own, its shape is `frame`, `lifeline` or `looplimit` (a
 loop, drawn with its limits above and below them), it is of a UML kind, which draws its own
-drawing (above), or it is a `table` whose children are all `row`s, or ports (an `er:entity` and
-its `er:attribute`s), which draws them as rows under its name. Its table places and sizes a row:
+drawing (above), its shape is `octagon` or `folder` and one of its kinds gives it (a library's,
+such as `cmmn:stage` and `cmmn:caseplan`, or the document's), which it keeps round them (a folder
+with a square tab writes its name in the tab; another shape that a style block gives draws the
+boundary), or it is a `table` whose children are all `row`s, or ports (an `er:entity` and its
+`er:attribute`s), which draws them as rows under its name. Its table places and sizes a row:
 a `pin`, `size` or `rotate` on one, and a `route` for a line to one, is reported as ignored, and
 dragging one on the canvas does nothing. A port on a row makes the table an ordinary container,
 as a row has no edge of its own for it.
@@ -1092,6 +1120,37 @@ the canvas (a style's `fontColor` overrides it, and a draw.io import's own `styl
 The layout algorithm is one of `layered` (the default), `tree`, `grid`, `radial`, `force`,
 `fixed` and `sequence` (see the [user guide](guide/layouts.md) for what each does). Any other name
 is kept but runs the layered engine, with a warning on the `layout` line.
+
+### A clause written twice
+
+A clause that holds one value, written twice, gets a warning at the later one, and the last valid
+value wins. The rule is the same everywhere:
+
+- an element's or a line's `description`, `shape`, `style`, `on`, `in` and `prop` of one key, and
+  each fact a line's end says (a second `source` or `target` clause is a warning too, and adds
+  its facts to the end's);
+- a fact its library kind gives one value (all but `elements`);
+- a key a `style` block, a kind's body, a theme or a decoration's look sets twice;
+- the document's `theme`, and a view's `layout`, `theme`, `notation` and `autonumber`, and
+  `direction` or `spacing` in one `layout`;
+- in a view, a `pin … at`, `size`, `rotate` or `layout of` for one element, and a `route` or
+  `connector` for one line.
+
+A `size` and a `pin … at … size` for one element both size it, which is a warning too; there the
+layout decides, not the order: a `fixed` layout draws the pin's size, the others the `size`.
+
+A value its clause does not take, with its own message, does not replace a valid one written
+before it: after `trigger timer` and `trigger timr` (a word the kind does not list), the event is
+a timer; after `layout tree` and `layout treee` the view is laid out as a tree. The same goes for
+an unknown `theme` and a library's theme or notation it does not have, a `notation` whose alias
+no `use` declares, a style value its key does not take (`fontSize big`), an `on` or `in` that
+names no element it can take, and a fact's value written in quotes where the kind takes a word,
+or the other way round. The warning at the later clause then says to remove one. When
+no value is valid, the last one is kept, as it would be on its own.
+
+Clauses that add, rather than set, repeat freely: `tag`, `classifier`, a compartment's lines,
+`qualifier`, an `elements` fact, `include` and `exclude`, and the hints that place relative to
+other elements (`pin … below`, `align`, `order`).
 
 ## Compartments, ends and `on`
 
@@ -1200,7 +1259,8 @@ model {
   note. draw.io's class box has two sections, so the export leaves out a kind's other
   compartments (a class's `parameter`, an enumeration's `attribute`, a state's `behavior`). The
   BPMN importer writes a boundary event's `attachedToRef` as `on`, and the BPMN export writes `on`
-  back as `attachedToRef`.
+  back as `attachedToRef`. The CMMN importer writes an entry or exit criterion as `on` its plan
+  item.
 - `in` is described under [Belonging to groups: `in`](#belonging-to-groups-in).
 - The property keys these replace, `uml.attributes`, `uml.methods`, `uml.sourceMultiplicity`,
   `uml.targetMultiplicity`, `bpmn.attachedTo` and `bpmn.attachedToRef`, are errors that show the
@@ -1455,6 +1515,9 @@ model {
   else declared inside a lane is an error that shows the `in` to write.
 - BPMN import and export read and write a lane's members as its `flowNodeRef`s, and a group's as
   the `categoryValueRef` of each flow element in it.
+- The DMN import writes a decision service's decisions `in` it, as DMN's decisions belong to the
+  model and a service only lists them, and `encapsulated true` on each that is not one of its
+  outputs.
 - A membership BPMN cannot say gets a warning: a lane of another process than the one the element
   is declared directly in (another pool, the pool around its sub-process, or a lane at the top of
   the model), two lanes of one lane set (`in sales billing`), or a lane and the lane that holds it.
@@ -1529,7 +1592,8 @@ of its event definitions, and `bpmn.timer`, `bpmn.messageRef` and the like what 
 message flow names the message it carries with its `message` fact when the diagram draws the
 message, and keeps `bpmn.messageRef` when it does not. `bpmn.element` says which BPMN type an
 element was when its kind stands for several (`"implicitThrowEvent"` for a `bpmn:throw`,
-`"dataStore"` for a `bpmn:datastore`); a type the kind cannot be, or the key on a kind not from
+`"dataStore"` for a `bpmn:datastore`, `"property"` for a process's property, a `bpmn:dataobject` BPMN
+does not draw); a type the kind cannot be, or the key on a kind not from
 the bpmn library, is a warning, and the kind's own type is written. `bpmn.multiplicity` keeps a
 `multiple true` pool's bounds as `"min..max"` when they
 are not 2..2 (`"0..10"`, `".."` for none), and `bpmn.attr.<name>` any other attribute, written back
@@ -1676,8 +1740,9 @@ model {
   kind comes from (the manifest's `plainRelationship`), so `review -> done default true` says the
   flow is the default one. A line of a library kind (`-[flow:message]->`) has that kind's.
 - A fact the kind does not declare, a value it does not take, a word where it takes a text (or
-  the other way round) and a fact that takes one value written twice are warnings that list what
-  the kind takes; the element still lowers, and the first value counts. An element a fact names
+  the other way round) are warnings that list what the kind takes; the element still lowers. A
+  fact that takes one value written twice is a warning, and the last value the kind takes counts
+  (see [A clause written twice](#a-clause-written-twice)). An element a fact names
   that is not in the model is an error, and so is a fact's name at the end of its line without
   a value. The facts of a library on disk are checked by the editor, `diadraw check` and
   `render`, as its kinds are.
@@ -1726,9 +1791,17 @@ model {
 
 A relationship's id comes from its endpoints unless it is named. Derived ids follow the
 relationship: moving an endpoint changes the id, and deleting the first of two parallel ones turns `a->b#2`
-into `a->b`. A route names a line by its ends, `route a -> b #2`, never by its derived id: renaming
-an element renames the ends there too, moving it into another container renames them as its id
-changes, and reconnecting a line on the canvas rewrites its route's ends.
+into `a->b`. A route names an unnamed line by its ends, `route a -> b`, never by its derived id, and
+only when no other line joins those ends: renaming an element renames the ends there too, moving
+it into another container renames them as its id changes, and reconnecting a line on the canvas
+rewrites its route's ends. One of several lines between the same ends is referred to by its name
+and nothing else, so that deleting or reordering the others never moves a route or a connector to
+another line. Where a route or a connector would need a line that has none, `print` (and so an
+import) and canvas edits name it: from up to four words of its label, accents folded
+(`authenticate`, `Prufen` for "Prüfen"), or else from its ends (`a_b`); a keyword takes `_`
+after it (`via_`), and a name that a line, an element, a kind or a style block has, or a word a
+reader would take for a statement's or a value (`true`), takes `2`, `3`, …. Clearing the
+name of such a line in the inspector is refused.
 Naming the relationship, `pay = a -> b`, gives it the id `pay` for good: it survives endpoint changes and
 reordering, and `route pay …` keeps applying (see [Relationship ids](guide/relationships.md#relationship-ids) in the user guide for when
 to name one). The name is used as is, wherever the relationship is declared (it is not prefixed with
@@ -1781,10 +1854,17 @@ Warnings, for lines that would otherwise do nothing or something else than they 
   on-off key in a block, a key a note, text or box does not draw, a style block for a kind
   no element has, a port's `side` that is not `north`, `south`, `east` or `west`, and a `side` in
   a block for an element or kind that is not a port;
-- `description`, `shape` or `style` written twice on one declaration, and `layout`,
-  `theme` or `notation` twice in one view (the last one wins);
+- a clause that holds one value written twice (the last valid one wins; see
+  [A clause written twice](#a-clause-written-twice)): `description`, `shape`, `style`, `on`, `in`
+  or a `prop` key on one declaration, a fact of one value, a key in one block, `layout`, `theme`,
+  `notation` or `autonumber` in one view, a view's `pin … at`, `size`, `rotate` or `layout of`
+  for one element, and its `route` for one line;
+- a `layout of` that moves nothing: in a view whose layout is not `layered`, for the view's own
+  scope (with the `layout` line to write instead), for an element the view does not draw or
+  draws nothing inside, and with a `spacing`, which is the view's;
 - a view's `notation` whose alias no `use` declares, or one its library does not have;
-- a participant a sequence view excludes, `autonumber` in a view that draws no scenario, and,
+- a participant a sequence view excludes or its `include` does not pick, an `include` there that
+  lists lifelines in another order than they are drawn (with the `order` to write), `autonumber` in a view that draws no scenario, and,
   in a view that draws its scenario on the boxes, `autonumber` (always numbered there), a
   `connector` or a `route`, and each message with an end the view does not draw;
 - a scoped view that can show nothing;
@@ -1821,7 +1901,7 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
    ends. Style blocks and themes edited from the canvas work the same way, entry by entry: a
    changed value is rewritten in place, a dropped key's entry deleted, a new key appended to its
    block, and new blocks and theme statements go next to their kind (see [the guide](guide/styles-and-themes.md)).
-   A scenario's steps edited from the Steps panel change only the lines of the steps the edit is
+   A scenario's steps edited from the Steps panel or a sequence view's canvas change only the lines of the steps the edit is
    about: a changed step is rewritten on its line, keeping its indentation and a trailing
    comment, a new one is a line of its own, and a moved step takes the comments above it along.
    When the block does not put each step on a line of its own (for example a frame on one line or

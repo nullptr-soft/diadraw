@@ -183,9 +183,16 @@ select:disabled {
   outline: none;
 }
 
+/* The web app's text pane (<dd-text>), in Confluence's colours: its bar and the editor read these. */
 .editor #source {
   flex: 1;
   min-height: 0;
+  --bg: var(--surface);
+  --fg: var(--text);
+  --panel: var(--sunken);
+  --muted: var(--subtle);
+  color: var(--text);
+  background: var(--surface);
 }
 
 .editor #problems {

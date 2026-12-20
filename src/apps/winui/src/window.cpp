@@ -307,7 +307,13 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
     if (!result) return result.error().message;
     apply(result, before);
     steps_.select(selected);
+    canvas_.canvas().set_selected_step(selected);
+    canvas_.redraw();
     return std::nullopt;
+  };
+  steps_.chosen = [this](std::optional<std::size_t> row) {
+    canvas_.canvas().set_selected_step(row);
+    canvas_.redraw();
   };
   side_.Content(panels_);
   side_.HorizontalScrollBarVisibility(ScrollBarVisibility::Disabled);
@@ -343,19 +349,26 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
   timer_.IsRepeating(false);
   timer_.Tick([this](auto const&, auto const&) { sync_from_text(); });
   text_.TextChanged([this](auto const&, auto const&) {
+    completion_.text_changed();
     if (setting_) return;
     timer_.Stop();
     timer_.Start();
   });
   text_.SelectionChanged([this](auto const&, auto const&) {
     if (setting_) return;
+    completion_.selection_changed();
     folds_.reveal_caret(true);
     show_caret_diagnostic();
   });
   text_.PreviewKeyDown([this](auto const&, KeyRoutedEventArgs const& e) {
     auto ctrl = winrt::Microsoft::UI::Input::InputKeyboardSource::GetKeyStateForCurrentThread(VirtualKey::Control);
-    if ((ctrl & winrt::Windows::UI::Core::CoreVirtualKeyStates::Down) != winrt::Windows::UI::Core::CoreVirtualKeyStates::Down)
+    const bool control =
+        (ctrl & winrt::Windows::UI::Core::CoreVirtualKeyStates::Down) == winrt::Windows::UI::Core::CoreVirtualKeyStates::Down;
+    if (completion_.key_down(e.Key(), control)) {  // the list's keys while it shows, and Ctrl+Space
+      e.Handled(true);
       return;
+    }
+    if (!control) return;
     if (e.Key() == VirtualKey::Z) {
       undo();
       e.Handled(true);
@@ -422,6 +435,19 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
     run([&] { return doc_->relabel(id, label); });
   };
   c.deleted = [this, run](const dd::editor::Selection& s) { run([&] { return doc_->remove(s); }); };
+  // Sequence views: a step picked on the canvas is the steps panel's row, and an edit made there
+  // keeps the step it made selected in both.
+  c.step_selected = [this](std::optional<std::size_t> row) { steps_.select(row); };
+  c.stepped = [this](const dd::editor::StepGesture& gesture) {
+    std::string before = doc_->text();
+    std::optional<std::size_t> selected;
+    auto result = doc_->edit_steps_on_canvas(gesture, &selected);
+    apply(result, before);
+    if (!result || !*result) return;
+    steps_.select(selected);
+    canvas_.canvas().set_selected_step(selected);
+    canvas_.redraw();
+  };
 
   // Inspector edits become document changes too.
   // A new id (an element's Id, a relationship's name) keeps the item selected under it. It is
@@ -546,6 +572,8 @@ UIElement DocumentWindow::build_toolbar() {
   view.Items().Append(menu_item(L"Zoom In", [this] { canvas_.set_zoom(canvas_.zoom() * 1.25); }, VirtualKey::Add));
   view.Items().Append(menu_item(L"Zoom Out", [this] { canvas_.set_zoom(canvas_.zoom() / 1.25); }, VirtualKey::Subtract));
   view.Items().Append(menu_item(L"Actual Size", [this] { canvas_.set_zoom(1); }, VirtualKey::Number0));
+  view.Items().Append(menu_item(L"Zoom to Fit", [this] { canvas_.zoom_to_fit(); }, VirtualKey::H,
+                                VirtualKeyModifiers::Control | VirtualKeyModifiers::Shift));
   view.Items().Append(MenuFlyoutSeparator());
   // No Ctrl+Alt shortcut: Windows reports AltGr as Ctrl+Alt, and AltGr+N types a letter on
   // some layouts (Polish ń).
@@ -715,6 +743,7 @@ void DocumentWindow::load(const std::string& t) {
   doc_->attach(canvas_.canvas());
   set_box_text(t);
   committed_ = saved_ = box_text();
+  completion_.seen(committed_);
   if (committed_ != t) doc_->set_text(committed_);
   undo_.clear();
   redo_.clear();
@@ -738,6 +767,7 @@ void DocumentWindow::restore(const std::string& t) {
   int caret = text_.Document().Selection().StartPosition();
   set_box_text(t);
   committed_ = box_text();
+  completion_.seen(committed_);
   setting_ = true;
   text_.Document().Selection().SetRange(caret, caret);
   setting_ = false;
@@ -778,8 +808,13 @@ void DocumentWindow::apply(const Result<std::optional<dd::host::Change>>& result
   undo_.push_back(before);
   redo_.clear();
   committed_ = box_text();
+  completion_.seen(committed_);
   if (committed_ != doc_->text()) restore(doc_->text());  // the box changed something; trust the document
   update_title();
+  // Lines named for their routes stay selected under their names.
+  if (!(*result)->renamed_lines.empty())
+    canvas_.canvas().set_selection(
+        dd::editor::follow_line_renames(canvas_.canvas().selection(), (*result)->renamed_lines));
   refresh();
   if ((*result)->note) flash(*(*result)->note);
 }
@@ -1044,7 +1079,7 @@ void DocumentWindow::ask_rename_element() {
   auto element = element_to_rename();
   auto fields = element ? doc_->fields(*element) : std::nullopt;
   if (!fields) {
-    flash("Put the cursor on an element's name, or select one element, to rename it", true);
+    flash(std::string(dd::host::Document::kNothingToRename), true);
     return;
   }
   ask_name(L"Rename Element", wide("New name for " + *element + " (letters, digits and _)"), L"Rename",
@@ -1383,9 +1418,9 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
   void rename_view(const std::string& name) override { w_.rename_view(name); }
   void remove_view() override { w_.remove_view(); }
   void clear_canvas() override { w_.clear_canvas(); }
-  std::optional<std::string> element_at_caret() override { return w_.doc_->element_at(w_.caret_byte()); }
+  std::optional<std::string> element_at_caret() override { return or_say_why(w_.doc_->element_at(w_.caret_byte())); }
   std::optional<std::string> selected_element_to_rename() override {
-    return w_.doc_->element_to_rename(canvas().selection(), false, dd::host::Document::kNoCaret);
+    return or_say_why(w_.doc_->element_to_rename(canvas().selection(), false, dd::host::Document::kNoCaret));
   }
   void rename_element(const std::string& element, const std::string& name) override {
     w_.rename_element(element, name);
@@ -1406,6 +1441,7 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
   }
 
   bool type_line(const std::string& line) override {
+    w_.sync_from_text();  // keys typed just before are in the box, not yet in committed_
     const std::string expected = w_.committed_ + line + "\n";
     const int caret = static_cast<int>(dd::utf16_offset(w_.committed_, w_.committed_.size()));
     w_.text_.Document().GetRange(caret, caret).SetText(text::TextSetOptions::None, wide(line + "\n"));
@@ -1414,6 +1450,7 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
   }
   /// The column in UTF-16 units, as the RichEditBox counts.
   void place_caret(int line, int column) override {
+    w_.sync_from_text();  // count lines in what the box shows, typing included
     const std::string& text = w_.committed_;
     std::size_t at = 0;
     for (int l = 1; l < line && at < text.size(); ++l) {
@@ -1426,6 +1463,36 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
     w_.text_.Document().Selection().SetRange(static_cast<int>(offset), static_cast<int>(offset));
     w_.show_caret_diagnostic();
   }
+  bool type_keys(const std::string& keys) override {
+    w_.text_.Focus(FocusState::Programmatic);
+    const std::wstring typed(wide(keys));
+    for (std::size_t at = 0; at < typed.size();) {  // one key at a time; a surrogate pair is one
+      const std::size_t n = at + 1 < typed.size() && IS_HIGH_SURROGATE(typed[at]) ? 2 : 1;
+      std::wstring key = typed.substr(at, n);
+      if (key == L"\n") key = L"\r";  // RichEdit's line break
+      w_.text_.Document().Selection().TypeText(winrt::hstring(key));
+      w_.completion_.text_changed();  // as the box tells it, at once
+      at += n;
+    }
+    return true;
+  }
+  bool press_text_key(const std::string& key) override {
+    static const std::pair<const char*, VirtualKey> kKeys[] = {
+        {"up", VirtualKey::Up},         {"down", VirtualKey::Down}, {"pageup", VirtualKey::PageUp},
+        {"pagedown", VirtualKey::PageDown}, {"enter", VirtualKey::Enter}, {"tab", VirtualKey::Tab},
+        {"escape", VirtualKey::Escape}, {"complete", VirtualKey::Space}};
+    const auto* found = std::ranges::find_if(kKeys, [&](const auto& k) { return key == k.first; });
+    if (found == std::end(kKeys)) return false;
+    w_.text_.Focus(FocusState::Programmatic);
+    if (w_.completion_.key_down(found->second, key == "complete")) return true;
+    // What the box does with the key when the list does not take it.
+    if (key == "enter" || key == "tab") {
+      w_.text_.Document().Selection().TypeText(key == "enter" ? L"\r" : L"\t");
+      w_.completion_.text_changed();
+    }
+    return true;
+  }
+  dd::canvas::CompletionList completions() override { return w_.completion_.list(); }
   std::vector<dd::canvas::FoldMarker> folds() override {
     std::vector<dd::canvas::FoldMarker> out;
     for (const auto& m : w_.folds_.markers()) out.push_back({m.line, m.folded});
@@ -1445,7 +1512,7 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
     return w_.style_panel_.set_field(field, value);
   }
 
-  std::vector<dd::editor::StepRow> step_rows() override { return w_.steps_.rows(); }
+  std::vector<dd::editor::StepRow> step_rows() override { return w_.steps_.shown_rows(); }
   std::optional<std::size_t> selected_step() override { return w_.steps_.selected(); }
   std::string step_error() override { return w_.steps_.error(); }
   bool add_step(const std::string& label) override { return w_.steps_.add(label); }
@@ -1462,7 +1529,8 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
            w_.panel_side_.item.IsChecked() == properties_panel_shown();
   }
 
-  std::string text() override { return w_.committed_; }
+  /// What the box shows, typing that the reparse timer has not committed yet included.
+  std::string text() override { return w_.box_text(); }
   std::string status() override { return narrow(w_.status_.Text()); }
 
  protected:
@@ -1471,6 +1539,11 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
   void inspect() override { w_.inspect(); }
 
  private:
+  /// Rename Element… with nothing to rename says why, as for a person.
+  std::optional<std::string> or_say_why(std::optional<std::string> element) {
+    if (!element) w_.flash(std::string(dd::host::Document::kNothingToRename), true);
+    return element;
+  }
   DocumentWindow& w_;
 };
 

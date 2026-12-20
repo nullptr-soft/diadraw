@@ -1,5 +1,14 @@
-import type { Box, EdgeRoute, LayoutHint, Point, RenderedView, Selection } from '@diadraw/wasm';
-import { clampZoom, keepAnchor, WHEEL_STEP } from './zoom';
+import type {
+  Box,
+  EdgeRoute,
+  LayoutHint,
+  Point,
+  RenderedView,
+  Selection,
+  SequenceSteps,
+  StepGesture,
+} from '@diadraw/wasm';
+import { clampZoom, fitZoom, keepAnchor, WHEEL_STEP } from './zoom';
 import {
   CONNECT_HANDLE_ID,
   cornerId,
@@ -11,6 +20,11 @@ import {
 import {
   center,
   corners,
+  lifelineAt,
+  moveGap,
+  movableStepGaps,
+  nearestGap,
+  stepAt,
   distanceToSegment,
   gridLines,
   inside,
@@ -57,6 +71,15 @@ import {
  *   dd-rename-element (F2: rename the selected element's id)
  *   dd-resize { id, box } (unturned; fixed views pin it there, others keep the size) · dd-fit { id }
  *   dd-rotate { id, degrees } · dd-reroute { id, points }  (fixed views; `points` are all the bends)
+ *
+ * In a sequence view the scenario's steps are edited on the diagram, as on the shared C++ canvas:
+ * a click on a step (a message, a note, a frame's tag, an activation's end, …) selects it as its
+ * steps panel row, and Delete removes it; dragging it up or down moves it (a frame with its
+ * steps) to the gap the line marks; dragging a frame's bottom edge or a section's separator moves
+ * steps in or out of it; a selected message's end handles drop on another lifeline; dragging from
+ * one lifeline to another adds a message; a participant's head moves sideways only, and its drop
+ * writes an `order` (through dd-drop).
+ *   dd-step-select { row } (undefined: none) · dd-step { gesture } (a StepGesture for Session.editStepsOnCanvas)
  */
 
 type Gesture =
@@ -97,6 +120,36 @@ type Gesture =
       to: Point;
       moved: boolean;
       target?: string;
+    }
+  /** Sequence views: line `line` dragged up or down; `gap` where it would go. */
+  | {
+      kind: 'step-move';
+      line: number;
+      movable: readonly boolean[];
+      start: Point;
+      at: Point;
+      moved: boolean;
+      gap?: number;
+    }
+  /** Sequence views: a message drawn from lifeline `from` at gap `gap` to `target`. */
+  | {
+      kind: 'step-add';
+      from: string;
+      gap: number | undefined;
+      start: Point;
+      at: Point;
+      moved: boolean;
+      target?: string;
+    }
+  /** Sequence views: an end of the message on line `line` dragged to lifeline `target`. */
+  | {
+      kind: 'step-end';
+      line: number;
+      end: End;
+      start: Point;
+      at: Point;
+      moved: boolean;
+      target?: string;
     };
 
 type End = 'source' | 'target';
@@ -134,6 +187,9 @@ const STYLE = `
   .overlay .dd-bend.add { opacity: 0.6; }
   .overlay .band { fill: #2563eb; fill-opacity: 0.08; stroke: #2563eb; stroke-opacity: 0.8; stroke-width: 1; pointer-events: none; }
   .overlay .bent { fill: none; stroke: #2563eb; stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
+  .overlay .sel-step { fill: none; stroke: #2563eb; stroke-width: 2; stroke-dasharray: 5 3; pointer-events: none; }
+  .overlay .step-gap { stroke: #2563eb; stroke-width: 2.5; pointer-events: none; }
+  .overlay .dd-step-end { fill: #ffffff; stroke: #2563eb; stroke-width: 2; cursor: crosshair; }
   .inline-edit { position: absolute; font: 13px Inter, system-ui, sans-serif; line-height: 18px; padding: 4px 6px; border: 2px solid #2563eb; border-radius: 4px; box-sizing: border-box; }
   textarea.inline-edit { resize: none; overflow: hidden; white-space: pre-wrap; }
 `;
@@ -141,6 +197,8 @@ const STYLE = `
 export class DiagramCanvas extends HTMLElement {
   #view: RenderedView | undefined;
   #selection: Selection = { elements: [], relationships: [] };
+  /** Sequence views: the selected step, as its steps panel row. */
+  #step: number | undefined;
   #gesture: Gesture = { kind: 'idle' };
   /** The last press on a resize corner that did not drag: a second one soon after fits the node. */
   #gripTap: { id: string; time: number } | undefined;
@@ -208,6 +266,12 @@ export class DiagramCanvas extends HTMLElement {
     this.#scene.innerHTML = view.content;
     this.#describeItems();
     this.#drawBackdrop();
+    // A step stays selected while the scenario has its row.
+    if (
+      this.#step !== undefined &&
+      !view.sequence?.lines.some((l) => l.kind !== 'close' && l.row === this.#step)
+    )
+      this.#pickStep(undefined);
     const elements = this.#selection.elements.filter((id) => view.nodes[id]);
     const relationships = this.#selection.relationships.filter((id) => routesOf(view, id).length);
     if (
@@ -240,6 +304,29 @@ export class DiagramCanvas extends HTMLElement {
 
   get selection(): Selection {
     return this.#selection;
+  }
+
+  /**
+   * Sequence views: the selected step, as its steps panel row. Set without `dd-step-select`; a
+   * selection it clears is reported with `dd-select`.
+   */
+  get selectedStep(): number | undefined {
+    return this.#step;
+  }
+
+  set selectedStep(row: number | undefined) {
+    // Only a sequence view's canvas selects steps; a scenario drawn on boxes keeps its selection.
+    if (!this.#sequence()) {
+      this.#step = undefined;
+      return;
+    }
+    this.#step = row;
+    const s = this.#selection;
+    if (row !== undefined && (s.elements.length > 0 || s.relationships.length > 0)) {
+      this.#selection = { elements: [], relationships: [] };
+      this.#emit('dd-select', { selection: this.#selection });
+    }
+    this.#drawOverlay();
   }
 
   /** How large the diagram is drawn: 1 is a diagram unit to a pixel. */
@@ -280,6 +367,26 @@ export class DiagramCanvas extends HTMLElement {
     this.#drawBackdrop();
     this.#drawOverlay();
     this.#emit('dd-zoom', { zoom: to });
+  }
+
+  /**
+   * View › Zoom to Fit: zooms so that the whole drawing shows without scrolling, and scrolls to its
+   * top left. Fires `dd-zoom` when the zoom changes.
+   */
+  zoomToFit(): void {
+    const viewBox = this.#view?.viewBox;
+    if (!viewBox) return;
+    const [, , width = 0, height = 0] = viewBox.split(' ').map(Number);
+    // The whole box less its borders and padding (which does not scale), with any scroll bar shown
+    // now counted in, so fitting twice gives the same zoom; a pixel to spare, as in the native apps.
+    const pad = parseFloat(getComputedStyle(this).paddingLeft) || 0;
+    const box = this.getBoundingClientRect();
+    const room = {
+      width: box.width - 2 * (this.clientLeft + pad) - 1,
+      height: box.height - 2 * (this.clientTop + pad) - 1,
+    };
+    this.zoomAround(fitZoom({ width, height }, room, this.#zoom));
+    this.scrollTo(0, 0);
   }
 
   /** Sizes the drawing to its view box at the zoom. */
@@ -328,8 +435,68 @@ export class DiagramCanvas extends HTMLElement {
 
   #select(selection: Selection): void {
     this.#selection = selection;
+    this.#pickStep(undefined);
     this.#drawOverlay();
     this.#emit('dd-select', { selection });
+  }
+
+  #pickStep(row: number | undefined): void {
+    if (this.#step === row) return;
+    this.#step = row;
+    this.#emit('dd-step-select', { row });
+  }
+
+  // ── Sequence views ──
+
+  #sequence(): SequenceSteps | undefined {
+    const view = this.#view;
+    return view?.algorithm === 'sequence' ? (view.sequence ?? undefined) : undefined;
+  }
+
+  /** The selected step's message: its index in `messages` and its line. */
+  #selectedMessage(): { message: number; line: number } | undefined {
+    const seq = this.#sequence();
+    if (!seq || this.#step === undefined) return undefined;
+    for (const h of seq.hits)
+      if (
+        h.message !== undefined &&
+        seq.lines[h.line]?.row === this.#step &&
+        seq.messages[h.message]
+      )
+        return { message: h.message, line: h.line };
+    return undefined;
+  }
+
+  /** Where line `line` is drawn, at a point that picks it (diagram units). */
+  stepPoint(line: number): Point | undefined {
+    const seq = this.#sequence();
+    if (!seq) return undefined;
+    for (const h of seq.hits) {
+      if (h.line !== line) continue;
+      let c = center(h.box);
+      const points = h.message === undefined ? undefined : seq.messages[h.message];
+      if (points && points.length >= 2)
+        c = { x: (points[0]!.x + points[1]!.x) / 2, y: points[0]!.y };
+      if (stepAt(seq, c, 2 * this.#unitsPerPixel()) === line) return c;
+    }
+    return undefined;
+  }
+
+  /** The point on `element`'s lifeline ('' for the first) at gap `gap`'s height (diagram units). */
+  lifelinePoint(element: string, gap: number): Point | undefined {
+    const seq = this.#sequence();
+    const y = seq?.gaps[gap];
+    if (!seq || y === undefined) return undefined;
+    const l = element ? seq.lifelines[element] : Object.values(seq.lifelines)[0];
+    return l ? { x: l.x, y } : undefined;
+  }
+
+  /** The ends of the selected message (diagram units). */
+  messageEnd(end: End): Point | undefined {
+    const m = this.#selectedMessage();
+    const points = m && this.#sequence()?.messages[m.message];
+    if (!points?.length) return undefined;
+    return end === 'source' ? points[0] : points[points.length - 1];
   }
 
   // ── Geometry helpers ──
@@ -397,6 +564,8 @@ export class DiagramCanvas extends HTMLElement {
 
   /** Whether a move carries the selection along: the grabbed node is one of several selected. */
   #grouped(g: Gesture): boolean {
+    // A sequence view places one lifeline at a time, by `order`.
+    if (this.#sequence()) return false;
     const elements = this.#selection.elements;
     return g.kind === 'move' && elements.length > 1 && elements.includes(g.id);
   }
@@ -454,6 +623,8 @@ export class DiagramCanvas extends HTMLElement {
     if (!b) return undefined;
     // A drop placed by its neighbours goes where the layout puts it, so only a plain one snaps.
     const x = b.x + g.delta.x;
+    // A lifeline's head moves sideways only: its place among the others is all a drop changes.
+    if (this.#sequence()) return { ...b, x };
     const y = b.y + g.delta.y;
     return g.freeform ? { ...b, x: snap(x, this.#grid), y: snap(y, this.#grid) } : { ...b, x, y };
   }
@@ -599,6 +770,47 @@ export class DiagramCanvas extends HTMLElement {
     }
     const node = DiagramCanvas.#hit(target, 'dd-node');
     const edge = DiagramCanvas.#hit(target, 'dd-edge');
+    const seq = this.#sequence();
+    if (seq && !node) {
+      // Past the heads: a selected message's ends, then the steps, then the lifelines.
+      const unselect = (): void => {
+        const { elements, relationships } = this.#selection;
+        if (!elements.length && !relationships.length) return;
+        this.#selection = { elements: [], relationships: [] };
+        this.#emit('dd-select', { selection: this.#selection });
+      };
+      const m = this.#selectedMessage();
+      if (m && target.classList.contains('dd-step-end')) {
+        const end = target.getAttribute('data-end') as End;
+        this.#gesture = { kind: 'step-end', line: m.line, end, start: p, at: p, moved: false };
+        this.#svg.setPointerCapture?.(e.pointerId);
+        return;
+      }
+      const line = stepAt(seq, p, 2 * this.#unitsPerPixel());
+      if (line !== undefined) {
+        unselect();
+        this.#pickStep(seq.lines[line]!.row);
+        const movable = movableStepGaps(seq.lines, line);
+        this.#gesture = { kind: 'step-move', line, movable, start: p, at: p, moved: false };
+        this.#drawOverlay();
+        return;
+      }
+      const lifeline = lifelineAt(seq, this.#view!.nodes, p, 15 * this.#unitsPerPixel());
+      if (lifeline !== undefined) {
+        unselect();
+        this.#pickStep(undefined);
+        this.#gesture = {
+          kind: 'step-add',
+          from: lifeline,
+          gap: nearestGap(seq, p.y),
+          start: p,
+          at: p,
+          moved: false,
+        };
+        this.#drawOverlay();
+        return;
+      }
+    }
     const sel = this.#selection;
     // Shift, or ⌘ on macOS and Ctrl elsewhere, adds an item to the selection or takes it out.
     const extend = e.shiftKey || e.metaKey || e.ctrlKey;
@@ -682,6 +894,25 @@ export class DiagramCanvas extends HTMLElement {
         ...(target !== undefined && target !== g.from ? { target } : {}),
       };
       this.#drawOverlay();
+    } else if (g.kind === 'step-move' || g.kind === 'step-add' || g.kind === 'step-end') {
+      if (!g.moved) {
+        if (Math.hypot(p.x - g.start.x, p.y - g.start.y) < DRAG_THRESHOLD) return;
+        this.#svg.setPointerCapture?.(e.pointerId);
+      }
+      const seq = this.#sequence();
+      if (!seq) return;
+      if (g.kind === 'step-move') {
+        const gap = moveGap(seq, g.line, g.movable, p.y);
+        this.#gesture = { ...g, at: p, moved: true };
+        delete this.#gesture.gap;
+        if (gap !== undefined) this.#gesture.gap = gap;
+      } else {
+        const target = lifelineAt(seq, this.#view!.nodes, p, 15 * this.#unitsPerPixel());
+        const free = target !== undefined && !(g.kind === 'step-add' && target === g.from);
+        const { target: _target, ...rest } = g;
+        this.#gesture = { ...rest, at: p, moved: true, ...(free ? { target } : {}) };
+      }
+      this.#drawOverlay();
     } else if (g.kind === 'reconnect') {
       // As for a bend: a click on an end handle is no drop on what lies under it (a port beside it).
       if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) < DRAG_THRESHOLD) return;
@@ -763,6 +994,18 @@ export class DiagramCanvas extends HTMLElement {
       if (route) this.#emit('dd-reroute', { id: g.id, points: route.slice(1, -1) });
     } else if (g.kind === 'reconnect' && g.target !== undefined) {
       this.#emit('dd-reconnect', { id: g.id, end: g.end, element: g.target });
+    } else if (g.kind === 'step-move' && g.moved && g.gap !== undefined) {
+      const gesture: StepGesture = { kind: 'move', line: g.line, gap: g.gap };
+      this.#emit('dd-step', { gesture });
+    } else if (g.kind === 'step-add' && g.moved && g.target !== undefined && g.gap !== undefined) {
+      const gesture: StepGesture = { kind: 'add', gap: g.gap, from: g.from, to: g.target };
+      this.#emit('dd-step', { gesture });
+    } else if (g.kind === 'step-end' && g.moved && g.target !== undefined) {
+      const row = this.#sequence()?.lines[g.line]?.row;
+      if (row !== undefined) {
+        const gesture: StepGesture = { kind: 'reconnect', row, end: g.end, to: g.target };
+        this.#emit('dd-step', { gesture });
+      }
     }
     this.#drawOverlay();
   }
@@ -862,6 +1105,15 @@ export class DiagramCanvas extends HTMLElement {
     } else if (mod && e.key.toLowerCase() === 'y') {
       e.preventDefault();
       this.#emit('dd-redo');
+    } else if (
+      (e.key === 'Delete' || e.key === 'Backspace') &&
+      this.#step !== undefined &&
+      this.#sequence()
+    ) {
+      e.preventDefault();
+      const gesture: StepGesture = { kind: 'remove', row: this.#step };
+      this.#pickStep(undefined);
+      this.#emit('dd-step', { gesture });
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       const sel = this.#selection;
       if (sel.elements.length || sel.relationships.length) {
@@ -876,6 +1128,7 @@ export class DiagramCanvas extends HTMLElement {
     } else if (e.key === 'Escape') {
       this.#gesture = { kind: 'idle' };
       this.#select({ elements: [], relationships: [] });
+      this.#pickStep(undefined);
     }
   }
 
@@ -943,6 +1196,11 @@ export class DiagramCanvas extends HTMLElement {
   }
 
   // ── Overlay ──
+
+  #sequenceOverlay(seq: SequenceSteps, g: Gesture): string[] {
+    const m = this.#selectedMessage();
+    return sequenceParts(seq, g, this.#step, m ? seq.messages[m.message] : undefined);
+  }
 
   #drawOverlay(): void {
     const view = this.#view;
@@ -1043,6 +1301,8 @@ export class DiagramCanvas extends HTMLElement {
         const target = g.target === undefined ? undefined : view.nodes[g.target];
         if (target) parts.push(ghost(target, 'connect-target'));
       }
+      const seq = this.#sequence();
+      if (seq) parts.push(...this.#sequenceOverlay(seq, g));
       const resized = g.kind === 'resize' ? this.#resized(g) : undefined;
       if (resized && g.kind === 'resize')
         parts.push(
@@ -1070,7 +1330,8 @@ export class DiagramCanvas extends HTMLElement {
         !!band;
       const handleFor =
         this.#selection.elements.length === 1 ? this.#selection.elements[0] : undefined;
-      const hb = handleFor === undefined ? undefined : view.nodes[handleFor];
+      // A sequence view draws steps, not lines: a message is drawn from one lifeline to another.
+      const hb = handleFor === undefined || seq ? undefined : view.nodes[handleFor];
       // The rotate handle goes first, so a resize corner is on top where the two meet.
       const rotate = busy ? undefined : this.#rotateHandle();
       if (rotate) {
@@ -1140,6 +1401,61 @@ export class DiagramCanvas extends HTMLElement {
     this.#overlay.innerHTML = parts.join('');
     this.#markSelection();
   }
+}
+
+/** The overlay of a sequence view: the selected step, and what a step gesture would do. */
+function sequenceParts(
+  seq: SequenceSteps,
+  g: Gesture,
+  step: number | undefined,
+  message: readonly Point[] | undefined,
+): string[] {
+  const parts: string[] = [];
+  if (step !== undefined)
+    for (const h of seq.hits)
+      if (seq.lines[h.line]?.row === step)
+        parts.push(
+          `<rect class="sel-step" x="${h.box.x - 3}" y="${h.box.y - 3}" width="${h.box.width + 6}" height="${h.box.height + 6}" rx="4"/>`,
+        );
+  const lifeline = (id: string | undefined): void => {
+    const l = id === undefined ? undefined : seq.lifelines[id];
+    if (l)
+      parts.push(
+        `<rect class="connect-target" x="${l.x - 5}" y="${l.top}" width="10" height="${l.bottom - l.top}" rx="5"/>`,
+      );
+  };
+  if (g.kind === 'step-move' && g.moved) {
+    // The step follows the pointer up or down; the line marks where it would go.
+    const dy = g.at.y - g.start.y;
+    for (const h of seq.hits)
+      if (h.line === g.line) parts.push(ghost({ ...h.box, y: h.box.y + dy }, 'ghost'));
+    const y = g.gap === undefined ? undefined : seq.gaps[g.gap];
+    if (y !== undefined)
+      parts.push(`<line class="step-gap" x1="${seq.left}" y1="${y}" x2="${seq.right}" y2="${y}"/>`);
+  } else if (g.kind === 'step-add' && g.moved && g.gap !== undefined) {
+    const from = seq.lifelines[g.from];
+    const y = seq.gaps[g.gap];
+    if (from && y !== undefined)
+      parts.push(`<line class="connect-line" x1="${from.x}" y1="${y}" x2="${g.at.x}" y2="${y}"/>`);
+    lifeline(g.target);
+  } else if (g.kind === 'step-end' && g.moved) {
+    const fixed = message && (g.end === 'source' ? message[message.length - 1] : message[0]);
+    if (fixed)
+      parts.push(
+        `<line class="connect-line" x1="${fixed.x}" y1="${fixed.y}" x2="${g.at.x}" y2="${fixed.y}"/>`,
+      );
+    lifeline(g.target);
+  } else if (message && message.length >= 2) {
+    const ends: [End, Point][] = [
+      ['source', message[0]!],
+      ['target', message[message.length - 1]!],
+    ];
+    for (const [end, p] of ends)
+      parts.push(
+        `<circle class="dd-step-end" id="${end === 'source' ? SOURCE_END_ID : TARGET_END_ID}" data-end="${end}" cx="${p.x}" cy="${p.y}" r="6"><title>Drag to another lifeline</title></circle>`,
+      );
+  }
+  return parts;
 }
 
 /** Whether a CSS colour is dark (a translucent one is seen over the near-white canvas). */
@@ -1235,6 +1551,8 @@ export function describeHint(hint: LayoutHint, name: (id: string) => string): st
       return `rotate ${hint.degrees}°`;
     case 'connector':
       return `connector ${hint.label}`;
+    case 'direction':
+      return `layout of ${name(hint.element)} direction ${hint.direction}`;
   }
 }
 

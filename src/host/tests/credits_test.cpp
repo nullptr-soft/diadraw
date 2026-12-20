@@ -12,6 +12,8 @@
 #include "host/about.hpp"
 #include "host/files.hpp"
 
+namespace credits_test {
+
 using namespace dd::host;
 
 namespace {
@@ -93,3 +95,5 @@ TEST(Credits, EachNativeAppCreditsWhatItShips) {
   EXPECT_TRUE(has(credits_for("winui"), "Win2D"));
   EXPECT_TRUE(credits_for("nowhere").empty());
 }
+
+}  // namespace credits_test

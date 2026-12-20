@@ -5,11 +5,12 @@
 
 #include <algorithm>
 #include <array>
-#include <span>
 #include <vector>
 
+#include "diadraw/base/string_pool.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/model/model.hpp"
+#include "icon_kinds.hpp"
 #include "plantuml/plantuml.hpp"
 #include "structurizr_ir.hpp"
 
@@ -19,13 +20,8 @@ namespace {
 
 #include "gcp_names.inc"
 
-static_assert(std::ranges::is_sorted(kPlantUmlNames, {}, &GcpName::name));
-static_assert(std::ranges::is_sorted(kStructurizrNames, {}, &GcpName::name));
-
-const GcpName* find(std::span<const GcpName> names, std::string_view name) {
-  const auto it = std::ranges::lower_bound(names, name, {}, &GcpName::name);
-  return it != names.end() && it->name == name ? &*it : nullptr;
-}
+static_assert(std::ranges::is_sorted(kGcpPlantUmlNames, {}, icon_kinds::name_of<GcpName>));
+static_assert(std::ranges::is_sorted(kGcpStructurizrNames, {}, icon_kinds::name_of<GcpName>));
 
 /// Whether a classifier only says the product's name: Google's ("Cloud Run", "Google Cloud Run")
 /// or the one the macro or tag gives it ("Cloud_SQL", "Cloud PubSub").
@@ -40,9 +36,9 @@ bool names_product(std::string_view classifier, const GcpName& name) {
     return true;
   };
   for (std::string_view prefix : {"Google Cloud ", "Google "})
-    if (starts_with_ascii_icase(classifier, prefix) && ascii_iequals(classifier.substr(prefix.size()), name.label))
+    if (starts_with_ascii_icase(classifier, prefix) && ascii_iequals(classifier.substr(prefix.size()), name.label.view()))
       return true;
-  return same(name.label) || same(name.name);
+  return same(name.label.view()) || same(name.name.view());
 }
 
 /// Makes an element, or what an importer adds one with, the kind `name` says it is.
@@ -50,27 +46,22 @@ void make_kind(const GcpName& name, std::string_view alias, std::string& kind, s
                Facts& facts) {
   kind.assign(alias);
   kind += ':';
-  kind += name.product.empty() ? std::string_view("product") : name.product;
+  kind += name.product.empty() ? std::string_view("product") : name.product.view();
   std::erase_if(classifiers, [&](const std::string& c) { return names_product(c, name); });
   if (!name.product.empty()) return;
   // gcp:product: its category picks the icon (`other` is its default), its classifier names it.
-  if (name.category != "other") {
-    if (Fact* category = find_fact(facts, "category")) category->values = {std::string(name.category)};
-    else facts.push_back(Fact{"category", {std::string(name.category)}, FactValueKind::Word});
+  if (const std::string_view category = name.category.view(); category != "other") {
+    if (Fact* fact = find_fact(facts, "category")) fact->values = {std::string(category)};
+    else facts.push_back(Fact{"category", {std::string(category)}, FactValueKind::Word});
   }
-  if (!name.label.empty()) classifiers.insert(classifiers.begin(), std::string(name.label));
+  if (!name.label.empty()) classifiers.insert(classifiers.begin(), std::string(name.label.view()));
 }
 
 }  // namespace
 
 bool plantuml::gcp_kind(Ctx& ctx, const std::string& key, std::string_view macro) {
   if (!ctx.has_library(kGcpLibrary)) return false;
-  if (macro.starts_with('$')) macro.remove_prefix(1);
-  const GcpName* name = find(kPlantUmlNames, macro);
-  // The sets' participant macros (`Cloud_SQLParticipant`) are their products too.
-  static constexpr std::string_view kParticipant = "Participant";
-  if (!name && macro.ends_with(kParticipant))
-    name = find(kPlantUmlNames, macro.substr(0, macro.size() - kParticipant.size()));
+  const GcpName* name = icon_kinds::find_macro<GcpName>(kGcpPlantUmlNames, macro);
   if (!name) return false;
   const std::string library(kGcpLibrary);
   const std::string alias = ctx.b.use_library(library, "^1", library);
@@ -100,7 +91,7 @@ bool structurizr::GcpKinds::write(const IrElement& e, ElementInit& init) {
     const GcpName* name = nullptr;
     for (std::string_view prefix : kPrefixes)
       if (tag->starts_with(prefix)) {
-        name = find(kStructurizrNames, std::string_view(*tag).substr(prefix.size()));
+        name = icon_kinds::find<GcpName>(kGcpStructurizrNames, std::string_view(*tag).substr(prefix.size()));
         break;
       }
     if (!name) continue;
@@ -122,7 +113,7 @@ void structurizr::GcpKinds::finish() {
   if (alias == kGcpLibrary) return;
   for (const auto& key : keys_)
     b_.patch(key, [&](Element& e) {
-      if (!library_local(e.kind, kGcpLibrary).empty()) e.kind.replace(0, kGcpLibrary.size(), alias);
+      icon_kinds::realias(e.kind, kGcpLibrary, alias);
     });
 }
 

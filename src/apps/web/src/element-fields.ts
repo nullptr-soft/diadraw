@@ -214,35 +214,6 @@ export function compartmentsFromText(text: string): Compartment[] {
   return out;
 }
 
-/** The words a clause takes, or a statement starts with: no compartment is named after one. */
-const TAKEN = new Set([
-  'classifier',
-  'shape',
-  'tag',
-  'description',
-  'style',
-  'prop',
-  'multiplicity',
-  'on',
-  'group',
-  'use',
-  'model',
-  'view',
-  'theme',
-  'kind',
-  'compartment',
-]);
-
-/** Why one of these compartments has a name no compartment can have, if one does. */
-export function compartmentsProblem(
-  compartments: readonly Compartment[] | undefined,
-): string | undefined {
-  for (const { name } of compartments ?? [])
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || TAKEN.has(name))
-      return `"${name}" cannot name a compartment: start each line with its compartment's word, such as attribute`;
-  return undefined;
-}
-
 const optional = (text: string): string | undefined => text.trim() || undefined;
 
 /**

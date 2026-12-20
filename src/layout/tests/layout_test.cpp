@@ -2,13 +2,17 @@
 // Byte-for-byte agreement with the TypeScript renderer was checked over the corpus (see src/README.md).
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <gtest/gtest.h>
 
 #include "diadraw/dsl/parse.hpp"
+#include "diadraw/editor/editor.hpp"
 #include "diadraw/layout/layout.hpp"
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
+
+namespace layout_test {
 
 using namespace dd;
 using dd::test::inside;
@@ -400,6 +404,62 @@ view login of login {
   EXPECT_LT(seq.messages[1].points[0].y, seq.messages[2].points[0].y);
 }
 
+// The lifelines come in the order the steps first name them; `order` rearranges them, and
+// `include` only picks them.
+TEST(SequenceLayout, OrdersLifelinesByOrderNotByInclude) {
+  const std::string model = R"(model {
+  user = person "User"
+  web = container "Web"
+  api = container "API"
+  db = database "DB"
+  login = scenario {
+    note "starts" over api
+    user -> web "Log in"
+    web -> api "check"
+    api -> db "find"
+  }
+}
+)";
+  auto lifelines = [&](const std::string& view) {
+    // A view that leaves a participant out is warned about, so this one does not ask for none.
+    auto parsed = dsl::parse(model + view);
+    auto g = dd::test::ok(layout(dd::test::ok(resolve_view(parsed.model, "v")), create_measure()));
+    std::vector<std::pair<double, std::string>> at;
+    for (const auto& id : g.sequence->lifelines.keys()) at.emplace_back(g.nodes.find(id)->x, id);
+    std::sort(at.begin(), at.end());
+    std::vector<std::string> out;
+    for (auto& [x, id] : at) out.push_back(id);
+    return out;
+  };
+  using Ids = std::vector<std::string>;
+  // A note names a participant as a message does.
+  EXPECT_EQ(lifelines("view v of login {\n}\n"), (Ids{"api", "user", "web", "db"}));
+  EXPECT_EQ(lifelines("view v of login {\n  include db web user api\n}\n"), (Ids{"api", "user", "web", "db"}));
+  EXPECT_EQ(lifelines("view v of login {\n  order user web api db\n}\n"), (Ids{"user", "web", "api", "db"}));
+  // The lifelines an `order` leaves out keep their order among themselves.
+  EXPECT_EQ(lifelines("view v of login {\n  order db user\n}\n"), (Ids{"api", "db", "user", "web"}));
+  // Two lines chain.
+  EXPECT_EQ(lifelines("view v of login {\n  include user web db\n  order web user\n  order db web\n}\n"),
+            (Ids{"db", "web", "user"}));
+  // Contradicting lines: every lifeline is still drawn once, and the others keep their places.
+  const Ids contradicted = lifelines("view v of login {\n  order web user\n  order user web\n}\n");
+  ASSERT_EQ(contradicted.size(), 4u);
+  EXPECT_EQ(contradicted.front(), "api");
+  EXPECT_EQ(contradicted.back(), "db");
+  // The one not followed is reported, as other layouts report a hint they cannot follow.
+  auto parsed = dsl::parse(model + "view v of login {\n  order web user\n  order user web\n}\n");
+  auto g = dd::test::ok(layout(dd::test::ok(resolve_view(parsed.model, "v")), create_measure()));
+  ASSERT_EQ(g.ignored_hints.size(), 1u);
+  EXPECT_EQ(g.ignored_hints[0], (LayoutHint{OrderHint{{"user", "web"}}}));
+  // As in a layered view, a name the view does not draw breaks the chain: `web` is not put
+  // before `user` here, and the hint is reported.
+  EXPECT_EQ(lifelines("view v of login {\n  include user web api\n  order web db user\n}\n"),
+            (Ids{"api", "user", "web"}));
+  auto gap = dsl::parse(model + "view v of login {\n  include user web api\n  order web db user\n}\n");
+  auto gapped = dd::test::ok(layout(dd::test::ok(resolve_view(gap.model, "v")), create_measure()));
+  EXPECT_EQ(gapped.ignored_hints, (std::vector<LayoutHint>{OrderHint{{"web", "db", "user"}}}));
+}
+
 TEST(Render, DrawsNodesEdgesMarkersAndEscapesText) {
   auto parsed = dsl::parse(R"(model {
   a = process "A & <B>"
@@ -424,10 +484,15 @@ view v {
   EXPECT_EQ(svg.substr(svg.size() - 6), "</svg>");
 }
 
-TEST(Render, TextWidthAndWrappingMatchTheTypeScriptHeuristics) {
-  EXPECT_DOUBLE_EQ(text_width("il", 10), 6);
-  EXPECT_DOUBLE_EQ(text_width("Mw", 10), 17);
-  EXPECT_DOUBLE_EQ(text_width("A b", 10), 6.6 + 3 + 5.5);
+TEST(Render, TextWidthAndWrappingUseTheFontsAdvanceWidths) {
+  // Inter's advance widths, per 2048 em, at 10px.
+  EXPECT_DOUBLE_EQ(text_width("il", 10), (496.0 + 496) / 2048 * 10);
+  EXPECT_DOUBLE_EQ(text_width("Mw", 10), (1850.0 + 1676) / 2048 * 10);
+  EXPECT_DOUBLE_EQ(text_width("A b", 10, Face::InterSemiBold), (1490.0 + 516 + 1278) / 2048 * 10);
+  // A bold name wraps sooner than a plain one.
+  const double plain = text_width("Order service", 13);
+  EXPECT_EQ(wrap_text("Order service", plain, 13).size(), 1u);
+  EXPECT_EQ(wrap_text("Order service", plain, 13, Face::InterSemiBold).size(), 2u);
   EXPECT_EQ(wrap_text("one two three", 40, 13), (std::vector<std::string>{"one", "two", "three"}));
   EXPECT_EQ(wrap_text("a\nb", 1000, 13), (std::vector<std::string>{"a", "b"}));
   EXPECT_EQ(wrap_text("  spaced\xC2\xA0out  ", 1000, 13), (std::vector<std::string>{"spaced out"}));
@@ -609,6 +674,58 @@ TEST(LayeredEngine, KeepsEdgesOrthogonalAndNodesApart) {
     }
 }
 
+TEST(LayeredEngine, RoutesEveryLineRoundTheNodesWhenAsked) {
+  // `a -> c` and `e -> c` skip layers, so the channels route them differently from the router.
+  auto parsed = dsl::parse(R"(model {
+  a = process
+  b = process
+  c = process
+  d = process
+  e = process
+  a -> b
+  b -> c
+  a -> c "skips"
+  a -> d
+  d -> e
+  e -> c
+}
+view v { include * }
+)");
+  ASSERT_TRUE(parsed.diagnostics.empty());
+  auto view = dd::test::ok(resolve_view(parsed.model, "v"));
+  const LayoutGraph graph = to_layout_graph(view, create_measure());
+  const Geometry channels = layered_layout(graph, {});
+  const Geometry around = layered_layout(graph, {}, true, nullptr, LayeredRouting::AroundNodes);
+  // The same placement: only the lines differ.
+  ASSERT_EQ(around.nodes.keys(), channels.nodes.keys());
+  for (const auto& id : channels.nodes.keys()) {
+    const Box& c = *channels.nodes.find(id);
+    const Box& a = *around.nodes.find(id);
+    EXPECT_DOUBLE_EQ(a.x, c.x) << id;
+    EXPECT_DOUBLE_EQ(a.y, c.y) << id;
+  }
+  ASSERT_EQ(around.edges.keys(), channels.edges.keys());
+  for (const auto& edge : graph.edges) {
+    const EdgeRoute& route = *around.edges.find(edge.id);
+    // Each line is the router's own route between its ends, round the other nodes.
+    const Box& source = *around.nodes.find(edge.source);
+    const Box& target = *around.nodes.find(edge.target);
+    std::vector<Box> obstacles;
+    for (const auto& n : graph.nodes)
+      if (n.id != edge.source && n.id != edge.target) obstacles.push_back(*around.nodes.find(n.id));
+    EXPECT_EQ(route.points, route_line(edge, source, target, obstacles)) << edge.id;
+    EXPECT_TRUE(orthogonal(route.points)) << edge.id;
+    for (const auto& n : graph.nodes) {
+      if (n.id == edge.source || n.id == edge.target) continue;
+      EXPECT_FALSE(hits(route.points, *around.nodes.find(n.id))) << edge.id << " crosses " << n.id;
+    }
+  }
+  EXPECT_TRUE(around.edges.find("a->c")->label.has_value());
+  EXPECT_TRUE(std::ranges::any_of(graph.edges, [&](const LayoutEdge& e) {
+    return around.edges.find(e.id)->points != channels.edges.find(e.id)->points;
+  })) << "the option changed no line";
+}
+
 TEST(LayeredEngine, HonoursOrderHintsAcrossTheFlow) {
   auto parsed = dsl::parse(R"(model {
   root = process
@@ -654,6 +771,199 @@ view v { include * }
   EXPECT_EQ(g.edges.find("b->b")->points.size(), 4u);
 }
 
+TEST(LayeredEngine, RunsALabelledLineStraightWhenItsLabelFitsInLineWithItsEnds) {
+  // `store` has two lines out, so where they leave it is spread a little either side of its
+  // middle; the labels of `store -> worker` and `worker -> render` move in line with those ends
+  // instead of jogging a few pixels on either side of them.
+  Geometry g = lay_out(R"(model {
+  editor = component "Editor"
+  store  = component "Model store"
+  worker = component "Layout worker"
+  render = component "Renderer"
+  editor <-> store "operations"
+  store -> worker "view + hints"
+  worker -> render "geometry"
+  store -> render "styles"
+}
+view pipeline {
+  include *
+  layout layered direction right
+}
+)",
+                       "pipeline");
+  for (const char* id : {"store->worker", "worker->render"}) {
+    ASSERT_NE(g.edges.find(id), nullptr) << id;
+    EXPECT_EQ(g.edges.find(id)->points.size(), 2u) << id;
+  }
+}
+
+TEST(LayeredEngine, MovesANodeInLineWithALineThatWouldOtherwiseBend) {
+  // Placed by the layer sweeps alone, `bank` and `mail` sit a little off the lines into them, and
+  // the lines into them bent; moving them in line takes every bend away.
+  Geometry g = lay_out(R"(model {
+  client = person "Personal banking customer" description "A customer of the bank"
+  staff  = person "Back office staff"
+  bank = system "Internet banking"
+  mainframe = system "Mainframe banking"
+  mail      = system "E-mail system"
+  client -> bank "views accounts"
+  bank -> mainframe "gets account data" classifier "XML/HTTPS"
+  bank -> mail "sends e-mail" classifier "SMTP"
+  mail ->> client "delivers e-mail"
+  staff -> mainframe "uses"
+}
+view context {
+  include *
+  layout layered direction down
+}
+)",
+                       "context");
+  std::size_t bends = 0;
+  for (const auto& id : g.edges.keys()) bends += g.edges.find(id)->points.size() - 2;
+  EXPECT_EQ(bends, 0u);
+  // Nothing was pushed into anything else.
+  const auto ids = g.nodes.keys();
+  for (std::size_t i = 0; i < ids.size(); ++i)
+    for (std::size_t j = i + 1; j < ids.size(); ++j) {
+      const Box& a = *g.nodes.find(ids[i]);
+      const Box& b = *g.nodes.find(ids[j]);
+      EXPECT_FALSE(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height)
+          << ids[i] << " overlaps " << ids[j];
+    }
+}
+
+TEST(LayeredEngine, KeepsNodesThatHintsPlaceWhereTheLayoutPutThem) {
+  // The layout meets both pins across the flow by itself; straightening the lines into `n0`
+  // moved it across `n4` until hinted nodes were left in place.
+  auto parsed = dd::test::parse_clean(R"(model {
+  n0 = component "N0 xxxxxx"
+  n1 = component "N1 xxxxxxxx"
+  n2 = component "N2 xxx"
+  n3 = component "N3 xxx"
+  n4 = component "N4 xxxxxxx"
+  n5 = component "N5 xxxxxxxxxxx"
+  n6 = component "N6 xxxxxxxxxxxx"
+  n7 = component "N7 xxxxxx"
+  n8 = component "N8 xx"
+  n3 -> n8 "lbllbl"
+  n0 -> n4
+  n5 -> n7 "lbl"
+  n4 -> n2
+  n6 -> n3
+  n7 -> n0
+  n6 -> n8
+  n0 -> n1
+  n7 -> n4
+  n4 -> n3 "lbl"
+  n4 -> n6 "lbllbllbllbl"
+  n6 -> n7
+  n4 -> n8 "lbl"
+  n7 -> n8
+}
+view v {
+  include *
+  layout layered direction up
+  pin n4 right of n1
+  pin n4 right of n0
+}
+)");
+  auto view = dd::test::ok(resolve_view(parsed.model, "v"));
+  Geometry g = layered_layout(to_layout_graph(view, create_measure()), view.view.hints, false);
+  EXPECT_TRUE(g.ignored_hints.empty());
+}
+
+namespace {
+
+/// Proper crossings between the segments of different lines.
+int crossings(const Geometry& g) {
+  auto cross = [](Point o, Point a, Point b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
+  auto proper = [&](Point a, Point b, Point c, Point d) {
+    const double d1 = cross(c, d, a), d2 = cross(c, d, b), d3 = cross(a, b, c), d4 = cross(a, b, d);
+    return ((d1 > 1e-6 && d2 < -1e-6) || (d1 < -1e-6 && d2 > 1e-6)) &&
+           ((d3 > 1e-6 && d4 < -1e-6) || (d3 < -1e-6 && d4 > 1e-6));
+  };
+  const auto ids = g.edges.keys();
+  int n = 0;
+  for (std::size_t i = 0; i < ids.size(); ++i)
+    for (std::size_t j = i + 1; j < ids.size(); ++j) {
+      const auto& p = g.edges.find(ids[i])->points;
+      const auto& q = g.edges.find(ids[j])->points;
+      for (std::size_t s = 1; s < p.size(); ++s)
+        for (std::size_t t = 1; t < q.size(); ++t)
+          if (proper(p[s - 1], p[s], q[t - 1], q[t])) ++n;
+    }
+  return n;
+}
+
+}  // namespace
+
+TEST(LayeredEngine, KeepsTheNodesOfAContainerWhoseLinesLeaveItInPlace) {
+  // The lines from `updater` out of the system are routed after the system is laid out, round its
+  // nodes as they end up. Straightening the lines inside by moving those nodes sent the three
+  // lines out of `updater` across the others (7 crossings, as before straightening, became 19).
+  Geometry g = lay_out(R"(model {
+  anonymous_user = person "Bob"
+  aggregated_user = person "Sam, Ivone"
+  administration_user = person "Bernd"
+  c1 = system "techtribes.js" {
+    web_app = container "Web Application" classifier "Java, Spring MVC, Tomcat 7.x" description "Allows users to view people, tribes, content, events, jobs, etc. from the local tech, digital and IT sector"
+    rel_db = database "Relational Database" classifier "MySQL 5.5.x" description "Stores people, tribes, tribe membership, talks, events, jobs, badges, GitHub repos, etc."
+    filesystem = container "File System" classifier "FAT32" description "Stores search indexes"
+    nosql = database "NoSQL Data Store" classifier "MongoDB 2.2.x" description "Stores from RSS/Atom feeds (blog posts) and tweets"
+    updater = container "Updater" classifier "Java 7 Console App" description "Updates profiles, tweets, GitHub repos and content on a scheduled basis"
+  }
+  twitter = system "Twitter"
+  github = system "GitHub"
+  blogs = system "Blogs"
+
+  anonymous_user -> c1.web_app "Uses" classifier "HTTPS"
+  aggregated_user -> c1.web_app "Uses" classifier "HTTPS"
+  administration_user -> c1.web_app "Uses" classifier "HTTPS"
+  c1.web_app -> c1.rel_db "Reads from and writes to" classifier "SQL/JDBC, port 3306"
+  c1.web_app -> c1.filesystem "Reads from"
+  c1.web_app -> c1.nosql "Reads from" classifier "MongoDB wire protocol, port 27017"
+  c1.updater -> c1.rel_db "Reads from and writes data to" classifier "SQL/JDBC, port 3306"
+  c1.updater -> c1.filesystem "Writes to"
+  c1.updater -> c1.nosql "Reads from and writes to" classifier "MongoDB wire protocol, port 27017"
+  c1.updater -> twitter "Gets profile information and tweets from" classifier "HTTPS"
+  c1.updater -> github "Gets information about public code repositories from" classifier "HTTPS"
+  c1.updater -> blogs "Gets content using RSS and Atom feeds from" classifier "HTTP"
+}
+view c4 {
+  include *
+  layout layered direction right
+}
+)",
+                       "c4");
+  EXPECT_LE(crossings(g), 7);
+}
+
+// A hub with a line to each of n nodes and on to n more, against the same n triangles without
+// the hub: straightening tried a move next to the hub for each of its neighbours and spread all
+// its lines again each time, so the hub took the time up with the cube of n (90 times as long as
+// the triangles for n = 200).
+TEST(Cost, StraighteningLinesRoundAHubTakesAboutAsLongAsWithoutIt) {
+  auto triangles = [](int n, bool hub) {
+    std::string s = "model {\n  hub = process \"Hub\"\n";
+    for (int i = 0; i < n; ++i) {
+      const std::string k = std::to_string(i);
+      const std::string from = hub ? "hub" : "c" + k;
+      if (!hub) s += "  c" + k + " = process \"C" + k + "\"\n";
+      s += "  a" + k + " = process \"A" + k + "\"\n  b" + k + " = process \"B" + k + "\"\n";
+      s += "  " + from + " -> a" + k + "\n  a" + k + " -> b" + k + "\n  " + from + " -> b" + k + "\n";
+    }
+    return s + "}\nview v {\n  include *\n  layout layered direction down\n}\n";
+  };
+  auto seconds = [&](bool hub) {
+    auto parsed = dd::test::parse_clean(triangles(200, hub));
+    auto view = dd::test::ok(resolve_view(parsed.model, "v"));
+    const LayoutGraph graph = to_layout_graph(view, create_measure());
+    return dd::test::fastest_seconds([&] { (void)layered_layout(graph, {}); });
+  };
+  const double without = seconds(false), with = seconds(true);
+  EXPECT_LT(with, 10 * without + 0.01) << without << " s without the hub, " << with << " s with it";
+}
+
 TEST(ToLayoutGraph, AStyleBlockThatNamesALineRoutesItAtRightAngles) {
   auto parsed = dsl::parse(R"(style calls { edgeStyle orthogonalEdgeStyle }
 model {
@@ -670,8 +980,6 @@ view v { include * }
   for (const auto& e : graph.edges)
     EXPECT_EQ(e.routing, e.id == "calls" ? EdgeRouting::Orthogonal : EdgeRouting::Default) << e.id;
 }
-
-#include "diadraw/editor/editor.hpp"
 
 TEST(LayeredLayout, EdgesMeetDiamondAndEllipseOutlinesNotTheirBoxes) {
   dd::editor::Session session(R"(model {
@@ -777,7 +1085,7 @@ view v {
   }
 }
 view q of hi {
-  include s b
+  include b s
   layout sequence
   rotate b 30
   size b 200, 60
@@ -820,14 +1128,268 @@ TEST(OrthogonalRouter, ALineNotHeldToASideKeepsTheFullMargin) {
   EXPECT_NE(route.back(), (Point{50, 200}));
 }
 
-TEST(OrthogonalRouter, SkipsNoSidesThatAStraightLineJoins) {
-  // The ports share a y, so the straight line between them is the best route, though their
-  // facing sides alone would suggest a bend.
-  EXPECT_EQ(route_edge(box(80, 150, 70, 30), box(170, 140, 20, 20), {box(170, 30, 20, 20)}),
-            (std::vector<Point>{{115, 150}, {170, 150}}));
+TEST(OrthogonalRouter, KeepsClearOfATargetWhoseStubLiesInItsSourcesMargin) {
+  // The target's left stub falls in the source's margin: the line still keeps clear of both, with
+  // one bend.
+  const Box source = box(80, 150, 70, 30), target = box(170, 140, 20, 20);
+  auto route = route_edge(source, target, {box(170, 30, 20, 20)});
+  EXPECT_LE(route.size(), 3u);
+  EXPECT_FALSE(hits(route, source));
+  EXPECT_FALSE(hits(route, target));
+  EXPECT_TRUE(orthogonal(route));
+}
+
+TEST(OrthogonalRouter, NeverRunsThroughItsOwnEnds) {
+  // An icon up and to the right of the line's source: the target's top is the cheapest port if
+  // the target is not in the way, and a line across to above its middle and down into it would
+  // cut through its left half. The line comes into its left side instead.
+  const Box source = box(12, 12, 48, 48), target = box(186, 24, 48, 48);
+  auto route = route_edge(source, target, {});
+  EXPECT_FALSE(hits(route, source));
+  EXPECT_FALSE(hits(route, target));
+  EXPECT_TRUE(orthogonal(route));
+  EXPECT_EQ(route.front(), (Point{60, 36}));  // out of the source's right side
+  EXPECT_EQ(route.back(), (Point{186, 48}));  // into the target's left side
+  // The same the other way round: no leaving through the source's back.
+  auto back = route_edge(target, source, {});
+  EXPECT_FALSE(hits(back, source));
+  EXPECT_FALSE(hits(back, target));
+}
+
+TEST(OrthogonalRouter, NeverRunsThroughItsOwnEndsOnAnySide) {
+  // Ends offset every way, from 6 px apart to far, with either end held to each side or free: no
+  // segment crosses either box. Only boxes that overlap are skipped. (A gap of a pixel or two
+  // leaves a line held to the sides that face into it no room.)
+  const Box source = box(0, 0, 48, 48);
+  const std::array<std::optional<PortSide>, 5> sides{std::nullopt, PortSide::North, PortSide::South, PortSide::East,
+                                                     PortSide::West};
+  for (double dx : {-300.0, -120.0, -60.0, -59.0, -54.0, 0.0, 54.0, 59.0, 60.0, 120.0, 300.0})
+    for (double dy : {-200.0, -60.0, -54.0, -12.0, 0.0, 12.0, 54.0, 60.0, 200.0}) {
+      const Box target = box(dx, dy, 48, 48);
+      if (overlaps(source, target)) continue;
+      for (std::size_t s = 0; s < sides.size(); ++s)
+        for (std::size_t t = 0; t < sides.size(); ++t) {
+          SCOPED_TRACE(testing::Message() << "target at " << dx << ", " << dy << ", sides " << s << ", " << t);
+          auto route = route_edge(source, target, {}, sides[s], sides[t]);
+          EXPECT_FALSE(hits(route, source));
+          EXPECT_FALSE(hits(route, target));
+          EXPECT_TRUE(orthogonal(route));
+        }
+    }
+}
+
+TEST(OrthogonalRouter, GoesThroughItsSourceOnlyWhenNothingElseLeadsOut) {
+  // Walls close the source's right side in, so the only way from a stub there runs back through
+  // the source: the line still reaches its target through the source, and misses the walls.
+  const Box source = box(0, 0, 48, 48), target = box(-300, 200, 48, 48);
+  const std::vector<Box> walls{box(-100, -20, 200, 10), box(-100, 58, 200, 10), box(80, -20, 10, 88)};
+  auto route = route_edge(source, target, walls, PortSide::East, std::nullopt);
+  EXPECT_EQ(route.front(), (Point{48, 24}));
+  EXPECT_TRUE(on(route.back(), target));
+  EXPECT_TRUE(orthogonal(route));
+  for (const Box& wall : walls) EXPECT_FALSE(hits(route, wall));
+  EXPECT_TRUE(hits(route, source));
 }
 
 TEST(OrthogonalRouter, FindsNoWayToAGoalInsideAnObstacle) {
   EXPECT_FALSE(shortest_orthogonal({0, 0}, {100, 0}, {box(80, -20, 40, 40)}).has_value());
   EXPECT_TRUE(shortest_orthogonal({100, 0}, {100, 0}, {box(80, -20, 40, 40)}).has_value());
 }
+
+TEST(FixedLayout, PinnedLinesStayOutOfTheirEnds) {
+  // `deepracer` pinned up and to the right of `schema`: the line between them keeps out of both
+  // boxes instead of running into deepracer's and up to a port on its top.
+  auto g = lay_out(R"(model {
+  schema = process "Schema"
+  panorama = process "Panorama"
+  deepracer = process "DeepRacer"
+  deepracer -> panorama
+  schema -> deepracer
+}
+view v {
+  include *
+  pin schema at 0, 0 size 48, 48
+  pin panorama at 369, 235 size 48, 48
+  pin deepracer at 186, 24 size 48, 48
+}
+)", "v");
+  struct Line {
+    const char* id;
+    const char* from;
+    const char* to;
+  };
+  for (const Line& line : {Line{"schema->deepracer", "schema", "deepracer"}, Line{"deepracer->panorama", "deepracer", "panorama"}}) {
+    const EdgeRoute* edge = g.edges.find(line.id);
+    const Box* from = g.nodes.find(line.from);
+    const Box* to = g.nodes.find(line.to);
+    ASSERT_TRUE(edge && from && to) << line.id;
+    EXPECT_FALSE(hits(edge->points, *from)) << line.id;
+    EXPECT_FALSE(hits(edge->points, *to)) << line.id;
+  }
+}
+
+}  // namespace layout_test
+
+namespace layout_test {
+
+using namespace dd;
+
+namespace {
+
+// Three containers in a view that flows down: `across` runs its children left to right, `back`
+// bottom to top, and `inner`, in `across`, keeps the way `across` flows.
+const char* const kOwnDirections = R"(model {
+  across = system "Across" {
+    a1 = container
+    a2 = container
+    a3 = container
+    inner = container "Inner" {
+      i1 = component
+      i2 = component
+      i1 -> i2
+    }
+    a1 -> a2
+    a2 -> a3
+    a3 -> inner
+  }
+  back = system "Back" {
+    b1 = container
+    b2 = container
+    b1 -> b2
+  }
+  top = person
+  top -> across.a1
+  across -> back
+}
+view v {
+  layout layered direction down
+  layout of across direction right
+  layout of back direction up
+  order across.a2 across.a1
+}
+)";
+
+}  // namespace
+
+TEST(LayeredEngine, FlowsAContainerItsOwnWay) {
+  const Geometry g = lay_out(kOwnDirections, "v");
+  auto at = [&](const char* id) {
+    const Box* b = g.nodes.find(id);
+    if (!b) dd::test::stop(std::string("no box for ") + id);
+    return *b;
+  };
+  // The view flows down: `top` above `across`, `across` above `back`.
+  EXPECT_LT(at("top").y + at("top").height, at("across").y);
+  EXPECT_LT(at("across").y + at("across").height, at("back").y);
+  // `across` flows right, so its chain is a row: one layer after another left to right.
+  EXPECT_LT(at("across.a1").x + at("across.a1").width, at("across.a2").x);
+  EXPECT_LT(at("across.a2").x + at("across.a2").width, at("across.a3").x);
+  EXPECT_DOUBLE_EQ(at("across.a1").y + at("across.a1").height / 2, at("across.a2").y + at("across.a2").height / 2);
+  // `inner` inherits it.
+  EXPECT_LT(at("across.inner.i1").x + at("across.inner.i1").width, at("across.inner.i2").x);
+  // `back` flows up: `b2` above `b1`.
+  EXPECT_LT(at("back.b2").y + at("back.b2").height, at("back.b1").y);
+  // Every child inside its container.
+  for (const char* child : {"across.a1", "across.a2", "across.a3", "across.inner"})
+    EXPECT_TRUE(inside(at(child), at("across"))) << child;
+  for (const char* child : {"across.inner.i1", "across.inner.i2"})
+    EXPECT_TRUE(inside(at(child), at("across.inner"))) << child;
+  for (const char* child : {"back.b1", "back.b2"}) EXPECT_TRUE(inside(at(child), at("back"))) << child;
+  // A line inside a container runs the container's way: from a1's right side to a2's left.
+  const EdgeRoute* line = g.edges.find("across.a1->across.a2");
+  ASSERT_NE(line, nullptr);
+  EXPECT_DOUBLE_EQ(line->points.front().x, at("across.a1").x + at("across.a1").width);
+  EXPECT_DOUBLE_EQ(line->points.back().x, at("across.a2").x);
+  // The picture holds every box.
+  for (const auto& b : g.nodes) {
+    EXPECT_LE(b.x + b.width, g.width);
+    EXPECT_LE(b.y + b.height, g.height);
+  }
+}
+
+TEST(LayeredEngine, JudgesAnOrderInAContainerByTheWayTheContainerFlows) {
+  // Two boxes with no line between them share the first layer of a container that flows right,
+  // so they stack: an `order` puts the first above the second, and holds, though the view flows
+  // down, where an order would run left to right.
+  const Geometry g = lay_out(R"(model {
+  box = system {
+    p = container
+    q = container
+  }
+}
+view v {
+  layout of box direction right
+  order box.q box.p
+}
+)", "v");
+  const Box* p = g.nodes.find("box.p");
+  const Box* q = g.nodes.find("box.q");
+  ASSERT_TRUE(p && q);
+  EXPECT_LT(q->y + q->height, p->y);
+  EXPECT_DOUBLE_EQ(q->x, p->x);
+  EXPECT_TRUE(g.ignored_hints.empty());
+}
+
+TEST(LayeredEngine, JudgesAnOrderAcrossContainersByTheLevelThatHoldsThemBoth) {
+  // `across` flows right and `back` down, but a pair from each is placed in the view's top level,
+  // which flows down: the order holds when `across` is left of `back`, as the engine puts it, and
+  // nothing moves.
+  const std::string source = R"(model {
+  across = system {
+    a1 = container
+    a2 = container
+    a3 = container
+    a1 -> a2
+    a1 -> a3
+  }
+  back = system {
+    b1 = container
+  }
+}
+view v {
+  layout of across direction right
+  order across.a3 back.b1
+}
+)";
+  const Geometry g = lay_out(source, "v");
+  const Box* across = g.nodes.find("across");
+  const Box* back = g.nodes.find("back");
+  ASSERT_TRUE(across && back);
+  EXPECT_LT(across->x + across->width, back->x);
+  EXPECT_TRUE(g.ignored_hints.empty());
+  for (const auto& b : g.nodes) {
+    EXPECT_GE(b.x, 0);
+    EXPECT_GE(b.y, 0);
+  }
+}
+
+TEST(LayoutEngines, AnotherAlgorithmJudgesAnOrderByTheViewsDirection) {
+  // A grid flows every container the view's way, so a container's own direction changes nothing,
+  // and an order that holds is not reported.
+  const std::string source = R"(model {
+  box = system {
+    p = container
+    q = container
+  }
+  r = person
+  s = person
+}
+view v {
+  layout grid
+  layout of box direction right
+  order box.p box.q
+  pin r below s
+}
+)";
+  auto parsed = dsl::parse(source);
+  auto view = dd::test::ok(resolve_view(parsed.model, "v"));
+  const Geometry g = dd::test::ok(layout(view, create_measure()));
+  const Box* p = g.nodes.find("box.p");
+  const Box* q = g.nodes.find("box.q");
+  ASSERT_TRUE(p && q);
+  // The grid fills a row in the order listed, so the order holds across a flow that goes down.
+  EXPECT_LT(p->x + p->width / 2, q->x + q->width / 2);
+  for (const auto& h : g.ignored_hints) EXPECT_FALSE(std::holds_alternative<OrderHint>(h));
+}
+
+}  // namespace layout_test

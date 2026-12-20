@@ -4,7 +4,9 @@
 requests; step 1 (the shared automation ids) is done, and so is step 2: the runner in
 `src/apps/e2e` drives the web app through Playwright with real input (`npm run e2e`), and runs
 the scenarios in the web app's test build with the shared C++ interpreter, which the macOS, GTK
-and WinUI apps run too (`npm run e2e -- --platform web-in-process`). Andriy chose three things on
+and WinUI apps run too (`npm run e2e -- --platform web-in-process`). Step 4 has begun: the GTK
+app's canvas items are accessible, and `--platform gtk` drives the GTK app with real input under
+Xvfb (the Linux Tauri app follows once step 3 builds it). Andriy chose three things on
 2026-12-12: the runner is written in TypeScript, the Tauri desktop app is covered from the start,
 and the macOS and Windows real-input runs happen before each release.
 
@@ -77,18 +79,22 @@ platform parity rule ("every feature on every platform") is something a test che
   | -------- | -------------------------------------------------------- | ---------------------------------- |
   | macOS    | Appium's Mac2 driver (XCTest), through WebdriverIO       | XCTest's event synthesis           |
   | Windows  | Appium's NovaWindows driver (UI Automation), WebdriverIO | the driver's W3C pointer and keys  |
-  | GTK      | dogtail (AT-SPI), through a small Python helper          | XTest under Xvfb                   |
+  | GTK      | AT-SPI (libatspi), through a small Python helper         | XTest (xdotool) under Xvfb         |
   | Web      | Playwright, Chromium (and WebKit and Firefox later)      | the browser's trusted input events |
 
   The checked versions, December 2026: Appium 4.1, Mac2 driver 5.3, NovaWindows driver 1.5,
   WebdriverIO 10.2, Playwright 1.66, dogtail 2.x. Appium's own `windows` driver is a bridge to
   WinAppDriver, which Microsoft has not updated since 2021, so NovaWindows is the Windows driver.
   There is no maintained Appium driver for Linux, and dogtail, the maintained AT-SPI driver, is
-  Python only. So the GTK adapter starts `src/apps/e2e/gtk_helper.py` as a child process and sends it one
+  Python only. So the GTK adapter starts `src/apps/e2e/gtk/helper.py` as a child process and sends it one
   JSON request per line on stdin (`{"op": "drag", …}`), reading one JSON answer per line from
-  stdout: about a hundred lines of Python that only map the adapter interface onto dogtail. It
-  needs no Python packaging, only `python3` and dogtail, which the Linux job installs from apt or
-  pip.
+  stdout: a couple of hundred lines of Python that only map the adapter interface onto AT-SPI and
+  XTest. In step 4 dogtail itself turned out not to be needed, and not to work for input: its
+  input goes through AT-SPI's device event controller, which in Ubuntu 26.04's at-spi2-core answers
+  but moves nothing on X11. So the helper reads the tree with libatspi through PyGObject (what
+  dogtail's tree wraps) and sends input with xdotool, which synthesizes it through XTest as
+  dogtail used to. It needs no Python packaging, only `python3`, PyGObject's Atspi and xdotool,
+  all from apt.
 
 - **Controls are found by automation ids that every app shares.** One list,
   `tools/automation/ids.json`, names the window's controls (`canvas`, `text-pane`, `status`,
@@ -101,14 +107,19 @@ platform parity rule ("every feature on every platform") is something a test che
   `identifier`, which the panels use for their field keys), `AutomationProperties::SetAutomationId`
   on Windows, the widget's buildable id on GTK (with its name, for GTK Inspector), and the HTML
   `id` attribute on the web. GTK shows a widget's buildable id to AT-SPI as its accessible id
-  from GTK 4.22; older GTK, such as Ubuntu 24.04's 4.14, shows no accessible id at all, so the
-  GTK runs need GTK 4.22 or later (a newer Ubuntu, or the GNOME Flatpak runtime). The app sets it
+  from GTK 4.22; older GTK, such as Ubuntu 24.04's 4.14, answers every AccessibleId with an
+  empty string, and its only other per-widget AT-SPI attributes (placeholder text, row and column
+  index text) are read out by screen readers, so the app has no clean way to show an id there.
+  The GTK runs therefore happen in an Ubuntu 26.04 container with GTK 4.22
+  (`src/apps/e2e/gtk/Dockerfile`, run through `src/apps/e2e/gtk/run.sh`): in Claude's cloud
+  sessions now, and on CI's Ubuntu 24.04 runners from step 7, until the runners ship GTK 4.22.
+  The app sets the buildable id
   through the widget's `set_id`, which the public `GtkBuildableIface` declares, since only
   GtkBuilder calls `gtk_buildable_set_buildable_id`.
   The web uses `id` rather than a `data-testid` because the webviews hand it on to the OS:
   WebKit shows it to macOS accessibility as `AXDOMIdentifier`, WebView2 to UI Automation as the
-  `AutomationId`, and WebKitGTK to AT-SPI as the `id` attribute (the last two to be confirmed in steps 6 and 4),
-  which is what lets the native
+  `AutomationId`, and WebKitGTK to AT-SPI as the `id` attribute (the WebView2 one to be confirmed
+  in step 6; the WebKitGTK one was seen in step 3, canvas items included), which is what lets the native
   adapters drive the Tauri app (below). Ids never come from labels, so translating the UI or
   rewording a menu breaks no test.
 
@@ -117,9 +128,10 @@ platform parity rule ("every feature on every platform") is something a test che
   selection's handles (connect handle, resize corners, the ends of a selected line, ports) are
   children too. This is how a runner knows where to press for `drag db` without a test-only
   back door, and it is also what a screen reader needs, which the canvas does not offer today.
-  The list comes from shared C++ (`canvas/canvas.hpp` already answers `center_of`,
-  `label_point`, `handle_point`, `end_point` and `resize_points`, which the in-process scripts
-  use); each shell only wraps it in its toolkit's type: `NSAccessibilityElement` on macOS, a UI
+  The list comes from shared C++ (`Canvas::accessible_items` in `canvas/canvas.hpp`, since step 4:
+  each element's turned box, a small square on each line's `label_point`, and the handles, so a
+  press in an item's middle lands where the in-process scripts press); each shell only wraps it
+  in its toolkit's type: `NSAccessibilityElement` on macOS, a UI
   Automation fragment provider on Windows, a custom `GtkAccessible` (GTK 4.10 or later; Ubuntu
   24.04 ships 4.14) on Linux. On the web the core's SVG groups get a `role` and `aria-label`
   beside their `data-id`, and the overlay's handles get the same treatment.
@@ -130,10 +142,9 @@ platform parity rule ("every feature on every platform") is something a test che
   needs no adapter of its own: the macOS, Windows and GTK adapters launch the Tauri binary
   instead of the native app (`--app tauri`), find the same ids, and send the same OS input. This
   also checks what only the packaged app has (its native menus, file dialogs and the file
-  watcher), which the browser runs cannot. The Tauri app's native build has not run yet (Tauri 2
-  needs Rust 1.77.2 or newer; Andriy's Mac has 1.68), so making it build comes first: the cloud
-  container has Rust 1.97, so the Linux build and its runs can start there, and the Mac needs
-  `rustup update`. If a webview's accessibility tree turns out too thin to drive the canvas,
+  watcher), which the browser runs cannot. The Tauri app builds and runs on Linux since step 3
+  (Rust 1.97 in the cloud container); the Mac needs a Rust update first (Tauri 2 needs 1.77.2 or
+  newer; Andriy's Mac has 1.68). If a webview's accessibility tree turns out too thin to drive the canvas,
   the fallback is `tauri-driver` (WebDriver over the webview, Linux and Windows); on macOS that
   needs CrabNebula's driver and a paid API key, which is why it is not the first choice.
 
@@ -213,9 +224,13 @@ enable-automationmode-without-authentication`) before Appium starts. Until Actio
    adapter with real input (the runner's README lists what the web app does differently); the
    shared interpreter, with the GTK app on it; and the web's in-process runs. A fourth moved
    the macOS and WinUI apps onto the shared interpreter.
-3. **The Tauri app builds**: on Linux in the cloud first, then on the Mac after a Rust update.
-4. **GTK and Linux Tauri real input**: the GTK canvas's accessible children, the dogtail helper
-   and its adapter, under Xvfb, driving both the GTK app and the Tauri app.
+3. **The Tauri app builds**: on Linux in the cloud first (done: its Content Security Policy
+   lacked `'wasm-unsafe-eval'`, so the webview refused the core; it is now the web app's policy,
+   and a test keeps the two equal), then on the Mac after a Rust update.
+4. **GTK and Linux Tauri real input**: the GTK canvas's accessible children, the AT-SPI helper
+   and its adapter, under Xvfb, driving both the GTK app and the Tauri app. The GTK part is done
+   for the canvas commands, Add, undo and typing (11 of the 32 scenarios); the panels, views,
+   Steps, folding and the menus' dialogs, and the Tauri app, follow.
 5. **macOS real input**: the AppKit canvas's accessible children and the Mac2 adapter, for the
    AppKit app and the Tauri app. Needs Andriy's Mac to build and run.
 6. **Windows real input**: the WinUI canvas's accessible children, the NovaWindows adapter, and

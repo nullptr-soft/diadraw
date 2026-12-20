@@ -55,6 +55,8 @@ NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_s
     [weak.delegate canvas:weak didRelabel:id to:label];
   };
   c.deleted = [weak](const dd::editor::Selection& s) { [weak.delegate canvas:weak didDelete:s]; };
+  c.step_selected = [weak](std::optional<std::size_t> row) { [weak.delegate canvas:weak didSelectStep:row]; };
+  c.stepped = [weak](const dd::editor::StepGesture& g) { [weak.delegate canvas:weak didEditSteps:g]; };
   c.preview_drop = [weak](const std::string& id, const dd::Box& box, bool freeform) -> std::optional<dd::LayoutHint> {
     DDCanvasView* view = weak;
     if (!view) return std::nullopt;
@@ -103,6 +105,14 @@ NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_s
   [self setNeedsDisplay:YES];
 }
 
+- (void)zoomToFit {
+  NSScrollView* scroll = self.enclosingScrollView;
+  if (!scroll) return;
+  const NSSize room = scroll.contentSize;
+  self.zoom = _canvas.fit_zoom(room.width, room.height);
+  [self scrollPoint:NSZeroPoint];  // flipped: the top left
+}
+
 - (CGFloat)grid {
   return _canvas.grid();
 }
@@ -124,6 +134,15 @@ NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_s
 
 - (void)setSelection:(dd::editor::Selection)selection {
   _canvas.set_selection(selection);
+  [self setNeedsDisplay:YES];
+}
+
+- (std::optional<std::size_t>)selectedStep {
+  return _canvas.selected_step();
+}
+
+- (void)setSelectedStep:(std::optional<std::size_t>)row {
+  _canvas.set_selected_step(row);
   [self setNeedsDisplay:YES];
 }
 

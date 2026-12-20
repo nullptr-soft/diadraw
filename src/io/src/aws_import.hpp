@@ -5,7 +5,8 @@
 // element tagged by Structurizr's AWS themes (`Amazon Web Services - Lambda`) become `aws:lambda`
 // and `aws:vpc`. Another look of a kind (an alternate icon, AWS's user icons) is that kind with an
 // aws shape; a service the library does not list, and a category icon, is `aws:service` with its
-// category. The names are generated into aws_names.inc (tools/gen/aws_import_names.mjs).
+// category. AWS's coloured generic groups are the built-in group with AWS's colour. The names are
+// generated into aws_names.inc (tools/gen/aws_import_names.mjs).
 
 #include <string>
 #include <string_view>
@@ -25,8 +26,13 @@ struct Ctx;
 /// icon, so the element's icon properties go and its shape is the aws shape the macro draws, if
 /// any. A classifier that only repeats the kind's name goes too. An AWS group the macro wrote
 /// without a label (`unlabelled`) is titled with the group's name. Whether it did; anything else is
-/// left as it is.
-bool aws_kind(Ctx& ctx, const std::string& key, std::string_view macro, bool unlabelled = false);
+/// left as it is. A macro of the older `aws` set that two of its files define (`TOPIC`, of SNS and
+/// of IoT) is the kind of the one the diagram included last before `line`, where it is used.
+bool aws_kind(Ctx& ctx, const std::string& key, std::string_view macro, int line, bool unlabelled = false);
+/// Whether the icon macro `macro` is one of the PlantUML stdlib's older `aws` set
+/// (`LAMBDAFUNCTION(fn, "Handler", node)`), in a diagram that includes an AWS set: what it takes
+/// after the label is PlantUML's element type, not a technology.
+[[nodiscard]] bool aws_type_argument(const Ctx& ctx, std::string_view macro);
 }  // namespace plantuml
 
 namespace structurizr {

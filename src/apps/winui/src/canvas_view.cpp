@@ -142,6 +142,11 @@ void CanvasView::set_zoom(double zoom) {
   redraw();
 }
 
+void CanvasView::zoom_to_fit() {
+  set_zoom(canvas_.fit_zoom(scroll_.ViewportWidth(), scroll_.ViewportHeight()));
+  scroll_.ChangeView(0.0, 0.0, nullptr, true);
+}
+
 void CanvasView::close() { control_.RemoveFromVisualTree(); }
 
 void CanvasView::update_size() {

@@ -14,6 +14,8 @@
 #include "document_helpers.hpp"
 #include "host/document.hpp"
 
+namespace aws_controls_test {
+
 using namespace dd;
 using namespace dd::host;
 using dd::host::test::add_group;
@@ -131,3 +133,5 @@ TEST(AwsControls, AServiceIsNotPutIntoASelectedGroup) {
   ASSERT_TRUE(lambda);
   EXPECT_FALSE(lambda->parent);
 }
+
+}  // namespace aws_controls_test

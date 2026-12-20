@@ -4,6 +4,8 @@
 
 #include "helpers.hpp"
 
+namespace views_test {
+
 using namespace dd;
 
 namespace {
@@ -318,3 +320,5 @@ TEST(RuleIndexParity, PicksWhatEveryRuleWouldForTags) {
   a.tags = {""};
   EXPECT_NE(rule_style(index, a, Style{}).find("fill"), nullptr);
 }
+
+}  // namespace views_test

@@ -12,6 +12,8 @@
 #include "diadraw/model/json.hpp"
 #include "helpers.hpp"
 
+namespace members_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -648,3 +650,5 @@ TEST(Members, UndoReportsAParentLoopReadFromJson) {
     EXPECT_TRUE(test::contains(test::apply_error(r.model, r.inverse), "not found")) << attached;
   }
 }
+
+}  // namespace members_test

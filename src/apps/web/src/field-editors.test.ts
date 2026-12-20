@@ -301,6 +301,16 @@ describe('style blocks', () => {
         { selector: 'person', style: 'fill=#08427b;fontColor=#ffffff' },
       ]),
     ).toBe('person: fill=#08427b;fontColor=#ffffff');
+    // A block just added is written once it has a key; one read from the text is written without.
+    expect(
+      blockText([
+        { selector: 'relationship', style: '', fresh: true },
+        { selector: 'person', style: '' },
+      ]),
+    ).toBe('person: ');
+    expect(blockText([{ selector: 'relationship', style: 'dashed=1', fresh: true }])).toBe(
+      'relationship: dashed=1',
+    );
   });
 
   it('know what they style', () => {

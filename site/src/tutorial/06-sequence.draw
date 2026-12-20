@@ -32,7 +32,6 @@ model {
 }
 
 view checkout of checkout {
-  include customer shop.web shop.api payments
   layout sequence
   autonumber
 }

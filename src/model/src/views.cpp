@@ -227,6 +227,21 @@ std::vector<ElementId> sequence_participants(const std::vector<SequenceItem>& st
   return out;
 }
 
+std::vector<ElementId> unhinted_lifelines(const std::vector<SequenceItem>& steps,
+                                          const std::vector<std::string_view>& drawn) {
+  const std::unordered_set<std::string_view> in(drawn.begin(), drawn.end());
+  const std::vector<ElementId> participants = sequence_participants(steps);
+  // Views into `participants` and the caller's `drawn`, which outlive it.
+  std::unordered_set<std::string_view> taken;
+  std::vector<ElementId> out;
+  out.reserve(drawn.size());
+  for (const auto& id : participants)
+    if (in.contains(id) && taken.insert(id).second) out.push_back(id);
+  for (std::string_view id : drawn)
+    if (taken.insert(id).second) out.emplace_back(id);
+  return out;
+}
+
 ViewMembers view_members(const Model& model, const View& view, const KindBaseResolver& library) {
   ViewMembers out;
   const std::vector<const Element*> in_scope = selector_candidates(model, view, library);
@@ -269,15 +284,16 @@ ViewMembers view_members(const Model& model, const View& view, const KindBaseRes
       return true;
     });
   }
-  // A scenario's view also shows every participant its steps use, unless the view excludes it.
-  // On the boxes a participant is drawn as any element the view names; a sequence (`scenario`)
-  // draws lifelines, not ports.
+  // A scenario's view without `include` shows every participant its steps use, unless the view
+  // excludes it; with `include`, exactly what it lists, as any view. On the boxes a participant
+  // is drawn as any element the view names; a sequence (`scenario`) draws lifelines, not ports.
   const Scenario* viewed = viewed_scenario(model, view);
   const Scenario* scenario = viewed && view.layout.algorithm == "sequence" ? viewed : nullptr;
   const std::vector<ElementId> participants =
       viewed ? sequence_participants(viewed->steps) : std::vector<ElementId>{};
-  for (const auto& id : participants)
-    if (model.elements.contains(id)) included.insert(id);
+  if (view.include.empty())
+    for (const auto& id : participants)
+      if (model.elements.contains(id)) included.insert(id);
   std::unordered_set<std::string_view> participant;
   if (scenario) participant.insert(participants.begin(), participants.end());
   // A port is drawn on its owner's edge: one the view names brings its owner (a sequence's
@@ -381,7 +397,8 @@ std::vector<ViewMembers::Idle> idle_selectors(const Model& model, const View& vi
     if (auto by = parse_kind_selector(s); by && none_picks(*by, in_scope)) out.push_back({true, s});
   if (!exclude_kinds) return out;
   // An exclude selector picks from what the view holds: what include picks, and, for `**` or a
-  // scenario, more, looked at only while some exclude selector has picked nothing.
+  // scenario's view without `include`, more, looked at only while some exclude selector has
+  // picked nothing.
   std::vector<std::optional<KindSelector>> include_by;
   include_by.reserve(view.include.size());
   for (const auto& s : view.include) include_by.push_back(parse_kind_selector(s));
@@ -456,7 +473,7 @@ std::vector<ViewMembers::Idle> idle_selectors(const Model& model, const View& vi
         return !parent || close(*parent);
       });
   }
-  if (!open.empty())
+  if (!open.empty() && view.include.empty())
     if (const Scenario* scenario = viewed_scenario(model, view))
       for (const auto& id : sequence_participants(scenario->steps))
         if (const Element* e = model.elements.find(id); e && !close(*e)) break;
@@ -516,6 +533,11 @@ Result<ResolvedView> resolve_view(const Model& model, std::string_view view_id, 
   for (const auto& e : model.elements) {
     if (!included.count(e.id)) continue;
     Element& added = out.elements.emplace_back(e);
+    for (const Fact& f : e.facts)
+      if (f.value_kind == FactValueKind::Element)
+        for (const auto& id : f.values)
+          if (!included.count(id))
+            if (const Element* named = model.elements.find(id)) out.named_by_facts.emplace(id, named->name);
     if (c4 && draw_as_its_instance(model, rules ? &*rules : nullptr, targets, added)) continue;
     if (rules) apply_rule_shape(*rules, added);
     if (model.kinds.empty() || !added.declared_kinds.empty()) continue;

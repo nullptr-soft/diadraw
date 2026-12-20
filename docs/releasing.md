@@ -36,7 +36,8 @@ release is built there by `.github/workflows/release.yml`.
 
 5. **Review and publish the draft** on the Releases page. Nothing is public until then.
 
-A failed job can be re-run from the workflow run; the release job then uploads the packages again
+The draft waits for the macOS, Linux, Windows and web packages; a failed Flatpak build only leaves
+the Flatpak out, with a warning on the run. A failed job can be re-run from the workflow run; the release job then uploads the packages again
 to the same draft. To try the builds without releasing, run the workflow by hand (Actions ›
 Release › Run workflow): it builds the packages as workflow artifacts and makes no release.
 
@@ -46,7 +47,7 @@ Release › Run workflow): it builds the packages as workflow artifacts and make
 | -------- | --------------------------------------------------- | --------------------------------------------------------------- |
 | macOS    | `DiaDraw-X.Y.Z-macos-universal.dmg`                 | the AppKit app for Apple silicon and Intel, macOS 13.3 or later |
 | Linux    | `DiaDraw-X.Y.Z-linux-x86_64.tar.gz`, `.deb`, `.rpm` | the gtkmm app and the CLI, built on Ubuntu 24.04                |
-| Linux    | `DiaDraw-X.Y.Z-linux-x86_64.flatpak`                | the gtkmm app on the GNOME 47 runtime, for any distribution     |
+| Linux    | `DiaDraw-X.Y.Z-linux-x86_64.flatpak`                | the gtkmm app on the GNOME 51 runtime, for any distribution     |
 | Windows  | `DiaDraw-X.Y.Z-windows-x64.zip`                     | the WinUI app and the CLI, portable                             |
 | Windows  | `DiaDraw-X.Y.Z-windows-x64.msix`                    | the installer package, when a signing certificate is set up     |
 | Web      | `DiaDraw-X.Y.Z-web.zip`                             | the web app as static files, to serve from any web server       |

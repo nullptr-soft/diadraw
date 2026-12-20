@@ -1,13 +1,31 @@
 #include "painter.hpp"
 
+#include <glib.h>
 #include <pango/pangocairo.h>
 
+#if !PANGO_VERSION_CHECK(1, 56, 0) && !defined(__APPLE__)
+#include <fontconfig/fontconfig.h>
+#endif
+
+#include <memory>
 #include <string>
 #include <string_view>
 
 namespace dd::gtk {
 
 namespace {
+
+/// The bundled Inter: installed beside the app (<prefix>/share/diadraw/fonts, as CMake installs it,
+/// which the Flatpak keeps), else the source tree's when the app runs from its build directory.
+std::string bundled_font_path() {
+  using GFreed = std::unique_ptr<gchar, decltype(&g_free)>;
+  if (GFreed exe{g_file_read_link("/proc/self/exe", nullptr), &g_free}) {
+    GFreed bin{g_path_get_dirname(exe.get()), &g_free};
+    GFreed path{g_build_filename(bin.get(), "..", "share", "diadraw", "fonts", "Inter.ttc", nullptr), &g_free};
+    if (g_file_test(path.get(), G_FILE_TEST_IS_REGULAR)) return path.get();
+  }
+  return g_file_test(DIADRAW_SOURCE_FONT, G_FILE_TEST_IS_REGULAR) ? DIADRAW_SOURCE_FONT : "";
+}
 
 using namespace dd::draw;
 
@@ -129,6 +147,18 @@ void draw_text(cairo_t* cr, const Text& t) {
 }
 
 }  // namespace
+
+void load_bundled_font() {
+  const std::string path = bundled_font_path();
+  if (path.empty()) return;
+#if PANGO_VERSION_CHECK(1, 56, 0)
+  pango_font_map_add_font_file(pango_cairo_font_map_get_default(), path.c_str(), nullptr);
+#elif !defined(__APPLE__)
+  // Before Pango 1.56, through fontconfig: the default font map, made on first use, reads the
+  // current configuration with the file added.
+  FcConfigAppFontAddFile(FcConfigGetCurrent(), reinterpret_cast<const FcChar8*>(path.c_str()));
+#endif
+}
 
 void paint(cairo_t* cr, const DisplayList& list) {
   cairo_save(cr);

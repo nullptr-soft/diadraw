@@ -25,11 +25,15 @@ add_executable(diadraw_macos MACOSX_BUNDLE
   src/DDDrawing.mm
   src/DDSyntax.mm
   src/DDTextFolds.mm
+  src/DDTextCompletion.mm
   src/DDCloudPanel.mm)
 set_target_properties(diadraw_macos PROPERTIES
   OUTPUT_NAME DiaDraw
   MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_BINARY_DIR}/Info.plist
-  XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES)
+  XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES
+  # Each source keeps its own small helpers under shared names (ns, str, typing, …), so the
+  # Objective-C++ files build one at a time (newer CMake unity-builds Objective-C++ too).
+  UNITY_BUILD OFF)
 # The copyright line of the About panel: host/about.hpp's kCopyright (the host tests check it).
 set(DIADRAW_COPYRIGHT "Copyright © 2026 Andriy Mykulyak")
 configure_file(Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
@@ -37,13 +41,16 @@ target_compile_options(diadraw_macos PRIVATE -fobjc-arc)
 target_link_libraries(diadraw_macos PRIVATE diadraw diadraw_host diadraw_cloud diadraw_export
   "-framework AppKit" "-framework CoreText" "-framework UniformTypeIdentifiers")
 
-# The licence and credits go into the bundle's Resources. draw.io's stencil sets do not: their
-# licence restricts them (assets/NOTICE).
+# The licence and credits go into the bundle's Resources, and Inter (the font layout measures text
+# in) into Resources/Fonts, which Info.plist's ATSApplicationFontsPath names. draw.io's stencil
+# sets do not: their licence restricts them (assets/NOTICE).
 add_custom_command(TARGET diadraw_macos POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:diadraw_macos>/Resources"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:diadraw_macos>/Resources/Fonts"
   COMMAND ${CMAKE_COMMAND} -E copy "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/docs/credits.md"
           "$<TARGET_BUNDLE_CONTENT_DIR:diadraw_macos>/Resources/"
-  COMMENT "Copying the licence and credits into DiaDraw.app"
+  COMMAND ${CMAKE_COMMAND} -E copy "${PROJECT_SOURCE_DIR}/assets/fonts/Inter.ttc" "${PROJECT_SOURCE_DIR}/assets/fonts/OFL.txt"
+          "$<TARGET_BUNDLE_CONTENT_DIR:diadraw_macos>/Resources/Fonts/"
+  COMMENT "Copying the licence, credits and font into DiaDraw.app"
   VERBATIM)
 
 # Signing: copying resources in invalidates the linker's ad-hoc signature, so the bundle is signed

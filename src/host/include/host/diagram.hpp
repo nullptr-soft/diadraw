@@ -47,6 +47,19 @@ struct Analysis {
 /// so the facts of a library on disk are read as facts.
 [[nodiscard]] dsl::ParseResult parse_for_file(std::string_view source, const std::string& file);
 
+/// A view made ready to lay out as every host draws it: resolved with the libraries' kinds, drawn
+/// in its notation, with its theme and the measure that goes with them.
+struct PreparedView {
+  ResolvedView view;
+  Theme theme;
+  Measure measure;
+};
+
+/// Resolves view `view_id` of `model` and prepares it as layout_view does before it lays it out.
+/// Without `in_notation`, as its libraries' own drawing. An unknown view's error lists the views.
+[[nodiscard]] Result<PreparedView> prepare_view(const Model& model, std::string_view view_id, const LibraryArt& art,
+                                                bool in_notation = true);
+
 /// One view resolved and laid out with the theme it draws in.
 struct LaidOut {
   ResolvedView view;
@@ -132,7 +145,8 @@ struct ExportError {
 /// the same in every host.
 [[nodiscard]] std::string hint_warning(std::string_view hint);
 
-/// The import format called `name`: `mermaid`, `plantuml`, `structurizr`, `drawio` or `bpmn`.
+/// The import format called `name`: `mermaid`, `plantuml`, `structurizr`, `drawio`, `bpmn`,
+/// `dmn` or `cmmn`.
 [[nodiscard]] std::optional<io::Format> format_named(std::string_view name);
 
 /// Imports a diagram in another format. Includes resolve on disk relative to `file` (never the

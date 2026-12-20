@@ -17,6 +17,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace c4_kinds_test {
+
 using namespace dd;
 
 namespace {
@@ -429,3 +431,5 @@ TEST(C4Kinds, AfterAnInstancesOfTheElementsOtherClausesAreOffered) {
   for (const auto& c : lsp::completions(view, view.size(), dsl::parse(view))) scoped.push_back(c.label);
   EXPECT_TRUE(has(scoped, "shop")) << testing::PrintToString(scoped);
 }
+
+}  // namespace c4_kinds_test

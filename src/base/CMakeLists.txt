@@ -2,6 +2,7 @@ target_sources(diadraw PRIVATE
   src/json.cpp
   src/text.cpp
   src/js_regex.cpp
+  src/text_metrics.cpp
 )
 target_include_directories(diadraw PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 

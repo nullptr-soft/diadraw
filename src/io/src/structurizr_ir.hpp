@@ -12,6 +12,9 @@
 
 namespace dd::io::structurizr {
 
+/// A value that is there and not empty, as JavaScript's truthiness reads a string.
+inline bool truthy(const std::optional<std::string>& s) { return s && !s->empty(); }
+
 /// A string-keyed record in insertion order, where setting a key again keeps its place.
 struct Record {
   std::vector<std::pair<std::string, std::string>> items;

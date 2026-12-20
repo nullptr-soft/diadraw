@@ -14,6 +14,8 @@
 #include "diadraw/model/json.hpp"
 #include "helpers.hpp"
 
+namespace ends_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -707,3 +709,5 @@ TEST(Ends, AnArrowheadNoEndReadsStaysOnTheImportedLine) {
       io::export_drawio(r.model, {io::DrawioPage{"Main", geometry.nodes, geometry.edges}}, test::builtin_art(r.model));
   EXPECT_TRUE(test::contains(drawio, "endArrow=classic")) << drawio;
 }
+
+}  // namespace ends_test

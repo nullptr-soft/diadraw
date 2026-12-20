@@ -22,6 +22,7 @@
 #include "diadraw/dsl/format.hpp"
 #include "inspector.hpp"
 #include "style_panel.hpp"
+#include "text_completion.hpp"
 #include "text_folds.hpp"
 #include "host/document.hpp"
 #include "host/settings.hpp"
@@ -172,6 +173,12 @@ class DocumentWindow {
                      sync_from_text();
                      restyle();
                    }};
+  /// The completion list under the word being typed.
+  TextCompletion completion_{text_, [this] { return box_text(); },
+                             [this](std::string_view text, std::size_t caret) {
+                               return doc_ ? doc_->complete(text, caret) : dd::complete::Result{};
+                             },
+                             [this] { return setting_; }};
   CanvasView canvas_;
   /// The side panel right of the canvas, always there so selecting never moves the canvas: a
   /// scrolling column of panels, the inspector first. Other panels are appended to `panels_`.

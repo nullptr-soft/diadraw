@@ -4,6 +4,8 @@
 
 #include "helpers.hpp"
 
+namespace capi_test {
+
 namespace {
 
 std::string take(char* s) {
@@ -58,3 +60,5 @@ TEST(CABI, LoadsModelJSONAndResolvesViews) {
   take(error);
   EXPECT_TRUE((dd_document_apply(nullptr, "{}", nullptr) == DD_INVALID_ARGUMENT));
 }
+
+}  // namespace capi_test

@@ -1,7 +1,12 @@
 target_sources(diadraw PRIVATE
   src/builder.cpp
   src/import.cpp
-  src/mermaid.cpp
+  src/mermaid/mermaid.cpp
+  src/mermaid/flowchart.cpp
+  src/mermaid/sequence.cpp
+  src/mermaid/structural.cpp
+  src/mermaid/er.cpp
+  src/mermaid/other.cpp
   src/codec.cpp
   src/xml.cpp
   src/drawio.cpp
@@ -17,6 +22,9 @@ target_sources(diadraw PRIVATE
   src/bpmn_model.cpp
   src/bpmn.cpp
   src/bpmn_export.cpp
+  src/dmn.cpp
+  src/cmmn.cpp
+  src/omg_di.cpp
   src/structurizr_ir.cpp
   src/structurizr_deployment.cpp
   src/structurizr_json.cpp
@@ -29,6 +37,7 @@ target_sources(diadraw PRIVATE
   src/plantuml/c4.cpp
   src/plantuml/tree.cpp
   src/plantuml/plantuml.cpp
+  src/plantuml/scan.cpp
   src/gcp_import.cpp
   src/aws_import.cpp
 )

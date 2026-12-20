@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <optional>
 #include <fstream>
 #include <random>
 #include <sstream>
@@ -14,6 +15,8 @@
 #include "diadraw/dsl/patch.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/model/json.hpp"
+
+namespace style_update_test {
 
 using namespace dd;
 using namespace dd::dsl;
@@ -99,6 +102,58 @@ TEST(StyleBlocks, OneLineBlocksStayOnOneLine) {
   r.style = Style{{"dashed", "1"}};
   u = update(op::UpdateStyleRule{1, r});
   EXPECT_NE(u.source.find("style tag \"external\" { dashed true }"), std::string::npos) << u.source;
+}
+
+TEST(StyleBlocks, KeysAddedToAnEmptyBlockGoOnePerLine) {
+  // An empty `{}` keeps no layout of its own: the block is written as the printer writes one.
+  const std::string source = "style database {}\n\ntheme night extends dark {}\n\n" + kPlain;
+  StyleRule r = rule(source, 0);
+  r.style = Style{{"fill", "#ffe6cc"}, {"stroke", "#6c8ebf"}};
+  auto u = update(op::UpdateStyleRule{0, r}, source);
+  EXPECT_TRUE(u.source.starts_with("style database {\n  fill \"#ffe6cc\"\n  stroke \"#6c8ebf\"\n}\n\ntheme"))
+      << u.source;
+  ThemeDef t = theme(source, 0);
+  t.values.set("background", "#101418");
+  u = update(op::UpdateTheme{t}, source);
+  EXPECT_NE(u.source.find("theme night extends dark {\n  background \"#101418\"\n}\n"), std::string::npos)
+      << u.source;
+  // A rule's empty block inside a theme takes the theme's indent.
+  const std::string nested = "theme night extends dark {\n  style person {}\n}\n\n" + kPlain;
+  t = theme(nested, 0);
+  t.rules[0].style.set("fill", "#08427b");
+  u = update(op::UpdateTheme{t}, nested);
+  EXPECT_NE(u.source.find("theme night extends dark {\n  style person {\n    fill \"#08427b\"\n  }\n}\n"),
+            std::string::npos)
+      << u.source;
+}
+
+TEST(StyleBlocks, AnEmptyBlockInsideAOneLineThemeStaysOnItsLine) {
+  const std::string source = "theme night extends dark { style person {} }\n\n" + kPlain;
+  ThemeDef t = theme(source, 0);
+  t.rules[0].style.set("fill", "#08427b");
+  auto u = update(op::UpdateTheme{t}, source);
+  EXPECT_TRUE(u.source.starts_with("theme night extends dark { style person { fill \"#08427b\" } }\n")) << u.source;
+}
+
+TEST(StyleBlocks, KeysAddedToABlockWrittenWithoutBracesKeepWhatWasWritten) {
+  // The parser keeps a block whose `{` or `}` is missing: adding a key must neither throw nor
+  // take it for an empty `{}`, and every word written stays.
+  const std::string model = "model {\n  a = process\n}\n";
+  for (const std::string source : {"style database\n" + model, model + "style database", model + "style a { x",
+                                   model + "style a { stroke"}) {
+    const ParseResult parsed = parse(source);
+    ASSERT_FALSE(parsed.model.styles.empty()) << source;
+    StyleRule r = parsed.model.styles[0];
+    r.style.set("fill", "#ffe6cc");
+    std::optional<Result<SourceUpdate>> u;
+    ASSERT_NO_THROW(u.emplace(update_source(source, op::UpdateStyleRule{0, r}))) << source;
+    // A text the patcher cannot read well enough is printed again instead (not minimal).
+    if (!u->ok() || !(*u)->minimal) continue;
+    const std::string& written = (*u)->source;
+    std::istringstream words(source.substr(source.find("style")));
+    for (std::string word; words >> word;) EXPECT_NE(written.find(word), std::string::npos) << written;
+    EXPECT_NE(written.find("fill \"#ffe6cc\""), std::string::npos) << written;
+  }
 }
 
 TEST(StyleBlocks, AnAddedOrChangedOnOffKeyIsWrittenTrueOrFalse) {
@@ -397,3 +452,5 @@ TEST(StyleBlocks, TheFirstBlockGoesAfterTheKindsItMayName) {
   auto u = update(op::AddStyleRule{r, std::nullopt}, source);
   EXPECT_EQ(u.source, "theme dark\n\nkind phase = process {}\n\nstyle phase {\n  fill \"#438dd5\"\n}\n\nmodel {\n  a = phase\n}\n");
 }
+
+}  // namespace style_update_test

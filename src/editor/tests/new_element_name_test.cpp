@@ -5,6 +5,8 @@
 
 #include "diadraw/editor/editor.hpp"
 
+namespace new_element_name_test {
+
 using dd::editor::new_element_name;
 
 TEST(NewElementName, ALabelThatIsANameKeepsItsCapitals) {
@@ -25,3 +27,5 @@ TEST(NewElementName, ALabelThatIsASentenceIsLoweredWhateverAcronymsItHolds) {
   EXPECT_EQ(new_element_name("x1", "Spanner", false), "New spanner");
   EXPECT_EQ(new_element_name("x1", "Accept event action", false), "New accept event action");
 }
+
+}  // namespace new_element_name_test

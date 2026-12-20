@@ -17,6 +17,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace kind_names_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -322,3 +324,5 @@ TEST(KindNames, AnImportedScenarioNamedAfterAKindTakesAnotherId) {
   EXPECT_TRUE(result.model.scenarios.contains("process1"));
   EXPECT_FALSE(result.model.scenarios.contains("process"));
 }
+
+}  // namespace kind_names_test

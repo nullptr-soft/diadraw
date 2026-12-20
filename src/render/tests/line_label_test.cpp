@@ -9,6 +9,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace line_label_test {
+
 using namespace dd;
 
 namespace {
@@ -55,3 +57,5 @@ TEST(LineLabel, DrawsALabelInItsFontFamilyOnABoxForItsColours) {
   const std::string svg = drawn("x", " style \"edgeStyle=orthogonalEdgeStyle\" prop \"drawio.id\" \"e\"");
   EXPECT_TRUE(test::contains(svg, "fill=\"#ffffff\" fill-opacity=\"0.85\"")) << svg;
 }
+
+}  // namespace line_label_test

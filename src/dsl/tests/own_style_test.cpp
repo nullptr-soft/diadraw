@@ -15,6 +15,8 @@
 #include "diadraw/model/operations.hpp"
 #include "helpers.hpp"
 
+namespace own_style_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -262,3 +264,5 @@ TEST(OwnStyle, TheSuggestedRuleReadsCssAndDrawIoSpellings) {
   ASSERT_EQ(decoration.diagnostics.size(), 1U);
   EXPECT_EQ(decoration.diagnostics[0].message, "A decoration's look is a block of style keys: write `{ fill \"#ffffff\" }`");
 }
+
+}  // namespace own_style_test

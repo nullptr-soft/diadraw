@@ -2,10 +2,15 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
 #include <thread>
+#include <tuple>
+#include <vector>
 
 #include "diadraw/library/builtin.hpp"
 #include "diadraw/library/library.hpp"
+
+namespace library_test {
 
 using namespace dd;
 using namespace dd::library;
@@ -112,6 +117,36 @@ TEST(Builtin, TheTableOfBuiltinLibrariesMatchesTheirJson) {
   EXPECT_EQ(source.load("aws", "0.0.0"), nullptr);
 }
 
+// The kinds the table lists without parsing a library are the library's own: each kind's id,
+// label and category, in the manifest's order.
+TEST(Builtin, TheTableOfBuiltinKindsMatchesTheirJson) {
+  for (const BuiltinLibraryInfo& info : builtin_libraries()) {
+    const Json* kinds = builtin_bundle(info.name)->get("kinds");
+    std::vector<std::tuple<std::string, std::string, std::string>> want, have;
+    if (kinds && kinds->is_object())
+      for (const auto& [id, kind] : kinds->as_object()) {
+        auto text = [&](const char* key) {
+          const Json* v = kind.is_object() ? kind.get(key) : nullptr;
+          return v && v->is_string() ? v->as_string() : std::string();
+        };
+        want.emplace_back(id, text("label"), text("category"));
+      }
+    for (const BuiltinKindInfo& k : builtin_kind_infos(info.name)) have.emplace_back(k.id, k.label, k.category);
+    EXPECT_EQ(have, want) << info.name;
+  }
+  EXPECT_TRUE(builtin_kind_infos("no-such-library").empty());
+  EXPECT_GT(builtin_kind_infos("aws").size(), 700u);
+}
+
+// Listing a library's kinds parses nothing.
+TEST(Builtin, ListingKindsParsesNoLibrary) {
+  // ctest runs each test in a process of its own; in one run of every test, an earlier one has
+  // parsed the library already, and this one can tell nothing.
+  if (builtin_library_parsed("aws")) GTEST_SKIP() << "aws was parsed earlier in this process";
+  EXPECT_FALSE(builtin_kind_infos("aws").empty());
+  EXPECT_FALSE(builtin_library_parsed("aws"));
+}
+
 // The libraries are parsed lazily, each once, from any thread: lookups that race see one JSON.
 TEST(Builtin, LibrariesParseOnceFromManyThreads) {
   std::vector<const Json*> seen(8);
@@ -214,3 +249,5 @@ TEST(NewLibraryUse, TakesTheRangeFromTheBundleAndAFreeAlias) {
             }),
             "fc3");
 }
+
+}  // namespace library_test

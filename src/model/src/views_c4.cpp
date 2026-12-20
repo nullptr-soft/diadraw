@@ -24,7 +24,7 @@ const Element* c4_instance_target(const Model& model, const Element& instance) {
   if (!is_c4_instance(model, instance.kind)) return nullptr;
   const Fact* of = find_fact(instance.facts, "of");
   if (!of || of->values.empty()) return nullptr;
-  const Element* target = model.elements.find(of->values.front());
+  const Element* target = model.elements.find(of->values.back());
   // An instance of an instance (itself included) is drawn as it is.
   return target && !is_c4_instance(model, target->kind) ? target : nullptr;
 }

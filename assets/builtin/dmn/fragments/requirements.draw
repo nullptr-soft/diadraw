@@ -1,0 +1,7 @@
+${decision} = ${alias}:decision "${decision_name}"
+${input} = ${alias}:inputdata "${input_name}"
+${rules} = ${alias}:businessknowledgemodel "${rules_name}"
+${policy} = ${alias}:knowledgesource "${policy_name}"
+${input} -[${alias}:information]-> ${decision}
+${rules} -[${alias}:knowledge]-> ${decision}
+${policy} -[${alias}:authority]-> ${decision}

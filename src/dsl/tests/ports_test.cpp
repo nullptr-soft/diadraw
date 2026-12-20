@@ -19,6 +19,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace ports_test {
+
 using namespace dd;
 
 namespace {
@@ -304,3 +306,5 @@ TEST(Ports, CompletionOffersTheirSides) {
   for (const char* side : {"north", "south", "east", "west"})
     EXPECT_TRUE(std::find(values.begin(), values.end(), side) != values.end()) << side;
 }
+
+}  // namespace ports_test

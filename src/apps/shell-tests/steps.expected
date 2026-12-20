@@ -46,7 +46,7 @@ steps:
 ok   steps
 ok   edit-step 1 activate nobody
 steps:
-  *activate api
+  *activate nobody
    user -> web "Log in"
    alt "ok"
      web -> api "check"
@@ -57,7 +57,7 @@ ok   steps
 ok   select-step 3
 FAIL step-down
 steps:
-   activate api
+   activate nobody
    user -> web "Log in"
   *alt "ok"
      web -> api "check"

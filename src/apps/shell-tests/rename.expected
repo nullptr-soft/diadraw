@@ -23,4 +23,4 @@ view main {
   layout layered direction down
 }
 --- status
-There is already an element "shop"
+Put the cursor on an element's name, or select one element, to rename it

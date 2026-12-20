@@ -5,16 +5,11 @@
 #include <cmath>
 #include <optional>
 
+#include "diadraw/base/overloaded.hpp"
+
 namespace dd {
 
 namespace {
-
-template <class... F>
-struct overloaded : F... {
-  using F::operator()...;
-};
-template <class... F>
-overloaded(F...) -> overloaded<F...>;
 
 // ── Enum names, as the TypeScript string unions spell them ─────────────────────────────────────
 
@@ -29,7 +24,7 @@ struct EnumNames {
   }
 };
 
-constexpr EnumNames<Direction, 4> kDirection{{"right", "left", "down", "up"}};
+constexpr EnumNames<Direction, 4> kDirection{kDirectionNames};
 constexpr EnumNames<Placement, 4> kPlacement{{"below", "above", "left-of", "right-of"}};
 constexpr EnumNames<Axis, 2> kAxis{{"horizontal", "vertical"}};
 constexpr EnumNames<FactValueKind, 3> kFactValueKind{{"word", "text", "element"}};
@@ -493,6 +488,10 @@ Json to_json(const LayoutHint& hint) {
           [](const ConnectorHint& h) {
             return Json(Json::Object{{"kind", "connector"}, {"relationship", h.relationship}, {"label", h.label}});
           },
+          [](const DirectionHint& h) {
+            return Json(Json::Object{
+                {"kind", "direction"}, {"element", h.element}, {"direction", kDirection.name(h.direction)}});
+          },
       },
       hint);
 }
@@ -525,6 +524,8 @@ Result<LayoutHint> hint_from_json(const Json& j) {
     hint = RotateHint{r.str("element"), r.num("degrees")};
   } else if (kind == "connector") {
     hint = ConnectorHint{r.str("relationship"), r.str("label")};
+  } else if (kind == "direction") {
+    hint = DirectionHint{r.str("element"), r.enumeration("direction", kDirection, Direction::Down)};
   } else if (r.ok()) {
     r.problem("has unknown kind \"" + kind + "\"");
   }

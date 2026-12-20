@@ -16,6 +16,8 @@
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/dsl/syntax.hpp"
 
+namespace format_test {
+
 namespace {
 
 using dd::dsl::format_source;
@@ -372,3 +374,5 @@ TEST(Format, SampleDocumentsKeepTheirMeaning) {
 }
 
 }  // namespace
+
+}  // namespace format_test

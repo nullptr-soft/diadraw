@@ -6,9 +6,11 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <unordered_map>
 
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
+#include "diadraw/dsl/names.hpp"
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/library/builtin.hpp"
 
@@ -54,16 +56,6 @@ std::string print_extras(const T& item, const Model* model, ImportedLooks* looks
 }
 
 std::string num(double d) { return format_number(d); }
-
-std::string_view direction_name(Direction d) {
-  switch (d) {
-    case Direction::Right: return "right";
-    case Direction::Left: return "left";
-    case Direction::Up: return "up";
-    default: return "down";
-  }
-}
-
 
 }  // namespace
 
@@ -268,6 +260,47 @@ std::string route_ends_key(const Endpoint& from, const Endpoint& to) {
   return key;
 }
 
+std::size_t lines_between(const Model& model, const Relationship& line) {
+  std::size_t n = 0;
+  for (const auto& r : model.relationships)
+    if ((r.source == line.source && r.target == line.target) ||
+        (r.bidirectional && r.source == line.target && r.target == line.source))
+      ++n;
+  return n;
+}
+
+op::RenameRelationships name_routed_lines(const Model& model) {
+  // The unnamed lines a view's hint names, first: most models have none, and need no count.
+  std::set<std::string, std::less<>> hinted;
+  for (const auto& view : model.views)
+    for (const auto& hint : view.hints)
+      if (const RelationshipId* line = hint_line(hint); line && !is_identifier(*line)) hinted.insert(*line);
+  if (hinted.empty()) return {};
+  // How many lines a route by its ends finds, by its ends, as RouteNumbers counts them.
+  std::unordered_map<std::string, int> count;
+  for (const auto& r : model.relationships) {
+    ++count[route_ends_key(r.source, r.target)];
+    if (r.bidirectional && !(r.source == r.target)) ++count[route_ends_key(r.target, r.source)];
+  }
+  std::set<std::string, std::less<>> routed;
+  for (const auto& id : hinted)
+    if (const Relationship* r = model.relationships.find(id); r && count[route_ends_key(r->source, r->target)] > 1)
+      routed.insert(id);
+  if (routed.empty()) return {};
+
+  // Nor a name given here already.
+  NameSet taken = taken_line_names(model);
+  std::map<std::string, std::string, std::less<>> names;
+  for (const auto& r : model.relationships) {
+    if (!routed.contains(r.id)) continue;
+    // From the label, else the ends; an accented label folds its accents (`Prüfen` is `Prufen`).
+    std::string name = routed_line_name(model, r, taken);
+    taken.insert(name);
+    names.emplace(r.id, std::move(name));
+  }
+  return rederive_relationship_ids(model, names);
+}
+
 namespace {
 /// Whether a view has a route a print writes by its ends, so that RouteNumbers is worth building.
 bool routes_by_ends(const View& view) {
@@ -308,7 +341,7 @@ std::string route_reference(const Model& model, const RelationshipId& id, const 
 
 namespace {
 /// A layout hint; a route by its ends counted with `numbers`, or alone without them.
-std::string print_hint(const LayoutHint& hint, const Model& model, const RouteNumbers* numbers) {
+std::string hint_text(const LayoutHint& hint, const Model& model, const RouteNumbers* numbers) {
   if (const auto* h = std::get_if<PinHint>(&hint)) {
     std::string_view placement = h->placement == Placement::Below   ? "below"
                                  : h->placement == Placement::Above ? "above"
@@ -340,6 +373,8 @@ std::string print_hint(const LayoutHint& hint, const Model& model, const RouteNu
   if (const auto* h = std::get_if<SizeHint>(&hint))
     return "size " + h->element + " " + num(h->width) + ", " + num(h->height);
   if (const auto* h = std::get_if<RotateHint>(&hint)) return "rotate " + h->element + " " + num(h->degrees);
+  if (const auto* h = std::get_if<DirectionHint>(&hint))
+    return "layout of " + h->element + " direction " + std::string(direction_name(h->direction));
   if (const auto* h = std::get_if<ConnectorHint>(&hint))
     return "connector " + quote(h->label) + " " +
            (numbers ? route_reference(model, h->relationship, *numbers) : route_reference(model, h->relationship));
@@ -347,10 +382,10 @@ std::string print_hint(const LayoutHint& hint, const Model& model, const RouteNu
 }
 }  // namespace
 
-std::string print_hint(const LayoutHint& hint, const Model& model) { return print_hint(hint, model, nullptr); }
+std::string print_hint(const LayoutHint& hint, const Model& model) { return hint_text(hint, model, nullptr); }
 
 std::string print_hint(const LayoutHint& hint, const Model& model, const RouteNumbers& numbers) {
-  return print_hint(hint, model, &numbers);
+  return hint_text(hint, model, &numbers);
 }
 
 std::string print_decoration(const Decoration& d) {
@@ -575,6 +610,16 @@ std::string print_kind_def(const KindDef& kind) {
 }
 
 std::string print(const Model& model, const PrintOptions& options) {
+  // A route or a connector names a line that shares its ends with another by the line's name.
+  if (auto names = name_routed_lines(model); !names.renames.empty()) {
+    Model named = model;
+    if (apply_in_place(named, names, Inverse::Discarded)) return print(named, options);
+    // Ids that cannot move (a line something names by an id no text derives) keep theirs; the
+    // names alone are given.
+    std::erase_if(names.renames, [](const op::RenameRelationships::Rename& r) { return !is_identifier(r.to); });
+    named = model;
+    if (apply_in_place(named, names, Inverse::Discarded)) return print(named, options);
+  }
   // Children by parent id ("" for top level), in model order.
   std::map<std::string, std::vector<const Element*>, std::less<>> children;
   for (const auto& e : model.elements) {

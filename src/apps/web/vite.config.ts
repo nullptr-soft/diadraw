@@ -3,7 +3,8 @@ import { contentSecurityPolicy } from './src/csp';
 
 // The page's Content Security Policy, as a <meta> tag: GitHub Pages cannot send headers. The
 // desktop app (Tauri sets TAURI_ENV_PLATFORM while it builds or serves the app) keeps the policy
-// of src/apps/desktop/src-tauri/tauri.conf.json, which Tauri adds to for its own IPC.
+// of src/apps/desktop/src-tauri/tauri.conf.json, which Tauri adds to for its own IPC (csp.test.ts
+// checks that it is this one).
 function csp(): Plugin {
   return {
     name: 'diadraw-csp',

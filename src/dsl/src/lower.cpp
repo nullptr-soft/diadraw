@@ -6,6 +6,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -14,11 +15,14 @@
 #include <span>
 #include <system_error>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 
 #include "diadraw/base/text.hpp"
+#include "diadraw/dsl/names.hpp"
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/library/builtin.hpp"
@@ -360,11 +364,12 @@ class Lowering {
       if (const Node* name = p.node->child(NodeType::Name)) line_names_.push_back(text(*name));
     std::sort(line_names_.begin(), line_names_.end());
     line_names_.erase(std::unique(line_names_.begin(), line_names_.end()), line_names_.end());
-    for (const auto& on : pending_on_) resolve_on(on);
     for (const auto& in : pending_in_) resolve_in(in);
     check_owned_kinds();
     lower_lines();
-    for (const auto& on : pending_on_lines_) resolve_on_line(on);
+    check_bpmn_lines_on_lines();
+    // After the lines, which an `on` may name; nothing before reads what an element is on.
+    for (const auto& on : pending_on_) resolve_on(on);
     for (const auto& cut : pending_cut_short_) resolve_cut_short(cut);  // after the lines add theirs
     for (const auto& s : scenarios_) scenario(*s.node, s.scope);
     resolve_facts();
@@ -524,7 +529,9 @@ class Lowering {
           return "*, an element, a kind or tag \"…\" on the line of " + std::string(text(*parent.first_child())) +
                  " (a list of names ends with its line)";
         return "*, an element, a kind or tag \"…\"";
-      case NodeType::LayoutStmt: return "a layout: layered, tree, grid, radial, force, fixed or sequence";
+      case NodeType::LayoutStmt:
+        return prev_is("of") ? "the container whose children it lays out, as `layout of api direction right`"
+                             : "a layout: layered, tree, grid, radial, force, fixed or sequence, or `of` and a container";
       case NodeType::UseDecl: return prev_is("as") ? "a name after as" : "a library in quotes, such as \"aws-icons@^1\"";
       case NodeType::ThemeDecl:
       case NodeType::ThemeBase: return "a theme name";
@@ -725,7 +732,7 @@ class Lowering {
             hint = "a view has no title; write one as text \"…\"";
           else if (word == "sequence")
             hint = "steps live in a scenario in the model (name = scenario { … }), drawn by view … of name";
-          else if (word == "right" || word == "left" || word == "down" || word == "up")
+          else if (direction_named(word))
             hint = "a direction follows the word direction: layout layered direction " + std::string(word);
           else if (auto list = list_before(parent, found))
             hint = "a list of names ends with its line: write them on the line of " + *list;
@@ -884,45 +891,90 @@ class Lowering {
     return found->element;
   }
 
-  /// An `on ship` clause, resolved once every element is declared (the element it names may come
-  /// later in the file).
+  /// An element's `on` clauses, resolved once every element is declared (the element one names
+  /// may come later in the file) and the lines are lowered (one may name a line).
   struct PendingOn {
     ElementId element;
-    const Node* node;
+    std::vector<const Node*> clauses;  // in the order written
     std::vector<std::string> scope;
   };
 
-  /// Sets what an element is attached to, from its `on` clause: an element other than itself and
-  /// its own descendants, and not one attached to it in turn.
+  /// Warns at each clause after the first of a clause that holds one value, `keyword`, written
+  /// more than once: the clauses up to the one that counts (`counted`) are set again by it, and
+  /// those after it lost.
+  void report_repeats(std::span<const Node* const> clauses, std::size_t counted, std::string_view keyword) {
+    for (std::size_t i = 1; i < clauses.size(); ++i)
+      report(Severity::Warning, span(*clauses[i]),
+             "`" + std::string(keyword) + "` is already set" +
+                 (i <= counted ? " here; the last one wins" : " above; remove one"));
+  }
+
+  /// Whether an `on` clause's value names a line rather than an element.
+  [[nodiscard]] bool on_names_line(const Node& value, const std::vector<std::string>& scope) const {
+    if (line_names_.empty()) return false;
+    auto path = qualified(&value);
+    return path && path->size() == 1 && names_a_line(path->front()) && !resolve(*path, scope);
+  }
+
+  /// Attaches an element by its `on` clauses (PendingOn), once the elements are declared and the
+  /// lines lowered. Every clause is checked, in the order written, so each reports its errors and
+  /// records its references; the last that can attach the element counts, as for any clause that
+  /// holds one value. Only that one is checked against the attachments made so far (one attached
+  /// to this element in turn), since the others attach nothing.
   void resolve_on(const PendingOn& pending) {
-    // An element's name wins; else `on` names a line, attached to once the lines are lowered.
-    if (!line_names_.empty())
-      if (auto path = qualified(pending.node);
-          path && path->size() == 1 && names_a_line(path->front()) && !resolve(*path, pending.scope)) {
-        pending_on_lines_.push_back(pending);
-        return;
+    struct Target {
+      std::size_t clause;
+      std::optional<ElementId> host;
+      std::optional<RelationshipId> line;
+    };
+    std::vector<Target> targets;  // the clauses that name something the element can be on
+    for (std::size_t i = 0; i < pending.clauses.size(); ++i) {
+      const Node& value = *pending.clauses[i]->last_child();
+      if (on_names_line(value, pending.scope)) {
+        if (auto line = on_line_target(value)) targets.push_back({i, std::nullopt, std::move(line)});
+      } else if (auto host = on_target(pending.element, value, pending.scope)) {
+        targets.push_back({i, std::move(host), std::nullopt});
       }
-    auto host = resolve_element(*pending.node, pending.scope, true);  // an unknown name is reported
-    if (!host) return;
-    const Element* e = model().elements.find(pending.element);
-    if (!e) return;
-    if (is_within(*host, pending.element)) {
-      report(Severity::Error, span(*pending.node), "An element cannot be attached to itself or to what it contains");
-      return;
     }
+    // The last one that makes no loop of attachments counts.
+    const Target* counted = nullptr;
+    for (auto t = targets.rbegin(); t != targets.rend() && !counted; ++t)
+      if (!t->host || !attached_to(*t->host, pending.element, *pending.clauses[t->clause]->last_child())) counted = &*t;
+    report_repeats(pending.clauses, counted ? counted->clause : pending.clauses.size() - 1, "on");
+    const Element* e = model().elements.find(pending.element);
+    if (!counted || !e) return;
+    // An element is on an element or on a line, never both.
+    Element updated = *e;
+    updated.on = counted->host;
+    updated.on_relationship = counted->line;
+    model().elements.set(pending.element, std::move(updated));
+  }
+
+  /// The element `value` names for an `on` clause of `element`: one other than itself and its
+  /// own descendants. Nothing, with the error, when it cannot be.
+  std::optional<ElementId> on_target(const ElementId& element, const Node& value, const std::vector<std::string>& scope) {
+    auto host = resolve_element(value, scope, true);  // an unknown name is reported
+    if (!host) return std::nullopt;
+    if (is_within(*host, element)) {
+      report(Severity::Error, span(value), "An element cannot be attached to itself or to what it contains");
+      return std::nullopt;
+    }
+    return host;
+  }
+
+  /// Whether `host` is attached, through the attachments made so far, to `element`, which then
+  /// cannot be attached to it: reported at `value`.
+  [[nodiscard]] bool attached_to(const ElementId& host, const ElementId& element, const Node& value) {
     for (std::optional<ElementId> at = host; at;) {
-      if (*at == pending.element) {
-        report(Severity::Error, span(*pending.node),
-               "\"" + *host + "\" is attached to \"" + pending.element +
-                   "\" already, so this cannot be attached to it");
-        return;
+      if (*at == element) {
+        report(Severity::Error, span(value),
+               "\"" + host + "\" is attached to \"" + element + "\" already, so this cannot be attached to it");
+        return true;
       }
       const Element* next = model().elements.find(*at);
       at = next ? next->on : std::nullopt;
     }
-    Element updated = *e;
-    updated.on = *host;
-    model().elements.set(pending.element, std::move(updated));
+    return false;
   }
 
   /// The groups an `in` clause names, resolved: each an element, not the item itself, what
@@ -1024,43 +1076,50 @@ class Lowering {
   /// An element's `in` clause, resolved once every element is declared.
   struct PendingIn {
     ElementId element;
-    const Node* clause;
+    std::vector<const Node*> clauses;  // its `in` clauses, in the order written
     std::vector<std::string> scope;
   };
 
+  /// Puts an element in the groups of its `in` clauses. Every clause is checked, in the order
+  /// written; the last one that names a group it can be in counts, as for any clause that holds
+  /// one value.
   void resolve_in(const PendingIn& pending) {
     const Element* e = model().elements.find(pending.element);
     if (e && is_port(e->kind)) {
-      report(Severity::Error, span(*pending.clause),
-             "A port sits on its owner's edge, so it is in no group: put `in` on its owner");
+      for (const Node* clause : pending.clauses)
+        report(Severity::Error, span(*clause), "A port sits on its owner's edge, so it is in no group: put `in` on its owner");
       return;
     }
     const KnownFacts* facts = e ? &element_known(e->written_kind()) : nullptr;
-    auto groups = groups_in(*pending.clause, pending.scope, pending.element,
-                            facts ? std::span<const FactSpec>(facts->specs) : std::span<const FactSpec>(),
-                            e ? std::string_view(e->written_kind()) : std::string_view());
-    if (!e || groups.empty()) return;
+    std::optional<std::size_t> counted;
+    std::vector<ElementId> kept;
+    for (std::size_t i = 0; i < pending.clauses.size(); ++i)
+      if (auto groups = groups_in(*pending.clauses[i], pending.scope, pending.element,
+                                  facts ? std::span<const FactSpec>(facts->specs) : std::span<const FactSpec>(),
+                                  e ? std::string_view(e->written_kind()) : std::string_view());
+          !groups.empty()) {
+        counted = i;
+        kept = std::move(groups);
+      }
+    report_repeats(pending.clauses, counted.value_or(pending.clauses.size() - 1), "in");
+    if (!e || !counted) return;
     Element updated = *e;
-    updated.member_of = std::move(groups);
+    updated.member_of = std::move(kept);
     model().elements.set(pending.element, std::move(updated));
   }
 
-  /// Attaches an element to the line its `on` names (`on enrol`: an association class).
-  void resolve_on_line(const PendingOn& pending) {
-    const std::string name = qualified(pending.node)->front();
+  /// The line `value` names for an `on` clause (`on enrol`: an association class), its reference
+  /// recorded. Nothing, with the error, when it has an error of its own.
+  std::optional<RelationshipId> on_line_target(const Node& value) {
+    std::string name = qualified(&value)->front();
     if (!model().relationships.contains(name)) {
-      report(Severity::Error, span(*pending.node),
-             "\"" + name + "\" is a line with an error, so nothing is attached to it");
-      return;
+      report(Severity::Error, span(value), "\"" + name + "\" is a line with an error, so nothing is attached to it");
+      return std::nullopt;
     }
-    const Element* e = model().elements.find(pending.element);
-    if (!e) return;
     Endpoint line;
     line.relationship = name;
-    referenced(*pending.node, line);
-    Element updated = *e;
-    updated.on_relationship = name;
-    model().elements.set(pending.element, std::move(updated));
+    referenced(value, line);
+    return name;
   }
 
   /// The error for a reference to no element: with the element it likely misspells, or else (for
@@ -1072,15 +1131,16 @@ class Lowering {
         return "\"" + name + "\" is a scenario, not an element; a view draws it: view … of " + id;
     // Renaming an element makes every reference to it unknown at once, so the suggestion is
     // worked out once per name; the names are gathered again only when elements were added.
-    // Lowering only adds elements, so the names (views into the ids) stay valid until then.
+    // Lowering adds elements and replaces them under the same id (`in`, `on`, …), but never
+    // removes or renames one, so the ids stay the same until the count changes. The names are
+    // copies: a replaced element frees its id, so views into the ids would dangle.
     const auto& elements = result_.model.elements;
     if (element_names_for_ != elements.size()) {
       element_names_.clear();
       near_element_.clear();
       for (const auto& e : elements) {
-        element_names_.emplace_back(e.id);
-        if (auto dot = e.id.rfind('.'); dot != std::string::npos)
-          element_names_.push_back(std::string_view(e.id).substr(dot + 1));
+        element_names_.push_back(e.id);
+        if (auto dot = e.id.rfind('.'); dot != std::string::npos) element_names_.push_back(e.id.substr(dot + 1));
       }
       element_names_for_ = elements.size();
     }
@@ -1152,6 +1212,8 @@ class Lowering {
         (key != "bpmn.id" && key.starts_with("bpmn.") &&
          library::bpmn_standard_attribute(std::string_view(key).substr(kept ? 10 : 5))))
       pending_bpmn_props_.push_back({span(node), key, value, &decl, "", on_line});
+    if (into.find(key))
+      report(Severity::Warning, span(node), "`prop " + quote(key) + "` is already set here; the last one wins");
     into.set(std::move(key), std::move(value));
   }
 
@@ -1184,6 +1246,34 @@ class Lowering {
     return "bpmn";
   }
 
+  /// The bpmn library's kind a kind is, without the library's `alias` (`usertask`); none for another.
+  static std::optional<std::string> bpmn_kind_of(std::string_view lineage_root, std::string_view alias) {
+    const auto dot = lineage_root.find(':');
+    if (dot == std::string_view::npos || lineage_root.substr(0, dot) != alias) return std::nullopt;
+    return std::string(lineage_root.substr(dot + 1));
+  }
+
+  /// Of the bpmn library's lines, only an association may end on a line (a note on a sequence
+  /// flow); the BPMN export writes any line that ends on one as an association, so a message flow,
+  /// data association or conversation link that does is a warning that shows the kind to write.
+  void check_bpmn_lines_on_lines() {
+    const auto& uses = result_.model.libraries;
+    if (!uses) return;
+    const auto use = std::ranges::find(*uses, "bpmn", &LibraryUse::name);
+    if (use == uses->end()) return;
+    const std::string& alias = use->alias;
+    for (const Relationship& r : model().relationships) {
+      if (!r.kind || (!r.source.relationship && !r.target.relationship)) continue;
+      const auto kind = bpmn_kind_of(relationship_kind_root(model().kinds, *r.kind), alias);
+      if (!kind || *kind == "association") continue;
+      auto source = result_.source_map.relationships.find(r.id);
+      if (source == result_.source_map.relationships.end()) continue;
+      report(Severity::Warning, source->second.arrow,
+             "Only an association ends on a line in BPMN, and the export writes this line as one: write -[" +
+                 alias + ":association]->");
+    }
+  }
+
   /// The checks of the BPMN keys of an element or a line that depend on its kind, once every kind
   /// is declared:
   /// - a retired `prop "bpmn.…"` of an element is an error that shows the fact or kind to write;
@@ -1208,12 +1298,7 @@ class Lowering {
     const library::LibraryLookup lookup = fact_library_lookup();
     const KindBaseResolver bases = fact_kind_bases();
     const std::string alias = bpmn_alias();
-    // The bpmn library's kind a kind is, without the alias (`usertask`); none for another.
-    auto bpmn_kind = [&](const std::string& lineage_root) -> std::optional<std::string> {
-      auto dot = lineage_root.find(':');
-      if (dot == std::string::npos || std::string_view(lineage_root).substr(0, dot) != alias) return std::nullopt;
-      return lineage_root.substr(dot + 1);
-    };
+    auto bpmn_kind = [&](const std::string& lineage_root) { return bpmn_kind_of(lineage_root, alias); };
     // The kind as written, and the bpmn library's kind it is built on, if any, of the declaration
     // last seen: its keys are queued together, so these are worked out once for each.
     const Node* seen = nullptr;
@@ -1619,30 +1704,60 @@ class Lowering {
                        [&](const ThemeDef& t) { return t.name == name; });
   }
 
+  /// Whether the library the document uses as `alias` has `name` among its `section` ("themes",
+  /// "notations"); true when lowering does not know the library, whose host checks it.
+  [[nodiscard]] bool library_has(std::string_view alias, std::string_view section, std::string_view name) const {
+    const Json* manifest = known_manifest(alias);
+    if (!manifest) return true;
+    const Json* entries = manifest->get(section);
+    const Json* entry = entries && entries->is_object() ? entries->get(name) : nullptr;
+    return entry && entry->is_object();
+  }
+
+  /// Reports a `theme` or `notation` (`what`) of a library that does not have it, when it does
+  /// not count: the host reports the one that does, where libraries resolve.
+  void report_not_in_library(const Node& clause, std::string_view what, std::string_view section) {
+    const Node* at = clause.child(NodeType::QualifiedName);
+    if (!at) return;
+    const std::string value = written(*at);
+    const auto dot = value.find(':');
+    if (dot == std::string::npos || !result_.source_map.libraries.count(value.substr(0, dot)) ||
+        !known_manifest(value.substr(0, dot)) || library_has(value.substr(0, dot), section, value.substr(dot + 1)))
+      return;
+    report(Severity::Warning, span(*at), "No " + std::string(what) + " \"" + value + "\" in its library");
+  }
+
   /// Warns about a theme reference that is neither built in, declared, nor `alias:name` of a
   /// library the document uses (whether the library has it is checked where libraries resolve).
-  void check_theme_ref(const std::string& value, Span at) {
-    if (find_theme(value) || declared_theme(value)) return;
+  /// False for an unknown one, which it reports, and for one a library the document uses does not
+  /// have, which it leaves to the caller (report_not_in_library) or the host.
+  bool check_theme_ref(const std::string& value, Span at) {
+    if (find_theme(value) || declared_theme(value)) return true;
     auto dot = value.find(':');
-    if (dot != std::string::npos && result_.source_map.libraries.count(value.substr(0, dot))) return;
+    if (dot != std::string::npos && result_.source_map.libraries.count(value.substr(0, dot)))
+      return library_has(value.substr(0, dot), "themes", value.substr(dot + 1));
     std::string known;
     for (const auto& n : theme_names()) known += (known.empty() ? "" : ", ") + n;
     for (const auto& t : result_.model.themes) known += ", " + t.name;
     report(Severity::Warning, at, "Unknown theme \"" + value + "\" (themes: " + known + ")");
+    return false;
   }
 
-  /// The theme a `theme …` statement names, warning about names the renderer does not know.
-  std::optional<std::string> theme_name(const Node& node) {
+  /// The theme a `theme …` statement names, warning about names the renderer does not know;
+  /// `known` says whether it is one it knows.
+  std::optional<std::string> theme_name(const Node& node, bool& known) {
     auto path = qualified(node.child(NodeType::QualifiedName));
     if (!path || path->empty()) return std::nullopt;
     std::string value = written(*node.child(NodeType::QualifiedName));
-    check_theme_ref(value, span(*node.child(NodeType::QualifiedName)));
+    known = check_theme_ref(value, span(*node.child(NodeType::QualifiedName)));
     return value;
   }
 
   /// The notation a `notation …` statement names: `alias:name` of a library the document uses
-  /// (whether the library has it is checked where libraries resolve).
-  std::optional<std::string> notation_name(const Node& node) {
+  /// (whether the library has it is checked where libraries resolve). `known` is false for an
+  /// alias no `use` declares, which it reports, and for a name a library lowering knows does not
+  /// have, which it leaves to the caller (report_not_in_library) or the host.
+  std::optional<std::string> notation_name(const Node& node, bool& known) {
     const Node* at = node.child(NodeType::QualifiedName);
     auto path = qualified(at);
     if (!path || path->empty()) return std::nullopt;
@@ -1655,8 +1770,12 @@ class Lowering {
              "A notation is a library's: write alias:name, such as " + example + ", for \"" + std::string(text(*at)) + "\"");
       return std::nullopt;
     }
-    if (!result_.source_map.libraries.count(path->front()))
+    known = result_.source_map.libraries.count(path->front()) > 0;
+    if (known) {
+      known = library_has(path->front(), "notations", path->back());
+    } else {
       report(Severity::Warning, span(*at), "No library is used as \"" + path->front() + "\"; add `use` for it");
+    }
     return value;
   }
 
@@ -1664,6 +1783,7 @@ class Lowering {
   /// which the caller has reported as errors and are left out.
   Style block_values(const Node& body, const std::vector<std::string>& keys, std::string_view what,
                      std::initializer_list<std::string_view> reported = {}) {
+    check_repeated_keys(body, reported);
     Style out;
     for (const Node* decl : body.all(NodeType::StyleDecl)) {
       const Node* key = decl->child(NodeType::Name);
@@ -1695,8 +1815,9 @@ class Lowering {
 
   /// Warns about a style key that is unknown but close to a known one (other unknown keys pass
   /// through, as draw.io's do), and about a value a key cannot take: a word where it takes a
-  /// number, or anything but true and false where it is on or off.
-  void check_style_entry(const std::string& key, const std::string& value, Span at) {
+  /// number, or anything but true and false where it is on or off. False when the value is one
+  /// the key does not take: a value written again then does not replace a good one.
+  bool check_style_entry(const std::string& key, const std::string& value, Span at) {
     static const std::vector<std::string> known = [] {
       std::vector<std::string> keys = element_style_keys();
       for (const auto& k : relationship_style_keys())
@@ -1709,16 +1830,16 @@ class Lowering {
         report(Severity::Warning, at, "Unknown style key \"" + key + "\": the key is " + std::string(*synonym));
       else if (const auto& near = near_style_key(key, known))
         report(Severity::Warning, at, "Unknown style key \"" + key + "\"; did you mean " + *near + "?");
-      return;
+      return true;
     }
     if (key == "side" && value != "north" && value != "south" && value != "east" && value != "west") {
       report(Severity::Warning, at, "A port's side is north, south, east or west, not \"" + value + "\"");
-      return;
+      return false;
     }
-    if (value.empty() || !numeric_style_key(key) || is_number_text(value)) return;
+    if (value.empty() || !numeric_style_key(key) || is_number_text(value)) return true;
     if (boolean_style_key(key)) {
-      if (value != "true" && value != "false")
-        report(Severity::Warning, at, "\"" + key + "\" is on or off: write true or false, not \"" + value + "\"");
+      if (value == "true" || value == "false") return true;
+      report(Severity::Warning, at, "\"" + key + "\" is on or off: write true or false, not \"" + value + "\"");
     } else if (key == "fontStyle") {
       report(Severity::Warning, at,
              "fontStyle takes a number, not \"" + value +
@@ -1726,6 +1847,7 @@ class Lowering {
     } else {
       report(Severity::Warning, at, "\"" + key + "\" takes a number, not \"" + value + "\"");
     }
+    return false;
   }
 
   /// check_style_entry for a key written in a block (a style's or a kind's). `text` is the key a
@@ -1733,18 +1855,21 @@ class Lowering {
   /// have a bare `text` token (`text;html=1`), which an inline style reads as the key `text` with
   /// no value, and imported text cells must not warn. An on-off key written as anything but the
   /// words true and false (`decl` is the entry: `1`, `"0"`, `2`) gets the word to write.
-  void check_block_entry(const std::string& key, const std::string& value, Span at, const Node& decl) {
-    if (key == "text")
+  bool check_block_entry(const std::string& key, const std::string& value, Span at, const Node& decl) {
+    if (key == "text") {
       report(Severity::Warning, at, "Unknown style key \"text\": the key is fontColor");
-    else if (boolean_style_key(key) && !decl.child(NodeType::Identifier))
+      return true;
+    }
+    if (boolean_style_key(key) && !decl.child(NodeType::Identifier)) {
       // A block is written by hand or by the printer, which writes true and false; only an
       // imported item's inline style keeps draw.io's 1 and 0.
       report(Severity::Warning, at,
              "\"" + key + "\" is on or off: write " +
                  (value == "1" ? "true" : value == "0" ? "false" : "true or false") + ", not " +
                  std::string(text(*decl.last_child())));
-    else
-      check_style_entry(key, value, at);
+      return false;
+    }
+    return check_style_entry(key, value, at);
   }
 
   /// An inline `style "k=v;…"` (`parse_style_text` reads `true` and `false` as `1` and `0`, as a
@@ -1908,6 +2033,44 @@ class Lowering {
       seen.set(type);
   }
 
+  /// Warns at each key a block of `key value` lines sets again (but those in `skip`, which its
+  /// caller checks or reports as errors): the last valid one wins, as for any clause that holds
+  /// one value.
+  void check_repeated_keys(const Node& body, std::initializer_list<std::string_view> skip = {}) {
+    std::vector<std::string_view> seen;  // a block sets a few keys
+    for (const auto& decl : body.children) {
+      if (decl.type != NodeType::StyleDecl) continue;
+      const Node* key = decl.child(NodeType::Name);
+      if (!key || !decl_value(decl)) continue;
+      const std::string_view k = text(*key);
+      if (std::ranges::find(skip, k) != skip.end()) continue;
+      if (std::ranges::find(seen, k) != seen.end())
+        report(Severity::Warning, span(decl), "`" + std::string(k) + "` is already set in this block; the last one wins");
+      else
+        seen.push_back(k);
+    }
+  }
+
+  /// The keys a block of `key value` lines has set so far, each with whether the value that counts
+  /// is one the key takes.
+  using BlockKeys = std::vector<std::pair<std::string, bool>>;
+
+  /// Whether a block's `key value` line (`taken`: its value is one the key takes) sets the key:
+  /// the last valid value wins, so a value the key does not take keeps a valid one above it. A key
+  /// set again is a warning at the repeat.
+  bool key_wins(BlockKeys& keys, const std::string& key, bool taken, const Node& decl) {
+    auto it = std::ranges::find(keys, key, &BlockKeys::value_type::first);
+    if (it == keys.end()) {
+      keys.emplace_back(key, taken);
+      return true;
+    }
+    const bool wins = taken || !it->second;
+    report(Severity::Warning, span(decl),
+           "`" + key + "` is already set in this block" + (wins ? "; the last one wins" : " above; remove one"));
+    if (wins) it->second = taken;
+    return wins;
+  }
+
   /// The complete `key value` entries directly in a body.
   std::vector<EntrySource> entries(const Node& body) {
     std::vector<EntrySource> out;
@@ -2021,12 +2184,21 @@ class Lowering {
   }
 
   void theme_decl(const Node& node) {
-    auto name = theme_name(node);
+    bool known = false;
+    auto name = theme_name(node, known);
     if (!name) return;
+    // The last theme the document knows wins (a later unknown one does not replace it).
+    const bool wins = known || !theme_known_;
     if (result_.source_map.theme)
-      report(Severity::Warning, span(node), "The theme is already set; the last `theme` wins");
+      report(Severity::Warning, span(node),
+             wins ? "The theme is already set; the last `theme` wins" : "The theme is already set above; remove one");
+    // The one that does not count: a library's theme the library does not have says so here.
+    if (const Node* lost = wins ? theme_clause_ : &node) report_not_in_library(*lost, "theme", "themes");
+    if (!wins) return;
+    theme_clause_ = &node;
     model().theme = std::move(name);
     result_.source_map.theme = span(node);
+    theme_known_ = known;
   }
 
   // ── Kinds ──
@@ -2125,6 +2297,7 @@ class Lowering {
         src.base = span(*kind);
       }
     NodeTypeSet seen;
+    BlockKeys said_keys;
     for (const auto& item : body->children) {
       if (item.type == NodeType::Compartment) {
         const Node* value = item.child(NodeType::Name);
@@ -2180,8 +2353,8 @@ class Lowering {
         src.shape = Span{at.from + 1, at.to - 1};
         continue;
       }
-      check_block_entry(k, *value, span(*key), item);
-      def.style.set(std::move(k), std::move(*value));
+      if (key_wins(said_keys, k, check_block_entry(k, *value, span(*key), item), item))
+        def.style.set(std::move(k), std::move(*value));
     }
     model().kinds.push_back(std::move(def));
     result_.source_map.kinds.push_back(src);
@@ -2461,6 +2634,7 @@ class Lowering {
     if (const Node* kind = selector.child(NodeType::ElementKind)) rule.kind = kind_text(*kind);
     if (const Node* tag = selector.child(NodeType::Tag))
       if (const Node* value = tag->child(NodeType::String)) rule.tag = unquote(text(*value));
+    BlockKeys said_keys;
     for (const Node* decl : body.all(NodeType::StyleDecl)) {
       const Node* key = decl->child(NodeType::Name);
       if (!key) continue;
@@ -2480,6 +2654,7 @@ class Lowering {
       else
         continue;
       std::string k(text(*key));
+      bool taken = true;
       if (k == "shape" && in_theme && rule.target != StyleTarget::Relationships) {
         report(Severity::Error, span(*key),
                "A theme colours what the document draws and cannot set a shape: give the kind its shape in "
@@ -2498,13 +2673,13 @@ class Lowering {
           continue;
         }
       } else {
-        check_block_entry(k, value, span(*key), *decl);
+        taken = check_block_entry(k, value, span(*key), *decl);
         // A side moves only a port: a block that names something else is checked once the model is read.
-        if (k == "side" && rule.kind && !in_theme && rule.target != StyleTarget::Relationships)
+        if (taken && k == "side" && rule.kind && !in_theme && rule.target != StyleTarget::Relationships)
           rule_sides_.push_back({model().styles.size(), value, span(*key)});
       }
       if (word) value = style_truth(std::move(value));
-      rule.style.set(std::move(k), std::move(value));
+      if (key_wins(said_keys, k, taken, *decl)) rule.style.set(std::move(k), std::move(value));
     }
     return rule;
   }
@@ -2639,8 +2814,8 @@ class Lowering {
     const Node* shape_node = nullptr;
     const Node* first_look = nullptr;  // the first `shape` or `style "…"` clause
     const Node* style_node = nullptr;
-    const Node* on_node = nullptr;  // `on ship`, resolved once every element is declared
-    const Node* in_node = nullptr;  // `in finance europe`, the same
+    std::vector<const Node*> on_clauses;  // `on ship`, resolved once every element is declared
+    std::vector<const Node*> in_clauses;  // `in finance europe`, the same
     for (const auto& c : node.children) {
       const Node* value = c.last_child();
       if (c.type == NodeType::On && value == c.first_child()) {
@@ -2685,14 +2860,10 @@ class Lowering {
           add_compartment_line(e, word, unquote(text(*value)));
           break;
         }
-        case NodeType::On:
-          check_repeated(c, seen);
-          on_node = value;
-          break;
-        case NodeType::In:
-          check_repeated(c, seen);
-          in_node = &c;
-          break;
+        // Every `on` and `in` is checked once the elements are declared; the last valid one counts.
+        case NodeType::On: on_clauses.push_back(&c); break;  // resolve_on reports a repeat
+        case NodeType::In: in_clauses.push_back(&c); break;  // and resolve_in
+
         case NodeType::Multiplicity:
           report(Severity::Error, span(c),
                  "A multiplicity is written on a line, at its ends: a -> b source multiplicity \"1\" target "
@@ -2707,10 +2878,10 @@ class Lowering {
         default: break;
       }
     }
-    if (on_node) pending_on_.push_back({id, on_node, scope});
+    if (!on_clauses.empty()) pending_on_.push_back({id, std::move(on_clauses), scope});
     if (auto facts = fact_or_prop(node); facts && (*facts == NodeType::Fact || props_may_be_facts_))
       pending_facts_.push_back({id, false, *facts == NodeType::Fact, &node, scope});
-    if (in_node) pending_in_.push_back({id, in_node, scope});
+    if (!in_clauses.empty()) pending_in_.push_back({id, std::move(in_clauses), scope});
     if (first_look && !keeps_inline_look(e.properties)) {
       // A look is a style rule; only a draw.io import keeps its strings on the declaration.
       looks_on_declaration(*first_look, id, e.shape, style_node);
@@ -3547,6 +3718,7 @@ class Lowering {
     const Node* style_node = nullptr;
     bool source_end_seen = false;
     bool target_end_seen = false;
+    std::vector<const Node*> line_in;  // its `in` clauses: the last that names a group counts
     EndClauses source_clause;  // which `source …` and `target …` said what, for messages
     EndClauses target_clause;
     for (const auto& c : node.children) {
@@ -3615,10 +3787,7 @@ class Lowering {
                    "Each end says its own multiplicity now: write " + ends_spelling(source, target));
           break;
         }
-        case NodeType::In:
-          check_repeated(c, seen);
-          r.member_of = groups_in(c, scope, {}, line_known(r).specs, "the line");
-          break;
+        case NodeType::In: line_in.push_back(&c); break;
         case NodeType::End: {
           if (c.first_child()->type != NodeType::Keyword) {
             // A fact without its end: still read, at neither end.
@@ -3655,6 +3824,14 @@ class Lowering {
         default: break;
       }
     }
+    // Every `in` is checked, in the order written; the last that names a group counts.
+    std::optional<std::size_t> counted_in;
+    for (std::size_t i = 0; i < line_in.size(); ++i)
+      if (auto groups = groups_in(*line_in[i], scope, {}, line_known(r).specs, "the line"); !groups.empty()) {
+        counted_in = i;
+        r.member_of = std::move(groups);
+      }
+    if (!line_in.empty()) report_repeats(line_in, counted_in.value_or(line_in.size() - 1), "in");
     check_against_preset(r, source_clause, target_clause, span(node));
     const auto clauses_of_facts = fact_or_prop(node);
     // `name = a -> b` names the relationship; otherwise the id comes from its endpoints.
@@ -3868,6 +4045,90 @@ class Lowering {
     std::vector<std::string> scope;
   };
 
+  /// Sets back the quoting of a fact whose counted value (problem.counted) was written quoted
+  /// otherwise than its kind takes, so that it reads as written.
+  void keep_written_quoting(const library::FactProblem& problem) {
+    auto flip = [&](const Facts& facts) -> std::optional<Facts> {
+      if (problem.fact >= facts.size() ||
+          !misquoted_.contains({problem.relationship, problem.owner, facts[problem.fact].name, *problem.counted}))
+        return std::nullopt;
+      Facts flipped = facts;
+      FactValueKind& kind = flipped[problem.fact].value_kind;
+      kind = kind == FactValueKind::Text ? FactValueKind::Word : FactValueKind::Text;
+      return flipped;
+    };
+    if (problem.relationship) {
+      const Relationship* r = model().relationships.find(problem.owner);
+      if (auto facts = r ? flip(r->facts) : std::nullopt) {
+        Relationship updated = *r;
+        updated.facts = std::move(*facts);
+        model().relationships.set(problem.owner, std::move(updated));
+      }
+    } else {
+      const Element* e = model().elements.find(problem.owner);
+      if (auto facts = e ? flip(e->facts) : std::nullopt) {
+        Element updated = *e;
+        updated.facts = std::move(*facts);
+        model().elements.set(problem.owner, std::move(updated));
+      }
+    }
+  }
+
+  /// A fact of one word or one text written both in quotes and without (`trigger "timer" trigger
+  /// message`): each value is checked as written, not as its first clause is. The clauses quoted
+  /// otherwise than the kind takes are reported here and go in `misquoted_`, which fact_problems
+  /// counts as values the kind does not take; the fact itself becomes of the kind it takes, in
+  /// `facts` (copied from the item's). True when it changed `facts`.
+  bool misquoted_values(const PendingFacts& p, std::span<const FactSpec> specs, std::optional<Facts>& facts) {
+    std::map<std::string_view, std::vector<const Node*>, std::less<>> clauses;  // the valued clauses of each name
+    for (const auto& c : p.node->children) {
+      if (c.type != NodeType::Fact) continue;
+      const Node* name = c.child(NodeType::Name);
+      if (name && c.last_child() != name) clauses[text(*name)].push_back(&c);
+    }
+    bool changed = false;
+    for (const auto& [n, written] : clauses) {
+      const FactSpec* spec = find_fact_spec(specs, n);
+      if (!spec || written.size() < 2 || spec->type == FactType::Elements) continue;
+      auto quoted = [](const Node* c) { return c->last_child()->type == NodeType::String; };
+      if (std::ranges::all_of(written, [&](const Node* c) { return quoted(c) == quoted(written.front()); })) continue;
+      const bool text_fact = spec->type == FactType::Text;
+      for (std::size_t i = 0; i < written.size(); ++i) {
+        if (quoted(written[i]) == text_fact) continue;
+        report(Severity::Warning, span(*written[i]), misquoted_message(*spec, unquote(text(*written[i]->last_child()))));
+        misquoted_.insert({p.relationship, p.id, std::string(n), i});
+      }
+      if (!facts) {
+        const Element* e = p.relationship ? nullptr : model().elements.find(p.id);
+        const Relationship* r = p.relationship ? model().relationships.find(p.id) : nullptr;
+        facts = r ? r->facts : e->facts;
+      }
+      if (Fact* f = find_fact(*facts, n)) {
+        f->value_kind = text_fact ? FactValueKind::Text : FactValueKind::Word;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /// What a fact's value quoted otherwise than its kind takes gets: as the library says it of a
+  /// value written alone (library::fact_problems), but showing the spelling to write when the
+  /// value is one the kind takes.
+  static std::string misquoted_message(const FactSpec& spec, const std::string& value) {
+    const std::string name = "\"" + spec.name + "\"";
+    switch (spec.type) {
+      case FactType::Text: return name + " is a text in quotes: " + spec.name + " \"" + value + "\"";
+      case FactType::Element:
+      case FactType::Elements: return name + " names an element, not a text: " + spec.name + " " + value;
+      case FactType::Values:
+      case FactType::Bool: break;
+    }
+    const auto words = library::fact_words(spec);
+    if (std::ranges::find(words, value) != words.end())
+      return name + " is a word, not a text: " + spec.name + " " + value;
+    return name + " is " + library::quote_list(words) + ", not \"" + value + "\"";
+  }
+
   /// The manifest of the library the document uses as `alias`: one the options give, or a
   /// built-in one; nullptr for another library on disk, which is the host's to check.
   [[nodiscard]] const Json* known_manifest(std::string_view alias) const {
@@ -3895,6 +4156,7 @@ class Lowering {
       if (!p.has_fact_clause && specs.empty()) continue;  // only `prop` clauses, and no fact to mistake them for
       std::optional<Facts> facts;  // a copy once a value resolves
       bool changed = false;
+      if (misquoted_values(p, specs, facts)) changed = true;
       std::map<std::string, std::size_t, std::less<>> seen;  // clauses of each name so far
       for (const auto& c : p.node->children) {
         if (c.type == NodeType::Prop) {
@@ -3949,7 +4211,13 @@ class Lowering {
         model().elements.set(p.id, std::move(updated));
       }
     }
-    for (const auto& problem : library::fact_problems(model(), lookup, bases)) {
+    library::MisquotedValue misquoted;
+    if (!misquoted_.empty())
+      misquoted = [this](std::string_view owner, bool relationship, std::string_view fact, std::size_t value) {
+        return misquoted_.contains({relationship, std::string(owner), std::string(fact), value});
+      };
+    const auto problems = library::fact_problems(model(), lookup, bases, {}, misquoted);
+    for (const auto& problem : problems) {
       const Element* e = problem.relationship ? nullptr : model().elements.find(problem.owner);
       const Relationship* r = problem.relationship ? model().relationships.find(problem.owner) : nullptr;
       const Facts* facts = e ? &e->facts : r ? &r->facts : nullptr;
@@ -3973,6 +4241,13 @@ class Lowering {
         report(severity, *at, std::move(message));
       }
     }
+    // Reported where each value is written: now each fact keeps the value that counts.
+    library::keep_counted_values(model(), problems);
+    // With no value the kind takes, the last one counts as it was written: a misquoted one keeps
+    // its quoting, as it would alone.
+    if (!misquoted_.empty())
+      for (const auto& problem : problems)
+        if (problem.counted && problem.value == 1) keep_written_quoting(problem);  // once a fact
   }
 
   /// What a clause its kind does not declare as a fact more likely is: a look (`fill "#f00"`),
@@ -4155,6 +4430,14 @@ class Lowering {
     view.include.clear();
     ViewSource src;
     bool saw_include = false;
+    // Whether the `layout`, `theme` and `notation` that count are ones lowering knows: a later
+    // unknown one does not replace a known one.
+    bool layout_known = false;
+    bool theme_known = false;
+    bool notation_known = false;
+    const Node* theme_clause = nullptr;  // the view's `theme` and `notation` that count
+    const Node* notation_clause = nullptr;
+    HintsSaid said_once;  // see check_repeated_hint
     const Node* autonumber = nullptr;
 
     for (const auto& item : body->children) {
@@ -4187,49 +4470,101 @@ class Lowering {
           break;
         }
         case NodeType::LayoutStmt: {
-          if (src.layout) report(Severity::Warning, span(item), "The view's layout is already set; the last `layout` wins");
+          if (item.child(NodeType::QualifiedName)) {
+            if (auto h = container_layout(item, scope)) {
+              check_repeated_hint(*h, item, said_once);
+              view.hints.push_back(std::move(*h));
+              src.hints.push_back(span(item));
+            }
+            break;
+          }
+          // Written twice, the last `layout` wins, unless its algorithm is unknown and the one
+          // above is known: the last valid one wins, as for every clause that holds one value.
           LayoutOptions layout;
+          bool known = true;
           if (const Node* algorithm = item.child(NodeType::Algorithm)) {
             layout.algorithm = std::string(text(*algorithm));
-            if (!is_layout_algorithm(layout.algorithm)) {
-              std::string known;
-              for (std::string_view a : kLayoutAlgorithms) known += (known.empty() ? "" : ", ") + std::string(a);
+            known = is_layout_algorithm(layout.algorithm);
+            if (!known) {
+              std::string names;
+              for (std::string_view a : kLayoutAlgorithms) names += (names.empty() ? "" : ", ") + std::string(a);
               report(Severity::Warning, span(*algorithm),
-                     "Unknown layout \"" + layout.algorithm + "\"; using layered (known: " + known + ")");
+                     "Unknown layout \"" + layout.algorithm + "\"; using " +
+                         (layout_known ? "the `layout` above" : std::string("layered")) + " (known: " + names + ")");
             }
           }
-          if (const Node* opt = item.child(NodeType::DirectionOption))
-            if (const Node* dir = opt->child(NodeType::Direction)) {
-              auto d = text(*dir);
-              layout.direction = d == "right" ? Direction::Right
-                                 : d == "left" ? Direction::Left
-                                 : d == "up"   ? Direction::Up
-                                               : Direction::Down;
-            }
-          if (const Node* opt = item.child(NodeType::SpacingOption))
-            if (const Node* n = opt->child(NodeType::Number)) layout.spacing = to_number(text(*n));
-          view.layout = std::move(layout);
-          src.layout = span(item);
+          if (src.layout)
+            report(Severity::Warning, span(item),
+                   known || !layout_known ? "The view's layout is already set; the last `layout` wins"
+                                          : "The view's layout is already set above; remove one");
+          const Node* direction = nullptr;
+          const Node* spacing = nullptr;
+          for (const auto& opt : item.children) {
+            const Node** said = opt.type == NodeType::DirectionOption ? &direction
+                                : opt.type == NodeType::SpacingOption ? &spacing
+                                                                      : nullptr;
+            if (!said) continue;
+            if (*said)
+              report(Severity::Warning, span(opt),
+                     "`" + std::string(text(*opt.first_child())) + "` is already set here; the last one wins");
+            *said = &opt;
+          }
+          if (direction)
+            if (const Node* dir = direction->child(NodeType::Direction))
+              layout.direction = direction_named(text(*dir)).value_or(Direction::Down);
+          if (spacing)
+            if (const Node* n = spacing->child(NodeType::Number)) layout.spacing = to_number(text(*n));
+          if (known || !layout_known) {
+            view.layout = std::move(layout);
+            src.layout = span(item);
+            layout_known = known;
+          }
           break;
         }
         case NodeType::ThemeDecl: {
-          if (auto name = theme_name(item)) {
-            if (src.theme) report(Severity::Warning, span(item), "The view's theme is already set; the last `theme` wins");
+          bool known = false;
+          if (auto name = theme_name(item, known)) {
+            const bool wins = known || !theme_known;
+            if (src.theme)
+              report(Severity::Warning, span(item),
+                     wins ? "The view's theme is already set; the last `theme` wins"
+                          : "The view's theme is already set above; remove one");
+            if (wins && theme_clause) report_not_in_library(*theme_clause, "theme", "themes");  // replaced
+            if (!wins) {
+              report_not_in_library(item, "theme", "themes");
+              break;
+            }
+            theme_clause = &item;
             view.theme = std::move(name);
             src.theme = span(item);
+            theme_known = known;
           }
           break;
         }
         case NodeType::NotationDecl: {
-          if (auto name = notation_name(item)) {
+          bool known = false;
+          if (auto name = notation_name(item, known)) {
+            const bool wins = known || !notation_known;
             if (src.notation)
-              report(Severity::Warning, span(item), "The view's notation is already set; the last `notation` wins");
+              report(Severity::Warning, span(item),
+                     wins ? "The view's notation is already set; the last `notation` wins"
+                          : "The view's notation is already set above; remove one");
+            if (wins && notation_clause) report_not_in_library(*notation_clause, "notation", "notations");  // replaced
+            if (!wins) {
+              report_not_in_library(item, "notation", "notations");
+              break;
+            }
+            notation_clause = &item;
             view.notation = std::move(name);
             src.notation = span(item);
+            notation_known = known;
           }
           break;
         }
-        case NodeType::Autonumber: autonumber = &item; break;
+        case NodeType::Autonumber:
+          if (autonumber) report(Severity::Warning, span(item), "`autonumber` is already set here; remove one");
+          autonumber = &item;
+          break;
         case NodeType::ViewNote:
         case NodeType::ViewText:
         case NodeType::ViewBox:
@@ -4279,6 +4614,7 @@ class Lowering {
         case NodeType::Rotate: {
           std::optional<RouteSource> route_ref;
           if (auto h = hint(item, scope, route_ref)) {
+            check_repeated_hint(*h, item, said_once);
             if (route_ref) src.routes.emplace(view.hints.size(), *route_ref);
             view.hints.push_back(std::move(*h));
             src.hints.push_back(span(item));
@@ -4288,7 +4624,7 @@ class Lowering {
         default: break;
       }
     }
-    // A scenario's view shows its participants; `include` adds others, or sets their order.
+    // A view without `include` draws everything in scope, a scenario's every participant.
     if (!saw_include && !scenario) view.include = {"*"};
     if (autonumber) {
       if (scenario)
@@ -4303,7 +4639,7 @@ class Lowering {
       const Node* of = node.child(NodeType::QualifiedName);
       if (!src.layout) view.layout.algorithm = "sequence";
       if (view.layout.algorithm == "sequence") {
-        excluded_participants(view, *scenario, *of);
+        check_sequence_lists(view, *scenario, src, *of);
       } else {
         if (autonumber)
           report(Severity::Warning, span(*autonumber),
@@ -4322,9 +4658,59 @@ class Lowering {
         check_scenario_on_boxes(id, src, *on_boxes);
       else
         check_connectors_drawn(id, src);
+      check_container_layouts(id, src);
       result_.source_map.views[id] = std::move(src);
     }
     connector_labels_.clear();
+  }
+
+  /// A view's hints seen so far that hold one value for their element or line, by kind (the
+  /// variant's index) and element or line id.
+  using HintsSaid = std::set<std::pair<std::size_t, std::string>>;
+
+  /// Warns at a view's `pin … at`, `size`, `rotate` or `layout of` for an element that one of the
+  /// same keyword above already places, sizes, turns or flows: the last one wins, as for any clause that holds one
+  /// value. A `size` and a `pin … at … size` for one element both size it, which is a warning
+  /// too. A `route` for a line that one above already routes warns the same way. `said` holds the
+  /// hints seen, by their kind and element or line.
+  void check_repeated_hint(const LayoutHint& hint, const Node& item, HintsSaid& said) {
+    if (const auto* route = std::get_if<RouteHint>(&hint)) {
+      if (!said.emplace(hint.index(), route->relationship).second)
+        report(Severity::Warning, span(item), "This line already has a route in the view; the last one wins");
+      return;
+    }
+    const std::string* target = std::visit(
+        [](const auto& h) -> const std::string* {
+          using H = std::decay_t<decltype(h)>;
+          if constexpr (std::is_same_v<H, PinAtHint> || std::is_same_v<H, SizeHint> || std::is_same_v<H, RotateHint> ||
+                        std::is_same_v<H, DirectionHint>)
+            return &h.element;
+          else
+            return nullptr;
+        },
+        hint);
+    if (!target) return;
+    const bool pin = std::holds_alternative<PinAtHint>(hint);
+    const bool repeated = !said.emplace(hint.index(), *target).second;
+    // Sized by the other spelling too: a key no hint's index can be. Which one is drawn depends on
+    // the layout, not on the order: a fixed layout draws the pin's size, the others the `size`.
+    constexpr std::size_t kSizedBySize = std::variant_size_v<LayoutHint>;
+    constexpr std::size_t kSizedByPin = kSizedBySize + 1;
+    const bool by_pin = pin && std::get<PinAtHint>(hint).width.has_value();
+    const bool by_size = std::holds_alternative<SizeHint>(hint);
+    bool both = false;  // the first of its spelling to size an element the other spelling sizes
+    if (by_pin || by_size)
+      both = said.emplace(by_pin ? kSizedByPin : kSizedBySize, *target).second &&
+             said.contains({by_pin ? kSizedBySize : kSizedByPin, *target});
+    // One message a clause, the more telling one.
+    if (both)
+      report(Severity::Warning, span(item),
+             "The view already sizes \"" + *target + "\" with `" + (by_pin ? "size" : "pin … at … size") +
+                 "`: a fixed layout draws the `pin … at … size`, the others the `size`; keep one");
+    else if (repeated)
+      report(Severity::Warning, span(item),
+             "The view already has a `" + std::string(text(*item.first_child())) + (pin ? " … at" : "") + "` for \"" +
+                 *target + "\"; the last one wins");
   }
 
   /// Warns about what a view that draws its scenario on the boxes does not draw: each message with
@@ -4523,17 +4909,74 @@ class Lowering {
     return false;
   }
 
-  /// Warns about participants a scenario's steps name but its view's `exclude` drops: their steps
-  /// are not drawn.
-  void excluded_participants(const View& view, const Scenario& scenario, const Node& at) {
-    if (view.exclude.empty()) return;
-    const KindBaseResolver bases = library::builtin_kind_bases(result_.model.libraries);
-    for (const auto& id : sequence_participants(scenario.steps)) {
-      const Element* e = result_.model.elements.find(id);
-      if (e && selects(view.exclude, *e, bases))
+  /// Warns about what a sequence view's `include` and `exclude` leave out or do not do: each
+  /// participant a scenario's steps name that the view does not draw, since its steps are not
+  /// drawn (one `exclude` drops, or one `include` does not pick), and an `include` whose names
+  /// would have put the lifelines in another order, without an `order` (check_include_order).
+  /// `at` is the scenario's name after `of`.
+  void check_sequence_lists(const View& view, const Scenario& scenario, const ViewSource& src, const Node& at) {
+    if (view.include.empty() && view.exclude.empty()) return;
+    const std::vector<ElementId> participants = sequence_participants(scenario.steps);
+    if (!kind_bases_) kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
+    const ViewMembers members = view_members(result_.model, view, *kind_bases_);
+    // What `include` picks before `exclude` takes any: with no `exclude`, what the view draws.
+    std::optional<ViewMembers> picked;
+    if (!view.exclude.empty() && !view.include.empty()) {
+      View unexcluded = view;
+      unexcluded.exclude.clear();
+      picked = view_members(result_.model, unexcluded, *kind_bases_);
+    }
+    // At the first `include`, which a fix changes or removes.
+    const auto first = std::ranges::find_if(src.selectors, &SelectorSource::include);
+    const Span include_at = first != src.selectors.end() ? first->statement : span(at);
+    for (const auto& id : participants) {
+      if (!result_.model.elements.contains(id) || members.shown.contains(id)) continue;
+      const bool excluded = !view.exclude.empty() && (view.include.empty() || picked->shown.contains(id));
+      if (excluded)
         report(Severity::Warning, span(at),
                "\"" + id + "\" is excluded from view \"" + view.id + "\", so its steps are not drawn");
+      else
+        report(Severity::Warning, include_at,
+               "\"" + id + "\" takes part in scenario \"" + scenario.id + "\", but view \"" + view.id +
+                   "\" does not include it, so its steps are not drawn; add it to `include`, or leave `include` " +
+                   "out to draw every participant");
     }
+    check_include_order(view, scenario, members, include_at);
+  }
+
+  /// Warns about an `include` that would have ordered the lifelines, in a view with no `order`:
+  /// the names it lists used to come first, in its order, and now the lifelines come in the order
+  /// the steps first name them (unhinted_lifelines). The warning shows the `order` that keeps the
+  /// drawing.
+  void check_include_order(const View& view, const Scenario& scenario, const ViewMembers& members, const Span& at) {
+    if (std::ranges::any_of(view.hints, [](const LayoutHint& h) { return std::holds_alternative<OrderHint>(h); }))
+      return;
+    std::vector<std::string_view> drawn;  // in the model's order, as the view's elements are
+    for (const auto& e : result_.model.elements)
+      if (members.shown.contains(e.id)) drawn.push_back(e.id);
+    const std::vector<ElementId> now = unhinted_lifelines(scenario.steps, drawn);
+    // What `include`'s order made of them: the names it lists first, then the rest as now.
+    std::vector<std::string_view> listed;
+    for (const auto& s : view.include)
+      if (members.shown.contains(s) && std::ranges::find(listed, s) == listed.end()) listed.push_back(s);
+    if (listed.empty()) return;
+    std::vector<std::string_view> was = listed;
+    for (const auto& id : now)
+      if (std::ranges::find(listed, id) == listed.end()) was.push_back(id);
+    if (std::ranges::equal(was, now)) return;
+    // The shortest `order` that keeps it: the names, then the first lifeline after them, before
+    // which they are pulled forward.
+    std::string order = "order";
+    for (std::string_view id : listed) (order += ' ') += id;
+    if (was.size() > listed.size()) (order += ' ') += was[listed.size()];
+    // Only names can be listed again in another order; a selector's elements cannot.
+    const bool names_only = std::ranges::all_of(view.include, [&](const Selector& s) {
+      return !is_wildcard_selector(s) && result_.model.elements.contains(s);
+    });
+    report(Severity::Warning, at,
+           "`include` picks the lifelines but does not order them, so they are drawn in another order than it lists; "
+           "to keep its order, write `" +
+               order + "`" + (names_only ? ", or list them in the order they are drawn" : ""));
   }
 
   /// Warns about each closed element with children (a flowchart's predefined process) that no
@@ -5099,6 +5542,9 @@ class Lowering {
     }
     if (body) {
       Style look;
+      BlockKeys said_keys;
+      std::vector<std::string> from_font_style;  // the keys the fontStyle that counts set
+      Style own;  // the keys written on their own lines, as they said them
       for (const Node* decl : body->all(NodeType::StyleDecl)) {
         const Node* key = decl->child(NodeType::Name);
         auto value = decl_value(*decl);
@@ -5125,14 +5571,25 @@ class Lowering {
           }
           continue;
         }
-        check_block_entry(k, *value, span(*key), *decl);
+        if (!key_wins(said_keys, k, check_block_entry(k, *value, span(*key), *decl), *decl)) continue;
+        // A fontStyle written again replaces what the one before set, bold and italic too: back to
+        // what their own lines said, if any.
+        if (k == "fontStyle") {
+          for (const auto& set : from_font_style)
+            if (const std::string* said = own.find(set)) look.set(set, *said);
+            else look.erase(set);
+          from_font_style.clear();
+        }
         // A legend reads a fontStyle for its italic alone, and keeps no fontStyle.
         if (k == "fontStyle" && d.kind == DecorationKind::Legend) {
           Style split;
           if (!split_font_style(*value, split)) continue;  // check_block_entry has said why
           const bool italic = split.find("italic") != nullptr;
           const bool more = split.find("bold") || (split.find("fontStyle") && *split.find("fontStyle") != "0");
-          if (italic) look.set("italic", "1");
+          if (italic) {
+            look.set("italic", "1");
+            from_font_style.emplace_back("italic");
+          }
           report(Severity::Warning, span(*key),
                  italic ? std::string(more ? "A legend draws only the italic of a fontStyle: write italic true"
                                            : "On a decoration, italic is a key of its own: write italic true")
@@ -5146,10 +5603,16 @@ class Lowering {
             report(Severity::Warning, span(*key),
                    "On a decoration, bold and italic are keys of their own: write " + print_style_entries(split));
             for (const auto& [sk, sv] : split)
-              if (sk != "fontStyle" || sv != "0") look.set(sk, sv);
+              if (sk != "fontStyle" || sv != "0") {
+                look.set(sk, sv);
+                from_font_style.push_back(sk);
+              }
             continue;
           }
         }
+        std::erase(from_font_style, k);  // set by this line now, not by a fontStyle
+        if (k == "fontStyle") from_font_style.emplace_back("fontStyle");
+        else own.set(k, *value);
         look.set(std::move(k), std::move(*value));
       }
       if (!look.empty()) d.style = std::move(look);
@@ -5179,8 +5642,26 @@ class Lowering {
   }
   std::optional<std::unordered_map<std::string, std::vector<RelationshipId>>> lines_by_ends_;
 
-  /// The relationship a `route` or a `connector` names: a relationship's name, or `a -> b` with an
-  /// optional `#n` for the n-th line from a to b (in declaration order); `ref` gets what names it.
+  /// The name print would give `line` for a route (name_routed_lines), for a message to suggest:
+  /// one per line, and no two lines the same.
+  const std::string& suggested_name(const Relationship& line) {
+    if (auto it = suggested_.find(line.id); it != suggested_.end()) return it->second;
+    if (!suggest_taken_) suggest_taken_ = taken_line_names(model());
+    std::string name = routed_line_name(model(), line, *suggest_taken_);
+    suggest_taken_->insert(name);
+    return suggested_.emplace(line.id, std::move(name)).first->second;
+  }
+  std::optional<NameSet> suggest_taken_;
+  std::map<RelationshipId, std::string, std::less<>> suggested_;
+
+  /// How many lines a route by the ends of `line` finds (from its source to its target).
+  std::size_t lines_between(const Relationship& line) {
+    auto found = lines_by_ends().find(route_ends_key(line.source, line.target));
+    return found == lines_by_ends().end() ? 0 : found->second.size();
+  }
+
+  /// The relationship a `route` or a `connector` names: a relationship's name, or `a -> b` when no
+  /// other line joins a and b (a `#n` after it is read only to report it); `ref` gets what names it.
   /// `statement` is how the messages write the statement before its line (`route`, or
   /// `connector "A"`).
   std::optional<RelationshipId> route_target(const Node& item, const std::vector<std::string>& scope,
@@ -5189,7 +5670,12 @@ class Lowering {
     if (const Node* id_node = route ? item.child(NodeType::String) : nullptr) {
       // The id in quotes was the spelling before routes took names and ends.
       std::string rel = unquote(text(*id_node));
-      if (model().relationships.contains(rel))
+      const Relationship* line = model().relationships.find(rel);
+      if (line && !is_identifier(rel) && lines_between(*line) > 1)
+        report(Severity::Error, span(*id_node),
+               "A route names its line, not its id: name the line (name = " + print_endpoint(line->source) + " -> " + print_endpoint(line->target) +
+                   ") and write route name");
+      else if (line)
         report(Severity::Error, span(*id_node),
                "A route names its line, not its id: write route " + route_reference(model(), rel));
       else
@@ -5214,11 +5700,11 @@ class Lowering {
     const Node* arrow_node = item.child(NodeType::Arrow);
     if (std::string_view a = text(*arrow_node->first_child()); a == "-->")
       report(Severity::Warning, span(*arrow_node),
-             std::string(route ? "A route" : "A connector") + " finds its line by its ends and #n: write " + statement +
+             std::string(route ? "A route" : "A connector") + " finds its line by its name or its ends: write " + statement +
                  " a -> b");
     else if (a != "->" && a != "<->")
       report(Severity::Warning, span(*arrow_node),
-             std::string(route ? "A route" : "A connector") + " finds its line by its ends and #n, not its kind: write " +
+             std::string(route ? "A route" : "A connector") + " finds its line by its name or its ends, not its kind: write " +
                  statement + " a -> b");
     const Node* index_node = item.child(NodeType::RouteIndex);
     ref = RouteSource{Span{names[0]->from, index_node ? index_node->to : names[1]->to},
@@ -5246,13 +5732,16 @@ class Lowering {
       referenced(*end, *found);
       ends.push_back(*found);
     }
+    const std::string a = join(*qualified(names[0]), "."), b = join(*qualified(names[1]), ".");
     int wanted = 1;
     if (index_node) {
       const Node* number = index_node->child(NodeType::Number);
       double n = number ? to_number(text(*number)) : 0;
       // Range-check before converting: an out-of-range double to int is UB.
       if (!(n >= 1 && n <= static_cast<double>(std::numeric_limits<int>::max())) || n != std::floor(n)) {
-        report(Severity::Error, span(*index_node), "A line's number counts from #1");
+        report(Severity::Error, span(*index_node),
+               "A line is named, not numbered: name it (name = " + a + " -> " + b + ") and write " + statement +
+                   " name");
         return std::nullopt;
       }
       wanted = static_cast<int>(n);
@@ -5261,23 +5750,138 @@ class Lowering {
     const auto& index = lines_by_ends();
     auto lines = index.find(route_ends_key(ends[0], ends[1]));
     const int count = lines == index.end() ? 0 : static_cast<int>(lines->second.size());
-    if (wanted <= count) {
-      const RelationshipId& id = lines->second[static_cast<std::size_t>(wanted - 1)];
-      const Relationship* line = model().relationships.find(id);
-      ref->reversed = line && !(line->source == ends[0] && line->target == ends[1]);
-      return id;
-    }
-    // A one-way line the other way round, for the message.
-    const bool reverse = count == 0 && index.contains(route_ends_key(ends[1], ends[0]));
-    std::string a = join(*qualified(names[0]), "."), b = join(*qualified(names[1]), ".");
-    if (count > 0)
+    if (count == 1 && wanted == 1) {
+      const RelationshipId& id = lines->second.front();
+      if (index_node)
+        report(Severity::Error, span(*index_node),
+               "A line is named, not numbered; one line goes from " + a + " to " + b + ": write " + statement + " " + a +
+                   " -> " + b);
+      else {
+        const Relationship* line = model().relationships.find(id);
+        ref->reversed = line && !(line->source == ends[0] && line->target == ends[1]);
+        return id;
+      }
+    } else if (count > 1 && index_node && wanted <= count) {
+      // A number would pick one, until a line before it goes: the line takes a name instead. The
+      // number says which line was meant, so the message says what to write.
+      const Relationship* line = model().relationships.find(lines->second[static_cast<std::size_t>(wanted - 1)]);
+      if (line && is_identifier(line->id))
+        report(Severity::Error, ref->ref, "Lines are named, not numbered: write " + statement + " " + line->id);
+      else if (line) {
+        // The line's own head, as declared, so that what the message shows is that line.
+        const std::string& name = suggested_name(*line);
+        report(Severity::Error, ref->ref,
+               "Lines are named, not numbered: name this one (" + name + " = " + print_endpoint(line->source) + " " +
+                   print_arrow(*line) + " " + print_endpoint(line->target) + ") and write " + statement + " " + name);
+      }
+    } else if (count > 1) {
+      // A number would pick one, until a line before it goes: the line takes a name instead.
       report(Severity::Error, ref->ref,
-             "There " + std::string(count == 1 ? "is one line" : "are " + std::to_string(count) + " lines") + " from " + a +
-                 " to " + b + ", so there is no #" + std::to_string(wanted));
-    else
+             std::to_string(count) + " lines go from " + a + " to " + b + ": name the one meant (name = " + a + " -> " +
+                 b + ") and write " + statement + " name");
+    } else if (count > 0) {
+      report(Severity::Error, ref->ref,
+             "One line goes from " + a + " to " + b + ", so there is no #" + std::to_string(wanted) + ": write " +
+                 statement + " " + a + " -> " + b);
+    } else {
+      // A one-way line the other way round, for the message.
+      const bool reverse = index.contains(route_ends_key(ends[1], ends[0]));
       report(Severity::Error, ref->ref,
              "No relationship goes from " + a + " to " + b + (reverse ? "; there is one from " + b + " to " + a : ""));
+    }
+    // What the ends meant when lines were counted, for the patcher to name.
+    if (count > 1 && wanted <= count)
+      result_.source_map.unnamed_line_refs.push_back(
+          {ref->ref, lines->second[static_cast<std::size_t>(wanted - 1)], scope});
     return std::nullopt;
+  }
+
+  /// `layout of api direction right`: the way one container's children flow. It takes a direction
+  /// and nothing else; a `spacing` is the view's, which the message says.
+  std::optional<LayoutHint> container_layout(const Node& item, const std::vector<std::string>& scope) {
+    const Node* ref = item.child(NodeType::QualifiedName);
+    auto id = ref ? resolve_element(*ref, scope) : std::nullopt;
+    const Node* direction = nullptr;
+    for (const auto& opt : item.children) {
+      if (opt.type == NodeType::SpacingOption) {
+        report(Severity::Warning, span(opt),
+               "A container's `layout` sets only its direction; spacing is the view's, on its own `layout` line");
+      } else if (opt.type == NodeType::DirectionOption) {
+        // A `direction` cut short at the end of the line does not replace one with a value.
+        if (direction && direction->child(NodeType::Direction) && !opt.child(NodeType::Direction)) {
+          report(Severity::Warning, span(opt), "`direction` has no value here; the one before it stays");
+          continue;
+        }
+        if (direction)
+          report(Severity::Warning, span(opt), "`direction` is already set here; the last one wins");
+        direction = &opt;
+      }
+    }
+    if (!direction) {
+      report(Severity::Error, span(item),
+             "Say which way the container's children flow, as `layout of " +
+                 std::string(ref ? text(*ref) : std::string_view("api")) + " direction right`");
+      return std::nullopt;
+    }
+    const Node* dir = direction->child(NodeType::Direction);
+    if (!dir) {
+      report(Severity::Error, span(*direction), "Say which way after `direction`: right, left, down or up");
+      return std::nullopt;
+    }
+    const auto d = direction_named(text(*dir));
+    if (!d) {
+      report(Severity::Error, span(*dir),
+             "Unknown direction \"" + std::string(text(*dir)) + "\"; write right, left, down or up");
+      return std::nullopt;
+    }
+    if (!id) return std::nullopt;
+    return DirectionHint{*id, *d};
+  }
+
+  /// Warns at each `layout of x` that has no effect: in a view whose layout is not `layered`, the
+  /// one that reads it; for the view's own scope, whose children are the view's top level; for an
+  /// element the view does not draw; and for one the view draws nothing inside.
+  void check_container_layouts(const std::string& view_id, const ViewSource& src) {
+    const View* view = model().views.find(view_id);
+    if (!view) return;
+    std::vector<std::size_t> flows;
+    for (std::size_t i = 0; i < view->hints.size() && i < src.hints.size(); ++i)
+      if (std::holds_alternative<DirectionHint>(view->hints[i])) flows.push_back(i);
+    if (flows.empty()) return;
+    const std::string& algorithm = view->layout.algorithm;
+    if (is_layout_algorithm(algorithm) && algorithm != "layered") {
+      const bool directed = algorithm != "fixed" && algorithm != "sequence" && algorithm != "radial" && algorithm != "force";
+      for (std::size_t i : flows)
+        report(Severity::Warning, src.hints[i],
+               "Only the layered layout flows a container its own way; this view's `" + algorithm + "` " +
+                   (directed ? "flows every container the view's way" : "has no direction"));
+      return;
+    }
+    // What the view draws decides the rest, as resolve_view does.
+    if (!kind_bases_) kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
+    auto resolved = resolve_view(model(), view_id, *kind_bases_);
+    if (!resolved) return;
+    std::unordered_set<std::string_view> drawn, holders;
+    for (const auto& e : resolved->elements) {
+      drawn.insert(e.id);
+      if (e.parent && !resolved->ports.contains(e.id)) holders.insert(*e.parent);
+    }
+    for (std::size_t i : flows) {
+      const auto& h = std::get<DirectionHint>(view->hints[i]);
+      const std::string word(direction_name(h.direction));
+      if (view->scope && *view->scope == h.element && !drawn.contains(h.element))
+        report(Severity::Warning, src.hints[i],
+               "The view draws \"" + h.element + "\"'s children, not \"" + h.element +
+                   "\": its direction is the view's, " +
+                   (src.layout ? "`direction " + word + "` in the view's `layout`"
+                               : "`layout layered direction " + word + "`"));
+      else if (!drawn.contains(h.element))
+        report(Severity::Warning, src.hints[i],
+               "View \"" + view_id + "\" does not draw \"" + h.element + "\", so its direction moves nothing");
+      else if (!holders.contains(h.element))
+        report(Severity::Warning, src.hints[i],
+               "View \"" + view_id + "\" draws no child of \"" + h.element + "\", so its direction moves nothing");
+    }
   }
 
   std::optional<LayoutHint> hint(const Node& item, const std::vector<std::string>& scope,
@@ -5358,8 +5962,7 @@ class Lowering {
   }
   /// Named lines still waiting when lines that end on each other are reported.
   std::set<std::string, std::less<>> waiting_lines_;
-  /// `on` clauses that name a line, resolved once the lines are lowered.
-  std::vector<PendingOn> pending_on_lines_;
+  /// Each element's `on` clauses, resolved once the lines are lowered.
   std::vector<PendingOn> pending_on_;
   ParseOptions options_;  // a copy: `Lowering(source, {}).run()` passes a temporary
   OptionsForUses options_for_;
@@ -5409,8 +6012,10 @@ class Lowering {
   std::set<std::string, std::less<>> scenario_ids_;  // ordered: the hint names the same one everywhere
   /// The source's tokens, lexed when a syntax error needs them.
   std::optional<std::vector<Lexeme>> tokens_;
-  /// What views look up in the model, gathered again only when elements were added (lowering
-  /// only adds elements, never changes or removes one).
+  /// What views look up in the model, gathered again only when elements were added. The sets
+  /// view into the elements' ids and kinds, so they are first gathered only after the last
+  /// replacement of an element (resolving `in`, `on` and facts, in `run`): a replaced element
+  /// frees its strings. Lowering never removes or renames an element.
   struct ModelIndex {
     std::size_t for_size = static_cast<std::size_t>(-1);
     std::unordered_set<std::string_view> parents;  // ids of elements with children
@@ -5444,6 +6049,11 @@ class Lowering {
     }
     return index_;
   }
+  bool theme_known_ = false;  // the document's `theme` that counts is one lowering knows
+  const Node* theme_clause_ = nullptr;  // and the clause that says it
+  /// Fact values written in quotes where the kind takes a word, or the other way round, among
+  /// others written as it takes them: by relationship or not, owner, fact and value index.
+  std::set<std::tuple<bool, std::string, std::string, std::size_t>, std::less<>> misquoted_;
   /// Suggestions already worked out, by the unknown word (see `unknown_element`).
   std::map<std::string, std::optional<std::string>, std::less<>> near_style_key_;
   std::map<std::string, std::optional<std::string>, std::less<>> near_element_;
@@ -5451,7 +6061,8 @@ class Lowering {
   std::map<std::string, std::string, std::less<>> unknown_kind_messages_;
   /// Unknown kinds, where they are written, reported after the model is lowered.
   std::vector<std::pair<Span, std::string>> unknown_kinds_;
-  std::vector<std::string_view> element_names_;
+  /// Every element's id, and a nested element's own name, for `unknown_element`'s suggestions.
+  std::vector<std::string> element_names_;
   std::size_t element_names_for_ = static_cast<std::size_t>(-1);
   /// The kinds or elements of `style` selectors, checked once the model is known.
   std::vector<const Node*> selector_kinds_;

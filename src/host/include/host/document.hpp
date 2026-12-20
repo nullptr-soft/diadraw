@@ -15,6 +15,7 @@
 
 #include "diadraw/base/result.hpp"
 #include "diadraw/canvas/canvas.hpp"
+#include "diadraw/complete/complete.hpp"
 #include "diadraw/dsl/format.hpp"
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/editor/steps.hpp"
@@ -30,7 +31,7 @@ struct Imported {
   /// What the import could not carry over, for the status line ("" when everything came across).
   std::string report;
 };
-/// Reads and imports a Mermaid, PlantUML, Structurizr, draw.io or BPMN file, with local includes
+/// Reads and imports a Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN file, with local includes
 /// read from disk and the draw.io stencil index when available. `keep_drawio_properties` off
 /// leaves out the `drawio.*` properties other than `drawio.id`.
 Result<Imported> import_file(const std::string& path, bool keep_drawio_properties = true);
@@ -41,6 +42,9 @@ struct Change {
   std::vector<dsl::TextEdit> edits;
   /// Set when the change could not be made in place and the file was reprinted.
   std::optional<std::string> note;
+  /// Lines the change named for their routes, and derived ids that moved with them: the shell
+  /// keeps its selection on the same lines with editor::follow_line_renames.
+  std::vector<op::RenameRelationships::Rename> renamed_lines;
 };
 
 /// An element's editable properties as text, one string per inspector field, and what the
@@ -238,6 +242,9 @@ class Document {
   /// text) the one at `caret`.
   [[nodiscard]] std::optional<std::string> element_to_rename(const editor::Selection& selection, bool text_focused,
                                                              std::size_t caret) const;
+  /// What Rename Element… says when it has no element to act on (the web app says the same).
+  static constexpr std::string_view kNothingToRename =
+      "Put the cursor on an element's name, or select one element, to rename it";
   /// `selection` after element `from` was renamed to `to`: it and its descendants under their new
   /// ids, and only the relationships that still exist (an id derived from the ends changes).
   [[nodiscard]] editor::Selection follow_rename(editor::Selection selection, const std::string& from,
@@ -257,6 +264,12 @@ class Document {
   Result<std::optional<Change>> update(const RelationshipFields& fields, std::string* renamed = nullptr);
   /// The inspector fields of a relationship, or nothing when it does not exist.
   [[nodiscard]] std::optional<RelationshipFields> relationship_fields(const std::string& relationship) const;
+  /// What fits at `caret` (UTF-8 bytes) in `text`, the text view's text, ranked (dd::complete).
+  /// The text view's text may be newer than the document's, still waiting for set_text: the
+  /// document's parse is read up to the first change (dd::complete::complete with an older parse).
+  /// complete::Completer decides when to ask.
+  [[nodiscard]] complete::Result complete(std::string_view text, std::size_t caret) const;
+
   /// What the inspector's pickers offer: kinds and shapes (the document's libraries' too), and
   /// the tags and classifiers the model uses (see host/field_editors.hpp).
   [[nodiscard]] FieldChoices choices() const;
@@ -276,6 +289,10 @@ class Document {
   Result<std::optional<Change>> edit_steps(editor::StepEdit edit, std::optional<std::size_t> row,
                                            const std::string& text = {},
                                            std::optional<std::size_t>* selected = nullptr);
+  /// Makes a sequence view canvas's edit of the current view's scenario (see
+  /// editor::edit_scenario_on_canvas). `selected` is the row to select afterwards, or nothing.
+  Result<std::optional<Change>> edit_steps_on_canvas(const editor::StepGesture& gesture,
+                                                     std::optional<std::size_t>* selected = nullptr);
   // Views. Each moves the canvas to the view it leaves the person in (the new one, the renamed
   // one, or the first one after a removal).
   /// A name a new view could take (`view1`, `view2`, …), to offer when asking for one.
@@ -352,6 +369,9 @@ class Document {
     std::string key;
     library::LibrarySet set;
     FieldChoices choices;
+    /// What completion reads of them, made when it first asks: the palette without drawings, and
+    /// the libraries a `use` can name.
+    std::optional<complete::Libraries> completion;
   };
   mutable std::optional<Libraries> libraries_;
   const Libraries& libraries() const;
@@ -362,6 +382,13 @@ class Document {
     std::optional<std::string> problem;
   };
   mutable std::optional<IdCheck> id_check_;
+  /// The text view's text parsed for completion when it is a line or more ahead of the document
+  /// (a new line typed before the pause that syncs it): the keys typed on that line read it.
+  struct TypingParse {
+    std::string text;
+    dsl::ParseResult parsed;
+  };
+  mutable std::optional<TypingParse> typing_parse_;
   std::vector<std::string> views_;
   std::string view_;
 };

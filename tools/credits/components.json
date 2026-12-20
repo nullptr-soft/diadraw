@@ -43,8 +43,17 @@
       "license": "APAFML",
       "url": "https://github.com/mykulyak/diadraw/blob/main/tools/gen/helvetica_metrics.py",
       "copyright": "Adobe Systems Incorporated",
-      "use": "Character widths of Helvetica for PDF export (no font is embedded)",
+      "use": "Character widths of Helvetica for PDF export (no font is embedded) and for measuring the labels of imported draw.io diagrams",
       "apps": ["core"]
+    },
+    {
+      "name": "Inter",
+      "version": "4.1",
+      "license": "OFL-1.1",
+      "url": "https://github.com/rsms/inter",
+      "copyright": "The Inter Project Authors",
+      "use": "The font diagrams are drawn in (assets/fonts, src/apps/web/src/fonts), and its glyph widths, which layout measures text with",
+      "apps": ["core", "gtk", "macos", "winui", "web", "desktop"]
     },
     {
       "name": "Unicode Character Database",

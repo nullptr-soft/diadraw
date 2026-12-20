@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "diadraw/dsl/keywords.hpp"
 #include "diadraw/model/model.hpp"
 
 namespace dd::dsl {
@@ -54,7 +55,7 @@ namespace {
 
 enum class Tok : std::uint8_t { Ident, String, Number, Punct, Invalid, End };
 
-struct Token {
+struct LexToken {
   Tok kind = Tok::End;
   std::uint32_t from = 0;
   std::uint32_t to = 0;
@@ -95,7 +96,7 @@ std::size_t block_string_close(std::string_view text, std::size_t from) {
 
 namespace {
 
-void lex(std::string_view s, std::vector<Token>& tokens, std::vector<Comment>& comments,
+void lex(std::string_view s, std::vector<LexToken>& tokens, std::vector<Comment>& comments,
          std::optional<std::uint32_t>& unclosed_block_string) {
   std::size_t i = 0;
   const std::size_t n = s.size();
@@ -230,11 +231,11 @@ class Parser {
 
   // ── Tokens ──
 
-  [[nodiscard]] const Token& tok(std::size_t ahead = 0) const {
+  [[nodiscard]] const LexToken& tok(std::size_t ahead = 0) const {
     std::size_t i = pos_ + ahead;
     return i < toks_.size() ? toks_[i] : toks_.back();
   }
-  [[nodiscard]] std::string_view text(const Token& t) const { return s_.substr(t.from, t.to - t.from); }
+  [[nodiscard]] std::string_view text(const LexToken& t) const { return s_.substr(t.from, t.to - t.from); }
   [[nodiscard]] bool at_end() const { return tok().kind == Tok::End; }
   [[nodiscard]] bool at_ident(std::size_t ahead = 0) const { return tok(ahead).kind == Tok::Ident; }
   [[nodiscard]] bool at_string(std::size_t ahead = 0) const { return tok(ahead).kind == Tok::String; }
@@ -243,7 +244,7 @@ class Parser {
     return at_ident(ahead) && text(tok(ahead)) == word;
   }
   /// Whether a line break comes between two tokens, `a` before `b`.
-  [[nodiscard]] bool break_between(const Token& a, const Token& b) const {
+  [[nodiscard]] bool break_between(const LexToken& a, const LexToken& b) const {
     return s_.substr(a.to, b.from - a.to).find('\n') != std::string_view::npos;
   }
   /// Whether no line break comes between the current token and the one `ahead` of it.
@@ -303,7 +304,7 @@ class Parser {
   }
 
   void leaf(Node& parent, NodeType type) {
-    const Token& t = tok();
+    const LexToken& t = tok();
     Node n = open(type, t.from);
     n.to = t.to;
     parent.children.push_back(std::move(n));
@@ -420,9 +421,7 @@ class Parser {
     if (pos_ == 0) return true;
     return break_between(toks_[pos_ - 1], tok());
   }
-  [[nodiscard]] bool at_top_level_keyword() const {
-    return at_any_kw({"use", "model", "view", "theme", "style", "kind"});
-  }
+  [[nodiscard]] bool at_top_level_keyword() const { return at_ident() && is_one_of(kTopLevelKeywords, text(tok())); }
 
   /// In the body of a `block`: whether the current line starts a top-level statement, which means
   /// a `}` is missing above it. The block then ends there, so the statement still parses. A view's
@@ -1047,11 +1046,7 @@ class Parser {
     return body(parent, NodeType::ViewBody, &Parser::view_item, &Parser::starts_view_item);
   }
 
-  static bool is_view_keyword(std::string_view w) {
-    return w == "include" || w == "exclude" || w == "layout" || w == "pin" || w == "align" ||
-           w == "order" || w == "route" || w == "autonumber" || w == "theme" || w == "notation" || w == "note" ||
-           w == "text" || w == "box" || w == "size" || w == "rotate" || w == "connector" || w == "legend";
-  }
+  static bool is_view_keyword(std::string_view w) { return is_one_of(kViewKeywords, w); }
 
   bool starts_view_item() {
     return at_ident() && is_view_keyword(text(tok())) && view_item_here();
@@ -1194,12 +1189,29 @@ class Parser {
   bool layout_stmt(Node& parent) {
     Node n = open(NodeType::LayoutStmt);
     leaf(n, NodeType::Keyword);
-    bool ok = at_ident() || missing(n);
-    if (ok) wrapped(n, NodeType::Algorithm, NodeType::Identifier);
+    bool ok = true;
+    const bool scoped = at_kw("of");
+    if (scoped) {
+      // `layout of api direction right`: the layout of one container's children.
+      leaf(n, NodeType::Keyword);
+      ok = qualified_name(n);
+    } else {
+      ok = at_ident() || missing(n);
+      if (ok) wrapped(n, NodeType::Algorithm, NodeType::Identifier);
+    }
     while (ok) {
+      if (scoped && at_kw("direction") && !(at_ident(1) && same_line(1))) {
+        // `layout of x direction` cut short: the word is read, and lowering asks for the rest,
+        // rather than the next line's keyword taken for a direction.
+        Node opt = open(NodeType::DirectionOption);
+        leaf(opt, NodeType::Keyword);
+        close(n, std::move(opt));
+        break;
+      }
       if (at_kw("direction") && at_ident(1)) {
-        auto d = text(tok(1));
-        if (d != "right" && d != "left" && d != "down" && d != "up") break;
+        // A container's direction is all its statement says, so a wrong word on its line is read
+        // for lowering to name; after an algorithm it ends the statement, as it always has.
+        if (!direction_named(text(tok(1))) && !scoped) break;
         Node opt = open(NodeType::DirectionOption);
         leaf(opt, NodeType::Keyword);
         wrapped(opt, NodeType::Direction, NodeType::Keyword);
@@ -1483,7 +1495,9 @@ class Parser {
     if (w == "autonumber" && !at_punct("->", 1) && !at_punct("->>", 1) && !at_punct("-->", 1) && !at_punct(".", 1) &&
         !at_punct("<->", 1) && !at_punct("-[", 1) && !at_punct("<-[", 1))
       return false;
+    // The step words are the ones completion offers (kStepKeywords).
     Production p = is_frame_kind(w)                         ? &Parser::frame
+                   : !is_one_of(kStepKeywords, w)           ? nullptr
                    : w == "activate" || w == "deactivate"   ? &Parser::activation
                    : w == "destroy"                         ? &Parser::destroy
                    : w == "note"                            ? &Parser::seq_note
@@ -1666,7 +1680,7 @@ class Parser {
   }
 
   std::string_view s_;
-  std::vector<Token> toks_;
+  std::vector<LexToken> toks_;
   Tree tree_;
   std::size_t pos_ = 0;
   int speculative_ = 0;
@@ -1680,10 +1694,10 @@ Tree parse_syntax(std::string_view source) { return Parser(source).run(); }
 
 Lexed lex_source(std::string_view source) {
   Lexed out;
-  std::vector<Token> tokens;
+  std::vector<LexToken> tokens;
   lex(source, tokens, out.comments, out.unclosed_block_string);
   out.tokens.reserve(tokens.size());
-  for (const Token& t : tokens) {
+  for (const LexToken& t : tokens) {
     using K = Lexeme::Kind;
     K kind = K::Invalid;
     switch (t.kind) {

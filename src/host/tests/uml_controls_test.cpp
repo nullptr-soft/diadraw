@@ -14,6 +14,8 @@
 #include "host/diagram.hpp"
 #include "host/document.hpp"
 
+namespace uml_controls_test {
+
 using namespace dd;
 using namespace dd::host;
 using dd::host::test::add_group;
@@ -116,3 +118,5 @@ TEST(UmlControls, AddReadsAKindsNameAsTheDocumentsLibrariesDo) {
   EXPECT_FALSE(library::builtin_kind_name("uml", "nope"));
   EXPECT_FALSE(library::builtin_kind_name("nope", "class"));
 }
+
+}  // namespace uml_controls_test

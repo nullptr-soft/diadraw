@@ -63,6 +63,11 @@ export interface RawSession {
   elementFactPickers(id: string): string;
   markElementFacts(elementJson: string): string;
   elementAt(offset: number): string;
+  completionTyped(inserted: string, caret: number): string;
+  completionInvoke(caret: number): string;
+  completionCaret(caret: number): string;
+  completionClose(): void;
+  completionList(): string;
   freshViewId(): string;
   isPort(id: string): boolean;
   newLibraryAlias(name: string): string;
@@ -72,6 +77,7 @@ export interface RawSession {
   renameView(id: string, to: string): string;
   scenarioSteps(id: string): string;
   editSteps(id: string, edit: string, row: number, text: string): string;
+  editStepsOnCanvas(id: string, gestureJson: string): string;
   refreshLibraries(): void;
   delete(): void;
 }

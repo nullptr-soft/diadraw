@@ -203,7 +203,7 @@ struct Node {
   std::list<Node> children;  ///< a list: open elements are held by pointer while siblings are added
 };
 
-struct Parsed {
+struct ParsedSvg {
   SvgAttributes root_attrs;
   Node root;
   bool found = false;
@@ -283,8 +283,8 @@ void add_text(Node* node, std::string_view text) {
 /// Reads the first `<svg>` element into a tree of allowed elements. Attributes are kept as
 /// written here and checked when written out. With `inside_root`, `s` is the content of an
 /// `<svg>` already open.
-Parsed parse(std::string_view s, bool inside_root = false) {
-  Parsed out;
+ParsedSvg parse(std::string_view s, bool inside_root = false) {
+  ParsedSvg out;
   out.root.name = "svg";
   // One frame per open element. `node` is where children go: null while dropping a subtree, the
   // parent's node for an unwrapped element.
@@ -589,7 +589,7 @@ std::string write_body(const Node& root, std::string_view prefix) {
 }  // namespace
 
 std::optional<SanitizedSvg> sanitize_svg_markup(std::string_view svg, std::string_view id_prefix) {
-  Parsed parsed = parse(svg);
+  ParsedSvg parsed = parse(svg);
   if (!parsed.found) return std::nullopt;
   return SanitizedSvg{std::move(parsed.root_attrs), write_body(parsed.root, id_prefix)};
 }

@@ -13,6 +13,8 @@
 #include "document_helpers.hpp"
 #include "host/document.hpp"
 
+namespace gcp_controls_test {
+
 using namespace dd;
 using namespace dd::host;
 using dd::host::test::add_group;
@@ -96,3 +98,5 @@ TEST(GcpControls, AProductIsNotPutIntoASelectedBoundary) {
   ASSERT_TRUE(run);
   EXPECT_FALSE(run->parent);
 }
+
+}  // namespace gcp_controls_test

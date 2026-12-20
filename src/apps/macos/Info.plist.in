@@ -16,6 +16,8 @@
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSSupportsAutomaticTermination</key><true/>
   <key>NSSupportsSuddenTermination</key><false/>
+  <!-- Inter, which layout measures text in, from Resources/Fonts (DDDrawing.mm draws with it). -->
+  <key>ATSApplicationFontsPath</key><string>Fonts</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>

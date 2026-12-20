@@ -1,6 +1,6 @@
 {
   "name": "@diadraw/confluence",
-  "version": "0.0.14",
+  "version": "0.0.15",
   "description": "DiaDraw for Confluence Cloud: an Atlassian Forge app with a DiaDraw diagram macro, drawn in the page by the core as WebAssembly.",
   "type": "module",
   "private": true,
@@ -20,6 +20,7 @@
   "dependencies": {
     "@diadraw/markdown": "*",
     "@diadraw/wasm": "*",
+    "@diadraw/web": "*",
     "@forge/bridge": "^7.4.0"
   },
   "devDependencies": {

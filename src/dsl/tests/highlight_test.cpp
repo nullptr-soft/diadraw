@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+namespace highlight_test {
+
 namespace {
 
 using dd::dsl::highlight;
@@ -168,3 +170,5 @@ TEST(Highlight, TheNumberOfAParallelLineInARoute) {
             (std::vector<std::string>{"route:keyword", "a:variableName", "->:operator", "b:variableName", "#2:number",
                                       "via:keyword", "1:number", "2:number"}));
 }
+
+}  // namespace highlight_test

@@ -29,6 +29,7 @@ Emscripten runtime	emsdk	MIT OR NCSA	https://emscripten.org	web desktop
 Google Cloud icons	2025 icon system (guide of May 2026)	Google's terms for its icons (no licence stated; trademarks of Google LLC)	https://cloud.google.com/icons	gtk macos winui web desktop
 GTK	4	LGPL-2.1-or-later	https://www.gtk.org	gtk
 gtkmm	4	LGPL-2.1-or-later	https://gtkmm.org	gtk
+Inter	4.1	OFL-1.1	https://github.com/rsms/inter	gtk macos winui web desktop
 libcurl	system	curl	https://curl.se/libcurl/	gtk macos
 libsigc++	3	LGPL-3.0-or-later	https://libsigcplusplus.github.io/libsigcplusplus/	gtk
 lit	3.3.3	BSD-3-Clause	https://www.npmjs.com/package/lit	web desktop

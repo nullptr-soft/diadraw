@@ -18,6 +18,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace kind_label_test {
+
 using namespace dd;
 using library::LibrarySet;
 
@@ -253,3 +255,5 @@ view v { include ** }
   EXPECT_EQ(texts(svg, "bq"), (Lines{"BigQuery"}));
   EXPECT_TRUE(test::contains(test::item_svg(svg, "dd-node", "k"), "Prod [Google Kubernetes Engine]"));
 }
+
+}  // namespace kind_label_test

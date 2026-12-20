@@ -24,3 +24,6 @@ the id, so every route in the samples had the quoted form, a second spelling of 
   the far end of a line made one-way) is written as the printer writes it: by the line's name,
   or by its ends from its source. Routes by their ends are found, printed and renumbered through
   an index of the lines, so a file of many routes stays linear to read, print and patch.
+
+Later, `#n` went too: one of several lines between the same ends is routed by its name (see
+[One of parallel lines is named, not numbered](one-of-parallel-lines-is-named-not-numbered.md)).

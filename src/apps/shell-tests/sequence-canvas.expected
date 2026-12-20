@@ -1,0 +1,94 @@
+ok   view login
+ok   click-step 0
+steps:
+  *user -> web "Log in"
+   activate web
+   alt "ok"
+     web -> api "check"
+   else "bad"
+     web --> user "error"
+   deactivate web
+   web --> user "done"
+ok   steps
+ok   drag-step 8 1
+steps:
+   user -> web "Log in"
+  *web --> user "done"
+   activate web
+   alt "ok"
+     web -> api "check"
+   else "bad"
+     web --> user "error"
+   deactivate web
+ok   steps
+ok   drag-step 7 9
+steps:
+   user -> web "Log in"
+   web --> user "done"
+   activate web
+  *alt "ok"
+     web -> api "check"
+   else "bad"
+     web --> user "error"
+     deactivate web
+ok   steps
+ok   undo
+ok   message-end 4 target user
+steps:
+   user -> web "Log in"
+   web --> user "done"
+   activate web
+   alt "ok"
+  *  web -> user "check"
+   else "bad"
+     web --> user "error"
+   deactivate web
+ok   steps
+ok   draw-message user web 9
+steps:
+   user -> web "Log in"
+   web --> user "done"
+   activate web
+   alt "ok"
+     web -> user "check"
+   else "bad"
+     web --> user "error"
+   deactivate web
+  *user -> web "message"
+ok   steps
+ok   click-step 1
+ok   delete-selection
+steps:
+   user -> web "Log in"
+  *activate web
+   alt "ok"
+     web -> user "check"
+   else "bad"
+     web --> user "error"
+   deactivate web
+   user -> web "message"
+ok   steps
+ok   drag user 260 0
+--- text
+model {
+  user = person "User"
+  web = container "Web"
+  api = container "API"
+  login = scenario "Log in" {
+    user -> web "Log in"
+    activate web
+    alt "ok" {
+      web -> user "check"
+    } else "bad" {
+      web --> user "error"
+    }
+    deactivate web
+    user -> web "message"
+  }
+}
+
+view login of login {
+  order web user
+}
+--- status
+

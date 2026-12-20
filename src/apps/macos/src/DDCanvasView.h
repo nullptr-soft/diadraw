@@ -49,6 +49,10 @@
 - (void)canvas:(DDCanvasView*)canvas didRename:(const std::string&)element to:(const std::string&)name;
 - (void)canvas:(DDCanvasView*)canvas didRelabel:(const std::string&)relationship to:(const std::optional<std::string>&)label;
 - (void)canvas:(DDCanvasView*)canvas didDelete:(const dd::editor::Selection&)selection;
+/// Sequence views: a step picked on the canvas (its steps panel row), or none; and an edit of the
+/// scenario's steps made there.
+- (void)canvas:(DDCanvasView*)canvas didSelectStep:(std::optional<std::size_t>)row;
+- (void)canvas:(DDCanvasView*)canvas didEditSteps:(const dd::editor::StepGesture&)gesture;
 /// The hint a drop would write, for the preview while dragging.
 - (std::optional<dd::LayoutHint>)canvas:(DDCanvasView*)canvas previewDrop:(const std::string&)element
                                      box:(const dd::Box&)box
@@ -60,6 +64,9 @@
 @interface DDCanvasView : NSView
 @property(nonatomic, weak) id<DDCanvasDelegate> delegate;
 @property(nonatomic) CGFloat zoom;
+/// View › Zoom to Fit: zooms so that the whole drawing shows in the scroll view, and scrolls to
+/// its top left.
+- (void)zoomToFit;
 /// The grid's step in diagram units; 0 hides it. While it shows, drags, resizes and bend points
 /// land on it.
 @property(nonatomic) CGFloat grid;
@@ -67,6 +74,8 @@
 - (void)showRender:(const dd::editor::ViewRender&)render;
 - (void)clear;
 @property(nonatomic) dd::editor::Selection selection;
+/// Sequence views: the selected step, as its steps panel row (set without reporting it).
+@property(nonatomic) std::optional<std::size_t> selectedStep;
 
 // For scripted tests: the canvas it hosts (its points are the view's), and finishing an inline
 // edit.

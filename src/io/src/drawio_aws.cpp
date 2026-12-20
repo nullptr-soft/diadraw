@@ -696,7 +696,7 @@ std::optional<Cell> vertex_cell(std::string_view kind, std::string_view shape, c
     for (const Fact& f : facts)
       if (f.name == "category") fact = &f;
     if (fact && !fact->values.empty())
-      if (auto c = std::ranges::find(kCategories, std::string_view(fact->values.front()), &Category::id);
+      if (auto c = std::ranges::find(kCategories, std::string_view(fact->values.back()), &Category::id);
           c != kCategories.end())
         category = &*c;
     if (!category) category = &kGeneral;

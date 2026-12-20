@@ -9,6 +9,7 @@
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/diadraw.h"
+#include "diadraw/layout/layout.hpp"
 #include "diadraw/library/builtin.hpp"
 #include "diadraw/model/model.hpp"
 
@@ -18,10 +19,6 @@ using namespace bpmn;
 
 namespace {
 
-bool starts_with(std::string_view s, std::string_view p) { return s.substr(0, p.size()) == p; }
-bool ends_with(std::string_view s, std::string_view p) {
-  return s.size() >= p.size() && s.substr(s.size() - p.size()) == p;
-}
 bool is_word(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
@@ -35,7 +32,7 @@ bool truthy(const std::string* v) { return v && !v->empty(); }
 std::optional<std::string_view> fact(const Facts& facts, std::string_view name) {
   const Fact* f = find_fact(facts, name);
   if (!f || f->values.empty()) return std::nullopt;
-  return f->values.front();
+  return f->values.back();
 }
 bool fact_is(const Facts& facts, std::string_view name, std::string_view value) { return fact(facts, name) == value; }
 
@@ -67,8 +64,8 @@ bool is_special(std::string_view k) {
 }
 
 bool is_flow_node(std::string_view t) {
-  return ends_with(t, "Event") || ends_with(t, "Task") || t == "task" || t == "callActivity" || t == "subProcess" ||
-         t == "transaction" || t == "adHocSubProcess" || ends_with(t, "Gateway") || t == "choreographyTask" ||
+  return t.ends_with("Event") || t.ends_with("Task") || t == "task" || t == "callActivity" || t == "subProcess" ||
+         t == "transaction" || t == "adHocSubProcess" || t.ends_with("Gateway") || t == "choreographyTask" ||
          t == "subChoreography" || t == "callChoreography";
 }
 bool is_choreography_type(std::string_view t) {
@@ -100,10 +97,8 @@ std::string sanitize(std::string_view id) {
   return out;
 }
 
-std::string num(double v) { return js_number_string(js_round(v * 100) / 100); }
-
 /// `s.split(sep)`.
-std::vector<std::string> split(std::string_view s, char sep) {
+std::vector<std::string> split_on(std::string_view s, char sep) {
   std::vector<std::string> out;
   std::size_t start = 0;
   for (std::size_t i = 0; i <= s.size(); ++i)
@@ -206,10 +201,28 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
     return std::nullopt;
   };
 
+  /// The element a line's end stands at: its element, or for a line on a line, the element that
+  /// line leaves from (an association to a flow goes where the flow does).
+  auto anchor = [&](const Endpoint& end) -> ElementId {
+    Endpoint at = end;
+    for (std::size_t hops = 0; at.relationship && hops <= relationships.size(); ++hops) {
+      const Relationship* r = model.relationships.find(*at.relationship);
+      if (!r) return ElementId{};
+      at = r->source;
+    }
+    return at.element;
+  };
+  /// An end's XML id: its element's, or its line's.
+  auto end_ref = [&](const Endpoint& end) -> std::string {
+    if (!end.relationship) return xid(end.element);
+    auto it = rel_ids.find(*end.relationship);
+    return it == rel_ids.end() ? std::string("undefined") : it->second;
+  };
+
   std::vector<std::pair<std::string, std::string>> xmlns;
   auto collect_xmlns = [&](const Properties& props) {
     for (const auto& [k, v] : props) {
-      if (!starts_with(k, "bpmn.xmlns.")) continue;
+      if (!k.starts_with("bpmn.xmlns.")) continue;
       std::string prefix = k.substr(11);
       bool found = false;
       for (auto& [p, uri] : xmlns)
@@ -224,9 +237,9 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
   for (const Relationship* r : relationships) collect_xmlns(r->properties);
 
   /// Whether an element's or a line's kind is one of the bpmn library's, whose facts say attributes.
-  auto by_kind = [](const Element& item) { return starts_with(item.kind, "bpmn:"); };
+  auto by_kind = [](const Element& item) { return item.kind.starts_with("bpmn:"); };
   auto line_by_kind = [&](const Relationship& r) {
-    return r.kind && starts_with(library_named(model.libraries, relationship_kind_root(model.kinds, *r.kind)), "bpmn:");
+    return r.kind && library_named(model.libraries, relationship_kind_root(model.kinds, *r.kind)).starts_with("bpmn:");
   };
   /// The properties written as attributes of an element or line (`line`) written as `xml_type`,
   /// after the attributes the export wrote itself (`said`, from its id, name, kind and facts), and
@@ -243,8 +256,8 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
     using library::BpmnExportWrites;
     std::string out;
     for (const auto& [k, v] : props) {
-      if (!starts_with(k, "bpmn.") || starts_with(k, "bpmn.xmlns.")) continue;
-      const bool kept = starts_with(k, "bpmn.attr.");
+      if (!k.starts_with("bpmn.") || k.starts_with("bpmn.xmlns.")) continue;
+      const bool kept = k.starts_with("bpmn.attr.");
       std::string_view name = std::string_view(k).substr(kept ? 10 : 5);
       const auto writes = library::bpmn_export_writes(xml_type, line, name);
       if (writes == BpmnExportWrites::Itself || (kept && writes == BpmnExportWrites::FromProperty)) continue;
@@ -311,11 +324,19 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
   std::vector<std::string> roots;
   std::map<OptId, std::vector<std::string>> io;
   std::map<OptId, std::vector<std::string>> data_objects;
+  /// A process's or a sub-process's properties (a data object read as one), by container.
+  std::map<OptId, std::vector<std::string>> process_properties;
+  /// A sub-process's ioSpecification and properties, which its contents work out and it writes first.
+  std::map<ElementId, std::string, std::less<>> activity_heads;
 
   /// How a relationship is written, and where.
   auto flow_kind = [&](const Relationship& r) -> std::string {
+    // Only an association is drawn to a flow (lowering warns about another kind).
+    if (r.source.relationship || r.target.relationship) return "association";
     std::string s = type_at(r.source.element);
     std::string d = type_at(r.target.element);
+    // A process property is data too, which BPMN does not draw.
+    auto reads_as_data = [](std::string_view t) { return t.starts_with("data") || t == "property"; };
     // The bpmn library's kinds say which flow a line is.
     if (r.kind) {
       std::string kind = library_named(model.libraries, relationship_kind_root(model.kinds, *r.kind));
@@ -323,11 +344,11 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
       if (kind == "bpmn:association") return "association";
       if (kind == "bpmn:conversationlink") return "conversationLink";
       if (kind == "bpmn:dataassociation")
-        return starts_with(s, "data") ? "dataInputAssociation" : "dataOutputAssociation";
+        return reads_as_data(s) ? "dataInputAssociation" : "dataOutputAssociation";
     }
     if (s == "textAnnotation" || d == "textAnnotation" || s == "group" || d == "group") return "association";
-    if (starts_with(s, "data") && is_flow_node(d)) return "dataInputAssociation";
-    if (is_flow_node(s) && starts_with(d, "data")) return "dataOutputAssociation";
+    if (reads_as_data(s) && is_flow_node(d)) return "dataInputAssociation";
+    if (is_flow_node(s) && reads_as_data(d)) return "dataOutputAssociation";
     if (pool_of(r.source.element) != pool_of(r.target.element) || s == "participant" || d == "participant")
       return "messageFlow";
     return "sequenceFlow";
@@ -346,13 +367,13 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
     std::vector<std::string> triggers;
     if (auto trigger = fact(e.facts, "trigger"); trigger == "multiple" || trigger == "parallelmultiple") {
       const std::string* listed = prop(e.properties, "bpmn.triggers");
-      for (auto& t : split(truthy(listed) ? *listed : "message,signal", ','))
+      for (auto& t : split_on(truthy(listed) ? *listed : "message,signal", ','))
         if (!t.empty()) triggers.push_back(std::move(t));
     } else if (trigger && *trigger != "none") {
       triggers.emplace_back(*trigger);
     }
     const std::string* ids_text = prop(e.properties, "bpmn.definitionIds");
-    const std::vector<std::string> ids = ids_text ? split(*ids_text, ',') : std::vector<std::string>();
+    const std::vector<std::string> ids = ids_text ? split_on(*ids_text, ',') : std::vector<std::string>();
     for (std::size_t i = 0; i < triggers.size(); ++i)
       if (auto element = library::bpmn_definition_element(triggers[i]))
         defs.push_back(
@@ -367,14 +388,14 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
                                                                                        {"escalationRef", "escalation"},
                                                                                        {"activityRef", "compensate"}}) {
         const std::string* v = prop(e.properties, "bpmn." + k);
-        if (truthy(v) && starts_with(name, prefix)) refs += " " + k + "=\"" + escape_attr(*v) + "\"";
+        if (truthy(v) && name.starts_with(prefix)) refs += " " + k + "=\"" + escape_attr(*v) + "\"";
       }
       std::string link;
       if (const std::string* l = prop(e.properties, "bpmn.link"); name == "linkEventDefinition" && truthy(l))
         link = " name=\"" + escape_attr(*l) + "\"";
       std::string inner;
       if (const std::string* timer = prop(e.properties, "bpmn.timer"); name == "timerEventDefinition" && truthy(timer))
-        for (const auto& part : split(*timer, ';')) {
+        for (const auto& part : split_on(*timer, ';')) {
           auto eq = part.find('=');
           std::string k = part.substr(0, eq);
           std::string v = eq == std::string::npos ? "" : part.substr(eq + 1);
@@ -403,7 +424,7 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
     std::string extra, head;
     // A boundary event is attached to its `on`; xid writes "undefined" for an id the model lacks.
     if (t == "boundaryEvent" && e.on) head += " attachedToRef=\"" + escape_attr(xid(*e.on)) + "\"";
-    if (ends_with(t, "Gateway") || is_flow_node(t)) {
+    if (t.ends_with("Gateway") || is_flow_node(t)) {
       for (const Relationship* r : relationships) {
         if (r->source.element == e.id && kinds[r->id] == "sequenceFlow" && fact_is(r->facts, "default", "true")) {
           head += " default=\"" + rel_ids[r->id] + "\"";
@@ -432,9 +453,9 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
     if ((t == "dataObject" || t == "dataInput" || t == "dataOutput") && fact_is(e.facts, "collection", "true"))
       head += " isCollection=\"true\"";
     if (auto state = fact(e.facts, "state");
-        state && (t == "dataObjectReference" || t == "dataInput" || t == "dataOutput"))
+        state && (t == "dataObjectReference" || t == "dataInput" || t == "dataOutput" || t == "property"))
       extra += "<bpmn:dataState name=\"" + escape_attr(*state) + "\"/>";
-    if (ends_with(t, "Event")) {
+    if (t.ends_with("Event")) {
       if (fact_is(e.facts, "trigger", "parallelmultiple")) head += " parallelMultiple=\"true\"";
       if (fact_is(e.facts, "interrupting", "false")) {
         if (t == "startEvent") head += " isInterrupting=\"false\"";
@@ -504,10 +525,14 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
       if (kinds[r->id] == "sequenceFlow" && r->source.element == e.id)
         outgoing += "<bpmn:outgoing>" + rel_ids[r->id] + "</bpmn:outgoing>";
     std::string body = is_container_type(t) ? contents(e.id) : "";
+    // A sub-process's ioSpecification and properties come before its data associations.
+    std::string own_properties;
+    // node_xml writes each element once, so its head is moved out.
+    if (auto it = activity_heads.find(e.id); it != activity_heads.end()) own_properties = std::move(it->second);
     const std::string opening = " id=\"" + id + "\"" + name + head;
     return "<bpmn:" + t + opening + attrs(e.properties, t, opening, by_kind(e), false) + ">" + doc +
            common(e.properties) + (takes_category(t) ? category_refs(e.member_of) : "") +
-           (is_flow_node(t) ? incoming + outgoing : "") + extra + body + "</bpmn:" + t + ">";
+           (is_flow_node(t) ? incoming + outgoing : "") + own_properties + extra + body + "</bpmn:" + t + ">";
   };
 
   /// Lanes under a pool (or a process without pools), with the flow nodes in each.
@@ -544,7 +569,7 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
         if (listed.insert(n).second) out += "<bpmn:flowNodeRef>" + n + "</bpmn:flowNodeRef>";
       if (!sub.empty()) {
         if (auto at = sub.find("<bpmn:laneSet"); at != std::string::npos) sub.replace(at, 13, "<bpmn:childLaneSet");
-        if (ends_with(sub, "</bpmn:laneSet>")) sub.replace(sub.size() - 15, 15, "</bpmn:childLaneSet>");
+        if (sub.ends_with("</bpmn:laneSet>")) sub.replace(sub.size() - 15, 15, "</bpmn:childLaneSet>");
         out += sub;
       }
       out += "</bpmn:lane>";
@@ -567,6 +592,9 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
         else if (t == "dataInput" || t == "dataOutput") {
           std::string xml = node_xml(*e);
           io[container].push_back(std::move(xml));
+        } else if (t == "property") {
+          std::string xml = node_xml(*e);
+          process_properties[container].push_back(std::move(xml));
         } else {
           out += node_xml(*e);
         }
@@ -576,10 +604,11 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
     for (const Relationship* r : relationships) {
       const std::string& k = kinds[r->id];
       if (k != "sequenceFlow" && k != "association") continue;
-      if (container_of(r->source.element) != container) continue;
-      if (k == "association" && pool_of(r->source.element) != pool_of(r->target.element)) continue;
+      const ElementId from = anchor(r->source), to = anchor(r->target);
+      if (container_of(from) != container) continue;
+      if (k == "association" && pool_of(from) != pool_of(to)) continue;
       std::string name = r->label && !r->label->empty() ? " name=\"" + escape_attr(*r->label) + "\"" : "";
-      std::string ends = " sourceRef=\"" + xid(r->source.element) + "\" targetRef=\"" + xid(r->target.element) + "\"";
+      std::string ends = " sourceRef=\"" + end_ref(r->source) + "\" targetRef=\"" + end_ref(r->target) + "\"";
       auto cond = k == "sequenceFlow" ? fact(r->facts, "condition") : std::nullopt;
       const std::string direction = k == "association" ? towards(*r) : "";
       const std::string opening = " id=\"" + rel_ids[r->id] + "\"" + name + ends + direction;
@@ -602,7 +631,16 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
     std::string objects;
     if (auto it = data_objects.find(container); it != data_objects.end())
       for (const auto& x : it->second) objects += x;
-    return spec + lanes + objects + out;
+    // Its properties follow its ioSpecification. A sub-process writes both before its data
+    // associations, so they are kept for it.
+    std::string own_properties;
+    if (auto it = process_properties.find(container); it != process_properties.end())
+      for (const auto& x : it->second) own_properties += x;
+    if (container && type_at(*container) != "participant") {
+      activity_heads[*container] = spec + own_properties;
+      return lanes + objects + out;
+    }
+    return spec + own_properties + lanes + objects + out;
   };
 
   // Processes: one per pool, and one for elements outside any pool.
@@ -661,7 +699,7 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
     for (const Relationship* r : relationships) {
       const std::string& k = kinds[r->id];
       if (!(k == "messageFlow" || k == "conversationLink" ||
-            (k == "association" && pool_of(r->source.element) != pool_of(r->target.element))))
+            (k == "association" && pool_of(anchor(r->source)) != pool_of(anchor(r->target)))))
         continue;
       // The message a message flow carries: the drawn one it names, else the one it was read with.
       std::string message;
@@ -673,7 +711,7 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
       const std::string opening =
           " id=\"" + rel_ids[r->id] + "\"" +
           (r->label && !r->label->empty() ? " name=\"" + escape_attr(*r->label) + "\"" : "") + " sourceRef=\"" +
-          xid(r->source.element) + "\" targetRef=\"" + xid(r->target.element) + "\"" + message +
+          end_ref(r->source) + "\" targetRef=\"" + end_ref(r->target) + "\"" + message +
           (k == "association" ? towards(*r) : "");
       collaboration += "<bpmn:" + k + opening + attrs(r->properties, k, opening, line_by_kind(*r), true) + ">" +
                        common(r->properties) + "</bpmn:" + k + ">";
@@ -706,6 +744,8 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
     for (const auto& id : ids) {
       const Element& e = *model.elements.find(id);
       std::string t = type_at(id);
+      // A process property is not drawn in BPMN.
+      if (t == "property") continue;
       const Box& box = *page.nodes.find(id);
       std::string flags;
       // A style key, inline or from a style block over its kinds (`kind vpool = bpmn:pool { horizontal 1 }`).
@@ -738,17 +778,49 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
       if (t == "exclusiveGateway")
         // bpmn:exclusive draws its X unless its style says `gatewayMarker false`.
         flags += std::string(" isMarkerVisible=\"") + (style_key("gatewayMarker") == "0" ? "false" : "true") + "\"";
-      shapes += "<bpmndi:BPMNShape id=\"" + xid(id) + "_di\" bpmnElement=\"" + xid(id) + "\"" + flags +
-                "><dc:Bounds x=\"" + num(box.x) + "\" y=\"" + num(box.y) + "\" width=\"" + num(box.width) +
-                "\" height=\"" + num(box.height) + "\"/></bpmndi:BPMNShape>";
+      auto bounds = [&](double x, double y, double width, double height) {
+        return "<dc:Bounds x=\"" + coordinate_string(x) + "\" y=\"" + coordinate_string(y) + "\" width=\"" +
+               coordinate_string(width) + "\" height=\"" + coordinate_string(height) + "\"/>";
+      };
+      shapes += "<bpmndi:BPMNShape id=\"" + xid(id) + "_di\" bpmnElement=\"" + xid(id) + "\"" + flags + ">" +
+                bounds(box.x, box.y, box.width, box.height) + "</bpmndi:BPMNShape>";
+      if (is_choreography_type(t))
+        if (const Fact* parties = find_fact(e.facts, "party")) {
+          // Its participant bands, as the library draws them: the first party at the top and the
+          // second at the bottom, each 18 of its 80 units high; others in the middle.
+          const auto initiator = fact(e.facts, "initiator");
+          const double band = js_round(box.height * 18 / 80 * 100) / 100;
+          const std::size_t middles = parties->values.size() > 2 ? parties->values.size() - 2 : 0;
+          for (std::size_t p = 0; p < parties->values.size(); ++p) {
+            const std::string& party = parties->values[p];
+            const std::string_view where = p == 0 ? "top" : p == 1 ? "bottom" : "middle";
+            double y = p == 0 ? box.y : box.y + box.height - band;
+            if (p >= 2) {
+              // The middle bands share what is left between the two, evenly.
+              const double slot = (box.height - 2 * band) / static_cast<double>(middles);
+              y = box.y + band + slot * static_cast<double>(p - 2) + (slot - band) / 2;
+            }
+            const std::string band_id = fresh(xid(id) + "_band_" + xid(party));
+            shapes += "<bpmndi:BPMNShape id=\"" + escape_attr(band_id) + "\" bpmnElement=\"" +
+                      escape_attr(xid(party)) + "\" choreographyActivityShape=\"" + escape_attr(xid(id)) +
+                      "_di\" participantBandKind=\"" +
+                      std::string(where) + (initiator == party ? "_initiating" : "_non_initiating") +
+                      "\" isMessageVisible=\"false\">" + bounds(box.x, y, box.width, band) + "</bpmndi:BPMNShape>";
+          }
+        }
     }
     std::string edges;
     for (const auto& id : page.edges.keys()) {
       const EdgeRoute* route = page.edges.find(id);
       auto it = rel_ids.find(id);
       if (it == rel_ids.end()) continue;
+      // A line to a process property, which has no shape, has no edge either.
+      if (const Relationship* r = model.relationships.find(id);
+          r && (type_at(r->source.element) == "property" || type_at(r->target.element) == "property"))
+        continue;
       edges += "<bpmndi:BPMNEdge id=\"" + it->second + "_di\" bpmnElement=\"" + it->second + "\">";
-      for (const auto& p : route->points) edges += "<di:waypoint x=\"" + num(p.x) + "\" y=\"" + num(p.y) + "\"/>";
+      for (const auto& p : route->points)
+        edges += "<di:waypoint x=\"" + coordinate_string(p.x) + "\" y=\"" + coordinate_string(p.y) + "\"/>";
       edges += "</bpmndi:BPMNEdge>";
     }
     std::string n = std::to_string(i + 1);
@@ -794,19 +866,34 @@ std::vector<BpmnPage> fixed_pages(const Model& model) {
     auto at = [](const Box& b, const Point2& p) {
       return Point{js_round((b.x + b.width * p.x) * 100) / 100, js_round((b.y + b.height * p.y) * 100) / 100};
     };
-    for (const auto& h : view.hints) {
-      const auto* route = std::get_if<RouteHint>(&h);
-      if (!route) continue;
-      const Relationship* r = model.relationships.find(route->relationship);
-      const Box* s = r ? page.nodes.find(r->source.element) : nullptr;
-      const Box* t = r ? page.nodes.find(r->target.element) : nullptr;
-      if (!s || !t) continue;
-      EdgeRoute edge;
-      edge.points.push_back(route->exit ? at(*s, *route->exit) : centre(*s));
-      for (const auto& p : route->points) edge.points.push_back({p.x, p.y});
-      edge.points.push_back(route->entry ? at(*t, *route->entry) : centre(*t));
-      page.edges.set(route->relationship, std::move(edge));
-    }
+    // A line on a line ends at the middle of that line's route, so lines between elements go first.
+    for (const bool on_lines : {false, true})
+      for (const auto& h : view.hints) {
+        const auto* route = std::get_if<RouteHint>(&h);
+        if (!route) continue;
+        const Relationship* r = model.relationships.find(route->relationship);
+        if (!r || (r->source.relationship || r->target.relationship) != on_lines) continue;
+        // Where an end is: a box, or the middle of a line routed already.
+        auto end = [&](const Endpoint& e, const std::optional<Point2>& relative) -> std::optional<Point> {
+          if (e.relationship) {
+            const EdgeRoute* other = page.edges.find(*e.relationship);
+            if (!other || other->points.empty()) return std::nullopt;
+            const Box mid = label_at(other->points, Size{0, 0}, LabelAnchor{});
+            return Point{js_round(mid.x * 100) / 100, js_round(mid.y * 100) / 100};
+          }
+          const Box* box = page.nodes.find(e.element);
+          if (!box) return std::nullopt;
+          return relative ? at(*box, *relative) : centre(*box);
+        };
+        auto from = end(r->source, route->exit);
+        auto to = end(r->target, route->entry);
+        if (!from || !to) continue;
+        EdgeRoute edge;
+        edge.points.push_back(*from);
+        for (const auto& p : route->points) edge.points.push_back({p.x, p.y});
+        edge.points.push_back(*to);
+        page.edges.set(route->relationship, std::move(edge));
+      }
     if (!page.nodes.empty()) pages.push_back(std::move(page));
   }
   return pages;

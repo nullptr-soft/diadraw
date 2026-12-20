@@ -5,16 +5,16 @@ diagram** macro to Confluence Cloud. The macro's DiaDraw text is stored with the
 diagram is drawn in the browser by the core as WebAssembly (`@diadraw/wasm`), so the app has no
 server and no egress. The user guide is [docs/guide/confluence.md](../../../docs/guide/confluence.md).
 
-| File                           | What it is                                                                                          |
-| ------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `manifest.yml`                 | The Forge manifest: the `diadraw` macro, its editor, the export function and the script policy      |
-| `src/macro.ts`                 | The macro in the page (Custom UI resource `macro`): draws the saved text, with SVG and PNG download |
-| `src/editor.ts`                | The macro's editor (resource `editor`): text, live preview, view and theme pickers, import          |
-| `src/diagram.ts`               | What both share: the stored configuration, drawing, themes and import                               |
-| `src/publish.ts`, `src/cli.ts` | The publisher: `.draw` files drawn as SVG and attached to a page (`dist/cli.js publish`)            |
-| `action.yml`                   | The GitHub Action `DiaDraw to Confluence`, which builds the core and runs the publisher             |
-| `src/index.ts`                 | The Forge function `adfExport`: the macro in PDF and Word exports, as a code block of the text      |
-| `src/dev/bridge.ts`, `static/` | The local preview's stand-in for `@forge/bridge`, and the HTML and CSS of both resources            |
+| File                           | What it is                                                                                                                               |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `manifest.yml`                 | The Forge manifest: the `diadraw` macro, its editor, the export function and the script policy                                           |
+| `src/macro.ts`                 | The macro in the page (Custom UI resource `macro`): draws the saved text, with SVG and PNG download                                      |
+| `src/editor.ts`                | The macro's editor (resource `editor`): the web app's text pane (`@diadraw/web/text-pane`), live preview, view and theme pickers, import |
+| `src/diagram.ts`               | What both share: the stored configuration, drawing, themes and import                                                                    |
+| `src/publish.ts`, `src/cli.ts` | The publisher: `.draw` files drawn as SVG and attached to a page (`dist/cli.js publish`)                                                 |
+| `action.yml`                   | The GitHub Action `DiaDraw to Confluence`, which builds the core and runs the publisher                                                  |
+| `src/index.ts`                 | The Forge function `adfExport`: the macro in PDF and Word exports, as a code block of the text                                           |
+| `src/dev/bridge.ts`, `static/` | The local preview's stand-in for `@forge/bridge`, and the HTML and CSS of both resources                                                 |
 
 The core is compiled to WebAssembly, which a Custom UI page may compile only when its script
 policy allows it, so the manifest adds `unsafe-eval` to `permissions.content.scripts`.

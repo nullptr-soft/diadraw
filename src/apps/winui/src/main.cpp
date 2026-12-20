@@ -97,7 +97,7 @@ struct App : ApplicationT<App, markup::IXamlMetadataProvider> {
   }
 
   void choose_and_import(bool keep_drawio_properties) {
-    auto path = dd::winui::choose_open(owner(), L"Import a Mermaid, PlantUML, Structurizr, draw.io or BPMN file");
+    auto path = dd::winui::choose_open(owner(), L"Import a Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN file");
     if (!path) return;
     auto imported = dd::host::import_file(*path, keep_drawio_properties);
     if (!imported) {

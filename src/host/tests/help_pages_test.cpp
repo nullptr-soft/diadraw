@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-namespace dd::host {
+namespace dd::host::help_pages_test {
 namespace {
 
 // The website's address with one slash before the page's path.
@@ -66,4 +66,4 @@ TEST(HelpPages, EachPageIsOnTheWebsite) {
 }
 
 }  // namespace
-}  // namespace dd::host
+}  // namespace dd::host::help_pages_test

@@ -10,6 +10,8 @@
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/model/json.hpp"
 
+namespace element_update_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -228,3 +230,5 @@ TEST(UpdateElement, EditsClassifiersInPlace) {
   e.classifiers = {"Java"};
   EXPECT_EQ(line_of(update(e, source).source, "a ="), R"(  a = class "A" tag "x" classifier "Java")");
 }
+
+}  // namespace element_update_test

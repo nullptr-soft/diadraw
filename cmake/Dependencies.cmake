@@ -16,6 +16,9 @@ add_library(miniz_inflate STATIC ${miniz_SOURCE_DIR}/miniz.c ${miniz_SOURCE_DIR}
             ${miniz_SOURCE_DIR}/miniz_tdef.c)
 target_include_directories(miniz_inflate SYSTEM PUBLIC ${miniz_SOURCE_DIR} ${CMAKE_BINARY_DIR}/miniz-export)
 target_compile_definitions(miniz_inflate PUBLIC MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_ARCHIVE_APIS MINIZ_NO_ZLIB_APIS)
+# Third-party sources build one file at a time, as their authors build them: the presets' unity
+# builds (CMAKE_UNITY_BUILD) are for DiaDraw's own targets.
+set_target_properties(miniz_inflate PROPERTIES UNITY_BUILD OFF)
 
 # lunasvg (MIT, with its bundled plutovg): the PNG backend of native builds. The backend is a
 # build option, so another rasteriser can replace it (see include/diadraw/export/export.hpp).
@@ -33,6 +36,7 @@ if(DIADRAW_PNG_BACKEND STREQUAL "lunasvg" AND NOT EMSCRIPTEN)
   foreach(target lunasvg plutovg)  # no plutovg target with lunasvg's USE_SYSTEM_PLUTOVG
     if(TARGET ${target})
       target_compile_options(${target} PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
+      set_target_properties(${target} PROPERTIES UNITY_BUILD OFF)
     endif()
   endforeach()
 endif()
@@ -52,4 +56,5 @@ FetchContent_MakeAvailable(googletest)
 # As lunasvg above: googletest's printers convert char8_t, which newer clang warns about.
 foreach(target gtest gtest_main)
   target_compile_options(${target} PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
+  set_target_properties(${target} PROPERTIES UNITY_BUILD OFF)
 endforeach()

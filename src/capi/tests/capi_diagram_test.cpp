@@ -9,6 +9,8 @@
 #include "diadraw/diadraw.h"
 #include "helpers.hpp"
 
+namespace capi_diagram_test {
+
 namespace {
 
 std::string take(char* s) {
@@ -240,3 +242,5 @@ TEST(CABI2, ReadsIncludesOnlyForAFile) {
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }
+
+}  // namespace capi_diagram_test

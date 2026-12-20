@@ -63,16 +63,6 @@ std::optional<std::string> path_of_uri_impl(const std::string& uri) {
   return path;
 }
 
-std::vector<LibraryContext::Available> builtin_available() {
-  std::vector<LibraryContext::Available> out;
-  for (const library::BuiltinLibraryInfo& b : library::builtin_libraries()) {
-    LibraryContext::Available a{std::string(b.name), std::string(b.version), std::nullopt};
-    if (!b.description.empty()) a.description = std::string(b.description);
-    out.push_back(std::move(a));
-  }
-  return out;
-}
-
 int symbol_kind(const std::string& kind) {
   if (kind == "element") return 5;  // Class
   if (kind == "view") return 3;     // Namespace
@@ -111,7 +101,7 @@ LibraryResolver memory_resolver(std::vector<library::LibrarySource> extra) {
   return [extra = std::move(extra)](const std::vector<LibraryUse>& uses, const std::optional<std::string>&) {
     std::vector<library::LibrarySource> sources = extra;
     sources.push_back(library::builtin_source());
-    return DocumentLibraries{library::resolve_uses(uses, sources), builtin_available()};
+    return DocumentLibraries{library::resolve_uses(uses, sources), complete::builtin_available()};
   };
 }
 
@@ -120,7 +110,7 @@ LibraryResolver disk_resolver(std::shared_ptr<const library::DiskLibraries> disk
   return [disk = std::move(disk), extra = std::move(extra), fallback_dir = std::move(fallback_dir)](
              const std::vector<LibraryUse>& uses, const std::optional<std::string>& path) {
     std::string file = path.value_or(disk->fs().join(fallback_dir, "untitled.draw"));
-    DocumentLibraries out{disk->resolve_for_file(uses, file, extra), builtin_available()};
+    DocumentLibraries out{disk->resolve_for_file(uses, file, extra), complete::builtin_available()};
     for (const auto& [name, versions] : disk->list_cache(disk->cache_dir()))
       out.available.push_back({name, versions[0], std::nullopt});
     if (const Json* index = disk->drawio_index())
@@ -244,6 +234,15 @@ void Server::handle(const Json& msg) {
   };
 
   if (method == "initialize") {
+    // textDocument.completion.completionList.itemDefaults, which lists `editRange` when the
+    // client takes one range for every item.
+    const Json* defaults = params;
+    for (const char* key : {"capabilities", "textDocument", "completion", "completionList", "itemDefaults"})
+      defaults = defaults && defaults->is_object() ? defaults->get(key) : nullptr;
+    completion_edit_range_ = defaults && defaults->is_array() &&
+                             std::ranges::any_of(defaults->as_array(), [](const Json& d) {
+                               return d.is_string() && d.as_string() == "editRange";
+                             });
     respond(*id, Json(Json::Object{
                      {"capabilities",
                       Json(Json::Object{{"textDocumentSync", Json(2)},
@@ -254,7 +253,7 @@ void Server::handle(const Json& msg) {
                                         {"documentFormattingProvider", Json(true)},
                                         {"renameProvider", Json(Json::Object{{"prepareProvider", Json(true)}})},
                                         {"completionProvider",
-                                         Json(Json::Object{{"triggerCharacters", Json(Json::Array{Json("."), Json(":"), Json(" "), Json("=")})}})}})},
+                                         Json(Json::Object{{"triggerCharacters", Json(Json::Array{Json("."), Json(":"), Json(" "), Json("="), Json("["), Json("\"")})}})}})},
                      {"serverInfo", Json(Json::Object{{"name", Json("diadraw-language-server")}, {"version", Json(dd_version())}})}}));
   } else if (method == "shutdown") {
     shutdown_ = true;
@@ -377,18 +376,47 @@ void Server::handle(const Json& msg) {
   } else if (method == "textDocument/completion") {
     auto [uri, doc] = doc_of(params);
     Json::Array items;
+    Json range;
     if (doc) {
       update_libraries(*doc, uri);
-      for (const auto& c : lsp::completions(doc->text, offset_at(doc->text, params->get("position")), doc->parsed,
-                                            &*doc->libraries)) {
+      auto found =
+          lsp::completions(doc->text, offset_at(doc->text, params->get("position")), doc->parsed, &*doc->libraries);
+      // Every item replaces the same word: its range is worked out once, since range_of reads the
+      // text up to it.
+      if (!found.empty()) range = range_of(doc->text, found.front().replace);
+      items.reserve(found.size());
+      for (auto& c : found) {
         Json item(Json::Object{{"label", Json(c.label)}, {"kind", Json(completion_kind(c.kind))}});
-        if (c.detail) item.set("detail", Json(*c.detail));
-        if (c.insert_text) item.set("insertText", Json(*c.insert_text));
-        if (c.kind == "snippet") item.set("insertTextFormat", Json(2));
+        if (c.detail) item.set("detail", Json(std::move(*c.detail)));
+        // The engine's order: VS Code keeps it for an empty word and breaks its own ties by it
+        // once one is typed. sortText sorts as text, so it is padded.
+        std::string sort = std::to_string(items.size());
+        item.set("sortText", Json(std::string(6 - std::min<std::size_t>(sort.size(), 6), '0') + sort));
+        // VS Code filters on the text the item replaces, up to the cursor: an old spelling typed
+        // (`uml.cl`) matches the label in that spelling.
+        if (c.filter_text) item.set("filterText", Json(std::move(*c.filter_text)));
+        if (completion_edit_range_) {
+          if (c.insert_text) item.set("textEditText", Json(std::move(*c.insert_text)));
+        } else {
+          item.set("textEdit", Json(Json::Object{{"range", range},
+                                                 {"newText", Json(c.insert_text ? std::move(*c.insert_text) : c.label)}}));
+        }
+        if (c.kind == "snippet") {
+          item.set("insertTextFormat", Json(2));
+          // Its lines come indented as the line it is written on: the editor adds nothing.
+          item.set("insertTextMode", Json(1));
+        }
         items.push_back(std::move(item));
       }
     }
-    respond(*id, Json(std::move(items)));
+    if (completion_edit_range_ && !items.empty()) {
+      Json list(Json::Object{{"isIncomplete", Json(false)},
+                             {"itemDefaults", Json(Json::Object{{"editRange", std::move(range)}})}});
+      list.set("items", Json(std::move(items)));
+      respond(*id, std::move(list));
+    } else {
+      respond(*id, Json(std::move(items)));
+    }
   } else if (id) {
     respond_error(*id, -32601, "Method not found: " + method);
   }

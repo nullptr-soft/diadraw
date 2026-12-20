@@ -10,18 +10,13 @@
 #include <unordered_set>
 #include <utility>
 
+#include "diadraw/base/overloaded.hpp"
+
 namespace dd {
 
 namespace {
 
 using IdSet = std::unordered_set<std::string, StringHash, std::equal_to<>>;
-
-template <class... F>
-struct overloaded : F... {
-  using F::operator()...;
-};
-template <class... F>
-overloaded(F...) -> overloaded<F...>;
 
 std::string quoted(std::string_view s) { return "\"" + std::string(s) + "\""; }
 
@@ -48,6 +43,7 @@ bool mentions(const LayoutHint& hint, const IdSet& ids, const IdSet& relationshi
                         [&](const OrderHint& h) { return any_in(h.elements, ids); },
                         [&](const SizeHint& h) { return has(ids, h.element); },
                         [&](const RotateHint& h) { return has(ids, h.element); },
+                        [&](const DirectionHint& h) { return has(ids, h.element); },
                     },
                     hint);
 }

@@ -19,6 +19,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace flowchart_loops_test {
+
 using namespace dd;
 
 namespace {
@@ -635,3 +637,5 @@ view main {
     EXPECT_TRUE(test::contains(xml, "source=\"each#end\"")) << engine;
   }
 }
+
+}  // namespace flowchart_loops_test

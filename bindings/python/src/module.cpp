@@ -413,9 +413,9 @@ nb::dict import_diagram(nb::handle data, std::optional<std::string> format, cons
   std::optional<dd::io::Format> which =
       format ? dd::host::format_named(*format) : dd::io::detect_format(file_name, text);
   if (!which) {
-    if (format) throw nb::value_error(("unknown format \"" + *format + "\" (mermaid, plantuml, structurizr, drawio or bpmn)").c_str());
+    if (format) throw nb::value_error(("unknown format \"" + *format + "\" (mermaid, plantuml, structurizr, drawio, bpmn, dmn or cmmn)").c_str());
     throw Error("cannot tell the format of " + (file_name.empty() ? std::string("the data") : file_name) +
-                "; pass format=\"mermaid\", \"plantuml\", \"structurizr\", \"drawio\" or \"bpmn\"");
+                "; pass format=\"mermaid\", \"plantuml\", \"structurizr\", \"drawio\", \"bpmn\", \"dmn\" or \"cmmn\"");
   }
   auto result = dd::host::import_text(text, *which, file_name, keep_geometry, keep_drawio_properties);
   if (!result) throw Error(result.error().message);
@@ -500,5 +500,5 @@ NB_MODULE(_core, m) {
   m.def("render", &render, "document"_a, "view"_a = nb::none(), nb::kw_only(), "format"_a = "svg", "scale"_a = 2.0,
         "background"_a = nb::none(), "file"_a = "", "Lays out and draws a document.");
   m.def("import_diagram", &import_diagram, "data"_a, "format"_a = nb::none(), nb::kw_only(), "file_name"_a = "",
-        "keep_geometry"_a = true, "keep_drawio_properties"_a = true, "Converts a Mermaid, PlantUML, Structurizr, draw.io or BPMN diagram.");
+        "keep_geometry"_a = true, "keep_drawio_properties"_a = true, "Converts a Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN diagram.");
 }

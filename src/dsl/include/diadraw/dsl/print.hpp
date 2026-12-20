@@ -11,6 +11,7 @@
 
 #include "diadraw/base/ordered_map.hpp"
 #include "diadraw/model/model.hpp"
+#include "diadraw/model/operations.hpp"
 
 namespace dd::dsl {
 
@@ -43,13 +44,30 @@ std::string print_arrow(const Relationship& r);
 /// A relationship's declaration: its head, then each end that says something on a line of its own,
 /// indented one step under the head (`indent` is the head's).
 std::string print_relationship(const Relationship& r, std::string_view indent = "", const Model* model = nullptr);
-/// How a `route` names its line: the relationship's name (`pay`), or else its ends and, when more
-/// than one line joins them, which (`a -> b #2`). An id the model lacks is written as it is when
-/// it is an identifier, else in quotes; neither reads back.
+/// How a `route` names its line: the relationship's name (`pay`), or else its ends (`a -> b`). An
+/// id the model lacks is written as it is when it is an identifier, else in quotes; neither reads
+/// back. A line that shares its ends with another needs a name (name_routed_lines); until it has
+/// one, its ends are written with which of those lines it is (`a -> b #2`), which reads as an
+/// error: the patcher writes that for a moment, between steps, and names the line after them.
 std::string route_reference(const Model& model, const RelationshipId& id);
 /// A line of the model as a route finds it by its ends: `a -> b`, or `a -> b #2` for the second
-/// of the lines between them (from `a` to `b`, and two-way lines from `b` to `a`, in order).
+/// of the lines between them (from `a` to `b`, and two-way lines from `b` to `a`, in order). Only
+/// the first reads back (see route_reference).
 std::string route_ends(const Model& model, const Relationship& r);
+/// How many lines a route by the ends of `line` finds: those from its source to its target, and
+/// two-way lines from its target to its source. More than one, and the line needs a name.
+std::size_t lines_between(const Model& model, const Relationship& line);
+/// The renames that let every `route` and `connector` name its line: each unnamed line that a
+/// view's hint names, and whose ends another line joins too (as a route by its ends counts
+/// them), gets a name made from its label, or else its ends, that no line, element, kind or style
+/// block has; the other unnamed lines get the ids reading the text back derives once those are
+/// named. Empty when no line needs a name. Print and the patcher both name lines with it, so a
+/// patched text reads back as the model printed. So `print` writes such a model with these
+/// names, and reading its text back gives those ids, not the model's; a caller that keeps the
+/// model beside the text and must match them applies this first. When a line cannot take its
+/// name (something names it by an id no text derives), `print` gives the names alone, and the
+/// derived ids read back may differ from the model's.
+op::RenameRelationships name_routed_lines(const Model& model);
 /// Two ends as one key (no id holds a NUL): the lines a route `a -> b` counts are those keyed by
 /// `a` and `b`, a line under its source and target, and a two-way line under its target and
 /// source too (a loop once).

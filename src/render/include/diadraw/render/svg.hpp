@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "diadraw/base/text_metrics.hpp"
 #include "diadraw/layout/types.hpp"
 #include "diadraw/model/views.hpp"
 
@@ -387,7 +388,7 @@ bool boolean_style_key(std::string_view key);
 /// shape keeps DiaDraw's own look.
 struct ShapeParams {
   /// `size`: a cube's depth, a note's folded corner, a lifeline's head, a swimlane's header (which
-  /// then alone takes the fill, its body taking `bodyFill`).
+  /// then alone takes the fill, its body taking `bodyFill`), how far an octagon's corners are cut.
   std::optional<double> size;
   /// `horizontal=0`: a swimlane's header runs down its left side.
   bool sideways = false;
@@ -422,8 +423,9 @@ ShapeParams shape_params(const Style& style);
 std::string shape_svg(const std::string& shape, const Box& b, const std::string& paint, bool rounded = false,
                       const ShapeParams& params = {});
 
-/// Approximate text width without a font: average glyph widths of a proportional sans font.
-double text_width(std::string_view text, double font_size);
+/// The width of a line of text at `font_size` in `face` (base/text_metrics.hpp): Inter's advance
+/// widths by default, which the default theme draws in.
+double text_width(std::string_view text, double font_size, Face face = Face::Inter);
 
 /// The limits a flowchart loop drawn on `box` has round its body: the begin limit at its top and
 /// the end limit at its bottom, centred, each as wide as `name` needs at `font_size` and no wider
@@ -432,8 +434,8 @@ struct LoopLimits {
   Box begin, end;
 };
 LoopLimits loop_limits(const Box& box, std::string_view name, double font_size);
-/// Splits text into lines that fit `width`; explicit newlines always break.
-std::vector<std::string> wrap_text(std::string_view content, double width, double font_size);
+/// Splits text into lines that fit `width` in `face`; explicit newlines always break.
+std::vector<std::string> wrap_text(std::string_view content, double width, double font_size, Face face = Face::Inter);
 
 /// Node and label sizes that match how `render_svg` draws them.
 Measure create_measure(const Theme& theme = default_theme(), ShapeResolver shapes = {}, KindResolver kinds = {});

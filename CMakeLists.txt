@@ -12,6 +12,10 @@ if(NOT DIADRAW_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
   message(FATAL_ERROR "VERSION must hold MAJOR.MINOR.PATCH, not '${DIADRAW_VERSION}'")
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/VERSION")
+
+# On Windows, outside a Visual Studio developer prompt, load MSVC's environment so the Ninja presets
+# find it from a plain shell.
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/MSVCEnvironment.cmake")
 project(diadraw VERSION ${DIADRAW_VERSION} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -21,6 +25,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(DIADRAW_BUILD_TESTS "Build unit tests" ON)
 option(DIADRAW_BUILD_CLI "Build the diadraw command-line tool" ON)
+option(DIADRAW_BUILD_BENCH "Build the layout benchmark, diadraw-bench (docs/benchmarks.md)" ${DIADRAW_BUILD_TESTS})
 option(DIADRAW_BUILD_MACOS "Build the macOS app (apps/macos)" ${APPLE})
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(DIADRAW_GTK_DEFAULT ON)
@@ -28,7 +33,15 @@ else()
   set(DIADRAW_GTK_DEFAULT OFF)
 endif()
 option(DIADRAW_BUILD_GTK "Build the gtkmm app (apps/gtk); needs gtkmm-4.0" ${DIADRAW_GTK_DEFAULT})
-option(DIADRAW_BUILD_WINUI "Build the WinUI 3 app (apps/winui); Windows and MSVC only" OFF)
+# Off in the Node addon's build, which cannot have it (see below), and the Python module's.
+if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NOT DIADRAW_BUILD_NODE
+   AND NOT DIADRAW_BUILD_PYTHON)
+  set(DIADRAW_WINUI_DEFAULT ON)
+else()
+  set(DIADRAW_WINUI_DEFAULT OFF)
+endif()
+option(DIADRAW_BUILD_WINUI "Build the WinUI 3 app (apps/winui); Windows and MSVC only"
+       ${DIADRAW_WINUI_DEFAULT})
 option(DIADRAW_SANITIZE "Build with address and undefined-behaviour sanitizers" OFF)
 # The Python extension module (bindings/python); built by scikit-build-core from pyproject.toml.
 option(DIADRAW_BUILD_PYTHON "Build the Python extension module; needs nanobind" OFF)
@@ -48,6 +61,7 @@ set_property(CACHE DIADRAW_PDF_BACKEND PROPERTY STRINGS builtin none)
 if(EMSCRIPTEN)
   set(DIADRAW_BUILD_TESTS OFF)
   set(DIADRAW_BUILD_CLI OFF)
+  set(DIADRAW_BUILD_BENCH OFF)
   set(DIADRAW_BUILD_MACOS OFF)
   # Native WebAssembly exceptions: the core reports malformed input (e.g. a regular expression
   # built from a PlantUML macro) by throwing, and the bindings catch it.

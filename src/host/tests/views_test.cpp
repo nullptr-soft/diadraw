@@ -6,6 +6,8 @@
 #include "document_helpers.hpp"
 #include "host/document.hpp"
 
+namespace views_test {
+
 using namespace dd;
 using namespace dd::host;
 using dd::host::test::applied;
@@ -120,3 +122,5 @@ TEST(DocumentSteps, AViewOfElementsHasNoSteps) {
   EXPECT_TRUE(doc.step_templates().empty());
   EXPECT_FALSE(doc.edit_steps(editor::StepEdit::Insert, std::nullopt, "a -> b").ok());
 }
+
+}  // namespace views_test

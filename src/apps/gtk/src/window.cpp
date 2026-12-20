@@ -157,6 +157,7 @@ void DocumentWindow::build() {
   edit->append("Zoom In", "win.zoom-in");
   edit->append("Zoom Out", "win.zoom-out");
   edit->append("Actual Size", "win.zoom-actual");
+  edit->append("Zoom to Fit", "win.zoom-fit");
   edit->append("Show Grid", "win.grid");
   menu->append_section(edit);
   // The two sides of the window; hiding one gives the canvas its room.
@@ -274,6 +275,7 @@ void DocumentWindow::build() {
   add_action("zoom-in", [this] { zoom_by(1.25); });
   add_action("zoom-out", [this] { zoom_by(1 / 1.25); });
   add_action("zoom-actual", sigc::mem_fun(*this, &DocumentWindow::zoom_actual));
+  add_action("zoom-fit", sigc::mem_fun(*this, &DocumentWindow::zoom_to_fit));
   // The grid, every 10 diagram units: drags, resizes and bend points line up with it.
   grid_action_ = add_action_bool("grid", [this] {
     bool on = false;
@@ -324,6 +326,8 @@ void DocumentWindow::build() {
   text_.set_left_margin(8);
   text_.set_top_margin(8);
   folds_ = std::make_unique<TextFolds>(text_);
+  completion_ = std::make_unique<TextCompletion>(
+      text_, [this] { return static_cast<const dd::host::Document*>(doc_.get()); }, [this] { return applying_; });
   buffer_->signal_changed().connect([this] {
     restyle();
     if (applying_) return;
@@ -345,6 +349,7 @@ void DocumentWindow::build() {
 
   auto canvas_scroll = Gtk::make_managed<Gtk::ScrolledWindow>();
   canvas_scroll->set_child(canvas_);
+  canvas_scroll_ = canvas_scroll;
   // The Add panel, hidden until Add is pressed, then left of the canvas.
   add_panel_.set_visible(false);
   add_panel_.chosen = [this](const std::string& kind) { add_element(kind); };
@@ -390,7 +395,13 @@ void DocumentWindow::build() {
     if (!result) return result.error().message;
     apply(result, before);
     steps_.select(selected);
+    canvas_.canvas().set_selected_step(selected);
+    canvas_.redraw();
     return std::nullopt;
+  };
+  steps_.chosen = [this](std::optional<std::size_t> row) {
+    canvas_.canvas().set_selected_step(row);
+    canvas_.redraw();
   };
   inspector_.check = [this](const dd::host::ElementFields& fields) {
     return doc_ ? doc_->problems(fields) : std::vector<dd::editor::FieldProblem>{};
@@ -522,6 +533,19 @@ void DocumentWindow::build() {
     run([&] { return doc_->relabel(id, label); });
   };
   c.deleted = [this, run](const dd::editor::Selection& s) { run([&] { return doc_->remove(s); }); };
+  // Sequence views: a step picked on the canvas is the steps panel's row, and an edit made there
+  // keeps the step it made selected in both.
+  c.step_selected = [this](std::optional<std::size_t> row) { steps_.select(row); };
+  c.stepped = [this](const dd::editor::StepGesture& gesture) {
+    std::string before = doc_->text();
+    std::optional<std::size_t> selected;
+    auto result = doc_->edit_steps_on_canvas(gesture, &selected);
+    apply(result, before);
+    if (!result || !*result) return;
+    steps_.select(selected);
+    canvas_.canvas().set_selected_step(selected);
+    canvas_.redraw();
+  };
 }
 
 void DocumentWindow::load(const std::string& text) {
@@ -637,6 +661,10 @@ void DocumentWindow::apply(const Result<std::optional<dd::host::Change>>& result
   }
   buffer_->end_user_action();
   applying_ = false;
+  // Lines named for their routes stay selected under their names.
+  if (!(*result)->renamed_lines.empty())
+    canvas_.canvas().set_selection(
+        dd::editor::follow_line_renames(canvas_.canvas().selection(), (*result)->renamed_lines));
   refresh();
   if ((*result)->note) flash(*(*result)->note);
 }
@@ -707,7 +735,7 @@ std::optional<std::string> DocumentWindow::element_to_rename() {
 void DocumentWindow::ask_rename_element() {
   auto element = element_to_rename();
   if (!element) {
-    flash("Put the cursor on an element's name, or select one element, to rename it", true);
+    flash(std::string(dd::host::Document::kNothingToRename), true);
     return;
   }
   auto fields = doc_->fields(*element);
@@ -866,6 +894,12 @@ void DocumentWindow::redo() {
 
 void DocumentWindow::zoom_by(double factor) { canvas_.set_zoom(canvas_.zoom() * factor); }
 void DocumentWindow::zoom_actual() { canvas_.set_zoom(1); }
+
+void DocumentWindow::zoom_to_fit() {
+  canvas_.set_zoom(canvas_.canvas().fit_zoom(canvas_scroll_->get_width(), canvas_scroll_->get_height()));
+  canvas_scroll_->get_hadjustment()->set_value(0);
+  canvas_scroll_->get_vadjustment()->set_value(0);
+}
 
 void DocumentWindow::update_title() {
   std::string name = cloud_ ? cloud_->name + " (" + std::string(dd::host::cloud::label(cloud_->provider)) + ")"
@@ -1098,9 +1132,11 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
   void rename_view(const std::string& name) override { w_.rename_view(name); }
   void remove_view() override { w_.remove_view(); }
   void clear_canvas() override { w_.clear_canvas(); }
-  std::optional<std::string> element_at_caret() override { return w_.doc_->element_at(w_.cursor_byte()); }
+  std::optional<std::string> element_at_caret() override {
+    return or_say_why(w_.doc_->element_at(w_.cursor_byte()));
+  }
   std::optional<std::string> selected_element_to_rename() override {
-    return w_.doc_->element_to_rename(canvas().selection(), false, dd::host::Document::kNoCaret);
+    return or_say_why(w_.doc_->element_to_rename(canvas().selection(), false, dd::host::Document::kNoCaret));
   }
   void rename_element(const std::string& element, const std::string& name) override {
     w_.rename_element(element, name);
@@ -1133,6 +1169,34 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
     w_.buffer_->place_cursor(at);
     w_.text_.grab_focus();
   }
+  bool type_keys(const std::string& text) override {
+    w_.text_.grab_focus();
+    const Glib::ustring typed(text);
+    for (auto it = typed.begin(); it != typed.end(); ++it) {  // one key at a time
+      w_.buffer_->begin_user_action();
+      w_.buffer_->insert_at_cursor(Glib::ustring(1, *it));
+      w_.buffer_->end_user_action();
+    }
+    return true;
+  }
+  bool press_text_key(const std::string& key) override {
+    static const std::pair<const char*, guint> kKeys[] = {
+        {"up", GDK_KEY_Up},         {"down", GDK_KEY_Down}, {"pageup", GDK_KEY_Page_Up}, {"pagedown", GDK_KEY_Page_Down},
+        {"enter", GDK_KEY_Return},  {"tab", GDK_KEY_Tab},   {"escape", GDK_KEY_Escape},  {"complete", GDK_KEY_space}};
+    const auto* found = std::ranges::find_if(kKeys, [&](const auto& k) { return key == k.first; });
+    if (found == std::end(kKeys)) return false;
+    w_.text_.grab_focus();
+    const auto state = key == "complete" ? Gdk::ModifierType::CONTROL_MASK : Gdk::ModifierType{};
+    if (w_.completion_->press(found->second, state)) return true;
+    // What the text view does with the key when the list does not take it.
+    if (key == "enter" || key == "tab") {
+      w_.buffer_->begin_user_action();
+      w_.buffer_->insert_at_cursor(key == "enter" ? "\n" : "\t");
+      w_.buffer_->end_user_action();
+    }
+    return true;
+  }
+  dd::canvas::CompletionList completions() override { return w_.completion_->list(); }
   std::vector<dd::canvas::FoldMarker> folds() override {
     std::vector<dd::canvas::FoldMarker> out;
     for (const auto& m : w_.folds_->markers()) out.push_back({m.line, m.folded});
@@ -1152,7 +1216,7 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
     return w_.style_panel_.set_field(field, value);
   }
 
-  std::vector<dd::editor::StepRow> step_rows() override { return w_.steps_.rows(); }
+  std::vector<dd::editor::StepRow> step_rows() override { return w_.steps_.shown_rows(); }
   std::optional<std::size_t> selected_step() override { return w_.steps_.selected(); }
   std::string step_error() override { return w_.steps_.error(); }
   bool add_step(const std::string& label) override { return w_.steps_.add(label); }
@@ -1178,6 +1242,11 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
   std::string status() override { return w_.status_.get_text().raw(); }
 
  private:
+  /// Rename Element… with nothing to rename says why, as for a person.
+  std::optional<std::string> or_say_why(std::optional<std::string> element) {
+    if (!element) w_.flash(std::string(dd::host::Document::kNothingToRename), true);
+    return element;
+  }
   DocumentWindow& w_;
 };
 

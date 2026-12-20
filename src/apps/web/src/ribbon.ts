@@ -31,6 +31,7 @@ const PATHS: Record<string, string> = {
   about: 'M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM10 9v5M10 6v.5',
   'zoom-in': 'M8.5 14a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM12.5 12.5 17 17M6 8.5h5M8.5 6v5',
   'zoom-out': 'M8.5 14a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM12.5 12.5 17 17M6 8.5h5',
+  'zoom-fit': 'M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M7 7h6v6H7z',
   'zoom-actual': 'M3 3h14v14H3zM7 8l1.5-1v6M12 8l1.5-1v6M10.5 9v.01M10.5 12v.01',
   search: 'M8.5 14a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM12.5 12.5 17 17',
   port: 'M3 5h10v10H3zM13 8h4v4h-4z',
@@ -62,12 +63,14 @@ export function icon(name: string): string {
 }
 
 /** The order of the libraries' buttons on the Add tab: the common ones first, then the rest by name. */
-const LIBRARY_ORDER = ['flowchart', 'uml', 'er', 'bpmn', 'c4', 'gcp', 'aws'];
+const LIBRARY_ORDER = ['flowchart', 'uml', 'er', 'bpmn', 'dmn', 'cmmn', 'c4', 'gcp', 'aws'];
 const LIBRARY_LABELS: Record<string, string> = {
   flowchart: 'Flowchart',
   uml: 'UML',
   er: 'ER',
   bpmn: 'BPMN',
+  dmn: 'DMN',
+  cmmn: 'CMMN',
   c4: 'C4',
   gcp: 'Google Cloud',
   aws: 'AWS',

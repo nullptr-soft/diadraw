@@ -380,6 +380,8 @@ void releasePanel(void* owner) {
 - (void)showText:(NSString*)text keepTyping:(BOOL)keepTyping {
   if (keepTyping && self.editing) return;
   _shown = str(text);
+  // A block being added is not in the text yet: it stays while the rest is what the text says.
+  if (dd::host::keeps_unwritten(_rows, _shown, keepTyping)) return;
   auto rows = dd::host::block_rows(_shown);
   bool sameShape = rows.size() == _rows.size();
   for (std::size_t i = 0; sameShape && i < rows.size(); ++i)
@@ -474,7 +476,7 @@ void releasePanel(void* owner) {
 
 /// Writes the rows back as text and reports a change.
 - (void)commitRows {
-  std::string text = dd::host::block_text(_rows);
+  std::string text = dd::host::write_blocks(_rows);
   if (text == _shown) return;
   _shown = text;
   if (self.onChange) self.onChange();
@@ -531,7 +533,7 @@ void releasePanel(void* owner) {
 
 - (void)addBlock:(id)sender {
   [self.window makeFirstResponder:nil];
-  _rows.push_back({"", ""});
+  _rows.push_back({"", "", true});
   [_open addIndex:_rows.size() - 1];
   [self rebuild];
   [self.window makeFirstResponder:_pickers.lastObject];

@@ -10,6 +10,8 @@
 
 #include "helpers.hpp"
 
+namespace editor_test {
+
 using namespace dd;
 using namespace dd::editor;
 
@@ -414,22 +416,111 @@ TEST(FixedView, DraggedBendPointsRewriteTheRouteByItsNameAndKeepWhereItLeaves) {
   EXPECT_FALSE(dd::test::ok(session.reroute("v", "pay", {{210, -10}, {250, -10}})).has_value());
 }
 
-TEST(FixedView, AnUnnamedEdgeGetsARouteByItsDerivedId) {
+TEST(FixedView, AnUnnamedEdgeAmongOthersBetweenItsEndsIsNamedForItsRoute) {
   Session session(kFixed);
-  ASSERT_TRUE(dd::test::ok(session.reroute("v", "a->b", {{100, 150}})).has_value());
-  EXPECT_TRUE(dd::test::contains(session.source(), "route a -> b #2 via 100, 150\n}"));
+  auto r = dd::test::ok(session.reroute("v", "a->b", {{100, 150}}));
+  ASSERT_TRUE(r.has_value());
+  EXPECT_TRUE(r->minimal);
+  // `pay` joins a and b too, so `route a -> b` would not say which line: the line takes a name.
+  EXPECT_TRUE(dd::test::contains(session.source(), "  pay = a -> b \"pays\"\n  a_b = a -> b\n}"));
+  EXPECT_TRUE(dd::test::contains(session.source(), "  route a_b via 100, 150\n}"));
   auto rendered = dd::test::ok(session.render("v"));
-  const auto& points = rendered.geometry.edges.find("a->b")->points;
+  ASSERT_NE(rendered.geometry.edges.find("a_b"), nullptr);
+  const auto& points = rendered.geometry.edges.find("a_b")->points;
   ASSERT_EQ(points.size(), 3u);
   EXPECT_EQ(points[1], (Point{100, 150}));
+}
+
+TEST(FixedView, NamingALineForItsRouteReportsTheIdsThatMove) {
+  // Naming "x" makes "y" the first unnamed line, `a->b`: a selection of `a->b` must move to `x`.
+  Session session(R"(model {
+  a = process
+  b = process
+  pay = a -> b "pays"
+  a -> b "x"
+  a -> b "y"
+}
+
+view v {
+  include *
+  layout fixed
+}
+)");
+  dd::test::ok(session.render("v"));
+  auto r = dd::test::ok(session.reroute("v", "a->b", {{100, 150}}));
+  ASSERT_TRUE(r.has_value());
+  EXPECT_TRUE(r->minimal);
+  EXPECT_TRUE(dd::test::contains(session.source(), "  x = a -> b \"x\"\n"));
+  EXPECT_EQ(r->renamed_lines, (std::vector<op::RenameRelationships::Rename>{{"a->b", "x"}, {"a->b#2", "a->b"}}));
+  Selection selected = follow_line_renames(Selection{{}, {"a->b"}}, r->renamed_lines);
+  EXPECT_EQ(selected.relationships, (std::vector<RelationshipId>{"x"}));
+  // The last layout follows too: the rerouted line keeps its geometry under its name.
+  auto rendered = dd::test::ok(session.render("v"));
+  ASSERT_NE(rendered.geometry.edges.find("x"), nullptr);
+  EXPECT_EQ(rendered.geometry.edges.find("x")->points[1], (Point{100, 150}));
+}
+
+TEST(FixedView, ReconnectingOntoARoutedPairReportsTheMovedLinesId) {
+  Session session(R"(model {
+  a = process
+  b = process
+  c = process
+  a -> b "first"
+  a -> c "second"
+}
+
+view v {
+  include *
+  layout fixed
+  route a -> b via 5, 5
+}
+)");
+  auto r = dd::test::ok(session.reconnect("a->c", End::Target, Endpoint{"b"}));
+  ASSERT_TRUE(r.has_value());
+  EXPECT_TRUE(r->update.minimal);
+  // "first" took a name for its route; the moved line is the one unnamed line from a to b.
+  EXPECT_TRUE(dd::test::contains(session.source(), "  first = a -> b \"first\"\n"));
+  EXPECT_EQ(r->id, "a->b");
+  EXPECT_EQ(session.model().relationships.find(r->id)->label, "second");
+}
+
+TEST(FixedView, AnOlderNumberedRouteStaysAsWrittenWhenAnotherLineIsRouted) {
+  // `route a -> b #2` is an error now; routing the line elsewhere names it and leaves the old
+  // route, its comment and the rest of the text as they were.
+  const std::string text = R"(model {
+  a = process  // keep me
+  b = process
+  a -> b "x"
+  a -> b "y"
+}
+
+view v {
+  include *
+  layout fixed
+  route a -> b #2 via 5, 5
+}
+
+view w {
+  include *
+  layout fixed
+}
+)";
+  Session session(text);
+  auto r = dd::test::ok(session.reroute("w", "a->b#2", {{100, 150}}));
+  ASSERT_TRUE(r.has_value());
+  EXPECT_TRUE(r->minimal);
+  EXPECT_TRUE(dd::test::contains(session.source(), "  a = process  // keep me\n"));
+  EXPECT_TRUE(dd::test::contains(session.source(), "  y = a -> b \"y\"\n"));
+  EXPECT_TRUE(dd::test::contains(session.source(), "  route a -> b #2 via 5, 5\n"));
+  EXPECT_TRUE(dd::test::contains(session.source(), "  route y via 100, 150\n"));
 }
 
 TEST(FixedView, RemovingEveryBendPointDropsAPlainRoute) {
   Session session(kFixed);
   dd::test::ok(session.reroute("v", "a->b", {{100, 150}}));
-  ASSERT_TRUE(dd::test::ok(session.reroute("v", "a->b", {})).has_value());
-  EXPECT_FALSE(dd::test::contains(session.source(), "route a -> b"));
-  EXPECT_FALSE(dd::test::ok(session.reroute("v", "a->b", {})).has_value());
+  ASSERT_TRUE(dd::test::ok(session.reroute("v", "a_b", {})).has_value());
+  EXPECT_FALSE(dd::test::contains(session.source(), "route a_b"));
+  EXPECT_FALSE(dd::test::ok(session.reroute("v", "a_b", {})).has_value());
   // A route that says where the edge leaves stays, without its bend points.
   ASSERT_TRUE(dd::test::ok(session.reroute("v", "pay", {})).has_value());
   EXPECT_TRUE(dd::test::contains(session.source(), "  route pay from 1, 0.5\n"));
@@ -1102,3 +1193,5 @@ TEST(Create, ANewLibraryElementIsNamedAsASentenceSaysItsKind) {
   EXPECT_EQ(new_element_name("x1", "loop", false), "New loop");
   EXPECT_EQ(new_element_name("box1", "", false), "New box1");  // no label: the id's last part
 }
+
+}  // namespace editor_test

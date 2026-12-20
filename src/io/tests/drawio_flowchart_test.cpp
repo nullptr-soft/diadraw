@@ -22,6 +22,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace drawio_flowchart_test {
+
 using namespace dd;
 using namespace dd::io;
 
@@ -608,6 +610,21 @@ TEST(DrawioFlowchart, JoinsConnectorsIntoTheLineTheyStandFor) {
   const auto hints = connectors_of(*r.model.views.find("Main"));
   ASSERT_EQ(hints.size(), 1u);
   EXPECT_EQ(hints[0].label, "A");
+}
+
+// draw.io draws no arrowheads on a double line, so a joined one takes no kind from them.
+TEST(DrawioFlowchart, JoinsADoubleLineWithoutAKindFromItsArrowheads) {
+  const std::string s = kStencil;
+  const std::string ref = "shape=mxgraph.flowchart.on-page_reference;";
+  const std::string link = "shape=link;endArrow=doubleBlock;";
+  ImportResult r =
+      import_drawio(page(placed("a", "Read", s + "process", 0, 0) + placed("b", "Write", s + "process", 300, 0) +
+                         placed("c1", "A", ref, 0, 100, "1", 30, 30) + placed("c2", "A", ref, 300, -100, "1", 30, 30) +
+                         edge("f1", "a", "c1", link) + edge("f2", "c2", "b", link)));
+  ASSERT_TRUE(has_line(r.model, "a", "b"));
+  const ElementId& a = by_drawio_id(r.model, "a").id;
+  for (const auto& line : r.model.relationships)
+    if (line.source.element == a) EXPECT_FALSE(line.kind) << *line.kind;
 }
 
 TEST(DrawioFlowchart, JoinsOffPageConnectorsAcrossPages) {
@@ -1250,3 +1267,5 @@ TEST(DrawioFlowchart, AKindBuiltOnAUmlKindKeepsPartitionsHoldingSteps) {
       "style Shop.Sales {\n  shape swimlane\n  horizontal false\n}\nview Main { include ** }\n");
   EXPECT_EQ(drawio.find("parent=\"Shop.Sales\""), std::string::npos) << drawio;
 }
+
+}  // namespace drawio_flowchart_test

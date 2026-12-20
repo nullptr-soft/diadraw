@@ -62,7 +62,7 @@ cmake --workflow --preset dev               # Debug with ASan/UBSan: core, CLI, 
 cmake --workflow --preset dev-headless      # the same without the app's gesture tests (label gui), which open a window
 cmake --workflow --preset core              # core, CLI and tests only: no AppKit, gtkmm or WinUI needed
 cmake --workflow --preset release           # Release: build, test (without gesture tests) and package the app
-cmake --workflow --preset windows           # from a VS developer prompt: build, test and package the WinUI app
+cmake --workflow --preset windows           # Windows: build, test and package the WinUI app
 cmake --workflow --preset windows-headless  # the same without gesture tests or packaging, as CI runs it
 source "$EMSDK/emsdk_env.sh" && cmake --workflow --preset wasm  # configure and build; tests run with npm test
 ```
@@ -71,17 +71,35 @@ source "$EMSDK/emsdk_env.sh" && cmake --workflow --preset wasm  # configure and 
 | --- | --- | --- | --- |
 | macOS | AppKit | `dev` | `release` (DMG) |
 | Linux | gtkmm 4 | `dev` (`xvfb-run -a cmake --workflow --preset dev` without a display) | `release` (tarball, plus DEB and RPM where their tools are installed) |
-| Windows | WinUI 3 | `windows` | `windows` (ZIP) |
+| Windows | WinUI 3 | `windows` or `dev` | `release` or `windows` (ZIP) |
 | Web | WebAssembly core | `wasm`, or `npm run build -w @diadraw/wasm` | `npm run build` |
 
 On a fresh build tree, `dev` and `release` build the app of the platform they run on
-(`DIADRAW_BUILD_MACOS` on macOS, `DIADRAW_BUILD_GTK` on Linux, which needs gtkmm 4 and libcurl).
-They follow the option's cached value, so a tree configured earlier with `-DDIADRAW_BUILD_GTK=OFF`
-keeps it until `cmake --fresh --preset dev`. On Windows they build no app and MSVC gets no
-sanitizers; use `windows` there. Where no GUI toolkit is installed, as in a cloud container, use
-`core`. The `release` workflow runs the tests before packaging, so it needs them built (the
-default `DIADRAW_BUILD_TESTS=ON`). The gesture tests also run on their own with
+(`DIADRAW_BUILD_MACOS` on macOS, `DIADRAW_BUILD_GTK` on Linux, which needs gtkmm 4 and libcurl,
+and `DIADRAW_BUILD_WINUI` on Windows with MSVC). They follow the option's cached value, so a tree
+configured earlier with `-DDIADRAW_BUILD_GTK=OFF` keeps it until `cmake --fresh --preset dev`. On
+Windows MSVC gets no sanitizers, and `windows` builds the same app as `release` with debug
+information. Where no GUI toolkit is installed, as in a cloud container, use `core`. The `release`
+workflow runs the tests before packaging, so it needs them built (the default
+`DIADRAW_BUILD_TESTS=ON`). The gesture tests also run on their own with
 `ctest --preset dev-gui` (or `windows-gui`).
+
+On Windows the presets use Ninja, which finds MSVC only in a Visual Studio developer
+environment. From a plain PowerShell or Command Prompt window, `cmake/MSVCEnvironment.cmake` sets
+that up before `project()`: it finds the newest Visual Studio 2022 17.5 or later with the C++ tools
+(any edition, or the Build Tools) with `vswhere`, runs its `VsDevCmd.bat` for this machine's
+architecture (x64 or ARM64), and uses the compiler, Windows SDK and Ninja it sets up. It caches what
+it found, and passes the include and library paths to the build, so `cmake --build`, `ctest` and
+`cpack` work from the same plain shell. `cmake --fresh` looks for Visual Studio again.
+
+In an x64 (or ARM64) Native Tools Command Prompt CMake uses that prompt's compiler instead. A build
+folder configured there can move to a plain shell: configure it again from there (a `--workflow` or
+`--preset` run does), and it gets the environment of the same Visual Studio, toolset and
+architecture. The stock Developer Command Prompt and Developer PowerShell target 32-bit x86, which
+the build refuses. A build folder left with empty compiler flags (`CMAKE_<LANG>_FLAGS*`,
+`CMAKE_*_LINKER_FLAGS*`) by an earlier configure that found no compiler is repaired on the next one;
+for anything else, `cmake --fresh`. To build with MinGW or clang instead, set `CXX` and `CC`, or use
+a MinGW generator.
 
 The individual presets still work on their own. For a release build without testing or
 packaging, use `cmake --preset release && cmake --build --preset release`.
@@ -105,7 +123,7 @@ WebAssembly module). Each shell adds a painter for the display list and its own 
 | --- | --- | --- |
 | macOS, AppKit + Objective-C++ | `apps/macos` | on by default on macOS: `diadraw-build/dev/apps/macos/DiaDraw.app` |
 | Linux, gtkmm 4 | `apps/gtk` | on by default on Linux; on macOS `brew install gtkmm4` and `-DDIADRAW_BUILD_GTK=ON` |
-| Windows, WinUI 3 + C++/WinRT | `apps/winui` | `cmake --preset windows` in a VS developer prompt; not yet compiled, see `apps/winui/README.md` |
+| Windows, WinUI 3 + C++/WinRT | `apps/winui` | on by default with MSVC: `diadraw-build/windows/apps/winui/DiaDraw.exe`; not yet run, see `apps/winui/README.md` |
 
 File › Cloud Storage (Google Drive and OneDrive) is shared too: `host/include/host/cloud.hpp`
 signs in through the system browser and a loopback redirect (OAuth with PKCE), and reads and
@@ -185,7 +203,8 @@ around the nodes afterwards; hints still unmet go through the constraint pass
 ordering and wins ties.
 
 `@diadraw/bench` (corpus views plus synthetic flows of 50, 100 and 200 nodes, since removed) ran
-on both engines. Totals, C++ against ELK
+on both engines. `diadraw-bench` (`layout/bench`, see [docs/benchmarks.md](../docs/benchmarks.md))
+now scores the C++ engine the same way, on a larger corpus. Totals, C++ against ELK
 ([full table](layout/bench/c4-vs-elk.md)):
 
 | metric | ELK | C++ | change |
@@ -199,6 +218,9 @@ on both engines. Totals, C++ against ELK
 | drift after an edit (px) | 6,565 | 4,339 | −34% |
 | order flips after an edit (%) | 121.4 | 102.8 | −15% |
 | time (ms) | 226 | 34 | 6.6× faster |
+
+Since then the engine moves bend points and nodes in line with where their lines attach, where
+there is room: 633 bends on the same cases, 17% fewer than ELK, with no more crossings.
 
 Every layered view in the corpus (588, from all importers) lays out and renders without error,
 in 360 ms in total.
@@ -227,6 +249,21 @@ bindings/              Python (nanobind), Node.js (Node-API) and Rust (C ABI) bi
   the read sees a moved-from object. Take what you need first. `python3 tools/check-move-order.py`
   finds these.
 - No I/O, threads, clocks or platform headers in the core; hosts pass those in.
+- Regular expressions use `dd::js::Regex` (`base/js_regex.hpp`), never `std::regex`, which differs
+  between the three standard libraries, works on bytes, is several times slower on libc++ and
+  overflows the stack on long input with libstdc++. `python3 tools/check-no-std-regex.py` finds
+  an `#include <regex>` outside tests.
+- The presets build each target in batches of sources compiled as one file (CMake unity builds).
+  A name private to one source (in an anonymous namespace, or `static`) must not clash with a
+  private name of another source of the same target in the same namespace, nor hide a name its
+  namespace already has (`trim`, `split_lines`): share a helper two sources need instead of
+  copying it, and give a private one a name of its own. Each test file puts its contents in a
+  namespace named after the file (`namespace io_test {`, or `dd::host::feedback_test` for one
+  written inside `dd::host`), with the module in front when two test files of one target share
+  a name (`layout_json_test`). A `using namespace` at namespace scope reaches the sources after
+  it too: in a new source, prefer a namespace alias, using-declarations, or a directive inside a
+  function. A CI job builds the core without unity builds, and with each target
+  as a single unit.
 - Lists that features add to (keywords, shapes, style keys, test lists) have one entry per line,
   in byte (ASCII) order where the order shows nowhere, so that two pull requests adding
   different entries touch different lines. Where the order shows (an enum, an inspector's

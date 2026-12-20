@@ -44,6 +44,8 @@ the [DSL reference](../dsl.md); the guide links to it rather than repeating it.
   Undo brings it back.
 - [Hiding the text and the properties](panels.md): giving the canvas the whole window by
   hiding the text pane, the properties panel or both, and showing them again.
+- [Completing as you type](completion.md): the list of what fits at the caret in the text pane
+  of every app and in VS Code, when it opens, the keys it takes, and what it offers where.
 - [Folding blocks in the text](folding.md): hiding a `model`, `view` or container block behind
   the triangle in the text pane's margin, and showing it again.
 - [Drawing by hand in fixed views](fixed-views.md): moving and resizing boxes and bending lines

@@ -6,7 +6,6 @@
 #include <unordered_map>
 #include <utility>
 
-#include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/library/builtin.hpp"
 #include "drawio_c4.hpp"  // enclosing
@@ -223,8 +222,9 @@ std::optional<std::string_view> look_up(const std::array<Name, N>& table, std::s
   return it->second;
 }
 
-/// The gcp library's products, read from its built-in manifest once: each product kind's label
-/// and category, and the kind each way of writing a product's name finds.
+/// The gcp library's products, read once from the table of its kinds (no parse of the library):
+/// each product kind's label and category, and the kind each way of writing a product's name
+/// finds.
 struct Products {
   struct Product {
     std::string label;
@@ -237,24 +237,20 @@ struct Products {
 const Products& products() {
   static const Products all = [] {
     Products out;
-    const Json* bundle = library::builtin_bundle(kGcpLibrary);
-    const Json* kinds = bundle ? bundle->get("kinds") : nullptr;
-    if (!kinds || !kinds->is_object()) return out;
-    for (const auto& [id, entry] : kinds->as_object()) {
-      const Json* label = entry.is_object() ? entry.get("label") : nullptr;
-      const Json* category = entry.is_object() ? entry.get("category") : nullptr;
-      if (!label || !label->is_string() || !category || !category->is_string()) continue;
-      const auto cat = std::ranges::find(kCategories, std::string_view(category->as_string()), &Category::label);
+    const auto kinds = library::builtin_kind_infos(kGcpLibrary);
+    for (const library::BuiltinKindInfo& kind : kinds) {
+      if (kind.label.empty()) continue;
+      const auto cat = std::ranges::find(kCategories, kind.category, &Category::label);
       if (cat == kCategories.end()) continue;  // a boundary, gcp:product: no product
-      out.by_kind.emplace(id, Products::Product{label->as_string(), cat->id});
+      out.by_kind.emplace(kind.id, Products::Product{std::string(kind.label), cat->id});
     }
     // A product's label first, then the ways people shorten or lengthen it: without "Google" or
     // "Google Cloud" ("Kubernetes Engine"), with "Cloud" before it ("Cloud Dataflow", "Cloud
     // Pub/Sub"), and its id ("GKE", "IAM"). A name two products could have keeps the first.
     // In the manifest's order, so a name two products could have finds the same one everywhere.
     std::vector<std::string> ids;
-    for (const auto& [id, _] : kinds->as_object())
-      if (out.by_kind.contains(id)) ids.push_back(id);
+    for (const library::BuiltinKindInfo& kind : kinds)
+      if (std::string id(kind.id); out.by_kind.contains(id)) ids.push_back(std::move(id));
     for (const std::string& id : ids) out.by_name.try_emplace(squeezed(out.by_kind.at(id).label), id);
     for (const std::string& id : ids) {
       const Products::Product& p = out.by_kind.at(id);
@@ -478,14 +474,6 @@ Look zone_look(const Vertex& v) {
 
 Page read_page(std::span<const Vertex> vertices) {
   Page page;
-  if (products().by_kind.empty()) return page;
-  // The vertices each draw.io cell holds, and where each vertex is.
-  std::unordered_map<std::string_view, std::vector<std::size_t>> children;
-  std::unordered_map<std::string_view, std::size_t> by_id;
-  for (std::size_t i = 0; i < vertices.size(); ++i) {
-    children[vertices[i].parent].push_back(i);
-    by_id.try_emplace(vertices[i].id, i);
-  }
   auto shape_of = [](const Vertex& v) -> std::string_view {
     const std::string* shape = value_of(*v.style, "shape");
     return shape ? std::string_view(*shape) : std::string_view();
@@ -494,7 +482,15 @@ Page read_page(std::span<const Vertex> vertices) {
   // a pictogram, the Google Cloud logo). Only then are its pictures, zones and path colours read:
   // a picture captioned "Trace" on another page is a picture.
   page.google = std::ranges::any_of(vertices, [&](const Vertex& v) { return shape_of(v).starts_with("mxgraph.gcp"); });
-  if (!page.google) return page;
+  // The library's tables are built only for a page that needs them.
+  if (!page.google || products().by_kind.empty()) return page;
+  // The vertices each draw.io cell holds, and where each vertex is.
+  std::unordered_map<std::string_view, std::vector<std::size_t>> children;
+  std::unordered_map<std::string_view, std::size_t> by_id;
+  for (std::size_t i = 0; i < vertices.size(); ++i) {
+    children[vertices[i].parent].push_back(i);
+    by_id.try_emplace(vertices[i].id, i);
+  }
   // Icons first: an icon of draw.io's Google Cloud palettes on its own, or a card's (a box with
   // no label holding only an icon, or only a picture whose label names a product).
   for (std::size_t i = 0; i < vertices.size(); ++i) {
@@ -701,7 +697,7 @@ std::optional<Cell> vertex_cell(std::string_view kind, const std::string& name,
     for (const Fact& f : facts)
       if (f.name == "category") fact = &f;
     if (fact && !fact->values.empty())
-      if (auto c = std::ranges::find(kCategories, std::string_view(fact->values.front()), &Category::id);
+      if (auto c = std::ranges::find(kCategories, std::string_view(fact->values.back()), &Category::id);
           c != kCategories.end())
         category = &*c;
     if (!classifiers.empty()) product_line = classifiers.front();

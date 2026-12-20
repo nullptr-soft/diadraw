@@ -47,8 +47,8 @@ Confluence, and from the command line.
 - 🧩 **Diagrams of every kind.** C4 and architecture diagrams, flowcharts, UML (class, state,
   activity, sequence, use case, component), ER diagrams in crow's foot, Chen, IDEF1X or Barker
   notation, and BPMN, plus [shape libraries](docs/libraries.md) you can write and share.
-- 🔁 **Bring your diagrams.** Import PlantUML, Mermaid, Structurizr, draw.io and BPMN. Export SVG,
-  PNG, PDF, draw.io and BPMN.
+- 🔁 **Bring your diagrams.** Import PlantUML, Mermaid, Structurizr, draw.io, BPMN, DMN and CMMN.
+  Export SVG, PNG, PDF, draw.io and BPMN.
 - 🤖 **Made for AI agents.** Diagrams are text, so agents can write them, render them, look at the
   picture and fix it, through the CLI's MCP server or the [Claude Code plugin](plugins/diadraw/README.md).
 
@@ -117,7 +117,7 @@ how to build it, and how it is released.
 | `src/apps/web`                                     | `@diadraw/web`        | The web app: Web Components on `@diadraw/wasm`; text and canvas side by side, shared undo, files, import, export, libraries, share links                                                                                                 |
 | `src/apps/vscode`                                  | `diadraw-vscode`      | VS Code extension on `@diadraw/wasm`: the core's language server, grammar, live preview, SVG export                                                                                                                                      |
 | `src/apps/confluence`                              | `@diadraw/confluence` | Confluence Cloud app (Atlassian Forge): a DiaDraw diagram macro with an editor, live preview, themes and import, drawn in the page by `@diadraw/wasm`. See [the guide](docs/guide/confluence.md)                                         |
-| `src/apps/desktop`                                 | `@diadraw/desktop`    | Tauri 2 desktop app around the web app (native build pending a newer Rust)                                                                                                                                                               |
+| `src/apps/desktop`                                 | `@diadraw/desktop`    | Tauri 2 desktop app around the web app (builds on Linux; macOS pending a newer Rust)                                                                                                                                                     |
 | `src/apps/macos`, `src/apps/gtk`, `src/apps/winui` | —                     | Native shells (AppKit, gtkmm, WinUI) on the C++ core                                                                                                                                                                                     |
 | `src/apps/e2e`                                     | `@diadraw/e2e`        | End-to-end tests: runs the shared scenarios (`src/apps/shell-tests`) against an app with real clicks, drags and keystrokes, the web app first (`npm run e2e`). See [its README](src/apps/e2e/README.md)                                  |
 | `bindings/python`                                  | `diadraw` (Python)    | The core as a Python package (nanobind): check, format, render, import and edit diagrams from Python. See [bindings/python/README.md](bindings/python/README.md)                                                                         |
@@ -149,7 +149,8 @@ cmake --preset release && cmake --build --preset release
 `file:line:column`, `format` prints canonical source, and `import` converts Mermaid, PlantUML,
 Structurizr and draw.io files (reporting anything it could not carry over). PlantUML covers
 class, object, component, deployment, use case, state, activity, sequence, C4-PlantUML, mindmap
-and WBS diagrams, with the preprocessor and a vendored C4-PlantUML. BPMN 2.0 files import with every diagram as a fixed view, and `render -o out.bpmn` writes BPMN back. Structurizr covers the DSL
+and WBS diagrams, with the preprocessor and a vendored C4-PlantUML. BPMN 2.0 files import with every diagram as a fixed view, and `render -o out.bpmn` writes BPMN back. DMN (1.1 to 1.5) and CMMN 1.1
+files import as the `dmn` and `cmmn` libraries' kinds, their diagrams as fixed views. Structurizr covers the DSL
 (local `!include`s and `workspace extends`, archetypes, groups, deployment, every view type, with
 dynamic views as sequence views) and workspace JSON, whose positions become fixed views. draw.io files
 (`.drawio`, `.xml`, `.drawio.svg`, `.drawio.png`) keep their positions, sizes and routes unless

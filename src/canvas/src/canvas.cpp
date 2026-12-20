@@ -49,7 +49,7 @@ double distance_to_segment(draw::Point p, Point a, Point b) {
   return std::sqrt(x * x + y * y);
 }
 
-std::string trim(const std::string& s) {
+std::string trim_ascii_space(const std::string& s) {
   auto space = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'; };
   std::size_t a = 0, b = s.size();
   while (a < b && space(s[a])) ++a;
@@ -190,11 +190,14 @@ void Canvas::show(const editor::ViewRender& render) {
   auto roles = editor::reparent_roles(render);
   attached_ = std::move(roles.attached);
   holders_ = std::move(roles.holders);
-  for (const auto& r : render.view.relationships)
-    if (!r.implied) ends_[r.id] = {r.source.element, r.target.element};
+  lines_.clear();
+  auto add_line = [this](const auto& r) {
+    if (r.implied) return;
+    if (ends_.insert_or_assign(r.id, std::pair{r.source.element, r.target.element}).second) lines_.push_back(r.id);
+  };
+  for (const auto& r : render.view.relationships) add_line(r);
   // A line drawn as connectors is selected, banded and deleted as any line is.
-  for (const auto& c : render.view.connectors)
-    if (!c.relationship.implied) ends_[c.relationship.id] = {c.relationship.source.element, c.relationship.target.element};
+  for (const auto& c : render.view.connectors) add_line(c.relationship);
   editor::Selection kept;
   for (const auto& id : selection_.elements)
     if (geometry_.nodes.contains(id)) kept.elements.push_back(id);
@@ -205,6 +208,14 @@ void Canvas::show(const editor::ViewRender& render) {
   selection_ = kept;
   gesture_ = {};
   if (changed && callbacks.selected) callbacks.selected(selection_);
+  // A step stays selected while the scenario has its row.
+  if (step_) {
+    const SequenceGeometry* seq = sequence();
+    const bool kept_step = seq && std::any_of(seq->lines.begin(), seq->lines.end(), [&](const StepLine& l) {
+      return l.kind != StepLine::Kind::Close && l.row == *step_;
+    });
+    if (!kept_step) pick_step(std::nullopt);
+  }
 }
 
 void Canvas::clear() {
@@ -221,16 +232,49 @@ void Canvas::clear() {
   holders_.clear();
   scope_.reset();
   ends_.clear();
+  lines_.clear();
   gesture_ = {};
+  step_.reset();
 }
 
-void Canvas::set_zoom(double zoom) { zoom_ = std::clamp(zoom, 0.1, 8.0); }
+void Canvas::set_zoom(double zoom) { zoom_ = std::clamp(zoom, kMinZoom, kMaxZoom); }
+
+double Canvas::fit_zoom(double width, double height) const {
+  // A view pixel to spare: width / list_->width * list_->width can come out an ulp past `width`,
+  // and a drawing that much wider than its scroll view gets a scroll bar.
+  width -= 1;
+  height -= 1;
+  if (!list_ || !(list_->width > 0) || !(list_->height > 0) || !(width > 0) || !(height > 0)) return zoom_;
+  const double fit = std::min(width / list_->width, height / list_->height);
+  return std::isfinite(fit) ? std::clamp(fit, kMinZoom, kMaxZoom) : zoom_;
+}
+
 double Canvas::width() const { return list_ ? list_->width * zoom_ : 0; }
 double Canvas::height() const { return list_ ? list_->height * zoom_ : 0; }
 
 void Canvas::select(editor::Selection selection) {
   selection_ = std::move(selection);
   if (callbacks.selected) callbacks.selected(selection_);
+  if (step_) pick_step(std::nullopt);
+}
+
+void Canvas::pick_step(std::optional<std::size_t> row) {
+  if (step_ == row) return;
+  step_ = row;
+  if (callbacks.step_selected) callbacks.step_selected(step_);
+}
+
+void Canvas::set_selected_step(std::optional<std::size_t> row) {
+  // Only a sequence view's canvas selects steps; a scenario drawn on boxes keeps its selection.
+  if (!sequence_) {
+    step_ = std::nullopt;
+    return;
+  }
+  step_ = row;
+  if (row && (!selection_.elements.empty() || !selection_.relationships.empty())) {
+    selection_ = {};
+    if (callbacks.selected) callbacks.selected(selection_);
+  }
 }
 
 // ── Geometry ──
@@ -317,7 +361,8 @@ std::pair<std::optional<std::string>, std::optional<std::string>> Canvas::hit(dr
 }
 
 std::optional<Box> Canvas::handle_box() const {
-  if (selection_.elements.size() != 1) return std::nullopt;
+  // A sequence view draws steps, not lines: a message is drawn from one lifeline to another.
+  if (sequence_ || selection_.elements.size() != 1) return std::nullopt;
   const Box* found = geometry_.nodes.find(selection_.elements[0]);
   if (!found) return std::nullopt;
   // Just off the middle of the right edge, turned with the node, so it stays clear of the corner
@@ -418,9 +463,10 @@ std::optional<Box> Canvas::moved_box() const {
   const Box* b = geometry_.nodes.find(gesture_.id);
   if (!b) return std::nullopt;
   double x = b->x + gesture_.current.x - gesture_.start.x;
-  double y = b->y + gesture_.current.y - gesture_.start.y;
+  // A lifeline's head moves sideways only: its place among the others is all a drop changes.
+  double y = sequence_ ? b->y : b->y + gesture_.current.y - gesture_.start.y;
   // A drop placed by its neighbours goes where the layout puts it, so only a plain one snaps.
-  if (gesture_.freeform) {
+  if (gesture_.freeform && !sequence_) {
     x = snap(x);
     y = snap(y);
   }
@@ -428,6 +474,8 @@ std::optional<Box> Canvas::moved_box() const {
 }
 
 bool Canvas::grouped() const {
+  // A sequence view places one lifeline at a time, by `order`.
+  if (sequence_) return false;
   if (gesture_.kind != GestureKind::Move || selection_.elements.size() < 2) return false;
   const auto& selected = selection_.elements;
   return std::find(selected.begin(), selected.end(), gesture_.id) != selected.end();
@@ -529,6 +577,122 @@ std::optional<std::string> Canvas::bendable() const {
   const EdgeRoute* route = geometry_.edges.find(selection_.relationships[0]);
   if (!route || route->points.size() < 2) return std::nullopt;
   return selection_.relationships[0];
+}
+
+// ── Sequence views ──
+
+const SequenceGeometry* Canvas::sequence() const {
+  return sequence_ && geometry_.sequence ? &*geometry_.sequence : nullptr;
+}
+
+std::optional<std::size_t> Canvas::step_at(draw::Point p) const {
+  const SequenceGeometry* seq = sequence();
+  if (!seq) return std::nullopt;
+  // A thin part (a message's arrow, an edge) is grabbed a few pixels either side.
+  const double reach = 2 * units_per_pixel();
+  const StepHit* best = nullptr;
+  double best_area = 0;
+  for (const auto& h : seq->hits) {
+    const Box grown{h.box.x - reach, h.box.y - reach, h.box.width + 2 * reach, h.box.height + 2 * reach};
+    if (h.line >= seq->lines.size() || !inside(grown, p)) continue;
+    const double area = h.box.width * h.box.height;
+    if (!best || area < best_area) {
+      best = &h;
+      best_area = area;
+    }
+  }
+  return best ? std::optional<std::size_t>(best->line) : std::nullopt;
+}
+
+std::optional<std::string> Canvas::lifeline_at(draw::Point p) const {
+  const SequenceGeometry* seq = sequence();
+  if (!seq) return std::nullopt;
+  const double reach = 3 * kEdgeTolerance * units_per_pixel();
+  const std::string* best = nullptr;
+  double best_distance = 0;
+  const std::vector<std::string> ids = seq->lifelines.keys();
+  for (const auto& id : ids) {
+    const Lifeline& l = *seq->lifelines.find(id);
+    const Box* head = geometry_.nodes.find(id);
+    const double distance = std::abs(p.x - l.x);
+    const bool on_line = distance <= reach && p.y >= l.top - reach && p.y <= l.bottom + reach;
+    if (!on_line && !(head && inside(*head, p))) continue;
+    if (!best || distance < best_distance) {
+      best = &id;
+      best_distance = distance;
+    }
+  }
+  return best ? std::optional<std::string>(*best) : std::nullopt;
+}
+
+std::optional<std::size_t> Canvas::nearest_gap(double y) const {
+  const SequenceGeometry* seq = sequence();
+  if (!seq || seq->gaps.empty()) return std::nullopt;
+  std::size_t best = 0;
+  for (std::size_t g = 1; g < seq->gaps.size(); ++g)
+    if (std::abs(seq->gaps[g] - y) < std::abs(seq->gaps[best] - y)) best = g;
+  return best;
+}
+
+std::optional<std::size_t> Canvas::move_gap(double y) const {
+  const SequenceGeometry* seq = sequence();
+  const std::size_t line = gesture_.line;
+  if (!seq || line >= seq->lines.size() || gesture_.movable.size() != seq->gaps.size()) return std::nullopt;
+  const StepLine& l = seq->lines[line];
+  // Where it is counts too: near there it stays.
+  const std::size_t after = l.kind == StepLine::Kind::Open ? l.end + 1 : line + 1;
+  std::optional<std::size_t> best;
+  for (std::size_t g = 0; g < seq->gaps.size(); ++g) {
+    if (g != line && g != after && !gesture_.movable[g]) continue;
+    if (!best || std::abs(seq->gaps[g] - y) < std::abs(seq->gaps[*best] - y)) best = g;
+  }
+  if (best && (*best == line || *best == after)) return std::nullopt;
+  return best;
+}
+
+std::optional<std::pair<std::size_t, std::size_t>> Canvas::selected_message() const {
+  const SequenceGeometry* seq = sequence();
+  if (!seq || !step_) return std::nullopt;
+  for (const auto& h : seq->hits)
+    if (h.message && h.line < seq->lines.size() && seq->lines[h.line].row == *step_ && *h.message < seq->messages.size())
+      return std::pair{*h.message, h.line};
+  return std::nullopt;
+}
+
+std::optional<Box> Canvas::message_end_box(editor::End end) const {
+  auto m = selected_message();
+  if (!m) return std::nullopt;
+  const auto& points = sequence()->messages[m->first].points;
+  if (points.empty()) return std::nullopt;
+  const Point& p = end == editor::End::Source ? points.front() : points.back();
+  const double r = kEndRadius;
+  return Box{p.x - r, p.y - r, 2 * r, 2 * r};
+}
+
+std::optional<draw::Point> Canvas::step_point(std::size_t line) const {
+  const SequenceGeometry* seq = sequence();
+  if (!seq) return std::nullopt;
+  for (const auto& h : seq->hits) {
+    if (h.line != line) continue;
+    // Its middle, or for a message the middle of its arrow, where nothing smaller is drawn.
+    Point c = mid(h.box);
+    if (h.message && *h.message < seq->messages.size() && seq->messages[*h.message].points.size() >= 2) {
+      const auto& pts = seq->messages[*h.message].points;
+      c = {(pts.front().x + pts[1].x) / 2, pts.front().y};
+    }
+    if (step_at({c.x, c.y}) == line) return to_view(c.x, c.y);
+  }
+  return std::nullopt;
+}
+
+std::optional<draw::Point> Canvas::lifeline_point(const std::string& element, std::size_t gap) const {
+  const SequenceGeometry* seq = sequence();
+  if (!seq || gap >= seq->gaps.size()) return std::nullopt;
+  const Lifeline* l = !element.empty()          ? seq->lifelines.find(element)
+                      : seq->lifelines.empty() ? nullptr
+                                               : &*seq->lifelines.begin();
+  if (!l) return std::nullopt;
+  return to_view(l->x, seq->gaps[gap]);
 }
 
 namespace {
@@ -645,6 +809,56 @@ std::vector<draw::Point> Canvas::bend_points() const {
   return out;
 }
 
+std::vector<AccessibleItem> Canvas::accessible_items() const {
+  std::vector<AccessibleItem> out;
+  if (!list_) return out;
+  // A box in diagram units, in view coordinates (the root transform only scales and moves).
+  auto in_view = [this](const Box& b) {
+    const draw::Point a = to_view(b.x, b.y), c = to_view(b.x + b.width, b.y + b.height);
+    return Box{std::min(a.x, c.x), std::min(a.y, c.y), std::abs(c.x - a.x), std::abs(c.y - a.y)};
+  };
+  // A square of side `2 * r` view pixels around a point in view coordinates.
+  auto square = [](draw::Point c, double r) { return Box{c.x - r, c.y - r, 2 * r, 2 * r}; };
+  // One look-up per item, not a scan of the selection: select-all makes both as long as the view.
+  const std::unordered_set<std::string_view> chosen(selection_.elements.begin(), selection_.elements.end());
+  const std::unordered_set<std::string_view> chosen_lines(selection_.relationships.begin(),
+                                                          selection_.relationships.end());
+  auto add = [&out](AccessibleItem::Kind kind, Box box) -> AccessibleItem& {
+    AccessibleItem& item = out.emplace_back();
+    item.kind = kind;
+    item.bounds = box;
+    return item;
+  };
+  out.reserve(elements_.size() + lines_.size() + 8);
+  for (const auto& id : elements_) {
+    const Box* b = geometry_.nodes.find(id);
+    if (!b) continue;
+    AccessibleItem& item = add(AccessibleItem::Kind::Element, in_view(rotated_bounds(*b, rotation_of(id))));
+    item.id = id;
+    item.name = callbacks.name_of ? callbacks.name_of(id) : std::string();
+    if (item.name.empty()) item.name = id;
+    item.selected = chosen.contains(id);
+  }
+  for (const auto& id : lines_) {
+    auto at = label_point(id);
+    if (!at) continue;
+    // A small square on the press point, of the end handles' size at 100% (view pixels here).
+    AccessibleItem& item = add(AccessibleItem::Kind::Line, square(*at, kEndRadius));
+    item.id = id;
+    item.name = callbacks.label_of ? callbacks.label_of(id) : std::string();
+    if (item.name.empty()) item.name = id;
+    item.selected = chosen_lines.contains(id);
+  }
+  // The handles, as the overlay draws them.
+  if (auto h = handle_box()) add(AccessibleItem::Kind::ConnectHandle, in_view(*h));
+  const auto grips = resize_points();
+  for (std::size_t i = 0; i < grips.size(); ++i) add(AccessibleItem::Kind::Corner, square(grips[i], kGrip)).corner = i;
+  if (auto r = rotate_point()) add(AccessibleItem::Kind::RotateHandle, square(*r, kGrip));
+  if (auto e = end_box(editor::End::Source)) add(AccessibleItem::Kind::SourceEnd, in_view(*e));
+  if (auto e = end_box(editor::End::Target)) add(AccessibleItem::Kind::TargetEnd, in_view(*e));
+  return out;
+}
+
 std::optional<draw::Point> Canvas::center_of(const std::string& element) const {
   const Box* b = geometry_.nodes.find(element);
   if (!b || !list_) return std::nullopt;
@@ -659,6 +873,7 @@ std::optional<draw::Point> Canvas::handle_point() const {
 
 std::optional<draw::Point> Canvas::end_point(editor::End end) const {
   auto b = end_box(end);
+  if (!b) b = message_end_box(end);
   if (!b) return std::nullopt;
   return to_view(b->x + b->width / 2, b->y + b->height / 2);
 }
@@ -787,6 +1002,37 @@ bool Canvas::press(double x, double y, int clicks, Modifiers modifiers, std::opt
     gesture_ = {GestureKind::Connect, selection_.elements[0], p, p, false, std::nullopt};
     return true;
   }
+  if (const SequenceGeometry* seq = sequence(); seq && !node_at(p, false)) {
+    // Past the heads (below): a selected message's ends, then the steps, then the lifelines.
+    if (auto m = selected_message())
+      for (auto end : {editor::End::Target, editor::End::Source})
+        if (auto b = message_end_box(end); b && inside(*b, p)) {
+          gesture_ = {GestureKind::StepEnd, "", p, p, false, std::nullopt};
+          gesture_.end = end;
+          gesture_.line = m->second;
+          return true;
+        }
+    auto unselect = [&] {
+      if (selection_.elements.empty() && selection_.relationships.empty()) return;
+      selection_ = {};
+      if (callbacks.selected) callbacks.selected(selection_);
+    };
+    if (auto line = step_at(p)) {
+      unselect();
+      pick_step(seq->lines[*line].row);
+      gesture_ = {GestureKind::StepMove, "", p, p, false, std::nullopt};
+      gesture_.line = *line;
+      gesture_.movable = movable_step_gaps(seq->lines, *line);
+      return true;
+    }
+    if (auto lifeline = lifeline_at(p)) {
+      unselect();
+      pick_step(std::nullopt);
+      gesture_ = {GestureKind::StepAdd, *lifeline, p, p, false, std::nullopt};
+      gesture_.gap = nearest_gap(p.y);
+      return true;
+    }
+  }
   auto [node, edge] = hit(p);
   editor::Selection sel = selection_;
   if (node) {
@@ -860,6 +1106,21 @@ bool Canvas::drag(double x, double y, Modifiers modifiers) {
     gesture_.target = target && *target != gesture_.id ? target : std::nullopt;
     return true;
   }
+  if (gesture_.kind == GestureKind::StepMove || gesture_.kind == GestureKind::StepAdd ||
+      gesture_.kind == GestureKind::StepEnd) {
+    if (!gesture_.moved &&
+        std::hypot(p.x - gesture_.start.x, p.y - gesture_.start.y) < kDragThreshold * units_per_pixel())
+      return false;
+    gesture_.moved = true;
+    gesture_.current = p;
+    if (gesture_.kind == GestureKind::StepMove) {
+      gesture_.gap = move_gap(p.y);
+    } else {
+      auto target = lifeline_at(p);
+      gesture_.target = gesture_.kind == GestureKind::StepAdd && target == gesture_.id ? std::nullopt : target;
+    }
+    return true;
+  }
   if (gesture_.kind == GestureKind::Reconnect) {
     // As for a bend: a click on an end handle is no drop on what lies under it (a port beside it).
     if (!gesture_.moved &&
@@ -918,13 +1179,30 @@ bool Canvas::release(double x, double y, Modifiers modifiers) {
     if (callbacks.connected) callbacks.connected(g.id, *g.target);
   } else if (g.kind == GestureKind::Reconnect && g.moved && g.target) {
     if (callbacks.reconnected) callbacks.reconnected(g.id, g.end, *g.target);
+  } else if (g.kind == GestureKind::StepMove && g.moved && g.gap) {
+    if (callbacks.stepped) callbacks.stepped({editor::StepGesture::Kind::Move, g.line, *g.gap});
+  } else if (g.kind == GestureKind::StepAdd && g.moved && g.target && g.gap) {
+    editor::StepGesture add{editor::StepGesture::Kind::Add};
+    add.gap = *g.gap;
+    add.from = g.id;
+    add.to = *g.target;
+    if (callbacks.stepped) callbacks.stepped(add);
+  } else if (g.kind == GestureKind::StepEnd && g.moved && g.target) {
+    const SequenceGeometry* seq = sequence();
+    if (seq && g.line < seq->lines.size() && callbacks.stepped) {
+      editor::StepGesture end{editor::StepGesture::Kind::Reconnect};
+      end.row = seq->lines[g.line].row;
+      end.source_end = g.end == editor::End::Source;
+      end.to = *g.target;
+      callbacks.stepped(end);
+    }
   }
   return true;
 }
 
 bool Canvas::escape() {
   gesture_ = {};
-  select({});
+  select({});  // clears the step too
   return true;
 }
 
@@ -941,6 +1219,12 @@ bool Canvas::select_all() {
 }
 
 bool Canvas::delete_selection() {
+  if (step_ && sequence()) {
+    const std::size_t row = *step_;
+    pick_step(std::nullopt);
+    if (callbacks.stepped) callbacks.stepped({editor::StepGesture::Kind::Remove, 0, 0, row});
+    return true;
+  }
   if (selection_.elements.empty() && selection_.relationships.empty()) return false;
   editor::Selection sel = selection_;
   select({});
@@ -949,7 +1233,7 @@ bool Canvas::delete_selection() {
 }
 
 void Canvas::commit_edit(const Edit& edit, const std::string& text) {
-  std::string t = trim(normalize_line_breaks(text));
+  std::string t = trim_ascii_space(normalize_line_breaks(text));
   if (t == edit.value) return;
   if (!edit.relationship) {
     if (!t.empty() && callbacks.renamed) callbacks.renamed(edit.id, t);
@@ -1145,6 +1429,43 @@ draw::DisplayList Canvas::overlay() const {
     }
     if (gesture_.target)
       if (const Box* target = geometry_.nodes.find(*gesture_.target)) ghost(*target);
+  }
+  if (const SequenceGeometry* seq = sequence()) {
+    // The selected step's parts, outlined.
+    if (step_)
+      for (const auto& h : seq->hits)
+        if (h.line < seq->lines.size() && seq->lines[h.line].row == *step_)
+          out.items.push_back(stroke(rounded_rect(h.box.x - 3, h.box.y - 3, h.box.width + 6, h.box.height + 6, 4), 2, 1,
+                                     {5, 3}));
+    auto lifeline_mark = [&](const std::string& id) {
+      if (const Lifeline* l = seq->lifelines.find(id))
+        out.items.push_back(stroke(rounded_rect(l->x - 5, l->top, 10, l->bottom - l->top, 5), 1.5, 1, {}, kAccent, 0.12));
+    };
+    auto across = [&](double y) {
+      out.items.push_back(stroke(polyline({{seq->left, y}, {seq->right, y}}), 2.5, 1));
+    };
+    if (gesture_.kind == GestureKind::StepMove && gesture_.moved) {
+      // The step follows the pointer up or down; the line marks where it would go.
+      const double dy = gesture_.current.y - gesture_.start.y;
+      for (const auto& h : seq->hits)
+        if (h.line == gesture_.line) ghost({h.box.x, h.box.y + dy, h.box.width, h.box.height});
+      if (gesture_.gap && *gesture_.gap < seq->gaps.size()) across(seq->gaps[*gesture_.gap]);
+    } else if (gesture_.kind == GestureKind::StepAdd && gesture_.moved && gesture_.gap) {
+      const Lifeline* from = seq->lifelines.find(gesture_.id);
+      const double y = seq->gaps[*gesture_.gap];
+      if (from) out.items.push_back(stroke(polyline({{from->x, y}, {gesture_.current.x, y}}), 1.5, 1, {4, 3}));
+      if (gesture_.target) lifeline_mark(*gesture_.target);
+    } else if (gesture_.kind == GestureKind::StepEnd && gesture_.moved) {
+      if (auto m = selected_message()) {
+        const auto& pts = seq->messages[m->first].points;
+        const Point& fixed = gesture_.end == editor::End::Source ? pts.back() : pts.front();
+        out.items.push_back(stroke(polyline({fixed, {gesture_.current.x, fixed.y}}), 1.5, 1, {4, 3}));
+      }
+      if (gesture_.target) lifeline_mark(*gesture_.target);
+    } else {
+      for (auto end : {editor::End::Source, editor::End::Target})
+        if (auto b = message_end_box(end)) out.items.push_back(stroke(ellipse(*b), 2, 1, {}, draw::Rgb{1, 1, 1}, 1));
+    }
   }
   if (auto box = resized_box()) {
     ghost(*box, rotation_of(gesture_.id));

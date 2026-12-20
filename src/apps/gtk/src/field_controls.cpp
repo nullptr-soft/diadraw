@@ -15,7 +15,7 @@ using dd::host::StyleKey;
 
 namespace {
 
-std::string trim(std::string s) {
+std::string trim_blank(std::string s) {
   auto space = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
   while (!s.empty() && space(s.back())) s.pop_back();
   std::size_t i = 0;
@@ -533,8 +533,8 @@ StyleEditor::StyleEditor(dd::StyleTarget target) : FieldControl(Gtk::Orientation
         c.entry->set_width_chars(6);
         c.entry->set_max_width_chars(6);
         auto e = c.entry;
-        e->signal_activate().connect([this, &k, e] { set(k, trim(e->get_text())); });
-        on_leave(*e, [this, &k, e] { set(k, trim(e->get_text())); });
+        e->signal_activate().connect([this, &k, e] { set(k, trim_blank(e->get_text())); });
+        on_leave(*e, [this, &k, e] { set(k, trim_blank(e->get_text())); });
         on_escape(*e, [this] { show(); });
         widget = e;
         break;
@@ -711,7 +711,7 @@ StyleBlocks::StyleBlocks() : FieldControl(Gtk::Orientation::VERTICAL, 4) {
   auto add = Gtk::make_managed<Gtk::Button>("Add style block");
   add->set_halign(Gtk::Align::START);
   add->signal_clicked().connect([this] {
-    rows_.push_back({"", ""});
+    rows_.push_back({"", "", true});
     open_.push_back(true);
     rebuild();
     blocks_.back().selector->entry().grab_focus();
@@ -729,13 +729,15 @@ void StyleBlocks::set_selectors(const std::vector<std::string>& selectors) {
 
 void StyleBlocks::show_text(const std::string& text, bool keep_typing) {
   if (keep_typing && editing()) return;
-  // Blocks just added and without a selector yet are not in the text: keep them while they are.
-  bool pending = std::any_of(rows_.begin(), rows_.end(), [](const auto& r) { return trim(r.selector).empty(); });
+  // A block being added is not in the text yet: it stays while the rest is what the text says.
+  if (dd::host::keeps_unwritten(rows_, text, keep_typing)) {
+    text_ = text;
+    return;
+  }
   auto rows = dd::host::block_rows(text);
   bool same_shape = rows.size() == rows_.size() && blocks_.size() == rows.size();
   for (std::size_t i = 0; same_shape && i < rows.size(); ++i) same_shape = rows[i].selector == rows_[i].selector;
   text_ = text;
-  if (!same_shape && pending && text == dd::host::block_text(rows_)) return;
   rows_ = std::move(rows);
   open_.resize(rows_.size(), false);
   if (same_shape)
@@ -821,7 +823,7 @@ void StyleBlocks::rebuild() {
 
 void StyleBlocks::selector_typed(std::size_t i) {
   if (i >= rows_.size() || i >= blocks_.size()) return;
-  std::string typed = trim(blocks_[i].selector->text());
+  std::string typed = trim_blank(blocks_[i].selector->text());
   if (typed == rows_[i].selector) return;
   bool retarget = dd::host::selector_target(typed) != dd::host::selector_target(rows_[i].selector);
   rows_[i].selector = typed;
@@ -831,7 +833,7 @@ void StyleBlocks::selector_typed(std::size_t i) {
 }
 
 void StyleBlocks::commit_rows() {
-  std::string text = dd::host::block_text(rows_);
+  std::string text = dd::host::write_blocks(rows_);
   if (text == text_) return;
   text_ = text;
   notify();
@@ -891,7 +893,7 @@ void ThemeKeys::show_text(const std::string& text, bool keep_typing) {
 
 void ThemeKeys::set(const std::string& key, const std::string& value) {
   auto rows = dd::host::property_rows(text_);
-  std::string v = trim(value);
+  std::string v = trim_blank(value);
   auto at = std::find_if(rows.begin(), rows.end(), [&](const auto& r) { return r.first == key; });
   if (v.empty()) {
     if (at == rows.end()) return;

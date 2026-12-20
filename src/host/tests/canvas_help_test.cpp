@@ -7,6 +7,8 @@
 #include <set>
 #include <string>
 
+namespace canvas_help_test {
+
 using namespace dd::host;
 
 namespace {
@@ -90,3 +92,5 @@ TEST(CanvasHelp, BuiltInListNamesEachPlatformsKeys) {
   }
   EXPECT_EQ(&canvas_help(HelpKeys::mac), &canvas_help(HelpKeys::mac));
 }
+
+}  // namespace canvas_help_test

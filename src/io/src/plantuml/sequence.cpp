@@ -22,7 +22,7 @@ const KeywordSpec& participant_spec(std::string_view keyword) {
   return it == kParticipants.end() ? kParticipants.at("participant") : it->second;
 }
 
-const std::string kName = R"re("[^"]*"|[\p{L}\p{N}_.@$-]+)re";
+const std::string kParticipantName = R"re("[^"]*"|[\p{L}\p{N}_.@$-]+)re";
 
 /// A level of the stack: the list items go to, and the frame it belongs to.
 struct Level {
@@ -86,8 +86,8 @@ void parse_sequence(Ctx& ctx) {
   static const Regex kAmp("^&\\s*");
   static const Regex kHideFootbox("^hide\\s+footbox$", "i");
   static const Regex kParticipant(
-      "^(participant|actor|boundary|control|entity|database|collections|queue)\\s+(" + kName + ")(?:\\s+as\\s+(" +
-          kName + R"re())?(?:\s*<<[^>]*>>)*(?:\s+order\s+-?\d+)?(?:\s*#[\w#]+)?\s*$)re",
+      "^(participant|actor|boundary|control|entity|database|collections|queue)\\s+(" + kParticipantName + ")(?:\\s+as\\s+(" +
+          kParticipantName + R"re())?(?:\s*<<[^>]*>>)*(?:\s+order\s+-?\d+)?(?:\s*#[\w#]+)?\s*$)re",
       "iu");
   static const Regex kIconParticipant(R"re(^\$?\w+\s*\(([^)]*)\)\s+as\s+([\w.]+))re");
   static const Regex kCreate(
@@ -111,9 +111,9 @@ void parse_sequence(Ctx& ctx) {
   static const Regex kBox("^box\\b", "i");
   static const Regex kEndBox("^end\\s*box$", "i");
   static const Regex kMessage(
-      "^(\\[|" + kName +
+      "^(\\[|" + kParticipantName +
           R"re()?\s*((?:\\\\|\/\/)?<?<?[ox]?(?:\\\\|\/\/)?(?:-+|\.+)(?:\[[^\]]*\])?(?:-+)?\\?\\?/?/?(?:>>?|x|o|\]|\\\\|//)?[ox]?)\s*(\]|)re" +
-          kName + R"re()?\s*(\+\+|--|\*\*|!!)?\s*(?:[^:]*?)?\s*(?::\s*(.*))?$)re",
+          kParticipantName + R"re()?\s*(\+\+|--|\*\*|!!)?\s*(?:[^:]*?)?\s*(?::\s*(.*))?$)re",
       "u");
   static const Regex kDashOrDot("-|\\.");
   static const Regex kTrailingOx("[ox]$");

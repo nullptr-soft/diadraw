@@ -62,7 +62,7 @@ void add_instance_lines(const Model& model, const ViewMembers& members, Resolved
     if (!roots.is(e.kind, kC4Instance)) continue;
     const Fact* of = find_fact(e.facts, "of");
     if (!of || of->values.empty()) continue;
-    const Element* target = model.elements.find(of->values.front());
+    const Element* target = model.elements.find(of->values.back());
     // An instance of an instance is drawn as it is, with no lines of its own.
     if (!target || roots.is(target->kind, kC4Instance)) continue;
     const std::string_view environment = environment_of(e);

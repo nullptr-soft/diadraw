@@ -1,5 +1,5 @@
 {
-  "comment": "What each AWS icon macro of PlantUML's awslib10 and awslib14 sets and of aws-icons-for-plantuml (its dist folder), and each tag of Structurizr's amazon-web-services themes, is in the aws library: a kind id; or an object with the kind, or a built-in kind (person, database, group), and the aws shape that draws it; or, for a category icon or a service the library does not list, aws:service's category and the service's name (label). A label on a kind is its first classifier (an EC2 instance type). Matched by name and icon file, the rest placed by hand. tools/gen/aws_import_names.mjs reads it.",
+  "comment": "What each AWS icon macro of PlantUML's awslib10 and awslib14 sets and of aws-icons-for-plantuml (its dist folder), each icon file of PlantUML's older aws set (plantumlAws, by its folder; its capital-letter macros are named after it), and each tag of Structurizr's amazon-web-services themes, is in the aws library: a kind id; or an object with the kind, or a built-in kind (person, database, group), and the aws shape that draws it; or, for a category icon or a service the library does not list, aws:service's category and the service's name (label). A label on a kind is its first classifier (an EC2 instance type). A built-in group can have the colour of its outline (stroke), as aws-icons-for-plantuml draws it, and be drawn solid (dashed false). plantumlAwsShared names the file whose meaning a macro has when two files of the older set define it for different things and the diagram includes neither. Matched by name and icon file, the rest placed by hand. tools/gen/aws_import_names.mjs reads it.",
   "plantuml": {
     "APIGateway": "apigateway",
     "APIGatewayEndpoint": "apigatewayendpoint",
@@ -819,32 +819,49 @@
     },
     "Gear": "gear",
     "GenericAltGroup": {
-      "builtin": "group"
+      "builtin": "group",
+      "stroke": "#7D8998",
+      "dashed": false
     },
     "GenericApplication": "genericapplication",
     "GenericBlueGroup": {
-      "builtin": "group"
+      "builtin": "group",
+      "stroke": "#C925D1",
+      "dashed": false
     },
     "GenericGreenGroup": {
-      "builtin": "group"
+      "builtin": "group",
+      "stroke": "#7AA116",
+      "dashed": false
     },
     "GenericGroup": {
-      "builtin": "group"
+      "builtin": "group",
+      "stroke": "#7D8998"
     },
     "GenericOrangeGroup": {
-      "builtin": "group"
+      "builtin": "group",
+      "stroke": "#ED7100",
+      "dashed": false
     },
     "GenericPinkGroup": {
-      "builtin": "group"
+      "builtin": "group",
+      "stroke": "#E7157B",
+      "dashed": false
     },
     "GenericPurpleGroup": {
-      "builtin": "group"
+      "builtin": "group",
+      "stroke": "#8C4FFF",
+      "dashed": false
     },
     "GenericRedGroup": {
-      "builtin": "group"
+      "builtin": "group",
+      "stroke": "#DD344C",
+      "dashed": false
     },
     "GenericTurquoiseGroup": {
-      "builtin": "group"
+      "builtin": "group",
+      "stroke": "#01A88D",
+      "dashed": false
     },
     "Genericdatabase": {
       "builtin": "database",
@@ -1613,6 +1630,541 @@
     "loTDeviceDefenderIoTDeviceJobs": "iotdevicedefenderdevicejobs",
     "rePost": "repost",
     "rePostPrivate": "repostprivate"
+  },
+  "plantumlAws": {
+    "AI/AmazonLex": "lex",
+    "AI/AmazonMachineLearning": {
+      "category": "artificialintelligence",
+      "label": "Amazon Machine Learning"
+    },
+    "AI/AmazonPolly": "polly",
+    "AI/AmazonRekognition": "rekognition",
+    "Analytics/AWSDataPipeline": {
+      "category": "analytics",
+      "label": "AWS Data Pipeline"
+    },
+    "Analytics/AWSGlue": "glue",
+    "Analytics/AmazonAthena": "athena",
+    "Analytics/AmazonCloudSearch": "cloudsearch",
+    "Analytics/AmazonCloudSearch/searchdocuments": "cloudsearchsearchdocuments",
+    "Analytics/AmazonEMR": "emr",
+    "Analytics/AmazonEMR/EMRengine": "emrengine",
+    "Analytics/AmazonEMR/EMRengineMapRM3": {
+      "kind": "emrengine",
+      "label": "MapR M3"
+    },
+    "Analytics/AmazonEMR/EMRengineMapRM5": {
+      "kind": "emrengine",
+      "label": "MapR M5"
+    },
+    "Analytics/AmazonEMR/EMRengineMapRM7": {
+      "kind": "emrengine",
+      "label": "MapR M7"
+    },
+    "Analytics/AmazonEMR/cluster": "emrcluster",
+    "Analytics/AmazonEMR_HDFScluster": "emrhdfscluster",
+    "Analytics/AmazonES": "opensearchservice",
+    "Analytics/AmazonKinesis": "kinesis",
+    "Analytics/AmazonKinesis/AmazonKinesisAnalytics": "flink",
+    "Analytics/AmazonKinesis/AmazonKinesisFirehose": "datafirehose",
+    "Analytics/AmazonKinesis/AmazonKinesisStreams": "kinesisdatastreams",
+    "Analytics/AmazonKinesis/AmazonKinesis_enabledapp": {
+      "category": "analytics",
+      "label": "Amazon Kinesis-enabled app"
+    },
+    "Analytics/AmazonQuickSight": "quick",
+    "Analytics/AmazonRedshift": "redshift",
+    "Analytics/AmazonRedshift/densecomputenode": "redshiftdensecomputenode",
+    "Analytics/AmazonRedshift/densestoragenode": "redshiftdensestoragenode",
+    "ApplicationServices/AWSStepFunctions": "stepfunctions",
+    "ApplicationServices/AmazonAPIGateway": "apigateway",
+    "ApplicationServices/AmazonElasticTranscoder": {
+      "category": "mediaservices",
+      "label": "Amazon Elastic Transcoder"
+    },
+    "ApplicationServices/AmazonSWF": {
+      "category": "applicationintegration",
+      "label": "Amazon Simple Workflow Service"
+    },
+    "ApplicationServices/AmazonSWF/decider": {
+      "category": "applicationintegration",
+      "label": "Amazon SWF Decider"
+    },
+    "ApplicationServices/AmazonSWF/worker": {
+      "category": "applicationintegration",
+      "label": "Amazon SWF Worker"
+    },
+    "BusinessProductivity/AmazonChime": "chime",
+    "BusinessProductivity/AmazonWorkDocs": "workdocs",
+    "BusinessProductivity/AmazonWorkMail": "workmail",
+    "Compute/AWSBatch": "batch",
+    "Compute/AWSElasticBeanstalk": "elasticbeanstalk",
+    "Compute/AWSElasticBeanstalk/application": "elasticbeanstalkapplication",
+    "Compute/AWSElasticBeanstalk/deployment": "elasticbeanstalkdeployment",
+    "Compute/AWSLambda": "lambda",
+    "Compute/AWSLambda/LambdaFunction": "lambdafunction",
+    "Compute/AmazonEC2": "ec2",
+    "Compute/AmazonEC2/AMI": "ec2ami",
+    "Compute/AmazonEC2/AutoScaling": "autoscaling",
+    "Compute/AmazonEC2/DBoninstance": "ec2dbinstance",
+    "Compute/AmazonEC2/EC2rescue": "ec2rescue",
+    "Compute/AmazonEC2/ElasticIPaddress": "ec2elasticipaddress",
+    "Compute/AmazonEC2/SpotFleet": "spotfleet",
+    "Compute/AmazonEC2/SpotInstance": "ec2spotinstance",
+    "Compute/AmazonEC2/X1instance": {
+      "kind": "ec2instance",
+      "label": "X1"
+    },
+    "Compute/AmazonEC2/instance": "ec2instance",
+    "Compute/AmazonEC2/instances": "ec2instances",
+    "Compute/AmazonEC2/instancewithCloudWatch": "ec2instancewithcloudwatch",
+    "Compute/AmazonEC2/optimizedinstance": {
+      "kind": "ec2instance",
+      "label": "Optimized"
+    },
+    "Compute/AmazonECR": "ecr",
+    "Compute/AmazonECR/ECRRegistry": "ecrregistry",
+    "Compute/AmazonECS": "ecs",
+    "Compute/AmazonECS/ECScontainer": "ecscontainer1",
+    "Compute/AmazonECS/ECScontainer_Alt1": "ecscontainer2",
+    "Compute/AmazonECS/ECScontainer_Alt2": "ecscontainer3",
+    "Compute/AmazonLightsail": "lightsail",
+    "Compute/AmazonVPC": "vpc",
+    "Compute/AmazonVPC/Internetgateway": "vpcinternetgateway",
+    "Compute/AmazonVPC/VPCNATgateway": "vpcnatgateway",
+    "Compute/AmazonVPC/VPCpeering": "vpcpeeringconnection",
+    "Compute/AmazonVPC/VPNconnection": "vpcvpnconnection",
+    "Compute/AmazonVPC/VPNgateway": "vpcvpngateway",
+    "Compute/AmazonVPC/customergateway": "vpccustomergateway",
+    "Compute/AmazonVPC/elasticnetworkadapter": "vpcelasticnetworkadapter",
+    "Compute/AmazonVPC/elasticnetworkinterface": "vpcelasticnetworkinterface",
+    "Compute/AmazonVPC/endpoints": "vpcendpoints",
+    "Compute/AmazonVPC/flowlogs": "vpcflowlogs",
+    "Compute/AmazonVPC/networkaccesscontrollist": "vpcnetworkaccesscontrollist",
+    "Compute/AmazonVPC/router": "vpcrouter",
+    "Compute/ElasticLoadBalancing": "elb",
+    "Compute/ElasticLoadBalancing/ApplicationLoadBalancer": "elbapplicationloadbalancer",
+    "Compute/ElasticLoadBalancing/ApplicationLoadBalancing": "elbapplicationloadbalancer",
+    "Compute/ElasticLoadBalancing/ClassicLoadbalancer": "elbclassicloadbalancer",
+    "ContactCenter/AmazonConnect": "connect",
+    "Database/AWSDMS": "dms",
+    "Database/AWSDMS/databasemigrationworkflowjob": "dmsdatabasemigrationworkfloworjob",
+    "Database/AmazonDynamoDB": "dynamodb",
+    "Database/AmazonDynamoDB/attribute": "dynamodbattribute",
+    "Database/AmazonDynamoDB/attributes": "dynamodbattributes",
+    "Database/AmazonDynamoDB/globalsecondaryindex": "dynamodbglobalsecondaryindex",
+    "Database/AmazonDynamoDB/item": "dynamodbitem",
+    "Database/AmazonDynamoDB/items": "dynamodbitems",
+    "Database/AmazonDynamoDB/table": "dynamodbtable",
+    "Database/AmazonDynamoDBAccelerator": "dynamodbaccelerator",
+    "Database/AmazonElasticCache": "elasticache",
+    "Database/AmazonElasticCache/Memcached": "elasticacheformemcached",
+    "Database/AmazonElasticCache/Redis": "elasticacheforredis",
+    "Database/AmazonElasticCache/cachenode": "elasticachecachenode",
+    "Database/AmazonRDS": "rds",
+    "Database/AmazonRDS/DBinstance": "rds",
+    "Database/AmazonRDS/MSSQLinstance": {
+      "kind": "rds",
+      "label": "SQL Server"
+    },
+    "Database/AmazonRDS/MSSQLinstancealternate": {
+      "kind": "rds",
+      "label": "SQL Server"
+    },
+    "Database/AmazonRDS/MySQLDBinstance": {
+      "kind": "rds",
+      "label": "MySQL"
+    },
+    "Database/AmazonRDS/MySQLinstancealternate": {
+      "kind": "rds",
+      "label": "MySQL"
+    },
+    "Database/AmazonRDS/OracleDBinstancealternate": {
+      "kind": "rds",
+      "label": "Oracle"
+    },
+    "Database/AmazonRDS/PIOP": {
+      "kind": "rds",
+      "label": "PIOPS"
+    },
+    "Database/AmazonRDS/PostgreSQLinstance": {
+      "kind": "rds",
+      "label": "PostgreSQL"
+    },
+    "Database/AmazonRDS/SQLmaster": {
+      "kind": "rds",
+      "label": "Primary"
+    },
+    "Database/AmazonRDS/SQLslave": {
+      "kind": "rds",
+      "label": "Replica"
+    },
+    "Database/AmazonRDS/instancereadreplica": {
+      "kind": "rds",
+      "label": "Read replica"
+    },
+    "Database/AmazonRDS/instancestandby": {
+      "kind": "rds",
+      "label": "Standby"
+    },
+    "Database/AmazonRDS/oracleDBinstance": {
+      "kind": "rds",
+      "label": "Oracle"
+    },
+    "Database/AmazonRedshift": "redshift",
+    "Database/AmazonRedshift/densecomputenode": "redshiftdensecomputenode",
+    "Database/AmazonRedshift/densestoragenode": "redshiftdensestoragenode",
+    "DesktopAppStreaming/AmazonAppStream2_0": {
+      "category": "endusercomputing",
+      "label": "Amazon AppStream 2.0"
+    },
+    "DesktopAppStreaming/AmazonWorkSpaces": "workspaces",
+    "DeveloperTools/AWSCodeBuild": "codebuild",
+    "DeveloperTools/AWSCodeCommit": "codecommit",
+    "DeveloperTools/AWSCodeDeploy": "codedeploy",
+    "DeveloperTools/AWSCodePipeline": "codepipeline",
+    "DeveloperTools/AWSCodeStar": {
+      "category": "developertools",
+      "label": "AWS CodeStar"
+    },
+    "DeveloperTools/AWSX_Ray": "xray",
+    "GameDevelopment/AmazonGameLift": "gameliftservers",
+    "General/AWSManagementConsole": "managementconsole",
+    "General/AWScloud": "cloud",
+    "General/Internet": "internet",
+    "General/Internetalternate1": {
+      "kind": "internet",
+      "shape": "internetalt1"
+    },
+    "General/Internetalternate2": {
+      "kind": "internet",
+      "shape": "internetalt2"
+    },
+    "General/SAMLtoken": "samltoken",
+    "General/SSLpadlock": "sslpadlock",
+    "General/client": "client",
+    "General/corporatedatacenter": "corporatedatacenter",
+    "General/disk": "disk",
+    "General/forums": "forums",
+    "General/genericdatabase": {
+      "builtin": "database",
+      "shape": "database"
+    },
+    "General/mobileclient": "mobileclient",
+    "General/multimedia": "multimedia",
+    "General/officebuilding": "officebuilding",
+    "General/tapestorage": "tapestorage",
+    "General/traditionalserver": "server",
+    "General/user": {
+      "builtin": "person",
+      "shape": "user"
+    },
+    "General/users": {
+      "builtin": "person",
+      "shape": "users"
+    },
+    "General/virtualprivatecloud": "vpc",
+    "InternetOfThings/AWSIoT": "iotcore",
+    "InternetOfThings/AWSIoT/AVSenableddevice": "iotalexaenableddevice",
+    "InternetOfThings/AWSIoT/AWSGreengrass": "iotgreengrass",
+    "InternetOfThings/AWSIoT/HTTP2protocol": "iothttp2protocol",
+    "InternetOfThings/AWSIoT/HTTPprotocol": "iothttpprotocol",
+    "InternetOfThings/AWSIoT/MQTTprotocol": "iotmqttprotocol",
+    "InternetOfThings/AWSIoT/action": "iotaction",
+    "InternetOfThings/AWSIoT/actuator": "iotactuator",
+    "InternetOfThings/AWSIoT/alexaskill": "iotalexaskill",
+    "InternetOfThings/AWSIoT/alexasmarthomeskill": {
+      "kind": "iotalexaskill",
+      "label": "Smart Home"
+    },
+    "InternetOfThings/AWSIoT/alexavoiceservice": "iotalexavoiceservice",
+    "InternetOfThings/AWSIoT/certificate": "iotcertificate",
+    "InternetOfThings/AWSIoT/desiredstate": "iotdesiredstate",
+    "InternetOfThings/AWSIoT/echo": "iotecho",
+    "InternetOfThings/AWSIoT/fireTV": "iotfiretv",
+    "InternetOfThings/AWSIoT/fireTVstick": "iotfiretvstick",
+    "InternetOfThings/AWSIoT/hardwareboard": "iothardwareboard",
+    "InternetOfThings/AWSIoT/lambdafunction": {
+      "kind": "lambdafunction",
+      "shape": "iotlambdafunction"
+    },
+    "InternetOfThings/AWSIoT/policy": "iotpolicy",
+    "InternetOfThings/AWSIoT/reportedstate": "iotreportedstate",
+    "InternetOfThings/AWSIoT/rule": "iotrule",
+    "InternetOfThings/AWSIoT/sensor": "iotsensor",
+    "InternetOfThings/AWSIoT/servo": "iotservo",
+    "InternetOfThings/AWSIoT/shadow": "iotshadow",
+    "InternetOfThings/AWSIoT/simulator": "iotsimulator",
+    "InternetOfThings/AWSIoT/thingbank": "iotthingbank",
+    "InternetOfThings/AWSIoT/thingbicycle": "iotthingbicycle",
+    "InternetOfThings/AWSIoT/thingcamera": "iotthingcamera",
+    "InternetOfThings/AWSIoT/thingcar": "iotthingcar",
+    "InternetOfThings/AWSIoT/thingcart": "iotthingcart",
+    "InternetOfThings/AWSIoT/thingcoffeepot": "iotthingcoffeepot",
+    "InternetOfThings/AWSIoT/thingdoorlock": "iotthingdoorlock",
+    "InternetOfThings/AWSIoT/thingfactory": "iotthingfactory",
+    "InternetOfThings/AWSIoT/thinggeneric": "iotthinggeneric",
+    "InternetOfThings/AWSIoT/thinghouse": "iotthinghouse",
+    "InternetOfThings/AWSIoT/thinglightbulb": "iotthinglightbulb",
+    "InternetOfThings/AWSIoT/thingmedicalemergency": "iotthingmedicalemergency",
+    "InternetOfThings/AWSIoT/thingpoliceemergency": "iotthingpoliceemergency",
+    "InternetOfThings/AWSIoT/thingthermostat": "iotthingthermostat",
+    "InternetOfThings/AWSIoT/thingtravel": "iotthingtravel",
+    "InternetOfThings/AWSIoT/thingutility": "iotthingutility",
+    "InternetOfThings/AWSIoT/thingwindfarm": "iotthingwindfarm",
+    "InternetOfThings/AWSIoT/topic": "iottopic",
+    "ManagementTools/AWSCloudFormation": "cloudformation",
+    "ManagementTools/AWSCloudFormation/changeset": "cloudformationchangeset",
+    "ManagementTools/AWSCloudFormation/stack": "cloudformationstack",
+    "ManagementTools/AWSCloudFormation/template": "cloudformationtemplate",
+    "ManagementTools/AWSCloudTrail": "cloudtrail",
+    "ManagementTools/AWSConfig": "config",
+    "ManagementTools/AWSManagedServices": "managedservices",
+    "ManagementTools/AWSOpsWorks": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks"
+    },
+    "ManagementTools/AWSOpsWorks/apps": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Apps"
+    },
+    "ManagementTools/AWSOpsWorks/deployments": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Deployments"
+    },
+    "ManagementTools/AWSOpsWorks/instances": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Instances"
+    },
+    "ManagementTools/AWSOpsWorks/layers": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Layers"
+    },
+    "ManagementTools/AWSOpsWorks/monitoring": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Monitoring"
+    },
+    "ManagementTools/AWSOpsWorks/permissions": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Permissions"
+    },
+    "ManagementTools/AWSOpsWorks/resources": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Resources"
+    },
+    "ManagementTools/AWSOpsWorks/stack": {
+      "category": "managementtools",
+      "label": "AWS OpsWorks Stack"
+    },
+    "ManagementTools/AWSServiceCatalog": "servicecatalog",
+    "ManagementTools/AWSTrustedAdvisor": "trustedadvisor",
+    "ManagementTools/AWSTrustedAdvisor/checklist": "trustedadvisorchecklist",
+    "ManagementTools/AWSTrustedAdvisor/checklistcost": "trustedadvisorchecklistcost",
+    "ManagementTools/AWSTrustedAdvisor/checklistfaulttolerance": "trustedadvisorchecklistfaulttolerant",
+    "ManagementTools/AWSTrustedAdvisor/checklistperformance": "trustedadvisorchecklistperformance",
+    "ManagementTools/AWSTrustedAdvisor/checklistsecurity": "trustedadvisorchecklistsecurity",
+    "ManagementTools/AmazonCloudWatch": "cloudwatch",
+    "ManagementTools/AmazonCloudWatch/alarm": "cloudwatchalarm",
+    "ManagementTools/AmazonCloudWatch/eventeventbased": "cloudwatcheventeventbased",
+    "ManagementTools/AmazonCloudWatch/eventtimebased": "cloudwatcheventtimebased",
+    "ManagementTools/AmazonCloudWatch/rule": "cloudwatchrule",
+    "ManagementTools/AmazonEC2SystemsManager": "systemsmanager",
+    "ManagementTools/AmazonEC2SystemsManager/Automation": "systemsmanagerautomation",
+    "ManagementTools/AmazonEC2SystemsManager/Inventory": "systemsmanagerinventory",
+    "ManagementTools/AmazonEC2SystemsManager/MaintenanceWindow": "systemsmanagermaintenancewindows",
+    "ManagementTools/AmazonEC2SystemsManager/ParameterStore": "systemsmanagerparameterstore",
+    "ManagementTools/AmazonEC2SystemsManager/PatchManager": "systemsmanagerpatchmanager",
+    "ManagementTools/AmazonEC2SystemsManager/RunCommand": "systemsmanagerruncommand",
+    "ManagementTools/AmazonEC2SystemsManager/StateManager": "systemsmanagerstatemanager",
+    "ManagementTools/AmazonEC2SystemsManager/documents": "systemsmanagerdocuments",
+    "Messaging/AmazonPinpoint": "pinpoint",
+    "Messaging/AmazonSES": "ses",
+    "Messaging/AmazonSES/email": "sesemail",
+    "Messaging/AmazonSNS": "sns",
+    "Messaging/AmazonSNS/HTTPnotification": "snshttpnotification",
+    "Messaging/AmazonSNS/emailnotification": "snsemailnotification",
+    "Messaging/AmazonSNS/topic": "snstopic",
+    "Messaging/AmazonSQS": "sqs",
+    "Messaging/AmazonSQS/message": "sqsmessage",
+    "Messaging/AmazonSQS/queue": "sqsqueue",
+    "Migration/AWSApplicationDiscoveryService": "applicationdiscoveryservice",
+    "Migration/AWSDMS": "dms",
+    "Migration/AWSDMS/databasemigrationworkflow_job": "dmsdatabasemigrationworkfloworjob",
+    "Migration/AWSMigrationHub": {
+      "category": "migrationmodernization",
+      "label": "AWS Migration Hub"
+    },
+    "Migration/AWSSMS": {
+      "category": "migrationmodernization",
+      "label": "AWS Server Migration Service"
+    },
+    "Migration/AWSSnowball": "snowball",
+    "Migration/AWSSnowball/importexport": "snowballimportexport",
+    "MobileServices/AWSDeviceFarm": "devicefarm",
+    "MobileServices/AWSMobileHub": {
+      "category": "frontendwebmobile",
+      "label": "AWS Mobile Hub"
+    },
+    "MobileServices/AmazonAPIGateway": "apigateway",
+    "MobileServices/AmazonCognito": "cognito",
+    "MobileServices/AmazonMobileAnalytics": {
+      "category": "frontendwebmobile",
+      "label": "Amazon Mobile Analytics"
+    },
+    "MobileServices/AmazonPinpoint": "pinpoint",
+    "NetworkingContentDelivery/AWSDirectConnect": "directconnect",
+    "NetworkingContentDelivery/AmazonCloudFront": "cloudfront",
+    "NetworkingContentDelivery/AmazonCloudFront/downloaddistribution": "cloudfrontdownloaddistribution",
+    "NetworkingContentDelivery/AmazonCloudFront/edgelocation": "cloudfrontedgelocation",
+    "NetworkingContentDelivery/AmazonCloudFront/streamingdistribution": "cloudfrontstreamingdistribution",
+    "NetworkingContentDelivery/AmazonRoute53": "route53",
+    "NetworkingContentDelivery/AmazonRoute53/hostedzone": "route53hostedzone",
+    "NetworkingContentDelivery/AmazonRoute53/routetable": "route53routetable",
+    "NetworkingContentDelivery/AmazonVPC": "vpc",
+    "NetworkingContentDelivery/AmazonVPC/VPCNATgateway": "vpcnatgateway",
+    "NetworkingContentDelivery/AmazonVPC/VPCpeering": "vpcpeeringconnection",
+    "NetworkingContentDelivery/AmazonVPC/VPNconnection": "vpcvpnconnection",
+    "NetworkingContentDelivery/AmazonVPC/VPNgateway": "vpcvpngateway",
+    "NetworkingContentDelivery/AmazonVPC/customergateway": "vpccustomergateway",
+    "NetworkingContentDelivery/AmazonVPC/elasticnetworkadapter": "vpcelasticnetworkadapter",
+    "NetworkingContentDelivery/AmazonVPC/elasticnetworkinterface": "vpcelasticnetworkinterface",
+    "NetworkingContentDelivery/AmazonVPC/endpoints": "vpcendpoints",
+    "NetworkingContentDelivery/AmazonVPC/flowlogs": "vpcflowlogs",
+    "NetworkingContentDelivery/AmazonVPC/internetgateway": "vpcinternetgateway",
+    "NetworkingContentDelivery/AmazonVPC/networkaccesscontrollist": "vpcnetworkaccesscontrollist",
+    "NetworkingContentDelivery/AmazonVPC/router": "vpcrouter",
+    "NetworkingContentDelivery/ElasticLoadBalancing": "elb",
+    "NetworkingContentDelivery/ElasticLoadBalancing/ApplicationLoadBalancer": "elbapplicationloadbalancer",
+    "NetworkingContentDelivery/ElasticLoadBalancing/ApplicationLoadBalancing": "elbapplicationloadbalancer",
+    "NetworkingContentDelivery/ElasticLoadBalancing/ClassicLoadBalancer": "elbclassicloadbalancer",
+    "OnDemandWorkforce/AmazonMechanicalTurk": {
+      "category": "other",
+      "label": "Amazon Mechanical Turk"
+    },
+    "OnDemandWorkforce/AmazonMechanicalTurk/assignmenttask": {
+      "category": "other",
+      "label": "Amazon Mechanical Turk Assignment/Task"
+    },
+    "OnDemandWorkforce/AmazonMechanicalTurk/humanintelligencetasks": {
+      "category": "other",
+      "label": "Amazon Mechanical Turk Human Intelligence Tasks"
+    },
+    "OnDemandWorkforce/AmazonMechanicalTurk/requester": {
+      "category": "other",
+      "label": "Amazon Mechanical Turk Requester"
+    },
+    "OnDemandWorkforce/AmazonMechanicalTurk/workers": {
+      "category": "other",
+      "label": "Amazon Mechanical Turk Workers"
+    },
+    "SDKs/AWSCLI": "cli",
+    "SDKs/AWSToolkitForEclipse": {
+      "kind": "toolkit",
+      "label": "Eclipse"
+    },
+    "SDKs/AWSToolkitForVisualStudio": {
+      "kind": "toolkit",
+      "label": "Visual Studio"
+    },
+    "SDKs/AWSToolsForWindowsPowerShell": {
+      "kind": "toolkit",
+      "label": "Windows PowerShell"
+    },
+    "SDKs/Android": {
+      "kind": "sdk",
+      "label": "Android"
+    },
+    "SDKs/Java": {
+      "kind": "sdk",
+      "label": "Java"
+    },
+    "SDKs/JavaScript": {
+      "kind": "sdk",
+      "label": "JavaScript"
+    },
+    "SDKs/Net": {
+      "kind": "sdk",
+      "label": ".NET"
+    },
+    "SDKs/Nodejs": {
+      "kind": "sdk",
+      "label": "Node.js"
+    },
+    "SDKs/PHP": {
+      "kind": "sdk",
+      "label": "PHP"
+    },
+    "SDKs/Python": {
+      "kind": "sdk",
+      "label": "Python"
+    },
+    "SDKs/Ruby": {
+      "kind": "sdk",
+      "label": "Ruby"
+    },
+    "SDKs/Xamarin": {
+      "kind": "sdk",
+      "label": "Xamarin"
+    },
+    "SDKs/iOS": {
+      "kind": "sdk",
+      "label": "iOS"
+    },
+    "SecurityIdentityCompliance/ACM/certificatemanager": "certificatemanager",
+    "SecurityIdentityCompliance/AWSArtifact": "artifact",
+    "SecurityIdentityCompliance/AWSCertificateManager": "certificatemanager",
+    "SecurityIdentityCompliance/AWSCertificateManager/certificatemanager": "certificatemanager",
+    "SecurityIdentityCompliance/AWSCloudHSM": "cloudhsm",
+    "SecurityIdentityCompliance/AWSDirectoryService": "directoryservice",
+    "SecurityIdentityCompliance/AWSIAM": "iam",
+    "SecurityIdentityCompliance/AWSIAM/AWSSTS": "iamsts",
+    "SecurityIdentityCompliance/AWSIAM/AWSSTS_2": {
+      "kind": "iamsts",
+      "shape": "iamstsalternate"
+    },
+    "SecurityIdentityCompliance/AWSIAM/addon": "iamaddon",
+    "SecurityIdentityCompliance/AWSIAM/dataencryptionkey": "iamdataencryptionkey",
+    "SecurityIdentityCompliance/AWSIAM/encrypteddata": "iamencrypteddata",
+    "SecurityIdentityCompliance/AWSKMS": "kms",
+    "SecurityIdentityCompliance/AWSOrganizations": "organizations",
+    "SecurityIdentityCompliance/AWSShield": "shield",
+    "SecurityIdentityCompliance/AWSWAF": "waf",
+    "SecurityIdentityCompliance/AWSWAF/filteringrule": "waffilteringrule",
+    "SecurityIdentityCompliance/AmazonCloudDirectory": "clouddirectory",
+    "SecurityIdentityCompliance/AmazonInspector": "inspector",
+    "SecurityIdentityCompliance/AmazonInspector/agent": "inspectoragent",
+    "SecurityIdentityCompliance/AmazonMacie": "macie",
+    "SecurityIdentityCompliance/IAM/MFAtoken": "iammfatoken",
+    "SecurityIdentityCompliance/IAM/long_termsecuritycredential": "iamlongtermsecuritycredential",
+    "SecurityIdentityCompliance/IAM/permissions": "iampermissions",
+    "SecurityIdentityCompliance/IAM/role": "iamrole",
+    "SecurityIdentityCompliance/IAM/temporarysecuritycredential": "iamtemporarysecuritycredential",
+    "Storage/AWSSnowball": "snowball",
+    "Storage/AWSSnowball/importexport": "snowballimportexport",
+    "Storage/AWSStorageGateway": "storagegateway",
+    "Storage/AWSStorageGateway/cachedvolume": "storagegatewaycachedvolume",
+    "Storage/AWSStorageGateway/non_cachedvolume": "storagegatewaynoncachedvolume",
+    "Storage/AWSStorageGateway/virtualtapelibrary": "storagegatewayvirtualtapelibrary",
+    "Storage/AmazonEBS": "ebs",
+    "Storage/AmazonEFS": "efs",
+    "Storage/AmazonEFS/EFSfilesystem": "efsfilesystem",
+    "Storage/AmazonGlacier": "s3glacier",
+    "Storage/AmazonGlacier/archive": "s3glacierarchive",
+    "Storage/AmazonGlacier/vault": "s3glaciervault",
+    "Storage/AmazonS3": "s3",
+    "Storage/AmazonS3/bucket": "s3bucket",
+    "Storage/AmazonS3/bucketwithobjects": "s3bucketwithobjects",
+    "Storage/AmazonS3/object": "s3object",
+    "Storage/snapshot": "ebssnapshot",
+    "Storage/volume": "ebsvolume"
+  },
+  "plantumlAwsShared": {
+    "INSTANCES": "Compute/AmazonEC2/instances",
+    "LAMBDAFUNCTION": "Compute/AWSLambda/LambdaFunction",
+    "PERMISSIONS": "SecurityIdentityCompliance/IAM/permissions",
+    "RULE": "ManagementTools/AmazonCloudWatch/rule",
+    "STACK": "ManagementTools/AWSCloudFormation/stack",
+    "TOPIC": "Messaging/AmazonSNS/topic"
   },
   "structurizr": {
     "API Gateway": "apigateway",

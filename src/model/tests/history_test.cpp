@@ -4,6 +4,8 @@
 
 #include "helpers.hpp"
 
+namespace history_test {
+
 using namespace dd;
 
 namespace {
@@ -88,3 +90,5 @@ TEST(History, NotifiesSubscribersOnApplyUndoAndRedo) {
   log.undo();
   EXPECT_TRUE(calls == 3);
 }
+
+}  // namespace history_test

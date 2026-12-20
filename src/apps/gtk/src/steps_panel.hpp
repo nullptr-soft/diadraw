@@ -29,6 +29,9 @@ class StepsPanel : public Gtk::Box {
   std::function<std::optional<std::string>(dd::editor::StepEdit, std::optional<std::size_t>, const std::string&)>
       edit;
 
+  /// The person picked a row (the canvas outlines its step).
+  std::function<void(std::optional<std::size_t>)> chosen;
+
   /// Shows a scenario's rows and Add menu; nothing hides the panel (a view of elements).
   void show_steps(const std::optional<std::vector<dd::editor::StepRow>>& rows,
                   const std::vector<dd::editor::StepTemplate>& templates);
@@ -36,6 +39,8 @@ class StepsPanel : public Gtk::Box {
   void select(std::optional<std::size_t> row);
   [[nodiscard]] std::optional<std::size_t> selected() const { return selected_; }
   [[nodiscard]] const std::vector<dd::editor::StepRow>& rows() const { return rows_; }
+  /// The rows as they show: one typed into that the language refused shows what was typed.
+  [[nodiscard]] std::vector<dd::editor::StepRow> shown_rows() const;
   /// What the last edit was refused with; empty when it applied.
   [[nodiscard]] std::string error() const { return error_.get_text(); }
 

@@ -1183,7 +1183,7 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
         const Fact* instances = find_fact(e.facts, "instances");
         if (auto cell = drawio_c4::vertex_cell(
                 c4_kind, container, external, style_values, e.name, e.classifiers, e.description,
-                instances && !instances->values.empty() ? std::optional(instances->values.front()) : std::nullopt)) {
+                instances && !instances->values.empty() ? std::optional(instances->values.back()) : std::nullopt)) {
           c4_properties = e.properties;
           for (auto& [k, v] : cell->data)
             // An enterprise's group keeps an application of its own.
@@ -1508,7 +1508,7 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
       // writes its label.
       if (!r.label)
         if (const Fact* condition = find_fact(r.facts, "condition"); condition && !condition->values.empty())
-          label = condition->values.front();
+          label = condition->values.back();
       // A line from draw.io's C4 palette goes back as one, its description and technology as data
       // (a line labelled by hand kept its `c4Type`, and goes back as it came).
       const std::string* own_style = r.properties.find("drawio.style");

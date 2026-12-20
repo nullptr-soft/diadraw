@@ -1,4 +1,4 @@
-import type { Box, Point } from '@diadraw/wasm';
+import type { Box, Point, SequenceSteps, StepLine } from '@diadraw/wasm';
 
 /**
  * The geometry behind the canvas's handles, without the DOM, so it can be tested. It follows the
@@ -309,4 +309,143 @@ export function gridLines(
   lines(Math.min(from.x, to.x), Math.max(from.x, to.x), true);
   lines(Math.min(from.y, to.y), Math.max(from.y, to.y), false);
   return out;
+}
+
+// ── Sequence views (Canvas's step_at, lifeline_at, move_gap and dd::can_move_step_line) ──
+
+// The depth of the steps a section or closing brace passes, moving down or up.
+function contentDepth(moved: StepLine, down: boolean): number {
+  return moved.depth + (moved.kind === 'close' && down ? 0 : 1);
+}
+
+// Passes the lines a section or closing brace moves past, one at a time, away from it; blocks
+// nested in the steps it passes are passed whole (`nested` counts those entered and not left).
+function passing(content: number, down: boolean) {
+  let nested = 0;
+  return {
+    pass(l: StepLine): boolean {
+      if (l.depth < content) return false;
+      if (l.depth === content && l.kind === 'open') nested += down ? 1 : -1;
+      if (l.depth === content && l.kind === 'close') nested += down ? -1 : 1;
+      return nested >= 0;
+    },
+    outside: () => nested === 0,
+  };
+}
+
+// The last line of a step, or of a frame or coregion with all its lines.
+function blockEnd(lines: readonly StepLine[], line: number): number | undefined {
+  const moved = lines[line]!;
+  const end = moved.kind === 'open' ? moved.end : line;
+  return end < line || end >= lines.length ? undefined : end;
+}
+
+/**
+ * Whether line `line` can move to gap `gap` (the place before line `gap`; `lines.length` is after
+ * the last) so that the steps still nest as they did and something changes: a step, or a frame
+ * with its lines, goes to any gap outside itself; a section's line moves among its frame's steps;
+ * a closing brace moves up past its block's last steps or down past the steps after it. Neither
+ * of the last two passes into a block nested deeper. The core's `can_move_step_line`.
+ */
+export function canMoveStepLine(lines: readonly StepLine[], line: number, gap: number): boolean {
+  const n = lines.length;
+  const moved = lines[line];
+  if (!moved || gap < 0 || gap > n) return false;
+  if (moved.kind === 'step' || moved.kind === 'open') {
+    const end = blockEnd(lines, line);
+    return end !== undefined && (gap < line || gap > end + 1);
+  }
+  if (gap === line || gap === line + 1) return false;
+  const down = gap > line;
+  const p = passing(contentDepth(moved, down), down);
+  if (down) {
+    for (let i = line + 1; i < gap; i++) if (!p.pass(lines[i]!)) return false;
+  } else {
+    for (let i = line - 1; i >= gap; i--) if (!p.pass(lines[i]!)) return false;
+  }
+  return p.outside();
+}
+
+/** Every gap line `line` can move to, by `canMoveStepLine`, in one pass (the core's `movable_step_gaps`). */
+export function movableStepGaps(lines: readonly StepLine[], line: number): boolean[] {
+  const n = lines.length;
+  const ok = new Array<boolean>(n + 1).fill(false);
+  const moved = lines[line];
+  if (!moved) return ok;
+  if (moved.kind === 'step' || moved.kind === 'open') {
+    const end = blockEnd(lines, line);
+    if (end !== undefined) for (let g = 0; g <= n; g++) ok[g] = g < line || g > end + 1;
+    return ok;
+  }
+  const below = passing(contentDepth(moved, true), true);
+  for (let i = line + 1; i < n && below.pass(lines[i]!); i++) ok[i + 1] = below.outside();
+  const above = passing(contentDepth(moved, false), false);
+  for (let i = line - 1; i >= 0 && above.pass(lines[i]!); i--) ok[i] = above.outside();
+  return ok;
+}
+
+/** The line a click at `p` picks: the smallest drawn part there, grown by `reach`. */
+export function stepAt(seq: SequenceSteps, p: Point, reach: number): number | undefined {
+  let best: { line: number; area: number } | undefined;
+  for (const h of seq.hits) {
+    const b = h.box;
+    const grown = {
+      x: b.x - reach,
+      y: b.y - reach,
+      width: b.width + 2 * reach,
+      height: b.height + 2 * reach,
+    };
+    if (h.line >= seq.lines.length || !inside(grown, p)) continue;
+    const area = b.width * b.height;
+    if (!best || area < best.area) best = { line: h.line, area };
+  }
+  return best?.line;
+}
+
+/** The lifeline at `p` (within `reach` of its line, or on its head), the nearest one. */
+export function lifelineAt(
+  seq: SequenceSteps,
+  heads: Readonly<Record<string, Box>>,
+  p: Point,
+  reach: number,
+): string | undefined {
+  let best: { id: string; distance: number } | undefined;
+  for (const [id, l] of Object.entries(seq.lifelines)) {
+    const distance = Math.abs(p.x - l.x);
+    const head = heads[id];
+    const onLine = distance <= reach && p.y >= l.top - reach && p.y <= l.bottom + reach;
+    if (!onLine && !(head && inside(head, p))) continue;
+    if (!best || distance < best.distance) best = { id, distance };
+  }
+  return best?.id;
+}
+
+/** The gap nearest `y`. */
+export function nearestGap(seq: SequenceSteps, y: number): number | undefined {
+  let best: number | undefined;
+  seq.gaps.forEach((g, i) => {
+    if (best === undefined || Math.abs(g - y) < Math.abs(seq.gaps[best]! - y)) best = i;
+  });
+  return best;
+}
+
+/**
+ * The gap nearest `y` that line `line` can move to (`movable`, from `movableStepGaps`); undefined
+ * when the nearest is where it is.
+ */
+export function moveGap(
+  seq: SequenceSteps,
+  line: number,
+  movable: readonly boolean[],
+  y: number,
+): number | undefined {
+  const l = seq.lines[line];
+  if (!l) return undefined;
+  const after = l.kind === 'open' ? l.end + 1 : line + 1;
+  let best: number | undefined;
+  seq.gaps.forEach((g, i) => {
+    if (i !== line && i !== after && !movable[i]) return;
+    if (best === undefined || Math.abs(g - y) < Math.abs(seq.gaps[best]! - y)) best = i;
+  });
+  return best === line || best === after ? undefined : best;
 }

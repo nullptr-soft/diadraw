@@ -6,6 +6,8 @@
 #include "diadraw/dsl/patch.hpp"
 #include "host/document.hpp"
 
+namespace clear_test {
+
 using namespace dd;
 using namespace dd::host;
 
@@ -86,3 +88,5 @@ TEST(DocumentClear, AnElementCanBeAddedAfterwards) {
   EXPECT_FALSE(created.empty());
   EXPECT_TRUE(doc.session().model().elements.contains(created));
 }
+
+}  // namespace clear_test

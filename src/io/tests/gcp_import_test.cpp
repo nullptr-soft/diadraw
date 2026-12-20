@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "diadraw/base/json.hpp"
+#include "diadraw/base/string_pool.hpp"
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/io/plantuml.hpp"
@@ -19,6 +20,8 @@
 #include "diadraw/library/library.hpp"
 #include "helpers.hpp"
 #include "icon_kinds_helpers.hpp"
+
+namespace gcp_import_test {
 
 using namespace dd;
 using namespace dd::io;
@@ -39,20 +42,23 @@ TEST(GcpImport, EveryNameIsAKindOrCategoryOfTheLibrary) {
   ASSERT_NE(kinds, nullptr);
   const Json* values = kinds->get("product")->get("facts")->get("category")->get("values");
   ASSERT_NE(values, nullptr);
-  auto check = [&](const GcpName& n) {
-    if (!n.product.empty()) {
-      EXPECT_NE(kinds->get(n.product), nullptr) << n.name << ": no gcp." << n.product;
-      EXPECT_TRUE(n.category.empty()) << n.name;
-      EXPECT_FALSE(n.label.empty()) << n.name;
+  auto check = [&](const GcpName& row) {
+    const std::string_view name = row.name.view();
+    const std::string_view product = row.product.view();
+    const std::string_view category = row.category.view();
+    if (!product.empty()) {
+      EXPECT_NE(kinds->get(product), nullptr) << name << ": no gcp:" << product;
+      EXPECT_TRUE(category.empty()) << name;
+      EXPECT_FALSE(row.label.empty()) << name;
       return;
     }
-    EXPECT_TRUE(std::ranges::any_of(values->as_array(), [&](const Json& v) { return v.as_string() == n.category; }))
-        << n.name << ": no category " << n.category;
+    EXPECT_TRUE(std::ranges::any_of(values->as_array(), [&](const Json& v) { return v.as_string() == category; }))
+        << name << ": no category " << category;
   };
-  for (const auto& n : kPlantUmlNames) check(n);
-  for (const auto& n : kStructurizrNames) check(n);
-  EXPECT_GT(std::size(kPlantUmlNames), 400u);
-  EXPECT_EQ(std::size(kStructurizrNames), 107u);
+  for (const auto& n : kGcpPlantUmlNames) check(n);
+  for (const auto& n : kGcpStructurizrNames) check(n);
+  EXPECT_GT(std::size(kGcpPlantUmlNames), 400u);
+  EXPECT_EQ(std::size(kGcpStructurizrNames), 107u);
 }
 
 TEST(GcpImport, PlantUmlGcp1MacrosAreTheProducts) {
@@ -342,3 +348,5 @@ component api
   EXPECT_FALSE(k8s.model.elements.empty());
   EXPECT_FALSE(library::builtin_library_parsed("aws"));
 }
+
+}  // namespace gcp_import_test

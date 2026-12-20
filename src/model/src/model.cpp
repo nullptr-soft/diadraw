@@ -120,7 +120,7 @@ Fact* find_fact(Facts& facts, std::string_view name) {
 
 bool fact_holds(const Facts& facts, std::string_view name) {
   const Fact* fact = find_fact(facts, name);
-  return fact && !fact->values.empty() && fact->values.front() != "false";
+  return fact && !fact->values.empty() && fact->values.back() != "false";
 }
 
 const FactSpec* find_fact_spec(std::span<const FactSpec> specs, std::string_view name) {
@@ -130,7 +130,7 @@ const FactSpec* find_fact_spec(std::span<const FactSpec> specs, std::string_view
 }
 
 std::optional<std::string> fact_value(const Facts& facts, std::span<const FactSpec> specs, std::string_view name) {
-  if (const Fact* f = find_fact(facts, name); f && !f->values.empty()) return f->values.front();
+  if (const Fact* f = find_fact(facts, name); f && !f->values.empty()) return f->values.back();
   if (const FactSpec* s = find_fact_spec(specs, name)) return s->default_value;
   return std::nullopt;
 }

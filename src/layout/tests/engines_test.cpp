@@ -9,6 +9,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace engines_test {
+
 using namespace dd;
 using dd::test::inside;
 
@@ -189,3 +191,5 @@ TEST(LayoutAlgorithms, HintsTheEngineMissesAreAppliedAfterwards) {
   auto g = lay_out(std::string(kOrg) + "view v { include * layout grid\n pin acc above ceo }", "v");
   EXPECT_LE(g.nodes.find("acc")->y + g.nodes.find("acc")->height, g.nodes.find("ceo")->y + 1);
 }
+
+}  // namespace engines_test

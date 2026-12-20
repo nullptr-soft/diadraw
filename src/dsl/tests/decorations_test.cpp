@@ -14,6 +14,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace decorations_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -289,8 +291,9 @@ TEST(Decorations, Complete) {
   EXPECT_NE(std::find(anchors.begin(), anchors.end(), "right of"), anchors.end());
   auto box = at("  box \"x\" ");
   EXPECT_NE(std::find(box.begin(), box.end(), "around"), box.end());
+  // Named as the view's scope reads them: `web` in a view of shop.
   auto elements = at("  box \"x\" around ");
-  EXPECT_NE(std::find(elements.begin(), elements.end(), "shop.web"), elements.end());
+  EXPECT_NE(std::find(elements.begin(), elements.end(), "web"), elements.end());
 }
 
 TEST(Decorations, TakeTheirLookAsABlock) {
@@ -369,9 +372,13 @@ TEST(Decorations, CompleteTheKeysAndValuesOfALook) {
   auto contains = [](const std::vector<std::string>& v, std::string_view s) {
     return std::find(v.begin(), v.end(), s) != v.end();
   };
-  auto keys = at("note \"N\" below a { fill \"#fff\" b", " }");
+  auto keys = at("note \"N\" below a { fill \"#fff\" ", " }");
   EXPECT_TRUE(contains(keys, "bold")) << ::testing::PrintToString(keys);
   EXPECT_TRUE(contains(keys, "fontSize"));
+  // What is typed narrows them.
+  auto typed = at("note \"N\" below a { fill \"#fff\" b", " }");
+  EXPECT_TRUE(contains(typed, "bold")) << ::testing::PrintToString(typed);
+  EXPECT_FALSE(contains(typed, "fontSize"));
   EXPECT_FALSE(contains(keys, "shape"));
   EXPECT_FALSE(contains(keys, "a"));  // not the view's selectors
   auto values = at("note \"N\" below a { fill \"#f f\" bold ", " }");
@@ -506,3 +513,5 @@ TEST(Decorations, ALookInAnElementsBodyPointsToAStyleRule) {
   ASSERT_FALSE(messages(typing).empty());
   EXPECT_EQ(messages(typing)[0].find("style"), std::string::npos) << messages(typing)[0];
 }
+
+}  // namespace decorations_test

@@ -15,6 +15,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace legend_drawing_test {
+
 using namespace dd;
 
 namespace {
@@ -378,3 +380,5 @@ view v {
   EXPECT_EQ(labels(legend), (std::vector<std::string>{"Legend", "Db"}));
   EXPECT_TRUE(std::regex_search(legend, std::regex(R"(class="dd-sample"><path d="M[^"]* a18,4 )"))) << legend;
 }
+
+}  // namespace legend_drawing_test

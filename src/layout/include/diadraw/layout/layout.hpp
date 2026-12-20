@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -103,21 +104,54 @@ struct GroupOptions {
                                             const GroupOptions& options = {});
 
 /// Whether a hint holds in a finished layout. Hints naming nodes not in the layout count as unmet.
+/// `direction` is the way the level the hint's elements sit in flows (see FlowDirections).
 bool hint_satisfied(const LayoutHint& hint, const OrderedMap<Box>& nodes, Direction direction);
+
+/// The way each level of a layered layout flows: the view's direction, or a container's own
+/// (`layout of api direction right`), which its descendants inherit up to one of their own. In a
+/// view laid out by another algorithm every level flows the view's way. It keeps views into
+/// `graph` and `hints`, which must outlive it.
+class FlowDirections {
+ public:
+  FlowDirections(const LayoutGraph& graph, const std::vector<LayoutHint>& hints);
+  /// The way the view's top level flows.
+  [[nodiscard]] Direction view() const { return view_; }
+  /// The way the children of `container` flow: its own direction or the nearest one above it,
+  /// else the view's.
+  [[nodiscard]] Direction inside(std::string_view container) const;
+  /// The way the level that holds `element` flows: its parent's children's.
+  [[nodiscard]] Direction around(std::string_view element) const;
+  /// The way the level flows in which `a` and `b` are told apart: the children of their nearest
+  /// common container, or the view's top level when they share none. An `order` pair is placed
+  /// across that level's flow.
+  [[nodiscard]] Direction between(std::string_view a, std::string_view b) const;
+
+ private:
+  [[nodiscard]] const std::string_view* parent_of(std::string_view id) const;
+  Direction view_;
+  std::unordered_map<std::string_view, std::string_view> parent_;  ///< into the graph's ids
+  std::unordered_map<std::string_view, Direction> own_;           ///< into the hints' ids
+};
+
+/// Whether a hint holds in a finished layered layout, each `order` pair judged by the way the
+/// level it is placed in flows.
+bool hint_satisfied(const LayoutHint& hint, const OrderedMap<Box>& nodes, const FlowDirections& flow);
 
 /// Drops points that lie on a straight line between their neighbours.
 std::vector<Point> simplify(const std::vector<Point>& points);
 /// Shortest orthogonal path between two points avoiding the obstacles; nullopt when none exists.
 std::optional<std::vector<Point>> shortest_orthogonal(Point from, Point to, const std::vector<Box>& obstacles);
-/// Orthogonal route between two boxes around obstacles.
+/// Orthogonal route between two boxes around obstacles. It keeps clear of its own two boxes too,
+/// closer where they stand within the margin of each other, and runs through one only when no
+/// route round them exists.
 std::vector<Point> route_edge(const Box& source, const Box& target, const std::vector<Box>& obstacles);
 /// The same, leaving and entering on the given sides where they are set (ports with a side).
 std::vector<Point> route_edge(const Box& source, const Box& target, const std::vector<Box>& obstacles,
                               std::optional<PortSide> source_side, std::optional<PortSide> target_side);
 /// The route of the line `e` between its ends' boxes, round the obstacles, leaving and entering on
 /// the given sides where they are set. A line on a loop's limit (is_loop_port) leaves the end limit
-/// downwards or enters the begin limit from above, and goes round its own ends too, so it never
-/// crosses the loop. Every engine routes a line it does not route itself through this.
+/// downwards or enters the begin limit from above, and keeps the full margin from its own ends, so
+/// it never crosses the loop. Every engine routes a line it does not route itself through this.
 std::vector<Point> route_line(const LayoutEdge& e, const Box& source, const Box& target, const std::vector<Box>& obstacles,
                               std::optional<PortSide> source_side = std::nullopt,
                               std::optional<PortSide> target_side = std::nullopt);
@@ -141,11 +175,23 @@ Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
 /// Participants side by side and the steps of the sequence one below the other.
 Geometry sequence_layout(const ResolvedView& view, const Measure& measure);
 
+/// How the layered engine routes the lines it lays out.
+enum class LayeredRouting {
+  /// In the channels between the layers, one track per line (the default).
+  Channels,
+  /// Every line by the orthogonal router (route_line) round the placed nodes, one at a time, as the
+  /// engine routes a line no level can. Kept to compare the two routers on one placement; no view
+  /// asks for it. The gaps between layers are still sized for the channels' tracks, and lines
+  /// routed one at a time may run on top of each other and share an end point.
+  AroundNodes,
+};
+
 /// The in-house layered engine (replaces ELK). With `constraints`, hints the layering misses are
-/// applied by the constraint pass afterwards. With `previous` (the last layout of this view),
-/// node order starts from it and is kept unless changing it removes crossings.
+/// applied by the constraint pass afterwards. With `previous` (the last layout of this view), its
+/// nodes keep their layers (Geometry::layers) unless the edges force them out, and their order
+/// within the layers unless another order crosses clearly less.
 Geometry layered_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& hints, bool constraints = true,
-                        const Geometry* previous = nullptr);
+                        const Geometry* previous = nullptr, LayeredRouting routing = LayeredRouting::Channels);
 /// Members of each container as a tidy tree along the view's direction, parents centred over
 /// their children; tree edges drawn org-chart style, the rest routed orthogonally.
 Geometry tree_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& hints);
@@ -157,9 +203,10 @@ Geometry radial_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& 
 /// Force-directed placement of each container's members (deterministic); straight edges.
 Geometry force_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& hints);
 /// Lays out a graph with the engine its options name: `tree`, `grid`, `radial`, `force`, and
-/// `layered` (with `previous`) for every other name. `fixed` and `sequence` are not graph engines.
+/// `layered` (with `previous` and `routing`) for every other name. `fixed` and `sequence` are not
+/// graph engines.
 Geometry graph_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& hints,
-                      const Geometry* previous = nullptr);
+                      const Geometry* previous = nullptr, LayeredRouting routing = LayeredRouting::Channels);
 /// The constraint pass: applies hints a layout did not honour and reroutes what moved.
 Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, const std::vector<LayoutHint>& hints);
 
@@ -174,7 +221,9 @@ void place_decorations(Geometry& geometry, const ResolvedView& view, const Measu
 /// Lays out a view with the algorithm it names.
 Result<Geometry> layout(const ResolvedView& view, const Measure& measure);
 /// The same without the decorations (`place_decorations` adds them). Sizes and turns are applied
-/// here; `previous` is the view's last layout, for the layered engine.
-Geometry layout_nodes(const ResolvedView& view, const Measure& measure, const Geometry* previous = nullptr);
+/// here; `previous` is the view's last layout, and `routing` how lines are routed, for the layered
+/// engine.
+Geometry layout_nodes(const ResolvedView& view, const Measure& measure, const Geometry* previous = nullptr,
+                      LayeredRouting routing = LayeredRouting::Channels);
 
 }  // namespace dd

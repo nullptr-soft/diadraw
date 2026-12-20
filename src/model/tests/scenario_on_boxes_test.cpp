@@ -9,6 +9,8 @@
 #include "diadraw/model/views.hpp"
 #include "helpers.hpp"
 
+namespace scenario_on_boxes_test {
+
 using namespace dd;
 
 namespace {
@@ -108,11 +110,10 @@ TEST(ScenarioOnBoxes, AnExcludedParticipantsMessagesGoToItsDrawnParentOrAreLeftO
   const Model& m = parsed.model;
   ResolvedView r = test::ok(resolve_view(m, "d"));
   EXPECT_EQ(labels(r), (Ids{"1. Enters credentials"}));
-  // With the API drawn, they are drawn at it, as any line is at its end's drawn ancestor; a
-  // message inside it says nothing at this level.
-  auto zoomed = dsl::parse(
-      std::string(kModel) +
-      "view d of login {\n  include bank.api\n  exclude bank.api.signin bank.api.security\n  layout layered\n}\n");
+  // With the API drawn instead, they are drawn at it, as any line is at its end's drawn
+  // ancestor; a message inside it says nothing at this level.
+  auto zoomed = dsl::parse(std::string(kModel) +
+                           "view d of login {\n  include user bank.spa bank.api bank.db\n  layout layered\n}\n");
   // Drawing them at the API is what the view asks for, the message inside it too: no warning.
   EXPECT_TRUE(test::warnings(zoomed).empty()) << testing::PrintToString(test::warnings(zoomed));
   const Model& drawn = zoomed.model;
@@ -210,3 +211,5 @@ TEST(ScenarioOnBoxes, AConnectorOrARouteDrawsNothingAndIsWarnedAbout) {
   Model m = model_with("view d of login {\n  layout layered\n}\n");
   EXPECT_FALSE(editor::connector_operation(m, "d", "user->bank.spa", "A").ok());
 }
+
+}  // namespace scenario_on_boxes_test

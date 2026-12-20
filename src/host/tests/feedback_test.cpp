@@ -5,7 +5,7 @@
 #include "diadraw/diadraw.h"
 #include "diadraw/io/codec.hpp"
 
-namespace dd::host {
+namespace dd::host::feedback_test {
 namespace {
 
 std::string version_field() { return "&version=" + io::percent_encode(dd_version()); }
@@ -23,4 +23,4 @@ TEST(Feedback, FeedbackUsesItsFormAndSkipsEmptyFields) {
 }
 
 }  // namespace
-}  // namespace dd::host
+}  // namespace dd::host::feedback_test

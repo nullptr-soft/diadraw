@@ -18,11 +18,11 @@ cmake --preset release && cmake --build --preset release   # diadraw-build/relea
   `dpkg-deb` or `rpmbuild` is installed. They install `diadraw-gtk`, the `diadraw` CLI, a desktop
   entry, the `*.draw` file type, AppStream data and icons. They do not include draw.io's stencil
   sets, which are restricted (`assets/NOTICE`).
-- **Flatpak:** `flatpak/com.diadraw.DiaDraw.yml`, on the GNOME 47 runtime. It builds the gtkmm
+- **Flatpak:** `flatpak/com.diadraw.DiaDraw.yml`, on the GNOME 51 runtime. It builds the gtkmm
   stack too, since the runtime has GTK but not its C++ bindings:
 
   ```bash
-  flatpak install flathub org.gnome.Platform//47 org.gnome.Sdk//47
+  flatpak install flathub org.gnome.Platform//51 org.gnome.Sdk//51
   flatpak-builder --user --install --force-clean build-flatpak src/apps/gtk/flatpak/com.diadraw.DiaDraw.yml
   flatpak run com.diadraw.DiaDraw
   ```

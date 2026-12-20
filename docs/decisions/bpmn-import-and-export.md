@@ -81,7 +81,32 @@ true` has no shape-kind of its own), and the editor checks and completes them (p
   association, which take no `condition` or `default`. The renderer gained `dashPattern` and a `dash` marker
   for this, horizontal swimlanes (`horizontal=0`: header down the left with the name turned) for
   pools and lanes, and library shapes whose label sits inside (task boxes).
-- **Not imported**: associations to flows (a relationship cannot point at a relationship), data
-  associations to process properties, DMN and CMMN (not cheap: separate metamodels and
-  notations). Choreography activities import as their kinds, with `party` and `initiator`;
-  the bands are drawn from those facts.
+- **An association to a flow is a line on that line** (`note -[bpmn:association]-> pay`): the flow
+  it names is named (`pay = … -> …`), so the association can end on it, and the view draws it to
+  the middle of the flow. The export writes the flow's id as the association's end, and its edge to
+  the middle of the flow's. No new syntax (principle 2): a line on a line is the model's own. Only
+  an association may end on a line in BPMN, so another bpmn line that does warns (principle 4).
+- **A process property that a data association reads or writes is a data object of its
+  process** (`bpmn:dataobject` with `bpmn.element "property"`, in its pool or sub-process), and the
+  association a `bpmn:dataassociation` line to it, as to any data: what the process holds is a fact
+  of the model, not of a diagram (principle 1). BPMN does not draw properties, so a view from a
+  diagram leaves it out, and the export writes it back as the process's `<property>` (with its
+  `state`) and no shape or edge, even when a DiaDraw view draws it. BPMN's property has no
+  `isCollection`, so its `collection` fact is not written. A property nothing reads or
+  writes is not imported. One of an activity or event of its own is its inside, which the import
+  does not draw: a data association to one is reported, as before. A `bpmn:property` kind of its
+  own would let a selector name it; until one is asked for, it is a data object, as a data store
+  is the one kind for two types.
+- **Choreography participant bands are the activity's drawing, not pools.** A band's shape names
+  the participant, so it would otherwise pin a pool over the activity. Choreography activities
+  import as their kinds, with `party` and `initiator`, and the bands are drawn from those facts:
+  the first party at the top, the second at the bottom. So the bands order `party` (the top band's
+  participant first, the bottom band's second, the middle ones' after, top to bottom), and an
+  initiating band names the `initiator` when the activity does not. The export writes a band shape
+  for each party in that order. The order of `party` was already how the library draws the bands,
+  so the import adds no fact. It does make a fact's order carry where a diagram draws the bands,
+  which principle 1 would put in a view: the owner decides whether band order is notation (kept
+  here) or belongs in a view. When two diagrams draw one activity's bands differently, the first
+  diagram's order is kept. A participant drawn only in
+  bands is in no view, and its band still shows its name. A band's `isMessageVisible` is not kept.
+- **DMN and CMMN** have importers of their own (see [DMN and CMMN import](dmn-and-cmmn-import.md)).

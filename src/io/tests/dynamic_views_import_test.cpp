@@ -12,6 +12,8 @@
 #include "diadraw/model/views.hpp"
 #include "helpers.hpp"
 
+namespace dynamic_views_import_test {
+
 using namespace dd;
 using namespace dd::io;
 
@@ -154,3 +156,5 @@ Rel(spa, api, "Calls")
   EXPECT_EQ(r.model.relationships.size(), 1u);
   EXPECT_FALSE(scenario_view(r.model));
 }
+
+}  // namespace dynamic_views_import_test

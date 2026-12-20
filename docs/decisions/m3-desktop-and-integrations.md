@@ -9,7 +9,8 @@
 - **Importers go through core operations** and `print`, so imported files obey the same rules as
   edited ones. Element ids come from the source ids or, for draw.io, from labels.
   - Mermaid: stadium nodes become `start` or `end` depending on their links; undirected links
-    become directed relationships (noted in the report); per-subgraph direction is dropped.
+    become directed relationships (noted in the report); per-subgraph direction was dropped
+    until [a container could flow its own way](a-container-can-flow-its-own-way.md).
   - PlantUML: `node`/`cloud` bodies nest elements; `package`/`folder`/`frame`/`rectangle`
     bodies become groups. Aliases used only in relations become components.
   - Structurizr: context views list the subject and its neighbours (lifted to top-level);

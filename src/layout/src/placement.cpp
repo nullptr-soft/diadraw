@@ -19,13 +19,13 @@
 #include "diadraw/base/json.hpp"
 #include "diadraw/layout/layout.hpp"
 
+#include "constants.hpp"
+
 namespace dd {
 
 namespace {
 
-constexpr double kInf = std::numeric_limits<double>::infinity();
 constexpr double kPi = 3.14159265358979323846;
-constexpr double kRootPadding = 12;
 
 /// An edge between two members of a level, after lifting.
 struct LevelEdge {
@@ -42,7 +42,7 @@ struct Arrangement {
   std::map<int, std::vector<Point>> routes;  ///< by index into the level's edges
 };
 
-using Engine =
+using PlacementEngine =
     std::function<Arrangement(const std::vector<Size>&, const std::vector<LevelEdge>&, const LayoutOptions&)>;
 
 enum class Routing { Straight, Orthogonal };
@@ -51,7 +51,7 @@ enum class Routing { Straight, Orthogonal };
 
 class Frame {
  public:
-  Frame(const LayoutGraph& graph, Engine engine, Routing routing)
+  Frame(const LayoutGraph& graph, PlacementEngine engine, Routing routing)
       : g_(graph), engine_(std::move(engine)), routing_(routing) {
     const int n = static_cast<int>(g_.nodes.size());
     for (int i = 0; i < n; ++i) index_[g_.nodes[i].id] = i;
@@ -231,7 +231,7 @@ class Frame {
   }
 
   const LayoutGraph& g_;
-  Engine engine_;
+  PlacementEngine engine_;
   Routing routing_;
   std::map<std::string, int, std::less<>> index_;
   std::vector<int> parent_;
@@ -241,7 +241,7 @@ class Frame {
   std::map<std::pair<int, int>, std::pair<int, std::vector<Point>>> own_routes_;
 };
 
-Geometry run(const LayoutGraph& graph, const std::vector<LayoutHint>& hints, Engine engine, Routing routing) {
+Geometry run(const LayoutGraph& graph, const std::vector<LayoutHint>& hints, PlacementEngine engine, Routing routing) {
   Geometry g = Frame(graph, std::move(engine), routing).run();
   for (const auto& h : hints)
     if (!hint_satisfied(h, g.nodes, graph.options.direction)) g.ignored_hints.push_back(h);
@@ -655,10 +655,11 @@ Geometry force_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
   return run(graph, hints, force, Routing::Straight);
 }
 
-Geometry graph_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& hints, const Geometry* previous) {
+Geometry graph_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& hints, const Geometry* previous,
+                      LayeredRouting routing) {
   const std::string& algorithm = graph.options.algorithm;
   const bool own_engine = algorithm == "tree" || algorithm == "grid" || algorithm == "radial" || algorithm == "force";
-  if (!own_engine) return layered_layout(graph, hints, true, previous);
+  if (!own_engine) return layered_layout(graph, hints, true, previous, routing);
   GroupOptions options;
   options.straight = algorithm == "radial" || algorithm == "force";
   return layout_around_groups(graph, [&](const LayoutGraph& rest) {

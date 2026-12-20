@@ -15,6 +15,8 @@ describe('ribbon', () => {
   it('names a library as its button shows it', () => {
     expect(libraryLabel('uml')).toBe('UML');
     expect(libraryLabel('bpmn')).toBe('BPMN');
+    expect(libraryLabel('dmn')).toBe('DMN');
+    expect(libraryLabel('cmmn')).toBe('CMMN');
     expect(libraryLabel('acme/network')).toBe('Network');
   });
 

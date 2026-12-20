@@ -18,6 +18,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace style_test {
+
 using namespace dd;
 
 namespace {
@@ -989,6 +991,24 @@ view v { include * }
   EXPECT_FALSE(has(item_svg(svg, "dd-node", "plain"), "font-size=\"11\" fill=\"#ffffff\">Plain"));
 }
 
+// A name is measured in the face it is drawn in: semibold Inter for a model element, draw.io's
+// Helvetica for a styled one, bold when its style says so by either key.
+TEST(Styles, ANameIsMeasuredInTheFaceItIsDrawnIn) {
+  Measure m = create_measure();
+  Element e;
+  e.id = "a";
+  e.name = "A name long enough to widen its box past the least width";
+  e.kind = "process";
+  EXPECT_EQ(m.node(e).width, std::ceil(text_width(e.name, 13, Face::InterSemiBold) + 32));
+  e.style = Style{};
+  EXPECT_EQ(m.node(e).width, std::ceil(text_width(e.name, 13, Face::Helvetica) + 32));
+  e.style->set("fontStyle", "1");
+  EXPECT_EQ(m.node(e).width, std::ceil(text_width(e.name, 13, Face::HelveticaBold) + 32));
+  // `bold=0` does not undo fontStyle's bold, as element_paint draws it.
+  e.style->set("bold", "0");
+  EXPECT_EQ(m.node(e).width, std::ceil(text_width(e.name, 13, Face::HelveticaBold) + 32));
+}
+
 TEST(Descriptions, MakeTheBoxTallerAndWrapAtAWidthLimit) {
   Measure m = create_measure();
   Element e;
@@ -1266,3 +1286,5 @@ model {
                           "No element has the tag \"blue ellipse\", so this style block applies to "
                           "nothing; did you mean \"blue elipse\"?"}));
 }
+
+}  // namespace style_test

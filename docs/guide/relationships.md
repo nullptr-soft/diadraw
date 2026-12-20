@@ -144,9 +144,10 @@ That is convenient, but the id follows the endpoints. It changes when you:
   `order -> billing`, deleting the first renumbers the second from `order->billing#2` to
   `order->billing`.
 
-A `route` names an unnamed line by its ends, not by this id, so editing the text keeps it as long
-as the ends and the order of the lines stay. What finds the line by its id from outside the file,
-such as exported SVG, sees the new one.
+A `route` names an unnamed line by its ends, never by this id, and only when no other line joins
+the same ends; one of several parallel lines is routed by its name (see
+[Routing by name](#routing-by-name)). So editing the text never moves a route to another line.
+What finds the line by its id from outside the file, such as exported SVG, sees the new one.
 
 ### Named relationships
 
@@ -195,29 +196,50 @@ Rules for names:
 A `route` can name its line two ways:
 
 ```
+model {
+  shop = system {
+    web = container
+    db  = database
+    api = container
+    web -> db "reads"
+    web -> api "authenticate"
+    submit = web -> api "submit"
+  }
+}
+
 view main of shop {
   layout fixed
-  route web -> db via 200, 80        // the line from web to db
-  route web -> db #2 via 220, 120    // the second line from web to db
-  route calls via 240, 160           // a named relationship
+  route web -> db via 200, 80        // the one line from web to db
+  route submit via 240, 160          // one of the lines from web to api, by its name
 }
 ```
 
 The ends resolve in the view's scope, like every other hint, so `web` inside `view … of shop`
-is `shop.web`. `#2` counts the lines from `web` to `db` in the order they are declared, named
-ones included, and a `<->` line counts in both directions. Renaming an element renames its ends
-in the route too, and dragging bend points on the canvas keeps the route's head as you wrote it.
-A line the route cannot find is an error that says how many lines there are, or that the line
-goes the other way. The canvas writes a line's name when it has one, and its ends otherwise. The
-id in quotes, `route "web->db"`, was the old spelling: it is an error that shows the route to
-write.
+is `shop.web`. Ends name a line only when no other line joins them: every line from `web` to
+`db` counts, named or not, and a `<->` line counts in both directions. When two lines join the
+same ends, `route web -> api` is an error that asks you to name the line you mean and route it
+by that name. A number after the ends, `route web -> api #2`, is an error too: the second line
+would become another line as soon as one before it was deleted, and the route would quietly move
+to it. Lines that nothing refers to need no name.
+
+Renaming an element renames its ends in the route too, and dragging bend points on the canvas
+keeps the route's head as you wrote it. A line the route cannot find is an error that says so, or
+that the line goes the other way. The id in quotes, `route "web->db"`, was the old spelling: it
+is an error that shows the route to write.
+
+The canvas, `format` and importers write a line's name when it has one, and its ends otherwise.
+When you drag the bend points of an unnamed line that shares its ends with another, the canvas
+names it first, from its label (`authenticate = web -> api "authenticate"`) or else from its ends
+(`web_api`), and writes `route authenticate`. An importer does the same for the parallel lines it
+routes. A `connector` names its line the same way.
 
 ### When to name a relationship
 
 Name a relationship when something outside the line itself depends on it:
 
+- it is one of several lines between the same two elements and a `route` or a `connector`
+  refers to it (DiaDraw requires the name then);
 - you have routed it by hand, or expect to;
-- it is one of several lines between the same two elements and you may delete or reorder them;
 - you expect to reconnect it as the design changes, for example while migrating from one
   service to another;
 - a page, test or stylesheet refers to it through the exported SVG.
@@ -233,13 +255,10 @@ When you reconnect a line on the canvas:
 - **An unnamed line takes the id of its new endpoints**, `web->legacy` becomes `web->api`, and
   its `route web -> legacy …` is rewritten to `route web -> api …`, so the bend points stay with
   the line.
-- **Parallel lines are renumbered, and their routes follow them.** With two unnamed
-  `order -> billing` lines, reconnecting the first one to `ledger` turns the second from
-  `order->billing#2` into `order->billing`. The first line's route is rewritten to
-  `route order -> ledger` and the second line's from `route order -> billing #2` to
-  `route order -> billing`, so neither route ends up on the other line. The same happens the
-  other way: moving a line onto a pair that already has a later line between them makes that
-  later line `#2`.
+- **A routed line that gains a parallel line takes a name.** Moving a line onto the ends of a
+  line routed by its ends, as in `route order -> billing`, would leave that route naming neither
+  of them. The routed line is named instead, `charge = order -> billing "charge"`, and its route
+  is rewritten to `route charge`, so the route never ends up on the other line.
 - **The line stays selected**, under its new id.
 
 A route keeps its bend points when its line is reconnected. They were drawn for the old ends, so

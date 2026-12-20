@@ -18,6 +18,8 @@
 #include "drawio_test_helpers.hpp"
 #include "helpers.hpp"
 
+namespace drawio_aws_test {
+
 using namespace dd;
 using namespace dd::io;
 namespace aws = dd::io::drawio_aws;
@@ -460,3 +462,5 @@ TEST(DrawioAws, WritesTheKindWhenItsShapeIsAnotherKinds) {
   EXPECT_EQ(held->label, "Billing<br>Amazon Fancy");
   EXPECT_NE(held->style.find("strokeColor=#5A6C86;dashed=1;"), std::string::npos);
 }
+
+}  // namespace drawio_aws_test

@@ -11,6 +11,7 @@
 #include "diadraw/base/text.hpp"
 #include "diadraw/library/builtin.hpp"
 #include "plantuml.hpp"
+#include "scan.hpp"
 
 namespace dd::io::plantuml {
 
@@ -104,7 +105,7 @@ bool is_c4_include(std::string_view target) {
   return kStdlib.test(target) || kNamed.test(target);
 }
 
-std::vector<std::string> split_lines(std::string_view text) {
+std::vector<std::string> plantuml_lines(std::string_view text) {
   static const Regex kLines("\\r?\\n");
   return kLines.split(text);
 }
@@ -199,7 +200,7 @@ class Preprocessor {
   void run(std::string_view source) {
     std::vector<SourceLine> lines;
     int n = 0;
-    for (auto& text : split_lines(source)) lines.push_back({std::move(text), ++n});
+    for (auto& text : plantuml_lines(source)) lines.push_back({std::move(text), ++n});
     run_lines(lines, false);
   }
 
@@ -225,11 +226,7 @@ class Preprocessor {
 
   /// Evaluates a preprocessor expression (strings, numbers, variables, calls, operators).
   Value evaluate(const std::string& expr, int line) {
-    static const Regex kToken(
-        R"re("(?:[^"\\]|\\.)*"|'[^']*'|\d+(?:\.\d+)?|[$%]?[A-Za-z_][\w]*\s*\(|[$%]?[A-Za-z_][\w]*|==|!=|<=|>=|&&|\|\||[-+*/<>!(),?:])re",
-        "g");
-    std::vector<std::string> tokens;
-    for (const auto& m : kToken.match_all(expr)) tokens.push_back(m.str());
+    const std::vector<std::string> tokens = expression_tokens(expr);
     std::size_t pos = 0;
     auto peek = [&]() -> const std::string* { return pos < tokens.size() ? &tokens[pos] : nullptr; };
     auto is = [&](const char* t) { return pos < tokens.size() && tokens[pos] == t; };
@@ -446,24 +443,24 @@ class Preprocessor {
   std::string substitute(const std::string& text, int line) {
     std::string out = text;
     // User functions and builtins: $f(...) / %f(...) / f(...) when f is a known function.
-    static const Regex kCall(R"re(([$%][A-Za-z_]\w*|[A-Za-z_]\w*)\s*\()re", "g");
     for (int guard = 0; guard < 50; ++guard) {
       bool found = false;
       std::size_t from = 0;
-      while (auto match = kCall.exec(out, from)) {
-        from = match->end();
-        std::string name = match->str(1);
-        const Callable* fn = callables_.get(name);
-        bool known = name[0] == '%' || (fn && fn->function);
+      while (auto match = find_call(out, from)) {
+        from = match->end;
+        const std::string_view found_name = std::string_view(out).substr(match->index, match->name_end - match->index);
+        const Callable* fn = callables_.get(found_name);
+        bool known = found_name[0] == '%' || (fn && fn->function);
         if (!known) continue;
-        std::size_t open = match->end() - 1;
+        std::string name(found_name);
+        std::size_t open = match->end - 1;
         auto close = closing_paren(out, open);
         if (!close) continue;
         std::vector<std::string> args;
         for (const auto& a : split_args(std::string_view(out).substr(open + 1, *close - open - 1)))
           args.push_back(arg(a, line).str());
         std::string value = call(name, args, line).str();
-        out = out.substr(0, match->index()) + value + out.substr(*close + 1);
+        out = out.substr(0, match->index) + value + out.substr(*close + 1);
         found = true;
         break;
       }
@@ -534,6 +531,14 @@ class Preprocessor {
     for (const auto& [re, lib] : library_patterns("plantuml-include"))
       if (re.test(t)) {
         add_library(lib);
+        // PlantUML reads a file once, at its first include, however its name is written
+        // (`<aws/x/topic>`, `<aws/x/topic.puml>`); `!include_many` is taken as `!include`.
+        std::string file = t;
+        static constexpr std::string_view kPuml = ".puml";
+        const std::size_t end = file.ends_with('>') ? file.size() - 1 : file.size();
+        if (std::string_view(file).substr(0, end).ends_with(kPuml)) file.erase(end - kPuml.size(), kPuml.size());
+        if (std::ranges::find(result.library_includes, file, &SourceLine::text) == result.library_includes.end())
+          result.library_includes.push_back({std::move(file), line});
         return {};
       }
     static const Regex kStdlib("^<.*>$");
@@ -566,7 +571,7 @@ class Preprocessor {
     std::string key = t + "!" + sub.value_or("");
     if (included_.count(key)) return {};
     included_.insert(key);
-    std::vector<std::string> lines = split_lines(*text);
+    std::vector<std::string> lines = plantuml_lines(*text);
     if (sub) {
       Regex start_re("^\\s*!startsub\\s+" + *sub + "\\b");
       static const Regex kEnd("^\\s*!endsub\\b");
@@ -622,7 +627,6 @@ class Preprocessor {
     static const Regex kIncludeSub(R"re(^!includesub\s+(.+)!(\w+)\s*$)re");
     static const Regex kIgnored(R"re(^!(startsub|endsub|pragma|assert|log|dump_memory|option|exit)\b)re");
     static const Regex kTheme(R"re(^!theme\s+(.+)$)re");
-    static const Regex kProcedureCall(R"re(^\s*([$]?\w+)\s*\(([\s\S]*)\)\s*$)re");
 
     for (std::size_t i = 0; i < lines.size(); ++i) {
       const std::string& raw = lines[i].text;
@@ -752,11 +756,11 @@ class Preprocessor {
       if (!text.empty() && text[0] == '\'') continue;
       // A text line: substitute, then expand a procedure call.
       std::string out = substitute(raw, line);
-      if (auto c = kProcedureCall.exec(out)) {
-        const Callable* proc = callables_.get(c->view(1));
+      if (auto c = whole_call(out)) {
+        const Callable* proc = callables_.get(c->name);
         if (proc && !proc->function) {
           Callable copy = *proc;
-          invoke(copy, split_args(c->view(2)), line, false);
+          invoke(copy, split_args(c->args), line, false);
           continue;
         }
       }

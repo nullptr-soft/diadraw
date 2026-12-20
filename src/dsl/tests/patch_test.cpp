@@ -6,6 +6,8 @@
 #include "diadraw/dsl/print.hpp"
 #include "helpers.hpp"
 
+namespace patch_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -321,3 +323,5 @@ view all { include * }
   EXPECT_TRUE(r.model.scenarios.empty());
   EXPECT_TRUE(r.model.views.contains("all"));
 }
+
+}  // namespace patch_test

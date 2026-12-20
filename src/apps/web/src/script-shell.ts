@@ -12,6 +12,12 @@
  */
 import type { DiaDraw, ScriptModifiers, ScriptPoint, ScriptShell } from '@diadraw/wasm';
 import type { ReactiveElement } from 'lit';
+import type { DiagramCanvas } from './canvas';
+import {
+  completionStatus,
+  currentCompletions,
+  selectedCompletionIndex,
+} from '@codemirror/autocomplete';
 import { EditorView } from '@codemirror/view';
 import {
   actionId,
@@ -167,6 +173,16 @@ class WebScriptShell implements ScriptShell {
 
   endPoint(end: 'source' | 'target'): ScriptPoint | null {
     return this.#handle(end === 'source' ? SOURCE_END_ID : TARGET_END_ID);
+  }
+
+  stepPoint(line: number): ScriptPoint | null {
+    const p = (this.#canvas as DiagramCanvas).stepPoint(line);
+    return p ? this.toView(p.x, p.y) : null;
+  }
+
+  lifelinePoint(element: string, gap: number): ScriptPoint | null {
+    const p = (this.#canvas as DiagramCanvas).lifelinePoint(element, gap);
+    return p ? this.toView(p.x, p.y) : null;
   }
 
   resizePoints(): readonly ScriptPoint[] {
@@ -509,6 +525,55 @@ class WebScriptShell implements ScriptShell {
     return this.text() !== before;
   }
 
+  /** Types at the caret one key at a time, each its own transaction, as a person types. */
+  typeKeys(text: string): boolean {
+    const view = this.#editor;
+    if (!view) return false;
+    view.focus();
+    for (const key of text) {
+      const at = view.state.selection.main.head;
+      view.dispatch({
+        changes: { from: at, insert: key },
+        selection: { anchor: at + key.length },
+        userEvent: 'input.type',
+      });
+    }
+    flush();
+    return true;
+  }
+
+  /** A key pressed in the text, as the browser sends it. */
+  pressTextKey(key: string): boolean {
+    const keys: Record<string, KeyboardEventInit> = {
+      up: { key: 'ArrowUp', code: 'ArrowUp' },
+      down: { key: 'ArrowDown', code: 'ArrowDown' },
+      pageup: { key: 'PageUp', code: 'PageUp' },
+      pagedown: { key: 'PageDown', code: 'PageDown' },
+      enter: { key: 'Enter', code: 'Enter' },
+      tab: { key: 'Tab', code: 'Tab' },
+      escape: { key: 'Escape', code: 'Escape' },
+      complete: { key: ' ', code: 'Space', ctrlKey: true },
+    };
+    const init = keys[key];
+    const view = this.#editor;
+    if (!init || !view) return false;
+    view.focus();
+    view.contentDOM.dispatchEvent(
+      new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }),
+    );
+    flush();
+    return true;
+  }
+
+  completions() {
+    const view = this.#editor;
+    if (!view || completionStatus(view.state) !== 'active') return null;
+    return {
+      labels: currentCompletions(view.state).map((c) => c.label),
+      selected: selectedCompletionIndex(view.state) ?? 0,
+    };
+  }
+
   placeCaret(line: number, column: number): void {
     const view = this.#editor;
     if (!view) return;
@@ -732,7 +797,7 @@ class WebScriptShell implements ScriptShell {
 
   /**
    * The native status bar's line: the last message since the text last changed, else what the
-   * diagnostics say (`1 error(s), first on line …`), else nothing. The web app shows a message
+   * diagnostics say (`1 error, first on line …`), else nothing. The web app shows a message
    * for 2.5 s, and the diagnostics above the canvas.
    */
   status(): string {
@@ -797,6 +862,8 @@ export async function runScript(dd: DiaDraw, script: string): Promise<string> {
       flashed = '';
       run.step(line);
       await settle();
+      // The text's completion list opens a moment after typing stops, as CodeMirror waits for it.
+      if (command === 'keys' || command === 'text-key') await settle();
       // A change clears the message, as the native apps show the diagnostics again after one; a
       // message the step showed replaces it.
       if (flashed) shell.message = flashed;

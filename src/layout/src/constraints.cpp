@@ -16,9 +16,7 @@ namespace dd {
 
 namespace {
 
-constexpr double kGap = 40;  // between a pinned node and its reference, and pushed-apart nodes
-
-Point center(const Box& b) { return {b.x + b.width / 2, b.y + b.height / 2}; }
+constexpr double kPinGap = 40;  // between a pinned node and its reference, and pushed-apart nodes
 
 bool overlaps(const Box& a, const Box& b, double gap) {
   return a.x < b.x + b.width + gap && b.x < a.x + a.width + gap && a.y < b.y + b.height + gap &&
@@ -28,10 +26,10 @@ bool overlaps(const Box& a, const Box& b, double gap) {
 Box place_beside(Box el, const Box& ref, Placement placement) {
   Point c = center(ref);
   switch (placement) {
-    case Placement::Below: el.x = c.x - el.width / 2; el.y = ref.y + ref.height + kGap; break;
-    case Placement::Above: el.x = c.x - el.width / 2; el.y = ref.y - kGap - el.height; break;
-    case Placement::RightOf: el.x = ref.x + ref.width + kGap; el.y = c.y - el.height / 2; break;
-    case Placement::LeftOf: el.x = ref.x - kGap - el.width; el.y = c.y - el.height / 2; break;
+    case Placement::Below: el.x = c.x - el.width / 2; el.y = ref.y + ref.height + kPinGap; break;
+    case Placement::Above: el.x = c.x - el.width / 2; el.y = ref.y - kPinGap - el.height; break;
+    case Placement::RightOf: el.x = ref.x + ref.width + kPinGap; el.y = c.y - el.height / 2; break;
+    case Placement::LeftOf: el.x = ref.x - kPinGap - el.width; el.y = c.y - el.height / 2; break;
   }
   return el;
 }
@@ -39,10 +37,10 @@ Box place_beside(Box el, const Box& ref, Placement placement) {
 }  // namespace
 
 Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, const std::vector<LayoutHint>& hints) {
-  const Direction direction = graph.options.direction;
+  const FlowDirections flow(graph, hints);
   std::vector<const LayoutHint*> unmet;
   for (const auto& h : hints)
-    if (!hint_satisfied(h, geometry.nodes, direction)) unmet.push_back(&h);
+    if (!hint_satisfied(h, geometry.nodes, flow)) unmet.push_back(&h);
   if (unmet.empty()) return geometry;
 
   Geometry out = geometry;
@@ -85,7 +83,6 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
     }
   };
 
-  const bool across_x = direction == Direction::Down || direction == Direction::Up;
   for (const LayoutHint* hint : unmet) {
     if (const auto* h = std::get_if<PinAtHint>(hint)) {
       if (const Box* b = nodes.find(h->element)) move_to(h->element, Box{h->x, h->y, b->width, b->height});
@@ -117,7 +114,18 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
       std::vector<Box> boxes;
       for (const auto& id : order->elements)
         if (const Box* b = nodes.find(id)) boxes.push_back(*b);
-      if (boxes.size() != order->elements.size()) continue;
+      if (boxes.size() != order->elements.size() || boxes.empty()) continue;
+      // Across the flow of the level each pair is placed in. Pairs in levels that flow different
+      // ways have no one axis to share slots on, so such an order stays reported.
+      const Direction direction =
+          order->elements.size() > 1 ? flow.between(order->elements[0], order->elements[1]) : flow.around(order->elements[0]);
+      bool one_axis = true;
+      for (std::size_t i = 1; i < order->elements.size() && one_axis; ++i) {
+        const Direction d = flow.between(order->elements[i - 1], order->elements[i]);
+        one_axis = (d == Direction::Down || d == Direction::Up) == (direction == Direction::Down || direction == Direction::Up);
+      }
+      if (!one_axis) continue;
+      const bool across_x = direction == Direction::Down || direction == Direction::Up;
       std::vector<double> slots;
       for (const auto& b : boxes) slots.push_back(across_x ? center(b).x : center(b).y);
       std::stable_sort(slots.begin(), slots.end());
@@ -145,16 +153,19 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
       for (const auto& b : leaves) {
         if (a == b) continue;
         Box A = *nodes.find(a), B = *nodes.find(b);
-        if (!overlaps(A, B, kGap / 4)) continue;
+        if (!overlaps(A, B, kPinGap / 4)) continue;
         // Move whichever node is not pinned; prefer moving the one that was not dragged.
         const std::string& victim = fixed.count(b) && !fixed.count(a) ? a : b;
         const Box& other = victim == a ? B : A;
         Box v = *nodes.find(victim);
+        // Across the flow of the level the node sits in.
+        const Direction direction = flow.around(victim);
+        const bool across_x = direction == Direction::Down || direction == Direction::Up;
         double vc = across_x ? center(v).x : center(v).y;
         double oc = across_x ? center(other).x : center(other).y;
         double v_pos = across_x ? v.x : v.y;
-        double shift = vc >= oc ? (across_x ? other.x + other.width : other.y + other.height) + kGap / 2 - v_pos
-                                : (across_x ? other.x - v.width : other.y - v.height) - kGap / 2 - v_pos;
+        double shift = vc >= oc ? (across_x ? other.x + other.width : other.y + other.height) + kPinGap / 2 - v_pos
+                                : (across_x ? other.x - v.width : other.y - v.height) - kPinGap / 2 - v_pos;
         if (across_x)
           v.x += shift;
         else
@@ -236,7 +247,7 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
     }
   out.ignored_hints.clear();
   for (const auto& h : hints)
-    if (!hint_satisfied(h, nodes, direction)) out.ignored_hints.push_back(h);
+    if (!hint_satisfied(h, nodes, flow)) out.ignored_hints.push_back(h);
   return out;
 }
 

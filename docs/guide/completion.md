@@ -1,0 +1,60 @@
+# Completing as you type
+
+The text pane offers what fits where the caret is, as you type: the statements a block takes, an
+element's clauses, the kinds an element can be, the names of the elements you can reach from
+there, a style key's values, the libraries a `use` can name, and more. Every app does the same, as
+the list comes from one engine in DiaDraw's core: the macOS, Linux and Windows apps, the web app,
+the Confluence macro's editor and, through the language server, VS Code. The design is in
+[one completion engine for every editor](../decisions/one-completion-engine-for-every-editor.md).
+
+## When the list opens
+
+The list opens by itself, under the word being typed, when something fits there:
+
+- after `:`, `.`, `=`, `[`, `"` or a space, where a new part of a statement starts (a library's
+  kinds after `uml:`, an element's members after `shop.`, a kind after `=`, a line's kind after
+  `-[`, a library after `use "`, the next clause after a space);
+- at the first letter of a word.
+
+Ctrl+Space opens it wherever the caret is (⌥Esc on macOS, the system's Complete; the web app
+takes both on a Mac). Typing on filters it, best first; it closes when the caret leaves the word,
+at a line break, or when nothing fits any more.
+
+| Key                      | What it does                                    |
+| ------------------------ | ----------------------------------------------- |
+| ↑ and ↓                  | Select the item above or below (round the list) |
+| Page Up and Page Down    | Move the selection a page                       |
+| Enter or Tab, or a click | Write the selected item over the word           |
+| Esc                      | Close the list                                  |
+
+An item replaces the whole word the caret is in, also the part after the caret. A library's
+fragment writes its fields, and the first one is selected for you to type over.
+
+## What it offers where
+
+- **At the start of a statement**: the statements the block takes (`model`, `view`, `style`, …
+  at the top; `include`, `layout`, `notation`, … in a view), and the names of the elements a
+  statement in a model can start with.
+- **After `=`**: the kinds an element can be declared as, your own and those of the libraries the
+  document uses (`uml:class`, `aws:lambda`), each with what it is drawn as.
+- **After a declaration's kind**: the clauses not written yet (`description`, `tag`, `in`, …).
+- **After an arrow**: the elements a line can reach, by the shortest name that reaches them from
+  where the line is.
+- **In a view**: the elements and kinds `include` and `exclude` take, the layouts and their
+  options, the themes and the notations.
+- **In a style block**: the keys the block styles (`side` only where ports are styled) and, after a
+  key, its values (`shape` lists the shapes, `endArrow` the line ends). A style block's selector
+  takes kinds, elements, tags and named lines; a named line's rule takes a line's keys.
+- **In a scenario**: the step words, the frames, the participants after `activate`,
+  `deactivate`, `destroy`, an arrow, `new`, `over` and `left of` or `right of`, with `lost` and
+  `found` where a message's end may be one; after `new`, only the participants that have not
+  taken part yet.
+- **In `use "…"`**: the libraries there are, with their latest major version; picking one writes
+  the alias DiaDraw gives it too (`use "flowchart@^1" as fc`), unless the line has an `as` or the
+  document already writes the library's kinds under its own name.
+- **In `tag "…"`**: the tags the document uses.
+
+The list follows the language's rules: it leaves out what the text would refuse or warn about,
+such as a look on a declaration, a removed spelling, a relationship kind after `=`, or a
+participant that `new` cannot create. A few rules that hang on the order of a scenario's steps
+are left to the diagnostics, such as naming a participant destroyed above.

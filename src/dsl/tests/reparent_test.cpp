@@ -11,6 +11,8 @@
 #include "diadraw/model/json.hpp"
 #include "helpers.hpp"
 
+namespace reparent_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -523,3 +525,5 @@ view v {
 }
 
 }  // namespace
+
+}  // namespace reparent_test

@@ -8,6 +8,8 @@
 #include "diadraw/dsl/parse.hpp"
 #include "host/document.hpp"
 
+namespace styles_test {
+
 using namespace dd;
 using namespace dd::host;
 
@@ -237,3 +239,5 @@ TEST(DocumentFields, PickOrClearTheViewsNotation) {
   ASSERT_FALSE(dotted.ok());
   EXPECT_EQ(dotted.error().message, "A theme is a word, or a library's alias:name, such as acme:corporate");
 }
+
+}  // namespace styles_test

@@ -1,4 +1,5 @@
-// The web app's Content Security Policy (vite.config.ts puts it in index.html). It is the second
+// The web app's Content Security Policy (vite.config.ts puts it in index.html; the desktop app's
+// src-tauri/tauri.conf.json carries the same text, which csp.test.ts checks). It is the second
 // line of defence against markup a document smuggles into the page: the core escapes what it
 // writes into SVG, and this policy keeps any script that slips through from running or loading.
 //

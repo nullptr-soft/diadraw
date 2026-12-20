@@ -18,6 +18,8 @@
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
+namespace aws_kinds_test {
+
 using namespace dd;
 
 namespace {
@@ -338,3 +340,5 @@ view v {
   const std::string eu = test::item_svg(test::render_with_libraries(r.model, "v"), "dd-node", "eu");
   EXPECT_FALSE(test::contains(eu, "viewBox=\"0 0 40 40\"")) << eu;
 }
+
+}  // namespace aws_kinds_test

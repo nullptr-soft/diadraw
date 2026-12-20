@@ -26,6 +26,9 @@ class CanvasView {
   void clear();
   void set_zoom(double zoom);
   [[nodiscard]] double zoom() const { return canvas_.zoom(); }
+  /// View › Zoom to Fit: zooms so that the whole drawing shows in the scroll viewer, and scrolls to
+  /// its top left.
+  void zoom_to_fit();
   void redraw() { control_.Invalidate(); }
   /// Takes the keyboard focus, as a click on the canvas does.
   void focus() { control_.Focus(winrt::Microsoft::UI::Xaml::FocusState::Programmatic); }

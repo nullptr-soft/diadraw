@@ -225,7 +225,7 @@ char* dd_import_json(const char* data, const char* file, const char* format, int
     std::optional<dd::io::Format> fmt = format ? dd::host::format_named(format) : dd::io::detect_format(name, data);
     if (!fmt) {
       set_error(error, format ? std::string("unknown format \"") + format +
-                                    "\" (mermaid, plantuml, structurizr, drawio, bpmn)"
+                                    "\" (mermaid, plantuml, structurizr, drawio, bpmn, dmn, cmmn)"
                               : "cannot tell the format of \"" + name + "\"; pass a format");
       return nullptr;
     }

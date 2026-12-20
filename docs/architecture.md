@@ -168,7 +168,8 @@ built-in libraries and the ones the app loads with `addLibrary`.
 
 ## Integrations
 
-- **Importers** (`dd::io`): Mermaid flowcharts, PlantUML (structural, sequence, activity, C4 and
+- **Importers** (`dd::io`): Mermaid (flowchart, sequence, class, state, ER, C4, mindmap,
+  requirement and architecture diagrams), PlantUML (structural, sequence, activity, C4 and
   more), Structurizr DSL and JSON workspaces, draw.io files (`.drawio`, `.xml`, `.drawio.svg`,
   `.drawio.png`; pages keep their geometry as fixed-layout views) and BPMN become models through
   the same operations, then `print` turns them into `.draw` text. Each import returns a report of

@@ -9,6 +9,8 @@
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/model/json.hpp"
 
+namespace relationship_update_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -23,12 +25,12 @@ const std::string kSource = R"(model {
   }
   customer -> shop.web
   calls = customer -> shop.web "browses" style "stroke=#f00" prop "drawio.id" "7"
-  customer -> shop.web "pays"
+  pays = customer -> shop.web "pays"
 }
 
 view main {
   include *
-  route customer -> shop.web #3 via 10, 20
+  route pays via 10, 20
   route calls via 30, 40
 }
 )";
@@ -170,8 +172,7 @@ TEST(RenameRelationships, RenamesAndMovesRoutesKeepingTheOrder) {
   auto applied = apply_operation(model, op::RenameRelationships{{{"calls", "browse"}}});
   ASSERT_TRUE(applied.ok());
   auto keys = applied->model.relationships.keys();
-  EXPECT_EQ(keys, (std::vector<std::string>{"shop.web->shop.db", "customer->shop.web", "browse",
-                                            "customer->shop.web#2"}));
+  EXPECT_EQ(keys, (std::vector<std::string>{"shop.web->shop.db", "customer->shop.web", "browse", "pays"}));
   const auto& hints = applied->model.views.find("main")->hints;
   EXPECT_EQ(std::get<RouteHint>(hints[1]).relationship, "browse");
   auto undone = apply_operation(applied->model, applied->inverse);
@@ -180,8 +181,8 @@ TEST(RenameRelationships, RenamesAndMovesRoutesKeepingTheOrder) {
   EXPECT_EQ(undone->model.relationships.keys(), model.relationships.keys());
 
   // Swaps go together; collisions and unknown ids are refused.
-  EXPECT_TRUE(apply_operation(model, op::RenameRelationships{{{"customer->shop.web", "customer->shop.web#2"},
-                                                               {"customer->shop.web#2", "customer->shop.web"}}})
+  EXPECT_TRUE(apply_operation(model, op::RenameRelationships{{{"customer->shop.web", "pays"},
+                                                               {"pays", "customer->shop.web"}}})
                   .ok());
   EXPECT_FALSE(apply_operation(model, op::RenameRelationships{{{"calls", "customer->shop.web"}}}).ok());
   EXPECT_FALSE(apply_operation(model, op::RenameRelationships{{{"nothing", "x"}}}).ok());
@@ -198,36 +199,47 @@ TEST(RenameRelationships, RoundTripsThroughJson) {
 }
 
 TEST(InspectRelationship, NamesALineAndItsRouteFollows) {
-  // Naming the second of the unnamed `customer -> shop.web` lines: the third keeps its id.
   RelationshipId renamed;
-  auto u = inspect(relationship(kSource, "customer->shop.web#2"), "pays", kSource, &renamed);
-  EXPECT_EQ(renamed, "pays");
+  auto u = inspect(relationship(kSource, "pays"), "payment", kSource, &renamed);
+  EXPECT_EQ(renamed, "payment");
   EXPECT_TRUE(u.minimal);
-  EXPECT_EQ(line_of(u.source, "\"pays\""), R"(  pays = customer -> shop.web "pays")");
-  EXPECT_EQ(line_of(u.source, "via 10"), R"(  route pays via 10, 20)");
+  EXPECT_EQ(line_of(u.source, "\"pays\""), R"(  payment = customer -> shop.web "pays")");
+  EXPECT_EQ(line_of(u.source, "via 10"), R"(  route payment via 10, 20)");
   EXPECT_TRUE(u.result.model.relationships.contains("customer->shop.web"));
 }
 
-TEST(InspectRelationship, NamingTheFirstOfParallelLinesRenumbersTheRest) {
-  // `customer -> shop.web` is `customer->shop.web`; the line with "pays" is `#2`, routed.
+TEST(InspectRelationship, NamesTheUnnamedOfParallelLines) {
   auto u = inspect(relationship(kSource, "customer->shop.web"), "visits");
   EXPECT_TRUE(u.minimal);
   EXPECT_EQ(line_of(u.source, "visits"), R"(  visits = customer -> shop.web)");
-  // "pays" is now the first unnamed line between them, and its route says so.
-  EXPECT_EQ(line_of(u.source, "via 10"), R"(  route customer -> shop.web #3 via 10, 20)");
-  EXPECT_EQ(u.result.model.relationships.find("customer->shop.web")->label, "pays");
+  EXPECT_EQ(line_of(u.source, "via 10"), R"(  route pays via 10, 20)");
   EXPECT_TRUE(u.result.diagnostics.empty());
 }
 
 TEST(InspectRelationship, ClearingANameDerivesTheIdAgain) {
-  auto u = inspect(relationship(kSource, "calls"), std::nullopt);
+  const std::string source = R"(model {
+  a = process
+  b = process
+  writes = a -> b "writes"
+}
+view main {
+  route writes via 30, 40
+}
+)";
+  auto u = inspect(relationship(source, "writes"), std::nullopt, source);
   EXPECT_TRUE(u.minimal);
-  EXPECT_EQ(line_of(u.source, "browses"), R"(  customer -> shop.web "browses" style "stroke=#f00" prop "drawio.id" "7")");
-  // It becomes `#2`, which pushes "pays" to `#3`; both routes follow.
-  EXPECT_EQ(line_of(u.source, "via 30"), R"(  route customer -> shop.web #2 via 30, 40)");
-  EXPECT_EQ(line_of(u.source, "via 10"), R"(  route customer -> shop.web #3 via 10, 20)");
-  EXPECT_EQ(u.result.model.relationships.find("customer->shop.web#3")->label, "pays");
+  EXPECT_EQ(line_of(u.source, "\"writes\""), R"(  a -> b "writes")");
+  EXPECT_EQ(line_of(u.source, "via 30"), R"(  route a -> b via 30, 40)");
   EXPECT_TRUE(u.result.diagnostics.empty());
+}
+
+TEST(InspectRelationship, ARoutedLineAmongOthersKeepsItsName) {
+  // Without its name, `route calls` could only say `customer -> shop.web`, which three lines join.
+  Model model = parse(kSource).model;
+  auto cleared = editor::update_relationship_operation(model, *model.relationships.find("calls"), std::nullopt);
+  ASSERT_FALSE(cleared.ok());
+  EXPECT_EQ(cleared.error().message,
+            "View \"main\" routes or connects this line, and other lines join its ends, so it keeps a name");
 }
 
 TEST(InspectRelationship, RenamesAndEditsInOneGo) {
@@ -270,3 +282,5 @@ TEST(InspectRelationship, SessionWritesTheRenameAsTextEdits) {
   std::string undone = apply_edits(kSource, (*changed)->edits);
   EXPECT_EQ(undone, session.source());
 }
+
+}  // namespace relationship_update_test

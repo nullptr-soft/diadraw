@@ -217,7 +217,9 @@ export type LayoutHint =
    * `connector "A" a -> b`: the line drawn as a pair of connectors labelled A, or as an off-page
    * connector when one end is left out of the view.
    */
-  | { readonly kind: 'connector'; readonly relationship: RelationshipId; readonly label: string };
+  | { readonly kind: 'connector'; readonly relationship: RelationshipId; readonly label: string }
+  /** `layout of a direction D`: the container's children flow this way in a layered view. */
+  | { readonly kind: 'direction'; readonly element: ElementId; readonly direction: Direction };
 
 export type MessageStyle = 'sync' | 'async' | 'reply';
 export type FrameKind =
@@ -323,7 +325,10 @@ export interface View {
   readonly exclude: readonly Selector[];
   readonly layout: LayoutOptions;
   readonly hints: readonly LayoutHint[];
-  /** `view … of login`: the scenario the view draws. Its participants are shown with the included elements. */
+  /**
+   * `view … of login`: the scenario the view draws. It shows what `include` picks, or, with
+   * `include` empty, every participant its steps name; `order` hints order the lifelines.
+   */
   readonly scenario?: ScenarioId;
   /** Number the messages of a scenario's view. */
   readonly autonumber?: boolean;

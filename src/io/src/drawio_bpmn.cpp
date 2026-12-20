@@ -314,7 +314,7 @@ Choreography choreography(const Values& container, const Values& task, const std
 
 Line line_kind(const Values& style, std::string_view label, std::string_view source, std::string_view target) {
   Line line;
-  if (shape_of(style) == "link") {
+  if (drawio::is_double_line(style)) {
     line.kind = "conversationlink";
     return line;
   }

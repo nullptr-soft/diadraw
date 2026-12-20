@@ -3,9 +3,15 @@
  * button: the DiaDraw text beside a live preview, pickers for the view and the theme, and import
  * from Mermaid, PlantUML and the other formats the core reads. Save stores the text with the
  * macro (`view.submit`); Cancel leaves the macro as it was.
+ *
+ * The text pane is the web app's (`<dd-text>`), so it edits as the web app does: syntax colours,
+ * line numbers, the core's diagnostics in the text, folding, completion as you type, Find and
+ * Format with its indent and wrap settings.
  */
 import { view } from '@forge/bridge';
-import { loadDiaDraw, type DiaDraw } from '@diadraw/wasm';
+import { loadDiaDraw, type DiaDraw, type Session } from '@diadraw/wasm';
+import type { TextPane } from '@diadraw/web/text-pane';
+import '@diadraw/web/text-pane';
 import {
   IMPORT_FORMATS,
   STARTER_SOURCE,
@@ -22,7 +28,7 @@ function element<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
 }
 
-const text = element<HTMLTextAreaElement>('source');
+const text = element<TextPane>('source');
 const preview = element<HTMLDivElement>('preview');
 const problems = element<HTMLUListElement>('problems');
 const viewPicker = element<HTMLSelectElement>('view');
@@ -56,7 +62,7 @@ function setOptions(select: HTMLSelectElement, values: readonly string[], select
 }
 
 function config(): MacroConfig {
-  return { source: text.value, ...(chosenView && { view: chosenView }) };
+  return { source: text.text, ...(chosenView && { view: chosenView }) };
 }
 
 function redraw(dd: DiaDraw): void {
@@ -81,8 +87,8 @@ function redraw(dd: DiaDraw): void {
       li.className = d.severity;
       li.textContent = `${d.line}:${d.column}: ${d.message}`;
       li.addEventListener('click', () => {
+        text.select(d.from, d.to);
         text.focus();
-        text.setSelectionRange(d.from, d.to);
       });
       return li;
     }),
@@ -97,21 +103,67 @@ function redraw(dd: DiaDraw): void {
 
 /** Replaces the whole text as one undoable edit, so Ctrl+Z brings the old text back. */
 function replaceText(source: string): void {
+  text.replace(source);
+  text.select(0, 0);
   text.focus();
-  text.select();
-  if (!document.execCommand('insertText', false, source)) text.value = source;
-  text.setSelectionRange(0, 0);
-  text.scrollTop = 0;
+}
+
+/**
+ * Wires the text pane to the core: Format, folding, diagnostics, and completion through a session
+ * that follows the text (it knows the libraries a `use` names, as the web app's does).
+ */
+function connectText(dd: DiaDraw, session: Session): void {
+  let synced = '';
+  const sync = (source: string) => {
+    if (source === synced) return;
+    synced = source;
+    session.setSource(source);
+  };
+  text.formatter = (source, options) => dd.formatSource(source, options);
+  text.folds = (source) => dd.foldRanges(source);
+  text.diagnostics = (source) => {
+    sync(source);
+    return dd.parse(source).diagnostics;
+  };
+  // The pane reports a change before its completion hears of the key, as in the web app, so the
+  // session completes in the text as typed.
+  text.addEventListener('dd-change', (event) =>
+    sync((event as CustomEvent<{ text: string }>).detail.text),
+  );
+  text.completion = () => ({
+    typed: (inserted, caret) => session.completionTyped(inserted, caret),
+    invoke: (caret) => session.completionInvoke(caret),
+    caret: (caret) => session.completionCaret(caret),
+    close: () => session.completionClose(),
+    list: () => session.completionList(),
+  });
+}
+
+/**
+ * Draws the text pane dark while the page is: view.theme.enable() marks the frame's root with
+ * Atlassian's `data-color-mode`, and changes it when the reader switches themes.
+ */
+function followColourMode(): void {
+  const root = document.documentElement;
+  const follow = () => {
+    text.dark = root.getAttribute('data-color-mode') === 'dark';
+  };
+  follow();
+  new MutationObserver(follow).observe(root, { attributeFilter: ['data-color-mode'] });
 }
 
 async function main(): Promise<void> {
   await view.theme.enable().catch(() => undefined);
   const context = await view.getContext();
   const saved = readConfig(context.extension?.config);
-  text.value = saved.source || STARTER_SOURCE;
+  const initial = saved.source || STARTER_SOURCE;
   chosenView = saved.view;
 
   const dd = await loadDiaDraw();
+  const session = dd.createSession(initial);
+  connectText(dd, session);
+  followColourMode();
+  text.load(initial);
   let pending: ReturnType<typeof setTimeout> | undefined;
   const schedule = () => {
     clearTimeout(pending);
@@ -121,18 +173,9 @@ async function main(): Promise<void> {
   document.body.classList.remove('loading');
   text.focus();
 
-  text.addEventListener('input', schedule);
+  text.addEventListener('dd-change', schedule);
   text.addEventListener('keydown', (event) => {
-    if (
-      event.key === 'Tab' &&
-      !event.shiftKey &&
-      !event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey
-    ) {
-      event.preventDefault();
-      document.execCommand('insertText', false, '  ');
-    } else if (event.key === 's' && (event.ctrlKey || event.metaKey)) {
+    if (event.key === 's' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       saveButton.click();
     }
@@ -143,7 +186,7 @@ async function main(): Promise<void> {
   });
   themePicker.addEventListener('change', () => {
     try {
-      replaceText(withTheme(dd, text.value, chosenView ?? viewPicker.value, themePicker.value));
+      replaceText(withTheme(dd, text.text, chosenView ?? viewPicker.value, themePicker.value));
     } catch (error) {
       status.textContent = `Could not set the theme: ${String(error)}`;
     }
