@@ -1,6 +1,6 @@
 /**
  * Help's pages on the website: Concepts, the tutorial, the language reference, the user guide and
- * the libraries. The Help tab's buttons open them in a new tab. The native apps list the same
+ * the libraries. The Help menu's items open them in a new tab. The native apps list the same
  * pages in their Help menus from src/host/include/host/help_pages.hpp; the tests check that the
  * two lists agree.
  */
@@ -12,7 +12,7 @@ export type HelpPageId = 'concepts' | 'tutorial' | 'language' | 'guide' | 'libra
 
 export interface HelpPage {
   readonly id: HelpPageId;
-  /** The ribbon button's label: `Language`. */
+  /** The menu item's label: `Language`. */
   readonly label: string;
   /** Where the page is, under the website's address: `reference/dsl/`. */
   readonly path: string;

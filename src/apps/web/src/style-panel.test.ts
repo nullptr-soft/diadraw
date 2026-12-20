@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DocumentFields } from './style-fields';
-import type { StylePanel } from './style-panel';
+import { layoutSummary, type StylePanel } from './style-panel';
 import './style-panel';
 
 const FIELDS: DocumentFields = {
@@ -68,5 +68,39 @@ describe('<dd-style-panel>', () => {
     expect(
       el.querySelector<HTMLElement & { selectors: string[] }>('dd-style-blocks')!.selectors,
     ).toEqual(['container']);
+  });
+
+  it('shows the view in sections, and renames it when another name is committed', async () => {
+    const el = document.createElement('dd-style-panel') as StylePanel;
+    const renames: string[] = [];
+    el.addEventListener('dd-rename-view', (e) =>
+      renames.push((e as CustomEvent<{ to: string }>).detail.to),
+    );
+    document.body.append(el);
+    el.view = { id: 'overview', layout: 'layered', direction: 'right' };
+    el.fields = FIELDS;
+    await el.updateComplete;
+    expect([...el.querySelectorAll('.panel-section > summary')].map((s) => s.textContent)).toEqual([
+      'View',
+      'Appearance',
+      'Styles',
+      'Advanced',
+    ]);
+    expect(el.querySelector('.view-layout')!.textContent).toBe('Layered, left to right');
+    const name = el.querySelector<HTMLInputElement>('[data-view-name]')!;
+    name.dispatchEvent(new Event('change', { bubbles: true }));
+    name.value = ' checkout ';
+    name.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(renames).toEqual(['checkout']);
+  });
+});
+
+describe('layoutSummary', () => {
+  it('names the layout, and the direction of a layered one', () => {
+    expect(layoutSummary({ id: 'v', layout: 'layered', direction: 'down' })).toBe(
+      'Layered, top to bottom',
+    );
+    expect(layoutSummary({ id: 'v', layout: 'fixed', direction: 'down' })).toBe('Fixed');
+    expect(layoutSummary({ id: 'v', layout: '', direction: 'down' })).toBe('Automatic');
   });
 });

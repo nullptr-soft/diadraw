@@ -49,7 +49,7 @@ on the edge of `api`. A style block puts it on a side: `style api.http { side no
 [Ports](../dsl.md#ports)).
 
 To add a port from the canvas, select the element and choose **Edit > Add Port** (in the web app,
-**Port on selected** in the **Selection** group of the ribbon's **Edit** tab). The new port is
+**Edit ▸ Add port**, or **Add port** in the toolbar while one element is selected). The new port is
 written in the element's body (`port1 = port "New port"`) and selected, so the inspector can rename
 it. A port holds nothing, so a port cannot get one of its own. A port's style editor has a **Side**: the side of its owner
 it sits on, or **From its line** to let its first line decide (the west side when it has none).
@@ -105,7 +105,7 @@ follows it.
 A long line, or one that crosses the whole diagram, can be drawn as a pair of small labelled
 circles instead: one at the source with a short line into it, one at the target with a short
 line out of it. Select the line and choose **Edit > Draw as Connectors…** (in the web app,
-**Connectors…** on the ribbon's **Edit** tab). Type the label the two circles share, such as `A`; the dialog suggests
+**Edit ▸ Connectors…**, or **Connectors…** in the toolbar while a line is selected). Type the label the two circles share, such as `A`; the dialog suggests
 one that no other connector in the view has. The view gets `connector "A" a -> b`, and any
 `route` the line had there goes, since connectors have no bend points. Choosing it again changes
 the label. **Edit > Draw as Line** (in the web app, an empty label) draws it as one line again.

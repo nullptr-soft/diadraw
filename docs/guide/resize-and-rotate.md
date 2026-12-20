@@ -36,8 +36,9 @@ rarely keep a ratio).
 
 To undo a resize and give a box back the size its label and shape need, **double-click one of its
 corner handles**, or choose **Size to Fit Content**: in the Edit menu on the Mac (⌥⌘=) and in
-Windows, and in the main menu of the Linux app (Ctrl+Alt+=). In the web app it is **Fit** on
-the ribbon's **Edit** tab (⌥⌘= on the Mac, Ctrl+Alt+= elsewhere). The command works on every
+Windows, and in the main menu of the Linux app (Ctrl+Alt+=). In the web app it is **Edit ▸ Fit
+to content**, or **Fit to content** in the toolbar while elements are selected (⌥⌘= on the Mac,
+Ctrl+Alt+= elsewhere). The command works on every
 selected box at once and is one step to undo.
 
 Fitting takes the size out of the text rather than writing a new one, so the box follows its

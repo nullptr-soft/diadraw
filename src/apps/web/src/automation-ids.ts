@@ -64,5 +64,5 @@ export const itemId = (key: string): string => `item.${key}`;
 export const cornerId = (key: string): string => `corner.${key}`;
 /** A command's button or menu item, by the command: action.undo, action.format. */
 export const actionId = (key: string): string => `action.${key}`;
-/** A tab of the web app's ribbon, by its name: tab.file, tab.view. */
+/** A menu of the web app's menu bar, by its name: tab.file, tab.view. */
 export const tabId = (key: string): string => `tab.${key}`;

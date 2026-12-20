@@ -1,4 +1,4 @@
-import { isolateHistory, redo, undo } from '@codemirror/commands';
+import { isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
@@ -17,6 +17,22 @@ import {
 import { actionId, INDENT_SIZE_ID, TEXT_PANE_ID, WRAP_PROPERTIES_ID } from './automation-ids';
 import { completion, type CompletionDriver } from './completion';
 import { diadraw } from './language';
+import { changedRanges, type Range, setFlash, setLinked, sourceMarks } from './source-marks';
+
+/**
+ * The selection, distinct from the other places its word appears: the selection (a declaration
+ * the canvas picked, say) is a solid tint with the accent's outline, and the other occurrences
+ * that CodeMirror marks only a faint tint without one.
+ */
+const MARKS: Extension = EditorView.theme({
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground':
+    { backgroundColor: 'color-mix(in srgb, var(--accent, #2563eb) 22%, transparent)' },
+  '.cm-selectionMatch': {
+    backgroundColor: 'color-mix(in srgb, var(--accent, #2563eb) 7%, transparent)',
+    borderBottom: '1px dotted color-mix(in srgb, var(--accent, #2563eb) 45%, transparent)',
+  },
+  '.cm-selectionMatch-main': { backgroundColor: 'transparent', borderBottom: 'none' },
+});
 
 /**
  * Dark colours for the text pane, for hosts with a dark page (Confluence's dark theme). The
@@ -65,22 +81,80 @@ const DARK: Extension = [
   ),
 ];
 
-/** The pane's own styles: its bar, and the editor filling the rest. */
+/**
+ * The pane's own styles: its heading with the settings menu, the editor filling the middle, the
+ * status line under it, and the editor's context menu. The colours are the page's (`--fg`,
+ * `--panel`…), which reach into the shadow root, with the light ones as fallbacks.
+ */
 const PANE_CSS = `
-  :host { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  :host { display: flex; flex-direction: column; min-height: 0; overflow: hidden; position: relative; }
   .bar {
-    display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem;
-    padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--border, #e2e8f0);
-    background: var(--panel, #f8fafc); color: var(--muted, #64748b); font-size: 0.8rem;
+    display: flex; align-items: center; gap: 0.4rem; min-height: 2.6rem; box-sizing: border-box;
+    padding: 0 0.5rem 0 0.9rem; border-bottom: 1px solid var(--border, #e2e8f0);
+    background: var(--bg, #fff); color: var(--fg, #0f172a); user-select: none;
   }
-  .bar button, .bar select {
-    font: inherit; padding: 0.15rem 0.5rem; border: 1px solid var(--border, #e2e8f0);
-    border-radius: 6px; background: var(--bg, #fff); color: var(--fg, #0f172a);
+  .bar h2 { flex: 1; margin: 0; font-size: 0.95rem; font-weight: 600; }
+  .bar .more {
+    display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border: 1px solid transparent;
+    border-radius: 6px; background: transparent; color: var(--fg, #0f172a); cursor: pointer;
   }
-  .bar button:hover { background: var(--panel, #f8fafc); }
+  .bar .more:hover, .bar .more[aria-expanded='true'] {
+    background: color-mix(in srgb, var(--accent, #2563eb) 10%, var(--bg, #fff));
+    border-color: color-mix(in srgb, var(--accent, #2563eb) 30%, var(--bg, #fff));
+    color: var(--accent, #2563eb);
+  }
+  svg.icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5;
+    stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .menu {
+    position: absolute; z-index: 20; display: flex; flex-direction: column; min-width: 15rem;
+    padding: 0.3rem; background: var(--bg, #fff); border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px; box-shadow: 0 8px 24px rgb(15 23 42 / 0.16); font-size: 0.875rem;
+    color: var(--fg, #0f172a); user-select: none;
+  }
+  .menu[hidden] { display: none; }
+  .menu button, .menu label {
+    display: flex; align-items: center; gap: 0.5rem; width: 100%; box-sizing: border-box;
+    padding: 0.35rem 0.6rem; border: none; border-radius: 5px; background: transparent;
+    color: inherit; font: inherit; text-align: left; white-space: nowrap; cursor: pointer;
+  }
+  .menu button:hover:not(:disabled), .menu button:focus-visible, .menu label:hover {
+    background: var(--panel, #f8fafc); outline: none;
+  }
+  .menu button:disabled { opacity: 0.45; cursor: default; }
+  .menu .text { flex: 1; }
+  .menu .key { margin-left: 1.5rem; color: var(--muted, #64748b); font-size: 0.8rem; }
+  .menu .glyph { width: 1.1rem; text-align: center; font-family: ui-monospace, monospace; color: var(--muted, #64748b); }
+  .menu select {
+    font: inherit; font-size: 0.8rem; padding: 0.1rem 0.3rem; border: 1px solid var(--border, #e2e8f0);
+    border-radius: 5px; background: var(--bg, #fff); color: var(--fg, #0f172a);
+  }
+  .menu hr { width: 100%; margin: 0.25rem 0; border: none; border-top: 1px solid var(--border, #e2e8f0); }
   .host { flex: 1; min-height: 0; }
   .cm-editor { height: 100%; font-size: 13px; }
+  .status {
+    display: flex; align-items: center; gap: 1rem; min-height: 1.6rem; padding: 0 0.9rem;
+    border-top: 1px solid var(--border, #e2e8f0); background: var(--panel, #f8fafc);
+    color: var(--muted, #64748b); font-size: 0.75rem; font-variant-numeric: tabular-nums; user-select: none;
+  }
+  .status .problems { margin-left: auto; border: none; background: transparent; padding: 0; font: inherit; color: inherit; cursor: default; }
+  .status .problems[data-errors] { color: var(--error, #b91c1c); cursor: pointer; }
+  .status .problems[data-warnings]:not([data-errors]) { color: var(--warning, #a16207); cursor: pointer; }
 `;
+
+/** The settings button's three dots and the context menu's pointer, on a 20 × 20 grid. */
+const MORE_ICON =
+  '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" stroke-width="2.5"/></svg>';
+
+/** How the status line counts the problems: `No problems`, `1 error, 2 warnings`. */
+export function problemsLabel(diagnostics: readonly Pick<Diagnostic, 'severity'>[]): string {
+  const errors = diagnostics.filter((d) => d.severity === 'error').length;
+  const warnings = diagnostics.filter((d) => d.severity === 'warning').length;
+  const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+  if (!errors && !warnings) return 'No problems';
+  return [errors && count(errors, 'error'), warnings && count(warnings, 'warning')]
+    .filter(Boolean)
+    .join(', ');
+}
 
 let paneSheet: CSSStyleSheet | undefined;
 
@@ -109,12 +183,17 @@ function adoptPaneStyles(root: ShadowRoot): void {
  * list as the native apps have it (completion.ts). The editor owns
  * the text: canvas edits arrive as transactions (`applyEdits`), so one undo history covers both
  * panes. Fires `dd-change` with `{ text }` whenever the text changes, and `dd-rename-element` with
- * `{ offset }` (the cursor) on F2, to rename the element named there. Its bar formats the text
- * (Format, or ⇧⌥F) with the indent size and the Wrap choice beside it, which the browser
- * remembers.
+ * `{ offset }` (the cursor) on F2, to rename the element named there, and `dd-reveal` with
+ * `{ offset }` from the context menu's Reveal on Canvas. Its heading's menu formats the text (Format
+ * Source, or ⇧⌥F) with the indentation and the Wrap choice it holds, which the browser remembers;
+ * the status line under the text shows the cursor's line and column and counts the problems.
  */
 export class TextPane extends HTMLElement {
   #view: EditorView | undefined;
+  #flashTimer: ReturnType<typeof setTimeout> | undefined;
+  #hoverFrame: number | undefined;
+  #hoverAt: number | undefined;
+  #hoverSent: number | undefined;
   /** Light (CodeMirror's own colours) or dark (`DARK`); see `dark`. */
   #colours = new Compartment();
   #dark = false;
@@ -136,11 +215,26 @@ export class TextPane extends HTMLElement {
     super();
     const root = this.attachShadow({ mode: 'open' });
     root.innerHTML = `<div class="bar">
-      <label>Indent <select data-role="indent" id="${INDENT_SIZE_ID}" title="Spaces per indentation level when formatting"></select></label>
-      <label>Wrap <select data-role="wrap" id="${WRAP_PROPERTIES_ID}" title="When formatting puts each property of an element or a line on a line of its own"></select></label>
-      <button type="button" data-action="format" id="${actionId('format')}" title="Format the text: indentation, spacing and blank lines (⇧⌥F)">Format</button>
+      <h2>Source</h2>
+      <button type="button" class="more" data-menu="source-settings" aria-haspopup="menu" aria-expanded="false" title="Formatting" aria-label="Source settings">${MORE_ICON}</button>
     </div>
-    <div class="host"></div>`;
+    <div class="menu" role="menu" data-menu-for="source-settings" aria-label="Source settings" hidden>
+      <button type="button" role="menuitem" data-action="format" id="${actionId('format')}" title="Format the text: indentation, spacing and blank lines"><span class="glyph">{}</span><span class="text">Format source</span><span class="key">⇧⌥F</span></button>
+      <hr>
+      <label title="Spaces per indentation level when formatting"><span class="glyph"></span><span class="text">Indentation</span><select data-role="indent" id="${INDENT_SIZE_ID}"></select></label>
+      <label title="When formatting puts each property of an element or a line on a line of its own"><span class="glyph"></span><span class="text">Wrap properties</span><select data-role="wrap" id="${WRAP_PROPERTIES_ID}"></select></label>
+    </div>
+    <div class="menu context" role="menu" data-menu-for="source-context" aria-label="Source" hidden>
+      <button type="button" role="menuitem" data-action="reveal"><span class="glyph">◎</span><span class="text">Reveal on canvas</span></button>
+      <button type="button" role="menuitem" data-action="rename"><span class="glyph"></span><span class="text">Rename element…</span><span class="key">F2</span></button>
+      <hr>
+      <button type="button" role="menuitem" data-action="format"><span class="glyph">{}</span><span class="text">Format source</span><span class="key">⇧⌥F</span></button>
+    </div>
+    <div class="host"></div>
+    <div class="status" role="status">
+      <span class="position"></span>
+      <button type="button" class="problems" title="Go to the first problem"></button>
+    </div>`;
     adoptPaneStyles(root);
     const indent = root.querySelector<HTMLSelectElement>('[data-role="indent"]')!;
     const sizes: readonly number[] = INDENT_SIZES;
@@ -151,7 +245,7 @@ export class TextPane extends HTMLElement {
         .map((n) =>
           Object.assign(document.createElement('option'), {
             value: String(n),
-            textContent: String(n),
+            textContent: `${n} spaces`,
           }),
         ),
     );
@@ -165,10 +259,132 @@ export class TextPane extends HTMLElement {
     );
     wrap.value = readWrap().key;
     wrap.addEventListener('change', () => writeWrap(this.#wrapChoice()));
-    root.querySelector('[data-action="format"]')!.addEventListener('click', () => {
-      this.format();
-      this.#view?.focus();
+    this.#wireMenus(root);
+    root.querySelector('.problems')!.addEventListener('click', () => this.#goToProblem());
+  }
+
+  // ── Menus ──
+
+  /** The menu open in the pane, and where its pointer was (the context menu's offset). */
+  #open: { menu: HTMLElement; anchor?: HTMLElement; offset?: number } | undefined;
+
+  #closeMenu(): void {
+    if (!this.#open) return;
+    this.#open.menu.hidden = true;
+    this.#open.anchor?.setAttribute('aria-expanded', 'false');
+    this.#open = undefined;
+  }
+
+  /** Opens `menu` at a point in the pane's own box, kept inside it. */
+  #showMenu(
+    menu: HTMLElement,
+    at: { x: number; y: number },
+    anchor?: HTMLElement,
+    offset?: number,
+  ): void {
+    this.#closeMenu();
+    menu.hidden = false;
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
+    menu.style.left = `${Math.max(4, Math.min(at.x, this.clientWidth - width - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(at.y, this.clientHeight - height - 4))}px`;
+    anchor?.setAttribute('aria-expanded', 'true');
+    this.#open = { menu, ...(anchor && { anchor }), ...(offset !== undefined && { offset }) };
+  }
+
+  #wireMenus(root: ShadowRoot): void {
+    const settings = root.querySelector<HTMLElement>('[data-menu-for="source-settings"]')!;
+    const context = root.querySelector<HTMLElement>('[data-menu-for="source-context"]')!;
+    const more = root.querySelector<HTMLElement>('[data-menu="source-settings"]')!;
+    more.addEventListener('click', () => {
+      if (this.#open?.menu === settings) return this.#closeMenu();
+      const host = this.getBoundingClientRect();
+      const box = more.getBoundingClientRect();
+      // Under the button, its right edge under the button's.
+      settings.hidden = false;
+      const x = box.right - host.left - settings.offsetWidth;
+      this.#showMenu(settings, { x, y: box.bottom - host.top + 4 }, more);
     });
+    root.addEventListener('click', (e) => {
+      const action = (e.target as Element).closest<HTMLElement>('.menu [data-action]')?.dataset
+        .action;
+      if (!action) return;
+      const offset = this.#open?.offset ?? this.#view?.state.selection.main.head ?? 0;
+      this.#closeMenu();
+      if (action === 'format') this.format();
+      else if (action === 'reveal')
+        this.dispatchEvent(new CustomEvent('dd-reveal', { detail: { offset }, bubbles: true }));
+      else if (action === 'rename')
+        this.dispatchEvent(new CustomEvent('dd-rename-element', { detail: { offset } }));
+      if (action !== 'reveal') this.#view?.focus();
+    });
+    // The right button in the text opens Reveal on canvas, Rename and Format for the word there.
+    root.querySelector('.host')!.addEventListener('contextmenu', (e) => {
+      const view = this.#view;
+      const me = e as MouseEvent;
+      const offset = view?.posAtCoords({ x: me.clientX, y: me.clientY });
+      if (offset === null || offset === undefined) return;
+      e.preventDefault();
+      const host = this.getBoundingClientRect();
+      this.#showMenu(
+        context,
+        { x: me.clientX - host.left, y: me.clientY - host.top },
+        undefined,
+        offset,
+      );
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (
+        this.#open &&
+        !e.composedPath().some((t) => t === this.#open!.menu || t === this.#open!.anchor)
+      )
+        this.#closeMenu();
+    });
+    this.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.#open) {
+        e.stopPropagation();
+        const anchor = this.#open.anchor;
+        this.#closeMenu();
+        (anchor ?? this.#view)?.focus();
+      }
+    });
+  }
+
+  // ── Status line ──
+
+  /** The problems the core last reported for the text. */
+  #problems: readonly Diagnostic[] = [];
+
+  /** Shows the cursor's line and column and counts the problems. */
+  #showStatus(): void {
+    const root = this.shadowRoot!;
+    const state = this.#view?.state;
+    const position = root.querySelector('.position')!;
+    if (state) {
+      const head = state.selection.main.head;
+      const line = state.doc.lineAt(head);
+      position.textContent = `Ln ${line.number}, Col ${head - line.from + 1}`;
+    }
+    const problems = root.querySelector<HTMLButtonElement>('.problems')!;
+    problems.textContent = problemsLabel(this.#problems);
+    problems.toggleAttribute(
+      'data-errors',
+      this.#problems.some((d) => d.severity === 'error'),
+    );
+    problems.toggleAttribute(
+      'data-warnings',
+      this.#problems.some((d) => d.severity === 'warning'),
+    );
+    problems.disabled = this.#problems.length === 0;
+  }
+
+  /** Puts the cursor on the first problem: an error before a warning. */
+  #goToProblem(): void {
+    const first = this.#problems.find((d) => d.severity === 'error') ?? this.#problems[0];
+    if (!first || !this.#view) return;
+    const at = Math.min(first.from, this.#view.state.doc.length);
+    this.select(at, Math.min(Math.max(first.to, at), this.#view.state.doc.length));
+    this.#view.focus();
   }
 
   /** Whether the pane draws in dark colours, for a host whose page is dark. Off by default. */
@@ -226,10 +442,16 @@ export class TextPane extends HTMLElement {
         doc: text,
         extensions: [
           basicSetup,
+          MARKS,
+          sourceMarks,
           this.#colours.of(this.#dark ? DARK : []),
           EditorView.contentAttributes.of({ id: TEXT_PANE_ID }),
           diadraw(
-            (t) => this.diagnostics(t),
+            (t) => {
+              this.#problems = this.diagnostics(t);
+              this.#showStatus();
+              return this.#problems;
+            },
             (t) => this.folds(t),
           ),
           keymap.of([
@@ -250,27 +472,70 @@ export class TextPane extends HTMLElement {
             },
           ]),
           EditorView.updateListener.of((u) => {
+            if (u.docChanged || u.selectionSet) this.#showStatus();
+            // Where the reader puts the cursor, for the canvas to point at (only their own moves).
+            if (u.selectionSet && u.view.hasFocus)
+              this.dispatchEvent(
+                new CustomEvent('dd-caret', { detail: { offset: u.state.selection.main.head } }),
+              );
             if (u.docChanged)
               this.dispatchEvent(
                 new CustomEvent('dd-change', { detail: { text: u.state.doc.toString() } }),
               );
+          }),
+          EditorView.domEventHandlers({
+            mousemove: (e, view) => this.#hover(view, e),
+            mouseleave: () => this.#hover(undefined),
           }),
           // After the change above, so the session has the text it completes in and parses it once.
           completion(() => this.completion()),
         ],
       }),
     });
+    this.#showStatus();
   }
 
   get text(): string {
     return this.#view?.state.doc.toString() ?? '';
   }
 
-  /** Applies edits from the core (UTF-16 offsets into the current text) as one transaction. */
-  applyEdits(edits: readonly TextEdit[], userEvent = 'input.canvas'): void {
-    this.#view?.dispatch({
-      changes: edits.map((e) => ({ from: e.from, to: e.to, insert: e.insert })),
+  /**
+   * Applies edits from the core (UTF-16 offsets into the current text) as one transaction. With
+   * `flash`, the lines they changed light up briefly, so the reader sees what a canvas gesture wrote.
+   */
+  applyEdits(edits: readonly TextEdit[], userEvent = 'input.canvas', flash = false): void {
+    const view = this.#view;
+    if (!view) return;
+    const changes = view.state.changes(
+      edits.map((e) => ({ from: e.from, to: e.to, insert: e.insert })),
+    );
+    view.dispatch({
+      changes,
       userEvent,
+      effects: flash ? setFlash.of(changedRanges(changes)) : [],
+    });
+    if (!flash) return;
+    clearTimeout(this.#flashTimer);
+    this.#flashTimer = setTimeout(() => this.#view?.dispatch({ effects: setFlash.of([]) }), 1300);
+  }
+
+  /** Marks the lines of these ranges as what the canvas has selected (none: no marks). */
+  link(ranges: readonly Range[]): void {
+    this.#view?.dispatch({ effects: setLinked.of(ranges) });
+  }
+
+  /** Reports the offset under the pointer (`undefined` when it leaves), once a frame at most. */
+  #hover(view: EditorView | undefined, e?: MouseEvent): void {
+    const offset =
+      view && e ? (view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? undefined) : undefined;
+    const pending = this.#hoverFrame !== undefined;
+    this.#hoverAt = offset;
+    if (pending) return;
+    this.#hoverFrame = requestAnimationFrame(() => {
+      this.#hoverFrame = undefined;
+      if (this.#hoverAt === this.#hoverSent) return;
+      this.#hoverSent = this.#hoverAt;
+      this.dispatchEvent(new CustomEvent('dd-hover', { detail: { offset: this.#hoverAt } }));
     });
   }
 
@@ -289,6 +554,12 @@ export class TextPane extends HTMLElement {
   /** Puts the keyboard in the editor (the element itself takes no focus). */
   override focus(): void {
     this.#view?.focus();
+  }
+
+  /** Whether there is a change to undo and one to redo. */
+  get history(): { readonly undo: boolean; readonly redo: boolean } {
+    const state = this.#view?.state;
+    return { undo: !!state && undoDepth(state) > 0, redo: !!state && redoDepth(state) > 0 };
   }
 
   undo(): void {

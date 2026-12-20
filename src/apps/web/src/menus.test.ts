@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { icon, libraryLabel, libraryOrder, menuLeft } from './ribbon';
+import { icon, libraryLabel, libraryOrder, menuLeft } from './menus';
 
-describe('ribbon', () => {
+describe('menus', () => {
   it('puts the common libraries first, then the rest by name', () => {
     expect(libraryOrder(['c4', 'zeta', 'uml', 'alpha', 'flowchart', 'uml'])).toEqual([
       'flowchart',
@@ -29,7 +29,7 @@ describe('ribbon', () => {
   });
 
   it('draws the icons it knows and nothing for others', () => {
-    expect(icon('undo')).toMatch(/^<svg class="rb-icon"[^>]*><path d="[^"]+"\/><\/svg>$/);
+    expect(icon('undo')).toMatch(/^<svg class="ui-icon"[^>]*><path d="[^"]+"\/><\/svg>$/);
     expect(icon('nope')).toBe('');
   });
 });

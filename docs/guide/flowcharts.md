@@ -13,9 +13,11 @@ library's kinds grouped as the library groups them: Operations, Data and media, 
 Annotation. The search at the top of the panel narrows it to the kinds whose name, library or
 group holds what you type, and the panel stays open until you close it or press **Add** again.
 
-In the web app **Add** is a group on the ribbon's **Edit** tab instead: **Basic** and a button for
-each built-in library (**Flowchart**, **UML**, **ER**, **BPMN**, **C4**) each open a gallery of
-kinds, shapes and fragments by group.
+In the web app **Add shape** in the toolbar over the canvas opens a pop-up instead: **Common
+shapes** (the built-in kinds) and each built-in library (**Flowchart**, **UML**, **ER**, **BPMN**,
+**C4**…) down the left, and the chosen one's kinds, shapes and fragments by group on the right.
+⇧A opens it from the canvas with the keyboard in its search field, which looks through every
+library at once (by name, kind, library, group or keyword); Enter adds the first match.
 
 Clicking one adds an element of that kind to the view on the canvas. If the document does not
 use the flowchart library yet, its `use` line is written at the same time:
@@ -41,8 +43,8 @@ inspector.
 
 A loop (`fc:loop`) owns the steps it repeats, and a predefined process (`fc:predefined`) owns
 the steps of its subroutine. To work on them, select the loop or the process and choose **Open
-Inside**: in the views menu beside the view picker on every app, and in the **View** menu on
-macOS and Windows. It shows the view of that element (`view … of`), and writes one when there is
+Inside**: in the views menu beside the view picker in the desktop apps, in the **View** menu on
+macOS and Windows, and in the **Edit** menu of the web app. It shows the view of that element (`view … of`), and writes one when there is
 none, named after the element:
 
 ```

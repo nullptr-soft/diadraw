@@ -6,7 +6,7 @@ all use the same place in each service.
 
 ## Using it
 
-- **Web app:** **Storage…** on the ribbon's **File** tab opens one dialog with a tab for each place a
+- **Web app:** **File ▸ Storage…** opens one dialog with a tab for each place a
   diagram can live: **This browser** (the browser's own storage, as before), **Google Drive** and
   **OneDrive**.
 - **macOS, Linux and Windows:** **File › Cloud Storage…** opens the same dialog with the

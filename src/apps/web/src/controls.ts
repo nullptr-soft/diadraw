@@ -43,6 +43,21 @@ export { typingIn } from './lit-field';
  * picker cannot show, kept as is.
  */
 export class ColorControl extends LitFieldControl {
+  static override properties: PropertyDeclarations = {
+    inherited: { attribute: false },
+  };
+
+  /**
+   * The colour drawn while this one is unset (the theme's, a style block's): shown in the well,
+   * with the dashed outline that marks it as inherited. Empty when not known.
+   */
+  declare inherited: string;
+
+  constructor() {
+    super();
+    this.inherited = '';
+  }
+
   readonly #well = createRef<HTMLButtonElement>();
   readonly #picker = createRef<HTMLInputElement>();
   readonly #popup = createRef<HTMLElement>();
@@ -58,22 +73,24 @@ export class ColorControl extends LitFieldControl {
 
   protected override render() {
     const color = normalizedColor(this.text);
-    const title = this.text || 'default';
+    const inherited = this.text ? undefined : normalizedColor(this.inherited);
+    const title = this.text || (inherited ? `Inherited: ${inherited}` : 'Inherited');
     return html`<button
         ${ref(this.#well)}
         type="button"
         class="dd-well"
         aria-haspopup="dialog"
-        style=${styleMap({ '--swatch': color ?? 'transparent' })}
+        style=${styleMap({ '--swatch': color ?? inherited ?? 'transparent' })}
         title=${title}
         aria-label="${this.getAttribute('aria-label') ?? 'Colour'}: ${title}"
         @click=${() => this.#popup.value?.togglePopover()}
       ></button
+      ><span class="dd-inherited" ?hidden=${!!this.text} aria-hidden="true">Inherited</span
       ><button
         type="button"
         class="dd-clear"
-        title="Use the default colour"
-        aria-label="Use the default colour"
+        title="Use the inherited colour"
+        aria-label="Use the inherited colour"
         ?hidden=${!this.text}
         @click=${() => this.commit('')}
       >
@@ -120,7 +137,7 @@ export class ColorControl extends LitFieldControl {
             ?disabled=${!this.text}
             @click=${() => this.#pick('')}
           >
-            Default
+            Inherited
           </button>
         </div>
       </div>`;
@@ -223,10 +240,13 @@ export class StyleEditor extends LitFieldControl {
   static override properties: PropertyDeclarations = {
     target: {},
     portKeys: { state: true },
+    inherited: { attribute: false },
   };
 
   /** What the style is for, as the attribute says: `relationships`, or elements. */
   declare target: string;
+  /** The colours drawn for unset colour keys, by key (`fill`, `stroke`, `fontColor`). */
+  declare inherited: Readonly<Record<string, string>>;
   /** Whether the keys only a port has (`side`) are shown, with their section. */
   declare private portKeys: boolean;
 
@@ -234,6 +254,7 @@ export class StyleEditor extends LitFieldControl {
     super();
     this.target = 'elements';
     this.portKeys = true;
+    this.inherited = {};
   }
 
   get #target(): StyleTarget {
@@ -275,7 +296,11 @@ export class StyleEditor extends LitFieldControl {
         );
       }
       rows.push(
-        html`<span class="dd-key" ?data-port-only=${k.portOnly} ?hidden=${hidden}
+        html`<span
+          class="dd-key"
+          title="In the text: ${k.key}"
+          ?data-port-only=${k.portOnly}
+          ?hidden=${hidden}
           >${k.label}</span
         >`,
       );
@@ -317,7 +342,12 @@ export class StyleEditor extends LitFieldControl {
     const value = styleControlValue(this.text, k) ?? '';
     switch (k.control) {
       case 'color':
-        return html`<dd-color data-key=${k.key} aria-label=${k.label} .value=${value}></dd-color>`;
+        return html`<dd-color
+          data-key=${k.key}
+          aria-label=${k.label}
+          .inherited=${this.inherited[k.key] ?? ''}
+          .value=${value}
+        ></dd-color>`;
       case 'number':
         return html`<input
           type="number"
@@ -631,6 +661,19 @@ export const THEME_KEYS: readonly string[] = [
   'labelText',
 ];
 
+/** What the theme keys are called in the panel (their DSL keys are the tooltips). */
+export const THEME_KEY_LABELS: Readonly<Record<string, string>> = {
+  background: 'Background',
+  fontFamily: 'Font family',
+  fontSize: 'Text size',
+  smallFontSize: 'Small text size',
+  boundary: 'Boundary',
+  boundaryText: 'Boundary text',
+  surface: 'Surface',
+  dividerFill: 'Divider fill',
+  labelText: 'Label text',
+};
+
 /**
  * `<dd-theme-keys>`: a declared theme's keys (`key=value` per line), a colour well per colour key
  * and a text field for the font keys. Keys without a control are kept.
@@ -652,12 +695,17 @@ export class ThemeKeysControl extends LitFieldControl {
     >
       ${THEME_KEYS.map(
         (k) =>
-          html`<span class="dd-key">${k}</span>${
+          html`<span class="dd-key" title="In the text: ${k}">${THEME_KEY_LABELS[k] ?? k}</span>${
               isColorKey(k)
-                ? html`<dd-color data-key=${k} aria-label=${k} .value=${valueOf(k)}></dd-color>`
+                ? html`<dd-color
+                    data-key=${k}
+                    aria-label=${THEME_KEY_LABELS[k] ?? k}
+                    .value=${valueOf(k)}
+                  ></dd-color>`
                 : html`<input
                     data-key=${k}
-                    placeholder="the base theme's"
+                    aria-label=${THEME_KEY_LABELS[k] ?? k}
+                    placeholder="Inherited"
                     spellcheck="false"
                     .value=${live(this.shown(`[data-key="${k}"]`, valueOf(k)))}
                   />`

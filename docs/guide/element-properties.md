@@ -47,6 +47,24 @@ lists the other blocks that apply. Style takes the keys the
 `prop "drawio.id"`) keeps its shape on its declaration instead, and its look in the tag blocks the
 import wrote for it, such as `style tag "blue ellipse" { … }`.
 
+### Sections in the web app
+
+The web app folds the inspector into sections, so the fields you change most come first:
+
+- An element has **General** (Label, which is the Name above, Kind, Id, Shape, Classifiers and
+  Description), **Appearance** (the style editor), **Layout** (Attached to and In groups) and
+  **Advanced** (Tags, Facts, Compartments, Properties and Shared styles).
+- A relationship has **General** (Label, Kind, Arrow and Name), **Appearance**, **Ends** (each
+  end's role, multiplicity and the rest) and **Advanced**.
+
+Advanced and Ends start folded. Click a section's title to open or fold it: the web app remembers
+which sections you opened, in this browser, for every document. Hover over a field's title to see
+what the text calls it.
+
+A colour the item does not set shows the colour the canvas draws it with, in a dashed outline
+marked **Inherited**: it comes from the theme or from a style block. Picking a colour sets it on
+the item, and **Inherited** in the palette (or the ×) removes it again.
+
 ### Controls in the macOS, web and Linux apps
 
 The apps edit most fields with controls instead of text; each control writes the same text the
@@ -71,14 +89,13 @@ field above describes.
 - **Colour buttons** open a palette of preset colours: greys from white to black, then light,
   bright and dark shades of ten hues. Picking the same swatches keeps colours consistent across
   elements and diagrams. **Custom…** opens the system colour picker for any other colour, and
-  **Default** removes the key. Every app (macOS, Linux, web) offers the same swatches.
+  **Default** (**Inherited** in the web app) removes the key. Every app (macOS, Linux, web) offers the same swatches.
 - **Properties** is a table of keys and values: edit a cell, add a row with +, or select one and
   remove it with −.
 
 The web app differs in a few details: Tags are chips with × to remove one (Enter or a comma adds
-the tag typed, Backspace in the empty field removes the last), Style can be folded with the
-triangle beside its title, showing the style text instead, each property row has its own −, and a
-relationship's Arrow is three buttons that draw the line. A relationship's Name field shows the
+the tag typed, Backspace in the empty field removes the last), each property row has its own −,
+and a relationship's Arrow is three buttons that draw the line. A relationship's Name field shows the
 id DiaDraw derives from its ends, greyed, until you type a name.
 
 The Linux (GTK) app has the same controls, with a few differences in how they look: Kind and

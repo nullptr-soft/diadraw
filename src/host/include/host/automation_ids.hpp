@@ -80,7 +80,7 @@ inline constexpr std::string_view kViewActions = "view-actions";
 [[nodiscard]] inline std::string action(std::string_view key) {
   return std::string("action.").append(key);
 }
-/// A tab of the web app's ribbon, by its name: tab.file, tab.view.
+/// A menu of the web app's menu bar, by its name: tab.file, tab.view.
 [[nodiscard]] inline std::string tab(std::string_view key) {
   return std::string("tab.").append(key);
 }

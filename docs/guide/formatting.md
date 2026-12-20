@@ -3,8 +3,9 @@
 **Format Document** tidies the text of the diagram you have open: it indents every line by how
 deep it sits in `{ … }` blocks and evens out the spaces between words, so hand-typed or pasted text
 reads like the rest. On macOS choose **Edit ▸ Format Document**; on Windows choose
-**Edit ▸ Format Document**; on Linux choose **Format Document** in the menu; in the web app click
-**Format** above the text. Everywhere the shortcut is ⇧⌥F (Shift+Alt+F), as in VS Code, where
+**Edit ▸ Format Document**; on Linux choose **Format Document** in the menu; in the web app choose
+**Format source** in the **⋯** menu beside the **Source** heading, or in the text's right-click
+menu. Everywhere the shortcut is ⇧⌥F (Shift+Alt+F), as in VS Code, where
 **Format Document** works on `.draw` files too.
 
 Formatting changes only whitespace:
@@ -49,7 +50,7 @@ Formatting is one change, so a single **Undo** (⌘Z, or Ctrl+Z) takes it back.
 
 The indent size is how many spaces each level of indentation takes: 2 unless you choose another. On
 macOS and Windows choose it in **Edit ▸ Indent Size**, on Linux in **Indent Size** in the menu, and
-in the web app in **Indent** beside **Format**. The app remembers it for every diagram. In VS Code,
+in the web app in **Indentation** in the **⋯** menu beside the **Source** heading. The app remembers it for every diagram. In VS Code,
 formatting follows the editor's own tab size.
 
 ## Wrap properties
@@ -87,7 +88,7 @@ mistake can stop wrapping in the whole `model { … }` block it affects until it
 comment at the end of a statement does not count towards its length.
 
 On macOS and Windows choose it in **Edit ▸ Wrap Properties**, on Linux in **Wrap Properties** in
-the menu, and in the web app in **Wrap** beside **Format**. Like the indent size, the app remembers
+the menu, and in the web app in **Wrap properties** in the **⋯** menu beside the **Source** heading. Like the indent size, the app remembers
 it for every diagram. **Never** and VS Code's **Format Document**, which does not wrap, keep the
 lines but indent each wrapped property one step in, as any line that continues a statement.
 

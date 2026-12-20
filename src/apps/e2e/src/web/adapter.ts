@@ -144,7 +144,7 @@ export class WebAdapter implements Adapter {
 
   async open(document: string): Promise<Session> {
     const { browser, url } = await this.#start();
-    // Wide enough for the ribbon, the text pane, the canvas and the properties panel side by side.
+    // Wide enough for the toolbar, the text pane, the canvas and the properties panel side by side.
     const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
     const page = await context.newPage();
     const session = this.#options.inProcess
@@ -348,7 +348,7 @@ class WebSession implements Session {
       case 'view': {
         if (w.length < 2) return false;
         // With one view the picker is off: there is nothing to choose.
-        const shown = await page.locator(byId('views')).inputValue();
+        const shown = await page.locator(byId('views')).getAttribute('data-value');
         return shown === w[1] || this.#choose(byId('views'), w[1]!);
       }
       case 'select': {
@@ -651,25 +651,42 @@ class WebSession implements Session {
   }
 
   /**
-   * Brings the ribbon tab that holds `selector` to the front when it is behind another, as a
-   * person opens the View tab to reach its buttons.
+   * Opens the menu that holds `selector` when it is closed (and the menu that holds that menu's
+   * opener, for a submenu), as a person opens View to reach its commands.
    */
   async #reveal(selector: string): Promise<Locator | undefined> {
     const control = this.#page.locator(selector).first();
     if ((await control.count()) === 0) return undefined;
     if (await control.isVisible()) return control;
-    const panel = await control.evaluate((e) =>
-      e.closest('[role="tabpanel"][data-panel]')?.getAttribute('data-panel'),
+    // A field in a folded section of the properties: open the section, as a person would.
+    const folded = await control.evaluate((e) => {
+      let opened = false;
+      for (
+        let d = e.closest('details:not([open])');
+        d;
+        d = d.parentElement?.closest('details:not([open])') ?? null
+      ) {
+        d.querySelector<HTMLElement>(':scope > summary')?.click();
+        opened = true;
+      }
+      return opened;
+    });
+    if (folded && (await control.isVisible())) return control;
+    const menu = await control.evaluate((e) =>
+      e.closest('[data-menu-for]')?.getAttribute('data-menu-for'),
     );
-    if (panel) await this.#page.locator(byId(`tab.${panel}`)).click();
-    // A ribbon group folded for a narrow window opens on a click.
-    if (!(await control.isVisible())) {
-      const fold = control.locator(
-        'xpath=ancestor::*[contains(@class,"foldable")][1]/button[contains(@class,"rb-fold")]',
-      );
-      if ((await fold.count()) && (await fold.isVisible())) await fold.click();
+    if (menu) {
+      const opener = await this.#reveal(`[data-menu="${menu}"]`);
+      if (opener && (await opener.isEnabled())) await opener.click();
     }
     return (await control.isVisible()) ? control : undefined;
+  }
+
+  /** Closes a menu left open by a command that did not run. */
+  async #closeMenus(): Promise<void> {
+    // Escape closes the innermost menu: once per open menu, a submenu and the menu it is in.
+    for (let i = 0; i < 4 && (await this.#page.locator('.menu.open').count()); i++)
+      await this.#page.keyboard.press('Escape');
   }
 
   /**
@@ -680,7 +697,10 @@ class WebSession implements Session {
   async #click(selector: string, idle = false): Promise<boolean> {
     const control = await this.#reveal(selector);
     if (!control) return false;
-    if (!(await control.isEnabled())) return idle;
+    if (!(await control.isEnabled())) {
+      await this.#closeMenus();
+      return idle;
+    }
     await control.click();
     return true;
   }
@@ -693,6 +713,25 @@ class WebSession implements Session {
     const select = await this.#reveal(selector);
     if (!select) return false;
     if (!(await select.isEnabled())) return idle;
+    // A picker that is a button opens a menu of choices: the items with its `data-choice` action.
+    if ((await select.evaluate((e) => e.tagName)) !== 'SELECT') {
+      const menu = await select.getAttribute('data-menu');
+      const action = await select.getAttribute('data-choice');
+      const items = this.#page.locator(`[data-menu-for="${menu}"] [data-action="${action}"]`);
+      const all = await items.evaluateAll((list) =>
+        list.map((b) => ({
+          value: (b as HTMLElement).dataset.value ?? '',
+          label: b.textContent?.trim() ?? '',
+          disabled: (b as HTMLButtonElement).disabled,
+        })),
+      );
+      const at = all.findIndex((o) => (byLabel ? o.label === choice : o.value === choice));
+      if (at < 0) return false;
+      if (all[at]!.disabled) return idle;
+      if ((await select.getAttribute('aria-expanded')) !== 'true') await select.click();
+      await items.nth(at).click();
+      return true;
+    }
     const options = await select.evaluate((s) =>
       [...(s as HTMLSelectElement).options].map((o) => ({
         value: o.value,
@@ -870,7 +909,8 @@ class WebSession implements Session {
     if (step > 0) return this.#choose(byId('grid-size'), String(step));
     const toggle = await this.#reveal(byId('action.grid'));
     if (!toggle) return false;
-    if ((await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click();
+    if ((await toggle.getAttribute('aria-checked')) === 'true') await toggle.click();
+    else await this.#closeMenus();
     return true;
   }
 
@@ -911,6 +951,17 @@ class WebSession implements Session {
     for (const panel of ['element', 'relationship', 'style']) {
       const field = this.#page.locator(byId(`${panel}.${name}`)).first();
       if ((await field.count()) && (await field.isVisible())) return field;
+    }
+    // A field in a folded section of a panel that shows: open the section.
+    for (const panel of ['element', 'relationship', 'style']) {
+      const selector = byId(`${panel}.${name}`);
+      const field = this.#page.locator(selector).first();
+      if (!(await field.count())) continue;
+      const shown = await field.evaluate((e) => {
+        const section = e.closest('details');
+        return !!section && section.checkVisibility();
+      });
+      if (shown) return this.#reveal(selector);
     }
     return undefined;
   }
@@ -1235,14 +1286,14 @@ class WebSession implements Session {
   }
 
   async #views(): Promise<string> {
-    const views = await this.#page.locator(byId('views')).evaluate((s) => {
-      const select = s as HTMLSelectElement;
-      return [...select.options].map((o) => o.value + (o.value === select.value ? '*' : ''));
-    });
-    return `views:${views.map((v) => ' ' + v).join('')}\n`;
+    const current = await this.#page.locator(byId('views')).getAttribute('data-value');
+    const views = await this.#page
+      .locator('[data-menu-for="views"] [data-action="view"]')
+      .evaluateAll((items) => items.map((b) => (b as HTMLElement).dataset.value!));
+    return `views:${views.map((v) => ' ' + v + (v === current ? '*' : '')).join('')}\n`;
   }
 
-  /** Which side panels show, and whether the View tab's check boxes say otherwise. */
+  /** Which side panels show, and whether the View menu's ticks say otherwise. */
   async #panels(): Promise<string> {
     const page = this.#page;
     const text = await page.locator('dd-text').isVisible();

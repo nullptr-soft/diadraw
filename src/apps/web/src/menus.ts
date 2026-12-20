@@ -1,16 +1,14 @@
 /**
- * The web app's ribbon: tabs (File, Edit, View, Help) over a band of labelled groups, as in
- * Office. On narrow windows each group folds into one button that opens it as a menu, and on
- * phones the tabs fold into one too.
+ * The web app's menus: the menu bar (File, Edit, View, Help), the toolbar's pop-ups (Add shape,
+ * the view picker, Export) and their submenus (Examples, Grid size).
  *
- * Markup conventions, read by {@link wireRibbon}:
- * - `[data-tab="edit"]` switches to `[data-panel="edit"]`.
- * - `[data-menu="examples"]` opens or closes `[data-menu-for="examples"]` below itself.
- * - `.rb-fold` in a `.rb-group` opens or closes that group's items as a menu.
- * Clicking a `[data-action]` inside an open menu closes it; so do Escape and a click outside.
+ * Markup conventions, read by {@link wireMenus}:
+ * - `[data-menu="examples"]` opens or closes `[data-menu-for="examples"]`. An opener inside an open
+ *   menu opens its menu as a submenu, beside the item.
+ * - Clicking a `[data-action]` inside an open menu closes it; so do Escape and a click outside.
  */
 
-/** Icons drawn on a 20 × 20 grid with the current colour, for the ribbon's buttons. */
+/** Icons drawn on a 20 × 20 grid with the current colour, for the menus and toolbars. */
 const PATHS: Record<string, string> = {
   undo: 'M7 5 3 9l4 4M3 9h9a5 5 0 0 1 0 10h-3',
   redo: 'm13 5 4 4-4 4m4-4H8a5 5 0 0 0 0 10h3',
@@ -43,6 +41,18 @@ const PATHS: Record<string, string> = {
   examples: 'M4 3h9l3 3v11H4zM7 8h6M7 11h6M7 14h4',
   shapes: 'M3 11h6v6H3zM14 3l4 6h-8zM14 12a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   more: 'M5 10h.01M10 10h.01M15 10h.01',
+  plus: 'M10 4v12M4 10h12',
+  present: 'M3 4h14v10H3zM10 14v3M7 17h6M8.5 7v4l3.5-2z',
+  'chevron-left': 'm12 5-5 5 5 5',
+  'chevron-right': 'm8 5 5 5-5 5',
+  close: 'm5 5 10 10M15 5 5 15',
+  minus: 'M4 10h12',
+  chevron: 'm6 8 4 4 4-4',
+  check: 'm4.5 10.5 3.5 3.5 7.5-8',
+  // The source pane: lines of text with a typing caret.
+  'source-pane': 'M3 5h14M3 9h9M3 13h6M3 17h9M15.5 11v7M14 11h3M14 18h3',
+  // The properties panel: sliders.
+  'properties-pane': 'M3 5h4M11 5h6M7 3v4M3 10h9M16 10h1M12 8v4M3 15h2M9 15h8M5 13v4',
   // Help's pages (help-pages.ts) and Mouse and keyboard.
   concepts:
     'M7.5 14.5h5M8 17h4M10 2.5a5 5 0 0 0-3 9c.6.5 1 1.2 1 2v1h4v-1c0-.8.4-1.5 1-2a5 5 0 0 0-3-9z',
@@ -58,7 +68,7 @@ const PATHS: Record<string, string> = {
 export function icon(name: string): string {
   const d = PATHS[name];
   return d
-    ? `<svg class="rb-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="${d}"/></svg>`
+    ? `<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="${d}"/></svg>`
     : '';
 }
 
@@ -100,104 +110,105 @@ export function menuLeft(left: number, width: number, viewport: number, margin =
   return Math.max(margin, Math.min(left, viewport - width - margin));
 }
 
-let openMenu: { menu: HTMLElement; anchor: HTMLElement } | undefined;
+/** The open menus, outermost first: a menu, then the submenus opened from its items. */
+const openMenus: { menu: HTMLElement; anchor: HTMLElement }[] = [];
 
-/** Closes the open menu or folded group, if any. */
-export function closeMenu(): void {
-  if (!openMenu) return;
-  const { menu, anchor } = openMenu;
-  openMenu = undefined;
-  // The tabs' own row is a menu only on phones; it is never hidden.
-  if (menu.classList.contains('menu')) menu.hidden = true;
-  menu.classList.remove('open');
-  menu.closest('.rb-group')?.classList.remove('open');
-  anchor.setAttribute('aria-expanded', 'false');
+/** The innermost open menu, if any. */
+export const currentMenu = (): HTMLElement | undefined => openMenus.at(-1)?.menu;
+
+/** Closes the open menus from `depth` on (0, the default: all of them). */
+function closeFrom(depth: number): void {
+  for (const { menu, anchor } of openMenus.splice(depth).reverse()) {
+    menu.hidden = true;
+    menu.classList.remove('open');
+    anchor.setAttribute('aria-expanded', 'false');
+  }
 }
 
-/** Places `menu` below the box `below`, kept inside the window. */
-function place(menu: HTMLElement, below: DOMRect): void {
-  menu.style.top = `${Math.round(below.bottom + 2)}px`;
-  menu.style.left = `${Math.round(menuLeft(below.left, menu.offsetWidth, window.innerWidth))}px`;
+/** Closes every open menu, submenus included. */
+export function closeMenu(): void {
+  closeFrom(0);
 }
 
 /**
- * Opens `menu` below `anchor`, closing any other. The anchor is measured first: closing the other
- * menu can hide it (File chosen from the tabs' menu on a phone), and the new one then opens where
- * the anchor was.
+ * Places `menu` by the box `anchor`: below it, or beside it for a submenu (`aside`), kept inside
+ * the window, its right edge under the anchor's for an opener marked `data-align="end"`. A menu
+ * that would run off the bottom opens above its anchor instead.
+ */
+function place(menu: HTMLElement, anchor: DOMRect, aside: boolean, end: boolean): void {
+  const height = menu.offsetHeight;
+  let top = aside ? anchor.top - 4 : anchor.bottom + 4;
+  if (top + height > window.innerHeight - 8)
+    top = Math.max(8, (aside ? anchor.bottom + 4 : anchor.top - 4) - height);
+  const left = aside ? anchor.right + 2 : end ? anchor.right - menu.offsetWidth : anchor.left;
+  menu.style.top = `${Math.round(top)}px`;
+  menu.style.left = `${Math.round(menuLeft(left, menu.offsetWidth, window.innerWidth))}px`;
+}
+
+/**
+ * Opens `menu` by `anchor`. An anchor that is an item of an open menu opens a submenu beside it,
+ * closing only the submenus already open from that menu; any other anchor closes every menu
+ * first. The anchor is measured before anything closes.
  */
 export function showMenu(menu: HTMLElement, anchor: HTMLElement): void {
   const box = anchor.getBoundingClientRect();
-  if (openMenu?.menu !== menu) closeMenu();
-  openMenu = { menu, anchor };
+  const aside = anchor.closest('.menu') !== null;
+  const end = anchor.dataset.align === 'end';
+  const parent = openMenus.findIndex((m) => m.menu.contains(anchor));
+  closeFrom(parent + 1);
+  openMenus.push({ menu, anchor });
   menu.hidden = false;
   menu.classList.add('open');
   anchor.setAttribute('aria-expanded', 'true');
-  place(menu, box);
+  place(menu, box, aside, end);
 }
 
-const toggleMenu = (menu: HTMLElement, anchor: HTMLElement) =>
-  openMenu?.menu === menu ? closeMenu() : showMenu(menu, anchor);
-
-/** Shows the tab `name`'s band and marks its tab selected. */
-export function selectTab(root: HTMLElement, name: string): void {
-  for (const tab of root.querySelectorAll<HTMLElement>('[data-tab]'))
-    tab.setAttribute('aria-selected', String(tab.dataset.tab === name));
-  for (const panel of root.querySelectorAll<HTMLElement>('[data-panel]'))
-    panel.hidden = panel.dataset.panel !== name;
-  const current = root.querySelector('.current-tab');
-  const label = root.querySelector<HTMLElement>(`[data-tab="${name}"]`)?.textContent;
-  if (current && label) current.textContent = label;
+/** Opens `menu`, or closes it (with its submenus) when it is open. */
+function toggleMenu(menu: HTMLElement, anchor: HTMLElement): void {
+  const at = openMenus.findIndex((m) => m.menu === menu);
+  if (at >= 0) closeFrom(at);
+  else showMenu(menu, anchor);
 }
 
-/** Wires the ribbon's tabs, menus and folded groups. Actions are the app's to handle. */
-export function wireRibbon(root: HTMLElement): void {
+let pageWired = false;
+
+/** Wires the menus under `root`: openers, closing on a choice, Escape or a click outside. */
+export function wireMenus(root: HTMLElement): void {
   root.addEventListener('click', (e) => {
     const target = e.target as Element;
-    const tab = target.closest<HTMLElement>('[data-tab]');
-    if (tab) {
-      closeMenu();
-      selectTab(root, tab.dataset.tab!);
-      return;
-    }
     const opener = target.closest<HTMLElement>('[data-menu]');
-    if (opener) {
+    if (opener && !(opener as HTMLButtonElement).disabled) {
       const menu = root.querySelector<HTMLElement>(`[data-menu-for="${opener.dataset.menu}"]`);
       if (menu) toggleMenu(menu, opener);
       return;
     }
-    const fold = target.closest<HTMLElement>('.rb-fold');
-    if (fold) {
-      const group = fold.closest('.rb-group');
-      const items = group?.querySelector<HTMLElement>('.rb-items');
-      if (!items) return;
-      const opening = openMenu?.menu !== items;
-      closeMenu();
-      if (opening) {
-        group!.classList.add('open');
-        openMenu = { menu: items, anchor: fold };
-        fold.setAttribute('aria-expanded', 'true');
-        place(items, fold.getBoundingClientRect());
-      }
-      return;
-    }
-    // An action chosen from a menu or a folded group closes it.
-    if (openMenu && target.closest('[data-action], [data-add], [data-ref]')) closeMenu();
+    // An action chosen from a menu closes it.
+    if (openMenus.length && target.closest('[data-action], [data-add], [data-ref]')) closeMenu();
   });
-  // A change in a folded group's list (a view, a grid size) is a choice made: close it.
-  root.addEventListener('change', (e) => {
-    if (openMenu && (e.target as Element).closest('.rb-group.open')) closeMenu();
+  // Moving across the menu bar with a menu open opens the menu pointed at, as desktop menus do.
+  root.addEventListener('pointerover', (e) => {
+    const opener = (e.target as Element).closest<HTMLElement>('.menus > [data-menu]');
+    const root0 = openMenus[0];
+    if (!opener || !root0 || root0.anchor === opener) return;
+    if (!root0.anchor.closest('.menus')) return;
+    const menu = root.querySelector<HTMLElement>(`[data-menu-for="${opener.dataset.menu}"]`);
+    if (menu) showMenu(menu, opener);
   });
+  // The page-wide listeners serve every root's menus: added once.
+  if (pageWired) return;
+  pageWired = true;
   document.addEventListener('pointerdown', (e) => {
-    if (!openMenu) return;
+    if (!openMenus.length) return;
     const target = e.target as Node;
-    if (openMenu.menu.contains(target) || openMenu.anchor.contains(target)) return;
+    if (openMenus.some((m) => m.menu.contains(target) || m.anchor.contains(target))) return;
     closeMenu();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !openMenu) return;
-    const { anchor } = openMenu;
-    closeMenu();
-    anchor.focus();
+    // Escape closes the innermost menu, and puts the focus back on what opened it.
+    const last = openMenus.at(-1);
+    if (e.key !== 'Escape' || !last) return;
+    closeFrom(openMenus.length - 1);
+    last.anchor.focus();
   });
   window.addEventListener('resize', () => closeMenu());
 }

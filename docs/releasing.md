@@ -19,6 +19,20 @@ release is built there by `.github/workflows/release.yml`.
    node tools/sync-public.mjs --pr main main
    ```
 
+   If private `main` moves on while that pull request is still open (a late fix, say), bring the
+   pull request up to date instead of opening another one. `--update` takes its number or URL:
+
+   ```bash
+   node tools/sync-public.mjs -n --update 19 main   # preview: the changes and the new commit
+   node tools/sync-public.mjs --update 19 main      # apply
+   ```
+
+   It adds one commit with the private changes since the pull request was last synced on top of
+   its branch, pushes it without forcing (reviews and comments stay), and rewrites the pull
+   request's title and description to list every private commit since the last sync. The public
+   branch defaults to the pull request's base, so `main` at the end can be left out. If someone
+   pushed to the pull request's branch since it was fetched, the push fails; run it again.
+
 3. **Tag the release**, from an up-to-date private `main`:
 
    ```bash

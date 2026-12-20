@@ -18,6 +18,7 @@ import type {
   Session,
   SessionChange,
   SessionState,
+  SourceMap,
   StepEdit,
   StepGesture,
 } from '@diadraw/wasm';
@@ -28,7 +29,6 @@ import type { PropertyDeclarations } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import {
   actionId,
-  ADD_ID,
   GRID_SIZE_ID,
   tabId,
   VIEW_ACTIONS_ID,
@@ -42,6 +42,8 @@ import {
 import { LightElement } from './lit-field';
 import { localId } from './element-fields';
 import type { AboutDialog } from './about';
+import type { ImportDialog } from './import-dialog';
+import './import-dialog';
 import './about';
 import type { HelpDialog } from './help';
 import './help';
@@ -87,31 +89,115 @@ import './palette';
 import { ADD_LIBRARIES, insideView } from './add-menu';
 import { decodeSource, encodeSource } from './share';
 import { attachSplitter } from './splitter';
-import { icon, wireRibbon } from './ribbon';
+import { icon, wireMenus } from './menus';
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, zoomLabel } from './zoom';
 import { GRID_SIZES, readGrid, shownStep, writeGrid } from './grid-settings';
 import type { TextPane } from './text-pane';
 import './text-pane';
+import { FIRST_RUN_EXAMPLE, welcome } from './first-run';
 
-const FALLBACK = examples.find((e) => e.name.startsWith('c4-01'))?.source ?? 'model {\n}\n';
+const FALLBACK = welcome(
+  examples.find((e) => e.name.startsWith(FIRST_RUN_EXAMPLE))?.source ?? 'model {\n}\n',
+);
 
-/** A ribbon icon's `<svg>`, from ribbon.ts. */
+/** An icon's `<svg>`, from menus.ts. */
 const i = (name: string) => unsafeHTML(icon(name));
 
-/** A Help tab button that opens one of Help's pages on the website in a new tab. */
-const helpButton = (id: HelpPageId) => {
-  const page = helpPage(id);
-  return html`<button
+/** A menu bar's button, opening the menu `name`. */
+const menuButton = (name: string, label: string) =>
+  html`<button
     type="button"
-    class="rb-big"
-    data-action="help-page"
-    data-value=${id}
-    id=${actionId(`help-${id}`)}
-    title=${`${page.about} (opens the DiaDraw website)`}
+    data-menu=${name}
+    id=${tabId(name)}
+    aria-haspopup="menu"
+    aria-expanded="false"
   >
-    ${i(id)}<span>${page.label}</span>
+    ${label}
   </button>`;
+
+interface ItemOptions {
+  /** The automation id's key (`action.<id>`), for the one control a command has an id on. */
+  readonly id?: string;
+  readonly value?: string;
+  /** The shortcut shown at the right. */
+  readonly key?: string;
+  readonly title?: string;
+  readonly disabled?: boolean;
+  readonly icon?: string;
+  /** A command that removes something, in the error colour. */
+  readonly danger?: boolean;
+}
+
+/** A menu's command: `data-action` and its `data-value`, run by the app's actions. */
+const item = (action: string, label: string, o: ItemOptions = {}) =>
+  html`<button
+    type="button"
+    role="menuitem"
+    class=${o.danger ? 'danger' : ''}
+    data-action=${action}
+    data-value=${o.value ?? nothing}
+    id=${o.id ? actionId(o.id) : nothing}
+    title=${o.title ?? nothing}
+    ?disabled=${o.disabled ?? false}
+  >
+    <span class="check">${o.icon ? i(o.icon) : nothing}</span
+    ><span class="text">${label}</span>${o.key ? html`<kbd class="key">${o.key}</kbd>` : nothing}
+  </button>`;
+
+/** A menu's on-off command, ticked while on. */
+const check = (action: string, label: string, on: boolean, key: string) =>
+  html`<button
+    type="button"
+    role="menuitemcheckbox"
+    data-action=${action}
+    id=${actionId(action)}
+    aria-checked=${String(on)}
+  >
+    <span class="check">${on ? i('check') : nothing}</span><span class="text">${label}</span
+    ><kbd class="key">${key}</kbd>
+  </button>`;
+
+/** One of a menu's choices (a view, a grid size), ticked when it is the current one. */
+const radio = (action: string, value: string, label: string, on: boolean) =>
+  html`<button
+    type="button"
+    role="menuitemradio"
+    data-action=${action}
+    data-value=${value}
+    aria-checked=${String(on)}
+  >
+    <span class="check">${on ? i('check') : nothing}</span><span class="text">${label}</span>
+  </button>`;
+
+/** A menu's item that opens the submenu `name` beside it. */
+const submenuItem = (name: string, label: string) =>
+  html`<button
+    type="button"
+    role="menuitem"
+    data-menu=${name}
+    aria-haspopup="menu"
+    aria-expanded="false"
+  >
+    <span class="check"></span><span class="text">${label}</span><span class="key">›</span>
+  </button>`;
+
+/** A Help menu item that opens one of Help's pages on the website in a new tab. */
+const helpItem = (id: HelpPageId) => {
+  const page = helpPage(id);
+  return item('help-page', page.label, {
+    id: `help-${id}`,
+    value: id,
+    title: `${page.about} (opens the DiaDraw website)`,
+    icon: id,
+  });
 };
+
+/** Whether a key pressed on `target` types text: in a field, the text pane or a canvas label. */
+const isTyping = (target: EventTarget | undefined): boolean =>
+  target instanceof Element &&
+  !!target.closest(
+    'input, textarea, select, [contenteditable=""], [contenteditable="true"], dd-text',
+  );
 
 /** The grid sizes offered, with `size` among them when it is another (one stored before). */
 const gridSizes = (size: number): number[] =>
@@ -135,6 +221,9 @@ export class DiaDrawApp extends LightElement {
     messages: { state: true },
     report: { state: true },
     note: { state: true },
+    panes: { state: true },
+    history: { state: true },
+    presenting: { state: true },
   };
 
   /** The core's version, beside the app's name. */
@@ -160,12 +249,20 @@ export class DiaDrawApp extends LightElement {
   declare private report: (ImportReport & { file: string }) | undefined;
   /** The properties panel's note when it has nothing to edit, or undefined to hide it. */
   declare private note: string | undefined;
+  /** Which side panels show. */
+  declare private panes: { readonly text: boolean; readonly properties: boolean };
+  /** Whether Undo and Redo have something to do. */
+  declare private history: { readonly undo: boolean; readonly redo: boolean };
+  /** Presentation mode: the canvas alone, full screen, fitted to it. */
+  declare private presenting: boolean;
 
   dd: DiaDraw | undefined;
   #session: Session | undefined;
   /** The Id problem the inspector last asked about, for the model, element and Id it was for. */
   #idCheck: { model: Model; element: string; id: string; problem: string | undefined } | undefined;
   #model: Model | undefined;
+  /** The last text parsed for its source map, and the map. */
+  #mapped: { text: string; map: SourceMap } | undefined;
   /** The built-in libraries Add offers kinds of, by name (see add-menu.ts). */
   #addLibraries = new Map<string, LibraryInfo>();
   /** The libraries' palette items for the inspector, and the `use` lines they are for. */
@@ -196,6 +293,8 @@ export class DiaDrawApp extends LightElement {
   #locations: StorageLocation[] = [];
   #storagePanel!: StoragePanel;
   #draftTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The next view drawn is fitted to the canvas (`#render`): a diagram opened, a view chosen. */
+  #fitPending = false;
 
   constructor() {
     super();
@@ -210,6 +309,9 @@ export class DiaDrawApp extends LightElement {
     this.messages = { errors: [], layoutError: undefined, ignoredHints: 0 };
     this.report = undefined;
     this.note = undefined;
+    this.panes = { text: true, properties: true };
+    this.history = { undo: false, redo: false };
+    this.presenting = false;
   }
 
   override connectedCallback(): void {
@@ -310,7 +412,9 @@ export class DiaDrawApp extends LightElement {
       },
       'zoom-fit': () => this.#canvas.zoomToFit(),
       import: (value) => {
+        // With a value, imports at once, keeping or dropping the draw.io properties.
         if (value === 'keep' || value === 'drop') void this.#import(value);
+        else this.querySelector<ImportDialog>('dd-import')!.show();
       },
       // Choosing a format saves the diagram in it.
       export: (value) => {
@@ -318,6 +422,15 @@ export class DiaDrawApp extends LightElement {
         else if (value === 'drawio' || value === 'bpmn') this.#exportPages(value);
       },
       example: (value) => this.#openExample(value),
+      view: (value) => this.#showView(value),
+      'view-action': (value) => {
+        if (value === 'new' || value === 'rename' || value === 'remove') this.#viewAction(value);
+      },
+      'grid-size': (value) => this.#pickGridSize(value),
+      present: () => this.#present(!this.presenting),
+      'present-step': (value) => this.#stepView(Number(value)),
+      // After the click that chose it has closed the Edit menu.
+      'add-shape': () => void setTimeout(() => this.#palette.open()),
       'text-pane': () => this.#togglePane('text'),
       'properties-panel': () => this.#togglePane('properties'),
       grid: () => {
@@ -344,13 +457,15 @@ export class DiaDrawApp extends LightElement {
       this.#addElement((e as CustomEvent<AddDetail>).detail.kind);
     });
     this.#wireStorage();
-    const header = this.querySelector('header')!;
-    wireRibbon(header);
-    header.addEventListener('click', (e) => {
-      const button = (e.target as Element).closest<HTMLElement>('[data-action]');
-      const action = button?.dataset.action;
-      if (action) void actions[action]?.(button.dataset.value ?? '');
-    });
+    wireMenus(this);
+    // The menu bar's, the toolbar's, the zoom control's and the presentation bar's commands; the
+    // panels' own buttons have none of these names.
+    for (const bar of this.querySelectorAll('header, .toolbar, .canvas-stage'))
+      bar.addEventListener('click', (e) => {
+        const button = (e.target as Element).closest<HTMLButtonElement>('[data-action]');
+        const action = button?.dataset.action;
+        if (action && !button.disabled) void actions[action]?.(button.dataset.value ?? '');
+      });
     this.#setGrid(readGrid());
 
     this.#text.addEventListener('dd-change', (e) => {
@@ -453,6 +568,14 @@ export class DiaDrawApp extends LightElement {
       // A name left as it was shown follows the id when the text writes none.
       const name = element.name === was.name ? now.name : element.name;
       this.#updateElement({ ...element, id: now.id, name }, typed);
+    });
+    this.#stylePanel.addEventListener('dd-rename-view', (e) => {
+      const { to } = (e as CustomEvent<{ to: string }>).detail;
+      if (to.trim() && to.trim() !== this.#viewId) this.#viewAction('rename', to);
+    });
+    this.addEventListener('dd-import-choose', (e) => {
+      const { drawioProperties } = (e as CustomEvent<{ drawioProperties: 'keep' | 'drop' }>).detail;
+      void this.#import(drawioProperties);
     });
     this.#stylePanel.addEventListener('dd-document-update', (e) => {
       const model = this.#model;
@@ -573,6 +696,21 @@ export class DiaDrawApp extends LightElement {
         elements.length === 1 && relationships.length === 0 ? elements[0] : undefined,
       );
     });
+    this.#text.addEventListener('dd-reveal', (e) =>
+      this.#revealOnCanvas((e as CustomEvent<{ offset: number }>).detail.offset),
+    );
+    // The text's cursor and pointer point at what they are on, on the canvas.
+    this.#text.addEventListener('dd-caret', (e) => {
+      const { line, element } = this.#declaredAt(
+        (e as CustomEvent<{ offset: number }>).detail.offset,
+      );
+      const id = line ?? element;
+      this.#canvas.linked = id === undefined ? [] : [id];
+    });
+    this.#text.addEventListener('dd-hover', (e) => {
+      const { offset } = (e as CustomEvent<{ offset: number | undefined }>).detail;
+      this.#canvas.hovered = offset === undefined ? undefined : this.#elementNamedAt(offset);
+    });
     this.#text.addEventListener('dd-rename-element', (e) => {
       const { offset } = (e as CustomEvent<{ offset: number }>).detail;
       this.#askRenameElement(this.#session?.elementAt(offset));
@@ -603,7 +741,41 @@ export class DiaDrawApp extends LightElement {
     on('dd-redo', () => this.#text.redo());
 
     window.addEventListener('keydown', (e) => {
+      if (this.presenting && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        // Presenting: Escape ends it; the arrows and Page Up and Down step through the views.
+        const step =
+          e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' '
+            ? 1
+            : e.key === 'ArrowLeft' || e.key === 'PageUp'
+              ? -1
+              : 0;
+        if (e.key === 'Escape') this.#present(false);
+        else if (step && !(e.target as Element).closest?.('input, textarea')) {
+          e.preventDefault();
+          this.#stepView(step);
+        }
+        return;
+      }
+      if (
+        e.key === 'A' &&
+        e.shiftKey &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !isTyping(e.composedPath()[0])
+      ) {
+        // ⇧A opens Add shape with the keyboard in its search, as in Blender.
+        e.preventDefault();
+        this.#palette.open();
+        return;
+      }
       if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.altKey && e.code === 'KeyP' && !e.getModifierState('AltGraph')) {
+        // ⌥⌘P / Ctrl+Alt+P starts or ends presentation mode.
+        e.preventDefault();
+        this.#present(!this.presenting);
+        return;
+      }
       if (e.altKey && e.code === 'Equal') {
         // ⌥⌘= / Ctrl+Alt+= sizes the selected elements to fit their content, as in the native apps.
         e.preventDefault();
@@ -664,6 +836,7 @@ export class DiaDrawApp extends LightElement {
     this.#adopt(session.state());
     this.#text.load(text);
     this.#updateTitle();
+    this.#fitPending = true;
     this.#render();
   }
 
@@ -710,8 +883,11 @@ export class DiaDrawApp extends LightElement {
     const before = this.#text.text;
     if (!update || update.source === before) return;
     // The editor follows the session as one transaction (it then reports the text we have).
+    // A minimal change lights up the lines it wrote (a whole reformatted file would light up all).
     this.#text.applyEdits(
       update.edits.length ? update.edits : [{ from: 0, to: before.length, insert: update.source }],
+      undefined,
+      update.minimal && update.edits.length > 0,
     );
     if (!update.minimal) this.#flash('Reformatted the file to apply that change');
   }
@@ -759,11 +935,19 @@ export class DiaDrawApp extends LightElement {
       this.#inspector.element = model && element ? withOwnLook(model, element) : element;
     }
     const selected = elements.length + relationships.length;
+    const shown = selected === 1 ? (elements[0] ?? relationships[0]) : undefined;
+    this.#inspector.drawn = shown === undefined ? {} : this.#canvas.drawnColors(shown);
     const choices = this.#choices();
     this.#inspector.choices = choices;
     this.#stylePanel.themes = (model?.themes ?? []).map((t) => t.name);
     this.#stylePanel.notations = this.#libraryNotations;
     this.#stylePanel.selectors = selectorChoices(choices);
+    const view = this.#viewId === undefined ? undefined : model?.views[this.#viewId];
+    this.#stylePanel.view = view && {
+      id: view.id,
+      layout: this.#rendered?.algorithm ?? view.layout.algorithm,
+      direction: view.layout.direction,
+    };
     this.#stylePanel.fields =
       model && selected === 0 ? documentFields(model, this.#viewId) : undefined;
     // A view of a scenario shows its steps below, whatever is selected.
@@ -1069,12 +1253,12 @@ export class DiaDrawApp extends LightElement {
   }
 
   /** New, Rename or Remove View: asks for a name where one is needed, then edits the text. */
-  #viewAction(action: 'new' | 'rename' | 'remove'): void {
+  #viewAction(action: 'new' | 'rename' | 'remove', given?: string): void {
     const session = this.#session;
     const current = this.#viewId;
     if (!session || current === undefined) return;
-    let name: string | null = null;
-    if (action !== 'remove') {
+    let name: string | null = given ?? null;
+    if (action !== 'remove' && name === null) {
       name = prompt(
         action === 'new' ? 'New view name (letters, digits and _):' : 'Rename the view to:',
         action === 'new' ? session.freshViewId() : current,
@@ -1095,12 +1279,105 @@ export class DiaDrawApp extends LightElement {
     this.#render();
   }
 
-  /** Selecting one element on the canvas moves the text cursor to its declaration. */
+  /** The source map of the current text, parsed once per text. */
+  #sourceMap(): SourceMap | undefined {
+    if (!this.dd) return undefined;
+    const text = this.#text.text;
+    if (this.#mapped?.text !== text) this.#mapped = { text, map: this.dd.parse(text).sourceMap };
+    return this.#mapped.map;
+  }
+
+  /**
+   * What the text declares at `offset`: the innermost line declared there, else the innermost
+   * element, else the view.
+   */
+  #declaredAt(offset: number): {
+    line?: string | undefined;
+    element?: string | undefined;
+    view?: string | undefined;
+  } {
+    const map = this.#sourceMap();
+    if (!map) return {};
+    const holds = (s: { from: number; to: number }) => s.from <= offset && offset <= s.to;
+    const innermost = <T extends { decl: { from: number; to: number } }>(
+      entries: [string, T][],
+    ): string | undefined =>
+      entries
+        .filter(([, e]) => holds(e.decl))
+        .sort(([, a], [, b]) => a.decl.to - a.decl.from - (b.decl.to - b.decl.from))[0]?.[0];
+    const line = innermost(Object.entries(map.relationships));
+    if (line !== undefined) return { line };
+    const element = innermost(Object.entries(map.elements));
+    if (element !== undefined) return { element };
+    return { view: innermost(Object.entries(map.views)) };
+  }
+
+  /**
+   * The element whose name the text has at `offset`: its declaration's name, or a reference to it
+   * (its id, or a name that only one element's id ends with).
+   */
+  #elementNamedAt(offset: number): string | undefined {
+    const map = this.#sourceMap();
+    const model = this.#model;
+    if (!map || !model) return undefined;
+    for (const [id, e] of Object.entries(map.elements))
+      if (e.name.from <= offset && offset <= e.name.to) return id;
+    const text = this.#text.text;
+    const word = /[\w.-]/;
+    let from = offset;
+    let to = offset;
+    while (from > 0 && word.test(text[from - 1]!)) from--;
+    while (to < text.length && word.test(text[to]!)) to++;
+    const name = text.slice(from, to).replace(/^\.+|\.+$/g, '');
+    if (!name) return undefined;
+    if (model.elements[name]) return name;
+    const ends = Object.keys(model.elements).filter((id) => id.endsWith(`.${name}`));
+    return ends.length === 1 ? ends[0] : undefined;
+  }
+
+  /**
+   * Selecting on the canvas marks the selection's declarations in the text, and one element moves
+   * the text cursor to its name.
+   */
   #reveal(selection: Selection): void {
+    const map = this.#sourceMap();
+    if (!map) return;
+    this.#text.link([
+      ...selection.elements.flatMap((id) => {
+        const e = map.elements[id];
+        // The declaration's head, not its body's children.
+        return e ? [{ from: e.decl.from, to: e.body ? e.body.from : e.decl.to }] : [];
+      }),
+      ...selection.relationships.flatMap((id) => map.relationships[id]?.decl ?? []),
+    ]);
     const id = selection.elements.length === 1 ? selection.elements[0] : undefined;
-    if (id === undefined || !this.dd) return;
-    const span = this.dd.parse(this.#text.text).sourceMap.elements[id];
+    const span = id === undefined ? undefined : map.elements[id];
     if (span) this.#text.select(span.name.from, span.name.to);
+  }
+
+  /**
+   * Reveal on Canvas: selects what the text declares at `offset` on the canvas and scrolls it into
+   * sight: the element (the innermost one) or the line declared there, or the view, which is shown.
+   */
+  #revealOnCanvas(offset: number): void {
+    const { line, element, view } = this.#declaredAt(offset);
+    const id = line ?? element;
+    if (id === undefined) {
+      if (view !== undefined && this.#views.includes(view)) this.#showView(view);
+      else this.#flash('Nothing on the canvas is declared there');
+      return;
+    }
+    const drawn = this.#rendered;
+    if (drawn && !(element ? drawn.nodes[id] : drawn.ends[id])) {
+      this.#flash(`${id} is not in this view`);
+      return;
+    }
+    this.#canvas.selection = line
+      ? { elements: [], relationships: [line] }
+      : { elements: [element!], relationships: [] };
+    this.#canvas.scrollToItem(id);
+    this.#inspect();
+    this.#canvas.focus();
   }
 
   // ── Rendering ──
@@ -1123,6 +1400,12 @@ export class DiaDrawApp extends LightElement {
       }
     }
     this.#canvas.view = this.#rendered;
+    // A diagram just opened, or a view just chosen, shows whole: zoomed out when it is larger than
+    // the canvas, at 100% otherwise (and centred, by the canvas).
+    if (this.#fitPending && this.#rendered) {
+      this.#fitPending = false;
+      requestAnimationFrame(() => this.#canvas.zoomToFit(this.presenting ? Infinity : 1));
+    }
     this.#showMessages(layoutError);
     this.#inspect();
   }
@@ -1177,500 +1460,189 @@ export class DiaDrawApp extends LightElement {
   }
 
   protected override render() {
-    return html` <header class="ribbon">
-        <div class="ribbon-bar">
-          <h1>
-            DiaDraw<small class="app-version" title="DiaDraw version">${this.version}</small
-            ><span class="file-name" title=${this.fileTitle}>${this.fileLabel}</span>
-          </h1>
+    const view = this.#viewId;
+    const one = this.selection.elements === 1 && this.selection.relationships === 0;
+    const line = this.selection.relationships === 1 && this.selection.elements === 0;
+    return html`<header class="menubar">
+        <h1>DiaDraw<small class="app-version" title="DiaDraw version">${this.version}</small></h1>
+        <nav class="menus" aria-label="Menu">
+          ${menuButton('file', 'File')} ${menuButton('edit', 'Edit')} ${menuButton('view', 'View')}
+          ${menuButton('help', 'Help')}
+        </nav>
+        <span class="file-name" title=${this.fileTitle}>${this.fileLabel}</span>
+        <span class="status" role="status" id=${STATUS_ID}>${this.status}</span>
+        <span class="quick">
           <button
             type="button"
-            class="ribbon-tabs-toggle"
-            data-menu="tabs"
-            aria-haspopup="true"
-            aria-expanded="false"
-            title="Tabs"
+            class="tool icon-only"
+            data-action="text-pane"
+            aria-pressed=${String(this.panes.text)}
+            title="Show or hide the source (⌘B)"
+            aria-label="Source pane"
           >
-            ${i('menu')}<span class="current-tab">Edit</span>
+            ${i('source-pane')}
           </button>
-          <div class="ribbon-tabs" role="tablist" aria-label="Toolbar" data-menu-for="tabs">
-            <button
-              type="button"
-              role="tab"
-              data-tab="file"
-              id=${tabId('file')}
-              aria-selected="false"
-            >
-              File
-            </button>
-            <button
-              type="button"
-              role="tab"
-              data-tab="edit"
-              id=${tabId('edit')}
-              aria-selected="true"
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              role="tab"
-              data-tab="view"
-              id=${tabId('view')}
-              aria-selected="false"
-            >
-              View
-            </button>
-            <button
-              type="button"
-              role="tab"
-              data-tab="help"
-              id=${tabId('help')}
-              aria-selected="false"
-            >
-              Help
-            </button>
-          </div>
-          <span class="spacer"></span>
-          <span class="status" role="status" id=${STATUS_ID}>${this.status}</span>
-          <span class="quick">
-            <button
-              type="button"
-              data-action="share"
-              id=${actionId('share')}
-              title="Copy a link that opens this diagram"
-            >
-              ${i('share')}<span class="label">Share link</span>
-            </button>
-            <button
-              type="button"
-              class="feedback"
-              data-action="feedback"
-              title="Send an idea, a wish or anything that could be easier (opens a form on GitHub)"
-            >
-              ${i('feedback')}<span class="label">Give feedback</span>
-            </button>
-          </span>
+          <button
+            type="button"
+            class="tool icon-only"
+            data-action="properties-panel"
+            aria-pressed=${String(this.panes.properties)}
+            title="Show or hide the properties (⌥⌘B)"
+            aria-label="Properties panel"
+          >
+            ${i('properties-pane')}
+          </button>
+          <button
+            type="button"
+            class="tool"
+            data-action="present"
+            id=${actionId('present')}
+            title="Present the diagram full screen; the arrows step through the views (⌥⌘P)"
+          >
+            ${i('present')}<span class="label">Present</span>
+          </button>
+          <button
+            type="button"
+            class="tool"
+            data-action="share"
+            id=${actionId('share')}
+            title="Copy a link that opens this diagram"
+          >
+            ${i('share')}<span class="label">Share link</span>
+          </button>
+          <button
+            type="button"
+            class="tool primary"
+            data-menu="export"
+            data-align="end"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            title="Save the view as SVG or PNG, or every view as draw.io or BPMN"
+          >
+            ${i('export')}<span class="label">Export</span>
+          </button>
+        </span>
+        <div class="menu" role="menu" data-menu-for="file" aria-label="File" hidden>
+          ${item('open', 'Open…', { id: 'open', key: '⌘O' })}
+          ${item('save', 'Save', { id: 'save', key: '⌘S' })}
+          ${item('storage', 'Storage…', {
+            id: 'storage',
+            title: 'Open or save diagrams in this browser, Google Drive or OneDrive',
+          })}
+          <hr />
+          ${item('import', 'Import…', {
+            id: 'import',
+            title: 'Import Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN',
+          })}
+          <hr />
+          ${submenuItem('export', 'Export')}
         </div>
-        <div class="ribbon-panel" role="tabpanel" data-panel="file" hidden>
-          <div class="rb-group">
-            <div class="rb-items">
-              <button
-                type="button"
-                class="rb-big"
-                data-action="open"
-                id=${actionId('open')}
-                title="Open (⌘O)"
-              >
-                ${i('open')}<span>Open</span>
-              </button>
-              <button
-                type="button"
-                class="rb-big"
-                data-action="save"
-                id=${actionId('save')}
-                title="Save (⌘S)"
-              >
-                ${i('save')}<span>Save</span>
-              </button>
-              <button
-                type="button"
-                class="rb-big"
-                data-action="storage"
-                id=${actionId('storage')}
-                title="Open or save diagrams in this browser, Google Drive or OneDrive"
-              >
-                ${i('storage')}<span>Storage…</span>
-              </button>
-            </div>
-            <div class="rb-label">Document</div>
-          </div>
-          <div class="rb-group foldable">
-            <button type="button" class="rb-fold" aria-expanded="false">
-              ${i('import')}<span>Import</span>
-            </button>
-            <div class="rb-items">
-              <button
-                type="button"
-                class="rb-big"
-                data-action="import"
-                data-value="keep"
-                title="Import Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN"
-              >
-                ${i('import')}<span>Import…</span>
-              </button>
-              <div class="rb-column">
-                <button
-                  type="button"
-                  class="rb-small"
-                  data-action="import"
-                  data-value="drop"
-                  title="Leave out the drawio.* properties (draw.io's style string, layers…); drawio.id stays"
-                >
-                  ${i('import')}<span>Without draw.io properties…</span>
-                </button>
-              </div>
-            </div>
-            <div class="rb-label">Import</div>
-          </div>
-          <div class="rb-group foldable">
-            <button type="button" class="rb-fold" aria-expanded="false">
-              ${i('export')}<span>Export</span>
-            </button>
-            <div class="rb-items">
-              <div class="rb-column">
-                <button
-                  type="button"
-                  class="rb-small"
-                  data-action="export"
-                  data-value="svg"
-                  title="Export the view as SVG"
-                >
-                  ${i('export')}<span>SVG</span>
-                </button>
-                <button
-                  type="button"
-                  class="rb-small"
-                  data-action="export"
-                  data-value="png"
-                  title="Export the view as PNG"
-                >
-                  ${i('export')}<span>PNG</span>
-                </button>
-              </div>
-              <div class="rb-column">
-                <button
-                  type="button"
-                  class="rb-small"
-                  data-action="export"
-                  data-value="drawio"
-                  title="Export all views as a draw.io file"
-                >
-                  ${i('export')}<span>draw.io</span>
-                </button>
-                <button
-                  type="button"
-                  class="rb-small"
-                  data-action="export"
-                  data-value="bpmn"
-                  title="Export all views as BPMN 2.0"
-                >
-                  ${i('export')}<span>BPMN</span>
-                </button>
-              </div>
-            </div>
-            <div class="rb-label">Export</div>
-          </div>
+        <div class="menu" role="menu" data-menu-for="export" aria-label="Export" hidden>
+          ${item('export', 'SVG', { value: 'svg', title: 'Export the view as SVG' })}
+          ${item('export', 'PNG', { value: 'png', title: 'Export the view as PNG' })}
+          ${item('export', 'draw.io', {
+            value: 'drawio',
+            title: 'Export all views as a draw.io file',
+          })}
+          ${item('export', 'BPMN', { value: 'bpmn', title: 'Export all views as BPMN 2.0' })}
         </div>
-        <div class="ribbon-panel" role="tabpanel" data-panel="edit">
-          <div class="rb-group">
-            <div class="rb-items">
-              <button
-                type="button"
-                class="rb-big"
-                data-action="undo"
-                id=${actionId('undo')}
-                title="Undo (⌘Z)"
-              >
-                ${i('undo')}<span>Undo</span>
-              </button>
-              <button
-                type="button"
-                class="rb-big"
-                data-action="redo"
-                id=${actionId('redo')}
-                title="Redo (⇧⌘Z)"
-              >
-                ${i('redo')}<span>Redo</span>
-              </button>
-            </div>
-            <div class="rb-label">History</div>
-          </div>
-          <dd-palette id=${ADD_ID}></dd-palette>
-          <div class="rb-group foldable">
-            <button type="button" class="rb-fold" aria-expanded="false">
-              ${i('fit')}<span>Selection</span>
-            </button>
-            <div class="rb-items">
-              <button
-                type="button"
-                class="rb-big"
-                data-action="fit"
-                id=${actionId('fit')}
-                title="Size the selected elements to fit their content (⌥⌘=)"
-                ?disabled=${this.selection.elements === 0}
-              >
-                ${i('fit')}<span>Fit</span>
-              </button>
-              <div class="rb-column">
-                <button
-                  type="button"
-                  class="rb-small"
-                  data-action="connectors"
-                  id=${actionId('connectors')}
-                  title="Draw the selected line as a pair of labelled connectors, or as a line again"
-                  ?disabled=${this.selection.relationships !== 1 || this.selection.elements !== 0}
-                >
-                  ${i('connectors')}<span>Connectors…</span>
-                </button>
-                <button
-                  type="button"
-                  class="rb-small"
-                  data-action="open-inside"
-                  id=${actionId('open-inside')}
-                  title="Open the view that shows what the selected element holds"
-                  ?disabled=${this.selection.elements !== 1}
-                >
-                  ${i('inside')}<span>Open inside</span>
-                </button>
-                <button
-                  type="button"
-                  class="rb-small"
-                  data-action="add-port"
-                  id=${actionId('add-port')}
-                  title=${'Port on selected\nAdd a port to the selected element, drawn on its edge'}
-                  ?disabled=${this.selection.elements !== 1}
-                >
-                  ${i('port')}<span>Port on selected</span>
-                </button>
-              </div>
-            </div>
-            <div class="rb-label">Selection</div>
-          </div>
-          <div class="rb-group foldable">
-            <button type="button" class="rb-fold" aria-expanded="false">
-              ${i('view')}<span>View</span>
-            </button>
-            <div class="rb-items">
-              <div class="rb-column">
-                <select
-                  aria-label="View"
-                  data-role="views"
-                  id=${VIEWS_ID}
-                  ?disabled=${this.views.length <= 1}
-                  @change=${this.#pickView}
-                >
-                  ${this.views.map((v) => html`<option value=${v}>view ${v}</option>`)}
-                </select>
-                <select
-                  aria-label="View actions"
-                  data-role="view-actions"
-                  id=${VIEW_ACTIONS_ID}
-                  title="Add, rename or remove views"
-                  @change=${this.#viewActionChosen}
-                >
-                  <option value="">View actions…</option>
-                  <option value="new">New view…</option>
-                  <option value="rename">Rename view…</option>
-                  <option value="remove" ?disabled=${this.views.length <= 1}>Remove view</option>
-                </select>
-              </div>
-            </div>
-            <div class="rb-label">View</div>
-          </div>
-          <div class="rb-group foldable">
-            <button type="button" class="rb-fold" aria-expanded="false">
-              ${i('clear')}<span>Canvas</span>
-            </button>
-            <div class="rb-items">
-              <button
-                type="button"
-                class="rb-big"
-                data-action="clear"
-                id=${actionId('clear')}
-                title="Clear the canvas: start again from an empty diagram (Undo brings it back)"
-              >
-                ${i('clear')}<span>Clear</span>
-              </button>
-            </div>
-            <div class="rb-label">Canvas</div>
-          </div>
+        <div class="menu" role="menu" data-menu-for="edit" aria-label="Edit" hidden>
+          ${item('undo', 'Undo', { id: 'undo', key: '⌘Z' })}
+          ${item('redo', 'Redo', { id: 'redo', key: '⇧⌘Z' })}
+          <hr />
+          ${item('add-shape', 'Add shape…', { key: '⇧A', icon: 'plus' })}
+          <hr />
+          ${item('fit', 'Fit to content', {
+            id: 'fit',
+            key: '⌥⌘=',
+            title: 'Size the selected elements to fit their content',
+            disabled: this.selection.elements === 0,
+          })}
+          ${item('connectors', 'Connectors…', {
+            id: 'connectors',
+            title: 'Draw the selected line as a pair of labelled connectors, or as a line again',
+            disabled: !line,
+          })}
+          ${item('open-inside', 'Open inside', {
+            id: 'open-inside',
+            title: 'Open the view that shows what the selected element holds',
+            disabled: !one,
+          })}
+          ${item('add-port', 'Add port', {
+            id: 'add-port',
+            title: 'Add a port to the selected element, drawn on its edge',
+            disabled: !one,
+          })}
+          <hr />
+          ${item('clear', 'Clear canvas', {
+            id: 'clear',
+            title: 'Start again from an empty diagram (Undo brings it back)',
+          })}
         </div>
-        <div class="ribbon-panel" role="tabpanel" data-panel="view" hidden>
-          <div class="rb-group">
-            <div class="rb-items">
-              <div class="rb-column">
-                <label class="rb-check" title="Show or hide the text pane (⌘B)"
-                  ><input
-                    type="checkbox"
-                    data-action="text-pane"
-                    id=${actionId('text-pane')}
-                    checked
-                  />
-                  Text pane</label
-                >
-                <label class="rb-check" title="Show or hide the properties panel (⌥⌘B)"
-                  ><input
-                    type="checkbox"
-                    data-action="properties-panel"
-                    id=${actionId('properties-panel')}
-                    checked
-                  />
-                  Properties panel</label
-                >
-              </div>
-            </div>
-            <div class="rb-label">Panes</div>
-          </div>
-          <div class="rb-group foldable">
-            <button type="button" class="rb-fold" aria-expanded="false">
-              ${i('grid')}<span>Grid</span>
-            </button>
-            <div class="rb-items">
-              <button
-                type="button"
-                class="rb-big"
-                data-action="grid"
-                id=${actionId('grid')}
-                aria-pressed=${String(this.grid.show)}
-                title="Show the grid (⌘'); dragged elements line up with it"
-              >
-                ${i('grid')}<span>Grid</span>
-              </button>
-              <div class="rb-column">
-                <label class="rb-field"
-                  >Size
-                  <select
-                    aria-label="Grid size"
-                    data-role="grid-size"
-                    id=${GRID_SIZE_ID}
-                    title="Grid size (choosing one shows the grid)"
-                    @change=${this.#pickGridSize}
-                  >
-                    ${gridSizes(this.grid.size).map((n) => html`<option value=${n}>${n}</option>`)}
-                  </select></label
-                >
-              </div>
-            </div>
-            <div class="rb-label">Grid</div>
-          </div>
-          <div class="rb-group foldable">
-            <button type="button" class="rb-fold" aria-expanded="false">
-              ${i('zoom-in')}<span>Zoom</span>
-            </button>
-            <div class="rb-items">
-              <button
-                type="button"
-                class="rb-big"
-                data-action="zoom-in"
-                id=${actionId('zoom-in')}
-                title="Zoom in (⌘+)"
-                ?disabled=${this.zoom >= MAX_ZOOM}
-              >
-                ${i('zoom-in')}<span>Zoom In</span>
-              </button>
-              <button
-                type="button"
-                class="rb-big"
-                data-action="zoom-out"
-                id=${actionId('zoom-out')}
-                title="Zoom out (⌘−)"
-                ?disabled=${this.zoom <= MIN_ZOOM}
-              >
-                ${i('zoom-out')}<span>Zoom Out</span>
-              </button>
-              <div class="rb-column">
-                <button
-                  type="button"
-                  class="rb-small"
-                  data-action="zoom-actual"
-                  id=${actionId('zoom-actual')}
-                  title="Actual size (⌘0)"
-                >
-                  ${i('zoom-actual')}<span>Actual Size</span>
-                </button>
-                <button
-                  type="button"
-                  class="rb-small"
-                  data-action="zoom-fit"
-                  id=${actionId('zoom-fit')}
-                  title="Zoom so the whole diagram shows (⇧⌘H)"
-                >
-                  ${i('zoom-fit')}<span>Zoom to Fit</span>
-                </button>
-                <output class="zoom-level" aria-label="Zoom">${zoomLabel(this.zoom)}</output>
-              </div>
-            </div>
-            <div class="rb-label">Zoom</div>
-          </div>
+        <div class="menu" role="menu" data-menu-for="view" aria-label="View" hidden>
+          ${check('text-pane', 'Source', this.panes.text, '⌘B')}
+          ${check('properties-panel', 'Properties', this.panes.properties, '⌥⌘B')}
+          <hr />
+          ${check('grid', 'Grid', this.grid.show, "⌘'")}
+          <button
+            type="button"
+            role="menuitem"
+            id=${GRID_SIZE_ID}
+            data-menu="grid-sizes"
+            data-choice="grid-size"
+            data-value=${String(this.grid.size)}
+            aria-haspopup="menu"
+            aria-expanded="false"
+            title="Grid size (choosing one shows the grid)"
+          >
+            <span class="check"></span><span class="text">Grid size</span
+            ><span class="key">${this.grid.size} ›</span>
+          </button>
+          <hr />
+          ${item('zoom-in', 'Zoom in', { key: '⌘+', disabled: this.zoom >= MAX_ZOOM })}
+          ${item('zoom-out', 'Zoom out', { key: '⌘−', disabled: this.zoom <= MIN_ZOOM })}
+          ${item('zoom-actual', 'Actual size', { key: '⌘0' })}
+          ${item('zoom-fit', 'Fit view', { key: '⇧⌘H' })}
+          <hr />
+          ${item('present', 'Presentation mode', { key: '⌥⌘P', icon: 'present' })}
         </div>
-        <div class="ribbon-panel" role="tabpanel" data-panel="help" hidden>
-          <div class="rb-group">
-            <div class="rb-items">
-              ${helpButton('concepts')} ${helpButton('tutorial')}
-              <button
-                type="button"
-                class="rb-big"
-                data-menu="examples"
-                aria-haspopup="menu"
-                aria-expanded="false"
-                title="Open an example diagram as a new, untitled document"
-              >
-                ${i('examples')}<span>Examples ▾</span>
-              </button>
-            </div>
-            <div class="rb-label">Learn</div>
-          </div>
-          <div class="rb-group">
-            <div class="rb-items">
-              ${helpButton('language')} ${helpButton('guide')} ${helpButton('libraries')}
-              <button
-                type="button"
-                class="rb-big"
-                data-action="help"
-                id=${actionId('help')}
-                title="What the canvas does with the mouse and the keyboard"
-              >
-                ${i('keyboard')}<span class="rb-lines">Mouse and <br />keyboard</span>
-              </button>
-            </div>
-            <div class="rb-label">Reference</div>
-          </div>
-          <div class="rb-group">
-            <div class="rb-items">
-              <button
-                type="button"
-                class="rb-big"
-                data-action="report-bug"
-                id=${actionId('report-bug')}
-                title="Report a bug (opens a form on GitHub)"
-              >
-                ${i('bug')}<span class="rb-lines">Report <br />a bug</span>
-              </button>
-              <button
-                type="button"
-                class="rb-big"
-                data-action="feedback"
-                title="Send an idea, a wish or anything that could be easier (opens a form on GitHub)"
-              >
-                ${i('feedback')}<span class="rb-lines">Give <br />feedback</span>
-              </button>
-              <button
-                type="button"
-                class="rb-big"
-                data-action="about"
-                id=${actionId('about')}
-                title="Version, licence and the open-source software DiaDraw uses"
-              >
-                ${i('about')}<span>About</span>
-              </button>
-            </div>
-            <div class="rb-label">DiaDraw</div>
-          </div>
+        <div class="menu" role="menu" data-menu-for="grid-sizes" aria-label="Grid size" hidden>
+          ${gridSizes(this.grid.size).map((n) =>
+            radio('grid-size', String(n), String(n), n === this.grid.size),
+          )}
+        </div>
+        <div class="menu" role="menu" data-menu-for="help" aria-label="Help" hidden>
+          ${helpItem('concepts')} ${helpItem('tutorial')} ${submenuItem('examples', 'Examples')}
+          <hr />
+          ${helpItem('language')} ${helpItem('guide')} ${helpItem('libraries')}
+          ${item('help', 'Mouse and keyboard', {
+            id: 'help',
+            title: 'What the canvas does with the mouse and the keyboard',
+          })}
+          <hr />
+          ${item('report-bug', 'Report a bug', {
+            id: 'report-bug',
+            title: 'Report a bug (opens a form on GitHub)',
+          })}
+          ${item('feedback', 'Give feedback', {
+            id: 'feedback',
+            title: 'Send an idea, a wish or anything that could be easier (opens a form on GitHub)',
+          })}
+          <hr />
+          ${item('about', 'About DiaDraw', {
+            id: 'about',
+            title: 'Version, licence and the open-source software DiaDraw uses',
+          })}
         </div>
         <div
           class="menu examples-menu"
           role="menu"
           data-role="examples"
           data-menu-for="examples"
+          aria-label="Examples"
           hidden
         >
-          ${examples.map(
-            (e) =>
-              html`<button type="button" role="menuitem" data-action="example" data-value=${e.name}>
-                ${e.name}
-              </button>`,
-          )}
+          ${examples.map((e) => item('example', e.name, { value: e.name }))}
         </div>
       </header>
       <section class="panes">
@@ -1684,10 +1656,149 @@ export class DiaDrawApp extends LightElement {
           data-splitter="text"
         ></div>
         <div class="canvas-pane">
-          <div class="report-slot">${this.#reportTemplate()}</div>
-          <div class="messages">${this.#messagesTemplate()}</div>
           <div class="canvas-row">
-            <dd-canvas id=${CANVAS_ID}></dd-canvas>
+            <div class="canvas-column">
+              <div class="toolbar" role="toolbar" aria-label="Canvas">
+                <button
+                  type="button"
+                  class="tool"
+                  data-action="undo"
+                  title="Undo (⌘Z)"
+                  ?disabled=${!this.history.undo}
+                >
+                  ${i('undo')}<span class="label">Undo</span>
+                </button>
+                <button
+                  type="button"
+                  class="tool"
+                  data-action="redo"
+                  title="Redo (⇧⌘Z)"
+                  ?disabled=${!this.history.redo}
+                >
+                  ${i('redo')}<span class="label">Redo</span>
+                </button>
+                <span class="separator"></span>
+                <dd-palette></dd-palette>
+                <span class="contextual" ?hidden=${this.selection.elements === 0 && !line}>
+                  <span class="separator"></span>
+                  <button
+                    type="button"
+                    class="tool"
+                    data-action="fit"
+                    title="Size the selected elements to fit their content (⌥⌘=)"
+                    ?hidden=${this.selection.elements === 0}
+                  >
+                    ${i('fit')}<span class="label">Fit to content</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="tool"
+                    data-action="add-port"
+                    title="Add a port to the selected element, drawn on its edge"
+                    ?hidden=${!one}
+                  >
+                    ${i('port')}<span class="label">Add port</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="tool"
+                    data-action="connectors"
+                    title="Draw the selected line as a pair of labelled connectors, or as a line again"
+                    ?hidden=${!line}
+                  >
+                    ${i('connectors')}<span class="label">Connectors…</span>
+                  </button>
+                </span>
+                <span class="spacer"></span>
+                <span class="view-picker">
+                  <button
+                    type="button"
+                    class="view-name"
+                    id=${VIEWS_ID}
+                    data-menu="views"
+                    data-align="end"
+                    data-choice="view"
+                    data-value=${view ?? ''}
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    title="The view shown: pick another, or add, rename or remove one"
+                  >
+                    ${view ?? 'no view'}
+                  </button>
+                  <button
+                    type="button"
+                    class="view-more"
+                    id=${VIEW_ACTIONS_ID}
+                    data-menu="views"
+                    data-align="end"
+                    data-choice="view-action"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    aria-label="View actions"
+                    title="Add, rename or remove views"
+                  >
+                    ${i('chevron')}
+                  </button>
+                </span>
+                <div class="menu" role="menu" data-menu-for="views" aria-label="Views" hidden>
+                  ${this.views.map((v) => radio('view', v, v, v === view))}
+                  <hr />
+                  ${item('view-action', 'New view…', { value: 'new', icon: 'plus' })}
+                  ${item('view-action', 'Rename view…', { value: 'rename' })}
+                  ${item('view-action', 'Remove view', {
+                    value: 'remove',
+                    disabled: this.views.length <= 1,
+                    danger: true,
+                  })}
+                </div>
+              </div>
+              <div class="report-slot">${this.#reportTemplate()}</div>
+              <div class="messages">${this.#messagesTemplate()}</div>
+              <div class="canvas-stage">
+                <dd-canvas id=${CANVAS_ID}></dd-canvas>
+                <div class="zoom-control" role="group" aria-label="Zoom">
+                  <button
+                    type="button"
+                    data-action="zoom-out"
+                    id=${actionId('zoom-out')}
+                    title="Zoom out (⌘−)"
+                    aria-label="Zoom out"
+                    ?disabled=${this.zoom <= MIN_ZOOM}
+                  >
+                    ${i('minus')}
+                  </button>
+                  <button
+                    type="button"
+                    class="zoom-level"
+                    data-action="zoom-actual"
+                    id=${actionId('zoom-actual')}
+                    title="Actual size (⌘0)"
+                  >
+                    ${zoomLabel(this.zoom)}
+                  </button>
+                  <button
+                    type="button"
+                    data-action="zoom-in"
+                    id=${actionId('zoom-in')}
+                    title="Zoom in (⌘+)"
+                    aria-label="Zoom in"
+                    ?disabled=${this.zoom >= MAX_ZOOM}
+                  >
+                    ${i('plus')}
+                  </button>
+                  <button
+                    type="button"
+                    class="zoom-fit"
+                    data-action="zoom-fit"
+                    id=${actionId('zoom-fit')}
+                    title="Zoom so the whole diagram shows (⇧⌘H)"
+                  >
+                    Fit view
+                  </button>
+                </div>
+                ${this.presenting ? this.#presentationBar() : nothing}
+              </div>
+            </div>
             <div
               class="splitter"
               role="separator"
@@ -1705,38 +1816,107 @@ export class DiaDrawApp extends LightElement {
           </div>
           <dd-storage></dd-storage>
           <dd-about></dd-about>
+          <dd-import></dd-import>
           <dd-help></dd-help>
         </div>
       </section>`;
   }
 
-  protected override updated(): void {
-    const views = this.querySelector<HTMLSelectElement>('[data-role="views"]');
-    if (views && this.#viewId !== undefined) views.value = this.#viewId;
-    const sizes = this.querySelector<HTMLSelectElement>('[data-role="grid-size"]');
-    if (sizes) sizes.value = String(this.grid.size);
-  }
-
-  #pickView(e: Event): void {
-    this.#viewId = (e.target as HTMLSelectElement).value;
+  /** Shows another view, fitted to the canvas. */
+  #showView(id: string): void {
+    if (id === this.#viewId) return;
+    this.#viewId = id;
+    this.#fitPending = true;
     this.#render();
   }
 
-  #viewActionChosen(e: Event): void {
-    const select = e.target as HTMLSelectElement;
-    const action = select.value;
-    select.value = '';
-    if (action === 'new' || action === 'rename' || action === 'remove') this.#viewAction(action);
+  /** Shows the view `step` places after the current one (before it when negative), wrapping. */
+  #stepView(step: number): void {
+    const views = this.#views;
+    if (views.length < 2 || !step) return;
+    const at = Math.max(0, views.indexOf(this.#viewId ?? ''));
+    this.#showView(views[(at + step + views.length) % views.length]!);
+  }
+
+  /**
+   * Starts or ends presentation mode: the canvas alone, the window full screen where the browser
+   * allows it, the drawing fitted to the screen. Leaving full screen (Escape) ends it too.
+   */
+  #present(on: boolean): void {
+    if (on === this.presenting) return;
+    this.presenting = on;
+    this.classList.toggle('presenting', on);
+    const fit = () => this.#canvas.zoomToFit(on ? Infinity : 1);
+    if (on) {
+      this.#canvas.selection = { elements: [], relationships: [] };
+      this.#inspect();
+      document.documentElement.requestFullscreen?.().catch(() => {});
+      const ended = () => {
+        if (document.fullscreenElement) {
+          fit();
+          return;
+        }
+        document.removeEventListener('fullscreenchange', ended);
+        this.#present(false);
+      };
+      document.addEventListener('fullscreenchange', ended);
+      this.#canvas.focus();
+    } else if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    }
+    // Once the panels have gone or come back.
+    void this.updateComplete.then(() => requestAnimationFrame(fit));
+  }
+
+  /** Presentation mode's bar: the view, steps through the views, and the way out. */
+  #presentationBar() {
+    const views = this.views;
+    const at = views.indexOf(this.#viewId ?? '');
+    return html`<div class="presentation-bar" role="toolbar" aria-label="Presentation">
+      ${
+        views.length > 1
+          ? html`<button
+              type="button"
+              data-action="present-step"
+              data-value="-1"
+              title="Previous view (←)"
+              aria-label="Previous view"
+            >
+              ${i('chevron-left')}
+            </button>`
+          : nothing
+      }
+      <span class="presentation-view"
+        >${this.#viewId ?? ''}${views.length > 1 ? html` <small>${at + 1} / ${views.length}</small>` : nothing}</span
+      >
+      ${
+        views.length > 1
+          ? html`<button
+              type="button"
+              data-action="present-step"
+              data-value="1"
+              title="Next view (→)"
+              aria-label="Next view"
+            >
+              ${i('chevron-right')}
+            </button>`
+          : nothing
+      }
+      <button type="button" data-action="present" title="End the presentation (Esc)">
+        ${i('close')}<span>Exit</span>
+      </button>
+    </div>`;
   }
 
   /** Choosing a size is asking for the grid. */
-  #pickGridSize(e: Event): void {
-    this.#setGrid({ show: true, size: Number((e.target as HTMLSelectElement).value) });
+  #pickGridSize(value: string): void {
+    this.#setGrid({ show: true, size: Number(value) });
   }
 
   // ── Files, sharing, export ──
 
   #updateTitle(): void {
+    this.history = this.#text.history;
     const file = this.#file;
     const dirty = file !== undefined && this.#text.text !== file.saved;
     const stored = this.#stored;
@@ -1838,9 +2018,7 @@ export class DiaDrawApp extends LightElement {
     const shown = show ?? panel.hidden;
     panel.hidden = !shown;
     this.querySelector<HTMLElement>(`[data-splitter="${pane}"]`)!.hidden = !shown;
-    this.querySelector<HTMLInputElement>(
-      `[data-action="${pane === 'text' ? 'text-pane' : 'properties-panel'}"]`,
-    )!.checked = shown;
+    this.panes = { ...this.panes, [pane]: shown };
     // Focus left in a hidden pane would take the keys with it: hand it to the canvas.
     if (!shown && panel.contains(document.activeElement)) this.#canvas.focus();
   }

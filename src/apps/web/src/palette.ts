@@ -4,10 +4,10 @@ import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
 import type { DiaDraw, LibraryInfo, Model, PaletteItem } from '@diadraw/wasm';
 import { BASIC_KINDS, iconSource, iconSvg } from './add-menu';
-import { addId } from './automation-ids';
+import { ADD_ID, ADD_SEARCH_ID, addId } from './automation-ids';
 import { galleryOrder } from './gallery-order';
 import { LightElement } from './lit-field';
-import { closeMenu, icon, libraryLabel, libraryOrder, showMenu } from './ribbon';
+import { icon, libraryLabel, libraryOrder, showMenu } from './menus';
 
 /** The library an item comes from, as a `use` line names it. */
 export interface PaletteLibrary {
@@ -47,33 +47,64 @@ export const using = (
     })),
   }) as unknown as Model;
 
+/**
+ * Whether a search matches an Add entry, as the native apps' Add panel matches one
+ * (`add_choice_matches` in src/host/src/document.cpp): the query, trimmed and in any letter case,
+ * is part of its label, its kind (`flowchart:terminal`), its library's name or its category; or of
+ * one of its keywords. An empty query matches everything.
+ */
+export function matchesQuery(
+  entry: {
+    readonly label: string;
+    readonly ref: string;
+    readonly library: string;
+    readonly category: string;
+    readonly keywords?: readonly string[];
+  },
+  query: string,
+): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const holds = (text: string) => text.toLowerCase().includes(q);
+  return (
+    holds(entry.label) ||
+    holds(entry.ref) ||
+    holds(entry.library) ||
+    holds(entry.category) ||
+    (entry.keywords ?? []).some(holds)
+  );
+}
+
 /** The gallery of the built-in kinds; no library has this name. */
 const BASIC = ':basic';
 
-/** An icon's `<svg>` from ribbon.ts or the core: markup this app or the core wrote. */
+/** An icon's `<svg>` from menus.ts or the core: markup this app or the core wrote. */
 const markup = (svg: string) => unsafeHTML(svg);
 
 const PLAIN_ICON = html`<span class="palette-icon palette-icon-text">□</span>`;
 
 /**
- * `<dd-palette>`, the Edit tab's Add group: Basic (the built-in kinds) and a button for each
- * built-in library, each opening a gallery: the library's kinds, shapes, composites and fragments,
- * by category.
- * Clicking a Basic entry fires `dd-add` with its kind; clicking any other item fires `dd-insert`
- * with the item and its library.
+ * `<dd-palette>`, the toolbar's Add Shape button and its pop-up: the libraries down the left
+ * (Common shapes, the built-in kinds, first), and the chosen one's kinds, shapes, composites and
+ * fragments, by category, on the right.
+ * Clicking a Common shapes entry fires `dd-add` with its kind; clicking any other item fires
+ * `dd-insert` with the item and its library.
  *
- * The gallery opens and closes as a ribbon menu (`showMenu`, `closeMenu`), which own its
- * `hidden`, its place and the buttons' `aria-expanded`; the template sets them only once.
+ * The pop-up opens and closes as a menu (`[data-menu]`, wired by the app with `wireMenus`), which
+ * owns its `hidden`, its place and the button's `aria-expanded`; the template sets them only once.
  */
 export class ShapePalette extends LightElement {
   static override properties: PropertyDeclarations = {
     builtin: { state: true },
     gallery: { state: true },
+    query: { state: true },
   };
 
   declare private builtin: readonly PaletteItem[];
-  /** The library whose items the gallery shows, by name. */
-  declare private gallery: { library: string } | undefined;
+  /** The library whose items the pop-up shows, by name. */
+  declare private gallery: { library: string };
+  /** What the search field holds: while it holds anything, the gallery shows every match. */
+  declare private query: string;
   /** The Basic kinds' pictures, drawn by the core as the canvas draws them, by kind. */
   #basicIcons = new Map<string, string>();
   /** Library kinds' pictures, drawn by the core when a gallery first shows them, by `ref`. */
@@ -84,7 +115,27 @@ export class ShapePalette extends LightElement {
   constructor() {
     super();
     this.builtin = [];
-    this.gallery = undefined;
+    this.gallery = { library: BASIC };
+    this.query = '';
+  }
+
+  /** Opens the pop-up (Shift+A), with the keyboard in its search field. */
+  open(): void {
+    const button = this.querySelector<HTMLElement>('.add-shape');
+    const popup = this.querySelector<HTMLElement>('.palette-popup');
+    if (!button || !popup) return;
+    if (popup.hidden) showMenu(popup, button);
+    this.#focusSearch();
+  }
+
+  /** Puts the keyboard in the search field, its text selected, once the pop-up shows. */
+  #focusSearch(): void {
+    requestAnimationFrame(() => {
+      const search = this.querySelector<HTMLInputElement>('.palette-search input');
+      if (!search || search.closest<HTMLElement>('.palette-popup')?.hidden) return;
+      search.focus();
+      search.select();
+    });
   }
 
   set dd(dd: DiaDraw) {
@@ -102,54 +153,86 @@ export class ShapePalette extends LightElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this.classList.add('palette');
-    this.setAttribute('aria-label', 'Add');
   }
 
   protected override render() {
-    return html`<div class="rb-group foldable">
-        <button type="button" class="rb-fold" aria-expanded="false">
-          ${markup(icon('shapes'))}<span>Add</span>
-        </button>
-        <div class="rb-items palette-libraries">${this.#libraryButtons()}</div>
-        <div class="rb-label">Add</div>
-      </div>
-      <div class="menu palette-gallery" role="dialog" aria-label="Kinds and shapes" hidden>
-        ${this.#galleryContent()}
+    return html`<button
+        type="button"
+        class="tool add-shape"
+        id=${ADD_ID}
+        data-menu="add-shape"
+        aria-haspopup="dialog"
+        aria-expanded="false"
+        title="Add a shape: the built-in kinds and every library's kinds, shapes and fragments (⇧A)"
+        @click=${this.#focusSearch}
+      >
+        ${markup(icon('plus'))}<span class="label">Add shape</span>${markup(icon('chevron'))}
+      </button>
+      <div
+        class="menu palette-popup"
+        data-menu-for="add-shape"
+        role="dialog"
+        aria-label="Kinds and shapes"
+        hidden
+      >
+        <label class="palette-search">
+          ${markup(icon('search'))}
+          <input
+            type="search"
+            id=${ADD_SEARCH_ID}
+            placeholder="Search all shapes…"
+            aria-label="Search all shapes"
+            autocomplete="off"
+            spellcheck="false"
+            .value=${this.query}
+            @input=${this.#search}
+            @keydown=${this.#searchKey}
+          />
+        </label>
+        <div class="palette-body">
+          <div
+            class="palette-libraries"
+            role="tablist"
+            aria-label="Libraries"
+            ?data-searching=${this.query.trim() !== ''}
+          >
+            ${this.#libraryButtons()}
+          </div>
+          <div class="palette-gallery" role="tabpanel">
+            ${this.query.trim() ? this.#results() : this.#galleryContent()}
+          </div>
+        </div>
       </div>`;
   }
 
-  /** A big button for each built-in library with items, its first picture as its icon. */
+  /** A tab for each built-in library with items, after Common shapes and a rule. */
   #libraryButtons() {
-    const basic = this.#basicIcons.get(BASIC_KINDS[0]!);
-    return html`<button
+    const tab = (name: string, label: string, title: string) =>
+      html`<button
         type="button"
-        class="rb-big"
-        data-gallery=${BASIC}
-        aria-haspopup="dialog"
-        title="The built-in kinds: process, decision, person, system, database…"
+        role="tab"
+        data-gallery=${name}
+        aria-selected=${String(this.gallery.library === name)}
+        title=${title}
         @click=${this.#openGallery}
       >
-        ${basic ? markup(basic) : PLAIN_ICON}<span>Basic ▾</span></button
-      >${libraryOrder(this.builtin.map((i) => i.library)).map((name) => {
-        const items = this.builtin.filter((i) => i.library === name);
-        const pictured = items.find((i) => i.art?.body) ?? items[0]!;
-        return html`<button
-          type="button"
-          class="rb-big"
-          data-gallery=${name}
-          aria-haspopup="dialog"
-          title=${`${libraryLabel(name)}: ${items.length} kinds and shapes`}
-          @click=${this.#openGallery}
-        >
-          ${this.#picture(pictured)}<span>${libraryLabel(name)} ▾</span>
-        </button>`;
+        ${label}
+      </button>`;
+    return html`${tab(
+        BASIC,
+        'Common shapes',
+        'The built-in kinds: process, decision, person, system, database…',
+      )}
+      <hr />
+      ${libraryOrder(this.builtin.map((i) => i.library)).map((name) => {
+        const count = this.builtin.filter((i) => i.library === name).length;
+        return tab(name, libraryLabel(name), `${libraryLabel(name)}: ${count} kinds and shapes`);
       })}`;
   }
 
-  /** The gallery: the built-in kinds (Basic), or a library's items by category. */
+  /** The gallery: the built-in kinds (Common shapes), or a library's items by category. */
   #galleryContent() {
     const shown = this.gallery;
-    if (!shown) return nothing;
     const items = galleryOrder(this.builtin.filter((i) => i.library === shown.library));
     const groups = new Map<string, PaletteItem[]>();
     for (const i of items) groups.set(i.category, [...(groups.get(i.category) ?? []), i]);
@@ -157,22 +240,8 @@ export class ShapePalette extends LightElement {
     return html`${
       basic.length
         ? html`<section>
-            <h2>Basic</h2>
-            <div class="palette-grid">
-              ${basic.map((kind) => {
-                const picture = this.#basicIcons.get(kind);
-                return html`<button
-                  type="button"
-                  class="palette-item"
-                  title=${`${kind}\nkind ${kind}`}
-                  data-add=${kind}
-                  id=${addId(kind)}
-                  @click=${() => this.#add(kind)}
-                >
-                  ${picture ? markup(picture) : PLAIN_ICON}<span>${kind}</span>
-                </button>`;
-              })}
-            </div>
+            <h2>Common shapes</h2>
+            <div class="palette-grid">${basic.map((kind) => this.#basicItem(kind))}</div>
           </section>`
         : nothing
     }${[...groups].map(
@@ -182,6 +251,21 @@ export class ShapePalette extends LightElement {
           <div class="palette-grid">${list.map((i) => this.#item(i))}</div>
         </section>`,
     )}`;
+  }
+
+  /** A built-in kind's entry, under Common shapes. */
+  #basicItem(kind: string) {
+    const picture = this.#basicIcons.get(kind);
+    return html`<button
+      type="button"
+      class="palette-item"
+      title=${`${kind}\nkind ${kind}`}
+      data-add=${kind}
+      id=${addId(kind)}
+      @click=${() => this.#add(kind)}
+    >
+      ${picture ? markup(picture) : PLAIN_ICON}<span>${kind}</span>
+    </button>`;
   }
 
   #item(item: PaletteItem) {
@@ -225,29 +309,68 @@ export class ShapePalette extends LightElement {
         >`;
   }
 
-  /** A library's button: opens its gallery, or closes it when it is open. */
-  #openGallery(e: Event): void {
-    const library = e.currentTarget as HTMLElement;
-    const name = library.dataset.gallery!;
-    if (!this.#galleryElement.hidden && this.gallery?.library === name) {
-      closeMenu();
-      return;
+  /** Everything the search matches: Common shapes first, then each library's, in menu order. */
+  #results() {
+    const query = this.query;
+    const basic = BASIC_KINDS.filter((kind) =>
+      matchesQuery({ label: kind, ref: kind, library: 'Common shapes', category: '' }, query),
+    );
+    const libraries = libraryOrder(this.builtin.map((i) => i.library))
+      .map((name) => ({
+        name,
+        items: galleryOrder(
+          this.builtin.filter(
+            (i) =>
+              i.library === name &&
+              matchesQuery({ ...i, library: `${name} ${libraryLabel(name)}` }, query),
+          ),
+        ),
+      }))
+      .filter((l) => l.items.length > 0);
+    if (basic.length === 0 && libraries.length === 0)
+      return html`<p class="palette-empty">No shapes match “${query.trim()}”.</p>`;
+    return html`${
+      basic.length
+        ? html`<section>
+            <h2>Common shapes</h2>
+            <div class="palette-grid">${basic.map((kind) => this.#basicItem(kind))}</div>
+          </section>`
+        : nothing
+    }${libraries.map(
+      (l) =>
+        html`<section>
+          <h2>${libraryLabel(l.name)}</h2>
+          <div class="palette-grid">${l.items.map((i) => this.#item(i))}</div>
+        </section>`,
+    )}`;
+  }
+
+  #search(e: Event): void {
+    this.query = (e.target as HTMLInputElement).value;
+    void this.updateComplete.then(() =>
+      this.querySelector('.palette-gallery')?.scrollTo({ top: 0 }),
+    );
+  }
+
+  /** Enter adds the first match; the down arrow moves to the items. */
+  #searchKey(e: KeyboardEvent): void {
+    const first = this.querySelector<HTMLElement>('.palette-gallery .palette-item');
+    if (e.key === 'Enter' && first) {
+      e.preventDefault();
+      first.click();
+    } else if (e.key === 'ArrowDown' && first) {
+      e.preventDefault();
+      first.focus();
     }
-    // Chosen from the folded Libraries group: the gallery opens under the group's button.
-    const anchor =
-      library.closest('.rb-group.open')?.querySelector<HTMLElement>('.rb-fold') ?? library;
-    this.gallery = { library: name };
-    void this.#show(anchor);
   }
 
-  /** Opens the gallery under `anchor` once it shows what was chosen, so it is placed by its size. */
-  async #show(anchor: HTMLElement): Promise<void> {
-    await this.updateComplete;
-    showMenu(this.#galleryElement, anchor);
-  }
-
-  get #galleryElement(): HTMLElement {
-    return this.querySelector<HTMLElement>('.palette-gallery')!;
+  /** A library's tab: shows its items, from the top, leaving any search. */
+  #openGallery(e: Event): void {
+    this.query = '';
+    this.gallery = { library: (e.currentTarget as HTMLElement).dataset.gallery! };
+    void this.updateComplete.then(() => {
+      this.querySelector('.palette-gallery')?.scrollTo({ top: 0 });
+    });
   }
 
   #add(kind: string): void {

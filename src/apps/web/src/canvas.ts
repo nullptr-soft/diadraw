@@ -26,7 +26,7 @@ import {
   nearestGap,
   stepAt,
   distanceToSegment,
-  gridLines,
+  gridDots,
   inside,
   insideTurned,
   portAt,
@@ -164,14 +164,18 @@ const PORT_REACH = 5; // pixels around a port that still drop a line's end on it
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const STYLE = `
-  :host { display: block; position: relative; overflow: auto; outline: none; padding: 1rem; box-sizing: border-box; }
-  svg { display: block; user-select: none; touch-action: none; overflow: visible; }
+  :host { display: flex; position: relative; overflow: auto; outline: none; padding: 1rem; box-sizing: border-box; }
+  svg { display: block; flex: none; margin: auto; user-select: none; touch-action: none; overflow: visible; }
   svg.gridded .dd-background { visibility: hidden; }
   .backdrop { pointer-events: none; }
   svg .dd-node { cursor: grab; }
   svg.dragging, svg.dragging .dd-node { cursor: grabbing; }
   svg .dd-edge { cursor: pointer; }
   .overlay .sel-node { fill: none; stroke: #2563eb; stroke-width: 2; stroke-dasharray: 5 3; pointer-events: none; }
+  .overlay .linked-node { fill: #2563eb; fill-opacity: 0.08; stroke: #2563eb; stroke-width: 2.5; pointer-events: none; }
+  .overlay .linked-edge { fill: none; stroke: #2563eb; stroke-width: 6; stroke-opacity: 0.3; stroke-linecap: round; pointer-events: none; }
+  .overlay .hovered-node { fill: #2563eb; fill-opacity: 0.06; stroke: #2563eb; stroke-opacity: 0.45; stroke-width: 1.5; pointer-events: none; }
+  .overlay .hovered-edge { fill: none; stroke: #2563eb; stroke-width: 5; stroke-opacity: 0.18; stroke-linecap: round; pointer-events: none; }
   .overlay .sel-edge { fill: none; stroke: #2563eb; stroke-width: 4; stroke-opacity: 0.45; pointer-events: none; }
   .overlay .ghost, .overlay .connect-target { fill: #2563eb; fill-opacity: 0.12; stroke: #2563eb; stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
   .overlay .drop-into { fill: #2563eb; fill-opacity: 0.06; stroke: #2563eb; stroke-width: 2.5; pointer-events: none; }
@@ -209,6 +213,10 @@ export class DiagramCanvas extends HTMLElement {
   #backdrop: SVGGElement;
   #grid = 0;
   #zoom = 1;
+  /** What the text's cursor is on, outlined (see `linked`). */
+  #linked: readonly string[] = [];
+  /** What the pointer is over in the text, tinted (see `hovered`). */
+  #hovered: string | undefined;
 
   /** Element names and relationship labels, for inline editing and hint previews. */
   nameOf: (id: string) => string = (id) => id;
@@ -291,6 +299,31 @@ export class DiagramCanvas extends HTMLElement {
     this.#drawOverlay();
   }
 
+  /**
+   * Elements and lines the text's cursor is on, by id: outlined in the accent colour, as a mark
+   * that is not the selection (no handles, nothing for the keys to act on).
+   */
+  get linked(): readonly string[] {
+    return this.#linked;
+  }
+
+  set linked(ids: readonly string[]) {
+    if (ids.length === this.#linked.length && ids.every((id, i) => id === this.#linked[i])) return;
+    this.#linked = [...ids];
+    this.#drawOverlay();
+  }
+
+  /** The element or line whose name the pointer is over in the text: faintly tinted. */
+  get hovered(): string | undefined {
+    return this.#hovered;
+  }
+
+  set hovered(id: string | undefined) {
+    if (id === this.#hovered) return;
+    this.#hovered = id;
+    this.#drawOverlay();
+  }
+
   /** The grid's step in diagram units; 0 hides it and stops snapping. */
   get grid(): number {
     return this.#grid;
@@ -353,27 +386,40 @@ export class DiagramCanvas extends HTMLElement {
           y: anchor.clientY - box.top - this.clientTop,
         }
       : { x: this.clientWidth / 2, y: this.clientHeight / 2 };
-    // The padding around the drawing does not scale; the drawing does.
-    const pad = parseFloat(getComputedStyle(this).paddingLeft) || 0;
+    // The room around the drawing (the padding, or the margins that centre a drawing smaller than
+    // the canvas) does not scale; the drawing does.
+    const before = this.#origin();
     const scroll = keepAnchor(
-      { left: this.scrollLeft - pad, top: this.scrollTop - pad },
-      { x: at.x - pad, y: at.y - pad },
+      { left: this.scrollLeft - before.x, top: this.scrollTop - before.y },
+      at,
       from,
       to,
     );
     this.#zoom = to;
     this.#size();
-    this.scrollTo(scroll.left + pad, scroll.top + pad);
+    const after = this.#origin();
+    this.scrollTo(scroll.left + after.x, scroll.top + after.y);
     this.#drawBackdrop();
     this.#drawOverlay();
     this.#emit('dd-zoom', { zoom: to });
   }
 
+  /** Where the drawing's top-left corner is in the canvas's scrolled content, in pixels. */
+  #origin(): { x: number; y: number } {
+    const host = this.getBoundingClientRect();
+    const drawing = this.#svg.getBoundingClientRect();
+    return {
+      x: drawing.left - host.left - this.clientLeft + this.scrollLeft,
+      y: drawing.top - host.top - this.clientTop + this.scrollTop,
+    };
+  }
+
   /**
-   * View › Zoom to Fit: zooms so that the whole drawing shows without scrolling, and scrolls to its
-   * top left. Fires `dd-zoom` when the zoom changes.
+   * View › Fit View: zooms so that the whole drawing shows without scrolling, and scrolls to its
+   * top left; never past `limit` (opening a diagram fits it only down, never above 100%). Fires
+   * `dd-zoom` when the zoom changes.
    */
-  zoomToFit(): void {
+  zoomToFit(limit = Infinity): void {
     const viewBox = this.#view?.viewBox;
     if (!viewBox) return;
     const [, , width = 0, height = 0] = viewBox.split(' ').map(Number);
@@ -385,8 +431,52 @@ export class DiagramCanvas extends HTMLElement {
       width: box.width - 2 * (this.clientLeft + pad) - 1,
       height: box.height - 2 * (this.clientTop + pad) - 1,
     };
-    this.zoomAround(fitZoom({ width, height }, room, this.#zoom));
+    this.zoomAround(Math.min(limit, fitZoom({ width, height }, room, this.#zoom)));
     this.scrollTo(0, 0);
+  }
+
+  /**
+   * The colours the element or line `id` is drawn with: its first shape's fill and the first line
+   * drawn (`stroke`), and its first text's (`fontColor`). What the properties show for a colour
+   * the item does not set, as inherited.
+   */
+  drawnColors(id: string): Record<string, string> {
+    const item = this.#scene.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (!item) return {};
+    const colors: Record<string, string> = {};
+    const paint = (selector: string, attribute: string, key: string) => {
+      for (const e of item.querySelectorAll(selector)) {
+        const value = e.getAttribute(attribute);
+        if (value && value !== 'none' && !value.startsWith('url(')) {
+          colors[key] = value;
+          return;
+        }
+      }
+    };
+    const shapes = 'path, rect, ellipse, circle, polygon, polyline';
+    if (item.classList.contains('dd-node')) paint(shapes, 'fill', 'fill');
+    paint(shapes, 'stroke', 'stroke');
+    paint('text', 'fill', 'fontColor');
+    return colors;
+  }
+
+  /** Scrolls the element or line `id` into sight, in the middle when it was out of it. */
+  scrollToItem(id: string): void {
+    const item = this.#scene.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (!item) return;
+    const box = item.getBoundingClientRect();
+    const host = this.getBoundingClientRect();
+    const inside =
+      box.left >= host.left &&
+      box.right <= host.right &&
+      box.top >= host.top &&
+      box.bottom <= host.bottom;
+    if (inside) return;
+    this.scrollBy({
+      left: box.left + box.width / 2 - (host.left + host.width / 2),
+      top: box.top + box.height / 2 - (host.top + host.height / 2),
+      behavior: 'smooth',
+    });
   }
 
   /** Sizes the drawing to its view box at the zoom. */
@@ -1135,8 +1225,8 @@ export class DiagramCanvas extends HTMLElement {
   // ── Backdrop ──
 
   /**
-   * With the grid shown: the drawing's background spread over the whole canvas, and the grid on
-   * it, both under the drawing (whose own background is hidden).
+   * With the grid shown: the drawing's background spread over the whole canvas, and the grid's
+   * dots on it, both under the drawing (whose own background is hidden).
    */
   #drawBackdrop(): void {
     const view = this.#view;
@@ -1159,28 +1249,24 @@ export class DiagramCanvas extends HTMLElement {
     ).matrixTransform(inverse);
     const background = this.#scene.querySelector('.dd-background')?.getAttribute('fill');
     const px = this.#unitsPerPixel();
-    const lines = gridLines(from, to, this.#grid, px);
-    const path = (ls: [number, boolean][]) =>
-      ls
-        .map(([v, vertical]) => (vertical ? `M${v} ${from.y}V${to.y}` : `M${from.x} ${v}H${to.x}`))
-        .join('');
-    // On a dark background the lines are light.
+    const dots = gridDots(this.#grid, px);
+    // On a dark background the dots are light; either way faint, so the drawing stays in front.
     const dark = background !== undefined && background !== null && isDark(background);
-    const ink = dark ? '#ffffff' : '#64748b';
-    const fade = dark ? 0.6 : 1;
+    const ink = dark ? '#ffffff' : '#94a3b8';
+    const fade = dark ? 0.5 : 1;
+    const box = `x="${from.x}" y="${from.y}" width="${to.x - from.x}" height="${to.y - from.y}"`;
     const parts: string[] = [];
-    if (background)
+    if (background) parts.push(`<rect ${box} fill="${escape(background)}"/>`);
+    // A pattern each: one dot per cell, on the cell's corner (the pattern starts half a cell back).
+    const layer = (id: string, every: number, radius: number, opacity: number) => {
+      if (!every) return;
       parts.push(
-        `<rect x="${from.x}" y="${from.y}" width="${to.x - from.x}" height="${to.y - from.y}" fill="${escape(background)}"/>`,
+        `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${every}" height="${every}" x="${-every / 2}" y="${-every / 2}"><circle cx="${every / 2}" cy="${every / 2}" r="${radius * px}" fill="${ink}" fill-opacity="${opacity * fade}"/></pattern>`,
+        `<rect ${box} fill="url(#${id})"/>`,
       );
-    if (lines.minor.length)
-      parts.push(
-        `<path d="${path(lines.minor)}" stroke="${ink}" stroke-width="${px}" stroke-opacity="${0.14 * fade}"/>`,
-      );
-    if (lines.major.length)
-      parts.push(
-        `<path d="${path(lines.major)}" stroke="${ink}" stroke-width="${px}" stroke-opacity="${0.28 * fade}"/>`,
-      );
+    };
+    layer('dd-grid-minor', dots.minor, 0.9, 0.55);
+    layer('dd-grid-major', dots.major, 1.3, 0.8);
     this.#backdrop.innerHTML = parts.join('');
   }
 
@@ -1210,6 +1296,23 @@ export class DiagramCanvas extends HTMLElement {
       // What is selected, and what a band being dragged would select.
       const band = g.kind === 'band' && g.moved ? g : undefined;
       const shown = band ? this.#banded(band) : this.#selection;
+      // What the text points at, under the selection's outlines: the cursor's, then the pointer's.
+      const marks: [string, string][] = this.#linked.map((id) => [id, 'linked']);
+      if (this.#hovered !== undefined && !this.#linked.includes(this.#hovered))
+        marks.push([this.#hovered, 'hovered']);
+      for (const [id, kind] of marks) {
+        if (shown.elements.includes(id) || shown.relationships.includes(id)) continue;
+        const b = view.nodes[id];
+        if (b)
+          parts.push(
+            `<rect class="${kind}-node" x="${b.x - 3}" y="${b.y - 3}" width="${b.width + 6}" height="${b.height + 6}" rx="7"${turn(b, this.#rotation(id))}/>`,
+          );
+        else
+          for (const route of routesOf(view, id))
+            parts.push(
+              `<polyline class="${kind}-edge" points="${route.points.map((p) => `${p.x},${p.y}`).join(' ')}"/>`,
+            );
+      }
       for (const id of shown.relationships) {
         for (const route of routesOf(view, id))
           parts.push(
