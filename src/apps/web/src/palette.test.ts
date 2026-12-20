@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DiaDraw, PaletteItem, ShapeArt } from '@diadraw/wasm';
 import type { AddDetail, InsertDetail, ShapePalette } from './palette';
+import { matchesQuery } from './palette';
 import './palette';
 
 const ART = { body: '<rect width="48" height="24"/>', viewBox: '0 0 48 24' } as ShapeArt;
@@ -72,23 +73,22 @@ const settle = (el: ShapePalette) =>
 afterEach(() => document.body.replaceChildren());
 
 describe('<dd-palette>', () => {
-  it('has a button for Basic and each library, in the ribbon order', async () => {
+  it('lists Common shapes and each library, in the menu order, in a closed pop-up', async () => {
     const { el } = await palette();
-    const buttons = [...el.querySelectorAll<HTMLElement>('.palette-libraries [data-gallery]')];
-    expect(buttons.map((b) => b.querySelector('span:last-child')!.textContent)).toEqual([
-      'Basic ▾',
-      'Flowchart ▾',
-      'UML ▾',
-    ]);
-    expect(gallery(el).hidden).toBe(true);
+    const tabs = [...el.querySelectorAll<HTMLElement>('.palette-libraries [data-gallery]')];
+    expect(tabs.map((b) => b.textContent!.trim())).toEqual(['Common shapes', 'Flowchart', 'UML']);
+    expect(el.querySelector<HTMLElement>('.palette-popup')!.hidden).toBe(true);
+    // Common shapes shows first.
+    expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
+    expect(gallery(el).querySelector('h2')!.textContent).toBe('Common shapes');
   });
 
-  it("opens a library's gallery by category, and closes it on a second click", async () => {
+  it("shows a library's items by category when its tab is chosen", async () => {
     const { el } = await palette();
     const flowchart = el.querySelector<HTMLElement>('[data-gallery="flowchart"]')!;
     flowchart.click();
     await settle(el);
-    expect(gallery(el).hidden).toBe(false);
+    expect(flowchart.getAttribute('aria-selected')).toBe('true');
     expect(gallery(el).querySelector('h2')!.textContent).toBe('Basic shapes');
     const labels = [...gallery(el).querySelectorAll('.palette-item span')].map(
       (s) => s.textContent,
@@ -96,8 +96,6 @@ describe('<dd-palette>', () => {
     // A label is text, never markup.
     expect(labels).toEqual(['Terminal', 'Decision <b>']);
     expect(gallery(el).querySelector('svg.palette-icon rect')).not.toBeNull();
-    flowchart.click();
-    expect(gallery(el).hidden).toBe(true);
   });
 
   it('fires dd-insert for a library item and dd-add for a Basic kind', async () => {
@@ -112,5 +110,40 @@ describe('<dd-palette>', () => {
       ['insert', { ref: 'uml:class', library: 'uml' }],
       ['add', { kind: 'process' }],
     ]);
+  });
+
+  it('searches every library at once, Common shapes first, and Enter adds the first match', async () => {
+    const { el, events } = await palette();
+    const search = el.querySelector<HTMLInputElement>('#add-search')!;
+    search.value = 'CLASS';
+    search.dispatchEvent(new Event('input'));
+    await settle(el);
+    expect([...gallery(el).querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['UML']);
+    search.value = 'process';
+    search.dispatchEvent(new Event('input'));
+    await settle(el);
+    expect(gallery(el).querySelector('h2')!.textContent).toBe('Common shapes');
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(events).toEqual([['add', { kind: 'process' }]]);
+    search.value = 'nothing like it';
+    search.dispatchEvent(new Event('input'));
+    await settle(el);
+    expect(gallery(el).querySelector('.palette-empty')).not.toBeNull();
+  });
+});
+
+describe('matchesQuery', () => {
+  const entry = {
+    label: 'Terminal',
+    ref: 'flowchart:terminal',
+    library: 'flowchart',
+    category: 'Basic shapes',
+    keywords: ['start', 'stop'],
+  };
+
+  it('matches the label, the kind, the library, the category or a keyword, in any case', () => {
+    for (const q of ['term', 'FLOWCHART:', 'flowchart', 'basic', 'stop', '  Terminal  ', ''])
+      expect(matchesQuery(entry, q)).toBe(true);
+    expect(matchesQuery(entry, 'decision')).toBe(false);
   });
 });

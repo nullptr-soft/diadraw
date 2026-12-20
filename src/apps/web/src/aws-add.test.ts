@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ADD_LIBRARIES } from './add-menu';
 import { galleryOrder } from './gallery-order';
-import { libraryLabel, libraryOrder } from './ribbon';
+import { libraryLabel, libraryOrder } from './menus';
 
 // Add > AWS: the aws library's kinds are added as the native apps' Add adds them, and its button
 // on the Add tab comes after Google Cloud's, named as the native apps' group is.

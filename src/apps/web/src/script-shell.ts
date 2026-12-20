@@ -67,6 +67,16 @@ function flush(): void {
 const shows = (e: Element | null | undefined): e is HTMLElement =>
   !!e && e.checkVisibility({ visibilityProperty: true });
 
+/** Opens the folded sections of the properties a control is in, as a person would. */
+function unfold(control: Element | null | undefined): void {
+  for (
+    let d = control?.closest<HTMLDetailsElement>('details:not([open])');
+    d;
+    d = d.parentElement?.closest<HTMLDetailsElement>('details:not([open])')
+  )
+    d.open = true;
+}
+
 /** Lets the app draw what the last step changed: it renders 60 ms after an edit. */
 const settle = () =>
   new Promise<void>((resolve) =>
@@ -115,7 +125,9 @@ class WebScriptShell implements ScriptShell {
       ...document.querySelectorAll<T>(byId(id)),
       ...(this.#textPane.shadowRoot?.querySelectorAll<T>(byId(id)) ?? []),
     ];
-    return all.find((e) => shows(e)) ?? all[0];
+    const control = all.find((e) => shows(e)) ?? all[0];
+    unfold(control);
+    return control;
   }
 
   /** A canvas handle or overlay part's middle, when it shows. */
@@ -231,20 +243,16 @@ class WebScriptShell implements ScriptShell {
 
   // ── Views ──
 
-  get #views(): HTMLSelectElement {
-    return this.#control<HTMLSelectElement>(VIEWS_ID)!;
-  }
-
   views(): readonly string[] {
-    return [...this.#views.options].map((o) => o.value);
+    return this.#choices(this.#control(VIEWS_ID)).map((b) => b.dataset.value ?? '');
   }
 
   currentView(): string {
-    return this.#views.value;
+    return this.#control(VIEWS_ID)?.dataset.value ?? '';
   }
 
   chooseView(id: string): void {
-    this.#choose(this.#views, id);
+    this.#pick(this.#control(VIEWS_ID), id);
   }
 
   // ── The pointer and the keys on the canvas ──
@@ -339,11 +347,11 @@ class WebScriptShell implements ScriptShell {
   /** Choosing a size shows the grid; the Grid button hides it. */
   setGrid(step: number): void {
     if (step > 0) {
-      this.#choose(this.#control<HTMLSelectElement>(GRID_SIZE_ID), String(step));
+      this.#pick(this.#control(GRID_SIZE_ID), String(step));
       return;
     }
     const toggle = this.#control(actionId('grid'));
-    if (toggle?.getAttribute('aria-pressed') === 'true') this.#click(toggle);
+    if (toggle?.getAttribute('aria-checked') === 'true') this.#click(toggle);
   }
 
   // ── Menu commands ──
@@ -365,6 +373,23 @@ class WebScriptShell implements ScriptShell {
     select.dispatchEvent(new Event('change', { bubbles: true }));
     flush();
     return true;
+  }
+
+  /** A menu picker's choices: the items of its menu (`data-menu`) with its `data-choice` action. */
+  #choices(picker: HTMLElement | undefined): HTMLButtonElement[] {
+    if (!picker) return [];
+    const { menu, choice } = picker.dataset;
+    return [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        `[data-menu-for="${menu}"] [data-action="${choice}"]`,
+      ),
+    ];
+  }
+
+  /** Chooses a menu picker's item by its value; false when it has none such, or it is off. */
+  #pick(picker: HTMLElement | undefined, value: string): boolean {
+    if (!picker || (picker as HTMLButtonElement).disabled) return false;
+    return this.#click(this.#choices(picker).find((b) => b.dataset.value === value));
   }
 
   /** Clicks an element on the canvas, which selects it. */
@@ -448,18 +473,18 @@ class WebScriptShell implements ScriptShell {
 
   newView(name: string): void {
     this.answers.push(name);
-    this.#choose(this.#control<HTMLSelectElement>(VIEW_ACTIONS_ID), 'new');
+    this.#pick(this.#control(VIEW_ACTIONS_ID), 'new');
     this.answers.length = 0;
   }
 
   renameView(name: string): void {
     this.answers.push(name);
-    this.#choose(this.#control<HTMLSelectElement>(VIEW_ACTIONS_ID), 'rename');
+    this.#pick(this.#control(VIEW_ACTIONS_ID), 'rename');
     this.answers.length = 0;
   }
 
   removeView(): void {
-    this.#choose(this.#control<HTMLSelectElement>(VIEW_ACTIONS_ID), 'remove');
+    this.#pick(this.#control(VIEW_ACTIONS_ID), 'remove');
   }
 
   clearCanvas(): void {
@@ -674,6 +699,7 @@ class WebScriptShell implements ScriptShell {
       const picker = this.#inspector.querySelector<HTMLSelectElement>(
         `select[data-fact="${field.slice(5)}"]`,
       );
+      unfold(picker);
       return shows(picker) && this.#commit(picker, value);
     }
     if (field.startsWith('style.')) {
@@ -782,7 +808,8 @@ class WebScriptShell implements ScriptShell {
   }
 
   panelChecksAgree(): boolean {
-    const checked = (id: string) => this.#control<HTMLInputElement>(actionId(id))?.checked;
+    const checked = (id: string) =>
+      this.#control(actionId(id))?.getAttribute('aria-checked') === 'true';
     return (
       checked('text-pane') === this.textPaneShown() &&
       checked('properties-panel') === this.propertiesPanelShown()

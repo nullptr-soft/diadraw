@@ -2,8 +2,12 @@
 
 Every app ships a set of example diagrams to open, read and change. On macOS, Linux and Windows
 they are under **File › Examples**; in the web app they are under
-**Examples** on the ribbon's **Help** tab. Choosing one opens it as a new, untitled document, so nothing you change touches the
+**Help ▸ Examples**. Choosing one opens it as a new, untitled document, so nothing you change touches the
 example itself; save it under a name of your own to keep it.
+
+The first time you open the web app, it shows `flow-03-ci-pipeline`, a CI pipeline drawn as a
+flowchart, with a comment that invites you to edit it from either side. After that it reopens
+your last diagram.
 
 | Example                       | What it shows                                                                                                                                                          |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

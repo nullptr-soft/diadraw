@@ -269,46 +269,20 @@ export function distanceToSegment(p: Point, a: Point, b: Point): number {
   return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
 }
 
-const MAJOR = 5; // every fifth line is darker
-// Pixels between drawn lines at least. 4, not the native canvas's 8, so a 5-unit grid shows its
-// own lines at 100% instead of only every fifth (which looked like a coarser grid than 10's).
-const MIN_GAP = 4;
-const MAX_LINES = 100000; // more than any screen holds at MIN_GAP pixels apart
+const MAJOR = 5; // every fifth dot is stronger
+// Pixels between drawn dots at least: closer ones read as a tint, not a grid. 5, so a 5-unit grid
+// shows its own dots at 100% instead of only every fifth (which looks like a coarser grid than 10's).
+const MIN_DOT_GAP = 5;
 
 /**
- * The grid lines to draw over the area from `from` to `to` (diagram units): every step where they
- * are at least 4 pixels apart, every fifth (`major`) darker; zoomed far out only the major ones,
- * or none. Each line is its coordinate, `vertical` or not.
+ * The grid's dots at a zoom: the spacing of the minor dots and of the major ones (every fifth
+ * step), in diagram units, each 0 when they would be closer than 5 pixels. Zoomed far out only the
+ * major dots show, or none.
  */
-export function gridLines(
-  from: Point,
-  to: Point,
-  step: number,
-  unitsPerPixel: number,
-): { minor: [number, boolean][]; major: [number, boolean][] } {
-  const out = { minor: [] as [number, boolean][], major: [] as [number, boolean][] };
-  if (!(step > 0) || !Number.isFinite(step)) return out;
-  const every =
-    step / unitsPerPixel >= MIN_GAP
-      ? step
-      : (step * MAJOR) / unitsPerPixel >= MIN_GAP
-        ? step * MAJOR
-        : 0;
-  if (every === 0) return out;
-  // Counted by an index, not by adding the step, so lines do not drift on fractional steps.
-  const lines = (lo: number, hi: number, vertical: boolean) => {
-    const first = Math.ceil(lo / every);
-    const last = Math.floor(hi / every);
-    if (!Number.isFinite(first) || !Number.isFinite(last) || last - first > MAX_LINES) return;
-    for (let i = first; i <= last; i++) {
-      const v = i * every;
-      const strong = Math.abs(Math.round(v / step)) % MAJOR === 0;
-      (strong ? out.major : out.minor).push([v, vertical]);
-    }
-  };
-  lines(Math.min(from.x, to.x), Math.max(from.x, to.x), true);
-  lines(Math.min(from.y, to.y), Math.max(from.y, to.y), false);
-  return out;
+export function gridDots(step: number, unitsPerPixel: number): { minor: number; major: number } {
+  if (!(step > 0) || !Number.isFinite(step) || !(unitsPerPixel > 0)) return { minor: 0, major: 0 };
+  const shows = (every: number) => (every / unitsPerPixel >= MIN_DOT_GAP ? every : 0);
+  return { minor: shows(step), major: shows(step * MAJOR) };
 }
 
 // ── Sequence views (Canvas's step_at, lifeline_at, move_gap and dd::can_move_step_line) ──

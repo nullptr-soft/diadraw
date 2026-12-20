@@ -67,7 +67,11 @@ describe('<dd-inspector>', () => {
     await el.updateComplete;
     expect(el.querySelector('.inspector-id')!.textContent).toBe('shop.db');
     expect(field(el, 'name').value).toBe('Orders');
-    expect(el.querySelector('.style-summary')!.textContent).toBe('fill=#eee');
+    expect(
+      [...el.querySelectorAll('[data-panel="element"] .panel-section > summary')].map(
+        (s) => s.textContent,
+      ),
+    ).toEqual(['General', 'Appearance', 'Layout', 'Advanced']);
     el.element = undefined;
     expect(el.hidden).toBe(true);
   });

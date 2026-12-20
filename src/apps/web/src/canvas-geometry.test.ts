@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  gridLines,
+  gridDots,
   insideTurned,
   portAt,
   reconnects,
@@ -14,8 +14,8 @@ import {
 } from './canvas-geometry';
 
 // The same cases as the shared C++ canvas's tests (src/canvas/tests/canvas_test.cpp), so the web
-// canvas writes what the native shells write. One difference: the web grid draws lines down to 4
-// pixels apart, the native one to 8 (see MIN_GAP in canvas-geometry.ts).
+// canvas writes what the native shells write. One difference: the web grid is dots, not lines
+// (see gridDots in canvas-geometry.ts).
 
 const a = { x: 0, y: 0, width: 100, height: 50 };
 const rounded = (b: { x: number; y: number; width: number; height: number }) =>
@@ -156,22 +156,15 @@ describe('the grid', () => {
     expect(snap(14, 0)).toBe(14);
   });
 
-  it('draws every step 4 pixels apart, every fifth darker; zoomed out fewer, then none', () => {
-    const lines = gridLines({ x: 0, y: 0 }, { x: 100, y: 20 }, 10, 1);
-    expect(lines.major).toEqual([
-      [0, true],
-      [50, true],
-      [100, true],
-      [0, false],
-    ]);
-    expect(lines.minor.length).toBe(8 + 2);
-    // A 5-unit grid at 100% shows every step.
-    expect(gridLines({ x: 0, y: 0 }, { x: 20, y: 0 }, 5, 1).minor.length).toBe(4);
-    // 4 units a pixel: steps are 2.5 pixels apart, so only every fifth.
-    const out = gridLines({ x: 0, y: 0 }, { x: 100, y: 0 }, 10, 4);
-    expect(out.minor).toEqual([]);
-    expect(out.major.filter(([, v]) => v).map(([x]) => x)).toEqual([0, 50, 100]);
-    expect(gridLines({ x: 0, y: 0 }, { x: 100, y: 100 }, 10, 20)).toEqual({ minor: [], major: [] });
+  it('dots every step 5 pixels apart, every fifth stronger; zoomed out fewer, then none', () => {
+    // At 100% a 10-unit grid shows every dot, and a stronger one every fifth step.
+    expect(gridDots(10, 1)).toEqual({ minor: 10, major: 50 });
+    // A 5-unit grid shows its own dots at 100%; at 50% only every fifth.
+    expect(gridDots(5, 1)).toEqual({ minor: 5, major: 25 });
+    expect(gridDots(5, 2)).toEqual({ minor: 0, major: 25 });
+    // Zoomed far out, none.
+    expect(gridDots(10, 20)).toEqual({ minor: 0, major: 0 });
+    expect(gridDots(0, 1)).toEqual({ minor: 0, major: 0 });
   });
 });
 

@@ -152,7 +152,7 @@ and by the canvas's accessible items: every element and line is a `treeitem` wit
 | `type`, `caret`                                                                     | Ctrl+End and typing, or Ctrl+Home and the arrow keys, in the text pane                                                                              |
 | `fold`, `folds`                                                                     | the text pane's fold markers, by the line number beside them                                                                                        |
 | `steps` and the step commands                                                       | the Steps panel: its rows are a tree (`aria-level`, `aria-selected`), and its buttons                                                               |
-| `undo`, `redo`, `format`, `grid`, `indent`, `wrap`, `text-pane`, `properties-panel` | their buttons and pickers, bringing their ribbon tab to the front first                                                                             |
+| `undo`, `redo`, `format`, `grid`, `indent`, `wrap`, `text-pane`, `properties-panel` | their buttons and pickers, opening their menu first                                                                                                 |
 
 The richer fields are used through their parts: tags as chips (removed with their ×, added by
 pasting and Enter), properties as rows of a key and a value, a style as Clear style and then

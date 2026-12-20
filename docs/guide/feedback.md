@@ -4,12 +4,12 @@ Every DiaDraw app has a **Give Feedback** button in its toolbar, always in sight
 the feedback form, for ideas, wishes, or anything that could be easier. **Report a Bug…** is for
 when something does not work the way it should.
 
-| App                     | Give Feedback                     | Report a Bug                        |
-| ----------------------- | --------------------------------- | ----------------------------------- |
-| macOS                   | right end of the toolbar          | Help menu                           |
-| Linux (GTK)             | header bar, beside the main menu  | the main menu (☰) at the top right |
-| Windows                 | right end of the toolbar          | Help menu                           |
-| Web and desktop (Tauri) | right end of the ribbon's top row | the ribbon's Help tab               |
+| App                     | Give Feedback                    | Report a Bug                        |
+| ----------------------- | -------------------------------- | ----------------------------------- |
+| macOS                   | right end of the toolbar         | Help menu                           |
+| Linux (GTK)             | header bar, beside the main menu | the main menu (☰) at the top right |
+| Windows                 | right end of the toolbar         | Help menu                           |
+| Web and desktop (Tauri) | the Help menu                    | the Help menu                       |
 
 The website has Give feedback at the top of every page too.
 

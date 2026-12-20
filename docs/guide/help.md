@@ -5,7 +5,7 @@ and keyboard list.
 
 | App                     | Where Help is                       |
 | ----------------------- | ----------------------------------- |
-| Web and desktop (Tauri) | the ribbon's **Help** tab           |
+| Web and desktop (Tauri) | the **Help** menu                   |
 | macOS                   | the **Help** menu                   |
 | Linux (GTK)             | the main menu (☰) at the top right |
 | Windows                 | the **Help** menu                   |
@@ -34,7 +34,7 @@ browser, so they need a connection to the internet. The website shows the newest
 page, which may describe something your copy of DiaDraw does not have yet. Mouse and keyboard
 works offline: it is part of the app.
 
-## The rest of the Help tab
+## The rest of the Help menu
 
-**Report a bug**, **Give feedback** and **About** are on the Help tab and in the Help menus too;
+**Report a bug**, **Give feedback** and **About** are in every app's Help menu too;
 [Reporting bugs and giving feedback](feedback.md) explains the first two.

@@ -67,7 +67,7 @@
   rather than sent back to draw.io, the import can leave the bookkeeping out
   (`DrawioOptions::keep_properties`, `--drawio-properties drop`, the MCP import's
   `drawio_properties: "drop"`, and File › Import Without draw.io Properties… in the apps, or
-  Import › File without draw.io properties… on the web): every `drawio.*` property goes except
+  File › Import… on the web, with **Keep draw.io properties** turned off in its dialog): every `drawio.*` property goes except
   `drawio.id`, which is what keeps the item's look draw.io's (see "Looks live in style rules").
   The cell's own data (custom properties, tooltips, links) stays. This serves principle 6:
   draw.io's internal strings leave the text when nobody needs them. The diagram draws the same;

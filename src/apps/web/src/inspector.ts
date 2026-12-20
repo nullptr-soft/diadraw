@@ -19,6 +19,7 @@ import './tags-control';
 import './properties-control';
 import { elementId, relationshipId } from './automation-ids';
 import { LightElement, typingIn } from './lit-field';
+import { section } from './sections';
 import type { RelationshipFields } from './relationship-fields';
 import {
   END_CHOICES,
@@ -37,27 +38,57 @@ interface FieldSpec<K extends string> {
   /** For `select`: the values and what the pop-up shows for them. */
   options?: readonly { readonly value: string; readonly label: string }[];
   hint?: string;
+  /** The tooltip: what the text calls it. */
+  dsl?: string;
 }
 
 const FIELDS: readonly FieldSpec<keyof ElementFields>[] = [
-  { key: 'id', label: 'Id' },
-  { key: 'kind', label: 'Kind', list: 'dd-kinds' },
-  { key: 'name', label: 'Name' },
-  { key: 'classifiers', label: 'Classifiers', control: 'tags' },
-  { key: 'shape', label: 'Shape', list: 'dd-shapes', hint: 'from the kind' },
-  { key: 'tags', label: 'Tags', control: 'tags' },
-  { key: 'description', label: 'Description', control: 'area' },
+  { key: 'id', label: 'Id', dsl: 'the name before =' },
+  { key: 'kind', label: 'Kind', list: 'dd-kinds', dsl: 'the kind after =' },
+  { key: 'name', label: 'Label', dsl: 'the quoted name after the kind' },
+  { key: 'classifiers', label: 'Classifiers', control: 'tags', dsl: 'classifier' },
+  { key: 'shape', label: 'Shape', list: 'dd-shapes', hint: 'from the kind', dsl: 'shape' },
+  { key: 'tags', label: 'Tags', control: 'tags', dsl: 'tags' },
+  { key: 'description', label: 'Description', control: 'area', dsl: 'description' },
   {
     key: 'compartments',
     label: 'Compartments (one line each, its word first)',
     control: 'area',
     hint: 'attribute + id: Int',
   },
-  { key: 'on', label: 'Attached to', hint: 'none (an element id or a line name)' },
-  { key: 'in', label: 'In groups', hint: 'none (element ids, comma-separated)' },
+  { key: 'on', label: 'Attached to', hint: 'none (an element id or a line name)', dsl: 'on' },
+  { key: 'in', label: 'In groups', hint: 'none (element ids, comma-separated)', dsl: 'in' },
   { key: 'facts', label: 'Facts (one per line: name value)', control: 'area' },
-  { key: 'style', label: 'Style', control: 'style' },
-  { key: 'props', label: 'Properties', control: 'props' },
+  { key: 'style', label: 'Style', control: 'style', dsl: 'style' },
+  { key: 'props', label: 'Properties', control: 'props', dsl: 'props' },
+];
+
+/**
+ * The sections the panel folds an element's fields into, and those of a line: their ids (kept
+ * open or closed in the browser, sections.ts), titles, whether they open by default and fields.
+ */
+interface Group<K extends string> {
+  readonly id: string;
+  readonly title: string;
+  readonly open: boolean;
+  readonly keys: readonly K[];
+}
+
+const GROUPS: readonly Group<keyof ElementFields>[] = [
+  {
+    id: 'element.general',
+    title: 'General',
+    open: true,
+    keys: ['name', 'kind', 'id', 'shape', 'classifiers', 'description'],
+  },
+  { id: 'element.appearance', title: 'Appearance', open: true, keys: ['style'] },
+  { id: 'element.layout', title: 'Layout', open: true, keys: ['on', 'in'] },
+  {
+    id: 'element.advanced',
+    title: 'Advanced',
+    open: false,
+    keys: ['tags', 'facts', 'compartments', 'props'],
+  },
 ];
 
 /** An end's fields: its role and multiplicity, then its facts as pop-ups and its qualifiers. */
@@ -89,18 +120,42 @@ function endFields(side: 'source' | 'target'): FieldSpec<keyof RelationshipField
 }
 
 const RELATIONSHIP_FIELDS: readonly FieldSpec<keyof RelationshipFields>[] = [
-  { key: 'label', label: 'Label' },
+  { key: 'label', label: 'Label', dsl: 'the quoted label' },
   ...endFields('source'),
   ...endFields('target'),
-  { key: 'in', label: 'In groups', hint: 'none (element ids, comma-separated)' },
-  { key: 'classifiers', label: 'Classifiers', control: 'tags' },
-  { key: 'arrow', label: 'Arrow', control: 'arrow' },
-  { key: 'kind', label: 'Kind', list: 'dd-relationship-kinds', hint: 'none' },
-  { key: 'name', label: 'Name (optional id)' },
-  { key: 'tags', label: 'Tags', control: 'tags' },
-  { key: 'style', label: 'Style', control: 'style' },
-  { key: 'props', label: 'Properties', control: 'props' },
+  { key: 'in', label: 'In groups', hint: 'none (element ids, comma-separated)', dsl: 'in' },
+  { key: 'classifiers', label: 'Classifiers', control: 'tags', dsl: 'classifier' },
+  { key: 'arrow', label: 'Arrow', control: 'arrow', dsl: 'the arrow (->, -->, …)' },
+  { key: 'kind', label: 'Kind', list: 'dd-relationship-kinds', hint: 'none', dsl: 'kind' },
+  { key: 'name', label: 'Name (optional id)', dsl: 'the name before =' },
+  { key: 'tags', label: 'Tags', control: 'tags', dsl: 'tags' },
+  { key: 'style', label: 'Style', control: 'style', dsl: 'style' },
+  { key: 'props', label: 'Properties', control: 'props', dsl: 'props' },
   { key: 'facts', label: 'Facts (one per line: name value)', control: 'area' },
+];
+
+const RELATIONSHIP_GROUPS: readonly Group<keyof RelationshipFields>[] = [
+  {
+    id: 'relationship.general',
+    title: 'General',
+    open: true,
+    keys: ['label', 'kind', 'arrow', 'name'],
+  },
+  { id: 'relationship.appearance', title: 'Appearance', open: true, keys: ['style'] },
+  {
+    id: 'relationship.ends',
+    title: 'Ends',
+    open: false,
+    keys: RELATIONSHIP_FIELDS.map((f) => f.key).filter(
+      (k): k is keyof RelationshipFields => k.startsWith('source') || k.startsWith('target'),
+    ),
+  },
+  {
+    id: 'relationship.advanced',
+    title: 'Advanced',
+    open: false,
+    keys: ['in', 'classifiers', 'tags', 'facts', 'props'],
+  },
 ];
 
 /** A field's control: an <input>, a <textarea> or one of controls.ts, all with a text `value`. */
@@ -148,6 +203,7 @@ export class ElementInspector extends LightElement {
     port: { attribute: false },
     factsHint: { attribute: false },
     factPickers: { attribute: false },
+    drawn: { attribute: false },
     problems: { state: true },
   };
 
@@ -169,6 +225,11 @@ export class ElementInspector extends LightElement {
    * field (see `Session.elementFactPickers`); set before `element`.
    */
   declare factPickers: readonly FactPicker[];
+  /**
+   * The colours the canvas draws the shown item with (`fill`, `stroke`, `fontColor`): what its
+   * unset colour wells show as inherited.
+   */
+  declare drawn: Readonly<Record<string, string>>;
   /** The fields the edit as typed would refuse, and why. */
   declare private problems: FieldProblems;
   /**
@@ -202,6 +263,7 @@ export class ElementInspector extends LightElement {
     this.port = false;
     this.factsHint = '';
     this.factPickers = [];
+    this.drawn = {};
     this.problems = {};
     this.addEventListener('change', (e) => this.#changed(e));
     this.addEventListener('input', (e) => {
@@ -274,37 +336,56 @@ export class ElementInspector extends LightElement {
         }
       </datalist>
       <div class="inspector-fields" data-panel="element" ?hidden=${!element}>
-        ${element ? this.#fields('element', FIELDS, fieldsOf(element)) : ''}
-        <label
-          >Shared styles<textarea
-            data-field="sharedStyles"
-            id=${elementId('shared-styles')}
-            rows="2"
-            class="grow"
-            spellcheck="false"
-            placeholder="container: fill=#438dd5 (one block per line)"
-            .value=${live(this.#value('element', 'sharedStyles', this.sharedStyles))}
-            aria-invalid=${this.#problem('element', 'sharedStyles') ? 'true' : nothing}
-            title=${this.#problem('element', 'sharedStyles') ?? nothing}
-          ></textarea>
-        </label>
+        ${element ? this.#groups('element', FIELDS, GROUPS, fieldsOf(element), this.#sharedStyles()) : ''}
       </div>
       <div class="inspector-fields" data-panel="relationship" ?hidden=${!relationship}>
         ${
           relationship && relationshipFields
-            ? this.#fields('relationship', RELATIONSHIP_FIELDS, relationshipFields)
+            ? this.#groups(
+                'relationship',
+                RELATIONSHIP_FIELDS,
+                RELATIONSHIP_GROUPS,
+                relationshipFields,
+              )
             : ''
         }
       </div>`;
   }
 
-  /** The panel's fields, showing `values`. */
-  #fields<K extends string>(
+  /** The Shared styles field: the `style` blocks that the element's kind and tags pick. */
+  #sharedStyles() {
+    return html`<label title="style blocks"
+      >Shared styles<textarea
+        data-field="sharedStyles"
+        id=${elementId('shared-styles')}
+        rows="2"
+        class="grow"
+        spellcheck="false"
+        placeholder="container: fill=#438dd5 (one block per line)"
+        .value=${live(this.#value('element', 'sharedStyles', this.sharedStyles))}
+        aria-invalid=${this.#problem('element', 'sharedStyles') ? 'true' : nothing}
+        title=${this.#problem('element', 'sharedStyles') ?? nothing}
+      ></textarea>
+    </label>`;
+  }
+
+  /** The panel's fields in their sections, showing `values`; `extra` ends the last section. */
+  #groups<K extends string>(
     panel: Panel,
     specs: readonly FieldSpec<K>[],
+    groups: readonly Group<K>[],
     values: Readonly<Record<K, string>>,
+    extra: unknown = '',
   ) {
-    return specs.map((f) => this.#field(panel, f, values[f.key]));
+    return groups.map((g, i) =>
+      section(g.id, g.title, g.open, [
+        ...g.keys.flatMap((key) => {
+          const f = specs.find((s) => s.key === key);
+          return f ? [this.#field(panel, f, values[key])] : [];
+        }),
+        i === groups.length - 1 ? extra : '',
+      ]),
+    );
   }
 
   /** A field and its label; a field being typed in keeps its text (`#value`). */
@@ -313,10 +394,14 @@ export class ElementInspector extends LightElement {
     const invalid = problem === undefined ? nothing : 'true';
     const title = problem ?? nothing;
     const shown = live(this.#value(panel, f.key, value));
+    // The caption, with what the text calls the field as its tooltip.
+    const label = f.dsl
+      ? html`<span class="field-name" title="In the text: ${f.dsl}">${f.label}</span>`
+      : f.label;
     switch (f.control) {
       case 'arrow':
         return html`<div class="field">
-          ${f.label}<dd-arrow
+          ${label}<dd-arrow
             data-field=${f.key}
             id=${fieldId(panel, f.key)}
             .value=${shown}
@@ -326,7 +411,7 @@ export class ElementInspector extends LightElement {
         </div>`;
       case 'tags':
         return html`<div class="field">
-          ${f.label}<dd-tags
+          ${label}<dd-tags
             data-field=${f.key}
             id=${fieldId(panel, f.key)}
             .value=${shown}
@@ -337,7 +422,7 @@ export class ElementInspector extends LightElement {
         </div>`;
       case 'props':
         return html`<div class="field">
-          ${f.label}<dd-props
+          ${label}<dd-props
             data-field=${f.key}
             id=${fieldId(panel, f.key)}
             .value=${shown}
@@ -346,20 +431,21 @@ export class ElementInspector extends LightElement {
           ></dd-props>
         </div>`;
       case 'style':
-        return html`<details class="field style-field" open>
-          <summary>${f.label}<code class="style-summary">${value || 'none'}</code></summary>
+        // Its section folds it; the caption says what the text calls it.
+        return html`<div class="field style-field">
           <dd-style-editor
             data-field=${f.key}
             id=${fieldId(panel, f.key)}
             target=${panel === 'relationship' ? 'relationships' : 'elements'}
+            .inherited=${this.drawn}
             .value=${shown}
             aria-invalid=${invalid}
             title=${title}
           ></dd-style-editor>
-        </details>`;
+        </div>`;
       case 'select':
         return html`<label
-          >${f.label}<select
+          >${label}<select
             data-field=${f.key}
             id=${fieldId(panel, f.key)}
             .value=${shown}
@@ -375,7 +461,7 @@ export class ElementInspector extends LightElement {
       case 'area': {
         const facts = f.key === 'facts';
         return html`<label
-            >${f.label}<textarea
+            >${label}<textarea
               data-field=${f.key}
               id=${fieldId(panel, f.key)}
               rows="2"
@@ -404,7 +490,7 @@ export class ElementInspector extends LightElement {
               : relationship.id
             : (f.hint ?? '');
         return html`<label
-          >${f.label}<input
+          >${label}<input
             data-field=${f.key}
             id=${fieldId(panel, f.key)}
             list=${f.list ?? nothing}

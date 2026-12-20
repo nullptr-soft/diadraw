@@ -126,11 +126,14 @@ The planned set (diagnostics, outline, go to definition, hover, completion) is d
       it builds by default on Windows since #238 and its gesture tests ran there for #239. Rewrite
       that section, and the WinUI rows of `src/README.md`, which still say "not yet built" and
       "not yet compiled".
-- [ ] **Run the Release workflow** (#224) for the first time: a `vX.Y.Z` tag on the public
-      repository builds and packages the macOS, Linux (tar.gz, DEB, RPM, Flatpak), Windows (ZIP,
-      MSIX with a certificate) and web apps into a draft release. None of these packages has been
-      built yet; signing needs the `release` environment's secrets
-      ([releasing.md](releasing.md)).
+- [ ] **Sign the release packages before 0.1.0.** 0.1.0 must ship with every app signed. The
+      first release (v0.0.16, built by the Release workflow of #224, #280 and #283) is unsigned: macOS asks to allow the app in Privacy & Security, and
+      Windows gets the portable ZIP only, with no MSIX. In one pass, add the secrets of the
+      `release` environment on nullptr-soft/diadraw ([releasing.md](releasing.md#signing)):
+      the Developer ID Application certificate and its identity, an App Store Connect API key for
+      notarization, and a Windows code-signing certificate with the `DIADRAW_MSIX_PUBLISHER`
+      variable. Then run the workflow by hand and check that the DMG is notarized and stapled and
+      that the MSIX installs.
 - [ ] **Look over the new macOS panels by hand.** The inspector controls (#7, #8), the theme and
       styles panel (#10) and the End pop-up previews (#21, light and dark mode) were tested by
       script only, because the snapshot hook does not draw these controls.

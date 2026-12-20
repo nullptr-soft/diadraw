@@ -53,7 +53,7 @@
       "fields": false
     },
     "tab": {
-      "what": "A tab of the web app's ribbon, by its name: tab.file, tab.view",
+      "what": "A menu of the web app's menu bar, by its name: tab.file, tab.view",
       "fields": false
     }
   }

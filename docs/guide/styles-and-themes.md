@@ -156,7 +156,18 @@ The apps show these fields as controls that write the same text:
   and open the row to change its keys in the style editor, which leaves out `shape`.
 
 In the web app the theme fields suggest the built-in themes and the ones the document declares,
-and a style block's triangle folds it to a one-line summary of its keys.
+and a style block's triangle folds it to a one-line summary of its keys. The panel is in sections:
+
+- **View** shows the view's name, which you can change there (as **Rename view…** does), and its
+  layout, such as "Layered, left to right".
+- **Appearance** has **Document theme** (the Theme above), **This view's theme** (empty shows
+  **Document default**) and **This view's notation** (empty shows **Library default**).
+- **Styles** holds the style blocks, and **Advanced** the declared theme's section. Both start
+  folded, and the web app remembers which sections you opened.
+
+Theme keys show by their names, such as **Font family**, **Small text size** and
+**Boundary text**; hover over one to see its key in the text (`fontFamily`, …). A key the theme
+does not set shows **Inherited**: it comes from the theme it extends.
 
 In the Linux (GTK) app, Theme, This view's theme and Extends are entries with a ▾ that lists the
 themes, Style blocks and Rules are lists of blocks with a ▸ that opens the style editor, and Theme keys
