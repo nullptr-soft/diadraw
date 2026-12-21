@@ -12,6 +12,7 @@
 
 #include "diadraw/base/text.hpp"
 #include "diadraw/dsl/format.hpp"
+#include "diadraw/dsl/names.hpp"
 #include "diadraw/dsl/patch.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/export/export.hpp"
@@ -645,6 +646,15 @@ Result<std::optional<Change>> Document::move(const std::vector<std::string>& ele
   return changed(std::move(**r), before);
 }
 
+Result<std::optional<Change>> Document::move_decoration(std::size_t index, const Point& at) {
+  if (view_.empty()) return std::optional<Change>{};
+  std::string before = session_.source();
+  auto r = session_.move_decoration(view_, index, at);
+  if (!r) return r.error();
+  if (!*r) return std::optional<Change>{};
+  return changed(std::move(**r), before);
+}
+
 Result<std::optional<Change>> Document::resize(const std::string& element, const Box& box) {
   std::string before = session_.source();
   auto r = session_.resize(view_, element, box);
@@ -657,6 +667,24 @@ Result<std::optional<Change>> Document::fit(const std::vector<std::string>& elem
   if (view_.empty() || elements.empty()) return std::optional<Change>{};
   std::string before = session_.source();
   auto r = session_.fit(view_, elements);
+  if (!r) return r.error();
+  if (!*r) return std::optional<Change>{};
+  return changed(std::move(**r), before);
+}
+
+std::vector<editor::StyleSwatch> Document::style_swatches(const editor::Selection& selection) const {
+  if (view_.empty()) return {};
+  auto swatches = editor::style_swatches(session_.model(), selection, session_.tag_looks(view_));
+  // As `#rrggbb`, which every shell's colour helper reads; a colour that is not one is not drawn.
+  for (auto& s : swatches)
+    for (std::string* colour : {&s.fill, &s.stroke, &s.text}) *colour = normalized_color(*colour).value_or("");
+  return swatches;
+}
+
+Result<std::optional<Change>> Document::set_style_tag(const editor::Selection& selection, const std::string& tag) {
+  if (view_.empty()) return std::optional<Change>{};
+  std::string before = session_.source();
+  auto r = session_.set_tag_look(view_, selection, tag);
   if (!r) return r.error();
   if (!*r) return std::optional<Change>{};
   return changed(std::move(**r), before);
@@ -731,7 +759,7 @@ Result<std::optional<Change>> Document::relabel(const std::string& relationship,
 
 Result<std::optional<Change>> Document::remove(const editor::Selection& selection) {
   std::string before = session_.source();
-  auto r = session_.remove(selection);
+  auto r = session_.remove(selection, view_);
   if (!r) return r.error();
   if (!*r) return std::optional<Change>{};
   return changed(std::move(**r), before);
@@ -1094,16 +1122,20 @@ Result<std::optional<Change>> Document::update(const RelationshipFields& fields,
   Relationship updated = apply_fields(*existing, fields);
   // Outside a draw.io import the Style field is the line's own style block, which needs a name.
   std::optional<Style> look;
+  std::string name = trimmed(fields.name);
   if (!keeps_inline_look(existing->properties)) {
     updated.style = existing->style;
     std::string shown = dsl::is_identifier(existing->id) ? own_look(session_.model(), existing->id).second : "";
     if (trimmed(fields.style) != shown) look = wanted_look("", fields.style);
-    std::string name = trimmed(fields.name);
-    if (look && !look->empty() && !dsl::is_identifier(name))
-      return Error{"Name the line to give it a style: its look is a style block that names it"};
+    // A line with no name, and none typed, gets the name a route would give it (from its label,
+    // else its ends). A name typed is checked as typed.
+    if (look && !look->empty() && name.empty()) {
+      if (dsl::is_identifier(existing->id)) return Error{"A styled line keeps its name: its look is the style block that names it"};
+      name = dsl::routed_line_name(session_.model(), *existing, dsl::taken_line_names(session_.model()));
+    }
   }
   std::string id = fields.id;
-  auto edit = editor::update_relationship_operation(session_.model(), updated, optional_text(fields.name), &id);
+  auto edit = editor::update_relationship_operation(session_.model(), updated, optional_text(name), &id);
   if (!edit) return edit.error();
   std::vector<Operation> ops;
   if (*edit) ops.push_back(std::move(**edit));
@@ -1159,6 +1191,8 @@ std::optional<ElementFields> Document::fields(const std::string& element) const 
     for (auto& option : found.elements) picker.choices.push_back({std::move(option.id), std::move(option.label), ""});
   }
   f.port = session_.is_port(e->id);
+  // A bodyFill the element already has stays in view, so it can be seen and cleared.
+  f.body = session_.takes_body_fill(e->id) || style_value(f.style, "bodyFill").has_value();
   return f;
 }
 
@@ -1223,6 +1257,26 @@ std::optional<dsl::Span> Document::declaration_of(const std::string& element) co
   auto it = elements.find(element);
   if (it == elements.end()) return std::nullopt;
   return it->second.name;
+}
+
+std::optional<dsl::Span> Document::revealed(const editor::Selection& selection) const {
+  if (selection.elements.size() == 1) return declaration_of(selection.elements[0]);
+  if (!selection.elements.empty()) return std::nullopt;
+  if (selection.groups.empty() && selection.decorations.size() == 1) {
+    const auto& views = session_.parsed().source_map.views;
+    auto v = views.find(view_);
+    if (v == views.end() || selection.decorations[0] >= v->second.decorations.size()) return std::nullopt;
+    return v->second.decorations[selection.decorations[0]];
+  }
+  if (selection.groups.size() != 1) return std::nullopt;
+  const auto& groups = session_.parsed().source_map.groups;
+  auto it = groups.find(selection.groups[0]);
+  if (it == groups.end() || it->second.body.from < it->second.decl.from) return std::nullopt;
+  // The head, up to the body's brace, without the blanks before it.
+  const std::string& text = session_.source();
+  std::uint32_t to = it->second.body.from;
+  while (to > it->second.decl.from && (text[to - 1] == ' ' || text[to - 1] == '\t')) --to;
+  return dsl::Span{it->second.decl.from, to};
 }
 
 void Document::attach(canvas::Canvas& canvas) {

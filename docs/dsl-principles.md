@@ -196,11 +196,18 @@ classifier "device"`), or on a uml line that is a keyword dependency's keyword, 
   c4, gcp and aws libraries' kinds (`kAddLibraries` in `src/host/src/document.cpp`,
   `ADD_LIBRARIES` in `src/apps/web/src/add-menu.ts`): no manifest key says that Add offers a
   library's kinds yet.
+- **`external` is not a predefined style:** every built-in theme colours the `external` tag, but
+  the inspectors' swatches leave it out, a swatch click never takes it off, and its theme rules
+  stay in the theme's layer while its other tag rules take the tag step (`takes_tag_step` in
+  `src/render/src/svg.cpp`), as it says what an element is: the C4 and draw.io importers write
+  it and the draw.io export reads it. A theme has no way to say which of its tag rules are looks
+  to pick yet.
 - **The thirteen built-in kinds** and the base shapes are defined in the core (the kind table in
   [dsl.md](dsl.md)), not in a library.
-- **A library kind's `owns`** is checked for the built-in libraries only (`check_owned_kinds` in
+- **A library kind's `owns`, and whether the library has an element kind,** are checked for the
+  built-in libraries only (`check_owned_kinds` and `check_library_kind` in
   `src/dsl/src/lower.cpp`): the language reads their manifests, while a library on disk is known
-  only to the host.
+  only to the host, which checks its kinds (`library::unknown_references`).
 - **Ports:** an element of kind `port`, or of a kind built on it, is drawn on its owner's edge
   rather than inside it, and a line to it ends there (`place_ports` in
   `src/layout/src/layout.cpp`). In a view (`view_members` and `idle_selectors` in

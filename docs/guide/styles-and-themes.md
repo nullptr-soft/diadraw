@@ -37,8 +37,31 @@ change still lands in your text.
   default colours of each kind. Pick one of the [built-in themes](#built-in-themes) or make your
   own.
 
-When several apply, the more specific one wins: the theme, then `*` blocks, kind blocks, tag
-blocks, kind-and-tag blocks, and last the element's own block.
+When several apply, the more specific one wins: the theme, then `*` blocks, kind blocks, the
+theme's [predefined styles](#predefined-styles), tag blocks, kind-and-tag blocks, and last the
+element's own block.
+
+## Predefined styles
+
+The quickest way to colour something is a **predefined style**. Select an element or a line and
+the inspector shows a row of swatches above its fields: grey, red, orange, yellow, green, teal,
+blue, purple and pink. Click one and the item is tagged with it, `tag "blue"` in the text, and
+drawn in that colour; click another to swap it, or the same one again to take it off. Other tags,
+`external` among them, stay as they are. A style of your theme that says more than a colour, like
+`critical` below, stays too: if it sets the same colours, the click asks you to take it off
+first. An element imported from draw.io keeps its own look and shows no swatches.
+
+The colours come from the theme, so a blue box is light blue with dark text in a light theme and
+dark blue with light text in a dark one. A predefined style counts as a tag block: it wins over a
+kind's own colours (so it works on library shapes too) and over your `*` and kind blocks, while
+your own tag blocks and the blocks that name the item still win over it. A theme of your own
+can add more, with any keys, by giving a tag a rule:
+
+```
+theme brand extends default {
+  style tag "critical" { fill "#fee2e2" stroke "#b91c1c" strokeWidth 3 }
+}
+```
 
 ## Built-in themes
 

@@ -1,5 +1,5 @@
-// The GTK and Windows apps' settings file: Format Document's indent size and Wrap Properties
-// survive a restart.
+// The GTK and Windows apps' settings file: Format Document's indent size, Wrap Properties and
+// Group Statements survive a restart.
 
 #include <gtest/gtest.h>
 
@@ -69,6 +69,22 @@ TEST(Settings, WrapDefaultsToNeverAndIsRemembered) {
   const auto options = format_options(3, *find_wrap("always"));
   EXPECT_EQ(options.indent_size, 3);
   EXPECT_EQ(options.wrap, dd::dsl::Wrap::Always);
+  EXPECT_FALSE(options.group);
+}
+
+TEST(Settings, GroupIsOffUntilTurnedOn) {
+  fs::path file = temp_file("group.ini");
+  EXPECT_FALSE(read_group(file));
+  ASSERT_TRUE(write_group(true, file));
+  EXPECT_TRUE(read_group(file));
+  ASSERT_TRUE(write_wrap(*find_wrap("80"), file));  // the other format settings leave it alone
+  EXPECT_TRUE(read_group(file));
+  EXPECT_EQ(read_wrap(file).key, "80");
+  ASSERT_TRUE(write_group(false, file));
+  EXPECT_FALSE(read_group(file));
+  ASSERT_TRUE(write_setting(file, "format.group", "yes"));
+  EXPECT_FALSE(read_group(file));
+  EXPECT_TRUE(format_options(2, *find_wrap("never"), true).group);
 }
 
 TEST(Settings, FileFollowsTheConfigFolder) {

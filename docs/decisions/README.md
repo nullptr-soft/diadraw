@@ -44,6 +44,7 @@ have since been removed, and the C++ core carries the same decisions (see
 - [A route names its line](a-route-names-its-line.md)
 - [A scenario can be drawn on the boxes](a-scenario-can-be-drawn-on-the-boxes.md)
 - [A theme's body is style rules](a-themes-body-is-style-rules.md)
+- [A UML container's body takes `bodyFill`](a-uml-containers-body-takes-bodyfill.md)
 - [A view picks a library's notation](a-view-picks-a-librarys-notation.md)
 - [A view's legend is made from what it draws](a-views-legend-is-made-from-what-it-draws.md)
 - [An instance's lines are drawn, not written](an-instances-lines-are-drawn-not-written.md)
@@ -59,6 +60,7 @@ have since been removed, and the C++ core carries the same decisions (see
 - [`name "text"` is a fact or a compartment's line by the kind](name-text-is-a-fact-or-a-compartments-line-by-the-kind.md)
 - [One classifier for tech and the stereotype](one-classifier-for-tech-and-the-stereotype.md)
 - [One of parallel lines is named, not numbered](one-of-parallel-lines-is-named-not-numbered.md)
+- [Predefined styles are a theme's tag rules](predefined-styles-are-a-themes-tag-rules.md)
 - [Relationships have kinds](relationships-have-kinds.md)
 - [Sequence view type](sequence-view-type.md)
 - [Small consistency fixes](small-consistency-fixes.md)
@@ -108,6 +110,7 @@ have since been removed, and the C++ core carries the same decisions (see
 ## Layout and editing on the canvas
 
 - [A container can flow its own way](a-container-can-flow-its-own-way.md)
+- [A dragged decoration is pinned at a point](a-dragged-decoration-is-pinned-at-a-point.md)
 - [Laying a view out again keeps its layers](laying-a-view-out-again-keeps-its-layers.md)
 - [More layout algorithms](more-layout-algorithms.md)
 - [Resizing and bend points in fixed views](resizing-and-bend-points-in-fixed-views.md)

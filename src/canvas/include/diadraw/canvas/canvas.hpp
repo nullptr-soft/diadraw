@@ -11,6 +11,14 @@
 // container it goes into is outlined while dragging. Not in sequence views, nor for ports, a
 // table's rows, adornments, elements drawn on another one's edge or on a line, boxes a notation
 // draws for a line, or several nodes dragged together.
+// A `group "…" { }` block drawn as a box is selected by a click inside it on nothing smaller (an
+// element in it, a container inside it or a line across it wins), dragging it moves everything
+// drawn in it as several selected nodes move, and Delete removes it with what it declares.
+// A note, text or legend is drawn over everything and a click on it selects it; a `box` is drawn
+// behind the nodes and is selected as a group is, by a click inside it on nothing smaller.
+// Dragging a note, text, legend or a box `at` a place pins it where it is let go (`at X, Y`, in
+// place of the element it was placed by; on the grid, with one shown); a box drawn `around`
+// elements goes with them and stays. Delete removes a decoration.
 // Shift-click (or Command-click on macOS, Ctrl-click elsewhere) adds an item to the selection or
 // takes it out; dragging over empty canvas selects what the band encloses (with Shift or
 // Command/Ctrl, adds it); `select_all` selects everything. Dragging one of several selected nodes
@@ -49,6 +57,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -70,6 +79,9 @@ struct Callbacks {
   /// Several selected nodes dragged together: each moves by `offset` (diagram units) and is pinned
   /// where it lands. One node dragged alone is `dropped`.
   std::function<void(const std::vector<std::string>& elements, const Point& offset)> moved;
+  /// A note, text, box or legend dragged: its index in View::decorations and where its top-left
+  /// corner lands (diagram units).
+  std::function<void(std::size_t decoration, const Point& at)> decoration_moved;
   /// A node dropped into another container, or out of the one it is in: `parent` is the element it
   /// goes into, empty for the top level. `box` and `freeform` are as for `dropped`, which is not
   /// reported then.
@@ -113,22 +125,27 @@ struct Edit {
 };
 
 /// Something on the canvas that the accessibility API shows as a child of the canvas, so that a
-/// screen reader can name it and the end-to-end tests can find where to press: each element and
-/// line drawn, then the selection's handles. Each shell wraps these in its toolkit's accessible
-/// type and gives each its automation id (`item.<id>`, `connect-handle`, `corner.<n>`,
-/// `source-end`, `target-end`, `rotate-handle`).
+/// screen reader can name it and the end-to-end tests can find where to press: each element,
+/// line, group and decoration drawn, then the selection's handles. Each shell wraps these in its
+/// toolkit's accessible type and gives each its automation id (`item.<id>`, `group.<id>`,
+/// `decoration.<index>`, `connect-handle`, `corner.<n>`, `source-end`, `target-end`,
+/// `rotate-handle`).
 struct AccessibleItem {
-  enum class Kind { Element, Line, ConnectHandle, Corner, SourceEnd, TargetEnd, RotateHandle };
+  enum class Kind { Element, Line, ConnectHandle, Corner, SourceEnd, TargetEnd, RotateHandle, Group, Decoration };
   Kind kind = Kind::Element;
-  /// The element's or the line's id; empty for a handle.
+  /// The element's, the line's or the group's id, or the decoration's index in View::decorations
+  /// (`3`); empty for a handle.
   std::string id;
   /// A corner's number, from 0 at the top left clockwise (as `resize_points`); 0 otherwise.
   std::size_t corner = 0;
-  /// The element's name or the line's label, else its id; empty for a handle, which the shell names.
+  /// The element's or the group's name or the line's label, else its id; a decoration's text, else
+  /// its name, else what it is (`Legend`); empty for a handle, which the shell names.
   std::string name;
   /// Where it is, in view coordinates. A press in the middle takes it, as the scripted gestures
   /// press: an element's middle (`center_of`; the box is the turned box's bounds), a line's
-  /// `label_point` (a small square there, not the whole route), a handle's middle.
+  /// `label_point` (a small square there, not the whole route), a group's `group_point` (a small
+  /// square there, not its whole box), a note's, text's or legend's box (when its middle takes
+  /// it), else a decoration's `decoration_point` (a small square there), a handle's middle.
   Box bounds;
   bool selected = false;
 
@@ -195,7 +212,8 @@ class Canvas {
   bool release(double x, double y, Modifiers modifiers);
   bool escape();
   bool delete_selection();
-  /// Selects every node and every relationship drawn in the view (implied lines excepted); reported.
+  /// Selects every node, every relationship (implied lines excepted), every group and every
+  /// decoration drawn in the view; reported.
   bool select_all();
   /// Finishes an inline edit with the text the person typed. Line breaks may be `\r\n` or `\r` (as
   /// native multi-line fields give them); they become `\n`.
@@ -233,8 +251,8 @@ class Canvas {
   /// The selected node's turn, in degrees (0 when it is upright).
   [[nodiscard]] double rotation_of(const std::string& element) const;
   /// What a band dragged from `a` to `b` (diagram units, any two opposite corners) selects: the
-  /// nodes whose (turned) boxes lie wholly inside it, and the relationships, implied ones excepted,
-  /// whose whole lines do.
+  /// nodes whose (turned) boxes lie wholly inside it, the relationships, implied ones excepted,
+  /// whose whole lines do, and the groups and decorations whose boxes do.
   [[nodiscard]] editor::Selection enclosed(draw::Point a, draw::Point b) const;
   /// Bend handles of the one selected relationship in a fixed view (view coordinates): its bend
   /// points, then the middle of each segment, where dragging adds a bend point.
@@ -249,12 +267,36 @@ class Canvas {
   [[nodiscard]] std::optional<std::size_t> step_at(draw::Point user) const;
   /// Sequence views: the lifeline at `user` (on its line or its head), the nearest one.
   [[nodiscard]] std::optional<std::string> lifeline_at(draw::Point user) const;
-  /// The elements and lines drawn, in the view's order, then the handles of the selection: what
-  /// the accessibility API shows on the canvas (see AccessibleItem). Empty when nothing is shown.
+  /// The elements, the lines, the groups and then the decorations drawn, each in the view's order,
+  /// then the handles of the selection: what the accessibility API shows on the canvas (see
+  /// AccessibleItem). Empty when nothing is shown.
   [[nodiscard]] std::vector<AccessibleItem> accessible_items() const;
-  /// What a click at `user` is on: a node or a line, at most one of them. Leaf nodes win over
-  /// lines, and lines over the containers they cross.
-  [[nodiscard]] std::pair<std::optional<std::string>, std::optional<std::string>> hit(draw::Point user) const;
+  /// What a click is on: a node, a line, a group or a decoration, at most one of them.
+  /// Each member defaulted, so a designated initializer names only the one it sets.
+  struct Hit {
+    std::optional<std::string> node{};
+    std::optional<std::string> edge{};
+    std::optional<std::string> group{};  ///< a group's id (editor::DrawnGroup::id)
+    std::optional<std::size_t> decoration{};  ///< a decoration's index in View::decorations
+  };
+  /// What a click at `user` is on. A note, text or legend wins over everything (it is drawn on
+  /// top; the smallest of several), leaf nodes over lines, lines over the containers, groups and
+  /// boxes they cross, and of a container, a group and a box the smallest one wins.
+  [[nodiscard]] Hit hit(draw::Point user) const;
+  /// Where the group's box is drawn (diagram units); null when it is not.
+  [[nodiscard]] const Box* group_box(const std::string& group) const;
+  /// Where to press the group, in view coordinates: just inside a corner of its box that nothing
+  /// drawn over it takes (its middle is usually on a member), the top-left one first; the
+  /// top-left one when lines cross all four, though a press there then takes the line. Nothing
+  /// when the group is not drawn.
+  [[nodiscard]] std::optional<draw::Point> group_point(const std::string& group) const;
+  /// Where the decoration (its index in View::decorations) is drawn (diagram units); null when
+  /// it is not.
+  [[nodiscard]] const Box* decoration_box(std::size_t decoration) const;
+  /// Where to press the decoration, in view coordinates: a note's, text's or legend's middle
+  /// unless a smaller one covers it there, else (and for a `box`) a point just inside a corner
+  /// that takes it, as `group_point` finds one. Nothing when it is not drawn.
+  [[nodiscard]] std::optional<draw::Point> decoration_point(std::size_t decoration) const;
 
  private:
   enum class GestureKind {
@@ -276,10 +318,22 @@ class Canvas {
     std::size_t handle = 0;
     bool insert = false;
     bool moved = false;  ///< a resize, bend, reconnect or band drag passed the drag threshold
-    bool extend = false;  ///< Band: Shift or Command/Ctrl was held, so the band adds to the selection
+    /// Band, and a Press on a box drawn around elements (which turns into a band when dragged):
+    /// Shift or Command/Ctrl was held, so the band adds to the selection.
+    bool extend = false;
     /// Press: a plain press on one of several selected items; let go without a drag, it selects
     /// that node alone (a drag moves them all).
     bool narrow = false;
+    /// Press, Move: the group pressed (`id` is its box's key in the geometry), whose drag moves
+    /// what is drawn in it.
+    std::optional<std::string> group = std::nullopt;
+    /// Move, when grouped: the nodes it carries (`carried()`), worked out once as the drag starts.
+    std::vector<std::string> carried = {};
+    /// Press, Move: the decoration pressed (its index in View::decorations; `id` is empty).
+    std::optional<std::size_t> decoration = std::nullopt;
+    /// Press on a decoration with Shift or Command/Ctrl: the selection before the press toggled
+    /// it, given back when a box drawn around elements turns the press into a band.
+    std::optional<editor::Selection> before = std::nullopt;
     bool keep_aspect = false;  ///< Resize: Shift is held, so the width and height scale together
     editor::End end = editor::End::Target;  ///< the end a Reconnect or StepEnd moves
     std::size_t line = 0;                    ///< StepMove, StepEnd: the scenario's line
@@ -314,9 +368,20 @@ class Canvas {
   /// keeps the port), nor the other end's element or any of its ports (no line to itself).
   [[nodiscard]] std::optional<std::string> reconnect_target(draw::Point p) const;
   [[nodiscard]] std::optional<Box> moved_box() const;
-  /// Whether a Move carries the selection along: the grabbed node is one of several selected
-  /// (otherwise it moves alone).
+  /// Whether a Move carries several nodes along: a group's, or the grabbed node is one of several
+  /// selected items (otherwise it moves alone).
   [[nodiscard]] bool grouped() const;
+  /// The nodes a grouped Move carries, each once: when the grabbed item is selected, the selected
+  /// elements and what is drawn in the selected groups; and the grabbed group's.
+  [[nodiscard]] std::vector<std::string> carried() const;
+  [[nodiscard]] const editor::DrawnGroup* drawn_group(std::string_view id) const;
+  /// The smallest group drawn at `user`.
+  [[nodiscard]] const editor::DrawnGroup* group_at(draw::Point user) const;
+  [[nodiscard]] const editor::DrawnDecoration* drawn_decoration(std::size_t index) const;
+  /// The smallest decoration drawn at `user` of those in front (`front`) or of the boxes behind.
+  [[nodiscard]] const editor::DrawnDecoration* decoration_at(draw::Point user, bool front) const;
+  /// Fills `group_points_` and `decoration_points_`.
+  void place_group_points();
   /// The band's rectangle while one is dragged (diagram units).
   [[nodiscard]] std::optional<Box> band() const;
   [[nodiscard]] std::optional<std::string> resizable() const;
@@ -343,6 +408,18 @@ class Canvas {
   Geometry geometry_;
   std::vector<std::string> elements_;
   std::vector<std::string> containers_;
+  /// The `group` blocks drawn as boxes, outermost first.
+  std::vector<editor::DrawnGroup> groups_;
+  /// Where each of `groups_` is pressed (diagram units; none when its box is not drawn), worked
+  /// out by `place_group_points` at each render and zoom, not at each repaint.
+  std::vector<std::optional<Point>> group_points_;
+  /// The decorations drawn, in the view's order, and the view they are in (an index means
+  /// something only in its own view).
+  std::vector<editor::DrawnDecoration> decorations_;
+  std::string view_id_;
+  /// Where each of `decorations_` is pressed (diagram units; see decoration_point), worked out
+  /// with the groups' points.
+  std::vector<Point> decoration_points_;
   /// Each drawn element's parent in the model (none at the top level), and the view's scope.
   std::map<std::string, std::optional<std::string>, std::less<>> parent_;
   std::optional<std::string> scope_;

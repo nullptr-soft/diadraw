@@ -16,6 +16,7 @@ namespace {
 
 constexpr std::string_view kIndentKey = "format.indent";
 constexpr std::string_view kWrapKey = "format.wrap";
+constexpr std::string_view kGroupKey = "format.group";
 
 /// An environment variable as a path; empty when unset.
 fs::path env_path(const char* name) {
@@ -122,5 +123,9 @@ const WrapChoice& read_wrap(const fs::path& file) {
 }
 
 bool write_wrap(const WrapChoice& choice, const fs::path& file) { return write_setting(file, kWrapKey, choice.key); }
+
+bool read_group(const fs::path& file) { return read_setting(file, kGroupKey) == "true"; }
+
+bool write_group(bool group, const fs::path& file) { return write_setting(file, kGroupKey, group ? "true" : "false"); }
 
 }  // namespace dd::host

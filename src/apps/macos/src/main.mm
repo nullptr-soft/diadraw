@@ -138,6 +138,7 @@ NSMenu* build_menu() {
   }
   wrapTop.submenu = wraps;
   [edit addItem:wrapTop];
+  [edit addItem:item(@"Group Statements", @selector(toggleGroupStatements:), @"")];
   [edit addItem:NSMenuItem.separatorItem];
   [edit addItem:item(@"Find…", @selector(performFindPanelAction:), @"f")];
 

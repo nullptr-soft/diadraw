@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/lsp/features.hpp"
@@ -182,6 +183,61 @@ TEST(StyleEditor, APortsSideIsAPopUpOfItsOwn) {
   ASSERT_TRUE(doc.update(f));
   EXPECT_NE(doc.text().find("style api.http {\n  side north\n}"), std::string::npos) << doc.text();
   EXPECT_EQ(other_style(doc.fields("api.http")->style, StyleTarget::Elements), "");
+}
+
+TEST(StyleEditor, BodyFillIsShownForShapesWithABody) {
+  const auto& keys = style_keys(StyleTarget::Elements);
+  auto body = std::find_if(keys.begin(), keys.end(), [](const StyleKey& k) { return k.key == "bodyFill"; });
+  ASSERT_NE(body, keys.end());
+  EXPECT_EQ(body->control, StyleControl::Color);
+  EXPECT_EQ(body->section, "Fill and line");
+  EXPECT_TRUE(body->body_only);
+  EXPECT_FALSE(body->port_only);
+  EXPECT_EQ(std::count_if(keys.begin(), keys.end(), [](const StyleKey& k) { return k.body_only; }), 1);
+  // Right under Fill, which colours the header or tab.
+  ASSERT_NE(body, keys.begin());
+  EXPECT_EQ(std::prev(body)->key, "fill");
+
+  Document doc(
+      "use \"uml@^1\"\n\nkind lane = group { shape swimlane }\n\nmodel {\n"
+      "  shop = uml:package \"Shop\" {\n    cart = uml:class \"Cart\"\n  }\n"
+      "  empty = uml:package \"Empty\"\n  f = group \"Frame\"\n  pool = lane \"Lane\"\n  box = process \"Box\"\n}\n\n"
+      "style f {\n  shape frame\n}\n",
+      "/nonexistent/x.draw");
+  doc.refresh();
+  EXPECT_TRUE(doc.fields("shop")->body);    // a package's folder holding a class
+  EXPECT_FALSE(doc.fields("empty")->body);  // a package holding nothing is one filled folder
+  EXPECT_FALSE(doc.fields("shop.cart")->body);
+  EXPECT_TRUE(doc.fields("f")->body);  // its style block's shape
+  EXPECT_TRUE(doc.fields("pool")->body);  // a declared kind's shape
+  EXPECT_FALSE(doc.fields("box")->body);
+  // The editor writes it into the package's own style block.
+  ElementFields f = *doc.fields("shop");
+  f.style = with_style_setting(f.style, *body, "#ffcc00");
+  ASSERT_TRUE(doc.update(f));
+  EXPECT_NE(doc.text().find("bodyFill \"#ffcc00\""), std::string::npos) << doc.text();
+  // A bodyFill where it does nothing stays in view, so it can be cleared.
+  ElementFields b = *doc.fields("box");
+  b.style = with_style_setting(b.style, *body, "#ffcc00");
+  ASSERT_TRUE(doc.update(b));
+  EXPECT_TRUE(doc.fields("box")->body);
+}
+
+TEST(StyleEditor, BodyFillIsNotShownWhereTheContainerDrawsNoBody) {
+  Document doc(
+      "use \"uml@^1\"\n\nmodel {\n"
+      "  ports = uml:component \"Ports only\" {\n    p = port \"P\"\n  }\n"
+      "  imported = uml:package \"Imported\" style \"shape=folder\" prop \"drawio.id\" \"x\" {\n"
+      "    c = uml:class \"C\"\n  }\n"
+      "  life = uml:package \"Life\" {\n    d = uml:class \"D\"\n  }\n"
+      "  st = uml:state \"State\" {\n    s = uml:state \"Inner\"\n  }\n}\n\n"
+      "style life {\n  shape lifeline\n}\n",
+      "/nonexistent/x.draw");
+  doc.refresh();
+  EXPECT_FALSE(doc.fields("ports")->body);     // its ports do not make it a container
+  EXPECT_FALSE(doc.fields("imported")->body);  // an imported look is drawn as draw.io draws it
+  EXPECT_FALSE(doc.fields("life")->body);      // a lifeline is drawn before a package's folder
+  EXPECT_TRUE(doc.fields("st")->body);
 }
 
 TEST(StyleEditor, OnePopUpPicksTheLineStyle) {
@@ -487,18 +543,73 @@ TEST(OwnLooks, TheInspectorEditsTheBlockThatNamesTheElement) {
   EXPECT_EQ(doc.text().find("style db"), std::string::npos) << doc.text();
 }
 
-TEST(OwnLooks, ALineGetsAStyleOnceItHasAName) {
+TEST(OwnLooks, AStyledLineIsNamedFromItsLabelOrItsEnds) {
+  Document doc("model {\n  a = process\n  b = process\n  c = process\n  a -> b\n  b -> c \"sends orders\"\n}\n",
+               "/nonexistent/t.draw");
+  (void)doc.refresh();
+  RelationshipFields f = *doc.relationship_fields("a->b");
+  f.style = "strokeWidth=5";
+  std::string renamed;
+  ASSERT_TRUE(doc.update(f, &renamed)) << doc.text();
+  EXPECT_EQ(renamed, "a_b");
+  EXPECT_NE(doc.text().find("a_b = a -> b"), std::string::npos) << doc.text();
+  EXPECT_NE(doc.text().find("style a_b {"), std::string::npos) << doc.text();
+  EXPECT_EQ(doc.relationship_fields("a_b")->style, "strokeWidth=5");
+
+  RelationshipFields g = *doc.relationship_fields("b->c");
+  g.style = "dashed=1";
+  ASSERT_TRUE(doc.update(g, &renamed)) << doc.text();
+  EXPECT_EQ(renamed, "sends_orders");
+  EXPECT_NE(doc.text().find("style sends_orders {"), std::string::npos) << doc.text();
+}
+
+TEST(OwnLooks, AStyledLineSkipsANameTaken) {
+  Document doc("style a_b2 { }\nmodel {\n  a = process\n  b = process\n  a_b = process\n  a -> b\n}\n",
+               "/nonexistent/t.draw");
+  (void)doc.refresh();
+  RelationshipFields f = *doc.relationship_fields("a->b");
+  f.style = "strokeWidth=5";
+  std::string renamed;
+  ASSERT_TRUE(doc.update(f, &renamed)) << doc.text();
+  EXPECT_EQ(renamed, "a_b3");  // `a_b` is an element, `a_b2` a style block
+  EXPECT_NE(doc.text().find("a_b3 = a -> b"), std::string::npos) << doc.text();
+}
+
+TEST(OwnLooks, AStyledLineRefusesANameTypedThatIsNoName) {
+  std::string text = "model {\n  a = process\n  b = process\n  a -> b\n}\n";
+  Document doc(text, "/nonexistent/t.draw");
+  (void)doc.refresh();
+  RelationshipFields f = *doc.relationship_fields("a->b");
+  f.style = "strokeWidth=5";
+  f.name = "my line";
+  auto refused = doc.update(f);
+  ASSERT_FALSE(refused);
+  EXPECT_NE(refused.error().message.find("is not a name"), std::string::npos) << refused.error().message;
+  EXPECT_EQ(doc.text(), text);
+}
+
+TEST(OwnLooks, AStyledLineKeepsItsName) {
+  std::string text = "model {\n  a = process\n  b = process\n  ab = a -> b\n}\n";
+  Document doc(text, "/nonexistent/t.draw");
+  (void)doc.refresh();
+  RelationshipFields f = *doc.relationship_fields("ab");
+  f.name.clear();
+  f.style = "dashed=1";
+  auto refused = doc.update(f);
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().message, "A styled line keeps its name: its look is the style block that names it");
+  EXPECT_EQ(doc.text(), text);
+}
+
+TEST(OwnLooks, ALineGetsAStyleUnderTheNameTyped) {
   Document doc("model {\n  a = process\n  b = process\n  a -> b\n}\n", "/nonexistent/t.draw");
   (void)doc.refresh();
   RelationshipFields f = *doc.relationship_fields("a->b");
   f.style = "dashed=1";
-  auto refused = doc.update(f);
-  ASSERT_FALSE(refused);
-  EXPECT_EQ(refused.error().message, "Name the line to give it a style: its look is a style block that names it");
-
   f.name = "calls";
   std::string renamed;
   ASSERT_TRUE(doc.update(f, &renamed)) << doc.text();
+  EXPECT_EQ(renamed, "calls");
   EXPECT_NE(doc.text().find("style calls {"), std::string::npos) << doc.text();
   EXPECT_NE(doc.text().find("calls = a -> b"), std::string::npos) << doc.text();
   EXPECT_EQ(doc.relationship_fields("calls")->style, "dashed=1");

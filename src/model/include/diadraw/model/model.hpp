@@ -654,21 +654,23 @@ enum class DecorationKind { Note, Text, Box, Legend };
 ///
 /// `note "text" right of web`, `text "Checkout" at 0, -40`, `box "PCI zone" around web db`,
 /// `legend below db`. A legend has no text: it lists what its view draws (render's legend.cpp).
+/// Every member defaulted, so `{kind, name, text}` names only what it sets without a
+/// missing-initializer warning.
 struct Decoration {
   DecorationKind kind = DecorationKind::Note;
   /// `note memo "…"`: an optional name, unique in the view, so edits and hosts can address it.
-  std::optional<std::string> name;
-  std::optional<std::string> text;
+  std::optional<std::string> name{};
+  std::optional<std::string> text{};
   /// `below|above|left of|right of <reference>`: placed beside an element of the view.
-  std::optional<Placement> placement;
-  std::optional<ElementId> reference;
+  std::optional<Placement> placement{};
+  std::optional<ElementId> reference{};
   /// `box around a b …`: drawn around the boxes of these elements.
-  std::vector<ElementId> around;
+  std::vector<ElementId> around{};
   /// `at x, y [size w, h]`: an absolute position (and size), in diagram coordinates.
-  std::optional<Point2> at;
-  std::optional<double> width;
-  std::optional<double> height;
-  std::optional<Style> style;
+  std::optional<Point2> at{};
+  std::optional<double> width{};
+  std::optional<double> height{};
+  std::optional<Style> style{};
 
   bool operator==(const Decoration&) const = default;
 };
@@ -1238,8 +1240,11 @@ class RuleIndex {
 /// As the functions above, visiting only the rules the index says may apply; same results, except
 /// that only these style an element drawn as a c4 instance (`instance`) as its InstanceLook says.
 /// Its declared kinds' look is part of that, in every index (a theme's too).
-Style rule_style(const RuleIndex& rules, const Element& element, Style base);
-Style rule_style(const RuleIndex& rules, const Relationship& relationship, const Style& kind);
+/// With `between`, its tag and kind-and-tag rules (a theme's predefined styles) come after the
+/// rules' kind step and before their tag step; its rules that name an item are not applied.
+Style rule_style(const RuleIndex& rules, const Element& element, Style base, const RuleIndex* between = nullptr);
+Style rule_style(const RuleIndex& rules, const Relationship& relationship, const Style& kind,
+                 const RuleIndex* between = nullptr);
 /// `from` leaves out the blocks under that level of the cascade (1: the `*` blocks).
 void apply_rule_shape(const RuleIndex& rules, Element& element, int from = 0);
 

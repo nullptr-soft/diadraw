@@ -182,6 +182,7 @@ void DocumentWindow::build() {
     wraps->append_item(entry);
   }
   text_menu->append_submenu("Wrap Properties", wraps);
+  text_menu->append("Group Statements", "win.group-statements");
   menu->append_section(text_menu);
   // Help's pages on the website (host/help_pages.hpp), then the canvas's keys, then feedback.
   auto pages = Gio::Menu::create();
@@ -205,12 +206,13 @@ void DocumentWindow::build() {
   auto menu_button = Gtk::make_managed<Gtk::MenuButton>();
   menu_button->set_icon_name("open-menu-symbolic");
   menu_button->set_menu_model(menu);
-  // Indent Size and Wrap Properties are shared by every window: show what another window may have
-  // chosen.
+  // Indent Size, Wrap Properties and Group Statements are shared by every window: show what
+  // another window may have chosen.
   if (auto* popover = menu_button->get_popover())
     popover->signal_show().connect([this] {
       sync_indent_size();
       sync_wrap();
+      sync_group();
     });
   header->pack_end(*menu_button);
   // Give Feedback: always in sight and one click away, beside the main menu.
@@ -301,6 +303,12 @@ void DocumentWindow::build() {
     wrap_action_->change_state(key);
     kept_wrap_ = dd::host::write_wrap(*choice) ? nullptr : choice;
   }, std::string(dd::host::read_wrap().key));
+  // Group Statements: remembered the same way.
+  group_action_ = add_action_bool("group-statements", [this] {
+    const bool group = !sync_group();
+    group_action_->change_state(group);
+    kept_group_ = dd::host::write_group(group) ? std::nullopt : std::optional<bool>(group);
+  }, dd::host::read_group());
   for (const char* e : {"svg", "png", "pdf", "drawio", "bpmn"})
     add_action(std::string("export-") + e, [this, ext = std::string(e)] { export_as(ext); });
 
@@ -403,6 +411,10 @@ void DocumentWindow::build() {
     canvas_.canvas().set_selected_step(row);
     canvas_.redraw();
   };
+  inspector_.style_tag_clicked = [this](const std::string& tag) {
+    std::string before = doc_->text();
+    apply(doc_->set_style_tag(canvas_.canvas().selection(), tag), before);
+  };
   inspector_.check = [this](const dd::host::ElementFields& fields) {
     return doc_ ? doc_->problems(fields) : std::vector<dd::editor::FieldProblem>{};
   };
@@ -483,8 +495,7 @@ void DocumentWindow::build() {
   auto& c = canvas_.canvas().callbacks;
   c.selected = [this](const dd::editor::Selection& s) {
     inspect();
-    if (s.elements.size() != 1) return;
-    auto span = doc_->declaration_of(s.elements[0]);
+    auto span = doc_->revealed(s);
     if (!span) return;
     const std::string& text = doc_->text();
     auto from = iter_at_byte(text, span->from), to = iter_at_byte(text, span->to);
@@ -500,6 +511,9 @@ void DocumentWindow::build() {
   };
   c.moved = [this, run](const std::vector<std::string>& ids, const dd::Point& offset) {
     run([&] { return doc_->move(ids, offset); });
+  };
+  c.decoration_moved = [this, run](std::size_t index, const dd::Point& at) {
+    run([&] { return doc_->move_decoration(index, at); });
   };
   c.resized = [this, run](const std::string& id, const dd::Box& box) { run([&] { return doc_->resize(id, box); }); };
   c.fitted = [this, run](const std::string& id) { run([&] { return doc_->fit({id}); }); };
@@ -798,11 +812,17 @@ const dd::host::WrapChoice& DocumentWindow::sync_wrap() {
   return choice;
 }
 
+bool DocumentWindow::sync_group() {
+  const bool group = kept_group_ ? *kept_group_ : dd::host::read_group();
+  group_action_->change_state(group);
+  return group;
+}
+
 void DocumentWindow::format_text() {
   if (timer_.connected()) sync_from_text();  // format what is typed, not what was last read
   int size = sync_indent_size();
   std::string before = doc_->text();
-  apply(doc_->format(dd::host::format_options(size, sync_wrap())), before);
+  apply(doc_->format(dd::host::format_options(size, sync_wrap(), sync_group())), before);
 }
 
 void DocumentWindow::ask_name(const std::string& title, const std::string& prompt, const std::string& verb,
@@ -859,6 +879,8 @@ void DocumentWindow::inspect() {
   else if (selection.relationships.size() == 1 && selection.elements.empty())
     relationship = doc_->relationship_fields(selection.relationships[0]);
   if (element || relationship) inspector_.set_choices(doc_->choices());
+  inspector_.show_swatches(element || relationship ? doc_->style_swatches(selection)
+                                                   : std::vector<dd::editor::StyleSwatch>{});
   if (relationship)
     inspector_.show_fields(relationship);
   else
@@ -1155,6 +1177,10 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
     w_.sync_wrap();
     return true;
   }
+  void set_group(bool group) override {
+    w_.kept_group_ = group;  // for this run, as the indent size
+    w_.sync_group();
+  }
 
   bool type_line(const std::string& line) override {
     w_.buffer_->begin_user_action();
@@ -1212,6 +1238,7 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
     return w_.inspector_.type_field(field, value);
   }
   std::vector<dd::editor::FieldProblem> invalid_fields() override { return w_.inspector_.invalid_fields(); }
+  bool click_swatch(const std::string& tag) override { return w_.inspector_.click_swatch(tag); }
   bool set_style_field(const std::string& field, const std::string& value) override {
     return w_.style_panel_.set_field(field, value);
   }

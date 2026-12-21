@@ -1,12 +1,13 @@
-import { html, nothing, svg } from 'lit';
+import { html, nothing } from 'lit';
 import type { PropertyDeclarations, TemplateResult } from 'lit';
 import { createRef, ref } from 'lit/directives/ref.js';
 import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { styleMap } from 'lit/directives/style-map.js';
-import type { Arrow } from './relationship-fields';
 import type { BlockRow, StyleKey, StyleTarget } from './field-editors';
 import { COLOR_SWATCHES } from './swatches';
+import type { Hsv } from './hsv';
+import { hexToHsv, hsvToHex } from './hsv';
 import {
   blockRows,
   blockText,
@@ -38,14 +39,21 @@ export { typingIn } from './lit-field';
 
 /**
  * `<dd-color>`: a colour button with a button that clears it. The colour button opens the preset
- * swatches (swatches.ts), with Custom… for the browser's colour picker and Default. Its value is
+ * swatches (swatches.ts), with Custom… for any other colour and Default. Custom… turns the pop-up
+ * into a picker of its own (a saturation and brightness square, a hue slider and a hex field)
+ * rather than the browser's: the system picker that <input type="color"> opens is placed by the
+ * browser, and the desktop app's web view puts it in the window's far corner. Its value is
  * `#rrggbb`, empty for the default (the button shows a diagonal line), or another value the
  * picker cannot show, kept as is.
  */
 export class ColorControl extends LitFieldControl {
   static override properties: PropertyDeclarations = {
     inherited: { attribute: false },
+    custom: { state: true },
   };
+
+  /** The colour the custom picker shows, while it is open; undefined while the swatches show. */
+  declare protected custom: Hsv | undefined;
 
   /**
    * The colour drawn while this one is unset (the theme's, a style block's): shown in the well,
@@ -56,11 +64,12 @@ export class ColorControl extends LitFieldControl {
   constructor() {
     super();
     this.inherited = '';
+    this.custom = undefined;
   }
 
   readonly #well = createRef<HTMLButtonElement>();
-  readonly #picker = createRef<HTMLInputElement>();
   readonly #popup = createRef<HTMLElement>();
+  readonly #square = createRef<HTMLElement>();
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -94,15 +103,8 @@ export class ColorControl extends LitFieldControl {
         ?hidden=${!this.text}
         @click=${() => this.commit('')}
       >
-        ×</button
-      ><input
-        ${ref(this.#picker)}
-        type="color"
-        tabindex="-1"
-        aria-hidden="true"
-        @input=${this.quiet}
-        @change=${this.#picked}
-      />
+        ×
+      </button>
       <div
         ${ref(this.#popup)}
         class="dd-swatches"
@@ -111,36 +113,101 @@ export class ColorControl extends LitFieldControl {
         aria-label="Colours"
         @toggle=${this.#opened}
         @keydown=${this.#arrow}
+        @input=${this.quiet}
+        @change=${this.quiet}
       >
-        ${COLOR_SWATCHES.map(
-          (row) =>
-            html`<div class="dd-swatch-row" role="presentation">
-              ${row.map(
-                (s) =>
-                  html`<button
-                    type="button"
-                    class="dd-swatch"
-                    style=${styleMap({ '--swatch': s.color })}
-                    title="${s.name}  ${s.color}"
-                    aria-label=${s.name}
-                    aria-pressed=${String(s.color === color)}
-                    @click=${() => this.#pick(s.color)}
-                  ></button>`,
-              )}
-            </div>`,
-        )}
-        <div class="dd-swatch-actions">
-          <button type="button" class="dd-custom" @click=${this.#custom}>Custom…</button
-          ><button
-            type="button"
-            class="dd-default"
-            ?disabled=${!this.text}
-            @click=${() => this.#pick('')}
-          >
-            Inherited
-          </button>
-        </div>
+        ${this.custom ? this.#customPicker(this.custom) : this.#swatches(color)}
       </div>`;
+  }
+
+  /** The preset swatches, with Custom… and Inherited under them. */
+  #swatches(color: string | undefined) {
+    return html`${COLOR_SWATCHES.map(
+        (row) =>
+          html`<div class="dd-swatch-row" role="presentation">
+            ${row.map(
+              (s) =>
+                html`<button
+                  type="button"
+                  class="dd-swatch"
+                  style=${styleMap({ '--swatch': s.color })}
+                  title="${s.name}  ${s.color}"
+                  aria-label=${s.name}
+                  aria-pressed=${String(s.color === color)}
+                  @click=${() => this.#pick(s.color)}
+                ></button>`,
+            )}
+          </div>`,
+      )}
+      <div class="dd-swatch-actions">
+        <button type="button" class="dd-custom" @click=${this.#custom}>Custom…</button
+        ><button
+          type="button"
+          class="dd-default"
+          ?disabled=${!this.text}
+          @click=${() => this.#pick('')}
+        >
+          Inherited
+        </button>
+      </div>`;
+  }
+
+  /** The custom picker: the square, the hue slider, the hex field, and Back and Use. */
+  #customPicker(c: Hsv) {
+    const hex = hsvToHex(c);
+    const s = Math.round(c.s * 100);
+    const v = Math.round(c.v * 100);
+    return html`<div class="dd-custom-picker">
+      <div
+        ${ref(this.#square)}
+        class="dd-sv"
+        role="slider"
+        tabindex="0"
+        aria-label="Saturation and brightness"
+        aria-valuetext="Saturation ${s}%, brightness ${v}%"
+        style=${styleMap({ '--hue': `hsl(${Math.round(c.h)} 100% 50%)` })}
+        @pointerdown=${this.#pressSquare}
+        @pointermove=${this.#dragSquare}
+        @keydown=${this.#keySquare}
+      >
+        <span
+          class="dd-sv-thumb"
+          style=${styleMap({ left: `${c.s * 100}%`, top: `${(1 - c.v) * 100}%`, '--swatch': hex })}
+        ></span>
+      </div>
+      <input
+        class="dd-hue"
+        type="range"
+        min="0"
+        max="359"
+        aria-label="Hue"
+        .value=${live(String(Math.round(c.h)))}
+        @input=${(e: Event) => {
+          this.custom = { ...c, h: Number((e.target as HTMLInputElement).value) };
+        }}
+      />
+      <div class="dd-custom-row">
+        <span class="dd-preview" style=${styleMap({ '--swatch': hex })}></span>
+        <input
+          class="dd-hex"
+          type="text"
+          spellcheck="false"
+          aria-label="Hex colour"
+          .value=${live(this.shown('.dd-hex', hex))}
+          @change=${this.#typedHex}
+          @keydown=${(e: KeyboardEvent) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            this.#typedHex(e);
+            this.#use();
+          }}
+        />
+      </div>
+      <div class="dd-swatch-actions">
+        <button type="button" class="dd-back" @click=${this.#back}>Back</button
+        ><button type="button" class="dd-use" @click=${this.#use}>Use</button>
+      </div>
+    </div>`;
   }
 
   #pick(color: string): void {
@@ -149,25 +216,99 @@ export class ColorControl extends LitFieldControl {
     this.#well.value?.focus();
   }
 
-  #custom(): void {
-    this.#popup.value?.hidePopover();
-    const picker = this.#picker.value!;
-    picker.value = normalizedColor(this.text) ?? '#ffffff';
-    try {
-      picker.showPicker();
-    } catch {
-      picker.click();
-    }
+  /** Custom…: shows the custom picker in the pop-up, at the colour (or the inherited one). */
+  async #custom(): Promise<void> {
+    const popup = this.#popup.value!;
+    popup.style.width = `${popup.offsetWidth}px`;
+    const from = normalizedColor(this.text) ?? normalizedColor(this.inherited) ?? '#ffffff';
+    this.custom = hexToHsv(from);
+    await this.updateComplete;
+    this.#place();
+    this.#square.value?.focus();
   }
 
-  #picked(e: Event): void {
+  /** Back: the swatches again, without writing. */
+  async #back(): Promise<void> {
+    this.custom = undefined;
+    this.#popup.value?.style.removeProperty('width');
+    await this.updateComplete;
+    this.#place();
+    this.#popup.value?.querySelector<HTMLElement>('.dd-custom')?.focus();
+  }
+
+  /** Use (or Enter in the hex field): writes the custom colour and closes the pop-up. */
+  #use(): void {
+    if (this.custom) this.#pick(hsvToHex(this.custom));
+  }
+
+  /** A hex colour typed in the custom picker; anything else shows the picker's colour again. */
+  #typedHex(e: Event): void {
+    const color = normalizedColor((e.target as HTMLInputElement).value.replace(/^(?!#)/, '#'));
+    if (color) this.custom = hexToHsv(color);
+    else this.requestUpdate();
+  }
+
+  /** Sets saturation and brightness from a point in the square, in the window's pixels. */
+  #pointAt(x: number, y: number): void {
+    const box = this.#square.value!.getBoundingClientRect();
+    if (!this.custom || box.width <= 0 || box.height <= 0) return;
+    const clamp = (n: number) => Math.max(0, Math.min(1, n));
+    this.custom = {
+      h: this.custom.h,
+      s: clamp((x - box.left) / box.width),
+      v: 1 - clamp((y - box.top) / box.height),
+    };
+  }
+
+  #pressSquare(e: PointerEvent): void {
+    if (e.button !== 0) return;
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    (e.currentTarget as HTMLElement).focus();
+    this.#pointAt(e.clientX, e.clientY);
+  }
+
+  #dragSquare(e: PointerEvent): void {
+    if ((e.currentTarget as HTMLElement).hasPointerCapture?.(e.pointerId))
+      this.#pointAt(e.clientX, e.clientY);
+  }
+
+  /** Arrow keys in the square: left and right for saturation, up and down for brightness. */
+  #keySquare(e: KeyboardEvent): void {
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[
+      e.key
+    ];
+    if (!step || !this.custom) {
+      if (e.key === 'Enter') this.#use();
+      return;
+    }
+    e.preventDefault();
     e.stopPropagation();
-    this.commit((e.target as HTMLInputElement).value);
+    const by = e.shiftKey ? 0.1 : 0.01;
+    // In whole percents, so that steps add up without rounding errors.
+    const clamp = (n: number) => Math.max(0, Math.min(1, Math.round(n * 100) / 100));
+    this.custom = {
+      h: this.custom.h,
+      s: clamp(this.custom.s + step[0]! * by),
+      v: clamp(this.custom.v + step[1]! * by),
+    };
   }
 
   /** Opens the swatches under the colour button, or above it when there is no room below. */
   #opened(e: ToggleEvent): void {
-    if (e.newState !== 'open') return;
+    if (e.newState !== 'open') {
+      // Closed: it opens on the swatches again.
+      this.custom = undefined;
+      this.#popup.value?.style.removeProperty('width');
+      return;
+    }
+    this.#place();
+    const popup = this.#popup.value!;
+    const current = popup.querySelector<HTMLElement>('[aria-pressed="true"]');
+    (current ?? popup.querySelector<HTMLElement>('.dd-swatch'))?.focus();
+  }
+
+  /** Places the pop-up under the colour button, or above it when there is no room below. */
+  #place(): void {
     const popup = this.#popup.value!;
     const at = this.#well.value!.getBoundingClientRect();
     const width = popup.offsetWidth;
@@ -177,8 +318,6 @@ export class ColorControl extends LitFieldControl {
     const top = below + height <= window.innerHeight - 4 ? below : Math.max(4, at.top - height - 4);
     popup.style.left = `${left}px`;
     popup.style.top = `${top}px`;
-    const current = popup.querySelector<HTMLElement>('[aria-pressed="true"]');
-    (current ?? popup.querySelector<HTMLElement>('.dd-swatch'))?.focus();
   }
 
   /** Arrow keys move between swatches, row by row. */
@@ -230,6 +369,9 @@ function groupedOptions(
   );
 }
 
+/** How wide a number field's spin buttons are, at its right end (CSS pixels, with some slack). */
+const SPIN_BUTTONS = 20;
+
 /**
  * `<dd-style-editor target="elements|relationships">`: an inline `style "k=v;…"` as a control
  * per key the renderer knows (colour wells, number fields, check boxes, pop-ups, bold, italic
@@ -240,20 +382,27 @@ export class StyleEditor extends LitFieldControl {
   static override properties: PropertyDeclarations = {
     target: {},
     portKeys: { state: true },
+    bodyKeys: { state: true },
     inherited: { attribute: false },
   };
 
   /** What the style is for, as the attribute says: `relationships`, or elements. */
   declare target: string;
-  /** The colours drawn for unset colour keys, by key (`fill`, `stroke`, `fontColor`). */
+  /**
+   * What is drawn for unset keys, by key: colours (`fill`, `stroke`, `fontColor`) and sizes
+   * (`strokeWidth`, `fontSize`). A size is an empty number field's hint, and its arrows step from it.
+   */
   declare inherited: Readonly<Record<string, string>>;
   /** Whether the keys only a port has (`side`) are shown, with their section. */
   declare private portKeys: boolean;
+  /** Whether the keys only an element drawn with a body has (`bodyFill`) are shown. */
+  declare private bodyKeys: boolean;
 
   constructor() {
     super();
     this.target = 'elements';
     this.portKeys = true;
+    this.bodyKeys = true;
     this.inherited = {};
   }
 
@@ -271,6 +420,11 @@ export class StyleEditor extends LitFieldControl {
     this.portKeys = shown;
   }
 
+  /** Shows or hides the keys only an element drawn with a body has (`bodyFill`). */
+  showBodyKeys(shown: boolean): void {
+    this.bodyKeys = shown;
+  }
+
   /** Sets one key as its control would; an empty value puts the control back to its default. */
   setKey(key: string, value: string): boolean {
     if (key === 'other') {
@@ -286,7 +440,7 @@ export class StyleEditor extends LitFieldControl {
     const rows: unknown[] = [];
     let section = '';
     for (const k of styleKeys(this.#target)) {
-      const hidden = k.portOnly && !this.portKeys;
+      const hidden = (k.portOnly && !this.portKeys) || (k.bodyOnly && !this.bodyKeys);
       if (k.section !== section) {
         section = k.section;
         rows.push(
@@ -300,13 +454,18 @@ export class StyleEditor extends LitFieldControl {
           class="dd-key"
           title="In the text: ${k.key}"
           ?data-port-only=${k.portOnly}
+          ?data-body-only=${k.bodyOnly}
           ?hidden=${hidden}
           >${k.label}</span
         >`,
       );
       rows.push(
-        k.portOnly
-          ? html`<span data-port-only class="dd-port-control" ?hidden=${hidden}
+        k.portOnly || k.bodyOnly
+          ? html`<span
+              ?data-port-only=${k.portOnly}
+              ?data-body-only=${k.bodyOnly}
+              class="dd-keyed-control"
+              ?hidden=${hidden}
               >${this.#control(k)}</span
             >`
           : this.#control(k),
@@ -355,8 +514,10 @@ export class StyleEditor extends LitFieldControl {
           min=${k.min ?? nothing}
           max=${k.max ?? nothing}
           step=${k.step ?? nothing}
-          placeholder=${k.fallback ?? ''}
+          placeholder=${this.inherited[k.key] ?? k.fallback ?? ''}
           .value=${live(this.shown(`[data-key="${k.key}"]`, value))}
+          @keydown=${this.#fromHint}
+          @pointerdown=${this.#fromHint}
         />`;
       case 'flag':
         return html`<input
@@ -418,57 +579,23 @@ export class StyleEditor extends LitFieldControl {
     this.requestUpdate();
   }
 
+  /**
+   * An empty number field's arrows (the keys or the spin buttons) step from its hint, the size
+   * drawn, not from its minimum: Size's up arrow makes the text bigger.
+   */
+  #fromHint = (e: Event): void => {
+    const input = e.target as HTMLInputElement;
+    if (input.value !== '' || !input.placeholder) return;
+    if (e instanceof KeyboardEvent && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    // A click to type in the field leaves it empty; only the spin buttons, at its right end, step.
+    if (e instanceof PointerEvent && e.offsetX < input.clientWidth - SPIN_BUTTONS) return;
+    input.value = input.placeholder;
+  };
+
   #keydown(e: KeyboardEvent): void {
     if (e.key !== 'Escape' || !(e.target instanceof HTMLInputElement)) return;
     e.stopPropagation();
     this.revert(e.target);
-  }
-}
-
-// ── Arrow ────────────────────────────────────────────────────────────────────────────────────
-
-const ARROW_ICONS: Readonly<Record<Arrow, { title: string; svg: TemplateResult }>> = {
-  '->': {
-    title: 'One way',
-    svg: svg`<line x1="3" y1="8" x2="27" y2="8"/><path d="M22 4 L28 8 L22 12"/>`,
-  },
-  '<->': {
-    title: 'Both ends',
-    svg: svg`<line x1="3" y1="8" x2="27" y2="8"/><path d="M8 4 L2 8 L8 12"/><path d="M22 4 L28 8 L22 12"/>`,
-  },
-};
-
-/** `<dd-arrow>`: which way a relationship points, as two buttons that draw it. */
-export class ArrowControl extends LitFieldControl {
-  override connectedCallback(): void {
-    super.connectedCallback();
-    this.classList.add('dd-arrow');
-    this.setAttribute('role', 'radiogroup');
-  }
-
-  protected override render() {
-    return (Object.keys(ARROW_ICONS) as Arrow[]).map(
-      (a) =>
-        html`<button
-          type="button"
-          role="radio"
-          title="${a}  ${ARROW_ICONS[a].title}"
-          aria-label=${ARROW_ICONS[a].title}
-          aria-checked=${String(a === this.text)}
-          @click=${() => this.commit(a)}
-        >
-          <svg
-            viewBox="0 0 30 16"
-            width="30"
-            height="16"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-          >
-            ${ARROW_ICONS[a].svg}
-          </svg>
-        </button>`,
-    );
   }
 }
 
@@ -748,6 +875,5 @@ export class ThemeKeysControl extends LitFieldControl {
 
 customElements.define('dd-color', ColorControl);
 customElements.define('dd-style-editor', StyleEditor);
-customElements.define('dd-arrow', ArrowControl);
 customElements.define('dd-style-blocks', StyleBlocksControl);
 customElements.define('dd-theme-keys', ThemeKeysControl);

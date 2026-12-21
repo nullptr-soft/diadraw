@@ -39,7 +39,7 @@ the [DSL reference](../dsl.md); the guide links to it rather than repeating it.
 - [The grid](grid.md): showing a grid on the canvas, and how moves, resizes and bends line up
   with it while it shows.
 - [Formatting the text](formatting.md): Format Document in every app, what it changes and what
-  it leaves alone, and the indent size setting.
+  it leaves alone, and its settings: indent size, Wrap Properties and Group Statements.
 - [Clearing the canvas](clear-canvas.md): starting the open diagram again from nothing, and how
   Undo brings it back.
 - [Hiding the text and the properties](panels.md): giving the canvas the whole window by

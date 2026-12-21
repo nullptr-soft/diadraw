@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -128,6 +129,228 @@ TEST(Gestures, DeleteOutermostElementsAndOnlyRelationshipsThatSurviveThem) {
   ASSERT_TRUE(op.has_value());
   EXPECT_EQ(*op, (Operation{op::Batch{{op::RemoveRelationship{"b->c"}, op::RemoveElement{"s"}}}}));
   EXPECT_FALSE(delete_operation(m, {}).has_value());
+}
+
+TEST(Session, DeletingDecorationsRemovesTheirLinesBeforeTheElements) {
+  Session session(R"(model {
+  a = process "A"
+  b = process "B"
+}
+
+view v {
+  include *
+  note "On A" below a
+  text "Title"
+  // the key
+  legend below b
+}
+)");
+  // The note goes with `a` too: the decorations are removed first, the last one first, so each
+  // index still names its own.
+  Selection selection{{"a"}, {}};
+  selection.decorations = {0, 2, 0};
+  auto op = delete_operation(session.model(), selection, "v");
+  ASSERT_TRUE(op.has_value());
+  EXPECT_EQ(*op, (Operation{op::Batch{{op::RemoveDecoration{"v", 2}, op::RemoveDecoration{"v", 0},
+                                       op::RemoveElement{"a"}}}}));
+  // Without the view, or past its decorations, nothing is removed for them.
+  Selection decorations;
+  decorations.decorations = {1, 7};
+  EXPECT_FALSE(delete_operation(session.model(), decorations).has_value());
+  EXPECT_EQ(delete_operation(session.model(), decorations, "v"), (std::optional<Operation>{op::RemoveDecoration{"v", 1}}));
+  auto removed = dd::test::ok(session.remove(selection, "v"));
+  ASSERT_TRUE(removed.has_value());
+  EXPECT_TRUE(removed->minimal);
+  EXPECT_EQ(session.source(), R"(model {
+  b = process "B"
+}
+
+view v {
+  include *
+  text "Title"
+  // the key
+}
+)");
+}
+
+TEST(Session, MovingADecorationPinsItWhereItLands) {
+  Session session(R"(model {
+  a = process "A"
+  b = process "B"
+}
+
+view v {
+  include *
+  note memo "On A" below a // why
+  box "Both" around a b
+  note "Sized" at 10, 10 size 80, 40
+}
+)");
+  auto moved = dd::test::ok(session.move_decoration("v", 0, {120.4, -39.6}));
+  ASSERT_TRUE(moved.has_value());
+  EXPECT_TRUE(moved->minimal);
+  EXPECT_NE(session.source().find("  note memo \"On A\" at 120, -40 // why\n"), std::string::npos)
+      << session.source();
+  // Its size stays.
+  ASSERT_TRUE(dd::test::ok(session.move_decoration("v", 2, {20, 30})).has_value());
+  EXPECT_NE(session.source().find("  note \"Sized\" at 20, 30 size 80, 40\n"), std::string::npos) << session.source();
+  // A box around elements goes with them; a drop where it is changes nothing.
+  EXPECT_FALSE(dd::test::ok(session.move_decoration("v", 1, {0, 0})).has_value());
+  EXPECT_FALSE(dd::test::ok(session.move_decoration("v", 2, {20, 30})).has_value());
+  // A note with empty text moves too.
+  Session blank("model {\n  a = process\n}\n\nview v {\n  include *\n  note \"\" below a\n}\n");
+  ASSERT_TRUE(dd::test::ok(blank.move_decoration("v", 0, {40, 40})).has_value());
+  EXPECT_NE(blank.source().find("  note \"\" at 40, 40\n"), std::string::npos) << blank.source();
+  EXPECT_FALSE(session.move_decoration("v", 9, {0, 0}));
+  EXPECT_FALSE(session.move_decoration("v", 0, {std::nan(""), 0}));
+}
+
+TEST(Session, DeletingAGroupRemovesItsBlockWithWhatItDeclares) {
+  Session session(R"(model {
+  a = process "A"
+  group "Outer" {
+    b = process "B"
+    group "Inner" {
+      c = process "C"
+    }
+  }
+  a -> b
+}
+
+view v {
+  include *
+}
+)");
+  Selection selection;
+  selection.groups = {"Outer"};
+  auto op = delete_operation(session.model(), selection);
+  ASSERT_TRUE(op.has_value());
+  EXPECT_EQ(*op, (Operation{op::Batch{{op::RemoveElement{"b"}, op::RemoveElement{"c"}, op::RemoveGroup{"Outer/Inner"},
+                                      op::RemoveGroup{"Outer"}}}}));
+  auto removed = dd::test::ok(session.remove(selection));
+  ASSERT_TRUE(removed.has_value());
+  EXPECT_TRUE(removed->minimal);
+  EXPECT_EQ(session.source(), R"(model {
+  a = process "A"
+}
+
+view v {
+  include *
+}
+)");
+  EXPECT_TRUE(session.model().groups.empty());
+}
+
+TEST(Session, DeletingAGroupKeepsALineWrittenInIt) {
+  Session session(R"(model {
+  a = process "A"
+  d = process "D"
+  group "G" {
+    b = process "B"
+    a -> d
+  }
+}
+
+view v {
+  include *
+}
+)");
+  Selection selection;
+  selection.groups = {"G"};
+  auto removed = dd::test::ok(session.remove(selection));
+  ASSERT_TRUE(removed.has_value());
+  EXPECT_FALSE(session.model().elements.contains("b"));
+  EXPECT_TRUE(session.model().relationships.contains("a->d"));
+  EXPECT_TRUE(session.model().groups.empty());
+}
+
+TEST(Session, DeletingSiblingGroupsOfOneNameKeepsTheOneLeftOut) {
+  Session session(R"(model {
+  group "G" {
+    a = process "A"
+  }
+  group "G" {
+    b = process "B"
+  }
+  group "G" {
+  }
+}
+
+view v {
+  include *
+}
+)");
+  Selection selection;
+  selection.groups = {"G", "G#2"};
+  auto removed = dd::test::ok(session.remove(selection));
+  ASSERT_TRUE(removed.has_value());
+  EXPECT_TRUE(removed->minimal);
+  EXPECT_EQ(session.source(), R"(model {
+  group "G" {
+  }
+}
+
+view v {
+  include *
+}
+)");
+}
+
+TEST(Cost, DrawnGroupsTakeTimeInTheViewsSize) {
+  // Groups in groups, each with elements in elements: a scan of the elements per group would be
+  // quadratic.
+  auto source = [](int n) {
+    std::string model = "model {\n";
+    for (int i = 0; i < n; ++i) {
+      const std::string k = std::to_string(i);
+      model += "  group \"G" + k + "\" {\n    group \"H\" {\n      s" + k + " = system {\n        x = process\n      }\n";
+      model += "      t" + k + " = process\n    }\n  }\n";
+    }
+    return model + "}\n\nview v {\n  include *\n  layout fixed\n}\n";
+  };
+  auto seconds = [&](int n) {
+    Session session(source(n));
+    auto r = dd::test::ok(session.render("v"));
+    double best = 1e9;
+    for (int run = 0; run < 3; ++run) {
+      auto start = std::chrono::steady_clock::now();
+      auto groups = drawn_groups(r);
+      best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+      EXPECT_EQ(groups.size(), static_cast<std::size_t>(2 * n));
+    }
+    return best;
+  };
+  double small = seconds(100), large = seconds(400);
+  // Four times the groups: linear is about 4 times, quadratic about 16.
+  EXPECT_LT(large, 10 * small + 0.005) << small << " s for 100, " << large << " s for 400";
+}
+
+TEST(Session, DrawnGroupsListWhatADragOfThemMoves) {
+  Session session(R"(model {
+  a = process "A"
+  group "G" {
+    s = system "S" {
+      x = process "X"
+    }
+    group "H" {
+      y = process "Y"
+    }
+  }
+}
+
+view v {
+  include *
+}
+)");
+  auto r = dd::test::ok(session.render("v"));
+  auto groups = drawn_groups(r);
+  ASSERT_EQ(groups.size(), 2u);
+  EXPECT_EQ(groups[0].id, "G");
+  EXPECT_EQ(groups[0].name, "G");
+  EXPECT_EQ(groups[0].node, group_node_id("G"));
+  EXPECT_EQ(groups[0].members, (std::vector<ElementId>{"s", "s.x", "y"}));
+  EXPECT_EQ(groups[1].id, "G/H");
+  EXPECT_EQ(groups[1].members, (std::vector<ElementId>{"y"}));
 }
 
 TEST(Gestures, OfferOnlyLeafNodesAsDropReferences) {

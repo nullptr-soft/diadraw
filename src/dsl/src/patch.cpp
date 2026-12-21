@@ -58,6 +58,27 @@ bool blank_or_comment(std::string_view s) {
   return i == s.size() || s.compare(i, 2, "//") == 0;
 }
 
+/// Whether `s` holds nothing but blanks, `// line` and `/* block */` comments.
+bool blanks_and_comments(std::string_view s) {
+  std::size_t i = 0;
+  std::size_t len = 0;
+  while (i < s.size()) {
+    if (is_js_space(s, i, &len)) {
+      i += len;
+    } else if (s.compare(i, 2, "//") == 0) {
+      const std::size_t eol = s.find('\n', i);
+      i = eol == std::string_view::npos ? s.size() : eol + 1;
+    } else if (s.compare(i, 2, "/*") == 0) {
+      const std::size_t end = s.find("*/", i + 2);
+      if (end == std::string_view::npos) return false;
+      i = end + 2;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// Deleting a statement removes its whole line when nothing else is on it (a trailing `//`
 /// comment goes with it); otherwise just the statement and one neighbouring space.
 TextEdit deletion(std::string_view src, Span span) {
@@ -1833,6 +1854,72 @@ Plan plan(std::string_view src, const ParseResult& parsed, const Operation& oper
             return Edits{
                 {span.from, span.to, replacement_hint(src, span, view->hints[o.index], o.hint, parsed.model, written)}};
           },
+          [&](const op::AddDecoration& o) -> Plan {
+            auto v = map.views.find(o.view);
+            if (v == map.views.end()) return std::nullopt;
+            const auto& vs = v->second;
+            std::string text = print_decoration(o.decoration);
+            std::size_t index = o.index.value_or(vs.decorations.size());
+            if (index >= vs.decorations.size()) return Edits{insert_into_body(src, vs.body, text)};
+            const Span& next = vs.decorations[index];
+            std::size_t ls = line_start(src, next.from);
+            if (!trim(src.substr(ls, next.from - ls)).empty()) return std::nullopt;
+            // Above the comment lines that describe the decoration it goes in front of.
+            const std::string indent = indent_of(src, next.from);
+            ls = comments_above(src, ls);
+            return Edits{{u32(ls), u32(ls), indent + text + "\n"}};
+          },
+          [&](const op::RemoveDecoration& o) -> Plan {
+            auto v = map.views.find(o.view);
+            if (v == map.views.end() || o.index >= v->second.decorations.size()) return std::nullopt;
+            return Edits{deletion(src, v->second.decorations[o.index])};
+          },
+          [&](const op::ReplaceDecoration& o) -> Plan {
+            auto v = map.views.find(o.view);
+            const View* view = parsed.model.views.find(o.view);
+            if (v == map.views.end() || !view || o.index >= v->second.decorations.size() ||
+                o.index >= view->decorations.size())
+              return std::nullopt;
+            const Span& span = v->second.decorations[o.index];
+            const Decoration& before = view->decorations[o.index];
+            const Decoration& after = o.decoration;
+            const Span* look = nullptr;
+            for (const Span& l : v->second.decoration_looks)
+              if (l.from >= span.from && l.to <= span.to) look = &l;
+            Decoration bare = after;
+            bare.style.reset();
+            const std::string bare_text = print_decoration(bare);
+            std::string head = bare_text;
+            // An anchor that stays is kept as written (`below db` in a view of `shop` is not
+            // rewritten `below shop.db`): the part after the name and text, which print as before.
+            auto anchorless = [](Decoration d) {
+              d.placement.reset();
+              d.reference.reset();
+              d.around.clear();
+              d.at.reset();
+              d.width.reset();
+              d.height.reset();
+              d.style.reset();
+              return d;
+            };
+            const bool same_anchor = before.placement == after.placement && before.reference == after.reference &&
+                                     before.around == after.around && before.at == after.at &&
+                                     before.width == after.width && before.height == after.height;
+            if (same_anchor && (before.reference || !before.around.empty())) {
+              const std::string_view written = trim(src.substr(span.from, (look ? look->from : span.to) - span.from));
+              const std::string prefix = print_decoration(anchorless(before));
+              if (written.starts_with(prefix) && written.size() > prefix.size() && written[prefix.size()] == ' ')
+                head = print_decoration(anchorless(after)) + std::string(written.substr(prefix.size()));
+            }
+            // With the same look, only the part before it is rewritten, so the look stays as
+            // written (its layout and its comments).
+            if (look && before.style == after.style) return Edits{{span.from, look->from, head + " "}};
+            // The printer writes a decoration's head, then its look: the look is what follows the
+            // look-less print. (Were that ever not so, the decoration is printed whole.)
+            const std::string whole = print_decoration(after);
+            if (!whole.starts_with(bare_text)) return Edits{{span.from, span.to, whole}};
+            return Edits{{span.from, span.to, head + whole.substr(bare_text.size())}};
+          },
           [&](const op::UseLibrary& o) -> Plan {
             // After the last `use`, or at the top of the file.
             std::vector<Span> spans;
@@ -1869,7 +1956,16 @@ Plan plan(std::string_view src, const ParseResult& parsed, const Operation& oper
           },
           [&](const op::UpdateTheme& o) -> Plan { return plan_update_theme(src, parsed, o.theme); },
           [&](const op::AddGroup&) -> Plan { return std::nullopt; },
-          [&](const op::RemoveGroup&) -> Plan { return std::nullopt; },
+          [&](const op::RemoveGroup& o) -> Plan {
+            // An emptied group block goes with its lines, comments in it too, as an element's
+            // body does. A statement still written in it (a line) leaves it to the printer:
+            // unwrapping the block around what stays is a follow-up.
+            auto g = map.groups.find(o.id);
+            if (g == map.groups.end() || g->second.body.to < g->second.body.from + 2) return std::nullopt;
+            const Span body = g->second.body;
+            if (!blanks_and_comments(src.substr(body.from + 1, body.to - body.from - 2))) return std::nullopt;
+            return Edits{deletion(src, g->second.decl)};
+          },
           [&](const op::Batch&) -> Plan { return std::nullopt; },
       },
       static_cast<const Operation::variant&>(operation));
@@ -1881,10 +1977,46 @@ std::size_t error_count(const ParseResult& r) {
   }));
 }
 
-/// Where the run of steps from `i` that can be planned against one parse ends (a group move makes
-/// such runs): rewrites of different hints (every hint keeps its place), removals of one view's
-/// hints in falling order (each index still names the hint it named before the run), and hints
-/// appended to one view. Any other step is a run of its own.
+/// The end of a run of removals of one view's hints or decorations (`Removal`) from `i`, each
+/// at a lower index than the one before, so each still names what it named in the first parse.
+template <class Removal>
+std::size_t falling_removals(const std::vector<Operation>& steps, std::size_t i, const Removal& first) {
+  std::size_t end = i + 1;
+  for (std::size_t last = first.index; end < steps.size(); ++end) {
+    const auto* next = std::get_if<Removal>(&steps[end]);
+    if (!next || next->view != first.view || next->index >= last) break;
+    last = next->index;
+  }
+  return end;
+}
+
+/// Deletes `spans` (in any order): spans with only blanks between them on one line go as one, so
+/// `deletion` sees what the line holds once they are all gone, and a line of nothing but removed
+/// spans goes whole. (Lines of removed spans each go whole anyway, and `merge_edits` joins those
+/// deletions.)
+Plan delete_spans(std::string_view src, std::vector<Span> spans) {
+  std::sort(spans.begin(), spans.end(), [](const Span& a, const Span& b) { return a.from < b.from; });
+  std::vector<Span> groups;
+  for (const Span& span : spans) {
+    if (!groups.empty()) {
+      auto gap = src.substr(groups.back().to, span.from - groups.back().to);
+      if (gap.find('\n') == std::string_view::npos && trim(gap).empty()) {
+        groups.back().to = span.to;
+        continue;
+      }
+    }
+    groups.push_back(span);
+  }
+  std::vector<TextEdit> edits;
+  edits.reserve(groups.size());
+  for (const Span& group : groups) edits.push_back(deletion(src, group));
+  return merge_edits(std::move(edits));
+}
+
+/// Where the run of steps from `i` that can be planned against one parse ends (a group move or a
+/// delete makes such runs): rewrites of different hints (every hint keeps its place), removals of
+/// one view's hints, or of its decorations, in falling order (each index still names what it named
+/// before the run), and hints appended to one view. Any other step is a run of its own.
 std::size_t run_end(const std::vector<Operation>& steps, std::size_t i) {
   std::size_t end = i + 1;
   if (const auto* first = std::get_if<op::ReplaceHint>(&steps[i])) {
@@ -1894,11 +2026,9 @@ std::size_t run_end(const std::vector<Operation>& steps, std::size_t i) {
       if (!next || !seen.insert({next->view, next->index}).second) break;
     }
   } else if (const auto* removal = std::get_if<op::RemoveHint>(&steps[i])) {
-    for (std::size_t last = removal->index; end < steps.size(); ++end) {
-      const auto* next = std::get_if<op::RemoveHint>(&steps[end]);
-      if (!next || next->view != removal->view || next->index >= last) break;
-      last = next->index;
-    }
+    end = falling_removals(steps, i, *removal);
+  } else if (const auto* gone = std::get_if<op::RemoveDecoration>(&steps[i])) {
+    end = falling_removals(steps, i, *gone);
   } else if (const auto* add = std::get_if<op::AddHint>(&steps[i]); add && !add->index) {
     for (; end < steps.size(); ++end) {
       const auto* next = std::get_if<op::AddHint>(&steps[end]);
@@ -1909,7 +2039,8 @@ std::size_t run_end(const std::vector<Operation>& steps, std::size_t i) {
 }
 
 /// The edits of steps [i, end), a run `run_end` found, planned against one parse. A run of more
-/// than one step is all rewrites, all removals in falling order, or all appends without an index.
+/// than one step is all rewrites, all removals (of hints or of decorations) in falling order, or
+/// all appends without an index.
 Plan plan_run(std::string_view src, const ParseResult& parsed, const std::vector<Operation>& steps, std::size_t i,
               std::size_t end) {
   if (end == i + 1) return plan(src, parsed, steps[i]);
@@ -1919,25 +2050,17 @@ Plan plan_run(std::string_view src, const ParseResult& parsed, const std::vector
     std::vector<Span> spans;
     spans.reserve(end - i);
     for (std::size_t s = i; s < end; ++s) spans.push_back(v->second.hints[std::get<op::RemoveHint>(steps[s]).index]);
-    std::sort(spans.begin(), spans.end(), [](const Span& a, const Span& b) { return a.from < b.from; });
-    // Hints with only blanks between them on one line go as one span, so `deletion` sees what the
-    // line holds once they are all gone: a line of nothing but removed hints goes whole. (Lines
-    // of removed hints each go whole anyway, and `merge_edits` joins those deletions.)
-    std::vector<Span> groups;
-    for (const Span& span : spans) {
-      if (!groups.empty()) {
-        auto gap = src.substr(groups.back().to, span.from - groups.back().to);
-        if (gap.find('\n') == std::string_view::npos && trim(gap).empty()) {
-          groups.back().to = span.to;
-          continue;
-        }
-      }
-      groups.push_back(span);
-    }
-    std::vector<TextEdit> edits;
-    edits.reserve(groups.size());
-    for (const Span& group : groups) edits.push_back(deletion(src, group));
-    return merge_edits(std::move(edits));
+    return delete_spans(src, std::move(spans));
+  }
+  if (const auto* removal = std::get_if<op::RemoveDecoration>(&steps[i])) {
+    // The first removal has the highest index of the run.
+    auto v = parsed.source_map.views.find(removal->view);
+    if (v == parsed.source_map.views.end() || removal->index >= v->second.decorations.size()) return std::nullopt;
+    std::vector<Span> spans;
+    spans.reserve(end - i);
+    for (std::size_t s = i; s < end; ++s)
+      spans.push_back(v->second.decorations[std::get<op::RemoveDecoration>(steps[s]).index]);
+    return delete_spans(src, std::move(spans));
   }
   if (const auto* add = std::get_if<op::AddHint>(&steps[i])) {
     auto v = parsed.source_map.views.find(add->view);

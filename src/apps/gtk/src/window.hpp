@@ -66,8 +66,8 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   /// there are unsaved changes.
   void ask_clear_canvas();
   void clear_canvas();
-  /// Format Document: reindents the text with the Indent Size setting, and wraps it as Wrap
-  /// Properties says, as one undo step.
+  /// Format Document: reindents the text with the Indent Size setting, wraps it as Wrap
+  /// Properties says and groups its statements when Group Statements is on, as one undo step.
   void format_text();
   /// View > Show Text Pane and Show Properties Panel: hides or shows that side; the canvas takes
   /// its room, and the properties panel gets back the width it had.
@@ -81,6 +81,8 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   int sync_indent_size();
   /// Format Document's Wrap Properties choice, found as sync_indent_size finds the size.
   const dd::host::WrapChoice& sync_wrap();
+  /// Format Document's Group Statements switch, found as sync_indent_size finds the size.
+  bool sync_group();
   /// Renames an element (its id) and every reference to it; the selection follows.
   void rename_element(const std::string& element, const std::string& to);
   /// Rename Element…: asks for a new name for the element named at the text cursor (when the text
@@ -172,6 +174,9 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   Glib::RefPtr<Gio::SimpleAction> wrap_action_;
   /// As kept_indent_, for Wrap Properties; nullptr to follow the settings file.
   const dd::host::WrapChoice* kept_wrap_ = nullptr;
+  Glib::RefPtr<Gio::SimpleAction> group_action_;
+  /// As kept_indent_, for Group Statements; nullopt to follow the settings file.
+  std::optional<bool> kept_group_;
   Glib::RefPtr<Gio::SimpleAction> remove_view_action_;
   std::unique_ptr<Gtk::Window> prompt_;
   bool applying_ = false;

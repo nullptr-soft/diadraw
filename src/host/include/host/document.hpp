@@ -88,6 +88,11 @@ struct ElementFields {
   /// Whether the element is a port (its kind is `port` or built on it), so the style editor
   /// shows the keys only a port has (StyleKey::port_only). Filled by Document::fields.
   bool port = false;
+  /// Whether the element is drawn with a body apart from its header or tab (a frame, a swimlane,
+  /// a UML container holding others), so the style editor shows its Body fill
+  /// (StyleKey::body_only); also when its style has one, so it can be seen and cleared. Filled
+  /// by Document::fields.
+  bool body = false;
   /// A picker for each fact of its kind that names an element (a c4 instance's `of`), shown
   /// under the Facts field. Filled by Document::fields.
   std::vector<FactPicker> fact_pickers;
@@ -199,6 +204,9 @@ class Document {
                                          bool freeform, std::string* moved = nullptr);
   /// Several selected nodes dragged together by `offset`: one change that pins each where it lands.
   Result<std::optional<Change>> move(const std::vector<std::string>& elements, const Point& offset);
+  /// A note, text, box or legend of the view dragged so its top-left corner is at `at` (diagram
+  /// units): `at X, Y` in place of its anchor (editor::move_decoration_operation).
+  Result<std::optional<Change>> move_decoration(std::size_t index, const Point& at);
   /// A node resized on the canvas: `pin … size` in a fixed view, `size …` in the others.
   Result<std::optional<Change>> resize(const std::string& element, const Box& box);
   /// Sizes elements to fit their content in the current view (see editor::fit_operation).
@@ -224,6 +232,12 @@ class Document {
   /// afterwards (an id derived from its endpoints changes with them).
   Result<std::optional<Change>> reconnect(const std::string& relationship, editor::End end, const std::string& element,
                                           std::string* reconnected = nullptr);
+  /// The predefined styles the current view's theme offers, as the inspector's swatch row shows
+  /// them for `selection` (see editor::style_swatches), each colour as `#rrggbb` or empty.
+  [[nodiscard]] std::vector<editor::StyleSwatch> style_swatches(const editor::Selection& selection) const;
+  /// A swatch clicked: gives the selection the predefined style `tag`, or takes it off when every
+  /// selected item has it (see editor::tag_look_operation). One change for the whole selection.
+  Result<std::optional<Change>> set_style_tag(const editor::Selection& selection, const std::string& tag);
   /// Sets an element's properties from an inspector (see ElementFields). A new `local_id` renames
   /// it first (see rename_element); `renamed` is its id afterwards.
   Result<std::optional<Change>> update(const ElementFields& fields, std::string* renamed = nullptr);
@@ -344,6 +358,11 @@ class Document {
   [[nodiscard]] std::string label_of(const std::string& relationship) const;
   /// Where an element's name is declared in the text (UTF-8 bytes), to reveal it on selection.
   [[nodiscard]] std::optional<dsl::Span> declaration_of(const std::string& element) const;
+  /// What to reveal in the text for a canvas selection: the name of its one element (whatever
+  /// else is selected with it), else, with no element and one group, that group's head (`group
+  /// "Backend"`, without the blanks before its brace), else, with no element or group and one
+  /// decoration, its whole line (look included); nothing otherwise.
+  [[nodiscard]] std::optional<dsl::Span> revealed(const editor::Selection& selection) const;
 
   /// Points a canvas's lookups (names, labels, drop preview) at this document. The shell still
   /// wires the callbacks that change the text, since it has to apply the change.

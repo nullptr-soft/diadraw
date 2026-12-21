@@ -382,8 +382,7 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
   auto& c = canvas_.canvas().callbacks;
   c.selected = [this](const dd::editor::Selection& s) {
     inspect();
-    if (s.elements.size() != 1) return;
-    auto span = doc_->declaration_of(s.elements[0]);
+    auto span = doc_->revealed(s);
     if (!span) return;
     const std::string& t = doc_->text();
     auto selection = text_.Document().Selection();
@@ -402,6 +401,9 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
   };
   c.moved = [this, run](const std::vector<std::string>& ids, const dd::Point& offset) {
     run([&] { return doc_->move(ids, offset); });
+  };
+  c.decoration_moved = [this, run](std::size_t index, const dd::Point& at) {
+    run([&] { return doc_->move_decoration(index, at); });
   };
   c.resized = [this, run](const std::string& id, const dd::Box& box) { run([&] { return doc_->resize(id, box); }); };
   c.fitted = [this, run](const std::string& id) { run([&] { return doc_->fit({id}); }); };
@@ -459,6 +461,11 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
     auto result = doc_->update(fields, &renamed);
     if (result && *result && !renamed.empty() && renamed != fields.id) canvas_.canvas().set_selection({{renamed}, {}});
     apply(result, before);
+  };
+  inspector_.style_tag_clicked = [this](const std::string& tag) {
+    sync_from_text();
+    std::string before = doc_->text();
+    apply(doc_->set_style_tag(canvas_.canvas().selection(), tag), before);
   };
   inspector_.committed_relationship = [this](const dd::host::RelationshipFields& fields) {
     sync_from_text();
@@ -565,6 +572,11 @@ UIElement DocumentWindow::build_toolbar() {
   }
   edit.Items().Append(wraps);
   set_wrap(dd::host::read_wrap(), false);
+  group_item_.Text(L"Group Statements");
+  // The item flips its own check mark; set_group decides it.
+  group_item_.Click([this](auto const&, auto const&) { set_group(!group_, true); });
+  edit.Items().Append(group_item_);
+  set_group(dd::host::read_group(), false);
   menu.Items().Append(edit);
 
   MenuBarItem view;
@@ -894,6 +906,8 @@ void DocumentWindow::inspect() {
   else if (selection.relationships.size() == 1 && selection.elements.empty())
     relationship = doc_->relationship_fields(selection.relationships[0]);
   if (element || relationship) inspector_.set_choices(doc_->choices());
+  inspector_.show_swatches(element || relationship ? doc_->style_swatches(selection)
+                                                   : std::vector<dd::editor::StyleSwatch>{});
   if (relationship)
     inspector_.show_fields(relationship);
   else
@@ -1028,8 +1042,15 @@ void DocumentWindow::format_text() {
   // Another window may have chosen a size since: the settings file has the latest.
   if (!keep_indent_) set_indent_size(dd::host::read_indent_size(), false);
   if (!keep_wrap_) set_wrap(dd::host::read_wrap(), false);
+  if (!keep_group_) set_group(dd::host::read_group(), false);
   std::string before = doc_->text();
-  apply(doc_->format(dd::host::format_options(indent_size_, *wrap_)), before);
+  apply(doc_->format(dd::host::format_options(indent_size_, *wrap_, group_)), before);
+}
+
+void DocumentWindow::set_group(bool group, bool remember) {
+  group_ = group;
+  group_item_.IsChecked(group);
+  if (remember) keep_group_ = !dd::host::write_group(group);
 }
 
 void DocumentWindow::set_wrap(const dd::host::WrapChoice& choice, bool remember) {
@@ -1439,6 +1460,10 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
     w_.set_wrap(*wrap, false);
     return true;
   }
+  void set_group(bool group) override {
+    w_.keep_group_ = true;  // for this run, as the indent size
+    w_.set_group(group, false);
+  }
 
   bool type_line(const std::string& line) override {
     w_.sync_from_text();  // keys typed just before are in the box, not yet in committed_
@@ -1508,6 +1533,7 @@ class WindowScriptShell final : public dd::canvas::CanvasScriptShell {
     return w_.inspector_.type_field(field, value);
   }
   std::vector<dd::editor::FieldProblem> invalid_fields() override { return w_.inspector_.invalid_fields(); }
+  bool click_swatch(const std::string& tag) override { return w_.inspector_.click_swatch(tag); }
   bool set_style_field(const std::string& field, const std::string& value) override {
     return w_.style_panel_.set_field(field, value);
   }

@@ -199,6 +199,8 @@ std::string automation_id_of(const AccessibleItem& item) {
   switch (item.kind) {
     case AccessibleItem::Kind::Element:
     case AccessibleItem::Kind::Line: return ids::item(item.id);
+    case AccessibleItem::Kind::Group: return ids::group(item.id);
+    case AccessibleItem::Kind::Decoration: return ids::decoration(item.id);
     case AccessibleItem::Kind::ConnectHandle: return std::string(ids::kConnectHandle);
     case AccessibleItem::Kind::Corner: return ids::corner(std::to_string(item.corner));
     case AccessibleItem::Kind::SourceEnd: return std::string(ids::kSourceEnd);
@@ -208,12 +210,14 @@ std::string automation_id_of(const AccessibleItem& item) {
   return {};
 }
 
-/// What a screen reader says for the item: an element's name or a line's label, or what a
-/// handle does.
+/// What a screen reader says for the item: an element's or a group's name, a line's label, a
+/// decoration's text, or what a handle does.
 const char* label_of(const AccessibleItem& item) {
   switch (item.kind) {
     case AccessibleItem::Kind::Element:
-    case AccessibleItem::Kind::Line: return item.name.c_str();
+    case AccessibleItem::Kind::Line:
+    case AccessibleItem::Kind::Group:
+    case AccessibleItem::Kind::Decoration: return item.name.c_str();
     case AccessibleItem::Kind::ConnectHandle: return "Connect: drag to another element";
     case AccessibleItem::Kind::Corner: return "Resize: drag, or double-click to fit the content";
     case AccessibleItem::Kind::SourceEnd: return "Source end: drag to another element to reconnect";
@@ -224,7 +228,8 @@ const char* label_of(const AccessibleItem& item) {
 }
 
 bool is_handle(const AccessibleItem& item) {
-  return item.kind != AccessibleItem::Kind::Element && item.kind != AccessibleItem::Kind::Line;
+  return item.kind != AccessibleItem::Kind::Element && item.kind != AccessibleItem::Kind::Line &&
+         item.kind != AccessibleItem::Kind::Group && item.kind != AccessibleItem::Kind::Decoration;
 }
 
 }  // namespace

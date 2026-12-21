@@ -1,0 +1,14 @@
+// a comment that must survive
+model {
+  api = container "API"
+  db = container "DB"
+  api -> db "reads"
+}
+
+view main {
+  include *
+  layout layered direction down
+  note memo "Cached for 5 minutes" right of api // why
+  box pci "PCI" around api db
+  legend below db
+}

@@ -142,6 +142,14 @@ describe('style editor', () => {
     expect(keys.filter((k) => k.portOnly).map((k) => k.key)).toEqual(['side']);
   });
 
+  it("offers a body's fill under Fill, for shapes with a body only", () => {
+    const keys = styleKeys('elements');
+    expect(keys.filter((k) => k.bodyOnly).map((k) => k.key)).toEqual(['bodyFill']);
+    const at = keys.findIndex((k) => k.key === 'bodyFill');
+    expect(keys[at - 1]!.key).toBe('fill');
+    expect(keys[at]!.control).toBe('color');
+  });
+
   it('sets and removes keys in place', () => {
     const style = 'fill=#dae8fc;stroke=#6c8ebf;rounded=1';
     expect(styleValue(style, 'stroke')).toBe('#6c8ebf');

@@ -13,6 +13,8 @@
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/io/drawio.hpp"
+#include "diadraw/library/builtin.hpp"
+#include "diadraw/library/library.hpp"
 #include "diadraw/model/views.hpp"
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
@@ -1022,6 +1024,99 @@ TEST(Kinds, AShapeUsedAsAKindOrAMisspeltKindGetsAHint) {
             (Ids{"Unknown element kind \"task\"; write b:task"}));
 }
 
+TEST(Kinds, ABuiltInLibraryKindTheLibraryLacksIsReportedWhereItIsWritten) {
+  const std::string source = R"(use "er@^1" as er
+use "bpmn@^1" as b
+use "plantuml-azure@^1" as az
+use "c4@^1" as c4
+kind mine = er:nosuch { }
+kind web = az:vm { }
+kind old = b:user_task { }
+model {
+  e = er:entity "E" {
+    name = er:attribute2 "Name"
+  }
+  x = er:entiti "X"
+  s = b:start_event "S"
+  i = az:vm "VM"
+  r = er:relates
+  y = c4:service_with_db "Y"
+}
+)";
+  auto r = parse(source);
+  EXPECT_EQ(messages(r), (Ids{"No kind \"er:nosuch\" in its library",
+                              "\"az:vm\" is a shape, not a kind: build `kind web = <the kind it draws> { shape az:vm }`",
+                              "\"b:user_task\" was renamed: write b:usertask",
+                              "No kind \"er:attribute2\" in its library; did you mean er:attribute?",
+                              "No kind \"er:entiti\" in its library; did you mean er:entity?",
+                              "\"b:start_event\" was renamed: write b:start",
+                              "\"az:vm\" is a shape, not a kind: write the kind it draws, and `style i { shape az:vm }`",
+                              "\"er:relates\" is a relationship kind: write it in an arrow, as a -[er:relates]-> b",
+                              "\"c4:service_with_db\" is a shape, not a kind: write the kind it draws, and `style y { "
+                              "shape c4:service_with_db }`"}))
+      << testing::PrintToString(messages(r));
+  // At the kind as written, and only the rename is an error.
+  ASSERT_EQ(r.diagnostics.size(), 9u);
+  EXPECT_EQ(source.substr(r.diagnostics[3].span.from, r.diagnostics[3].span.to - r.diagnostics[3].span.from),
+            "er:attribute2");
+  for (const auto& d : r.diagnostics)
+    EXPECT_EQ(d.severity, d.message.find("renamed") != std::string::npos ? Severity::Error : Severity::Warning)
+        << d.message;
+  // The kinds the library has, its relationship kinds as a kind's base included, say nothing.
+  EXPECT_EQ(messages(parse("use \"er@^1\" as er\nkind link = er:relates { }\nmodel { e = er:entity { a = er:attribute } }")),
+            Ids{});
+  // The apps' editors show what the session parsed.
+  editor::Session session{source};
+  EXPECT_EQ(messages(session.parsed()), messages(r));
+}
+
+TEST(Kinds, TheTextSaysOfEveryBuiltInLibrarysKindWhatTheHostsSay) {
+  // The hosts leave out what the text said (reported_by_parse): for each built-in library, every
+  // sort of miss is said by both, word for word, so nothing is said twice or left out.
+  for (const auto& info : library::builtin_libraries()) {
+    const std::string name(info.name);
+    const Json& lib = *library::builtin_bundle(name);
+    std::vector<std::string> ids{"nosuch"};
+    auto add_ids = [&](const char* section, std::size_t most) {
+      const Json* all = lib.get(section);
+      if (!all || !all->is_object()) return;
+      for (const auto& [id, _] : all->as_object()) {
+        if (most-- == 0) break;
+        ids.push_back(id);
+        ids.push_back(id + "x");  // a misspelling of it
+      }
+    };
+    add_ids("kinds", 3);
+    add_ids("shapes", 3);
+    add_ids("composites", 3);
+    add_ids("relationships", 3);
+    if (const Json* renamed = lib.get("renamed"))
+      if (const Json* kinds = renamed->get("kinds"); kinds && kinds->is_object())
+        for (const auto& [id, _] : kinds->as_object()) {
+          ids.push_back(id);
+          break;
+        }
+    std::string source = "use \"" + name + "@^1\" as l\n";
+    for (std::size_t i = 0; i < ids.size(); ++i) source += "kind k" + std::to_string(i) + " = l:" + ids[i] + " { }\n";
+    source += "model {\n";
+    for (std::size_t i = 0; i < ids.size(); ++i) source += "  e" + std::to_string(i) + " = l:" + ids[i] + "\n";
+    source += "}\n";
+    const auto r = parse(source);
+    const auto set = library::resolve_uses(*r.model.libraries, {library::builtin_source()}).set;
+    for (const auto& u : library::unknown_references(r.model, set))
+      if (u.kind && !u.relationship && !u.style_rule && !set.has_kind(u.ref))  // not an abstract kind
+        EXPECT_TRUE(reported_by_parse(r, u)) << name << ": " << u.owner() << ": " << u.message();
+    // And the text says nothing the hosts do not.
+    std::size_t said = 0;
+    for (const auto& d : r.diagnostics)
+      if (d.message.find("\"l:") != std::string::npos) ++said;
+    std::size_t hosts = 0;
+    for (const auto& u : library::unknown_references(r.model, set))
+      if (reported_by_parse(r, u)) ++hosts;
+    EXPECT_EQ(said, hosts) << name << "\n" << testing::PrintToString(messages(r));
+  }
+}
+
 TEST(Kinds, AShapeThatContradictsItsKindIsReported) {
   auto r = parse(R"(style check { shape person }
 style go { shape circle }
@@ -1316,6 +1411,32 @@ TEST(Cost, RemovingWhatLinesOnLinesHangFromPatchesInLinearTime) {
   double small = seconds(document(40)), large = seconds(document(160));
   // Four times the lines: linear is about 4 times, quadratic about 16.
   EXPECT_LT(large, 10 * small + 0.01) << small << " s for 40, " << large << " s for 160";
+}
+
+// Deleting K decorations of a view at once plans them against one parse, not K: twenty cost about
+// what one does (K parses would be about 18 times).
+TEST(Cost, RemovingSeveralDecorationsPlansThemAgainstOneParse) {
+  std::string source = "model {\n";
+  for (int i = 0; i < 400; ++i) source += "  e" + std::to_string(i) + " = process\n";
+  source += "}\n\nview v {\n  include *\n";
+  for (int i = 0; i < 20; ++i) source += "  note \"N" + std::to_string(i) + "\" below e" + std::to_string(i) + "\n";
+  source += "}\n";
+  op::Batch all;
+  for (std::size_t i = 20; i-- > 0;) all.operations.emplace_back(op::RemoveDecoration{"v", i});
+  const Operation one = op::Batch{{op::RemoveDecoration{"v", 19}}};
+  const Operation every = all;
+  const ParseResult parsed = parse(source);
+  auto seconds = [&](const Operation& op) {
+    double best = 1e9;
+    for (int run = 0; run < 3; ++run) {
+      auto start = std::chrono::steady_clock::now();
+      EXPECT_TRUE(test::ok(update_source(source, op, &parsed)).minimal);
+      best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    }
+    return best;
+  };
+  const double single = seconds(one), twenty = seconds(every);
+  EXPECT_LT(twenty, 4 * single + 0.01) << single << " s for 1, " << twenty << " s for 20";
 }
 
 }  // namespace consistency_test

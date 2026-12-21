@@ -62,6 +62,30 @@ const std::vector<std::string>& theme_keys();
 /// themes do it already, and a host that changes a theme's rules calls it again.
 void finish_theme(Theme& t);
 
+/// A predefined style: the look a theme gives a tag on its own (`style tag "blue" { … }`, and
+/// `style relationship tag "blue"` for lines), which the inspectors offer as swatches. Its rules
+/// take the tag step of the document's rules: over the kind's look and the document's `*` and
+/// kind blocks, under its tag blocks. Every tag rule of the theme but `external`'s (its
+/// kind-and-tag rules too) comes at that step, in the theme's own order; its other rules,
+/// `external`'s among them, stay in the theme's layer, under everything the document says.
+struct TagLook {
+  std::string tag;
+  /// The keys its rules give an element, and a line; either may be empty.
+  Style element;
+  Style line;
+};
+/// The theme's predefined styles, in the order its rules first name their tags: the built-in
+/// colour tags (`grey`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`)
+/// and the tags a declared or library theme adds. Not `external`, which the themes colour but
+/// which says what an element is.
+std::vector<TagLook> tag_looks(const Theme& t);
+/// Whether a theme's rule takes the tag step of the document's order: a tag rule, not for
+/// `external`.
+[[nodiscard]] bool takes_tag_step(const StyleRule& rule);
+/// Whether a theme's rule is one of its predefined styles: one that takes the tag step, without
+/// a kind.
+[[nodiscard]] bool is_predefined_style(const StyleRule& rule);
+
 /// Library themes by `alias:name`; hosts resolve them through the libraries a document uses.
 using ThemeResolver = std::function<std::optional<ThemeDef>(const std::string&)>;
 
@@ -359,6 +383,11 @@ KindBaseResolver kind_bases(const KindResolver& library);
 const std::string& notation_of(const Element& element, const std::optional<KindArt>& kind);
 const std::string& notation_of(const Element&, std::optional<KindArt>&&) = delete;  // would dangle
 std::string notation_of(const Element& element, const KindResolver& library);
+/// Whether `element` is drawn with a body apart from its header or tab, which its `bodyFill`
+/// colours: a frame, a swimlane, or, when it `holds` others, a UML kind drawn as a container (a
+/// package's folder, a node's or a state's box). `element` is as resolve_view gives it: with the shape its
+/// style blocks give it and its declared kind applied (its library kind is looked up here).
+bool takes_body_fill(const Element& element, bool holds, const KindResolver& library);
 /// The base shape an element's outline is, for edge clipping and exporters: its base shape, or for
 /// a library shape the outline of the kind it draws (`bpmn:start_event` is an `ellipse`).
 /// `element` is as written; `kind` is its library_kind, or nothing when the caller has not looked
@@ -407,8 +436,9 @@ struct ShapeParams {
   /// box. `lifelineDashed=0` draws its line solid.
   std::string participant;
   bool lifeline_dashed = true;
-  /// A frame's or swimlane's `bodyFill` (draw.io's swimlaneFillColor): the colour of its body,
-  /// behind the tab or below the header, as an SVG attribute value. Empty: unfilled, when set
+  /// A frame's, swimlane's or UML container's `bodyFill` (draw.io's swimlaneFillColor): the colour
+  /// of its body, behind the tab or below the header (a node's or a state's whole box), as an SVG
+  /// attribute value. Empty: unfilled, when set
   /// (`body_fill_set`); unset, a swimlane's body takes the fill.
   std::string body_fill;
   /// Whether `bodyFill` is set (`none` included): a swimlane without one fills its body as its

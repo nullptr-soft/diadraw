@@ -213,7 +213,9 @@ Analysis analyze_with(std::string_view source, const Resolve& resolve) {
     added.push_back((*place)(dsl::Diagnostic{span, severity, std::move(message)}));
   };
   // A mistake the core would report as an error had the library been built in, where it is written.
-  const auto unknown = library::unknown_references(out.parse.model, out.libraries.set);
+  // Less what lowering reported itself (the built-in libraries' element kinds).
+  auto unknown = library::unknown_references(out.parse.model, out.libraries.set);
+  std::erase_if(unknown, [&](const library::UnknownReference& u) { return dsl::reported_by_parse(out.parse, u); });
   for (const auto& u : unknown) {
     if (!u.error) continue;
     // An error is never dropped: one that cannot be placed goes at the start of the document.

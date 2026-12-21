@@ -36,6 +36,14 @@ class Inspector : public Gtk::Box {
   std::function<std::vector<dd::editor::FieldProblem>(const dd::host::ElementFields&)> check;
   std::function<std::vector<dd::editor::FieldProblem>(const dd::host::RelationshipFields&)> check_relationship;
 
+  /// Called with a predefined style's tag when its swatch is clicked (Document::set_style_tag).
+  std::function<void(const std::string&)> style_tag_clicked;
+  /// Shows the predefined styles of the view's theme above the fields, one swatch each in the
+  /// fill and line colour its look gives an element, marked when the item has it; none hides
+  /// the row. Call before show_fields.
+  void show_swatches(const std::vector<dd::editor::StyleSwatch>& swatches);
+  /// For scripted tests: clicks the swatch of `tag`. False when it is not shown.
+  bool click_swatch(const std::string& tag);
   /// Shows an element's fields; nothing hides the inspector. A field being typed in keeps its
   /// text when the same element is shown again.
   void show_fields(const std::optional<dd::host::ElementFields>& fields);
@@ -45,7 +53,7 @@ class Inspector : public Gtk::Box {
   void set_choices(const dd::host::FieldChoices& choices);
   /// For scripted tests: types `value` into the field `key` of the panel shown (an element's id,
   /// kind, name, classifiers, shape, tags, description, style, props, shared-styles; a relationship's
-  /// name, label, classifiers, arrow, tags, style, props) and commits it; `style.<key>` sets one
+  /// name, label, classifiers, tags, style, props) and commits it; `style.<key>` sets one
   /// key in the style editor as its control would. False when hidden or the key is unknown.
   bool set_field(const std::string& key, const std::string& value);
   /// For scripted tests (`enter`): types `value` into the text field `key` as set_field does, without
@@ -55,7 +63,7 @@ class Inspector : public Gtk::Box {
   [[nodiscard]] const std::vector<dd::editor::FieldProblem>& invalid_fields() const { return invalid_; }
 
  private:
-  /// One field: a single-line entry, a multi-line view, a choice of arrows or a control.
+  /// One field: a single-line entry, a multi-line view, a pop-up of fixed values or a control.
   struct Field {
     std::string key;
     Gtk::Entry* entry = nullptr;
@@ -117,6 +125,9 @@ class Inspector : public Gtk::Box {
   void pick_fact(std::string fact, std::string value);
 
   Gtk::Label title_;
+  /// The predefined styles' swatches, as last shown.
+  Gtk::FlowBox swatch_row_;
+  std::vector<dd::editor::StyleSwatch> swatches_;
   Panel<dd::host::ElementFields> element_;
   Panel<dd::host::RelationshipFields> relationship_;
   bool filling_ = false;

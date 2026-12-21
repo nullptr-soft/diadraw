@@ -588,10 +588,20 @@ export class DiaDrawApp extends LightElement {
         this.#flash((error as Error).message);
       }
     });
+    // A predefined style's swatch: the selection gets its tag, or loses it when it has it.
+    this.#inspector.addEventListener('dd-style-tag', (e) => {
+      const { tag } = (e as CustomEvent<{ tag: string }>).detail;
+      if (this.#viewId === undefined) return;
+      const viewId = this.#viewId;
+      const selection = this.#canvas.selection;
+      this.#change(() => this.#session!.setStyleTag(viewId, selection, tag));
+    });
     this.#inspector.addEventListener('dd-update-relationship', (e) => {
-      const { relationship, name } = (
+      const detail = (
         e as CustomEvent<{ relationship: ModelRelationship; name: string | undefined }>
       ).detail;
+      const { relationship } = detail;
+      let { name } = detail;
       // Outside a draw.io import the Style field is the line's own style block, which needs a name.
       const model = this.#model;
       const before = model?.relationships[relationship.id];
@@ -603,9 +613,14 @@ export class DiaDrawApp extends LightElement {
           JSON.stringify(withOwnLook(model, before).style ?? {})
         )
           look = wantedLook(undefined, relationship.style);
-        if (look && Object.keys(look).length > 0 && !(name && isName(name))) {
-          this.#flash('Name the line to give it a style: its look is a style block that names it');
-          return;
+        // A line with no name, and none typed, gets the name a route would give it (from its
+        // label, else its ends). A name typed is checked as typed.
+        if (look && Object.keys(look).length > 0 && !name?.trim()) {
+          if (isName(relationship.id)) {
+            this.#flash('A styled line keeps its name: its look is the style block that names it');
+            return;
+          }
+          name = this.#session?.lineName(relationship.id) || undefined;
         }
         const { style: _style, ...rest } = relationship;
         typed = { ...rest, ...(before.style !== undefined && { style: before.style }) };
@@ -658,6 +673,9 @@ export class DiaDrawApp extends LightElement {
     );
     on<{ ids: string[]; offset: Point }>('dd-move', ({ ids, offset }) =>
       this.#change(() => this.#session!.move(this.#viewId!, ids, offset)),
+    );
+    on<{ index: number; at: Point }>('dd-move-decoration', ({ index, at }) =>
+      this.#change(() => this.#session!.moveDecoration(this.#viewId!, index, at)),
     );
     on<{ id: string; box: Box }>('dd-resize', ({ id, box }) =>
       this.#change(() => this.#session!.resize(this.#viewId!, id, box)),
@@ -716,7 +734,7 @@ export class DiaDrawApp extends LightElement {
       this.#askRenameElement(this.#session?.elementAt(offset));
     });
     on<{ selection: Selection }>('dd-delete', ({ selection }) =>
-      this.#change(() => this.#session!.remove(selection)),
+      this.#change(() => this.#session!.remove(selection, this.#viewId)),
     );
     // Sequence views: a step picked on the canvas is the steps panel's row, and an edit made
     // there keeps the step it made selected in both.
@@ -932,11 +950,21 @@ export class DiaDrawApp extends LightElement {
         ? (this.#session?.elementFactPickers(element.id) ?? [])
         : [];
       this.#inspector.port = element !== undefined && (this.#session?.isPort(element.id) ?? false);
-      this.#inspector.element = model && element ? withOwnLook(model, element) : element;
+      const inspected = model && element ? withOwnLook(model, element) : element;
+      // A bodyFill the element already has stays in view, so it can be seen and cleared.
+      this.#inspector.body =
+        element !== undefined &&
+        ((this.#session?.takesBodyFill(element.id) ?? false) ||
+          inspected?.style?.['bodyFill'] !== undefined);
+      this.#inspector.element = inspected;
     }
     const selected = elements.length + relationships.length;
     const shown = selected === 1 ? (elements[0] ?? relationships[0]) : undefined;
-    this.#inspector.drawn = shown === undefined ? {} : this.#canvas.drawnColors(shown);
+    this.#inspector.drawn = shown === undefined ? {} : this.#canvas.drawnStyle(shown);
+    this.#inspector.swatches =
+      shown !== undefined && this.#viewId !== undefined && this.#session
+        ? this.#session.styleSwatches(this.#viewId, { elements, relationships })
+        : [];
     const choices = this.#choices();
     this.#inspector.choices = choices;
     this.#stylePanel.themes = (model?.themes ?? []).map((t) => t.name);
@@ -1342,6 +1370,8 @@ export class DiaDrawApp extends LightElement {
   #reveal(selection: Selection): void {
     const map = this.#sourceMap();
     if (!map) return;
+    const decorations =
+      this.#viewId === undefined ? undefined : map.views[this.#viewId]?.decorations;
     this.#text.link([
       ...selection.elements.flatMap((id) => {
         const e = map.elements[id];
@@ -1349,10 +1379,35 @@ export class DiaDrawApp extends LightElement {
         return e ? [{ from: e.decl.from, to: e.body ? e.body.from : e.decl.to }] : [];
       }),
       ...selection.relationships.flatMap((id) => map.relationships[id]?.decl ?? []),
+      ...(selection.groups ?? []).flatMap((id) => {
+        const g = map.groups[id];
+        return g ? [{ from: g.decl.from, to: g.body.from }] : [];
+      }),
+      ...(selection.decorations ?? []).flatMap((i) => decorations?.[i] ?? []),
     ]);
     const id = selection.elements.length === 1 ? selection.elements[0] : undefined;
     const span = id === undefined ? undefined : map.elements[id];
-    if (span) this.#text.select(span.name.from, span.name.to);
+    if (span) {
+      this.#text.select(span.name.from, span.name.to);
+      return;
+    }
+    // Only a decoration: its line.
+    const line =
+      !selection.elements.length && !selection.groups?.length && selection.decorations?.length === 1
+        ? decorations?.[selection.decorations[0]!]
+        : undefined;
+    if (line) {
+      this.#text.select(line.from, line.to);
+      return;
+    }
+    // Only a group: its head (`group "Backend"`), up to its body's brace.
+    const only = selection.groups?.length === 1 && !selection.elements.length;
+    const group = only ? map.groups[selection.groups![0]!] : undefined;
+    if (!group) return;
+    const text = this.#text.text;
+    let to = group.body.from;
+    while (to > group.decl.from && /[ \t]/.test(text[to - 1]!)) to--;
+    this.#text.select(group.decl.from, to);
   }
 
   /**

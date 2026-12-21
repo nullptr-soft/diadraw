@@ -1,0 +1,11 @@
+# Predefined styles from the properties panel's swatches: an element and a line take a colour tag,
+# another swatch swaps it, and the same swatch again takes it off.
+select db
+look blue
+look green
+select user->shop
+look red
+select shop
+look teal
+look teal
+look plaid

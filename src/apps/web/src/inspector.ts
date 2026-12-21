@@ -1,7 +1,8 @@
 import { html, nothing } from 'lit';
 import type { PropertyDeclarations } from 'lit';
 import { live } from 'lit/directives/live.js';
-import type { Element, FactPicker, FieldProblems, Relationship } from '@diadraw/wasm';
+import { styleMap } from 'lit/directives/style-map.js';
+import type { Element, FactPicker, FieldProblems, Relationship, StyleSwatch } from '@diadraw/wasm';
 import type { ElementFields } from './element-fields';
 import {
   applyFields,
@@ -17,7 +18,7 @@ import type { StyleEditor } from './controls';
 import './controls';
 import './tags-control';
 import './properties-control';
-import { elementId, relationshipId } from './automation-ids';
+import { elementId, lookId, relationshipId } from './automation-ids';
 import { LightElement, typingIn } from './lit-field';
 import { section } from './sections';
 import type { RelationshipFields } from './relationship-fields';
@@ -33,7 +34,7 @@ interface FieldSpec<K extends string> {
   key: K;
   label: string;
   /** The control: a line of text unless given. */
-  control?: 'area' | 'style' | 'tags' | 'props' | 'arrow' | 'select';
+  control?: 'area' | 'style' | 'tags' | 'props' | 'select';
   list?: string;
   /** For `select`: the values and what the pop-up shows for them. */
   options?: readonly { readonly value: string; readonly label: string }[];
@@ -125,7 +126,6 @@ const RELATIONSHIP_FIELDS: readonly FieldSpec<keyof RelationshipFields>[] = [
   ...endFields('target'),
   { key: 'in', label: 'In groups', hint: 'none (element ids, comma-separated)', dsl: 'in' },
   { key: 'classifiers', label: 'Classifiers', control: 'tags', dsl: 'classifier' },
-  { key: 'arrow', label: 'Arrow', control: 'arrow', dsl: 'the arrow (->, -->, …)' },
   { key: 'kind', label: 'Kind', list: 'dd-relationship-kinds', hint: 'none', dsl: 'kind' },
   { key: 'name', label: 'Name (optional id)', dsl: 'the name before =' },
   { key: 'tags', label: 'Tags', control: 'tags', dsl: 'tags' },
@@ -139,7 +139,7 @@ const RELATIONSHIP_GROUPS: readonly Group<keyof RelationshipFields>[] = [
     id: 'relationship.general',
     title: 'General',
     open: true,
-    keys: ['label', 'kind', 'arrow', 'name'],
+    keys: ['label', 'kind', 'name'],
   },
   { id: 'relationship.appearance', title: 'Appearance', open: true, keys: ['style'] },
   {
@@ -179,12 +179,20 @@ const options = (choices: readonly Choice[]) =>
   );
 
 /**
+ * A swatch's colour, as the native inspectors draw it (dd::host::normalized_color): `#rgb` or
+ * `#rrggbb`, else none.
+ */
+function hexColour(value: string): string | undefined {
+  return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim()) ? value.trim() : undefined;
+}
+
+/**
  * `<dd-inspector>`: the properties of the selected element or relationship, as fields. Committing
  * a field (Enter, leaving it after a change, or a change in one of its controls) fires
  * `dd-update` with the whole updated element, the Shared styles field as typed and, when the Id
  * field changed, `rename` (the new last part of the id), or
  * `dd-update-relationship` with the updated relationship and its name; Escape puts the field
- * back. Set `choices`, `sharedStyles` and `port`, then `element`, or set `relationship` to show one;
+ * back. Set `choices`, `sharedStyles`, `port` and `body`, then `element`, or set `relationship` to show one;
  * undefined hides the panel.
  *
  * Kind, Tech and Shape suggest what the document and its libraries have, Tags are chips, Style is
@@ -193,6 +201,9 @@ const options = (choices: readonly Choice[]) =>
  *
  * While a field is typed in, `checkElement` or `checkRelationship` says which fields the edit
  * would refuse; those get a red outline (`aria-invalid`) and the reason as their tooltip.
+ *
+ * Above the fields, `swatches` are the predefined styles of the view's theme: a click fires
+ * `dd-style-tag` with the tag, which the app gives the item (or takes off it, when it has it).
  */
 export class ElementInspector extends LightElement {
   static override properties: PropertyDeclarations = {
@@ -201,9 +212,11 @@ export class ElementInspector extends LightElement {
     choices: { attribute: false },
     sharedStyles: { attribute: false },
     port: { attribute: false },
+    body: { attribute: false },
     factsHint: { attribute: false },
     factPickers: { attribute: false },
     drawn: { attribute: false },
+    swatches: { attribute: false },
     problems: { state: true },
   };
 
@@ -215,6 +228,11 @@ export class ElementInspector extends LightElement {
   declare sharedStyles: string;
   /** Whether the element shown is a port, whose style editor offers its side (`side`). */
   declare port: boolean;
+  /**
+   * Whether the element shown is drawn with a body apart from its header or tab (a frame, a
+   * swimlane, a UML container holding others), whose style editor offers its Body fill (`bodyFill`).
+   */
+  declare body: boolean;
   /**
    * What the facts of the shown item's kind take, under the Facts field (see
    * `Session.elementFactsHint`); set before `element` or `relationship`.
@@ -230,6 +248,8 @@ export class ElementInspector extends LightElement {
    * unset colour wells show as inherited.
    */
   declare drawn: Readonly<Record<string, string>>;
+  /** The predefined styles of the view's theme, for the shown item (see `Session.styleSwatches`). */
+  declare swatches: readonly StyleSwatch[];
   /** The fields the edit as typed would refuse, and why. */
   declare private problems: FieldProblems;
   /**
@@ -261,9 +281,11 @@ export class ElementInspector extends LightElement {
     this.choices = fieldChoices(undefined);
     this.sharedStyles = '';
     this.port = false;
+    this.body = false;
     this.factsHint = '';
     this.factPickers = [];
     this.drawn = {};
+    this.swatches = [];
     this.problems = {};
     this.addEventListener('change', (e) => this.#changed(e));
     this.addEventListener('input', (e) => {
@@ -323,6 +345,7 @@ export class ElementInspector extends LightElement {
           >${element ? element.id : relationship ? relationshipTitle(relationship) : ''}</span
         >
       </div>
+      ${this.#swatches()}
       <datalist id="dd-kinds">${options(this.choices.kinds)}</datalist>
       <datalist id="dd-shapes">${options(this.choices.shapes)}</datalist>
       <datalist id="dd-relationship-kinds">${options(this.choices.relationshipKinds)}</datalist>
@@ -350,6 +373,35 @@ export class ElementInspector extends LightElement {
             : ''
         }
       </div>`;
+  }
+
+  /**
+   * The predefined styles as a row of swatches, each in the fill and line colour its look gives
+   * an element, pressed for the one the item has.
+   */
+  #swatches() {
+    if (!this.swatches.length || (!this.shownElement && !this.shownRelationship)) return nothing;
+    return html`<div class="dd-style-swatches" role="group" aria-label="Styles">
+      ${this.swatches.map(
+        (s) =>
+          html`<button
+            type="button"
+            class="dd-style-swatch"
+            id=${lookId(s.tag)}
+            title=${s.on ? `Remove tag "${s.tag}"` : `Tag "${s.tag}"`}
+            aria-label=${s.tag}
+            aria-pressed=${s.on ? 'true' : 'false'}
+            style=${styleMap({
+              '--look-fill': hexColour(s.fill) ?? 'transparent',
+              '--look-stroke': hexColour(s.stroke) ?? 'currentColor',
+            })}
+            @click=${() =>
+              this.dispatchEvent(
+                new CustomEvent('dd-style-tag', { detail: { tag: s.tag }, bubbles: true }),
+              )}
+          ></button>`,
+      )}
+    </div>`;
   }
 
   /** The Shared styles field: the `style` blocks that the element's kind and tags pick. */
@@ -399,16 +451,6 @@ export class ElementInspector extends LightElement {
       ? html`<span class="field-name" title="In the text: ${f.dsl}">${f.label}</span>`
       : f.label;
     switch (f.control) {
-      case 'arrow':
-        return html`<div class="field">
-          ${label}<dd-arrow
-            data-field=${f.key}
-            id=${fieldId(panel, f.key)}
-            .value=${shown}
-            aria-invalid=${invalid}
-            title=${title}
-          ></dd-arrow>
-        </div>`;
       case 'tags':
         return html`<div class="field">
           ${label}<dd-tags
@@ -548,9 +590,9 @@ export class ElementInspector extends LightElement {
     this.#refill = false;
     this.#replaceAll = false;
     for (const area of this.querySelectorAll<HTMLTextAreaElement>('textarea.grow')) grow(area);
-    this.querySelector<StyleEditor>('[data-panel="element"] dd-style-editor')?.showPortKeys(
-      this.port,
-    );
+    const editor = this.querySelector<StyleEditor>('[data-panel="element"] dd-style-editor');
+    editor?.showPortKeys(this.port);
+    editor?.showBodyKeys(this.body);
     this.#syncPickers();
     this.#check();
   }

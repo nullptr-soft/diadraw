@@ -22,6 +22,15 @@ namespace dd::editor {
 struct Selection {
   std::vector<ElementId> elements;
   std::vector<RelationshipId> relationships;
+  /// `group "…" { }` blocks the view draws as boxes (ResolvedView::groups).
+  /// Defaulted, so `{{a}, {b}}` names no groups without a missing-initializer warning.
+  std::vector<GroupId> groups{};
+  /// The view's notes, texts, boxes and legends, by their index in View::decorations.
+  std::vector<std::size_t> decorations{};
+
+  [[nodiscard]] bool empty() const {
+    return elements.empty() && relationships.empty() && groups.empty() && decorations.empty();
+  }
 };
 
 /// `selection` after an edit named lines for their routes (dsl::SourceUpdate::renamed_lines): each
@@ -71,6 +80,13 @@ Result<Operation> order_operation(const Model& model, std::string_view view_id, 
 Result<std::optional<Operation>> move_operation(const Model& model, std::string_view view_id, const Geometry& geometry,
                                                 const std::vector<ElementId>& ids, Point offset);
 
+/// A decoration of the view (its index in View::decorations) dragged so that its top-left corner
+/// is at `at` (diagram units): it is pinned there, `at X, Y` (whole numbers), in place of the
+/// element it was placed by. Its size, if it has one, stays. A box drawn `around` elements goes
+/// with them and is not moved; nothing when it would stay where it is.
+Result<std::optional<Operation>> move_decoration_operation(const Model& model, std::string_view view_id,
+                                                           std::size_t index, Point at);
+
 /// Sets a relationship's bend points in a view (`route name via …` or `route a -> b via …`,
 /// rounded), keeping the route's `from` and `to`; the route is rewritten where it stands. No bend
 /// points and no `from`/`to` remove the route. Nothing when the route already says so.
@@ -87,6 +103,37 @@ Result<std::optional<Operation>> route_operation(const Model& model, std::string
 Result<std::optional<Operation>> connector_operation(const Model& model, std::string_view view_id,
                                                      const RelationshipId& relationship,
                                                      const std::optional<std::string>& label);
+
+/// The predefined styles a view offers: the tag looks of the theme it is drawn with (its own, else
+/// the document's; see dd::tag_looks), `themes` resolving a library's. None for an unknown view.
+std::vector<TagLook> view_tag_looks(const Model& model, std::string_view view_id, const ThemeResolver& themes = {});
+
+/// A predefined style as an inspector's swatch shows it: its tag, and the fill, line and text
+/// colour its look gives an element (a look only for lines gives its line colour as `stroke`).
+/// A colour the look does not set is empty.
+struct StyleSwatch {
+  std::string tag;
+  std::string fill;
+  std::string stroke;
+  std::string text;
+  /// Whether every selected item has the tag, so a click takes it off (see tag_look_operation).
+  bool on = false;
+  bool operator==(const StyleSwatch&) const = default;
+};
+/// The swatches for `looks`, in their order, with `on` set for `selection`: only the looks for
+/// what is selected (one for elements when an element is, one for lines when a line is), and
+/// none when every selected item keeps a draw.io import's own look, which no theme draws.
+std::vector<StyleSwatch> style_swatches(const Model& model, const Selection& selection,
+                                        const std::vector<TagLook>& looks);
+
+/// Gives the selected elements and lines the predefined style `tag` of `looks`, as one
+/// operation: each gets `tag` after its own tags and loses the other predefined styles whose look
+/// sets a key that `tag`'s sets for it (a colour replaces a colour; a tag that only dashes the
+/// line stays). When every selected item already has `tag`, it is taken off them instead. Other
+/// tags stay. Nothing when nothing changes; an error for a tag not in `looks` or an item that is
+/// not in the model.
+Result<std::optional<Operation>> tag_look_operation(const Model& model, const Selection& selection,
+                                                    const std::vector<TagLook>& looks, const std::string& tag);
 
 /// The label the line's connectors have in a view, or nullopt when the view draws it as a line.
 std::optional<std::string> connector_label(const Model& model, std::string_view view_id,
@@ -261,8 +308,12 @@ std::optional<std::string> element_id_problem(std::string_view source, const dsl
 std::vector<FieldProblem> relationship_problems(const Model& model, const Relationship& edited,
                                                 const std::optional<std::string>& name);
 
-/// Deletes a selection: relationships first, then the outermost selected elements.
-std::optional<Operation> delete_operation(const Model& model, const Selection& selection);
+/// Deletes a selection: relationships first, then the outermost selected elements. A selected
+/// group goes with its elements and the groups inside it (innermost first, and of siblings the
+/// later one first, so a `G#2` is not renumbered before its turn); a line written in its block
+/// stays. The selected decorations are those of view `view`, removed before anything else (an
+/// element's removal takes the decorations attached to it, which would renumber them).
+std::optional<Operation> delete_operation(const Model& model, const Selection& selection, std::string_view view = {});
 
 /// An id for a new view that no view of `model` has yet: `view1`, `view2`, …
 ViewId fresh_view_id(const Model& model);
@@ -304,6 +355,35 @@ struct ReparentRoles {
   std::set<ElementId, std::less<>> holders;
 };
 ReparentRoles reparent_roles(const ViewRender& render);
+
+/// A `group "…" { }` block a rendered view draws as a box, as every canvas selects it.
+struct DrawnGroup {
+  GroupId id;
+  /// Its label (Group::name).
+  std::string name;
+  /// Its box's key in Geometry::nodes (group_node_id).
+  std::string node;
+  /// The elements a drag of the group moves: the drawn elements declared in it or in a group
+  /// inside it, and every drawn element inside those, in the view's order.
+  std::vector<ElementId> members;
+};
+/// The groups `render` draws a box for, outermost first.
+std::vector<DrawnGroup> drawn_groups(const ViewRender& render);
+
+/// A note, text, box or legend a rendered view draws, as every canvas selects and moves it.
+struct DrawnDecoration {
+  std::size_t index = 0;  ///< in View::decorations
+  DecorationKind kind = DecorationKind::Note;
+  Box box;
+  /// A note, text or legend, drawn over the nodes; a box is drawn behind them.
+  bool front = false;
+  /// Not a box drawn `around` elements, which goes with them (move_decoration_operation).
+  bool movable = false;
+  /// What a screen reader calls it: its text, else its name, else what it is (`Legend`).
+  std::string name;
+};
+/// The decorations `render` draws, in the view's order.
+std::vector<DrawnDecoration> drawn_decorations(const ViewRender& render);
 
 /// Library shapes, kinds and themes for a model: hosts resolve the libraries it uses (built-in, loaded,
 /// installed). A provider that returns only a ShapeResolver still works.
@@ -387,16 +467,24 @@ class Session {
   /// Whether element `id` is a port: its kind is `port`, or built on it in the document or in a
   /// library it uses.
   [[nodiscard]] bool is_port(const ElementId& id) const;
+  /// Whether element `id` is drawn with a body apart from its header or tab, which its `bodyFill`
+  /// colours (render::takes_body_fill): a frame, a swimlane, or a UML container that holds
+  /// elements other than its ports. What it holds is the model's, not one view's: a style applies
+  /// in every view, so a package whose children a view leaves out still offers it.
+  [[nodiscard]] bool takes_body_fill(const ElementId& id) const;
   /// A new element of `kind` (in `parent`, named `name`, drawn as `shape`). An error for a parent
   /// that is a port, which holds nothing.
   Result<std::pair<ElementId, dsl::SourceUpdate>> create(const std::string& kind,
                                                          const std::optional<ElementId>& parent = {},
                                                          const std::optional<std::string>& name = {},
                                                          const std::optional<std::string>& shape = {});
-  Result<std::optional<dsl::SourceUpdate>> remove(const Selection& selection);
+  /// Deletes a selection (delete_operation); its decorations are view `view`'s.
+  Result<std::optional<dsl::SourceUpdate>> remove(const Selection& selection, std::string_view view = {});
   /// Several elements dragged together by `offset`, one change (see move_operation).
   Result<std::optional<dsl::SourceUpdate>> move(std::string_view view_id, const std::vector<ElementId>& ids,
                                                 Point offset);
+  /// A note, text, box or legend dragged on the canvas (move_decoration_operation).
+  Result<std::optional<dsl::SourceUpdate>> move_decoration(std::string_view view_id, std::size_t index, Point at);
   /// A resize. In a `layout fixed` view it pins `id` at `box`, size included
   /// (`pin id at X, Y size W, H`); in a view laid out automatically it sets the size the layout
   /// gives the element (`size id W, H`) and the layout places it.
@@ -438,6 +526,12 @@ class Session {
   Result<std::optional<Reparented>> reparent(std::string_view view_id, const ElementId& id,
                                              const std::optional<ElementId>& parent,
                                              const std::optional<Box>& dropped = {}, bool freeform = true);
+  /// The predefined styles view `view_id` offers (see view_tag_looks).
+  [[nodiscard]] std::vector<TagLook> tag_looks(std::string_view view_id) const;
+  /// Gives the selection the predefined style `tag` of view `view_id` (see tag_look_operation);
+  /// nullopt when nothing changes.
+  Result<std::optional<dsl::SourceUpdate>> set_tag_look(std::string_view view_id, const Selection& selection,
+                                                        const std::string& tag);
   /// Sets an element's kind, name, classifiers, shape, tags, description, style and props to
   /// `element`'s (an inspector's edit); nullopt when they are already so.
   Result<std::optional<dsl::SourceUpdate>> update_element(const Element& element);

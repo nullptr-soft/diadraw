@@ -15,6 +15,7 @@
 #import <AppKit/AppKit.h>
 
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "host/document.hpp"
@@ -27,6 +28,13 @@
 @property(nonatomic, copy) std::vector<dd::editor::FieldProblem> (^checkElement)(const dd::host::ElementFields& fields);
 @property(nonatomic, copy) std::vector<dd::editor::FieldProblem> (^checkRelationship)(
     const dd::host::RelationshipFields& fields);
+/// Called with a predefined style's tag when its swatch is clicked (Document::set_style_tag).
+@property(nonatomic, copy) void (^onStyleTag)(const std::string& tag);
+/// Shows the predefined styles of the view's theme above the fields, one swatch each in the fill
+/// and line colour its look gives an element, ringed when the item has it; none hides the row.
+- (void)showSwatches:(const std::vector<dd::editor::StyleSwatch>&)swatches;
+/// For scripted tests: clicks the swatch of `tag`. False when it is not shown.
+- (BOOL)clickSwatch:(NSString*)tag;
 /// Shows an element's fields; nothing hides the inspector. A field being typed in keeps its text
 /// when the same element is shown again.
 - (void)showFields:(const std::optional<dd::host::ElementFields>&)fields;
@@ -37,7 +45,7 @@
 /// For scripted tests: types `value` into the field `key` of the panel shown (an element's id,
 /// kind, name, classifiers, shape, tags, description, compartments, on, in, facts, style, props;
 /// a relationship's label, source-role, source-multiplicity, source-navigable, source-aggregation,
-/// source-owned, source-qualifiers, the same six for target-, in, classifiers, arrow, name, tags,
+/// source-owned, source-qualifiers, the same six for target-, in, classifiers, name, tags,
 /// style, props, facts) and commits it; `style.<key>` sets one key through the style
 /// editor's control (`style.fill`, `style.lineStyle`, `style.other`). False when the inspector is
 /// hidden or the key unknown.

@@ -90,6 +90,11 @@ const std::set<std::string, std::less<>>& builtin_shape_ids(std::string_view nam
 /// is no such library.
 const std::set<std::string, std::less<>>& builtin_kind_ids(std::string_view name);
 
+/// Whether `id` is an element kind of the built-in library `name` as LibrarySet::has_kind reads
+/// it: one of its kinds, or a shape that names the kind it draws. False when there is no such
+/// library.
+[[nodiscard]] bool builtin_has_kind(std::string_view name, std::string_view id);
+
 /// What a built-in library's element kind is called and whether its elements draw no name unless
 /// one is written, read as a document's libraries read them (KindArt's `label`, the id in title
 /// case without one, `hide_name`, and `kind_label`, inherited from the library's kinds it is

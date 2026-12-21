@@ -22,8 +22,6 @@ set style stroke=#c00
 set tags web
 undo
 set name
-set arrow <->
 set label
 set name order_flow
 set tags
-set arrow sideways

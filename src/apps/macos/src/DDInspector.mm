@@ -22,13 +22,48 @@ using dd::host::RelationshipFields;
 - (void)commit:(id)sender;
 @end
 
-/// A pop-up of fixed values (the arrows, an end's facts), each shown by its own title.
+/// A pop-up of fixed values (an end's facts), each shown by its own title.
 @interface DDChoicePopUp : NSPopUpButton
 /// What each item stands for, in the order of the items.
 @property(nonatomic, copy) NSArray<NSString*>* values;
 @end
 
 @implementation DDChoicePopUp
+@end
+
+/// A predefined style's swatch: its fill, framed in its line colour, ringed when the item has it.
+@interface DDSwatchButton : NSButton
+@property(nonatomic, copy) NSString* lookTag;
+@property(nonatomic, strong) NSColor* fill;
+@property(nonatomic, strong) NSColor* stroke;
+@property(nonatomic) BOOL on;
+@end
+
+@implementation DDSwatchButton
+- (NSSize)intrinsicContentSize {
+  return NSMakeSize(34, 22);
+}
+- (void)drawRect:(NSRect)dirty {
+  NSRect box = NSInsetRect(self.bounds, 3, 3);
+  NSBezierPath* path = [NSBezierPath bezierPathWithRoundedRect:box xRadius:3 yRadius:3];
+  if (self.fill) {
+    [self.fill setFill];
+    [path fill];
+  }
+  if (self.stroke) {
+    [self.stroke setStroke];
+    path.lineWidth = 1.5;
+    [path stroke];
+  }
+  if (self.on) {
+    NSBezierPath* ring = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 0.75, 0.75)
+                                                         xRadius:5
+                                                         yRadius:5];
+    [NSColor.labelColor setStroke];
+    ring.lineWidth = 1.5;
+    [ring stroke];
+  }
+}
 @end
 
 namespace {
@@ -40,7 +75,6 @@ std::string str(NSString* s) { return s.UTF8String ?: ""; }
 enum class Control {
   Text,
   Multiline,
-  Arrow,        ///< a pop-up of the two arrows
   Choice,       ///< a pop-up of the field's `choices` (an end's facts)
   Kind,         ///< a combo box of the kinds
   Shape,        ///< a combo box of the shapes
@@ -112,7 +146,6 @@ const std::vector<Field<RelationshipFields>>& relationship_fields() {
        Control::Area},
       {@"in", @"In groups", @"none (element ids, comma-separated)", &RelationshipFields::in},
       {@"classifiers", @"Classifiers", @"", &RelationshipFields::classifiers, Control::Classifiers},
-      {@"arrow", @"Arrow", @"", &RelationshipFields::arrow, Control::Arrow},
       {@"kind", @"Kind", @"none", &RelationshipFields::kind, Control::Kind},
       {@"name", @"Name (optional id)", @"derived from the ends", &RelationshipFields::name},
       {@"tags", @"Tags", @"async, legacy", &RelationshipFields::tags, Control::Tags},
@@ -122,10 +155,6 @@ const std::vector<Field<RelationshipFields>>& relationship_fields() {
   };
   return all;
 }
-
-NSArray<NSString*>* arrows() { return @[ @"->", @"<->" ]; }
-/// What the arrow pop-up shows, in the order of arrows(): the arrow and what it draws.
-NSArray<NSString*>* arrow_titles() { return @[ @"->   one way", @"<->  both ends" ]; }
 
 NSStackView* make_stack() {
   NSStackView* stack = [[NSStackView alloc] initWithFrame:NSZeroRect];
@@ -203,28 +232,21 @@ void build(DDInspector* owner, NSStackView* stack, const std::vector<Field<Field
   for (const auto& f : fields) {
     NSView* control;
     switch (f.control) {
-      case Control::Arrow:
       case Control::Choice: {
         DDChoicePopUp* popup = [[DDChoicePopUp alloc] initWithFrame:NSZeroRect pullsDown:NO];
-        if (f.control == Control::Arrow) {
-          popup.values = arrows();
-          [popup addItemsWithTitles:arrow_titles()];
-          popup.font = [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular];
-        } else {
-          NSCAssert(f.choices, @"a Choice field lists its choices");
-          NSMutableArray<NSString*>* values = [NSMutableArray array];
-          // Without its list (a release build, where the assertion is gone) the pop-up is empty,
-          // and setField:to: refuses every value for it.
-          if (f.choices)
-            for (const auto& c : *f.choices) {
-              [values addObject:ns(c.value)];
-              // Through the menu, which keeps an item whose title another has (the pop-up's own
-              // addItemWithTitle: would drop the earlier one and put `values` out of step).
-              [popup.menu addItemWithTitle:ns(c.label) action:nil keyEquivalent:@""];
-            }
-          popup.values = values;
-          popup.font = [NSFont systemFontOfSize:12];
-        }
+        NSCAssert(f.choices, @"a Choice field lists its choices");
+        NSMutableArray<NSString*>* values = [NSMutableArray array];
+        // Without its list (a release build, where the assertion is gone) the pop-up is empty,
+        // and setField:to: refuses every value for it.
+        if (f.choices)
+          for (const auto& c : *f.choices) {
+            [values addObject:ns(c.value)];
+            // Through the menu, which keeps an item whose title another has (the pop-up's own
+            // addItemWithTitle: would drop the earlier one and put `values` out of step).
+            [popup.menu addItemWithTitle:ns(c.label) action:nil keyEquivalent:@""];
+          }
+        popup.values = values;
+        popup.font = [NSFont systemFontOfSize:12];
         popup.target = owner;
         popup.action = @selector(commit:);  // picking an entry applies it at once
         control = popup;
@@ -437,6 +459,9 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
 
 @implementation DDInspector {
   NSTextField* _title;
+  /// The predefined styles' swatches, in rows, and what they show.
+  NSStackView* _swatchRows;
+  std::vector<dd::editor::StyleSwatch> _swatches;
   NSStackView* _elementStack;
   NSStackView* _relationshipStack;
   /// One control per field, in the order of element_fields() and relationship_fields().
@@ -470,6 +495,13 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
   [stack addArrangedSubview:_title];
   [stack setCustomSpacing:8 afterView:_title];
 
+  _swatchRows = make_stack();
+  _swatchRows.spacing = 2;
+  _swatchRows.hidden = YES;
+  _swatchRows.accessibilityLabel = @"Styles";
+  [stack addArrangedSubview:_swatchRows];
+  [stack setCustomSpacing:10 afterView:_swatchRows];
+
   // One stack of fields per kind of item; only the one for the selection is shown.
   _elementStack = make_stack();
   _relationshipStack = make_stack();
@@ -490,6 +522,53 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
   ]];
   self.hidden = YES;
   return self;
+}
+
+- (void)showSwatches:(const std::vector<dd::editor::StyleSwatch>&)swatches {
+  if (swatches == _swatches) return;
+  _swatches = swatches;
+  for (NSView* row in [_swatchRows.arrangedSubviews copy]) [row removeFromSuperview];
+  constexpr std::size_t kPerRow = 5;
+  NSStackView* row = nil;
+  for (std::size_t i = 0; i < _swatches.size(); ++i) {
+    const auto& swatch = _swatches[i];
+    if (i % kPerRow == 0) {
+      row = [NSStackView stackViewWithViews:@[]];
+      row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+      row.spacing = 4;
+      [_swatchRows addArrangedSubview:row];
+    }
+    DDSwatchButton* button = [[DDSwatchButton alloc] initWithFrame:NSMakeRect(0, 0, 34, 22)];
+    button.bordered = NO;
+    button.title = @"";
+    button.lookTag = ns(swatch.tag);
+    button.fill = dd::mac::color_of(swatch.fill);
+    button.stroke = dd::mac::color_of(swatch.stroke);
+    button.on = swatch.on;
+    button.toolTip = swatch.on ? [NSString stringWithFormat:@"Remove tag \"%@\"", button.lookTag]
+                               : [NSString stringWithFormat:@"Tag \"%@\"", button.lookTag];
+    button.accessibilityLabel = button.lookTag;
+    dd::mac::set_automation_id(button, dd::host::automation_id::look(swatch.tag));
+    button.target = self;
+    button.action = @selector(swatchClicked:);
+    [row addArrangedSubview:button];
+  }
+  _swatchRows.hidden = _swatches.empty();
+}
+
+- (void)swatchClicked:(DDSwatchButton*)sender {
+  // Once the click has returned: the change shows the swatches again, which removes the button.
+  NSString* tag = sender.lookTag;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (self.onStyleTag) self.onStyleTag(str(tag));
+  });
+}
+
+- (BOOL)clickSwatch:(NSString*)tag {
+  if (self.hidden || std::ranges::find(_swatches, str(tag), &dd::editor::StyleSwatch::tag) == _swatches.end())
+    return NO;
+  if (self.onStyleTag) self.onStyleTag(str(tag));
+  return YES;
 }
 
 - (void)setChoices:(const dd::host::FieldChoices&)choices {
@@ -536,9 +615,14 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices) 
   fill(element_fields(), _elementInputs, *shown, same);
   show_hint(_elementStack, shown->facts_hint);
   [self showFactPickers:shown->fact_pickers facts:shown->facts];
-  // A port's style editor offers its side; another element's does not.
+  // A port's style editor offers its side, and a frame's or a UML
+  // container's its body's fill; another
+  // element's does not.
   for (NSView* input in _elementInputs)
-    if ([input isKindOfClass:DDStyleEditor.class]) [(DDStyleEditor*)input showPortKeys:shown->port];
+    if ([input isKindOfClass:DDStyleEditor.class]) {
+      [(DDStyleEditor*)input showPortKeys:shown->port];
+      [(DDStyleEditor*)input showBodyKeys:shown->body];
+    }
   _filling = NO;
   [self outlineRefusedFields];
 }

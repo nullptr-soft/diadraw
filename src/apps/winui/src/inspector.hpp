@@ -49,6 +49,14 @@ class Inspector {
   std::function<std::vector<dd::editor::FieldProblem>(const dd::host::ElementFields&)> check;
   std::function<std::vector<dd::editor::FieldProblem>(const dd::host::RelationshipFields&)> check_relationship;
 
+  /// Called with a predefined style's tag when its swatch is clicked (Document::set_style_tag).
+  std::function<void(const std::string&)> style_tag_clicked;
+  /// Shows the predefined styles of the view's theme above the fields, one swatch each in the
+  /// fill and line colour its look gives an element, ringed when the item has it; none hides
+  /// the row. Call before show_fields.
+  void show_swatches(const std::vector<dd::editor::StyleSwatch>& swatches);
+  /// For scripted tests: clicks the swatch of `tag`. False when it is not shown.
+  bool click_swatch(const std::string& tag);
   /// Shows an element's fields; nothing hides the inspector. A field being typed in keeps its
   /// text when the same element is shown again.
   void show_fields(const std::optional<dd::host::ElementFields>& fields);
@@ -59,7 +67,7 @@ class Inspector {
   /// For scripted tests: types `value` into the field `key` of the panel shown (an element's id,
   /// kind, name, classifiers, shape, tags, description, compartments, on, in, facts, style, props,
   /// shared-styles; a relationship's label, an end's role, multiplicity, navigable, aggregation,
-  /// owned and qualifiers (`source-role`, `target-owned`, …), in, classifiers, arrow, kind, name,
+  /// owned and qualifiers (`source-role`, `target-owned`, …), in, classifiers, kind, name,
   /// tags, style, props, facts) and commits it; `style.<key>` sets one key in the style
   /// editor as its control would. False when hidden or the key is unknown.
   bool set_field(const std::string& key, const std::string& value);
@@ -145,6 +153,11 @@ class Inspector {
 
   winrt::Microsoft::UI::Xaml::Controls::StackPanel panel_ = group_panel();  // a group to UI Automation
   winrt::Microsoft::UI::Xaml::Controls::TextBlock title_;
+  /// The predefined styles' swatches, in rows, and what they show.
+  winrt::Microsoft::UI::Xaml::Controls::StackPanel swatch_rows_;
+  std::vector<dd::editor::StyleSwatch> swatches_;
+  /// Expires with the inspector, so a click handled later does not reach it.
+  std::shared_ptr<char> alive_ = std::make_shared<char>();
   Panel<dd::host::ElementFields> element_;
   Panel<dd::host::RelationshipFields> relationship_;
   bool filling_ = false;

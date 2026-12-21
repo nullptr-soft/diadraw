@@ -1,0 +1,14 @@
+model {
+  shop = system "Shop" {
+    web = container "Web"
+    web -> db "reads"
+    db = database "Orders"
+  }
+  // the main flow
+  customer -> shop "places order"
+  customer = person "Customer"
+}
+
+view main {
+  include *
+}

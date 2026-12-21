@@ -34,11 +34,61 @@ namespace {
 constexpr Color kInvalid{255, 229, 52, 29};  ///< the status line's error colour
 constexpr Color kNone{0, 255, 255, 255};
 
-const std::vector<std::string> kArrows{"->", "<->"};
-/// What the arrow picker shows: the arrow and what it draws.
-const std::vector<std::string> kArrowLabels{"->   one way", "<->  both ends"};
-
 }  // namespace
+
+void Inspector::show_swatches(const std::vector<dd::editor::StyleSwatch>& swatches) {
+  if (swatches == swatches_) return;
+  swatches_ = swatches;
+  swatch_rows_.Children().Clear();
+  constexpr std::size_t kPerRow = 5;
+  StackPanel row{nullptr};
+  for (std::size_t i = 0; i < swatches_.size(); ++i) {
+    const auto& swatch = swatches_[i];
+    if (i % kPerRow == 0) {
+      row = StackPanel();
+      row.Orientation(Orientation::Horizontal);
+      row.Spacing(4);
+      swatch_rows_.Children().Append(row);
+    }
+    // The swatch: its fill, framed in its line colour.
+    Border picture;
+    picture.Width(30);
+    picture.Height(18);
+    picture.CornerRadius(CornerRadiusHelper::FromUniformRadius(3));
+    picture.BorderThickness(ThicknessHelper::FromUniformLength(1.5));
+    picture.Background(Media::SolidColorBrush(swatch.fill.empty() ? kNone : color_of(swatch.fill)));
+    picture.BorderBrush(Media::SolidColorBrush(swatch.stroke.empty() ? kNone : color_of(swatch.stroke)));
+    Button button;
+    button.Content(picture);
+    button.Padding(ThicknessHelper::FromUniformLength(2));
+    button.MinWidth(0);
+    button.MinHeight(0);
+    // Ringed when the item has it.
+    button.BorderThickness(ThicknessHelper::FromUniformLength(swatch.on ? 2 : 0));
+    button.BorderBrush(Media::SolidColorBrush(Color{255, 31, 31, 31}));
+    const std::string tip = swatch.on ? "Remove tag \"" + swatch.tag + "\"" : "Tag \"" + swatch.tag + "\"";
+    ToolTipService::SetToolTip(button, winrt::box_value(winrt::to_hstring(tip)));
+    winrt::Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(button, winrt::to_hstring(swatch.tag));
+    set_automation_id(button, dd::host::automation_id::look(swatch.tag));
+    // Once the click has returned: the change shows the swatches again, which removes this button.
+    button.Click([this, tag = swatch.tag](IInspectable const&, RoutedEventArgs const&) {
+      auto queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+      if (!queue) return;
+      std::weak_ptr<char> alive = alive_;
+      queue.TryEnqueue([this, alive, tag] {
+        if (!alive.expired() && style_tag_clicked) style_tag_clicked(tag);
+      });
+    });
+    row.Children().Append(button);
+  }
+  swatch_rows_.Visibility(swatches_.empty() ? Visibility::Collapsed : Visibility::Visible);
+}
+
+bool Inspector::click_swatch(const std::string& tag) {
+  if (!visible() || std::ranges::find(swatches_, tag, &dd::editor::StyleSwatch::tag) == swatches_.end()) return false;
+  if (style_tag_clicked) style_tag_clicked(tag);
+  return true;
+}
 
 Inspector::Inspector() {
   panel_.Padding(ThicknessHelper::FromLengths(10, 8, 10, 8));
@@ -48,6 +98,10 @@ Inspector::Inspector() {
   title_.TextTrimming(TextTrimming::CharacterEllipsis);
   title_.Margin(ThicknessHelper::FromLengths(0, 0, 0, 6));
   panel_.Children().Append(title_);
+  swatch_rows_.Spacing(4);
+  swatch_rows_.Margin(ThicknessHelper::FromLengths(0, 0, 0, 8));
+  swatch_rows_.Visibility(Visibility::Collapsed);
+  panel_.Children().Append(swatch_rows_);
   using K = Kind;
   build<ElementFields>(element_, {
                                      {{"id", "Id"}, &ElementFields::local_id},
@@ -102,7 +156,6 @@ Inspector::Inspector() {
            &RelationshipFields::target_qualifiers},
           {{"in", "In groups", "none (element ids, comma-separated)"}, &RelationshipFields::in},
           {{"classifiers", "Classifiers", "", K::Classifiers}, &RelationshipFields::classifiers},
-          {{"arrow", "Arrow", "", K::Choice, kArrows, kArrowLabels}, &RelationshipFields::arrow},
           {{"kind", "Kind", "none", K::RelationshipKinds}, &RelationshipFields::kind},
           {{"name", "Name (optional id)", "derived from the ends"}, &RelationshipFields::name},
           {{"tags", "Tags", "", K::Tags}, &RelationshipFields::tags},
@@ -320,10 +373,16 @@ void Inspector::show_fields(const std::optional<ElementFields>& fields) {
   // One panel at a time: showing an element or nothing hides a relationship, and the other way round.
   show<RelationshipFields>(relationship_, std::nullopt, "");
   show(element_, fields, fields ? fields->id : "");
-  // A port's style editor offers its side; another element's does not.
+  // A port's style editor offers its side, and a frame's or a UML
+  // container's its body's fill; another
+  // element's does not.
   if (fields)
     for (auto& [field, member] : element_.fields)
-      if (field.kind == Kind::Style) static_cast<StyleEditor&>(*field.control).show_port_keys(fields->port);
+      if (field.kind == Kind::Style) {
+        auto& editor = static_cast<StyleEditor&>(*field.control);
+        editor.show_port_keys(fields->port);
+        editor.show_body_keys(fields->body);
+      }
   show_panel();
 }
 

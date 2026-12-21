@@ -49,6 +49,8 @@ inline constexpr std::string_view kGridSize = "grid-size";
 inline constexpr std::string_view kIndentSize = "indent-size";
 /// The Wrap Properties picker.
 inline constexpr std::string_view kWrapProperties = "wrap-properties";
+/// The Group Statements switch.
+inline constexpr std::string_view kGroupStatements = "group-statements";
 /// The picker of view commands: new, rename and remove view.
 inline constexpr std::string_view kViewActions = "view-actions";
 
@@ -72,6 +74,14 @@ inline constexpr std::string_view kViewActions = "view-actions";
 [[nodiscard]] inline std::string item(std::string_view key) {
   return std::string("item.").append(key);
 }
+/// A group block drawn on the canvas, by its id: group.Backend, group.shop/Inner.
+[[nodiscard]] inline std::string group(std::string_view key) {
+  return std::string("group.").append(key);
+}
+/// A note, text, box or legend drawn on the canvas, by its index in the view: decoration.0.
+[[nodiscard]] inline std::string decoration(std::string_view key) {
+  return std::string("decoration.").append(key);
+}
 /// A resize corner of the selected element, from 0 at the top left clockwise: corner.2 is the bottom right.
 [[nodiscard]] inline std::string corner(std::string_view key) {
   return std::string("corner.").append(key);
@@ -83,6 +93,10 @@ inline constexpr std::string_view kViewActions = "view-actions";
 /// A menu of the web app's menu bar, by its name: tab.file, tab.view.
 [[nodiscard]] inline std::string tab(std::string_view key) {
   return std::string("tab.").append(key);
+}
+/// A predefined style's swatch in the properties panel, by the tag it gives: look.blue, look.external.
+[[nodiscard]] inline std::string look(std::string_view key) {
+  return std::string("look.").append(key);
 }
 
 }  // namespace dd::host::automation_id

@@ -499,6 +499,43 @@ class Engine {
         for (const auto& t : e.tags) tag(t);
       for (const auto& r : model_.relationships)
         for (const auto& t : r.tags) tag(t);
+      // Then the predefined styles of the document's theme (`blue`), which a tag applies: where a
+      // tag is given (a declaration, a `style … tag`), not where one picks (`include tag`), and
+      // only those with a look for what is written, a line or an element.
+      // The line's words before the keyword, as written (the tree may have taken them, and the
+      // prefix blanked them); none when the keyword ends an earlier line.
+      const std::size_t start = line_start();
+      const std::size_t at = tokens_[n - 2].from;
+      const std::string_view head = at >= start ? text_.substr(start, at - start) : std::string_view();
+      const auto words = dsl::lex_source(head).tokens;
+      auto head_word = [&](std::size_t k) {
+        return k < words.size() ? head.substr(words[k].from, words[k].to - words[k].from) : std::string_view();
+      };
+      // The last of `include`, `exclude` and `style` on the line says what the tag is for (a
+      // one-line `view v { include tag "` too): picking items, or a block's selector.
+      std::string_view opener;
+      std::size_t opened = 0;
+      for (std::size_t k = 0; k < words.size(); ++k)
+        if (const auto w = head_word(k); w == "include" || w == "exclude" || w == "style") {
+          opener = w;
+          opened = k;
+        }
+      if (opener == "include" || opener == "exclude") return finish(result);
+      // An item's own `style "…"` is no block's selector.
+      if (opener == "style" && opened + 1 < words.size() && words[opened + 1].kind == dsl::Lexeme::Kind::String)
+        opener = {};
+      // `style relationship … tag "`, or `a -> b … tag "`: a line's.
+      bool line = opener == "style" && head_word(opened + 1) == "relationship";
+      if (opener.empty())
+        for (const auto& t : words)
+          if (t.kind == dsl::Lexeme::Kind::Punct && head.substr(t.from, t.to - t.from).find('>') != std::string_view::npos)
+            line = true;
+      // A library theme is resolved as the default; the document's own themes as they are.
+      const auto theme = model_.theme ? resolve_theme(*model_.theme, model_.themes) : std::nullopt;
+      const std::vector<TagLook> looks = tag_looks(theme ? *theme : default_theme());
+      for (const auto& look : looks)
+        if (!(line ? look.line : look.element).empty() && seen.insert(look.tag).second)
+          add(look.tag, ItemKind::Tag, "predefined style", kDocumentTier);
     }
     finish(result);
   }

@@ -37,6 +37,9 @@ NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_s
   c.moved = [weak](const std::vector<std::string>& ids, const dd::Point& offset) {
     [weak.delegate canvas:weak didMove:ids by:offset];
   };
+  c.decoration_moved = [weak](std::size_t index, const dd::Point& at) {
+    [weak.delegate canvas:weak didMoveDecoration:index to:at];
+  };
   c.resized = [weak](const std::string& id, const dd::Box& box) { [weak.delegate canvas:weak didResize:id box:box]; };
   c.fitted = [weak](const std::string& id) { [weak.delegate canvas:weak didFit:id]; };
   c.rotated = [weak](const std::string& id, double degrees) { [weak.delegate canvas:weak didRotate:id degrees:degrees]; };

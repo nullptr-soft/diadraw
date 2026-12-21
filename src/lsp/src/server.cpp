@@ -188,6 +188,7 @@ void Server::publish(const std::string& uri, Document& doc) {
       }
   }
   for (const auto& u : library::unknown_references(result.model, doc.libraries->set)) {
+    if (dsl::reported_by_parse(result, u)) continue;  // a built-in library's kind, said above
     // At the selector, the arrow, the kind or the `shape` written: as the host places its errors.
     if (auto at = dsl::reference_span(result, u)) diagnostic(*at, u.error ? 1 : 2, u.message());
   }

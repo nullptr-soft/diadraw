@@ -182,7 +182,7 @@ model {
     api = container "API" tag "core"
   }
   n = dep:node "Host" {
-    a = dep:instance of shop.api tag "blue"
+    a = dep:instance of shop.api tag "mine"
     b = vm of shop.api
   }
 }
@@ -198,7 +198,7 @@ view by_instance {
   include dep:instance
 }
 view by_own_tag {
-  include tag "blue"
+  include tag "mine"
 }
 )");
   ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics[0].message;
@@ -234,7 +234,7 @@ model {
     api = container "API" tag "core"
   }
   n = c4:node "Host" {
-    a = c4:instance of shop.api tag "blue"
+    a = c4:instance of shop.api tag "mine"
     b = vm of shop.api
     c = c4:instance of shop.api
     d = c4:instance of shop.api
@@ -244,7 +244,7 @@ style * { shape "hexagon" fill "#000002" }
 style container { shape "cylinder" fill "#000003" }
 style tag "core" { strokeWidth 3 }
 style shop.api { stroke "#0000dd" }
-style tag "blue" { fill "#0000aa" }
+style tag "mine" { fill "#0000aa" }
 style n.c { fill "#0000cc" }
 style vm { fill "#0000bb" }
 style c4:instance { fill "#00ff00" }

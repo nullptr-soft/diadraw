@@ -540,6 +540,21 @@ export type Operation =
       readonly index: number;
       readonly hint: LayoutHint;
     }
+  /** Adds a note, text, box or legend at `index` in the view's decorations; appends when omitted. */
+  | {
+      readonly type: 'addDecoration';
+      readonly view: ViewId;
+      readonly decoration: Decoration;
+      readonly index?: number;
+    }
+  | { readonly type: 'removeDecoration'; readonly view: ViewId; readonly index: number }
+  /** Rewrites one decoration where it stands. */
+  | {
+      readonly type: 'replaceDecoration';
+      readonly view: ViewId;
+      readonly index: number;
+      readonly decoration: Decoration;
+    }
   /** Adds a `use` of a library; the alias must be free. */
   | { readonly type: 'useLibrary'; readonly use: LibraryUse; readonly index?: number }
   | { readonly type: 'unuseLibrary'; readonly alias: string }

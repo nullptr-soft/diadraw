@@ -52,6 +52,37 @@ bool mentions(const Decoration& d, const IdSet& ids) {
   return (d.reference && has(ids, *d.reference)) || any_in(d.around, ids);
 }
 
+/// Why `d` cannot stand in `view` as the text writes decorations (`replacing`: the index it
+/// takes the place of), so that what an operation adds always prints and reads back the same;
+/// nothing when it can.
+std::optional<std::string> decoration_problem(const Model& model, const View& view, const Decoration& d,
+                                              std::optional<std::size_t> replacing) {
+  const std::string word(decoration_word(d.kind));
+  const bool beside = d.placement || d.reference;
+  if (d.placement.has_value() != d.reference.has_value())
+    return "A " + word + "'s placement needs both a side and an element";
+  if (int(beside) + int(!d.around.empty()) + int(d.at.has_value()) > 1)
+    return "A " + word + " is placed one way: beside an element, around elements or at a point";
+  if (!d.around.empty() && d.kind != DecorationKind::Box) return "Only a box is drawn around elements";
+  if (d.width.has_value() != d.height.has_value() || (d.width && !d.at))
+    return "A " + word + "'s size goes with its point: at X, Y size W, H";
+  if (d.kind == DecorationKind::Box && d.around.empty() && !(d.at && d.width))
+    return "A box is drawn around elements, or at a point with a size";
+  if (d.kind == DecorationKind::Legend && d.text) return "A legend has no text of its own";
+  // `note ""` reads back and draws, so only a missing text cannot print.
+  if ((d.kind == DecorationKind::Note || d.kind == DecorationKind::Text) && !d.text)
+    return "A " + word + " needs its text";
+  if (d.reference && !model.elements.contains(*d.reference))
+    return "Element " + quoted(*d.reference) + " not found";
+  for (const auto& id : d.around)
+    if (!model.elements.contains(id)) return "Element " + quoted(id) + " not found";
+  if (d.name)
+    for (std::size_t i = 0; i < view.decorations.size(); ++i)
+      if (i != replacing && view.decorations[i].name == d.name)
+        return "The view already has a decoration named " + quoted(*d.name);
+  return std::nullopt;
+}
+
 /// Sequence steps without those that involve any of `ids`; nullopt when none do.
 std::optional<std::vector<SequenceItem>> strip_steps(const std::vector<SequenceItem>& items, const IdSet& ids) {
   bool changed = false;
@@ -1364,6 +1395,44 @@ class Applier {
     View updated = *view;
     Operation inverse = op::ReplaceHint{o.view, o.index, updated.hints[o.index]};
     updated.hints[o.index] = o.hint;
+    m_.views.set(o.view, std::move(updated));
+    return inverse;
+  }
+
+  Result<Operation> operator()(const op::AddDecoration& o) {
+    const View* view = find_view(m_, o.view);
+    if (!view) return fail("View ", quoted(o.view), " not found");
+    std::size_t index = o.index.value_or(view->decorations.size());
+    if (index > view->decorations.size())
+      return fail("Decoration index ", std::to_string(index), " out of range");
+    if (auto problem = decoration_problem(m_, *view, o.decoration, std::nullopt)) return fail(*problem);
+    View updated = *view;
+    updated.decorations.insert(updated.decorations.begin() + static_cast<std::ptrdiff_t>(index), o.decoration);
+    m_.views.set(o.view, std::move(updated));
+    return Operation{op::RemoveDecoration{o.view, index}};
+  }
+
+  Result<Operation> operator()(const op::RemoveDecoration& o) {
+    const View* view = find_view(m_, o.view);
+    if (!view) return fail("View ", quoted(o.view), " not found");
+    if (o.index >= view->decorations.size())
+      return fail("Decoration index ", std::to_string(o.index), " out of range");
+    View updated = *view;
+    Operation inverse = op::AddDecoration{o.view, updated.decorations[o.index], o.index};
+    updated.decorations.erase(updated.decorations.begin() + static_cast<std::ptrdiff_t>(o.index));
+    m_.views.set(o.view, std::move(updated));
+    return inverse;
+  }
+
+  Result<Operation> operator()(const op::ReplaceDecoration& o) {
+    const View* view = find_view(m_, o.view);
+    if (!view) return fail("View ", quoted(o.view), " not found");
+    if (o.index >= view->decorations.size())
+      return fail("Decoration index ", std::to_string(o.index), " out of range");
+    if (auto problem = decoration_problem(m_, *view, o.decoration, o.index)) return fail(*problem);
+    View updated = *view;
+    Operation inverse = op::ReplaceDecoration{o.view, o.index, updated.decorations[o.index]};
+    updated.decorations[o.index] = o.decoration;
     m_.views.set(o.view, std::move(updated));
     return inverse;
   }

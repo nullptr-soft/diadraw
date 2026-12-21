@@ -592,20 +592,20 @@ TEST(NotationKinds, EditorsOfferDeclaredKinds) {
 }
 
 TEST(NotationKinds, ALibraryShapeThatNamesItsKindIsAKind) {
-  auto bundle = Json::parse(R"({"format":"diadraw-library","formatVersion":1,"name":"bpmn","version":"1.0.0",
+  auto bundle = Json::parse(R"({"format":"diadraw-library","formatVersion":1,"name":"acme","version":"1.0.0",
     "license":"MIT","shapes":{
       "user_task":{"base":"rounded","label":"User task","kind":"task"},
       "squiggle":{"base":"rect"}}})");
   ASSERT_TRUE(bundle);
-  library::LibrarySet lib({{{"bpmn", "^1", "bpmn"}, std::make_shared<const Json>(*bundle)}});
-  auto kind = lib.kind("bpmn:user_task");
+  library::LibrarySet lib({{{"acme", "^1", "acme"}, std::make_shared<const Json>(*bundle)}});
+  auto kind = lib.kind("acme:user_task");
   ASSERT_TRUE(kind);
-  EXPECT_EQ(kind->shape, "bpmn:user_task");
+  EXPECT_EQ(kind->shape, "acme:user_task");
   EXPECT_EQ(kind->label, "User task");
-  EXPECT_FALSE(lib.kind("bpmn:squiggle"));  // a shape that names no kind is only a shape
+  EXPECT_FALSE(lib.kind("acme:squiggle"));  // a shape that names no kind is only a shape
   EXPECT_EQ(kind->base, "task");
 
-  auto r = parse("use \"bpmn@^1\"\nmodel {\n  check = bpmn:user_task \"Check order\"\n}\n");
+  auto r = parse("use \"acme@^1\"\nmodel {\n  check = acme:user_task \"Check order\"\n}\n");
   EXPECT_TRUE(r.diagnostics.empty()) << testing::PrintToString(summary(r));
   EXPECT_TRUE(library::unknown_references(r.model, lib).empty());
 }

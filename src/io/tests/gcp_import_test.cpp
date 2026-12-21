@@ -336,7 +336,7 @@ TEST(BuiltinLibraries, APathParsesNoLibraryItDoesNotUse) {
   auto plain = dsl::parse("model {\n  a = system \"A\"\n  b = container \"B\"\n  a -> b\n}\nview v {\n  include **\n}\n");
   ASSERT_TRUE(plain.diagnostics.empty());
   EXPECT_FALSE(test::render_with_libraries(plain.model, "v").empty());
-  auto c4 = dsl::parse("use \"c4@^1\"\nmodel {\n  web = c4:browser \"Shop\"\n}\nview v {\n  include **\n}\n");
+  auto c4 = dsl::parse("use \"c4@^1\"\nmodel {\n  web = c4:browserapp \"Shop\"\n}\nview v {\n  include **\n}\n");
   ASSERT_TRUE(c4.diagnostics.empty());
   EXPECT_FALSE(test::render_with_libraries(c4.model, "v").empty());
   EXPECT_TRUE(library::builtin_library_parsed("c4"));

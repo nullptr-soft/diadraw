@@ -788,28 +788,43 @@ void RuleIndex::candidates(std::span<const std::string> lineage, std::string_vie
   if (tags.size() > 1) out.erase(std::unique(out.begin(), out.end()), out.end());
 }
 
-Style rule_style(const RuleIndex& rules, const Element& element, Style base) {
+namespace {
+
+/// The rules' blocks from level `from`, with `between`'s tag and kind-and-tag rules (a theme's,
+/// say) after the rules' kind step and before their tag step.
+template <class Item>
+Style layered(const RuleIndex& rules, const RuleIndex* between, const Item& item, std::string_view kind, Style out,
+              const Style* notation, int from) {
+  std::vector<std::size_t> only;
+  const auto& lineage = rules.lineage(kind);
+  rules.candidates(lineage, item.id, item.tags, only);
+  if (!between) return merged(rules.rules(), &only, item, lineage, std::move(out), notation, from);
+  out = merged(rules.rules(), &only, item, lineage, std::move(out), notation, from, 1);
+  std::vector<std::size_t> theirs;
+  const auto& their_lineage = between->lineage(kind);
+  between->candidates(their_lineage, item.id, item.tags, theirs);
+  out = merged(between->rules(), &theirs, item, their_lineage, std::move(out), nullptr, kTagLevel, kKindTagLevel);
+  return merged(rules.rules(), &only, item, lineage, std::move(out), nullptr, kTagLevel);
+}
+
+}  // namespace
+
+Style rule_style(const RuleIndex& rules, const Element& element, Style base, const RuleIndex* between) {
   if (const InstanceLook* instance = element.instance.look.get()) {
     // Styled as what it is an instance of, then the blocks for the instance as written from the
     // kind step on (the `*` blocks are in that element's look already), a kind declared on it
     // first, as a declared kind's look is.
     const Element& written = instance->written;
-    std::vector<std::size_t> only;
-    const auto& lineage = rules.lineage(written.written_kind());
-    rules.candidates(lineage, written.id, written.tags, only);
-    return merged(rules.rules(), &only, written, lineage, rule_style(rules, *instance->of, std::move(base)),
-                  instance->declared.empty() ? nullptr : &instance->declared, 1);
+    return layered(rules, between, written, written.written_kind(),
+                   rule_style(rules, *instance->of, std::move(base), between),
+                   instance->declared.empty() ? nullptr : &instance->declared, 1);
   }
-  std::vector<std::size_t> only;
-  const auto& lineage = rules.lineage(element.written_kind());
-  rules.candidates(lineage, element.id, element.tags, only);
-  return merged(rules.rules(), &only, element, lineage, std::move(base));
+  return layered(rules, between, element, element.written_kind(), std::move(base), nullptr, 0);
 }
-Style rule_style(const RuleIndex& rules, const Relationship& relationship, const Style& kind) {
-  std::vector<std::size_t> only;
-  const auto& lineage = rules.lineage(relationship.kind ? std::string_view(*relationship.kind) : std::string_view());
-  rules.candidates(lineage, relationship.id, relationship.tags, only);
-  return merged(rules.rules(), &only, relationship, lineage, {}, &kind);
+Style rule_style(const RuleIndex& rules, const Relationship& relationship, const Style& kind,
+                 const RuleIndex* between) {
+  return layered(rules, between, relationship,
+                 relationship.kind ? std::string_view(*relationship.kind) : std::string_view(), {}, &kind, 0);
 }
 void apply_rule_shape(const RuleIndex& rules, Element& element, int from) {
   if (element.shape) return;

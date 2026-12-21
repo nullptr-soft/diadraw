@@ -42,8 +42,6 @@ off this list; the history of done work is in the git log and the pull requests.
 
 ## Canvas editing
 
-- [ ] **Drag decorations**: moving a note, text or box on the canvas does not write its new `at`
-      back to the text.
 - [ ] **`order` hints from drags**. Today drags write only `pin` and `align`.
 - [ ] **Real-time collaboration** on the operation log (planned for later).
 

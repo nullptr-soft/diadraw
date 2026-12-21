@@ -26,7 +26,8 @@ struct Analysis {
   dsl::ParseResult parse;
   library::Resolution libraries;
   /// What the libraries could not supply: unresolved `use`s, unknown library kinds, shapes and
-  /// themes. Messages only, without a file or a severity (they are all warnings).
+  /// themes. Messages only, without a file or a severity (they are all warnings). A built-in
+  /// library's unknown kind is not here: `parse` reports it, where it is written.
   std::vector<std::string> library_warnings;
   /// Diagnostics of severity error in `parse`.
   int errors = 0;

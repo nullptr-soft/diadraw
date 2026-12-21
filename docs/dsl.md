@@ -171,7 +171,8 @@ view page1 {
   startSize and swimlaneFillColor, whose unfilled default an import writes as `bodyFill none`.
   With a `size` its name sits in the header where `verticalAlign` and the spacing keys put it;
   `horizontal false` puts the
-  header down the left side, `size` wide, with the name turned up in its middle. An automatic
+  header down the left side, `size` wide, with the name turned up in its middle. A UML kind drawn as a container takes `bodyFill` too (see the UML kinds under
+  [Semantics](#semantics)). An automatic
   layout keeps its usual room above a container's children, so a deeper header is for a
   `layout fixed` view, where the children are pinned. `fontFamily` names a label's font, on an
   element or a line (`"Courier New"`, or a list such as `"Permanent Marker, cursive"`); a viewer
@@ -297,13 +298,13 @@ view checkout of shop {
   names the element wins over the others, a draw.io import's own `shape` wins over every block,
   and all of them win over the kind's. It is ignored, with a warning, in a `relationship` block.
 - Precedence, lowest first: the theme, a declared kind's look, `*` blocks, kind blocks (a base
-  kind's under the kind's), tag blocks, kind-and-tag blocks, blocks that name the element, those with a tag too (later blocks
+  kind's under the kind's), the theme's tag rules but `external`'s (its [predefined styles](#predefined-styles) among them, in the theme's own order), tag blocks, kind-and-tag blocks, blocks that name the element, those with a tag too (later blocks
   win within one step), then a draw.io import's own `style "…"`. A view's `notation` changes a
   library kind's look in that view, at the step of a kind's own look: over the theme, under every
   style block. A `c4:instance` drawn as another element is styled as that element, then by its own
   blocks from the kind step on (a kind declared on it first, so over the `*` blocks). For a relationship: the theme,
   `relationship` blocks, its kind's drawing, in the view's notation when it has one (so a block
-  for every line leaves an inheritance's triangle alone), kind blocks, tag blocks, kind-and-tag blocks, blocks that name the line, then
+  for every line leaves an inheritance's triangle alone), kind blocks, the theme's tag rules, tag blocks, kind-and-tag blocks, blocks that name the line, then
   a draw.io import's own `style "…"`. For an item imported from draw.io, the steps from tag blocks
   on are its own draw.io style.
 - A `style` block only changes what it sets: the element keeps the theme's other colours and its
@@ -317,6 +318,48 @@ view checkout of shop {
   `model { … }` they stay ordinary names, and `style "…"` on a draw.io import is its own style.
 - `print` writes theme declarations first, then the chosen theme, then the blocks in order, one
   `key value` per line.
+
+### Predefined styles
+
+Every built-in theme gives a look to the colour tags `grey`, `red`, `orange`, `yellow`, `green`,
+`teal`, `blue`, `purple` and `pink`, so a tag is all an element or a line needs to take one:
+
+```
+model {
+  api = container "API" tag "blue"
+  db  = database "Orders DB" tag "green"
+  api -> db "writes" tag "red"
+}
+```
+
+- An element takes the colour's fill, line and text colour, a line its line and label colour. A
+  built-in theme on a light background gives light fills with dark text, one on a dark background
+  dark fills with light text; a theme you declare takes the shades of the theme it extends.
+- They are the theme's tag rules without a kind (`style tag "blue" { … }` and
+  `style relationship tag "blue" { … }` in it). These take the tag step of the document's order:
+  over a kind's look (a library kind's own colours too) and the document's `*` and kind blocks,
+  under its tag blocks and the blocks that name the item. So `style container { fill … }` does
+  not hide a blue container, and a document's own `style tag "blue"` restyles it. Every tag rule
+  of the theme but `external`'s (its kind-and-tag rules too, `style process tag "blue"`) comes at
+  that step, in the theme's own order among themselves, so within the theme the more specific
+  still wins, and all of them come before the document's tag blocks. The theme's other rules,
+  `external`'s among them, stay in the theme's layer, under every block of the document.
+  `external` says what an element is (an external system), so it is not offered as a style.
+- A style's text colour is for text on its fill. A label drawn on the canvas (a person's name
+  under the figure, an icon's) takes the `fontColor` the document gives the item without the
+  predefined style (a `*`, kind or tag block's), or else the theme's `labelText`.
+- Your own theme adds predefined styles of its own, with any keys, and changes a built-in one by
+  restating it: `style tag "critical" { fill "#fee2e2" strokeWidth 3 }`.
+- The properties panel shows the predefined styles of the view's theme as swatches above the
+  fields, those for elements when an element is selected and those for lines when a line is. A
+  click tags the selection with that style, in place of the other styles that only set colours
+  and set one of the same keys (a colour replaces a colour; a style that only dashes the line
+  stays); a click on the one it has takes it off. Other tags stay. A style that says more than a
+  colour (`critical` with its wide outline) is never taken off: when it sets the same colours,
+  the click is refused and says to take it off first. An item drawn with a draw.io import's own
+  look (its `style "…"` or the tag blocks the importer wrote) shows no swatches. Completion
+  after `tag "` offers the styles too, on a declaration and in a `style … tag`, those for lines on
+  a line.
 
 ### Your own themes
 
@@ -350,11 +393,12 @@ theme brand
   declaration, library or built-in has is a warning, as in the document. A theme's rules are
   indented: a `style` at the start of a line ends a theme whose `}` is missing, as the document's.
 - A theme is the lowest layer of a drawing's look: under a kind's look (a declared kind's, or a
-  library kind's colours) and the document's own `style` blocks. Within the theme, the rules apply
+  library kind's colours) and the document's own `style` blocks; only its tag rules (but
+  `external`'s) go higher, at the tag step (see the precedence above). Within the theme, the rules apply
   by the same order as the document's (`*`, kind, tag, kind and tag; the nearer kind first), and a
   theme's rules go after those of the theme it extends, so of two as specific its own win. A
   theme's `fill`, `stroke` and `fontColor` are the element's colours, which any `style` block or
-  kind's look overrides; a label drawn outside its shape, on the canvas (a stick figure's, an
+  kind's look overrides (but for its tag rules, as above); a label drawn outside its shape, on the canvas (a stick figure's, an
   actor's, one under an icon), is in `labelText` unless the document sets `fontColor`.
 - `node kind { … }`, `edge` and `edgeText` were the spelling before rules and are errors that say
   which rule to write: `node default` is `style *`, `node external` is `style tag "external"`,
@@ -453,8 +497,8 @@ towards both`, and `<-[bpmn:association]->` warns.
   not have is a warning that names the closest one. A line's name stays a bare selector
   (`style calls { … }`).
 - An unknown kind is a warning, and so is an element kind in an arrow or a relationship kind on an
-  element. A library's kind that its library does not have is a warning once the library is
-  resolved.
+  element. A library's kind that its library does not have is a warning where it is written,
+  with the closest kind the library has (see [Element kinds from libraries](#element-kinds-from-libraries)).
 - Tags stay free labels: they no longer stand in for what a line means.
 - `print` writes `->>` for `async`, `-[kind]->` for other kinds and `->` without one.
 
@@ -698,6 +742,12 @@ a box, a relationship's label or another note steps further out from its element
   decoration draws, so a `shape=…` in the string does not carry over; a string with none of them
   (`style "shape=hexagon"`) says to delete it.
 - Removing an element removes the decorations attached to it or framing it.
+- On the canvas a decoration is selected by a click, as an element is (a box by a click inside it
+  on nothing smaller), and Delete removes its line. Dragging a note, text or legend, or a box placed
+  `at X, Y`, pins it where it is dropped: its anchor becomes `at X, Y`, its top-left corner in whole
+  numbers, and its size and look stay. A note pinned so is no longer attached: it has no dashed
+  line, and removing the element leaves it. A box `around` elements goes with them and is not
+  dragged.
 - `note`, `text`, `box`, `legend` and `around` are contextual keywords: elements can still have
   those names. In a list of names, `legend` is always a name (`include api legend db`), since a
   legend starts its own line.
@@ -1033,7 +1083,12 @@ at the top. A `uml:comment` is a note that is part of the model, joined to what 
 `-[uml:annotates]->`; a view's `note` is a remark about one picture. An element of a UML kind that
 holds others is drawn in its kind's drawing: a package as a folder with its name in the tab, a node
 as a box in three dimensions, a state as a rounded box with a line under its name, an activity as a
-rounded box and an interruptible or expansion region as a dashed one. Each flowchart kind draws its
+rounded box and an interruptible or expansion region as a dashed one. Such a drawing (of any UML
+kind that holds others) is unfilled so that what it holds shows: a package's tab alone takes the
+`fill`, and its `bodyFill` colours the rest, under the tab, as it colours a frame's body; a
+drawing without a tab (a node's box, a state's rounded box, name and all) is all body, so its
+`bodyFill` colours the whole of it. One that holds nothing is drawn filled with its `fill`, and its `bodyFill` does nothing until it
+holds something. Each flowchart kind draws its
 symbol (`fc:tape` a tape reel, `fc:parallel` two bars without a name, `fc:comment` its text beside a
 bracket, and a line drawn to it on the canvas is written `-[fc:annotates]->` from it; `fc:loop` is drawn round the steps it repeats with its begin and end limits, and
 `fc:predefined`'s children are its definition, drawn only in a view of it), and a flowchart
@@ -1638,8 +1693,13 @@ model {
   [Views and selectors](#views-and-selectors)).
 - The kind is stored as written, `acme:topic`, so the model and the printed text keep it.
 - A kind whose alias no `use` declares is a parse warning. A kind the library does not have is
-  a warning from `diadraw check`, `diadraw render` and the editor, like an unknown shape, and the
-  element draws as a box in the default colours. Either way the document still lowers.
+  a warning at the kind as written, with the library's closest kind (`er:attribute2`: did you
+  mean `er:attribute`?), and the element draws as a box in the default colours. The library's
+  relationship kind on an element is a warning that says to write it in an arrow, and one of its
+  shapes is a warning that shows how to draw it as a shape. The built-in libraries' kinds are
+  checked as the text is read, in every editor; a library on disk is checked where libraries are
+  resolved (by `diadraw check`, `diadraw render` and the language server). Either way the
+  document still lowers.
 - Library kinds are always qualified, so they never collide with built-in kinds or with each
   other.
 - A view can draw a library's kinds another way with `notation`, when the library offers one
@@ -1797,7 +1857,8 @@ it into another container renames them as its id changes, and reconnecting a lin
 rewrites its route's ends. One of several lines between the same ends is referred to by its name
 and nothing else, so that deleting or reordering the others never moves a route or a connector to
 another line. Where a route or a connector would need a line that has none, `print` (and so an
-import) and canvas edits name it: from up to four words of its label, accents folded
+import) and canvas edits name it, and the inspector names a line without a name the same way when
+it gives it a style: from up to four words of its label, accents folded
 (`authenticate`, `Prufen` for "Prüfen"), or else from its ends (`a_b`); a keyword takes `_`
 after it (`via_`), and a name that a line, an element, a kind or a style block has, or a word a
 reader would take for a statement's or a value (`true`), takes `2`, `3`, …. Clearing the
@@ -1844,12 +1905,15 @@ unknown elements (with the element a name likely misspells, or how to declare it
 relationships in `route` and `connector`, duplicate ids, an element, line or scenario named after a kind, a line
 named after an element, a port outside an element or with children of its own, the removed
 `port http north` clause (the error shows the child to write and its style block), and bad
-`use` names, repeated aliases or an alias `tag` or `relationship`.
+`use` names, repeated aliases or an alias `tag` or `relationship`, and an old name of a built-in
+library's kind (the error shows the new one).
 
 Warnings, for lines that would otherwise do nothing or something else than they say:
 
 - an unknown element kind (with the kind it likely means, or the kind that draws a shape used as
-  one), a library kind whose alias no `use` declares, and a `shape` that contradicts its kind;
+  one), a library kind whose alias no `use` declares, a built-in library's kind that its library
+  does not have (with the closest one, or what to write for its relationship kind or its shape),
+  and a `shape` that contradicts its kind;
 - a style key close to a known one, a word where a style key takes a number, `1` or `0` for an
   on-off key in a block, a key a note, text or box does not draw, a style block for a kind
   no element has, a port's `side` that is not `north`, `south`, `east` or `west`, and a `side` in
@@ -1895,7 +1959,7 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
    appended after the declaration's last clause, so comments, clause order and the element's
    body stay as they were (see [the user guide](guide/element-properties.md)). A relationship's
    label, `classifier`, arrow, `tag` and `prop` are edited the same way, and its style is the block
-   that names it; a new name is written
+   that names it (a line without a name is named first, as above); a new name is written
    as `name = ` before the line (or deleted with it), and every `route` of the line follows: a new
    name is written as the route's, and a route by a name that goes is written by the line's
    ends. Style blocks and themes edited from the canvas work the same way, entry by entry: a
@@ -1918,6 +1982,8 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
    refused, as a rename is, rather than printing the whole file (see
    [the guide](guide/moving.md#moving-a-box-into-a-container)).
 3. **Geometric edits become hints, not coordinates.** A drag writes `pin`, `align` or `order`.
+   A note, text or legend, or a box placed at a point, is the exception: it is placed after the layout,
+   so a drag pins it with its own `at X, Y` (see [Notes and decorations](#notes-and-decorations)).
 4. **Freeform items still live in text.** Notes, text, boxes and legends are view-level items
    (`note`, `text`, `box`, `legend`; see [Notes and decorations](#notes-and-decorations)).
 5. **Importers, not compatibility.** PlantUML, Mermaid, Structurizr and draw.io are imported into

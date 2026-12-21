@@ -76,6 +76,11 @@ const dd::host::WrapChoice& wrap_choice() {
   return choice ? *choice : dd::host::kWrapChoices[0];
 }
 
+// Format Document's Group Statements switch, off until it is turned on.
+NSString* const kFormatGroup = @"DDFormatGroup";
+
+bool group_statements() { return [NSUserDefaults.standardUserDefaults boolForKey:kFormatGroup]; }
+
 NSString* const kDefaultText =
     @"model {\n  user = person \"Customer\"\n  shop = system \"Shop\"\n  user -> shop \"browses\"\n}\n";
 
@@ -153,9 +158,10 @@ struct ScriptParts {
   NSScrollView* text_scroll;
   NSScrollView* inspector_scroll;
   NSTextField* status;
-  /// Indent Size and Wrap Properties for this run, which Format Document reads.
+  /// Indent Size, Wrap Properties and Group Statements for this run, which Format Document reads.
   int* indent_size;
   const dd::host::WrapChoice** wrap;
+  std::optional<bool>* group;
 };
 
 /// Runs a gesture script with the shared interpreter and returns its log.
@@ -203,6 +209,9 @@ std::string run_document_script(const ScriptParts& parts, std::string_view scrip
   int _scriptIndentSize;
   /// The Wrap Properties choice a test script chose (`wrap`), or nullptr for the user defaults'.
   const dd::host::WrapChoice* _scriptWrap;
+  /// Group Statements as a test script chose it (`group-statements`), or nullopt for the user
+  /// defaults'.
+  std::optional<bool> _scriptGroup;
   BOOL _applying;
   /// The diagnostics as placed in the text, the status summary, and whether the status line
   /// currently shows the diagnostic under the caret instead of the summary.
@@ -391,6 +400,12 @@ std::string run_document_script(const ScriptParts& parts, std::string_view scrip
   _steps.onChoose = ^(std::optional<std::size_t> row) {
     DDDocument* me = weakSelf;
     if (me) me->_canvas.selectedStep = row;
+  };
+  _inspector.onStyleTag = ^(const std::string& tag) {
+    DDDocument* me = weakSelf;
+    if (!me) return;
+    dd::editor::Selection selection = me->_canvas.selection;
+    [me change:[&] { return me->_doc->set_style_tag(selection, tag); }];
   };
   _inspector.onCommit = ^(const dd::host::ElementFields& fields) {
     DDDocument* me = weakSelf;
@@ -651,6 +666,8 @@ std::string run_document_script(const ScriptParts& parts, std::string_view scrip
   else if (selection.relationships.size() == 1 && selection.elements.empty())
     relationship = _doc->relationship_fields(selection.relationships[0]);
   if (element || relationship) [_inspector setChoices:_doc->choices()];
+  [_inspector showSwatches:element || relationship ? _doc->style_swatches(selection)
+                                                   : std::vector<dd::editor::StyleSwatch>{}];
   if (relationship)
     [_inspector showRelationshipFields:relationship];
   else
@@ -886,11 +903,12 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
 
 // ── Formatting ──
 
-/// Edit › Format Document: reindents the text with the chosen indent size, and wraps it as Wrap
-/// Properties says, as one undo step.
+/// Edit › Format Document: reindents the text with the chosen indent size, wraps it as Wrap
+/// Properties says and groups its statements when Group Statements is on, as one undo step.
 - (IBAction)formatDocument:(id)sender {
   const int size = _scriptIndentSize > 0 ? _scriptIndentSize : indent_size();
-  const dd::dsl::FormatOptions options = dd::host::format_options(size, _scriptWrap ? *_scriptWrap : wrap_choice());
+  const dd::dsl::FormatOptions options = dd::host::format_options(
+      size, _scriptWrap ? *_scriptWrap : wrap_choice(), _scriptGroup.value_or(group_statements()));
   [self syncPendingText];  // format what is typed, not what was last read
   [self change:[&] { return _doc->format(options); }];
 }
@@ -908,6 +926,11 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
                                                                            length:key.size()
                                                                          encoding:NSUTF8StringEncoding]
                                           forKey:kFormatWrap];
+}
+
+/// Edit › Group Statements: turns it on or off.
+- (IBAction)toggleGroupStatements:(id)sender {
+  [NSUserDefaults.standardUserDefaults setBool:!group_statements() forKey:kFormatGroup];
 }
 
 - (void)addViewNamed:(NSString*)name {
@@ -1000,9 +1023,8 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
 
 - (void)canvas:(DDCanvasView*)canvas didSelect:(const dd::editor::Selection&)selection {
   [self inspect];
-  // One element selected on the canvas: show its declaration in the text.
-  if (selection.elements.size() != 1) return;
-  auto span = _doc->declaration_of(selection.elements[0]);
+  // One element (or only a group) selected on the canvas: show its declaration in the text.
+  auto span = _doc->revealed(selection);
   if (!span) return;
   const std::string& text = _doc->text();
   NSUInteger from = dd::utf16_offset(text, span->from), to = dd::utf16_offset(text, span->to);
@@ -1017,6 +1039,10 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
 
 - (void)canvas:(DDCanvasView*)canvas didMove:(const std::vector<std::string>&)elements by:(const dd::Point&)offset {
   [self change:[&] { return _doc->move(elements, offset); }];
+}
+
+- (void)canvas:(DDCanvasView*)canvas didMoveDecoration:(std::size_t)index to:(const dd::Point&)at {
+  [self change:[&] { return _doc->move_decoration(index, at); }];
 }
 
 - (void)canvas:(DDCanvasView*)canvas didResize:(const std::string&)element box:(const dd::Box&)box {
@@ -1157,6 +1183,7 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
           .status = _status,
           .indent_size = &_scriptIndentSize,
           .wrap = &_scriptWrap,
+          .group = &_scriptGroup,
       },
       script.UTF8String ?: "");
   self.undoManager.groupsByEvent = YES;
@@ -1443,6 +1470,11 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
                                       : NSControlStateValueOff;
     return YES;
   }
+  if (item.action == @selector(toggleGroupStatements:)) {
+    if ([(id)item isKindOfClass:NSMenuItem.class])
+      ((NSMenuItem*)item).state = group_statements() ? NSControlStateValueOn : NSControlStateValueOff;
+    return YES;
+  }
   if (item.action == @selector(chooseGridSize:)) {
     if ([(id)item isKindOfClass:NSMenuItem.class])
       ((NSMenuItem*)item).state = item.tag == grid_size() ? NSControlStateValueOn : NSControlStateValueOff;
@@ -1553,6 +1585,7 @@ class DocumentScriptShell final : public dd::canvas::CanvasScriptShell {
     *p_.wrap = wrap;
     return true;
   }
+  void set_group(bool group) override { *p_.group = group; }
 
   bool type_line(const std::string& line) override {
     NSTextView* text = p_.text_view;
@@ -1621,6 +1654,7 @@ class DocumentScriptShell final : public dd::canvas::CanvasScriptShell {
     return [p_.inspector enterField:ns(field) to:ns(value)];
   }
   std::vector<dd::editor::FieldProblem> invalid_fields() override { return [p_.inspector invalidFields]; }
+  bool click_swatch(const std::string& tag) override { return [p_.inspector clickSwatch:ns(tag)]; }
   bool set_style_field(const std::string& field, const std::string& value) override {
     return [p_.style_panel setField:ns(field) to:ns(value)];
   }

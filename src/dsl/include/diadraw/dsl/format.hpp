@@ -1,9 +1,10 @@
 #pragma once
 
 // Formatting DiaDraw source as a text editor's "Format Document" does: the text stays the same
-// statements in the same order, with its comments, and only the whitespace between tokens changes.
-// Unlike print(), which writes a model back in canonical form, nothing is reordered, merged or
-// dropped, and text that does not parse is formatted too.
+// statements, with its comments, and only the whitespace between tokens changes. The statements
+// stay in the order written unless FormatOptions::group puts whole statements in groups.
+// Unlike print(), which writes a model back in canonical form, nothing is merged or dropped, and
+// text that does not parse is formatted too.
 
 #include <cstdint>
 #include <string>
@@ -41,6 +42,10 @@ struct FormatOptions {
   Wrap wrap = Wrap::Never;
   /// Characters per line for Wrap::Long, from kMinMaxWidth to kMaxMaxWidth; others are clamped.
   int max_width = kDefaultMaxWidth;
+  /// Puts the statements of each model block and element body in groups: element declarations
+  /// (with `group` blocks) first, then relationships, then scenarios, one blank line
+  /// between two groups; within a group they stay in the order written.
+  bool group = false;
 };
 
 /// Formats DiaDraw source:
@@ -56,6 +61,15 @@ struct FormatOptions {
 ///   after a `{` and right before a `}` go; the text ends with one line break;
 /// - the lines inside a block string (`"""`) or a block comment move with the line they start on
 ///   and are otherwise kept as they are, so a block string reads back the same text.
+///
+/// With `group`, the statements of a model body are put in group order first, with one blank line
+/// between two groups. A statement moves with the comments between it and the statement before
+/// it (or the `{`) and the comments after it on its last line; comments after a body's last
+/// statement stay at its end. A body is left as it is when it holds text that does not parse, or
+/// a statement or a `}` that does not start a line, and when a line or a scenario would move past an
+/// element whose body holds lines or scenarios (the model lists lines in the order the text
+/// writes them). The tokens stay the same, in another order, and the model they lower to does not
+/// change.
 ///
 /// With Wrap::Never, line breaks between tokens are never added or removed, so the text has the
 /// same tokens, on the same lines, before and after. With Wrap::Long or Wrap::Always, an element

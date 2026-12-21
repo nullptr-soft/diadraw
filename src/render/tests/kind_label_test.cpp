@@ -200,7 +200,8 @@ TEST(KindLabel, TakesThePlaceOfC4sTypeLine) {
              "labelled":{"kind":"container","label":"Browser app","kindLabel":true}}})");
   ASSERT_TRUE(m);
   const LibrarySet set({{{"c4", "^1", "c4"}, std::make_shared<const Json>(*m)}});
-  const Model model = test::parse_clean(
+  // Kinds of this c4, not the built-in one, which the text warns lacks them.
+  const Model model = dsl::parse(
                           "use \"c4@^1\"\n\nmodel {\n  a = c4:app \"Shop\"\n  b = c4:labelled \"Shop\"\n}\n\n"
                           "view v { include * }\n")
                           .model;

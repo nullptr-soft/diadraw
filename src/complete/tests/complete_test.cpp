@@ -258,9 +258,28 @@ TEST(Complete, CompletesInAStringOnlyWhereItsWordsAreKnown) {
   ASSERT_EQ(r.items.size(), 1u);
   EXPECT_EQ(r.items[0].insert, "uml@^1\"");  // over the closing quote
   EXPECT_EQ(use.text.substr(r.replace.from, r.replace.to - r.replace.from), "u\"");
-  // A tag: the tags the document uses.
+  // A tag: the tags the document uses, then the predefined styles of its theme.
   const auto tags = labels("model {\n  a = process tag \"billing\"\n  b = process tag \"|\n}\n");
-  EXPECT_EQ(tags, (std::vector<std::string>{"billing"}));
+  EXPECT_EQ(tags, (std::vector<std::string>{"billing", "grey", "red", "orange", "yellow", "green", "teal", "blue",
+                                            "purple", "pink"}));
+  // Where a tag picks items, only the tags they have; on a line, only looks for lines.
+  EXPECT_EQ(labels("model {\n  a = process tag \"billing\"\n}\nview v {\n  include tag \"|\n}\n"),
+            (std::vector<std::string>{"billing"}));
+  const std::string themed =
+      "theme brand extends default {\n  style tag \"critical\" { strokeWidth 3 }\n}\ntheme brand\nmodel {\n"
+      "  a = process\n  b = process\n";
+  EXPECT_TRUE(has(labels(themed + "  c = process tag \"|\n}\n"), "critical"));
+  const auto on_line = labels(themed + "  a -> b tag \"|\n}\n");
+  EXPECT_FALSE(has(on_line, "critical"));
+  EXPECT_TRUE(has(on_line, "blue"));
+  EXPECT_FALSE(has(labels(themed + "}\nstyle relationship uses tag \"|\"\n"), "critical"));
+  EXPECT_TRUE(has(labels(themed + "}\nstyle tag \"|\"\n"), "critical"));
+  EXPECT_FALSE(has(labels(themed + "}\nview v {\n  include container tag \"|\n}\n"), "blue"));
+  EXPECT_FALSE(has(labels(themed + "}\nview v { include tag \"|\" }\n"), "blue"));
+  const std::string one_line = "theme brand extends default {\n  style tag \"critical\" { strokeWidth 3 }\n}\n"
+                               "theme brand\ntheme other { style relationship tag \"|\" }\n";
+  EXPECT_FALSE(has(labels(one_line), "critical"));
+  EXPECT_TRUE(has(labels(one_line), "blue"));
   // A label: nothing.
   EXPECT_TRUE(labels("model {\n  a = process \"Bil|\"\n}\n").empty());
 }

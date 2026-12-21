@@ -213,6 +213,11 @@ std::optional<std::pair<RelationshipEnd, RelationshipEnd>> builtin_relationship_
   return entry ? relationship_ends_of(*entry) : std::nullopt;
 }
 
+bool builtin_has_kind(std::string_view name, std::string_view id) {
+  const Parsed* p = builtin_ids(name);
+  return p && (p->kinds.contains(id) || p->shape_kinds.contains(id));
+}
+
 const Ids& builtin_relationship_kind_ids(std::string_view name) {
   const Parsed* p = builtin_ids(name);
   return p ? p->relationships : no_ids();

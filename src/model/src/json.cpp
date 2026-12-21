@@ -122,8 +122,9 @@ class Reader {
   std::optional<std::size_t> opt_index(const char* key) {
     auto v = opt_num(key);
     if (!v) return std::nullopt;
-    if (*v < 0 || *v != std::floor(*v)) {
-      problem(std::string("\"") + key + "\" must be a whole number");
+    // Below a billion: far past any list, and within what converts to an index.
+    if (*v < 0 || *v >= 1e9 || *v != std::floor(*v)) {
+      problem(std::string("\"") + key + "\" must be a whole number below a billion");
       return std::nullopt;
     }
     return static_cast<std::size_t>(*v);
@@ -1149,6 +1150,20 @@ Json to_json(const Operation& operation) {
             return Json(Json::Object{
                 {"type", "replaceHint"}, {"view", o.view}, {"index", o.index}, {"hint", to_json(o.hint)}});
           },
+          [](const op::AddDecoration& o) {
+            Json j(Json::Object{{"type", "addDecoration"}, {"view", o.view}, {"decoration", to_json(o.decoration)}});
+            if (o.index) j.set("index", *o.index);
+            return j;
+          },
+          [](const op::RemoveDecoration& o) {
+            return Json(Json::Object{{"type", "removeDecoration"}, {"view", o.view}, {"index", o.index}});
+          },
+          [](const op::ReplaceDecoration& o) {
+            return Json(Json::Object{{"type", "replaceDecoration"},
+                                     {"view", o.view},
+                                     {"index", o.index},
+                                     {"decoration", to_json(o.decoration)}});
+          },
           [](const op::UseLibrary& o) {
             Json j(Json::Object{{"type", "useLibrary"}, {"use", library_use(o.use)}});
             if (o.index) j.set("index", *o.index);
@@ -1354,6 +1369,27 @@ Result<Operation> operation_from_json(const Json& j) {
     auto h = nested("hint", hint_from_json);
     if (!h) return h.error();
     op::ReplaceHint o{r.str("view"), r.opt_index("index").value_or(0), std::move(*h)};
+    if (!r.opt_num("index") && r.ok()) r.problem("needs \"index\"");
+    if (!r.ok()) return r.error();
+    return Operation{std::move(o)};
+  }
+  if (type == "addDecoration") {
+    auto d = nested("decoration", decoration_from_json);
+    if (!d) return d.error();
+    op::AddDecoration o{r.str("view"), std::move(*d), r.opt_index("index")};
+    if (!r.ok()) return r.error();
+    return Operation{std::move(o)};
+  }
+  if (type == "removeDecoration") {
+    op::RemoveDecoration o{r.str("view"), r.opt_index("index").value_or(0)};
+    if (!r.opt_num("index") && r.ok()) r.problem("needs \"index\"");
+    if (!r.ok()) return r.error();
+    return Operation{std::move(o)};
+  }
+  if (type == "replaceDecoration") {
+    auto d = nested("decoration", decoration_from_json);
+    if (!d) return d.error();
+    op::ReplaceDecoration o{r.str("view"), r.opt_index("index").value_or(0), std::move(*d)};
     if (!r.opt_num("index") && r.ok()) r.problem("needs \"index\"");
     if (!r.ok()) return r.error();
     return Operation{std::move(o)};

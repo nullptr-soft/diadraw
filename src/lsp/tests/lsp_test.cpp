@@ -182,6 +182,22 @@ TEST(LanguageServer, ReadsLibrariesNextToTheDocument) {
   EXPECT_EQ(at(in_kind[0]), "1:9 No kind \"acme:nokind\" in its library");
   EXPECT_EQ(at(in_kind[1]), "1:30 No shape \"acme:noshape\" in its library");
 
+  // A library's line or shape written as an element's kind says what to write instead.
+  server.handle(message(
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/l.draw","version":1,"text":"use \"acme@^1\" as acme\nmodel {\n  a = acme:flow\n  b = acme:box\n}\n"}}})"));
+  const auto& on_element = sent.back().get("params")->get("diagnostics")->as_array();
+  ASSERT_EQ(on_element.size(), 2u);
+  EXPECT_EQ(at(on_element[0]), "2:6 \"acme:flow\" is a relationship kind: write it in an arrow, as a -[acme:flow]-> b");
+  EXPECT_EQ(at(on_element[1]),
+            "3:6 \"acme:box\" is a shape, not a kind: write the kind it draws, and `style b { shape acme:box }`");
+
+  // A built-in library's kind: once, as the text reports it.
+  server.handle(message(
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/e.draw","version":1,"text":"use \"er@^1\" as er\nmodel {\n  a = er:attribute2\n}\n"}}})"));
+  const auto& builtin_kind = sent.back().get("params")->get("diagnostics")->as_array();
+  ASSERT_EQ(builtin_kind.size(), 1u);
+  EXPECT_EQ(at(builtin_kind[0]), "2:6 No kind \"er:attribute2\" in its library; did you mean er:attribute?");
+
   // A relationship's kind: at its arrow.
   server.handle(message(
       R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/r.draw","version":1,"text":"use \"acme@^1\" as acme\nmodel {\n  a = component\n  b = component\n  a -[acme:nope]-> b\n}\n"}}})"));

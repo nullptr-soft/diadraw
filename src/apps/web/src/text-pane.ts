@@ -9,12 +9,20 @@ import {
   changeBetween,
   INDENT_SIZES,
   readIndentSize,
+  readGroup,
   readWrap,
   WRAP_CHOICES,
   writeIndentSize,
+  writeGroup,
   writeWrap,
 } from './format-settings';
-import { actionId, INDENT_SIZE_ID, TEXT_PANE_ID, WRAP_PROPERTIES_ID } from './automation-ids';
+import {
+  actionId,
+  GROUP_STATEMENTS_ID,
+  INDENT_SIZE_ID,
+  TEXT_PANE_ID,
+  WRAP_PROPERTIES_ID,
+} from './automation-ids';
 import { completion, type CompletionDriver } from './completion';
 import { diadraw } from './language';
 import { changedRanges, type Range, setFlash, setLinked, sourceMarks } from './source-marks';
@@ -185,7 +193,8 @@ function adoptPaneStyles(root: ShadowRoot): void {
  * panes. Fires `dd-change` with `{ text }` whenever the text changes, and `dd-rename-element` with
  * `{ offset }` (the cursor) on F2, to rename the element named there, and `dd-reveal` with
  * `{ offset }` from the context menu's Reveal on Canvas. Its heading's menu formats the text (Format
- * Source, or ⇧⌥F) with the indentation and the Wrap choice it holds, which the browser remembers;
+ * Source, or ⇧⌥F) with the indentation, the Wrap choice and Group Statements it holds, which the
+ * browser remembers;
  * the status line under the text shows the cursor's line and column and counts the problems.
  */
 export class TextPane extends HTMLElement {
@@ -203,7 +212,7 @@ export class TextPane extends HTMLElement {
   formatter:
     | ((
         text: string,
-        options: { indentSize: number; wrap: FormatWrap; maxWidth: number },
+        options: { indentSize: number; wrap: FormatWrap; maxWidth: number; group: boolean },
       ) => string)
     | undefined;
   /** Supplies the foldable blocks of the current text; set by the app before `load`. */
@@ -223,6 +232,7 @@ export class TextPane extends HTMLElement {
       <hr>
       <label title="Spaces per indentation level when formatting"><span class="glyph"></span><span class="text">Indentation</span><select data-role="indent" id="${INDENT_SIZE_ID}"></select></label>
       <label title="When formatting puts each property of an element or a line on a line of its own"><span class="glyph"></span><span class="text">Wrap properties</span><select data-role="wrap" id="${WRAP_PROPERTIES_ID}"></select></label>
+      <label title="Whether formatting puts a model block's elements first, then its lines, then its scenarios"><span class="glyph"></span><span class="text">Group statements</span><input type="checkbox" data-role="group" id="${GROUP_STATEMENTS_ID}"></label>
     </div>
     <div class="menu context" role="menu" data-menu-for="source-context" aria-label="Source" hidden>
       <button type="button" role="menuitem" data-action="reveal"><span class="glyph">◎</span><span class="text">Reveal on canvas</span></button>
@@ -259,6 +269,9 @@ export class TextPane extends HTMLElement {
     );
     wrap.value = readWrap().key;
     wrap.addEventListener('change', () => writeWrap(this.#wrapChoice()));
+    const group = root.querySelector<HTMLInputElement>('[data-role="group"]')!;
+    group.checked = readGroup();
+    group.addEventListener('change', () => writeGroup(group.checked));
     this.#wireMenus(root);
     root.querySelector('.problems')!.addEventListener('click', () => this.#goToProblem());
   }
@@ -403,13 +416,18 @@ export class TextPane extends HTMLElement {
     return Number(this.shadowRoot!.querySelector<HTMLSelectElement>('[data-role="indent"]')!.value);
   }
 
+  /** Whether Format puts a model block's statements in groups. */
+  get group(): boolean {
+    return this.shadowRoot!.querySelector<HTMLInputElement>('[data-role="group"]')!.checked;
+  }
+
   #wrapChoice() {
     const key = this.shadowRoot!.querySelector<HTMLSelectElement>('[data-role="wrap"]')!.value;
     return WRAP_CHOICES.find((c) => c.key === key) ?? WRAP_CHOICES[0];
   }
 
   /**
-   * Format Document: reformats the text with the chosen indent size and Wrap as one undoable change over
+   * Format Document: reformats the text with the chosen indent size, Wrap and Group Statements as one undoable change over
    * the lines that differ. False when there is no formatter or nothing to change.
    */
   format(): boolean {
@@ -419,7 +437,7 @@ export class TextPane extends HTMLElement {
     const { wrap, maxWidth } = this.#wrapChoice();
     const change = changeBetween(
       before,
-      this.formatter(before, { indentSize: this.indentSize, wrap, maxWidth }),
+      this.formatter(before, { indentSize: this.indentSize, wrap, maxWidth, group: this.group }),
     );
     if (!change) return false;
     // Its own undo step, never merged with typing just before or after.

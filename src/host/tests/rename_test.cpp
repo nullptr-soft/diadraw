@@ -158,4 +158,66 @@ TEST(DocumentFields, ATokenFieldsSpellingOfTheClassifiersChangesNothing) {
   EXPECT_NE(text.find("a -> b \"uses\" classifier \" Java, Spring \"\n"), std::string::npos) << text;
 }
 
+
+TEST(DocumentReveal, RevealsTheOneElementElseTheOneGroupsHead) {
+  const std::string text =
+      "model {\n  group \"Backend\"   {\n    api = container\n  }\n  group \"Front\" {\n    web = container\n  }\n"
+      "  user = person\n}\n";
+  Document doc(text, "test.draw");
+  doc.refresh();
+  editor::Selection group;
+  group.groups = {"Backend"};
+  auto head = doc.revealed(group);
+  ASSERT_TRUE(head);
+  EXPECT_EQ(text.substr(head->from, head->to - head->from), "group \"Backend\"");
+  // An element wins over the group selected with it.
+  editor::Selection both{{"user"}, {}, {"Backend"}};
+  auto user = doc.revealed(both);
+  ASSERT_TRUE(user);
+  EXPECT_EQ(text.substr(user->from, user->to - user->from), "user");
+  editor::Selection two;
+  two.groups = {"Backend", "Front"};
+  EXPECT_FALSE(doc.revealed(two));
+  EXPECT_FALSE(doc.revealed({}));
+}
+
+TEST(DocumentDecorations, ADraggedNoteIsPinnedWhereItLands) {
+  Document doc("model {\n  api = container\n}\n\nview v {\n  include *\n  note \"Cached\" below api\n}\n", "test.draw");
+  doc.choose_view("v");
+  doc.refresh();
+  auto change = doc.move_decoration(0, {40.2, -10.6});
+  ASSERT_TRUE(change);
+  ASSERT_TRUE(change->has_value());
+  EXPECT_NE(doc.text().find("  note \"Cached\" at 40, -11\n"), std::string::npos) << doc.text();
+  EXPECT_FALSE(doc.move_decoration(3, {0, 0}));
+  editor::Selection note;
+  note.decorations = {0};
+  ASSERT_TRUE(doc.remove(note));
+  EXPECT_EQ(doc.text().find("note"), std::string::npos) << doc.text();
+}
+
+TEST(DocumentReveal, RevealsTheOneDecorationsLine) {
+  const std::string text =
+      "model {\n  api = container\n}\n\nview v {\n  include *\n  note \"Cached\" below api { fill \"#fee\" }\n"
+      "  legend\n}\n";
+  Document doc(text, "test.draw");
+  doc.choose_view("v");
+  doc.refresh();
+  editor::Selection note;
+  note.decorations = {0};
+  auto line = doc.revealed(note);
+  ASSERT_TRUE(line);
+  EXPECT_EQ(text.substr(line->from, line->to - line->from), "note \"Cached\" below api { fill \"#fee\" }");
+  note.decorations = {0, 1};
+  EXPECT_FALSE(doc.revealed(note));
+  note.decorations = {5};
+  EXPECT_FALSE(doc.revealed(note));
+  // An element wins.
+  editor::Selection both{{"api"}, {}};
+  both.decorations = {1};
+  auto api = doc.revealed(both);
+  ASSERT_TRUE(api);
+  EXPECT_EQ(text.substr(api->from, api->to - api->from), "api");
+}
+
 }  // namespace rename_test

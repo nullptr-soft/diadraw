@@ -20,11 +20,9 @@ ok   set style stroke=#c00
 ok   set tags web
 ok   undo
 ok   set name
-ok   set arrow <->
 ok   set label
 ok   set name order_flow
 ok   set tags
-FAIL set arrow sideways
 --- text
 style order_flow {
   stroke "#c00"
@@ -35,7 +33,7 @@ model {
   user = person "Customer"
   shop = system "Shop"
   db = database "Orders"
-  order_flow = user <-[async]-> shop in db classifier "HTTPS" prop "retries" "3"
+  order_flow = user ->> shop in db classifier "HTTPS" prop "retries" "3"
     target "orders" multiplicity "0..*" not navigable composite qualifier "id: UUID"
 }
 

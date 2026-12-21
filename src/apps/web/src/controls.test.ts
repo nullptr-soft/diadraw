@@ -1,12 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
-import type {
-  ArrowControl,
-  ColorControl,
-  StyleBlocksControl,
-  StyleEditor,
-  ThemeKeysControl,
-} from './controls';
+import type { ColorControl, StyleBlocksControl, StyleEditor, ThemeKeysControl } from './controls';
 import './controls';
 
 async function make<T extends HTMLElement & { value: string; updateComplete: Promise<boolean> }>(
@@ -38,17 +32,9 @@ const key = (target: Element, k: string) =>
 
 afterEach(() => document.body.replaceChildren());
 
-describe('<dd-arrow>', () => {
-  it('checks the arrow it is given and fires when another is picked', async () => {
-    const { el, changes } = await make<ArrowControl>('dd-arrow', '->');
-    const buttons = () => [...el.querySelectorAll('button')];
-    expect(buttons().map((b) => b.getAttribute('aria-checked'))).toEqual(['true', 'false']);
-    buttons()[1]!.click();
-    await el.updateComplete;
-    expect(changes).toEqual(['<->']);
-    expect(buttons().map((b) => b.getAttribute('aria-checked'))).toEqual(['false', 'true']);
-  });
-});
+// happy-dom has no popovers: closing one does nothing here.
+for (const name of ['showPopover', 'hidePopover', 'togglePopover'] as const)
+  (HTMLElement.prototype as unknown as Record<string, () => void>)[name] ??= () => {};
 
 describe('<dd-color>', () => {
   it('shows the colour, and clears it to the default', async () => {
@@ -67,14 +53,47 @@ describe('<dd-color>', () => {
     expect(el.querySelector<HTMLButtonElement>('.dd-default')!.disabled).toBe(true);
   });
 
-  it('writes what the browser picker picks, and keeps its events inside', async () => {
-    const { el, changes } = await make<ColorControl>('dd-color', '');
+  it('picks a custom colour in the pop-up, and keeps its events inside', async () => {
+    const { el, changes } = await make<ColorControl>('dd-color', '#ff0000');
     let heard = 0;
     document.body.addEventListener('input', () => heard++);
-    const picker = el.querySelector<HTMLInputElement>('input[type="color"]')!;
-    type(picker, '#ff0000');
-    expect(changes).toEqual(['#ff0000']);
+    el.querySelector<HTMLButtonElement>('.dd-custom')!.click();
+    await el.updateComplete;
+    // The swatches give way to the picker, at the colour; no browser picker is involved.
+    expect(el.querySelector('.dd-swatch')).toBeNull();
+    expect(el.querySelector('input[type="color"]')).toBeNull();
+    const hex = el.querySelector<HTMLInputElement>('.dd-hex')!;
+    expect(hex.value).toBe('#ff0000');
+    // The hue slider turns it, the square darkens it, and Use writes it.
+    type(el.querySelector<HTMLInputElement>('.dd-hue')!, '120');
+    await el.updateComplete;
+    expect(hex.value).toBe('#00ff00');
+    const square = el.querySelector<HTMLElement>('.dd-sv')!;
+    for (let k = 0; k < 50; k++) key(square, 'ArrowDown');
+    await el.updateComplete;
+    expect(square.getAttribute('aria-valuetext')).toBe('Saturation 100%, brightness 50%');
+    expect(changes).toEqual([]);
+    el.querySelector<HTMLButtonElement>('.dd-use')!.click();
+    expect(changes).toEqual(['#008000']);
     expect(heard).toBe(0);
+  });
+
+  it('takes a typed hex colour on Enter, and goes back to the swatches without writing', async () => {
+    const { el, changes } = await make<ColorControl>('dd-color', '');
+    el.querySelector<HTMLButtonElement>('.dd-custom')!.click();
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>('.dd-back')!.click();
+    await el.updateComplete;
+    expect(el.querySelector('.dd-swatch')).not.toBeNull();
+    el.querySelector<HTMLButtonElement>('.dd-custom')!.click();
+    await el.updateComplete;
+    const hex = el.querySelector<HTMLInputElement>('.dd-hex')!;
+    type(hex, 'not a colour');
+    await el.updateComplete;
+    expect(hex.value).toBe('#ffffff');
+    hex.value = '3a7';
+    key(hex, 'Enter');
+    expect(changes).toEqual(['#33aa77']);
   });
 });
 
@@ -131,6 +150,24 @@ describe('<dd-style-editor>', () => {
     expect(width.value).toBe('2');
   });
 
+  it('hints the size drawn in an empty number field, and its arrows step from it', async () => {
+    const { el } = await make<StyleEditor>('dd-style-editor', '');
+    el.inherited = { fontSize: '13', strokeWidth: '1.5' };
+    await el.updateComplete;
+    const size = field(el, 'fontSize');
+    expect(size.placeholder).toBe('13');
+    expect(field(el, 'strokeWidth').placeholder).toBe('1.5');
+    // Typing a letter leaves the field as it was; an arrow starts from the size drawn.
+    key(size, 'a');
+    expect(size.value).toBe('');
+    key(size, 'ArrowUp');
+    expect(size.value).toBe('13');
+    // A field with a value steps from it, as a browser does.
+    size.value = '20';
+    key(size, 'ArrowDown');
+    expect(size.value).toBe('20');
+  });
+
   it("keeps a value the pop-up doesn't list as an extra entry", async () => {
     const { el } = await make<StyleEditor>('dd-style-editor', '');
     // Line style stands for two keys; the others are one key each.
@@ -143,6 +180,18 @@ describe('<dd-style-editor>', () => {
     el.value = '';
     await el.updateComplete;
     expect(el.querySelector(`[data-key="${k}"] option[value="madeUp"]`)).toBeNull();
+  });
+
+  it('hides the body keys off a shape without a body', async () => {
+    const { el } = await make<StyleEditor>('dd-style-editor', 'fill=#ffffff');
+    const bodyOnly = () => [...el.querySelectorAll<HTMLElement>('[data-body-only]')];
+    expect(bodyOnly().length).toBe(2); // its caption and its control
+    expect(bodyOnly().some((e) => e.hidden)).toBe(false);
+    el.showBodyKeys(false);
+    await el.updateComplete;
+    expect(bodyOnly().every((e) => e.hidden)).toBe(true);
+    // The section it is in stays.
+    expect(el.querySelector<HTMLElement>('.dd-section')!.hidden).toBe(false);
   });
 
   it('hides the port keys off a port, and clears the style', async () => {

@@ -185,6 +185,9 @@ struct StyleKey {
   std::string section;
   /// Shown only for a port (`side`): on any other element the key does nothing but warn.
   bool port_only = false;
+  /// Shown only for an element drawn with a body apart from its header or tab (`bodyFill`): a
+  /// frame, a swimlane, a UML container that holds others.
+  bool body_only = false;
 };
 
 /// The key of the Line style pop-up, which stands for two style keys: `dashed` and

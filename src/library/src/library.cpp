@@ -3373,6 +3373,56 @@ void set_problems(const Model& model, const LibrarySet& set, std::vector<Unknown
 
 }  // namespace
 
+std::string KindMiss::message(std::string_view ref, std::string_view element, std::string_view declared) const {
+  const std::string quoted = "\"" + std::string(ref) + "\"";
+  switch (why) {
+    case Why::Renamed:
+      return quoted + " was renamed: write " + now;
+    case Why::Relationship:
+      return quoted + " is a relationship kind: write it in an arrow, as a -[" + std::string(ref) + "]-> b";
+    case Why::Shape:
+      return quoted + " is a shape, not a kind: " +
+             (element.empty() ? "build `kind " + std::string(declared) + " = <the kind it draws> { shape " +
+                                    std::string(ref) + " }`"
+                              : "write the kind it draws, and `style " + std::string(element) + " { shape " +
+                                    std::string(ref) + " }`");
+    case Why::Unknown:
+      break;
+  }
+  return "No kind " + quoted + " in its library" + (now.empty() ? "" : "; did you mean " + now + "?");
+}
+
+std::optional<KindMiss> kind_miss(const Json& lib, std::string_view alias, std::string_view id, bool declared) {
+  auto entry = [&](const char* section) -> const Json* {
+    const Json* all = lib.get(section);
+    const Json* e = all && all->is_object() ? all->get(id) : nullptr;
+    return truthy(e) ? e : nullptr;
+  };
+  // As LibrarySet::has_kind reads it: a kind, or a shape that names the kind it draws.
+  if (const Json* k = entry("kinds"); k && k->is_object()) return std::nullopt;
+  if (const Json* s = entry("shapes"); s && s->is_object() && truthy(s->get("kind"))) return std::nullopt;
+  const bool relationship = entry("relationships") != nullptr;
+  if (declared && relationship) return std::nullopt;  // a kind of the library's line
+  KindMiss miss;
+  if (auto now = declared ? renamed_kind_only(lib, id, alias, "a kind declaration") : renamed_spelling(lib, false, id, alias)) {
+    miss.why = KindMiss::Why::Renamed;
+    miss.now = std::move(*now);
+  } else if (relationship) {
+    miss.why = KindMiss::Why::Relationship;
+  } else if (entry("shapes") || entry("composites") || truthy(lib.get("open"))) {
+    // As LibrarySet::has reads a look: a shape, a composite, or any name of an open library.
+    miss.why = KindMiss::Why::Shape;
+  } else if (const Json* kinds = lib.get("kinds"); kinds && kinds->is_object()) {
+    // Not one that is only built on (bpmn's `event`): it is no kind to write.
+    std::vector<std::string_view> ids;
+    ids.reserve(kinds->as_object().size());
+    for (const auto& [k, entry] : kinds->as_object())
+      if (!entry.is_object() || !truthy(entry.get("abstract"))) ids.emplace_back(k);
+    if (auto near = closest(id, ids)) miss.now = std::string(alias) + ':' + *near;
+  }
+  return miss;
+}
+
 std::vector<UnknownReference> unknown_references(const Model& model, const LibrarySet& set) {
   std::vector<UnknownReference> out;
   auto in_used_library = [&](const std::string& ref) {
@@ -3408,6 +3458,8 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
     }
     return u;
   };
+  // Kinds checked, by the kind: as elements' kinds, then as `kind` declarations' bases.
+  std::array<std::map<std::string, std::optional<KindMiss>, std::less<>>, 2> misses;
   auto check = [&](const std::string& element, const std::string& declared, const std::string& ref, bool kind) {
     if (!in_used_library(ref)) return;
     if (kind ? set.has_kind(ref) : set.has(ref)) {
@@ -3423,16 +3475,32 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
       }
       return;
     }
+    if (kind) {
+      // Said as lowering says it of a built-in library's kind (an old name, a line's kind, a look,
+      // or the closest kind). Worked out once per kind: a misspelt kind is usually on many elements.
+      auto& checked = misses[declared.empty() ? 0 : 1];
+      auto it = checked.find(ref);
+      if (it == checked.end()) {
+        const auto dot = ref.find(':');
+        const std::string_view alias = std::string_view(ref).substr(0, dot);
+        const Json* lib = set.library(alias);
+        it = checked
+                 .emplace(ref, lib ? kind_miss(*lib, alias, std::string_view(ref).substr(dot + 1), !declared.empty())
+                                   : std::nullopt)
+                 .first;
+      }
+      const auto& miss = it->second;
+      if (!miss) return;
+      UnknownReference u{element, true, ref, declared};
+      u.error = miss->error();
+      u.note = miss->message(ref, element, declared);
+      out.push_back(std::move(u));
+      return;
+    }
     UnknownReference u = with_rename({element, kind, ref, declared});
     // A `shape` naming what is a kind now (bpmn's `task`, once a shape too).
-    if (!kind && !u.error && set.has_kind(ref)) {
+    if (!u.error && set.has_kind(ref)) {
       u.note = "\"" + ref + "\" is a kind, not a shape: write it as the element's kind";
-    }
-    // A kind naming what is only another look of a kind (aws's `internetalt1`, `users`).
-    if (kind && u.note.empty() && set.has(ref)) {
-      u.note = "\"" + ref + "\" is a shape, not a kind: " +
-               (element.empty() ? "build `kind " + declared + " = <the kind it draws> { shape " + ref + " }`"
-                                : "write the kind it draws, and `style " + element + " { shape " + ref + " }`");
     }
     out.push_back(std::move(u));
   };

@@ -1009,6 +1009,71 @@ TEST(Styles, ANameIsMeasuredInTheFaceItIsDrawnIn) {
   EXPECT_EQ(m.node(e).width, std::ceil(text_width(e.name, 13, Face::HelveticaBold) + 32));
 }
 
+// A name written over several lines is as wide as its widest line, and each line after the first
+// makes the box a line taller, as node_label draws it: not as wide as the lines run together.
+TEST(Styles, ANameOverSeveralLinesIsMeasuredLineByLine) {
+  Measure m = create_measure();
+  Element one;
+  one.id = "one";
+  one.kind = "component";
+  one.name = "ComponentComponentComponent";
+  Element three = one;
+  three.id = "three";
+  three.name = "Component\nComponent\nComponent";
+  const Size wide = m.node(one);
+  const Size tall = m.node(three);
+  EXPECT_LT(tall.width, wide.width);
+  EXPECT_EQ(tall.width, std::max(120.0, std::ceil(text_width("Component", 13, Face::InterSemiBold) + 32)));
+  EXPECT_EQ(tall.height, wide.height + std::ceil(2 * 13 * 1.25));
+  // A wide name on one line of several still sets the width.
+  three.name = "A\n" + one.name;
+  EXPECT_EQ(m.node(three).width, wide.width);
+  // Under a classifiers' line too.
+  three.name = "Component\nComponent\nComponent";
+  one.classifiers = three.classifiers = {"Service"};
+  EXPECT_EQ(m.node(three).height, m.node(one).height + std::ceil(2 * 13 * 1.25));
+  one.classifiers = three.classifiers = {};
+  // A decision is made tall enough for the lines to fit inside the diamond (|x|/W + |y|/H <= 1/2).
+  one.kind = three.kind = "decision";
+  EXPECT_LT(m.node(three).width, m.node(one).width);
+  const Size diamond = m.node(three);
+  const double text_h = 3 * 13 * 1.25 + 8;
+  const double room = std::min(text_width("Component", 13, Face::InterSemiBold) + 10, 0.9 * diamond.width);
+  EXPECT_GE(diamond.height, std::floor(text_h * diamond.width / (diamond.width - room)));
+  // A lane's name turned up its side is drawn on one line, so all of it counts.
+  Element lane;
+  lane.id = "lane";
+  lane.kind = "group";
+  lane.shape = "swimlane";
+  lane.name = "Sales\nEurope";
+  lane.style = Style{};
+  lane.style->set("horizontal", "0");
+  EXPECT_GE(m.node(lane).height, std::ceil(text_width(lane.name, 13, Face::Helvetica) + 24));
+  // So is one in a header at the top, unless the header has a size and stacks the lines.
+  lane.style = Style{};
+  lane.name = "Customer Support Team\nEurope West Region";
+  Size top = m.node(lane);
+  EXPECT_EQ(top.width, std::ceil(text_width(lane.name, 13, Face::Helvetica) + 32));
+  lane.style->set("size", "-5");  // not a size the header is drawn with
+  EXPECT_EQ(m.node(lane).width, top.width);
+  lane.style->set("size", "40");
+  EXPECT_LT(m.node(lane).width, top.width);
+  EXPECT_EQ(m.node(lane).height, top.height);  // the header keeps its depth
+  lane.style->set("horizontal", "0");           // turned up its side, on one line
+  EXPECT_EQ(m.node(lane).width, top.width);
+  // A name drawn below its shape makes the shape no taller.
+  one.kind = three.kind = "component";
+  one.style = three.style = Style{};
+  one.style->set("verticalLabelPosition", "bottom");
+  three.style->set("verticalLabelPosition", "bottom");
+  EXPECT_EQ(m.node(three).height, m.node(one).height);
+  one.style = three.style = std::nullopt;
+  one.kind = three.kind = "lifeline";
+  three.name = "ComponentComponentComponentComponent\nX";
+  one.name = "ComponentComponentComponentComponent";
+  EXPECT_EQ(m.node(three).width, m.node(one).width);
+}
+
 TEST(Descriptions, MakeTheBoxTallerAndWrapAtAWidthLimit) {
   Measure m = create_measure();
   Element e;

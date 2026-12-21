@@ -1,0 +1,24 @@
+ok   select db
+ok   look blue
+ok   look green
+ok   select user->shop
+ok   look red
+ok   select shop
+ok   look teal
+ok   look teal
+FAIL look plaid
+--- text
+// a comment that must survive
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  db = database "Orders" tag "green"
+  user -> shop "browses" tag "red"
+}
+
+view main {
+  include *
+  layout layered direction down
+}
+--- status
+
