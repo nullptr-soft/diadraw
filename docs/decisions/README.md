@@ -110,6 +110,7 @@ have since been removed, and the C++ core carries the same decisions (see
 ## Layout and editing on the canvas
 
 - [A container can flow its own way](a-container-can-flow-its-own-way.md)
+- [A drag along a layer writes `order`](a-drag-along-a-layer-writes-order.md)
 - [A dragged decoration is pinned at a point](a-dragged-decoration-is-pinned-at-a-point.md)
 - [Laying a view out again keeps its layers](laying-a-view-out-again-keeps-its-layers.md)
 - [More layout algorithms](more-layout-algorithms.md)

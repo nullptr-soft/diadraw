@@ -101,8 +101,9 @@ imports as this line.
 Where the algorithm's own placement does not satisfy a hint, a correction pass moves the elements
 afterwards and reroutes the lines it touched. `diadraw render` warns about any hint that still
 could not be met. Dragging an element on the canvas writes `pin … at` (see
-[Moving boxes](moving.md)); with Option or Alt held it writes these relative hints instead, so
-the same applies to those canvas edits.
+[Moving boxes](moving.md)); with Option or Alt held it writes these relative hints instead (an
+`order` when the box moves along its own row, in the layouts that have rows), so the same
+applies to those canvas edits.
 
 ## Names DiaDraw does not know
 

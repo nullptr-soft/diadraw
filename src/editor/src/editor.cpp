@@ -33,9 +33,64 @@ bool hint_places(const LayoutHint& hint, std::string_view id) {
   return false;
 }
 
+std::optional<OrderHint> order_for_drop(const Geometry& geometry, const ElementId& id, const Box& dropped,
+                                        const DropLayer& layer) {
+  const Box* was = geometry.nodes.find(id);
+  if (!was) return std::nullopt;
+  // Layers run across the flow: rows when it goes down or up, columns when it goes sideways.
+  const bool rows = layer.direction == Direction::Down || layer.direction == Direction::Up;
+  auto across = [rows](const Box& b) { return rows ? b.x + b.width / 2 : b.y + b.height / 2; };
+  auto along = [rows](const Box& b) { return rows ? b.y + b.height / 2 : b.x + b.width / 2; };
+  // Whether `at` along the flow is in the band `b` covers (false for NaN).
+  auto in_band = [rows](double at, const Box& b) {
+    const double from = rows ? b.y : b.x;
+    return at >= from && at <= from + (rows ? b.height : b.width);
+  };
+  const double to = across(dropped);
+  if (!std::isfinite(to) || (!layer.one_layer && !in_band(along(dropped), *was))) return std::nullopt;
+  struct Mate {
+    const ElementId* id;
+    double at;
+  };
+  std::vector<Mate> mates;
+  mates.reserve(layer.mates.size());
+  for (const auto& m : layer.mates) {
+    if (m == id) continue;
+    const Box* b = geometry.nodes.find(m);
+    if (!b) continue;
+    if (!layer.one_layer && !in_band(along(*b), *was) && !in_band(along(*was), *b)) continue;
+    mates.push_back({&m, across(*b)});
+  }
+  if (mates.empty()) return std::nullopt;
+  std::stable_sort(mates.begin(), mates.end(), [](const Mate& a, const Mate& b) { return a.at < b.at; });
+  // The place among the mates: how many lie before it across the flow.
+  auto place = [&](double at) {
+    return static_cast<std::size_t>(std::ranges::count_if(mates, [at](const Mate& m) { return m.at < at; }));
+  };
+  const std::size_t now = place(to);
+  const std::size_t from = place(across(*was));
+  if (now == from) return std::nullopt;
+  // The mates it passed and the one it now comes before or after, so that each layout (one that
+  // pulls an element forward, or one that swaps the named ones among their places) draws it there.
+  OrderHint order;
+  if (now > from) {
+    for (std::size_t k = from; k < now; ++k) order.elements.push_back(*mates[k].id);
+    order.elements.push_back(id);
+    if (now < mates.size()) order.elements.push_back(*mates[now].id);
+  } else {
+    if (now > 0) order.elements.push_back(*mates[now - 1].id);
+    order.elements.push_back(id);
+    for (std::size_t k = now; k < from; ++k) order.elements.push_back(*mates[k].id);
+  }
+  return order;
+}
+
 std::optional<LayoutHint> hint_for_drop(const Geometry& geometry, const ElementId& id, const Box& dropped,
-                                        const std::vector<ElementId>& candidates, bool freeform) {
+                                        const std::vector<ElementId>& candidates, bool freeform,
+                                        const std::optional<DropLayer>& layer) {
   if (freeform) return PinAtHint{id, js_round(dropped.x), js_round(dropped.y), std::nullopt, std::nullopt};
+  if (layer)
+    if (auto order = order_for_drop(geometry, id, dropped, *layer)) return LayoutHint{std::move(*order)};
   Point c = center(dropped);
   struct Other {
     ElementId id;
@@ -88,6 +143,110 @@ AdornmentMove adornment_move(const Model& model, const Geometry& geometry, const
   return {true, Operation{op::UpdateElement{std::move(changed)}}};
 }
 
+namespace {
+
+/// `was` (an `order` that named `id`, without it) with `id` put back at the place `order` gives it:
+/// between its neighbours there when `was` has them next to each other, after the one before when
+/// that is `was`'s last (the one after then follows it), or before the one after when that is its
+/// first. Nothing when it fits none of these, or when the result would not order all of `order`.
+std::optional<std::vector<ElementId>> reorder_in(std::vector<ElementId> was, const ElementId& id,
+                                                 const std::vector<ElementId>& order) {
+  const auto self = std::ranges::find(order, id);
+  if (self == order.end()) return std::nullopt;
+  const ElementId* before = self != order.begin() ? &*(self - 1) : nullptr;
+  const ElementId* after = self + 1 != order.end() ? &*(self + 1) : nullptr;
+  const auto before_at = before ? std::ranges::find(was, *before) : was.end();
+  const auto after_at = after ? std::ranges::find(was, *after) : was.end();
+  if (before_at != was.end()) {
+    const auto next = before_at + 1;
+    if (after ? after_at != was.end() && after_at == next : next == was.end()) {
+      was.insert(next, id);
+    } else if (after && after_at == was.end() && next == was.end()) {
+      was.push_back(id);
+      was.push_back(*after);
+    } else {
+      return std::nullopt;
+    }
+  } else if (after_at == was.begin() && after_at != was.end()) {
+    // Nothing before it in `was`: the one before goes in too, when there is one.
+    std::vector<ElementId> front;
+    if (before) front.push_back(*before);
+    front.push_back(id);
+    was.insert(was.begin(), front.begin(), front.end());
+  } else {
+    return std::nullopt;
+  }
+  // Every name of `order` in its order (those it passed included), or the line would say less.
+  auto at = was.begin();
+  for (const auto& e : order) {
+    at = std::ranges::find(at, was.end(), e);
+    if (at == was.end()) return std::nullopt;
+  }
+  return was;
+}
+
+/// Whether a hint that places `id` still holds when `id` moves along its layer in a flow going
+/// `direction`: a pin along the flow (`below` in a downward one), or an `align` along the layer.
+bool holds_along_layer(const LayoutHint& hint, Direction direction) {
+  const bool rows = direction == Direction::Down || direction == Direction::Up;
+  if (const auto* pin = std::get_if<PinHint>(&hint))
+    return rows ? pin->placement == Placement::Below || pin->placement == Placement::Above
+                : pin->placement == Placement::LeftOf || pin->placement == Placement::RightOf;
+  if (const auto* align = std::get_if<AlignHint>(&hint)) return (align->axis == Axis::Horizontal) == rows;
+  return false;
+}
+
+/// place_operation for an `order` along a layer: `placing` are the view's hints that place `id`.
+Operation row_order_operation(const View& view, std::string_view view_id, const ElementId& id, OrderHint order,
+                          const std::vector<std::size_t>& placing) {
+  // What each changed hint becomes, by index: nothing removes it.
+  std::map<std::size_t, std::optional<LayoutHint>> changes;
+  // A hint that holds the element only in a list (`align`, `order`) loses it; one left with fewer
+  // than two names goes.
+  auto without_id = [&](std::vector<ElementId> elements) {
+    std::erase(elements, id);
+    return elements;
+  };
+  for (std::size_t i : placing) {
+    const LayoutHint& hint = view.hints[i];
+    if (holds_along_layer(hint, view.layout.direction)) continue;
+    if (const auto* align = std::get_if<AlignHint>(&hint)) {
+      auto rest = without_id(align->elements);
+      changes.emplace(i, rest.size() < 2 ? std::nullopt : std::optional<LayoutHint>{AlignHint{std::move(rest), align->axis}});
+    } else {
+      changes.emplace(i, std::nullopt);
+    }
+  }
+  std::optional<std::size_t> last;
+  std::vector<ElementId> last_rest;
+  for (std::size_t i = 0; i < view.hints.size(); ++i) {
+    const auto* was = std::get_if<OrderHint>(&view.hints[i]);
+    if (!was || std::ranges::find(was->elements, id) == was->elements.end()) continue;
+    auto rest = without_id(was->elements);
+    changes[i] = rest.size() < 2 ? std::nullopt : std::optional<LayoutHint>{OrderHint{rest}};
+    last = i;
+    last_rest = std::move(rest);
+  }
+  bool absorbed = false;
+  if (last)
+    if (auto into = reorder_in(std::move(last_rest), id, order.elements)) {
+      absorbed = true;
+      // Already what the line says: it stays as it is.
+      if (*into == std::get<OrderHint>(view.hints[*last]).elements) changes.erase(*last);
+      else changes[*last] = LayoutHint{OrderHint{std::move(*into)}};
+    }
+  op::Batch batch;
+  // Rewritten in place first, then removed last first, so the indices hold.
+  for (auto& [i, change] : changes)
+    if (change) batch.operations.emplace_back(op::ReplaceHint{std::string(view_id), i, std::move(*change)});
+  for (auto it = changes.rbegin(); it != changes.rend(); ++it)
+    if (!it->second) batch.operations.emplace_back(op::RemoveHint{std::string(view_id), it->first});
+  if (!absorbed) batch.operations.emplace_back(op::AddHint{std::string(view_id), std::move(order), std::nullopt});
+  return Operation{std::move(batch)};
+}
+
+}  // namespace
+
 Result<Operation> place_operation(const Model& model, std::string_view view_id, const ElementId& id, LayoutHint hint) {
   const View* view = model.views.find(view_id);
   if (!view) return fail("View \"", view_id, "\" not found");
@@ -100,6 +259,8 @@ Result<Operation> place_operation(const Model& model, std::string_view view_id, 
         at->width = was->width;
         at->height = was->height;
       }
+  if (auto* order = std::get_if<OrderHint>(&hint))
+    return row_order_operation(*view, view_id, id, std::move(*order), placing);
   op::Batch batch;
   // A hint of the same sort (a `pin … at` moved or resized) is rewritten where it stands; the
   // others are removed, last first so the indices hold, and a new sort of hint is appended.
@@ -1041,6 +1202,7 @@ void Session::refresh_libraries() {
   if (options_provider_ && ask_parse_options(parsed_.model)) {
     parsed_ = parse_with_options();
     model_ = with_default_view(parsed_.model);
+    drop_layer_.reset();
   }
   update_shapes(true);
   if (listener_) listener_(SessionEvent{SessionEvent::Kind::Libraries, {}, nullptr});
@@ -1049,6 +1211,7 @@ void Session::refresh_libraries() {
 void Session::reparse() {
   parsed_ = parse_with_options();
   model_ = with_default_view(parsed_.model);
+  drop_layer_.reset();
   update_shapes();
 }
 
@@ -1078,7 +1241,10 @@ Result<ViewRender> Session::render(std::string_view view_id, bool in_notation) {
   Geometry geometry = layout_nodes(*view, measure, last == last_.end() ? nullptr : &last->second);
   place_decorations(geometry, *view, measure_);
   // The view as the canvas draws it is the next layout's start, not a drawing for an export.
-  if (in_notation) last_.insert_or_assign(std::string(view_id), geometry);
+  if (in_notation) {
+    last_.insert_or_assign(std::string(view_id), geometry);
+    drop_layer_.reset();
+  }
   RenderOptions options;
   options.shapes = art.shapes;
   options.kinds = art.kinds;
@@ -1216,6 +1382,7 @@ dsl::SourceUpdate Session::adopt(const Operation& op, dsl::SourceUpdate update) 
     for (auto& [view, geometry] : last_) geometry.edges.rename_all(lines);
   }
   model_ = with_default_view(parsed_.model);
+  drop_layer_.reset();
   update_shapes();
   if (listener_) listener_(SessionEvent{SessionEvent::Kind::Source, before, &update});
   return update;
@@ -1230,6 +1397,35 @@ Result<const Geometry*> Session::last_geometry(std::string_view view_id) {
     if (last == last_.end()) return fail("View \"", view_id, "\" has no layout");
   }
   return &last->second;
+}
+
+std::optional<DropLayer> Session::layer_of(const ResolvedView& view, const Geometry& last, const ElementId& id) const {
+  // The nodes the layout lays out beside it may share its layer: those of the layout graph with the
+  // same parent (an element or a group) and the same lanes, and neither a lane nor a box drawn
+  // round its members, which no layer holds. The graph is the layout's own, so its siblings are
+  // the engines'. It is built with the default measure, which does not know a library's lanes or
+  // tables: the lanes are read from the drawn geometry instead, rows have no layer (drop_hint),
+  // and a group of either sort is no mate.
+  const LayoutGraph graph = to_layout_graph(view, default_measure());
+  // Only lanes split a layer; a box drawn round its members does not (layered.cpp).
+  const auto& lanes = last.lanes;
+  auto lanes_of = [&lanes](const LayoutNode& n) {
+    std::vector<std::string_view> in;
+    for (const auto& g : n.in)
+      if (lanes.contains(g)) in.push_back(g);
+    std::ranges::sort(in);
+    return in;
+  };
+  const auto self = std::ranges::find(graph.nodes, id, &LayoutNode::id);
+  if (self == graph.nodes.end() || self->grouping != Grouping::None || lanes.contains(id)) return std::nullopt;
+  const auto in = lanes_of(*self);
+  DropLayer layer{view.view.layout.direction, {}, false};
+  for (const auto& n : graph.nodes)
+    // Group and connector nodes are not the model's elements.
+    if (n.id != id && n.grouping == Grouping::None && !lanes.contains(n.id) && n.parent == self->parent &&
+        model_.elements.contains(n.id) && lanes_of(n) == in)
+      layer.mates.push_back(n.id);
+  return layer;
 }
 
 Result<std::optional<LayoutHint>> Session::drop_hint(std::string_view view_id, const ElementId& id,
@@ -1274,7 +1470,21 @@ Result<std::optional<LayoutHint>> Session::drop_hint(std::string_view view_id, c
   std::vector<ElementId> visible;
   for (const auto& e : view->elements)
     if (!(*last)->row_tables.count(e.id)) visible.push_back(e.id);
-  return hint_for_drop(**last, id, dropped, drop_candidates(model_, visible, view->ports), freeform);
+  // The nodes the layout lays out beside it may share its layer: those of the layout graph with the
+  // same parent (an element or a group) and the same lanes, and neither a lane nor a box drawn
+  // round its members, which no layer holds. The graph is the layout's own, so its siblings are
+  // the engines'. It is built with the default measure, which does not know a library's lanes or
+  // tables: the lanes are read from the drawn geometry instead, rows have no layer (above), and a
+  // group of either sort is no mate. Radial and force layouts have no layers.
+  std::optional<DropLayer> layer;
+  const std::string& algorithm = view->view.layout.algorithm;
+  // The same for every pointer move of one drag: worked out once, until the text or a layout changes.
+  if (!freeform && algorithm != "radial" && algorithm != "force") {
+    if (!drop_layer_ || drop_layer_->view != view_id || drop_layer_->id != id)
+      drop_layer_ = DropLayerCache{std::string(view_id), id, layer_of(*view, **last, id)};
+    layer = drop_layer_->layer;
+  }
+  return hint_for_drop(**last, id, dropped, drop_candidates(model_, visible, view->ports), freeform, layer);
 }
 
 Result<std::string> Session::export_svg(std::string_view view_id) {
@@ -1310,9 +1520,17 @@ Result<std::optional<dsl::SourceUpdate>> Session::drop(std::string_view view_id,
   auto hint = drop_hint(view_id, id, dropped, freeform);
   if (!hint) return hint.error();
   if (!*hint) return std::optional<dsl::SourceUpdate>{};
-  Result<Operation> op = std::holds_alternative<OrderHint>(**hint) ? order_operation(model_, view_id, std::move(**hint))
-                                                                    : place_operation(model_, view_id, id, std::move(**hint));
+  // A lifeline's `order` lists every lifeline and is the view's one `order`; an `order` along a
+  // layer goes in as place_operation says.
+  const auto drawn = last_.find(view_id);
+  const bool lifeline =
+      drawn != last_.end() && drawn->second.sequence && std::holds_alternative<OrderHint>(**hint);
+  Result<Operation> op = lifeline ? order_operation(model_, view_id, std::move(**hint))
+                                  : place_operation(model_, view_id, id, std::move(**hint));
   if (!op) return op.error();
+  // An `order` the text already says (one the layout did not follow) changes nothing.
+  if (const auto* batch = std::get_if<op::Batch>(&*op); batch && batch->operations.empty())
+    return std::optional<dsl::SourceUpdate>{};
   auto update = apply(*op);
   if (!update) return update.error();
   return std::optional<dsl::SourceUpdate>{std::move(*update)};

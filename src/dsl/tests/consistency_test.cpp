@@ -835,6 +835,43 @@ TEST(RouteByName, ACanvasDragKeepsTheNamesAsWritten) {
   EXPECT_NE(r.source.find("  route web -> db via 1, 2\n"), std::string::npos) << r.source;
 }
 
+namespace {
+
+const char* const kLists = R"(model {
+  shop = system "Shop" {
+    web = container
+    api = container
+    db = database
+  }
+}
+view v of shop {
+  order web api db  // the row
+  align web api vertically
+  order web /* first */ db
+  align web db
+}
+)";
+
+std::string replaced(std::size_t index, LayoutHint hint) {
+  ParseResult parsed = parse(kLists);
+  return test::ok(update_source(kLists, op::ReplaceHint{"v", index, std::move(hint)}, &parsed)).source;
+}
+
+}  // namespace
+
+TEST(HintLists, ARewrittenOrderOrAlignKeepsItsNamesAsWritten) {
+  // Reordered, the comment after it kept; a name it did not have printed in full.
+  EXPECT_TRUE(test::contains(replaced(0, OrderHint{{"shop.db", "shop.web", "shop.api"}}),
+                             "  order db web api  // the row\n"));
+  EXPECT_TRUE(test::contains(replaced(0, OrderHint{{"shop.web", "shop.api"}}), "  order web api  // the row\n"));
+  // An align keeps its axis word, and with none written, writes none.
+  EXPECT_TRUE(test::contains(replaced(1, AlignHint{{"shop.api", "shop.web"}, Axis::Vertical}),
+                             "  align api web vertically\n"));
+  EXPECT_TRUE(test::contains(replaced(3, AlignHint{{"shop.db", "shop.web"}, Axis::Horizontal}), "  align db web\n"));
+  // A comment among the names: printed afresh.
+  EXPECT_TRUE(test::contains(replaced(2, OrderHint{{"shop.db", "shop.web"}}), "  order shop.db shop.web\n"));
+}
+
 TEST(RouteByName, ACanvasDragOnAnUnnamedLineAmongOthersNamesIt) {
   ParseResult parsed = parse(kRoutes);
   RouteHint added{"shop.web->shop.api", {{5, 6}}, std::nullopt, std::nullopt};

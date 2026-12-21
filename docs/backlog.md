@@ -42,7 +42,6 @@ off this list; the history of done work is in the git log and the pull requests.
 
 ## Canvas editing
 
-- [ ] **`order` hints from drags**. Today drags write only `pin` and `align`.
 - [ ] **Real-time collaboration** on the operation log (planned for later).
 
 ## Layout

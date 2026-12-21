@@ -156,8 +156,6 @@ class Inspector {
   /// The predefined styles' swatches, in rows, and what they show.
   winrt::Microsoft::UI::Xaml::Controls::StackPanel swatch_rows_;
   std::vector<dd::editor::StyleSwatch> swatches_;
-  /// Expires with the inspector, so a click handled later does not reach it.
-  std::shared_ptr<char> alive_ = std::make_shared<char>();
   Panel<dd::host::ElementFields> element_;
   Panel<dd::host::RelationshipFields> relationship_;
   bool filling_ = false;
@@ -173,7 +171,8 @@ class Inspector {
   /// (pending_pickers_).
   bool picking_ = false;
   std::optional<std::pair<std::vector<dd::host::FactPicker>, std::string>> pending_pickers_;
-  /// Expires with the inspector, so a rebuild queued for later does nothing after it.
+  /// Expires with the inspector, so a swatch click or a fact-picker rebuild queued for later
+  /// does nothing once the inspector is gone.
   std::shared_ptr<char> alive_ = std::make_shared<char>();
 };
 

@@ -1108,6 +1108,53 @@ std::string replacement_hint(std::string_view src, Span span, const LayoutHint& 
            std::string(src.substr(route_ref->to, span.to - route_ref->to));
   std::string text = print_hint(after, model);
   std::string_view written = src.substr(span.from, span.to - span.from);
+  // An `order` or an `align` rewritten (a drag reordered or took out one of its elements) keeps each
+  // name it already had as written (`web` in a scoped view, not `shop.web`), and an `align` its axis
+  // word; a name it did not have is printed.
+  auto names_of = [](const LayoutHint& h) -> const std::vector<ElementId>* {
+    if (const auto* o = std::get_if<OrderHint>(&h)) return &o->elements;
+    if (const auto* a = std::get_if<AlignHint>(&h)) return &a->elements;
+    return nullptr;
+  };
+  const auto* names_before = names_of(before);
+  const auto* names_after = names_of(after);
+  const bool same_list = names_before && names_after && before.index() == after.index() &&
+                         (!std::holds_alternative<AlignHint>(before) ||
+                          std::get<AlignHint>(before).axis == std::get<AlignHint>(after).axis);
+  if (same_list) {
+    const std::size_t keyword = written.find_first_of(" \t");
+    if (keyword == std::string_view::npos) return text;
+    // The words after the keyword, each with where it ends, up to a comment or the line's end.
+    std::vector<std::pair<std::string_view, std::size_t>> words;
+    for (std::size_t i = keyword; i < written.size();) {
+      i = written.find_first_not_of(" \t", i);
+      if (i == std::string_view::npos || written[i] == '/' || written[i] == '\n') break;
+      const std::size_t end = std::min(written.find_first_of(" \t\n", i), written.size());
+      words.emplace_back(written.substr(i, end - i), end);
+      i = end;
+    }
+    if (std::holds_alternative<AlignHint>(before) && !words.empty() &&
+        (words.back().first == "horizontally" || words.back().first == "vertically"))
+      words.pop_back();
+    // A name written with blanks round its dot or colon is not one word: printed afresh.
+    auto split = [](std::string_view w) {
+      return w.front() == '.' || w.back() == '.' || w.front() == ':' || w.back() == ':';
+    };
+    if (words.empty() || words.size() != names_before->size() ||
+        std::ranges::any_of(words, [&](const auto& w) { return split(w.first); }))
+      return text;
+    std::string out(written.substr(0, keyword));
+    for (const auto& id : *names_after) {
+      auto at = std::ranges::find(*names_before, id);
+      out += ' ';
+      if (at != names_before->end())
+        out += words[static_cast<std::size_t>(at - names_before->begin())].first;
+      else
+        out += id;
+    }
+    out += written.substr(words.back().second);
+    return out;
+  }
   // The element a `pin … at`, `size` or `rotate` is about, and its keyword.
   auto subject = [](const LayoutHint& h) -> std::optional<std::pair<std::string_view, std::string_view>> {
     if (const auto* p = std::get_if<PinAtHint>(&h)) return std::pair{std::string_view("pin"), std::string_view(p->element)};

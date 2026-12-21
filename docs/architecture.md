@@ -134,7 +134,7 @@ canvas gesture ──► Operation ──► update_source(text, op) ──► t
 ```
 
 The editor module of the C++ core (`src/editor/src`) turns gestures into operations:
-`hint_for_drop` (align or pin from a drop position), `place_operation` (replace the hints that
+`hint_for_drop` (order, align or pin from a drop position), `place_operation` (replace the hints that
 placed a node), `connect_operation`, `create_operation`, `delete_operation`. `update_source`
 (`dd::dsl`) applies the operation to the text as a minimal patch, keeping comments and
 formatting, and falls back to a reprint only when a patch cannot express the change (see

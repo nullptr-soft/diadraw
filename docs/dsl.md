@@ -1982,6 +1982,11 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
    refused, as a rename is, rather than printing the whole file (see
    [the guide](guide/moving.md#moving-a-box-into-a-container)).
 3. **Geometric edits become hints, not coordinates.** A drag writes `pin`, `align` or `order`.
+   A drag along a box's own layer writes `order` with the boxes it passed and the one it now lies
+   beside; it keeps the pins along the flow and the alignments along the layer, takes the box out
+   of the other `order` lines and of an `align` across the layer, and goes into the last `order`
+   that named the box when that line has room for it there (see
+   [the guide](guide/moving.md#placing-by-the-neighbours)).
    A note, text or legend, or a box placed at a point, is the exception: it is placed after the layout,
    so a drag pins it with its own `at X, Y` (see [Notes and decorations](#notes-and-decorations)).
 4. **Freeform items still live in text.** Notes, text, boxes and legends are view-level items

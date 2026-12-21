@@ -47,10 +47,31 @@ inline constexpr double kAlignTolerance = 14;
 /// True when the hint positions `id` itself (so a new drag of `id` replaces it).
 bool hint_places(const LayoutHint& hint, std::string_view id);
 
-/// Layout intent for a drop: alignment when the node lines up with another one, otherwise a pin
+/// The layer a dropped node can be reordered in (see `order_for_drop`).
+struct DropLayer {
+  /// The view's flow: its layers run across it.
+  Direction direction = Direction::Down;
+  /// The elements that can share the node's layer: the others drawn in its container.
+  std::vector<ElementId> mates;
+  /// Whether all of `mates` are in the node's layer wherever the drop is along the flow (a
+  /// sequence view's lifelines), rather than those drawn level with where the node was.
+  bool one_layer = false;
+};
+
+/// An `order` for a node dropped among the others of its layer at another place than it had: the
+/// node with the mates it passed and the one it now lies beside across the flow (`order b c a d`
+/// for `a` of `a b c d` dropped between `c` and `d`; `order a d b c` for `d` dropped between `a`
+/// and `b`). Nothing when the drop leaves its layer (its centre outside the band it had along the
+/// flow), when it has no mates, or when it keeps its place among them.
+std::optional<OrderHint> order_for_drop(const Geometry& geometry, const ElementId& id, const Box& dropped,
+                                        const DropLayer& layer);
+
+/// Layout intent for a drop: with `layer`, an `order` when the node moves to another place in its
+/// layer (order_for_drop); otherwise alignment when the node lines up with another one, else a pin
 /// beside its nearest neighbour on the side it was dropped; with `freeform`, a pin at the spot.
 std::optional<LayoutHint> hint_for_drop(const Geometry& geometry, const ElementId& id, const Box& dropped,
-                                        const std::vector<ElementId>& candidates, bool freeform = false);
+                                        const std::vector<ElementId>& candidates, bool freeform = false,
+                                        const std::optional<DropLayer>& layer = std::nullopt);
 
 /// An adornment (an element anchored on its parent, see `anchor_of`) moved so its box's corner is
 /// at `to`, in a fixed view that `geometry` draws.
@@ -66,6 +87,16 @@ AdornmentMove adornment_move(const Model& model, const Geometry& geometry, const
 /// Replaces the hints that place `id` in a view with `hint`, as one undoable batch. When the last of
 /// them is the same sort of hint (a `pin … at` moved or resized), it is rewritten where it stands;
 /// otherwise `hint` is appended. A `pin … at` without a size keeps the size of the one it replaces.
+/// An `order` (order_for_drop's) moves `id` along its layer, so of what places it, the pins along
+/// the flow and the `align`s along the layer stay (`pin c below a`, `align c d horizontally` in a
+/// downward flow); a pin `at` or across the flow goes, and another `align` loses `id`. The new
+/// `order` also takes `id` out of the `order`s that named it, which said where it was. A list left
+/// with fewer than two names goes. When the last `order` that named `id` already has its new
+/// neighbours next to each other, or the one before last or the one after first, `id` goes into it
+/// there instead of a new line, with the other neighbour beside it when that line does not name
+/// it, as long as the line then orders all of the new one: `order a b c d` with `c` dropped
+/// between `a` and `b` (`order a c b`) reads `order a c b d`, and `order a c b` with `c` dropped
+/// after `b`, before `d` (`order b c d`), reads `order a b c d`.
 Result<Operation> place_operation(const Model& model, std::string_view view_id, const ElementId& id, LayoutHint hint);
 /// Sets a view's `order` to `order` (an OrderHint), as one undoable batch: its first `order` line
 /// is rewritten where it stands and any others are removed; without one, it is appended. A
@@ -592,6 +623,15 @@ class Session {
   Model model_;
   Measure measure_;
   std::map<std::string, Geometry, std::less<>> last_;
+  /// The layer `drop_hint` reorders a dragged element in (layer_of), kept for the moves of one drag:
+  /// reset whenever the model or a view's last layout changes.
+  struct DropLayerCache {
+    std::string view;
+    ElementId id;
+    std::optional<DropLayer> layer;
+  };
+  std::optional<DropLayerCache> drop_layer_;
+  std::optional<DropLayer> layer_of(const ResolvedView& view, const Geometry& last, const ElementId& id) const;
 };
 
 }  // namespace dd::editor
