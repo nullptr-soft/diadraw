@@ -332,6 +332,126 @@ TEST(FormatWrap, TextWithMistakes) {
       << wrap(error, Wrap::Always);
 }
 
+// ── Grouping ─────────────────────────────────────────────────────────────────────────────────
+
+std::string grouped(std::string_view text, Wrap mode = Wrap::Never) {
+  FormatOptions options;
+  options.wrap = mode;
+  options.group = true;
+  return format_source(text, options);
+}
+
+std::vector<std::string> sorted_tokens(const std::string& text) {
+  std::vector<std::string> out = tokens(text);
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+/// Grouping keeps the tokens (in another order), the model and the diagnostics, and a second run
+/// changes nothing.
+void expect_group_safe(const std::string& text, Wrap mode = Wrap::Never) {
+  const std::string formatted = grouped(text, mode);
+  auto before = dd::dsl::parse(text), after = dd::dsl::parse(formatted);
+  EXPECT_EQ(dd::dsl::print(after.model), dd::dsl::print(before.model)) << text << "\n---\n" << formatted;
+  EXPECT_EQ(after.diagnostics.size(), before.diagnostics.size()) << text << "\n---\n" << formatted;
+  EXPECT_EQ(sorted_tokens(formatted), sorted_tokens(text)) << text;
+  EXPECT_EQ(grouped(formatted, mode), formatted) << "not idempotent:\n" << formatted;
+}
+
+TEST(FormatGroup, ElementsThenLinesThenScenarios) {
+  const std::string text =
+      "model {\n  a = process \"A\"\n  a -> b \"calls\"\n  b = process \"B\"\n"
+      "  login = scenario \"Log in\" {\n    a -> b \"hi\"\n  }\n  c = process\n  b -> c\n}\n";
+  EXPECT_EQ(grouped(text),
+            "model {\n  a = process \"A\"\n  b = process \"B\"\n  c = process\n\n  a -> b \"calls\"\n  b -> c\n\n"
+            "  login = scenario \"Log in\" {\n    a -> b \"hi\"\n  }\n}\n");
+  expect_group_safe(text);
+  // Off, nothing moves.
+  EXPECT_EQ(fmt(text), text);
+}
+
+TEST(FormatGroup, GroupedTextKeepsItsBlankLines) {
+  const std::string text =
+      "model {\n  push = start\n\n  group \"Build\" {\n    install = process\n  }\n\n  done = end\n\n"
+      "  push -> install\n  install -> done\n}\n";
+  EXPECT_EQ(grouped(text), text);
+  // A body already in order still gets the blank line between two groups.
+  EXPECT_EQ(grouped("model {\n  a = process\n  a -> b\n}\n"), "model {\n  a = process\n\n  a -> b\n}\n");
+  // Blank lines inside a group stay; one goes between two groups whatever the source had.
+  EXPECT_EQ(grouped("model {\n  a = process\n\n  b = process\n  a -> b\n  c = process\n}\n"),
+            "model {\n  a = process\n\n  b = process\n  c = process\n\n  a -> b\n}\n");
+}
+
+TEST(FormatGroup, CommentsMoveWithTheirStatement) {
+  const std::string text =
+      "model { // the shop\n  // who buys\n  a = person \"A\" // trailing\n\n  // the main flow\n"
+      "  a -> b\n  /* the shop */\n  b = system \"B\"\n  // the end\n}\n";
+  EXPECT_EQ(grouped(text),
+            "model { // the shop\n  // who buys\n  a = person \"A\" // trailing\n  /* the shop */\n"
+            "  b = system \"B\"\n\n  // the main flow\n  a -> b\n  // the end\n}\n");
+  expect_group_safe(text);
+}
+
+TEST(FormatGroup, NestedBodies) {
+  const std::string text =
+      "model {\n  s = system {\n    w = container\n    w -> d\n    d = container\n  }\n  u = person\n  u -> s.w\n"
+      "  x = system {\n    p = container\n  }\n}\n";
+  EXPECT_EQ(grouped(text),
+            "model {\n  s = system {\n    w = container\n    d = container\n\n    w -> d\n  }\n  u = person\n"
+            "  x = system {\n    p = container\n  }\n\n  u -> s.w\n}\n");
+  expect_group_safe(text);
+}
+
+TEST(FormatGroup, ALineStaysBeforeABodyWithLines) {
+  // The model lists lines in the order written, nested ones too: `u -> s` cannot move past `s`,
+  // whose body has a line, so that body stays in its order, and the nested one is grouped.
+  const std::string text =
+      "model {\n  u = person\n  u -> s\n  s = system {\n    w -> d\n    w = container\n    d = container\n  }\n}\n";
+  EXPECT_EQ(grouped(text), "model {\n  u = person\n  u -> s\n  s = system {\n    w = container\n    d = container\n\n"
+                           "    w -> d\n  }\n}\n");
+  expect_group_safe(text);
+  // An element whose body has no lines is passed.
+  expect_group_safe("model {\n  u -> s\n  s = system {\n    w = container\n  }\n  t = system {\n    v -> w\n  }\n}\n");
+}
+
+TEST(FormatGroup, BlockStringsAndCrLf) {
+  const std::string text =
+      "model {\r\n  a -> b\r\n  b = process \"B\" description \"\"\"\r\n      two\r\n        lines\r\n      \"\"\"\r\n}\r\n";
+  EXPECT_EQ(grouped(text), "model {\r\n  b = process \"B\" description \"\"\"\r\n      two\r\n        lines\r\n"
+                           "      \"\"\"\r\n\r\n  a -> b\r\n}\r\n");
+  expect_group_safe(text);
+}
+
+TEST(FormatGroup, WithWrap) {
+  const std::string text = "model {\n  a -> b tag \"x\" tag \"y\"\n  b = process \"B\" tag \"x\" tag \"y\"\n}\n";
+  EXPECT_EQ(grouped(text, Wrap::Always),
+            "model {\n  b = process \"B\"\n      tag \"x\"\n      tag \"y\"\n\n  a -> b\n    tag \"x\"\n    tag \"y\"\n}\n");
+  expect_group_safe(text, Wrap::Always);
+}
+
+TEST(FormatGroup, BodiesItCannotReadStayInOrder) {
+  // A statement after another on one line, text that does not parse, an unclosed body: that body
+  // keeps its order, and the others are still grouped.
+  for (const std::string body : {"  a -> b\n  b = process c = process\n", "  a -> b\n  b = process = =\n",
+                                 "  a -> b\n  b = process\n  ]\n"}) {
+    const std::string text = "model {\n" + body + "}\nmodel {\n  x -> y\n  y = process\n}\n";
+    const std::string out = grouped(text);
+    EXPECT_EQ(out.substr(0, out.find("}\nmodel")), fmt(text).substr(0, fmt(text).find("}\nmodel"))) << out;
+    EXPECT_NE(out.find("model {\n  y = process\n\n  x -> y\n}\n"), std::string::npos) << out;
+    EXPECT_EQ(sorted_tokens(out), sorted_tokens(text));
+  }
+  // A `}` on the last statement's line would follow another statement: the body stays.
+  const std::string closed_on_line = "model {\n  a -> b /* spans\n  two */\n  b = process }\n";
+  EXPECT_EQ(grouped(closed_on_line), fmt(closed_on_line));
+  const std::string sorted_closed_on_line = "model {\n  b = process\n  a -> b }\n";
+  EXPECT_EQ(grouped(sorted_closed_on_line), fmt(sorted_closed_on_line));
+  const std::string unclosed = "model {\n  a -> b\n  b = process\n";
+  EXPECT_EQ(grouped(unclosed), fmt(unclosed));
+  // A view's statements are not grouped.
+  const std::string view = "view v {\n  include *\n  layout layered\n  exclude a\n}\n";
+  EXPECT_EQ(grouped(view), view);
+}
+
 // ── The sample documents ─────────────────────────────────────────────────────────────────────
 
 std::vector<std::string> corpus() {
@@ -370,6 +490,10 @@ TEST(Format, SampleDocumentsKeepTheirMeaning) {
     // when no statement is too long.
     EXPECT_EQ(fmt(canonical), canonical);
     EXPECT_EQ(wrap(canonical, Wrap::Long, dd::dsl::kMaxMaxWidth), canonical);
+    expect_group_safe(text);
+    expect_group_safe(text, Wrap::Always);
+    // print() writes a body's elements before its lines and scenarios.
+    EXPECT_EQ(grouped(canonical), canonical);
   }
 }
 

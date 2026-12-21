@@ -39,7 +39,12 @@ files to keep reading.
 - **The editors write rules.** The inspector's Shape and Style fields edit the element's own
   block (the one whose selector is its id and nothing else), creating it on the first change and
   removing it when both are cleared; the Shared styles field no longer lists it. A line's Style
-  field does the same for a named line and refuses a style on an unnamed one. A new element from
+  field does the same for a named line. A line with no name is named first, as `print` names a
+  line a route needs (see "One of parallel lines is named, not numbered"): a style block is a
+  reference to the line too. Naming it in the same edit saves the step a refusal asked for
+  (principle 7); the name is a small change, written once, to the line being edited, and made from
+  the user's own label words before its ends. A Name typed with the style is used as typed, and
+  refused if it is not a name. A new element from
   the palette with a library shape is an element and its block, in one undoable edit.
 - **Renaming or deleting an item takes its block along**, in the model operation (so undo brings
   the block back where it was) and in the text patch. A block whose name is a kind in use stays.

@@ -44,6 +44,8 @@ export const GRID_SIZE_ID = 'grid-size';
 export const INDENT_SIZE_ID = 'indent-size';
 /** The Wrap Properties picker. */
 export const WRAP_PROPERTIES_ID = 'wrap-properties';
+/** The Group Statements switch. */
+export const GROUP_STATEMENTS_ID = 'group-statements';
 /** The picker of view commands: new, rename and remove view. */
 export const VIEW_ACTIONS_ID = 'view-actions';
 
@@ -60,9 +62,15 @@ export const styleId = (key: string): string => `style.${spelled(key)}`;
 export const addId = (key: string): string => `add.${key}`;
 /** An element or line on the canvas, by its id: item.shop.db, item.user->shop. */
 export const itemId = (key: string): string => `item.${key}`;
+/** A group block drawn on the canvas, by its id: group.Backend, group.shop/Inner. */
+export const groupId = (key: string): string => `group.${key}`;
+/** A note, text, box or legend drawn on the canvas, by its index in the view: decoration.0. */
+export const decorationId = (key: string): string => `decoration.${key}`;
 /** A resize corner of the selected element, from 0 at the top left clockwise: corner.2 is the bottom right. */
 export const cornerId = (key: string): string => `corner.${key}`;
 /** A command's button or menu item, by the command: action.undo, action.format. */
 export const actionId = (key: string): string => `action.${key}`;
 /** A menu of the web app's menu bar, by its name: tab.file, tab.view. */
 export const tabId = (key: string): string => `tab.${key}`;
+/** A predefined style's swatch in the properties panel, by the tag it gives: look.blue, look.external. */
+export const lookId = (key: string): string => `look.${key}`;

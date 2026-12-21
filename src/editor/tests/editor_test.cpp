@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -77,6 +79,119 @@ TEST(HintForDrop, PinsAtCoordinatesInFreeformMode) {
             (LayoutHint{PinAtHint{"a", 12, 31, std::nullopt, std::nullopt}}));
 }
 
+namespace {
+
+// A row of three across a downward flow, and `d` in the row below.
+Geometry row_geometry() {
+  Geometry g;
+  g.nodes.set("a", box(0, 0));
+  g.nodes.set("b", box(200, 0));
+  g.nodes.set("c", box(400, 0));
+  g.nodes.set("d", box(200, 150));
+  return g;
+}
+
+const DropLayer kRow{Direction::Down, {"a", "b", "c", "d"}, false};
+
+}  // namespace
+
+TEST(HintForDrop, OrdersANodeDroppedElsewhereInItsLayer) {
+  auto g = row_geometry();
+  // Between `a` and `b`, a little off its row but still in its band.
+  EXPECT_EQ(order_for_drop(g, "c", box(90, 20), kRow), (OrderHint{{"a", "c", "b"}}));
+  // Past either end, past two: with the ones it passed.
+  EXPECT_EQ(order_for_drop(g, "a", box(500, 0), kRow), (OrderHint{{"b", "c", "a"}}));
+  EXPECT_EQ(order_for_drop(g, "c", box(-80, 0), kRow), (OrderHint{{"c", "a", "b"}}));
+  EXPECT_EQ(order_for_drop(g, "a", box(260, 0), kRow), (OrderHint{{"b", "a", "c"}}));
+  // Its own place, out of its band, or no mates: nothing.
+  EXPECT_EQ(order_for_drop(g, "b", box(250, 0), kRow), std::nullopt);
+  EXPECT_EQ(order_for_drop(g, "c", box(90, 120), kRow), std::nullopt);
+  EXPECT_EQ(order_for_drop(g, "d", box(500, 150), kRow), std::nullopt);
+  EXPECT_EQ(order_for_drop(g, "c", box(90, 0), DropLayer{Direction::Down, {"c"}, false}), std::nullopt);
+  EXPECT_EQ(order_for_drop(g, "c", Box{std::numeric_limits<double>::quiet_NaN(), 0, 100, 50}, kRow), std::nullopt);
+  // With a sideways flow the layers are columns: `d` goes above `b`.
+  EXPECT_EQ(order_for_drop(g, "d", box(200, -60), DropLayer{Direction::Right, {"a", "b", "c", "d"}, false}),
+            (OrderHint{{"d", "b"}}));
+  // One layer whatever the drop's place along the flow (a sequence view's lifelines).
+  EXPECT_EQ(order_for_drop(g, "a", box(300, 400), DropLayer{Direction::Down, {"a", "b", "c"}, true}),
+            (OrderHint{{"b", "a", "c"}}));
+}
+
+TEST(HintForDrop, OrdersBeforeAligning) {
+  auto g = row_geometry();
+  EXPECT_EQ(hint_for_drop(g, "c", box(90, 0), {"a", "b", "c", "d"}, false, kRow),
+            (LayoutHint{OrderHint{{"a", "c", "b"}}}));
+  // Without a layer, or at its own place in it, the drop lines up with its row as before.
+  EXPECT_EQ(hint_for_drop(g, "c", box(90, 0), {"a", "b", "c", "d"}),
+            (LayoutHint{AlignHint{{"a", "c"}, Axis::Horizontal}}));
+  EXPECT_EQ(hint_for_drop(g, "c", box(500, 0), {"a", "b", "c", "d"}, false, kRow),
+            (LayoutHint{AlignHint{{"b", "c"}, Axis::Horizontal}}));
+  // Out of its layer, a pin as before.
+  EXPECT_EQ(hint_for_drop(g, "c", box(60, 90), {"a", "b", "c", "d"}, false, kRow),
+            (LayoutHint{PinHint{"c", Placement::Below, "a"}}));
+}
+
+namespace {
+
+Model order_model(std::vector<LayoutHint> hints) {
+  Model m;
+  for (const char* id : {"a", "b", "c", "d", "x", "y"}) m.elements.set(id, make_element(id, "process"));
+  View v = make_view("v");
+  v.hints = std::move(hints);
+  m.views.set("v", v);
+  return m;
+}
+
+std::vector<LayoutHint> placed(const Model& m, const ElementId& id, OrderHint order) {
+  auto op = dd::test::ok(place_operation(m, "v", id, LayoutHint{std::move(order)}));
+  return dd::test::apply_ok(m, op).model.views.find("v")->hints;
+}
+
+}  // namespace
+
+TEST(Gestures, AnOrderGoesIntoTheOrderThatNamedTheElement) {
+  // Between neighbours the line orders next to each other.
+  EXPECT_EQ(placed(order_model({OrderHint{{"a", "b", "c", "d"}}}), "c", OrderHint{{"a", "c", "b"}}),
+            (std::vector<LayoutHint>{OrderHint{{"a", "c", "b", "d"}}}));
+  // After its last, the next neighbour with it; before its first, the one before with it.
+  EXPECT_EQ(placed(order_model({OrderHint{{"a", "c", "b"}}}), "c", OrderHint{{"b", "c", "d"}}),
+            (std::vector<LayoutHint>{OrderHint{{"a", "b", "c", "d"}}}));
+  EXPECT_EQ(placed(order_model({OrderHint{{"a", "c", "b"}}}), "c", OrderHint{{"d", "c", "a"}}),
+            (std::vector<LayoutHint>{OrderHint{{"d", "c", "a", "b"}}}));
+  EXPECT_EQ(placed(order_model({OrderHint{{"a", "c", "b"}}}), "c", OrderHint{{"b", "c"}}),
+            (std::vector<LayoutHint>{OrderHint{{"a", "b", "c"}}}));
+  EXPECT_EQ(placed(order_model({OrderHint{{"c", "a"}}}), "c", OrderHint{{"c", "a"}}),
+            (std::vector<LayoutHint>{OrderHint{{"c", "a"}}}));
+  // Past two, into a line that orders them.
+  EXPECT_EQ(placed(order_model({OrderHint{{"a", "b", "c", "d"}}}), "a", OrderHint{{"b", "c", "a", "d"}}),
+            (std::vector<LayoutHint>{OrderHint{{"b", "c", "a", "d"}}}));
+}
+
+TEST(Gestures, AnOrderTakesTheElementOutOfTheOtherOrdersAndReplacesItsPins) {
+  // Neither neighbour fits the line that named it: it loses `c`, and the order is a line of its own.
+  // The pin along the (downward) flow still holds and stays; the pin across it and the `at` go.
+  EXPECT_EQ(placed(order_model({OrderHint{{"x", "c", "y"}}, PinHint{"c", Placement::Below, "a"},
+                                PinHint{"c", Placement::RightOf, "a"}, PinAtHint{"c", 1, 2, {}, {}}}),
+                   "c", OrderHint{{"a", "c", "b"}}),
+            (std::vector<LayoutHint>{OrderHint{{"x", "y"}}, PinHint{"c", Placement::Below, "a"},
+                                     OrderHint{{"a", "c", "b"}}}));
+  // One left with fewer than two names goes; an `order` that does not name it stays. An `align`
+  // along the row stays; one across it loses `c`.
+  EXPECT_EQ(placed(order_model({OrderHint{{"c", "x"}}, OrderHint{{"x", "y"}}, OrderHint{{"y", "c", "d"}},
+                                AlignHint{{"c", "d"}, Axis::Horizontal}, AlignHint{{"x", "c", "y"}, Axis::Vertical},
+                                AlignHint{{"c", "d"}, Axis::Vertical}}),
+                   "c", OrderHint{{"a", "c", "b"}}),
+            (std::vector<LayoutHint>{OrderHint{{"x", "y"}}, OrderHint{{"y", "d"}}, AlignHint{{"c", "d"}, Axis::Horizontal},
+                                     AlignHint{{"x", "y"}, Axis::Vertical}, OrderHint{{"a", "c", "b"}}}));
+  // A line that would not order the ones it passed takes nothing in: `order c a d` without `b`.
+  EXPECT_EQ(placed(order_model({OrderHint{{"c", "a", "d"}}}), "a", OrderHint{{"b", "c", "a", "d"}}),
+            (std::vector<LayoutHint>{OrderHint{{"c", "d"}}, OrderHint{{"b", "c", "a", "d"}}}));
+  // Only the last that names it takes it back in; the earlier ones lose it.
+  EXPECT_EQ(placed(order_model({OrderHint{{"x", "c", "y"}}, OrderHint{{"a", "c", "b"}}}), "c",
+                   OrderHint{{"b", "c", "d"}}),
+            (std::vector<LayoutHint>{OrderHint{{"x", "y"}}, OrderHint{{"a", "b", "c", "d"}}}));
+}
+
 TEST(Gestures, ReplaceTheHintsThatPlaceTheDraggedElement) {
   Model m = sample_model();
   auto op = dd::test::ok(place_operation(m, "v", "c", PinHint{"c", Placement::RightOf, "b"}));
@@ -128,6 +243,228 @@ TEST(Gestures, DeleteOutermostElementsAndOnlyRelationshipsThatSurviveThem) {
   ASSERT_TRUE(op.has_value());
   EXPECT_EQ(*op, (Operation{op::Batch{{op::RemoveRelationship{"b->c"}, op::RemoveElement{"s"}}}}));
   EXPECT_FALSE(delete_operation(m, {}).has_value());
+}
+
+TEST(Session, DeletingDecorationsRemovesTheirLinesBeforeTheElements) {
+  Session session(R"(model {
+  a = process "A"
+  b = process "B"
+}
+
+view v {
+  include *
+  note "On A" below a
+  text "Title"
+  // the key
+  legend below b
+}
+)");
+  // The note goes with `a` too: the decorations are removed first, the last one first, so each
+  // index still names its own.
+  Selection selection{{"a"}, {}};
+  selection.decorations = {0, 2, 0};
+  auto op = delete_operation(session.model(), selection, "v");
+  ASSERT_TRUE(op.has_value());
+  EXPECT_EQ(*op, (Operation{op::Batch{{op::RemoveDecoration{"v", 2}, op::RemoveDecoration{"v", 0},
+                                       op::RemoveElement{"a"}}}}));
+  // Without the view, or past its decorations, nothing is removed for them.
+  Selection decorations;
+  decorations.decorations = {1, 7};
+  EXPECT_FALSE(delete_operation(session.model(), decorations).has_value());
+  EXPECT_EQ(delete_operation(session.model(), decorations, "v"), (std::optional<Operation>{op::RemoveDecoration{"v", 1}}));
+  auto removed = dd::test::ok(session.remove(selection, "v"));
+  ASSERT_TRUE(removed.has_value());
+  EXPECT_TRUE(removed->minimal);
+  EXPECT_EQ(session.source(), R"(model {
+  b = process "B"
+}
+
+view v {
+  include *
+  text "Title"
+  // the key
+}
+)");
+}
+
+TEST(Session, MovingADecorationPinsItWhereItLands) {
+  Session session(R"(model {
+  a = process "A"
+  b = process "B"
+}
+
+view v {
+  include *
+  note memo "On A" below a // why
+  box "Both" around a b
+  note "Sized" at 10, 10 size 80, 40
+}
+)");
+  auto moved = dd::test::ok(session.move_decoration("v", 0, {120.4, -39.6}));
+  ASSERT_TRUE(moved.has_value());
+  EXPECT_TRUE(moved->minimal);
+  EXPECT_NE(session.source().find("  note memo \"On A\" at 120, -40 // why\n"), std::string::npos)
+      << session.source();
+  // Its size stays.
+  ASSERT_TRUE(dd::test::ok(session.move_decoration("v", 2, {20, 30})).has_value());
+  EXPECT_NE(session.source().find("  note \"Sized\" at 20, 30 size 80, 40\n"), std::string::npos) << session.source();
+  // A box around elements goes with them; a drop where it is changes nothing.
+  EXPECT_FALSE(dd::test::ok(session.move_decoration("v", 1, {0, 0})).has_value());
+  EXPECT_FALSE(dd::test::ok(session.move_decoration("v", 2, {20, 30})).has_value());
+  // A note with empty text moves too.
+  Session blank("model {\n  a = process\n}\n\nview v {\n  include *\n  note \"\" below a\n}\n");
+  ASSERT_TRUE(dd::test::ok(blank.move_decoration("v", 0, {40, 40})).has_value());
+  EXPECT_NE(blank.source().find("  note \"\" at 40, 40\n"), std::string::npos) << blank.source();
+  EXPECT_FALSE(session.move_decoration("v", 9, {0, 0}));
+  EXPECT_FALSE(session.move_decoration("v", 0, {std::nan(""), 0}));
+}
+
+TEST(Session, DeletingAGroupRemovesItsBlockWithWhatItDeclares) {
+  Session session(R"(model {
+  a = process "A"
+  group "Outer" {
+    b = process "B"
+    group "Inner" {
+      c = process "C"
+    }
+  }
+  a -> b
+}
+
+view v {
+  include *
+}
+)");
+  Selection selection;
+  selection.groups = {"Outer"};
+  auto op = delete_operation(session.model(), selection);
+  ASSERT_TRUE(op.has_value());
+  EXPECT_EQ(*op, (Operation{op::Batch{{op::RemoveElement{"b"}, op::RemoveElement{"c"}, op::RemoveGroup{"Outer/Inner"},
+                                      op::RemoveGroup{"Outer"}}}}));
+  auto removed = dd::test::ok(session.remove(selection));
+  ASSERT_TRUE(removed.has_value());
+  EXPECT_TRUE(removed->minimal);
+  EXPECT_EQ(session.source(), R"(model {
+  a = process "A"
+}
+
+view v {
+  include *
+}
+)");
+  EXPECT_TRUE(session.model().groups.empty());
+}
+
+TEST(Session, DeletingAGroupKeepsALineWrittenInIt) {
+  Session session(R"(model {
+  a = process "A"
+  d = process "D"
+  group "G" {
+    b = process "B"
+    a -> d
+  }
+}
+
+view v {
+  include *
+}
+)");
+  Selection selection;
+  selection.groups = {"G"};
+  auto removed = dd::test::ok(session.remove(selection));
+  ASSERT_TRUE(removed.has_value());
+  EXPECT_FALSE(session.model().elements.contains("b"));
+  EXPECT_TRUE(session.model().relationships.contains("a->d"));
+  EXPECT_TRUE(session.model().groups.empty());
+}
+
+TEST(Session, DeletingSiblingGroupsOfOneNameKeepsTheOneLeftOut) {
+  Session session(R"(model {
+  group "G" {
+    a = process "A"
+  }
+  group "G" {
+    b = process "B"
+  }
+  group "G" {
+  }
+}
+
+view v {
+  include *
+}
+)");
+  Selection selection;
+  selection.groups = {"G", "G#2"};
+  auto removed = dd::test::ok(session.remove(selection));
+  ASSERT_TRUE(removed.has_value());
+  EXPECT_TRUE(removed->minimal);
+  EXPECT_EQ(session.source(), R"(model {
+  group "G" {
+  }
+}
+
+view v {
+  include *
+}
+)");
+}
+
+TEST(Cost, DrawnGroupsTakeTimeInTheViewsSize) {
+  // Groups in groups, each with elements in elements: a scan of the elements per group would be
+  // quadratic.
+  auto source = [](int n) {
+    std::string model = "model {\n";
+    for (int i = 0; i < n; ++i) {
+      const std::string k = std::to_string(i);
+      model += "  group \"G" + k + "\" {\n    group \"H\" {\n      s" + k + " = system {\n        x = process\n      }\n";
+      model += "      t" + k + " = process\n    }\n  }\n";
+    }
+    return model + "}\n\nview v {\n  include *\n  layout fixed\n}\n";
+  };
+  auto seconds = [&](int n) {
+    Session session(source(n));
+    auto r = dd::test::ok(session.render("v"));
+    double best = 1e9;
+    for (int run = 0; run < 3; ++run) {
+      auto start = std::chrono::steady_clock::now();
+      auto groups = drawn_groups(r);
+      best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+      EXPECT_EQ(groups.size(), static_cast<std::size_t>(2 * n));
+    }
+    return best;
+  };
+  double small = seconds(100), large = seconds(400);
+  // Four times the groups: linear is about 4 times, quadratic about 16.
+  EXPECT_LT(large, 10 * small + 0.005) << small << " s for 100, " << large << " s for 400";
+}
+
+TEST(Session, DrawnGroupsListWhatADragOfThemMoves) {
+  Session session(R"(model {
+  a = process "A"
+  group "G" {
+    s = system "S" {
+      x = process "X"
+    }
+    group "H" {
+      y = process "Y"
+    }
+  }
+}
+
+view v {
+  include *
+}
+)");
+  auto r = dd::test::ok(session.render("v"));
+  auto groups = drawn_groups(r);
+  ASSERT_EQ(groups.size(), 2u);
+  EXPECT_EQ(groups[0].id, "G");
+  EXPECT_EQ(groups[0].name, "G");
+  EXPECT_EQ(groups[0].node, group_node_id("G"));
+  EXPECT_EQ(groups[0].members, (std::vector<ElementId>{"s", "s.x", "y"}));
+  EXPECT_EQ(groups[1].id, "G/H");
+  EXPECT_EQ(groups[1].members, (std::vector<ElementId>{"y"}));
 }
 
 TEST(Gestures, OfferOnlyLeafNodesAsDropReferences) {
@@ -193,6 +530,245 @@ TEST(Session, RendersViewsAndTurnsADropIntoAHint) {
   ASSERT_TRUE(update.has_value());
   EXPECT_TRUE(dd::test::contains(session.source(), "align b c horizontally"));
   EXPECT_FALSE(dd::test::contains(session.source(), "pin c below b"));
+}
+
+TEST(Session, ADropElsewhereInItsLayerWritesAnOrderTheLayoutFollows) {
+  Session session(
+      "model {\n  a = process \"A\"\n  b = process \"B\"\n  c = process \"C\"\n  d = process \"D\"\n"
+      "  a -> b\n  a -> c\n  a -> d\n}\n\nview v {\n  include *\n}\n");
+  auto rendered = dd::test::ok(session.render("v"));
+  std::vector<std::pair<double, ElementId>> row;
+  for (const char* id : {"b", "c", "d"}) row.emplace_back(rendered.geometry.nodes.find(id)->x, id);
+  std::sort(row.begin(), row.end());
+  const ElementId first = row.front().second, last = row.back().second;
+  const Box from = *rendered.geometry.nodes.find(last);
+  const Box before = *rendered.geometry.nodes.find(first);
+  const ElementId middle = row[1].second;
+  // The last of the row dropped before the first: it passed both.
+  auto update = dd::test::ok(session.drop("v", last, Box{before.x - 80, from.y + 5, from.width, from.height}));
+  ASSERT_TRUE(update.has_value());
+  EXPECT_TRUE(
+      dd::test::contains(session.source(), "  include *\n  order " + last + " " + first + " " + middle + "\n}"))
+      << session.source();
+  auto after = dd::test::ok(session.render("v"));
+  EXPECT_LT(after.geometry.nodes.find(last)->x, after.geometry.nodes.find(first)->x);
+  EXPECT_TRUE(after.geometry.ignored_hints.empty());
+}
+
+TEST(Session, ADraggedBoxsRowIsWorkedOutAgainAfterAnEdit) {
+  const std::string row = "model {\n  a = process \"A\"\n  b = process \"B\"\n  c = process \"C\"\n"
+                          "  a -> b\n  a -> c\n}\n\nview v {\n  include *\n}\n";
+  Session session(row);
+  const Box c = *dd::test::ok(session.render("v")).geometry.nodes.find("c");
+  // Before the edit, only `b` shares the row; after it, `d` too.
+  (void)dd::test::ok(session.drop_hint("v", "c", Box{c.x + 400, c.y, c.width, c.height}, false));
+  std::string more = row;
+  more.replace(more.find("}\n\nview"), 1, "  d = process \"D\"\n  a -> d\n}");
+  session.set_source(more);
+  auto g = dd::test::ok(session.render("v")).geometry;
+  const Box b = *g.nodes.find("b");
+  const Box d = *g.nodes.find("d");
+  const Box c2 = *g.nodes.find("c");
+  // To the far end from where it is: past `d` when `d` is on that side.
+  const bool rightmost = c2.x > b.x && c2.x > d.x;
+  const double to = rightmost ? std::min(b.x, d.x) - 400 : std::max(b.x, d.x) + 400;
+  auto hint = dd::test::ok(session.drop_hint("v", "c", Box{to, c2.y, c2.width, c2.height}, false));
+  ASSERT_TRUE(hint && std::holds_alternative<OrderHint>(*hint));
+  const auto& names = std::get<OrderHint>(*hint).elements;
+  EXPECT_EQ(rightmost ? names.front() : names.back(), "c");
+  if (rightmost || d.x > c2.x) EXPECT_NE(std::ranges::find(names, "d"), names.end()) << testing::PrintToString(names);
+}
+
+TEST(Session, ALifelineDroppedAmongTheOthersIsReordered) {
+  Session session(
+      "model {\n  a = person \"A\"\n  b = system \"B\"\n  c = system \"C\"\n"
+      "  pay = scenario {\n    a -> b \"pay\"\n    b -> c \"charge\"\n  }\n}\n\n"
+      "view s of pay {\n  layout sequence\n}\n");
+  auto rendered = dd::test::ok(session.render("s"));
+  const Box a = *rendered.geometry.nodes.find("a");
+  const Box c = *rendered.geometry.nodes.find("c");
+  // A plain drag, let go far below the heads: still a reorder, never a pin a sequence ignores.
+  auto update = dd::test::ok(session.drop("s", "c", Box{a.x - 60, c.y + 200, c.width, c.height}, true));
+  ASSERT_TRUE(update.has_value());
+  EXPECT_TRUE(dd::test::contains(session.source(), "  layout sequence\n  order c a b\n}")) << session.source();
+  auto after = dd::test::ok(session.render("s"));
+  EXPECT_LT(after.geometry.nodes.find("c")->x, after.geometry.nodes.find("a")->x);
+  // Dropped again between `a` and `b`, it goes into the same line.
+  const Box a2 = *after.geometry.nodes.find("a");
+  const Box b2 = *after.geometry.nodes.find("b");
+  const Box c2 = *after.geometry.nodes.find("c");
+  const double between = (a2.x + a2.width / 2 + b2.x + b2.width / 2) / 2;
+  ASSERT_TRUE(dd::test::ok(session.drop("s", "c", Box{between - c2.width / 2, c2.y, c2.width, c2.height}, true)));
+  EXPECT_TRUE(dd::test::contains(session.source(), "  layout sequence\n  order a c b\n}")) << session.source();
+  // At its own place, nothing is written.
+  const Box c3 = *dd::test::ok(session.render("s")).geometry.nodes.find("c");
+  EXPECT_FALSE(dd::test::ok(session.drop("s", "c", Box{c3.x + 5, c3.y + 300, c3.width, c3.height}, true)));
+}
+
+TEST(Session, ALifelineDroppedPastTwoOthersLandsThere) {
+  Session session(
+      "model {\n  a = person \"A\"\n  b = system \"B\"\n  c = system \"C\"\n"
+      "  pay = scenario {\n    a -> b \"pay\"\n    b -> c \"charge\"\n  }\n}\n\n"
+      "view s of pay {\n  layout sequence\n}\n");
+  auto rendered = dd::test::ok(session.render("s"));
+  const Box a = *rendered.geometry.nodes.find("a");
+  const Box c = *rendered.geometry.nodes.find("c");
+  ASSERT_TRUE(dd::test::ok(session.drop("s", "a", Box{c.x + 200, a.y, a.width, a.height}, true)));
+  EXPECT_TRUE(dd::test::contains(session.source(), "  layout sequence\n  order b c a\n}")) << session.source();
+  auto after = dd::test::ok(session.render("s")).geometry;
+  EXPECT_LT(after.nodes.find("b")->x, after.nodes.find("c")->x);
+  EXPECT_LT(after.nodes.find("c")->x, after.nodes.find("a")->x);
+}
+
+TEST(Session, AnOrderRewrittenKeepsTheNamesAsWritten) {
+  Session session(R"(model {
+  shop = system "Shop" {
+    web = container "Web"
+    api = container "API"
+    db = container "DB"
+  }
+}
+
+view inside of shop {
+  include *
+  order web api db  // the row
+}
+)");
+  auto op = dd::test::ok(place_operation(session.model(), "inside", "shop.db",
+                                         OrderHint{{"shop.web", "shop.db", "shop.api"}}));
+  ASSERT_TRUE(dd::test::ok(session.apply(op)).minimal);
+  EXPECT_TRUE(dd::test::contains(session.source(), "  order web db api  // the row\n")) << session.source();
+}
+
+TEST(Session, OnlyBoxesOfTheSameContainerAndLanesShareALayer) {
+  // `pack` is in another lane than `bill`, and the lanes themselves are no mates.
+  Session lanes(R"(kind partition = group { shape swimlane }
+model {
+  finance = partition "Finance"
+  logistics = partition "Logistics"
+  start = process "Start" in finance
+  bill = process "Bill" in finance
+  pack = process "Pack" in logistics
+  ship = process "Ship" in logistics
+  audit = process "Audit" in finance
+  start -> bill
+  start -> audit
+  start -> pack
+  pack -> ship
+}
+
+view v {
+  include *
+}
+)");
+  auto g = dd::test::ok(lanes.render("v")).geometry;
+  bool ordered = false;
+  for (const char* id : {"bill", "pack"}) {
+    const Box b = *g.nodes.find(id);
+    for (double dx : {-300.0, -150.0, 150.0, 300.0}) {
+      auto hint = dd::test::ok(lanes.drop_hint("v", id, Box{b.x + dx, b.y, b.width, b.height}, false));
+      if (const auto* order = hint ? std::get_if<OrderHint>(&*hint) : nullptr) {
+        ordered = true;
+        for (const auto& e : order->elements)
+          EXPECT_TRUE(e == id || (std::string(id) == "bill" ? e == "audit" : e == "ship")) << id << " " << e;
+      }
+    }
+  }
+  // Across its own lane's row, a box is ordered with the one beside it there.
+  for (const char* id : {"bill", "audit"}) {
+    const Box b = *g.nodes.find(id);
+    for (const char* other : {"bill", "audit"}) {
+      const Box o = *g.nodes.find(other);
+      if (std::string_view(other) == id) continue;
+      ASSERT_NEAR(o.y, b.y, 1) << "bill and audit share a row";
+      const double past = o.x > b.x ? o.x + o.width : o.x - b.width;
+      auto hint = dd::test::ok(lanes.drop_hint("v", id, Box{past, b.y, b.width, b.height}, false));
+      if (hint && std::holds_alternative<OrderHint>(*hint)) ordered = true;
+    }
+  }
+  EXPECT_TRUE(ordered) << "no drop in a lane wrote an order";
+  // A grouped box's mates are its group's: `c` dragged over `a` and `b` passes none of them.
+  Session grouped(R"(model {
+  group "Left" {
+    a = process "A"
+    b = process "B"
+  }
+  group "Right" {
+    c = process "C"
+    d = process "D"
+  }
+}
+
+view v {
+  include *
+}
+)");
+  auto gg = dd::test::ok(grouped.render("v")).geometry;
+  const Box c = *gg.nodes.find("c");
+  const Box a = *gg.nodes.find("a");
+  auto hint = dd::test::ok(grouped.drop_hint("v", "c", Box{a.x, c.y, c.width, c.height}, false));
+  if (const auto* order = hint ? std::get_if<OrderHint>(&*hint) : nullptr)
+    for (const auto& e : order->elements) EXPECT_TRUE(e == "c" || e == "d") << e;
+}
+
+TEST(Session, ABoxDrawnRoundItsMembersIsNoMate) {
+  // `team` is drawn round `a` and `b` (they are `in` it), and no layer holds it.
+  Session session(R"(model {
+  team = system "Team"
+  z = process "Z"
+  a = process "A" in team
+  b = process "B" in team
+  x = process "X"
+  y = process "Y"
+  z -> a
+  z -> b
+  z -> x
+  z -> y
+}
+
+view v {
+  include *
+}
+)");
+  auto g = dd::test::ok(session.render("v")).geometry;
+  bool ordered_with_member = false;
+  for (const char* id : {"a", "b", "x", "y"}) {
+    const Box b = *g.nodes.find(id);
+    for (double dx : {-480.0, -360.0, -240.0, -120.0, 120.0, 240.0, 360.0, 480.0}) {
+      auto hint = dd::test::ok(session.drop_hint("v", id, Box{b.x + dx, b.y, b.width, b.height}, false));
+      if (const auto* order = hint ? std::get_if<OrderHint>(&*hint) : nullptr) {
+        EXPECT_EQ(std::ranges::find(order->elements, "team"), order->elements.end()) << id << " " << dx;
+        // The members share the row with the others: a box drawn round them splits no layer.
+        const bool member = id[0] == 'a' || id[0] == 'b';
+        for (const auto& e : order->elements)
+          if (e != id && (e == "a" || e == "b") != member) ordered_with_member = true;
+      }
+    }
+  }
+  EXPECT_TRUE(ordered_with_member) << "no drop ordered a member with a box outside the group";
+  // Nor is it ordered itself.
+  const Box team = *g.nodes.find("team");
+  auto own = dd::test::ok(session.drop_hint("v", "team", Box{team.x + 300, team.y, team.width, team.height}, false));
+  EXPECT_FALSE(own && std::holds_alternative<OrderHint>(*own));
+}
+
+TEST(Session, AnAlignAcrossTheRowLosesTheBoxAndKeepsItsNames) {
+  Session session(R"(model {
+  shop = system "Shop" {
+    web = container "Web"
+    api = container "API"
+    db = container "DB"
+  }
+}
+
+view inside of shop {
+  include *
+  align web api db vertically
+}
+)");
+  auto op = dd::test::ok(place_operation(session.model(), "inside", "shop.db", OrderHint{{"shop.db", "shop.web"}}));
+  ASSERT_TRUE(dd::test::ok(session.apply(op)).minimal);
+  EXPECT_TRUE(dd::test::contains(session.source(), "  align web api vertically\n")) << session.source();
 }
 
 TEST(Session, ADropInADocumentWithoutViewsWritesTheView) {

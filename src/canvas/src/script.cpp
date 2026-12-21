@@ -118,6 +118,22 @@ bool ScriptRun::Run::perform() {
     if (p) click(*p, 1, {.toggle = true});
     return p.has_value();
   }
+  if (cmd == "select-decoration" && n > 1) {
+    // select-decoration <index>: clicks a note, text, box or legend of the view.
+    const auto index = whole(w[1]);
+    auto p = index && *index >= 0 ? shell_.decoration_point(static_cast<std::size_t>(*index)) : std::nullopt;
+    if (p) click(*p);
+    return p.has_value();
+  }
+  if (cmd == "drag-decoration" && n > 3) {
+    // drag-decoration <index> <dx> <dy>: in diagram units, from where it is pressed.
+    const auto index = whole(w[1]);
+    auto p = index && *index >= 0 ? shell_.decoration_point(static_cast<std::size_t>(*index)) : std::nullopt;
+    if (!p) return false;
+    auto to = moved(*p, 2);
+    if (to) drag(*p, *to);
+    return to.has_value();
+  }
   if (cmd == "resize" && n > 3) {
     // resize <id> <dx> <dy>: select it and drag its bottom-right corner, in diagram units.
     auto p = shell_.center_of(w[1]);
@@ -197,6 +213,8 @@ bool ScriptRun::Run::perform() {
     const editor::Selection selected = shell_.selection();
     for (const auto& id : selected.elements) log_ << " " << id;
     for (const auto& id : selected.relationships) log_ << " " << id;
+    for (const auto& id : selected.groups) log_ << " group:" << id;
+    for (std::size_t d : selected.decorations) log_ << " decoration:" << d;
     log_ << "\n";
     return true;
   }
@@ -214,6 +232,11 @@ bool ScriptRun::Run::perform() {
     std::string value = rest(2);
     for (std::size_t at = 0; (at = value.find("\\n", at)) != std::string::npos; ++at) value.replace(at, 2, "\n");
     return shell_.inspecting() ? shell_.set_inspector_field(w[1], value) : shell_.set_style_field(w[1], value);
+  }
+  if (cmd == "look" && n > 1) {
+    // look <tag…>: clicks the swatch of a predefined style in the properties panel, which gives
+    // the selection the tag, or takes it off when the selection has it.
+    return shell_.inspecting() && shell_.click_swatch(rest(1));
   }
   if (cmd == "enter" && n > 1) {
     // enter <field> <value…>: types into a field of the properties panel without committing it
@@ -294,6 +317,12 @@ bool ScriptRun::Run::perform() {
   if (cmd == "wrap" && n > 1) {
     // wrap <never|80|100|120|always>: chooses Wrap Properties for this run
     return shell_.set_wrap(w[1]);
+  }
+  if (cmd == "group-statements" && n > 1) {
+    // group-statements <true|false>: turns Group Statements on or off for this run
+    if (w[1] != "true" && w[1] != "false") return false;
+    shell_.set_group(w[1] == "true");
+    return true;
   }
   if (cmd == "format") {
     shell_.format_text();

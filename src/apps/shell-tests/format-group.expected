@@ -1,0 +1,22 @@
+ok   group-statements true
+ok   format
+FAIL group-statements maybe
+--- text
+model {
+  shop = system "Shop" {
+    web = container "Web"
+    db = database "Orders"
+
+    web -> db "reads"
+  }
+  customer = person "Customer"
+
+  // the main flow
+  customer -> shop "places order"
+}
+
+view main {
+  include *
+}
+--- status
+

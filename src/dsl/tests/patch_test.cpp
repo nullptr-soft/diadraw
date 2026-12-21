@@ -324,4 +324,123 @@ view all { include * }
   EXPECT_TRUE(r.model.views.contains("all"));
 }
 
+
+constexpr const char* kNotes = R"(model {
+  a = process "A"
+}
+
+view v {
+  include *
+  // the cache
+  note memo "Cached" below a { // warm
+    fill "#fee2e2"
+  }
+  text "Title"
+}
+)";
+
+TEST(UpdateSource, RemovesMovesAndAddsADecorationInPlace) {
+  auto removed = update(op::RemoveDecoration{"v", 1}, kNotes);
+  EXPECT_TRUE(removed.minimal);
+  EXPECT_EQ(removed.source, R"(model {
+  a = process "A"
+}
+
+view v {
+  include *
+  // the cache
+  note memo "Cached" below a { // warm
+    fill "#fee2e2"
+  }
+}
+)");
+  // Moved, its anchor is rewritten and its look stays as written, comment and all.
+  Decoration pinned{DecorationKind::Note, "memo", "Cached"};
+  pinned.at = Point2{120, -40};
+  pinned.style = Style{};
+  pinned.style->set("fill", "#fee2e2");
+  auto moved = update(op::ReplaceDecoration{"v", 0, pinned}, kNotes);
+  EXPECT_TRUE(moved.minimal);
+  EXPECT_EQ(moved.source, R"(model {
+  a = process "A"
+}
+
+view v {
+  include *
+  // the cache
+  note memo "Cached" at 120, -40 { // warm
+    fill "#fee2e2"
+  }
+  text "Title"
+}
+)");
+  // A new look is written whole.
+  Decoration plain{DecorationKind::Text, std::nullopt, "Title"};
+  plain.at = Point2{0, 0};
+  auto text = update(op::ReplaceDecoration{"v", 1, plain}, kNotes);
+  EXPECT_TRUE(text.minimal);
+  EXPECT_NE(text.source.find("\n  text \"Title\" at 0, 0\n}"), std::string::npos) << text.source;
+  // Added before another, on a line of its own; at the end, last in the view.
+  auto first = update(op::AddDecoration{"v", Decoration{DecorationKind::Legend}, 1}, kNotes);
+  EXPECT_TRUE(first.minimal);
+  EXPECT_NE(first.source.find("  }\n  legend\n  text \"Title\"\n}"), std::string::npos) << first.source;
+  auto last = update(op::AddDecoration{"v", Decoration{DecorationKind::Legend}, {}}, kNotes);
+  EXPECT_TRUE(last.minimal);
+  EXPECT_NE(last.source.find("  text \"Title\"\n  legend\n}"), std::string::npos) << last.source;
+}
+
+TEST(UpdateSource, RemovesSeveralDecorationsAgainstOneParse) {
+  auto removed = update(op::Batch{{op::RemoveDecoration{"v", 1}, op::RemoveDecoration{"v", 0}}}, kNotes);
+  EXPECT_TRUE(removed.minimal);
+  EXPECT_EQ(removed.source, "model {\n  a = process \"A\"\n}\n\nview v {\n  include *\n  // the cache\n}\n");
+}
+
+TEST(UpdateSource, ADecorationsAnchorThatStaysIsKeptAsWritten) {
+  const std::string source =
+      "model {\n  shop = system {\n    db = container\n  }\n}\n\nview v of shop {\n  include *\n"
+      "  note memo \"Old\" below db { fill \"#fee\" }\n  box \"B\" around db\n}\n";
+  Decoration note{DecorationKind::Note, "memo", "New", Placement::Below, "shop.db"};
+  note.style = Style{};
+  note.style->set("fill", "#fee");
+  auto text = update(op::ReplaceDecoration{"v", 0, note}, source);
+  EXPECT_TRUE(text.minimal);
+  EXPECT_NE(text.source.find("  note memo \"New\" below db { fill \"#fee\" }\n"), std::string::npos) << text.source;
+  // A new look is written after it.
+  note.style->set("fill", "#eef");
+  auto look = update(op::ReplaceDecoration{"v", 0, note}, source);
+  EXPECT_NE(look.source.find("  note memo \"New\" below db { fill \"#eef\" }\n"), std::string::npos) << look.source;
+  Decoration box{DecorationKind::Box, "frame", "B"};
+  box.around = {"shop.db"};
+  auto named = update(op::ReplaceDecoration{"v", 1, box}, source);
+  EXPECT_NE(named.source.find("  box frame \"B\" around db\n"), std::string::npos) << named.source;
+}
+
+TEST(UpdateSource, ADecorationAddedBeforeAnotherGoesAboveItsComments) {
+  auto added = update(op::AddDecoration{"v", Decoration{DecorationKind::Legend}, 0}, kNotes);
+  EXPECT_TRUE(added.minimal);
+  EXPECT_NE(added.source.find("  include *\n  legend\n  // the cache\n  note memo"), std::string::npos) << added.source;
+}
+
+TEST(UpdateSource, RemovesAnEmptyGroupBlockWithItsComments) {
+  auto empty = update(op::RemoveGroup{"G"}, "// top\nmodel {\n  a = process\n  group \"G\" { }\n}\n");
+  EXPECT_TRUE(empty.minimal);
+  EXPECT_EQ(empty.source, "// top\nmodel {\n  a = process\n}\n");
+  // Comments in the block describe it, so they go with it; the one at the top stays.
+  auto commented = update(op::RemoveGroup{"G"},
+                          "// top\nmodel {\n  a = process\n  group \"G\" { // the backend\n    // later\n  }\n}\n");
+  EXPECT_TRUE(commented.minimal);
+  EXPECT_EQ(commented.source, "// top\nmodel {\n  a = process\n}\n");
+  auto block = update(op::RemoveGroup{"G"}, "// top\nmodel {\n  a = process\n  group \"G\" {\n    /* note */\n  }\n}\n");
+  EXPECT_TRUE(block.minimal);
+  EXPECT_EQ(block.source, "// top\nmodel {\n  a = process\n}\n");
+  // A comment after its closing brace is on its lines, so it goes too.
+  auto after = update(op::RemoveGroup{"G"}, "model {\n  a = process\n  group \"G\" { } // end G\n}\n");
+  EXPECT_TRUE(after.minimal);
+  EXPECT_EQ(after.source, "model {\n  a = process\n}\n");
+  // In an element's body, by its id there.
+  auto nested = update(op::RemoveGroup{"s/G"}, "model {\n  s = system {\n    a = process\n    group \"G\" {\n    }\n  }\n}\n");
+  EXPECT_TRUE(nested.minimal);
+  EXPECT_EQ(nested.source, "model {\n  s = system {\n    a = process\n  }\n}\n");
+}
+
 }  // namespace patch_test

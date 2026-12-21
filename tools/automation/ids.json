@@ -21,6 +21,7 @@
     "grid-size": "The grid picker (its step, or no grid)",
     "indent-size": "The Indent Size picker",
     "wrap-properties": "The Wrap Properties picker",
+    "group-statements": "The Group Statements switch",
     "view-actions": "The picker of view commands: new, rename and remove view"
   },
   "prefixes": {
@@ -44,6 +45,14 @@
       "what": "An element or line on the canvas, by its id: item.shop.db, item.user->shop",
       "fields": false
     },
+    "group": {
+      "what": "A group block drawn on the canvas, by its id: group.Backend, group.shop/Inner",
+      "fields": false
+    },
+    "decoration": {
+      "what": "A note, text, box or legend drawn on the canvas, by its index in the view: decoration.0",
+      "fields": false
+    },
     "corner": {
       "what": "A resize corner of the selected element, from 0 at the top left clockwise: corner.2 is the bottom right",
       "fields": false
@@ -54,6 +63,10 @@
     },
     "tab": {
       "what": "A menu of the web app's menu bar, by its name: tab.file, tab.view",
+      "fields": false
+    },
+    "look": {
+      "what": "A predefined style's swatch in the properties panel, by the tag it gives: look.blue, look.external",
       "fields": false
     }
   }

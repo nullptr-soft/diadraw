@@ -1,0 +1,16 @@
+# A click selects a note, text, box or legend; dragging one pins it where it lands (`at X, Y`),
+# Delete removes it, and Undo brings it back.
+select-decoration 0
+selection
+drag-decoration 0 40 20
+selection
+add-select api
+selection
+select-decoration 2
+delete-selection
+selection
+undo
+# A box drawn around elements stays where they are; a click inside it, off them, selects it.
+select-decoration 1
+selection
+drag-decoration 1 40 20

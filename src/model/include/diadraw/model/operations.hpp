@@ -175,6 +175,27 @@ struct ReplaceHint {
   LayoutHint hint;
   bool operator==(const ReplaceHint&) const = default;
 };
+/// Adds a note, text, box or legend to a view.
+struct AddDecoration {
+  ViewId view;
+  Decoration decoration;
+  /// Position in the view's decoration list; appends when absent.
+  std::optional<std::size_t> index;
+  bool operator==(const AddDecoration&) const = default;
+};
+/// Removes one of a view's notes, texts, boxes or legends.
+struct RemoveDecoration {
+  ViewId view;
+  std::size_t index = 0;
+  bool operator==(const RemoveDecoration&) const = default;
+};
+/// Rewrites one decoration where it stands (a note dragged to where it is pinned `at`).
+struct ReplaceDecoration {
+  ViewId view;
+  std::size_t index = 0;
+  Decoration decoration;
+  bool operator==(const ReplaceDecoration&) const = default;
+};
 /// Adds a `use` of a library; the alias must be free.
 struct UseLibrary {
   LibraryUse use;
@@ -259,7 +280,8 @@ struct Operation
                    op::AddRelationship, op::RemoveRelationship, op::ReconnectRelationship, op::SetRelationshipLabel,
                    op::UpdateRelationship, op::RenameRelationships, op::AddGroup, op::RemoveGroup,
                    op::AddView, op::RemoveView, op::RenameView, op::ReplaceView, op::SetLayout, op::AddHint,
-                   op::RemoveHint, op::ReplaceHint, op::UseLibrary, op::UnuseLibrary, op::AddStyleRule,
+                   op::RemoveHint, op::ReplaceHint, op::AddDecoration, op::RemoveDecoration,
+                   op::ReplaceDecoration, op::UseLibrary, op::UnuseLibrary, op::AddStyleRule,
                    op::RemoveStyleRule, op::UpdateStyleRule, op::SetTheme, op::SetNotation, op::AddTheme,
                    op::RemoveTheme, op::UpdateTheme, op::AddScenario, op::RemoveScenario,
                    op::ReplaceScenario, op::Batch> {

@@ -1,6 +1,6 @@
 /**
- * Format Document's settings: spaces per indentation level, and whether properties go on lines of
- * their own. They are the person's preferences for every document, kept in the browser (as the
+ * Format Document's settings: spaces per indentation level, whether properties go on lines of
+ * their own, and whether a model block's statements are put in groups. They are the person's preferences for every document, kept in the browser (as the
  * native apps keep them in their settings).
  */
 import type { FormatWrap } from '@diadraw/wasm';
@@ -11,6 +11,7 @@ export const DEFAULT_INDENT_SIZE = 2;
 
 const INDENT = 'diadraw.format.indent';
 const WRAP = 'diadraw.format.wrap';
+const GROUP = 'diadraw.format.group';
 
 /**
  * The Wrap choices, as every app offers them: the key is what the settings keep (the same keys as
@@ -73,6 +74,25 @@ export function readWrap(from: Store = store()): WrapChoice {
 export function writeWrap(choice: WrapChoice, to: Store = store()): void {
   try {
     to?.setItem(WRAP, choice.key);
+  } catch {
+    // Not remembered; formatting still uses it on this page.
+  }
+}
+
+/**
+ * Whether Group Statements is on (as the native apps' `format.group`): off unless it was turned on.
+ */
+export function readGroup(from: Store = store()): boolean {
+  try {
+    return from?.getItem(GROUP) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function writeGroup(group: boolean, to: Store = store()): void {
+  try {
+    to?.setItem(GROUP, String(group));
   } catch {
     // Not remembered; formatting still uses it on this page.
   }

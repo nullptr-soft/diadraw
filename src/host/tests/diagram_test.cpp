@@ -190,9 +190,28 @@ TEST(LibraryWarnings, AModelGetsTheWarningsItsSourceWould) {
 }
 
 TEST(LibraryWarnings, AKindDeclarationNamesItself) {
+  // A model without its source (from JSON) has its built-in library's kinds checked here.
   host::Analysis analysis = host::analyze("use \"c4@^1\" as c4\nkind k = c4:nosuch {}\n", "x.draw");
-  ASSERT_EQ(analysis.library_warnings.size(), 1u);
-  EXPECT_EQ(analysis.library_warnings.front(), "kind k: no kind \"c4:nosuch\" in its library");
+  const Model& parsed = analysis.parse.model;
+  EXPECT_EQ(host::library_warnings(parsed, host::resolve_for_model(parsed, "x.draw")),
+            (std::vector<std::string>{"kind k: no kind \"c4:nosuch\" in its library"}));
+}
+
+TEST(LibraryWarnings, ABuiltInLibraryKindTheTextReportsIsSaidOnce) {
+  // The text reports a built-in library's kinds itself, at the kind, as every app's editor shows
+  // them: not again among the library warnings, nor as a second diagnostic.
+  host::Analysis analysis = host::analyze(
+      "use \"er@^1\" as er\nuse \"bpmn@^1\" as b\nkind k = er:nosuch {}\n"
+      "model {\n  a = er:attribute2 \"A\"\n  s = b:start_event \"S\"\n}\n",
+      "x.draw");
+  EXPECT_TRUE(analysis.library_warnings.empty()) << testing::PrintToString(analysis.library_warnings);
+  std::vector<std::string> said;
+  for (const auto& d : analysis.parse.diagnostics) said.push_back(host::format_diagnostic(d));
+  EXPECT_EQ(said, (std::vector<std::string>{"3:10: warning: No kind \"er:nosuch\" in its library",
+                                            "5:7: warning: No kind \"er:attribute2\" in its library; did you mean "
+                                            "er:attribute?",
+                                            "6:7: error: \"b:start_event\" was renamed: write b:start"}));
+  EXPECT_EQ(analysis.errors, 1);
 }
 
 TEST(LibraryWarnings, AnOldNameInAKindDeclarationIsAnErrorAtItsBaseOrShape) {

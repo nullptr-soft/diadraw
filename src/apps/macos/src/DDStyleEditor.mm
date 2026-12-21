@@ -20,16 +20,6 @@ namespace {
 NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
 std::string str(NSString* s) { return s.UTF8String ?: ""; }
 
-NSColor* colorOf(const std::string& hex) {
-  auto c = dd::host::normalized_color(hex);
-  if (!c) return nil;
-  unsigned v = (unsigned)std::stoul(c->substr(1), nullptr, 16);
-  return [NSColor colorWithSRGBRed:((v >> 16) & 0xff) / 255.0
-                             green:((v >> 8) & 0xff) / 255.0
-                              blue:(v & 0xff) / 255.0
-                             alpha:1];
-}
-
 std::string hexOf(NSColor* color) {
   NSColor* rgb = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
   if (!rgb) return "";
@@ -85,6 +75,16 @@ NSTextField* smallLabel(NSString* text) {
 @interface DDStyleEditor () <NSTextFieldDelegate>
 @end
 
+NSColor* dd::mac::color_of(const std::string& value) {
+  auto c = dd::host::normalized_color(value);
+  if (!c) return nil;
+  unsigned v = (unsigned)std::stoul(c->substr(1), nullptr, 16);
+  return [NSColor colorWithSRGBRed:((v >> 16) & 0xff) / 255.0
+                             green:((v >> 8) & 0xff) / 255.0
+                              blue:(v & 0xff) / 255.0
+                             alpha:1];
+}
+
 @implementation DDStyleEditor {
   dd::StyleTarget _target;
   std::string _style;
@@ -98,6 +98,8 @@ NSTextField* smallLabel(NSString* text) {
   BOOL _filling;
   /// The grid rows of the port-only keys and their section's heading.
   NSMutableArray<NSGridRow*>* _portRows;
+  /// The grid rows of the body-only keys.
+  NSMutableArray<NSGridRow*>* _bodyRows;
 }
 
 - (const std::vector<StyleKey>&)keys {
@@ -110,6 +112,7 @@ NSTextField* smallLabel(NSString* text) {
   _controls = [NSMutableArray array];
   _steppers = [NSMutableDictionary dictionary];
   _portRows = [NSMutableArray array];
+  _bodyRows = [NSMutableArray array];
   self.translatesAutoresizingMaskIntoConstraints = NO;
 
   NSGridView* grid = [NSGridView gridViewWithNumberOfColumns:2 rows:0];
@@ -232,6 +235,7 @@ NSTextField* smallLabel(NSString* text) {
     control.toolTip = ns(k.key);
     NSGridRow* row = [grid addRowWithViews:@[ label, cell ]];
     if (k.port_only) [_portRows addObject:row];
+    if (k.body_only) [_bodyRows addObject:row];
     [_controls addObject:control];
   }
 
@@ -431,7 +435,7 @@ NSTextField* smallLabel(NSString* text) {
     std::string v = str(value);
     if (keys[i].control == StyleControl::Color && !v.empty()) {
       // As the colour field would write it.
-      NSColor* color = colorOf(v);
+      NSColor* color = dd::mac::color_of(v);
       if (!color) return NO;
       v = hexOf(color);
     }
@@ -443,6 +447,10 @@ NSTextField* smallLabel(NSString* text) {
 
 - (void)showPortKeys:(BOOL)shown {
   for (NSGridRow* row in _portRows) row.hidden = !shown;
+}
+
+- (void)showBodyKeys:(BOOL)shown {
+  for (NSGridRow* row in _bodyRows) row.hidden = !shown;
 }
 
 @end

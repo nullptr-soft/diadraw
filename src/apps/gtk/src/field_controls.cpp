@@ -485,6 +485,10 @@ void StyleEditor::show_port_keys(bool shown) {
   for (auto* widget : port_rows_) widget->set_visible(shown);
 }
 
+void StyleEditor::show_body_keys(bool shown) {
+  for (auto* widget : body_rows_) widget->set_visible(shown);
+}
+
 StyleEditor::StyleEditor(dd::StyleTarget target) : FieldControl(Gtk::Orientation::VERTICAL, 4), target_(target) {
   add_css_class("card");
   set_margin_bottom(6);
@@ -517,6 +521,7 @@ StyleEditor::StyleEditor(dd::StyleTarget target) : FieldControl(Gtk::Orientation
     auto* label = caption(k.label, nullptr);
     grid->attach(*label, 0, row);
     if (k.port_only) port_rows_.push_back(label);
+    if (k.body_only) body_rows_.push_back(label);
     Control c{&k};
     Gtk::Widget* widget = nullptr;
     switch (k.control) {
@@ -615,6 +620,7 @@ StyleEditor::StyleEditor(dd::StyleTarget target) : FieldControl(Gtk::Orientation
     widget->set_halign(Gtk::Align::START);
     grid->attach(*widget, 1, row++);
     if (k.port_only) port_rows_.push_back(widget);
+    if (k.body_only) body_rows_.push_back(widget);
     controls_.push_back(std::move(c));
   }
   grid->attach(*caption("Other", nullptr), 0, row);

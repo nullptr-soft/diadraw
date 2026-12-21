@@ -84,13 +84,15 @@ class DocumentWindow {
   /// Help: what the canvas does with the mouse and the keyboard (host/canvas_help.hpp).
   winrt::fire_and_forget show_help();
   void clear_canvas();
-  /// Format Document: reindents the text with the Indent Size setting, and wraps it as Wrap
-  /// Properties says, as one undo step.
+  /// Format Document: reindents the text with the Indent Size setting, wraps it as Wrap
+  /// Properties says and groups its statements when Group Statements is on, as one undo step.
   void format_text();
   /// Indent Size: remembers the size (unless a test script chose it) and checks its menu item.
   void set_indent_size(int size, bool remember);
   /// Wrap Properties: as set_indent_size, for one of host::kWrapChoices.
   void set_wrap(const dd::host::WrapChoice& choice, bool remember);
+  /// Group Statements: as set_indent_size, on or off.
+  void set_group(bool group, bool remember);
   /// Renames an element (its id) and every reference to it; the selection follows.
   void rename_element(const std::string& element, const std::string& to);
 
@@ -210,6 +212,10 @@ class DocumentWindow {
   std::vector<winrt::Microsoft::UI::Xaml::Controls::RadioMenuFlyoutItem> wrap_items_;
   const dd::host::WrapChoice* wrap_ = &dd::host::kWrapChoices[0];
   bool keep_wrap_ = false;
+  /// Edit › Group Statements, whether it is on, and whether it stays as it is, as keep_indent_.
+  winrt::Microsoft::UI::Xaml::Controls::ToggleMenuFlyoutItem group_item_;
+  bool group_ = false;
+  bool keep_group_ = false;
   /// Remove View in the View menu and beside the picker, off while the document has one view.
   winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem remove_view_item_;
   winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem remove_view_button_item_;

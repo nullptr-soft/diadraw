@@ -30,10 +30,6 @@ struct Inspector::Spec {
 
 namespace {
 
-const std::vector<std::string> kArrows{"->", "<->"};
-/// What the arrow picker shows: the arrow and what it draws (a font may join `->` into one glyph).
-const std::vector<std::string> kArrowLabels{"->   one way", "<->  both ends"};
-
 /// The outline of a field the edit would refuse; the style sheet goes to the display once.
 void install_invalid_style() {
   [[maybe_unused]] static const bool installed = [] {
@@ -43,6 +39,8 @@ void install_invalid_style() {
         outline: 2px solid @error_color;
         outline-offset: -2px;
       }
+      .dd-look { padding: 2px; min-height: 0; min-width: 0; }
+      .dd-look-on { outline: 2px solid @theme_fg_color; outline-offset: 1px; }
     )");
     Gtk::StyleProvider::add_provider_for_display(Gdk::Display::get_default(), css,
                                                  GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -65,6 +63,15 @@ Inspector::Inspector() : Gtk::Box(Gtk::Orientation::VERTICAL, 2) {
   title_.set_margin_bottom(6);
   append(title_);
   install_invalid_style();
+  swatch_row_.set_selection_mode(Gtk::SelectionMode::NONE);
+  swatch_row_.set_homogeneous(true);
+  swatch_row_.set_min_children_per_line(3);
+  swatch_row_.set_max_children_per_line(10);
+  swatch_row_.set_column_spacing(4);
+  swatch_row_.set_row_spacing(4);
+  swatch_row_.set_margin_bottom(8);
+  swatch_row_.set_visible(false);
+  append(swatch_row_);
   build<ElementFields>(element_, {
                                      {{"id", "Id", ""}, &ElementFields::local_id},
                                      {{"kind", "Kind", "container", false, {}, "kinds"}, &ElementFields::kind},
@@ -117,7 +124,6 @@ Inspector::Inspector() : Gtk::Box(Gtk::Orientation::VERTICAL, 2) {
                           &RelationshipFields::target_qualifiers},
                          {{"in", "In groups", "none (element ids, comma-separated)"}, &RelationshipFields::in},
                          {{"classifiers", "Classifiers", "", false, {}, "classifiers"}, &RelationshipFields::classifiers},
-                         {{"arrow", "Arrow", "", false, kArrows, nullptr, kArrowLabels}, &RelationshipFields::arrow},
                          {{"kind", "Kind", "none", false, {}, "relationship-kinds"}, &RelationshipFields::kind},
                          {{"name", "Name (optional id)", "derived from the ends"}, &RelationshipFields::name},
                          {{"tags", "Tags", "", false, {}, "tags"}, &RelationshipFields::tags},
@@ -126,6 +132,68 @@ Inspector::Inspector() : Gtk::Box(Gtk::Orientation::VERTICAL, 2) {
                          {{"facts", "Facts (one per line: name value)", "", true}, &RelationshipFields::facts},
                      });
   set_visible(false);
+}
+
+namespace {
+
+/// A swatch's picture: its fill, framed in its line colour (a colour left out is not drawn).
+Gtk::DrawingArea* swatch_picture(const dd::editor::StyleSwatch& swatch) {
+  auto* area = Gtk::make_managed<Gtk::DrawingArea>();
+  area->set_content_width(30);
+  area->set_content_height(20);
+  area->set_draw_func([fill = swatch.fill, stroke = swatch.stroke](const Cairo::RefPtr<Cairo::Context>& cr, int w,
+                                                                    int h) {
+    Gdk::RGBA colour;
+    cr->rectangle(1, 1, w - 2, h - 2);
+    if (!fill.empty() && colour.set(fill)) {
+      Gdk::Cairo::set_source_rgba(cr, colour);
+      cr->fill_preserve();
+    }
+    if (!stroke.empty() && colour.set(stroke)) {
+      Gdk::Cairo::set_source_rgba(cr, colour);
+      cr->set_line_width(1.5);
+      cr->stroke();
+    }
+    cr->begin_new_path();
+  });
+  return area;
+}
+
+}  // namespace
+
+void Inspector::show_swatches(const std::vector<dd::editor::StyleSwatch>& swatches) {
+  if (swatches == swatches_) return;
+  swatches_ = swatches;
+  while (Gtk::Widget* child = swatch_row_.get_first_child()) swatch_row_.remove(*child);
+  for (const auto& swatch : swatches_) {
+    auto* button = Gtk::make_managed<Gtk::Button>();
+    button->add_css_class("dd-look");
+    if (swatch.on) button->add_css_class("dd-look-on");
+    button->set_child(*swatch_picture(swatch));
+    button->set_tooltip_text(swatch.on ? "Remove tag \"" + swatch.tag + "\"" : "Tag \"" + swatch.tag + "\"");
+    Glib::Value<Glib::ustring> name;  // what a screen reader says for it (a tooltip only describes it)
+    name.init(Glib::Value<Glib::ustring>::value_type());
+    name.set(swatch.tag);
+    button->update_property(Gtk::Accessible::Property::LABEL, name);
+    set_automation_id(*button, dd::host::automation_id::look(swatch.tag));
+    // Once the click has returned: the change shows the swatches again, which removes this button.
+    button->signal_clicked().connect([this, tag = swatch.tag] {
+      Glib::signal_idle().connect_once(sigc::track_object(
+          [this, tag] {
+            if (style_tag_clicked) style_tag_clicked(tag);
+          },
+          *this));
+    });
+    swatch_row_.append(*button);
+  }
+  swatch_row_.set_visible(!swatches_.empty());
+}
+
+bool Inspector::click_swatch(const std::string& tag) {
+  if (!get_visible() || std::ranges::find(swatches_, tag, &dd::editor::StyleSwatch::tag) == swatches_.end())
+    return false;
+  if (style_tag_clicked) style_tag_clicked(tag);
+  return true;
 }
 
 template <class Fields>
@@ -181,7 +249,7 @@ void Inspector::build(Panel<Fields>& panel, const std::vector<std::pair<Spec, st
       std::vector<Glib::ustring> names(shown.begin(), shown.end());
       field.choice = Gtk::make_managed<Gtk::DropDown>(Gtk::StringList::create(names));
       field.choice->set_margin_bottom(6);
-      // Picking an entry (an arrow, an end's fact) applies it at once.
+      // Picking an entry (an end's fact) applies it at once.
       field.choice->property_selected().signal_changed().connect([this] { commit_shown(); });
       panel.box->append(*field.choice);
     } else if (spec.multiline) {
@@ -338,10 +406,15 @@ void Inspector::show_fields(const std::optional<ElementFields>& fields) {
   // One panel at a time: showing an element or nothing hides a relationship, and the other way round.
   show<RelationshipFields>(relationship_, std::nullopt, "");
   show(element_, fields, fields ? fields->id : "");
-  // A port's style editor offers its side; another element's does not.
+  // A port's style editor offers its side, and a frame's or a UML
+  // container's its body's fill; another
+  // element's does not.
   if (fields)
     for (auto& [field, member] : element_.fields)
-      if (auto* editor = dynamic_cast<StyleEditor*>(field.control)) editor->show_port_keys(fields->port);
+      if (auto* editor = dynamic_cast<StyleEditor*>(field.control)) {
+        editor->show_port_keys(fields->port);
+        editor->show_body_keys(fields->body);
+      }
   set_visible(fields.has_value());
 }
 

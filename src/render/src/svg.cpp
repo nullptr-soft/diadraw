@@ -124,6 +124,57 @@ std::vector<StyleRule> theme_rules(const std::vector<std::pair<std::string, Node
   return out;
 }
 
+/// The looks every built-in theme gives the colour tags (`tag "blue"`), for elements and for
+/// lines: a light fill, a stronger line and dark text on a light theme, the other way round on a
+/// dark one. Each is fill, stroke and text; a line takes the stroke and the text.
+struct TagColour {
+  std::string_view tag;
+  NodeStyleView light;
+  NodeStyleView dark;
+};
+constexpr std::array<TagColour, 9> kTagColours{{
+    {"grey", {"#f3f4f6", "#4b5563", "#111827"}, {"#1f2937", "#9ca3af", "#f3f4f6"}},
+    {"red", {"#fee2e2", "#dc2626", "#7f1d1d"}, {"#7f1d1d", "#f87171", "#fee2e2"}},
+    {"orange", {"#ffedd5", "#ea580c", "#7c2d12"}, {"#7c2d12", "#fb923c", "#ffedd5"}},
+    {"yellow", {"#fef9c3", "#ca8a04", "#713f12"}, {"#713f12", "#facc15", "#fef9c3"}},
+    {"green", {"#dcfce7", "#16a34a", "#14532d"}, {"#14532d", "#4ade80", "#dcfce7"}},
+    {"teal", {"#ccfbf1", "#0d9488", "#134e4a"}, {"#134e4a", "#2dd4bf", "#ccfbf1"}},
+    {"blue", {"#dbeafe", "#2563eb", "#1e3a8a"}, {"#1e3a8a", "#60a5fa", "#dbeafe"}},
+    {"purple", {"#f3e8ff", "#9333ea", "#581c87"}, {"#581c87", "#c084fc", "#f3e8ff"}},
+    {"pink", {"#fce7f3", "#db2777", "#831843"}, {"#831843", "#f472b6", "#fce7f3"}},
+}};
+
+/// Whether a theme's background is dark (`#rrggbb` darker than mid-grey), so its colour tags take
+/// the dark shades.
+bool is_dark(std::string_view background) {
+  if (background.size() != 7 || background.front() != '#') return false;
+  // A channel that is not two hex digits counts as bright: only a background known to be dark
+  // takes the dark shades.
+  auto channel = [&](std::size_t at) {
+    unsigned v = 0;
+    const char* end = background.data() + at + 2;
+    auto [ptr, ec] = std::from_chars(background.data() + at, end, v, 16);
+    return ec == std::errc{} && ptr == end ? v : 255U;
+  };
+  return 299 * channel(1) + 587 * channel(3) + 114 * channel(5) < 128 * 1000;
+}
+
+/// Adds the colour tags' rules to a built-in theme, after its own (see kTagColours).
+void add_tag_colours(Theme& t, bool dark) {
+  for (const auto& colour : kTagColours) {
+    const NodeStyle n = (dark ? colour.dark : colour.light).node();
+    Style element;
+    element.set("fill", n.fill);
+    element.set("stroke", n.stroke);
+    element.set("fontColor", n.text);
+    t.rules.push_back({StyleTarget::Elements, std::nullopt, std::string(colour.tag), std::move(element)});
+    Style line;
+    line.set("stroke", n.stroke);
+    line.set("fontColor", n.text);
+    t.rules.push_back({StyleTarget::Relationships, std::nullopt, std::string(colour.tag), std::move(line)});
+  }
+}
+
 /// The default theme's element and line colours, which finish_theme gives a theme whose rules
 /// leave one out.
 constexpr NodeStyleView kDefaultBase{"#eef2ff", "#4f46e5", "#1e1b4b"};
@@ -153,6 +204,7 @@ const Theme& default_theme() {
         {"decision", {"#fef9c3", "#ca8a04", "#422006"}},  {"note", {"#fefce8", "#a16207", "#422006"}},
     };
     t.rules = theme_rules(nodes, {"#94a3b8", "#64748b", "#ffffff"}, edge, edge_text);
+    add_tag_colours(t, false);
     finish_theme(t);
     return t;
   }();
@@ -608,7 +660,11 @@ const std::vector<Theme>& builtin_themes() {
         ember_theme(),     terminal_theme(),
     };
     // default_theme() comes finished; the others are built on it and finished here.
-    for (auto it = out.begin() + 1; it != out.end(); ++it) finish_theme(*it);
+    // Each gets the colour tags, in its light or dark shades by its background.
+    for (auto it = out.begin() + 1; it != out.end(); ++it) {
+      add_tag_colours(*it, is_dark(it->background));
+      finish_theme(*it);
+    }
     return out;
   }();
   return themes;
@@ -658,6 +714,26 @@ void finish_theme(Theme& t) {
   t.note = {pick(note, "fill", t.base.fill), pick(note, "stroke", t.base.stroke), pick(note, "fontColor", t.base.text)};
   t.edge = pick(line, "stroke", std::string(kDefaultEdge));
   t.edge_text = pick(line, "fontColor", std::string(kDefaultEdgeText));
+}
+
+bool takes_tag_step(const StyleRule& rule) {
+  // `external` says what an element is (a C4 importer writes it and the draw.io export reads
+  // it); the themes colour it, but it is not a look to pick, and it stays in the theme's layer.
+  return rule.tag && *rule.tag != "external";
+}
+
+bool is_predefined_style(const StyleRule& rule) { return takes_tag_step(rule) && !rule.kind; }
+
+std::vector<TagLook> tag_looks(const Theme& t) {
+  std::vector<TagLook> out;
+  for (const auto& rule : t.rules) {
+    if (!is_predefined_style(rule)) continue;
+    auto it = std::ranges::find(out, *rule.tag, &TagLook::tag);
+    if (it == out.end()) it = out.insert(out.end(), TagLook{*rule.tag, {}, {}});
+    Style& into = rule.target == StyleTarget::Relationships ? it->line : it->element;
+    for (const auto& [k, v] : rule.style) into.set(k, v);
+  }
+  return out;
 }
 
 namespace {
@@ -1824,6 +1900,19 @@ const Style& no_rules() {
   return font_set ? st.is("bold", "1") || (js_to_int32(st.number("fontStyle", 0)) & 1) == 1 : !styled;
 }
 
+/// The text colour of a label drawn on the canvas (a person's name under the figure), when it is
+/// not the element's `fontColor`: a predefined style's text colour is for text on its fill, so
+/// draw_scene puts here what the document gives the element without the theme's predefined
+/// styles, "" for the theme's labelText. The leading space keeps it from any key a document
+/// writes.
+constexpr std::string_view kCanvasText = " canvasText";
+
+/// The colour a label on the canvas takes from the rules (kCanvasText, else `fontColor`), or none.
+const std::string* canvas_text_of(const Style& rules) {
+  if (const std::string* c = rules.find(kCanvasText)) return c->empty() ? nullptr : c;
+  return rules.find("fontColor");
+}
+
 /// `theme` is the fill, line and text colour the theme's rules give the element (theme_paint),
 /// which only an inline style or the document's rules override; `t.base` without it.
 Paint element_paint(const Element& e, const Theme& t, const Style& rules = no_rules(),
@@ -1851,7 +1940,9 @@ Paint element_paint(const Element& e, const Theme& t, const Style& rules = no_ru
   p.font_family = font_family_of(st.get("fontFamily"), styled, t);
   p.text = color(st.get("fontColor"), styled ? "#000000" : theme.text);
   // An inline style keeps draw.io's colours (black unless it sets one).
-  p.canvas_text = styled || st.get("fontColor") ? p.text : t.label_text;
+  if (styled) p.canvas_text = p.text;
+  else if (const std::string* c = rules.find(kCanvasText)) p.canvas_text = color(c->empty() ? nullptr : c, t.label_text);
+  else p.canvas_text = st.get("fontColor") ? p.text : t.label_text;
   // draw.io's text is 12px unless its style says otherwise.
   p.font_size = st.number("fontSize", styled ? 12 : t.font_size);
   p.bold = draws_bold(st, styled);
@@ -2596,7 +2687,7 @@ std::string library_node(const Element& e, const Box& b, const ShapeArt& art, co
   Box label_box = outside ? Box{b.x + b.width / 2 - wrap_width / 2, b.y + b.height + 4, wrap_width, lines_height(lines)}
                           : Box{b.x, y + icon.height + 4, b.width, b.y + b.height - (y + icon.height + 4)};
   Paint label_paint = p;
-  label_paint.text = color(rules.find("fontColor"), t.label_text);
+  label_paint.text = color(canvas_text_of(rules), t.label_text);
   return "<rect x=\"" + num(b.x) + "\" y=\"" + num(b.y) + "\" width=\"" + num(b.width) + "\" height=\"" +
          num(b.height) + "\" fill=\"none\" stroke=\"none\"/>" + "<svg x=\"" + num(x) + "\" y=\"" + num(y) +
          "\" width=\"" + num(icon.width) + "\" height=\"" + num(icon.height) + "\" viewBox=\"" + escape_xml(view_box) +
@@ -3181,13 +3272,14 @@ std::string boundary(const std::string& title, const std::optional<std::string>&
 /// A UML element that holds others, drawn in its kind's notation (`base` is its outline) with its
 /// keyword line (`keyword`, from uml_keyword_line) and name at the top: a package's folder with
 /// them in its tab, a node's box in three dimensions with them on its face, a state's rounded box
-/// with a line under them. Unfilled, as a boundary is, so what it holds shows; a folder's tab
-/// takes the fill.
+/// with a line under them. A folder's tab takes the fill; the rest is unfilled, as a boundary is,
+/// so what it holds shows, unless its `bodyFill` gives it a colour.
 std::string uml_container_node(const Element& e, std::string_view notation, const std::string& base, const Box& b,
                                const Theme& t, const Style& rules, const NodeStyle& palette,
                                const std::optional<std::string>& keyword) {
   Paint p = element_paint(e, t, rules, &palette);
-  const std::string unfilled = replace_fill(paint_attrs(p), "fill=\"none\"");
+  const std::string_view body_fill = p.shape.body_fill.empty() ? std::string_view("none") : p.shape.body_fill;
+  const std::string body = replace_fill(paint_attrs(p), "fill=\"" + std::string(body_fill) + "\"");
   std::vector<Line> lines;
   if (keyword) lines.emplace_back(*keyword, t.small_font_size, false);
   lines.emplace_back(e.name, p.font_size, p.bold);
@@ -3210,7 +3302,7 @@ std::string uml_container_node(const Element& e, std::string_view notation, cons
     const Box tab{b.x, b.y, tw, th};
     return "<rect x=\"" + num(tab.x) + "\" y=\"" + num(tab.y) + "\" width=\"" + num(tab.width) + "\" height=\"" +
            num(tab.height) + "\" " + paint_attrs(p) + "/>" + "<rect x=\"" + num(b.x) + "\" y=\"" + num(b.y + th) +
-           "\" width=\"" + num(b.width) + "\" height=\"" + num(std::max(0.0, b.height - th)) + "\" " + unfilled + "/>" +
+           "\" width=\"" + num(b.width) + "\" height=\"" + num(std::max(0.0, b.height - th)) + "\" " + body + "/>" +
            text_block(lines, label_area(tab, head, "rect"), head, t) +
            uml_marks(notation, Box{b.x, b.y + th, b.width, b.height - th}, p.stroke, p.fill, t);
   }
@@ -3226,11 +3318,12 @@ std::string uml_container_node(const Element& e, std::string_view notation, cons
   }
   const double h = std::min(std::max(24.0, text_h), face.height);
   const Box header{face.x, face.y, face.width, h};
-  std::string out = shape_svg(base, b, unfilled, p.rounded, p.shape) +
+  std::string out = shape_svg(base, b, body, p.rounded, p.shape) +
                     text_block(lines, label_area(header, head, "rect"), head, t) +
                     uml_marks(notation, face, p.stroke, p.fill, t);
   if (state)
-    out += "<path d=\"M" + num(b.x) + "," + num(b.y + h) + " H" + num(b.x + b.width) + "\" " + unfilled + "/>";
+    out += "<path d=\"M" + num(b.x) + "," + num(b.y + h) + " H" + num(b.x + b.width) + "\" " +
+           replace_fill(paint_attrs(p), "fill=\"none\"") + "/>";
   return out;
 }
 
@@ -4095,6 +4188,18 @@ std::optional<std::string> relationship_classifier_line(const Relationship& r, c
   return relationship_classifier_line(r, relationship_notation(r, kinds, libraries));
 }
 
+bool takes_body_fill(const Element& element, bool holds, const KindResolver& library) {
+  // As render_scene picks a container's drawing: its kind's shape unless it has its own, and a
+  // UML kind's own drawing only without an inline style, which keeps an imported look.
+  const std::optional<KindArt> kind = library_kind(element, library);
+  const std::string base = base_shape(element.shape || !kind ? element.shape : kind->shape, element.kind);
+  if (base == "frame" || base == "swimlane") return true;
+  // render_scene draws these before it gets to a UML container's own drawing, without a body (a
+  // table only once the layout places rows in it, which this cannot tell: its row stays hidden).
+  if (base == "lifeline" || base == "looplimit" || base == "table") return false;
+  return holds && !element.style && uml_container(notation_of(element, kind));
+}
+
 // ── Measure ────────────────────────────────────────────────────────────────────────────────────
 
 Element with_kind(const Element& element, const std::optional<KindArt>& kind) {
@@ -4178,18 +4283,19 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
                    : art_of(element, shapes);
     const bool drawing = art && art->body && !art->body->empty();  // `art?.body` is truthy
     const Face face = name_face(element);
+    // A name written over several lines is as wide as its widest line, as node_label draws it.
+    const TextLines name = text_lines(element.name, face);
+    const double name_w = name.widest_ems * theme.font_size;
     if (drawing && art->label_inside) {
-      double text_w = text_width(element.name, theme.font_size, face);
       auto lines = wrap_text(element.name, std::max(80.0, art->width.value_or(100) - 16), theme.font_size, face);
-      return {std::max(art->width.value_or(100), std::min(std::ceil(text_w + 24), 160.0)),
+      return {std::max(art->width.value_or(100), std::min(std::ceil(name_w + 24), 160.0)),
               std::max(art->height.value_or(80), std::ceil(static_cast<double>(lines.size()) * theme.font_size * 1.25 + 24))};
     }
     if (drawing) {
       // A drawing with its label underneath.
       Size icon = icon_size(*art);
       auto tech = tech_line(element);
-      double text_w =
-          std::max(text_width(element.name, theme.font_size, face), tech ? text_width(*tech, theme.small_font_size) : 0);
+      double text_w = std::max(name_w, tech ? text_width(*tech, theme.small_font_size) : 0);
       // A styled drawing has its name over it and no description (see library_node).
       const bool described = !element.style;
       double width = std::max({80.0, std::ceil(icon.width + 16), std::ceil(std::min(text_w, 200.0) + 16),
@@ -4212,12 +4318,8 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
       // font the wrap width in render (width - 10) exceeds every line, so the name breaks only at
       // newlines.
       auto tech = tech_line(element);
-      double text_w = tech ? text_width(*tech, theme.small_font_size) : 0;
-      double name_lines = 0;
-      for (const auto& line : split(element.name, '\n')) {
-        text_w = std::max(text_w, text_width(line, theme.font_size, face));
-        ++name_lines;
-      }
+      const double text_w = std::max(name_w, tech ? text_width(*tech, theme.small_font_size) : 0);
+      const auto name_lines = static_cast<double>(name.count);
       double width = std::max({60.0, std::ceil(text_w + 16), description_width(element, 16, theme)});
       // As person_label_height(person_lines(…)) adds it up, without building the lines.
       double label = 8 + std::max(name_lines, 1.0) * theme.font_size * 1.25 +
@@ -4232,7 +4334,7 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
       return {std::max(200.0, frame_tab_width(element.name, theme.font_size, face) + 20), 120};
     // A lifeline: its name in the head and room below for the line.
     if (base == "lifeline")
-      return {std::max(100.0, std::ceil(text_width(element.name, theme.font_size, face) + 24)), 300};
+      return {std::max(100.0, std::ceil(name_w + 24)), 300};
     if (base == "circle" && element.name.empty()) return {28, 28};
     // A category set's circle; its name is written beside it (category_node), so its lines all
     // meet the circle itself.
@@ -4242,37 +4344,55 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
     // A UML kind's keyword line («artifact») takes the place of the classifiers' line, over the name.
     auto tech = is_uml(notation) ? uml_keyword_line(element, notation, kind ? kind->stereotype : kNoStereotype)
                                  : tech_line(element);
-    double text_w =
-        std::max(text_width(element.name, theme.font_size, face), tech ? text_width(*tech, theme.small_font_size) : 0);
+    // A lane draws its name in a header of its own depth (styled_container): on one line, at the
+    // top or turned up its side, unless it has a header `size` at the top, which stacks the lines.
+    // Read as element_paint reads them: the element's style over its kind's look.
+    const bool lane = base == "swimlane";
+    bool sideways = false;
+    bool one_line = false;
+    if (lane) {
+      const Look look{element.style, kind_look};
+      const ShapeParams params = shape_params_from([&](std::string_view k) { return look.get(k); });
+      sideways = params.sideways;
+      one_line = !params.size || params.sideways;
+    }
+    const double drawn_name_w = one_line && name.count > 1 ? text_width(element.name, theme.font_size, face) : name_w;
+    double text_w = std::max(drawn_name_w, tech ? text_width(*tech, theme.small_font_size) : 0);
     double width = std::max(120.0, std::ceil(text_w + 32));
-    double height = tech ? 64 : 52;
+    // Each line of the name after the first adds a line's height, as text_block stacks them,
+    // unless the name is drawn outside the shape or in a lane's header, which keeps its depth.
+    // Where the label goes matters only to a name over several lines or a description.
+    const bool described = !drawn_description(element).empty() && shows_description(base);
+    const bool outside =
+        (name.count > 1 || !drawn_description(element).empty()) && label_placement(element, base, kind_look).outside();
+    const double extra_lines =
+        outside || lane ? 0 : std::ceil(static_cast<double>(name.count - 1) * theme.font_size * 1.25);
+    double height = (tech ? 64 : 52) + extra_lines;
     if (shape == "decision") {
       width = std::max(140.0, std::ceil(text_w * 1.6 + 24));
-      height = 80;
+      height = 80 + extra_lines;
     } else if (shape == "person") {
       height += 18;  // room for the figure above a label placed outside
     } else if (shape == "database" || shape == "cylinder") {
       height += 14;
     } else if (shape == "start" || shape == "end") {
-      height = 44;
+      height = 44 + extra_lines;
     }
     // A lane or pool with its header down the left side (draw.io's horizontal=0) turns its name up
     // that side, so it is made tall enough to hold it there (styled_container); its description
     // goes in the body to the right of that header (draw_scene).
     double side_head = 0;
-    if (base == "swimlane") {
-      const std::string* horizontal = style_value(element.style, "horizontal");
-      if (!horizontal) horizontal = kind_look.find("horizontal");
-      if (horizontal && *horizontal == "0") {
-        height = std::max(height, std::ceil(text_w + 24));
-        side_head = kSwimlaneSideHead;
-      }
+    if (sideways) {
+      height = std::max(height, std::ceil(text_w + 24));
+      side_head = kSwimlaneSideHead;
     }
-    if (drawn_description(element).empty()) return {width, height};
-    // Only the name is drawn outside a shape or in a circle.
-    if (label_placement(element, base, kind_look).outside() || !shows_description(base)) return {width, height};
-    // Wrapped as node_label wraps it, in a box widened for it.
+    // Only the name is drawn outside a shape,
+    if (outside) return {width, height};
+    // or in a circle (`described`).
     const double factor = label_width_factor(base);
+    // A diamond or an ellipse is fitted to a name over several lines below, as to a description.
+    if (!described && (factor == 1 || name.count == 1)) return {width, height};
+    // Wrapped as node_label wraps it, in a box widened for it.
     if (factor == 1) {
       width = std::max(width, description_width(element, 32 + side_head, theme));
       return {width,
@@ -4280,11 +4400,11 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
     }
     // A diamond or an ellipse gives its text 3/4 of its width and narrows towards its top and
     // bottom, so it is made tall enough for the whole text block to fit inside its outline.
-    width = std::max(width, std::ceil(description_width(element, 10, theme) / factor));
+    if (described) width = std::max(width, std::ceil(description_width(element, 10, theme) / factor));
     const double wrap = std::max(20.0, factor * width - 10);
     auto lines = lines_of(wrap_text(element.name, wrap, theme.font_size, face), theme.font_size, is_bold(face));
     if (tech) lines.push_back({*tech, theme.small_font_size, false});
-    append_description(lines, element, wrap, theme);
+    if (described) append_description(lines, element, wrap, theme);
     double widest = 0;
     for (const auto& l : lines) widest = std::max(widest, line_width(l, element.style.has_value()));
     const double text_h = lines_height(lines) + 8;          // text_block's insets
@@ -4414,10 +4534,39 @@ SvgScene draw_scene(const ResolvedView& view, const Geometry& geometry, const Re
   // kind's notation). The look is the same for every element written with that kind, so it is
   // worked out once per kind.
   std::map<std::string, Style, std::less<>> kind_looks;
-  const RuleIndex rule_index(view.styles, view.kinds, kind_bases(options.kinds));
-  // The theme's rules, the lowest layer: under a declared kind's look and the document's rules.
-  // An item with an inline style (an import's) is drawn as draw.io draws it, without them.
-  const RuleIndex theme_index(t.rules, view.kinds, kind_bases(options.kinds));
+  const KindBaseResolver bases = kind_bases(options.kinds);
+  const RuleIndex rule_index(view.styles, view.kinds, bases);
+  // The theme's rules, the lowest layer but for its predefined styles (below): under a declared
+  // kind's look and the document's rules. An item with an inline style (an import's) is drawn as
+  // draw.io draws it, without them.
+  const RuleIndex theme_index(t.rules, view.kinds, bases);
+  // The theme's tag rules but `external`'s (its predefined styles, and its kind-and-tag rules)
+  // take the tag step of the document's order: after the kind's look and the document's `*` and
+  // kind blocks, before its tag blocks, in the theme's own order among themselves.
+  std::vector<StyleRule> tag_step_rules;
+  std::ranges::copy_if(t.rules, std::back_inserter(tag_step_rules),
+                       takes_tag_step);
+  const RuleIndex tag_step_index(tag_step_rules, view.kinds, bases);
+  std::set<std::string, std::less<>> step_tags;
+  // The tags whose rules give an element a text colour: that colour is for text on the style's
+  // fill, as every theme rule's is, so a label drawn on the canvas does not take it (kCanvasText).
+  std::set<std::string, std::less<>> theme_text_tags;
+  for (const StyleRule& r : tag_step_rules) {
+    step_tags.insert(*r.tag);
+    if (r.target == StyleTarget::Elements && r.style.find("fontColor")) theme_text_tags.insert(*r.tag);
+  }
+  // Only an item with such a tag reads them (an instance's tags hold those of what it is an
+  // instance of too, views_c4); the others are styled by the document's rules alone.
+  auto between = [&](std::span<const std::string> tags) -> const RuleIndex* {
+    if (std::ranges::none_of(tags, [&](const std::string& g) { return step_tags.contains(g); })) return nullptr;
+    return &tag_step_index;
+  };
+  const bool document_sets_text =
+      std::ranges::any_of(view.styles, [](const StyleRule& r) { return r.style.find("fontColor") != nullptr; });
+  // An instance's tags hold those of what it is an instance of too (views_c4).
+  auto theme_sets_text = [&](const Element& e) {
+    return std::ranges::any_of(e.tags, [&](const std::string& tag) { return theme_text_tags.contains(tag); });
+  };
   auto rules_for = [&](const Element& e) {
     auto look = kind_looks.find(e.written_kind());
     if (look == kind_looks.end())
@@ -4441,7 +4590,20 @@ SvgScene draw_scene(const ResolvedView& view, const Geometry& geometry, const Re
     if (auto own = kind_colours.find(e.kind); own != kind_colours.end())
       for (const auto& [k, v] : own->second) base.set(k, v);
     for (const auto& [k, v] : kind_look) base.set(k, v);
-    return rule_style(rule_index, e, std::move(base));
+    const RuleIndex* theme_tags = between(e.tags);
+    if (!theme_sets_text(e)) return rule_style(rule_index, e, std::move(base), theme_tags);
+    // A label on the canvas takes the text colour the document gives the element without the
+    // theme's predefined styles (a `*` block's, a tag block's), or labelText.
+    std::string canvas;  // "" for labelText
+    if (document_sets_text) {
+      const Style without = rule_style(rule_index, e, base);
+      if (const std::string* c = without.find("fontColor")) canvas = *c;
+    } else if (const std::string* c = base.find("fontColor")) {
+      canvas = *c;
+    }
+    Style out = rule_style(rule_index, e, std::move(base), theme_tags);
+    out.set(std::string(kCanvasText), std::move(canvas));
+    return out;
   };
   // The fill, line and text colour the theme's rules give an element.
   auto theme_paint = [&](const Element& e) {
@@ -5059,7 +5221,8 @@ SvgScene draw_scene(const ResolvedView& view, const Geometry& geometry, const Re
       put_end_arrows(*with_ends, source_end, target_end);
       look = &*with_ends;
     }
-    Style out = rule_style(rule_index, r, *look);
+    // As for an element, the theme's predefined styles take the tag step of the document's.
+    Style out = rule_style(rule_index, r, *look, r.style ? nullptr : between(r.tags));
     if (r.style) return out;
     // The theme's rules under all of that.
     Style theme_look = rule_style(theme_index, r, Style{});

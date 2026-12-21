@@ -388,6 +388,29 @@ struct UnknownReference {
     return declared_kind.empty() ? element : "kind " + declared_kind;
   }
 };
+/// Why a library's manifest does not have `alias:id` as an element kind, written as an element's
+/// kind or as the base of a `kind` declaration (kind_miss).
+struct KindMiss {
+  enum class Why {
+    Unknown,       ///< nothing of that name; `now` is the library's closest kind, if any
+    Renamed,       ///< an old name; `now` is what to write
+    Relationship,  ///< the library's relationship kind, written on an element
+    Shape,         ///< only a look (a shape, a composite, or any name of an open library)
+  };
+  Why why = Why::Unknown;
+  std::string now;
+  [[nodiscard]] bool error() const { return why == Why::Renamed; }
+  /// What to say of `ref` (`alias:id`) on the element `element`, or as the base of `kind
+  /// declared` (`element` empty then).
+  [[nodiscard]] std::string message(std::string_view ref, std::string_view element, std::string_view declared) const;
+};
+/// What is wrong with `alias:id` as an element kind of the library `lib` (`declared`: as the base
+/// of a `kind` declaration, which may also be the library's relationship kind); nullopt when the
+/// library has the kind. library::unknown_references says this of every library, and lowering of
+/// the built-in ones, so the two say the same (dsl::reported_by_parse).
+[[nodiscard]] std::optional<KindMiss> kind_miss(const Json& lib, std::string_view alias, std::string_view id,
+                                                bool declared);
+
 /// What lowering needs to resolve and check the facts of the libraries of `set` that are not
 /// built in (dsl::ParseOptions), sharing `set`; nullopt when every library is built in, as
 /// lowering knows those. A host parses a document again with them once it has resolved its

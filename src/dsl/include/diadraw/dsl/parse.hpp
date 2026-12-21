@@ -308,6 +308,11 @@ std::optional<Span> fact_clause_span(const ParseResult& parsed, std::string_view
 /// a relationship's arrow, a `kind` declaration's base or shape, or an element's kind or `shape`
 /// clause. Nullopt when the source map has no such place.
 std::optional<Span> reference_span(const ParseResult& parsed, const library::UnknownReference& u);
+/// Whether `parsed` reports `u` already: lowering checks the element kinds of the built-in
+/// libraries (an element's kind, a `kind` declaration's base) and says what
+/// library::unknown_references says of them, where reference_span places it. A host that reports
+/// unknown references of a parsed text leaves these out, so none is said twice.
+[[nodiscard]] bool reported_by_parse(const ParseResult& parsed, const library::UnknownReference& u);
 
 /// A library::FactProblem as a diagnostic at its clause `at` says it: a fact its kind does not
 /// declare, with no declared fact close to it, on a line of its own, may be a statement written

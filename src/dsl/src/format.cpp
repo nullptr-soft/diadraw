@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -82,6 +83,32 @@ std::vector<Piece> scan(std::string_view s) {
   return out;
 }
 
+/// Where each piece starts, to find the piece at or after a source offset.
+class PieceIndex {
+public:
+  explicit PieceIndex(const std::vector<Piece>& pieces) {
+    froms_.reserve(pieces.size());
+    for (const auto& p : pieces) froms_.push_back(p.from);
+  }
+  /// The first piece that starts at or after `offset`; the number of pieces when none does.
+  [[nodiscard]] std::size_t first_at(std::uint32_t offset) const {
+    return static_cast<std::size_t>(std::ranges::lower_bound(froms_, offset) - froms_.begin());
+  }
+
+private:
+  std::vector<std::uint32_t> froms_;
+};
+
+bool is_comment(const Piece& p) { return p.kind == Kind::LineComment || p.kind == Kind::BlockComment; }
+
+/// The line ending the formatted text uses: the first one after the first piece.
+std::string_view line_ending(std::string_view s, const std::vector<Piece>& pieces) {
+  const std::size_t first_break = s.find('\n', pieces.front().from);
+  return first_break != std::string_view::npos && first_break > 0 && s[first_break - 1] == '\r'
+             ? std::string_view("\r\n")
+             : std::string_view("\n");
+}
+
 bool spans_lines(std::string_view s, const Piece& p) {
   return s.substr(p.from, p.to - p.from).find('\n') != std::string_view::npos;
 }
@@ -93,12 +120,10 @@ std::vector<bool> continuations(std::string_view s, const Tree& tree, const std:
                                 const std::vector<std::size_t>& line_starts) {
   std::vector<bool> out(line_starts.size(), false);
   if (line_starts.empty()) return out;
-  std::vector<std::uint32_t> froms;
-  froms.reserve(pieces.size());
-  for (const auto& p : pieces) froms.push_back(p.from);
+  const PieceIndex index(pieces);
   auto piece_at = [&](std::uint32_t offset) -> const Piece* {
-    auto it = std::lower_bound(froms.begin(), froms.end(), offset);
-    return it != froms.end() && *it == offset ? &pieces[static_cast<std::size_t>(it - froms.begin())] : nullptr;
+    const std::size_t i = index.first_at(offset);
+    return i < pieces.size() && pieces[i].from == offset ? &pieces[i] : nullptr;
   };
   // Line starts in source order, for a range lookup.
   std::vector<std::uint32_t> firsts;
@@ -213,10 +238,7 @@ constexpr std::size_t kNoColumn = std::string_view::npos;
 void layout(std::string& out, std::string_view s, const std::vector<Piece>& pieces, const Tree& tree,
             std::size_t indent_size, const std::vector<std::size_t>& columns) {
   // Line endings follow the output's first line break: blank lines before the first piece go.
-  const std::size_t first_break = s.find('\n', pieces.front().from);
-  const std::string_view eol = first_break != std::string_view::npos && first_break > 0 && s[first_break - 1] == '\r'
-                                   ? std::string_view("\r\n")
-                                   : std::string_view("\n");
+  const std::string_view eol = line_ending(s, pieces);
 
   // The piece each line starts with.
   std::vector<std::size_t> line_starts;
@@ -236,8 +258,7 @@ void layout(std::string& out, std::string_view s, const std::vector<Piece>& piec
       // One blank line at most, and none after `{` (and a comment after it) or before `}`.
       const std::size_t prev_begin = line_starts[line - 1];
       std::size_t last = begin - 1;
-      while (last > prev_begin && (pieces[last].kind == Kind::LineComment || pieces[last].kind == Kind::BlockComment))
-        --last;
+      while (last > prev_begin && is_comment(pieces[last])) --last;
       if (first.breaks > 1 && !is_open(pieces[last]) && !is_close(first)) out.append(eol);
     }
     std::size_t level = first.depth;
@@ -325,12 +346,7 @@ struct Wrapped {
 std::vector<Wrapped> plan(std::string_view s, const std::vector<Piece>& pieces, const Tree& tree,
                           std::size_t indent_size, const FormatOptions& options) {
   std::vector<Wrapped> out;
-  std::vector<std::uint32_t> froms;
-  froms.reserve(pieces.size());
-  for (const auto& p : pieces) froms.push_back(p.from);
-  auto index_at = [&](std::uint32_t offset) {
-    return static_cast<std::size_t>(std::lower_bound(froms.begin(), froms.end(), offset) - froms.begin());
-  };
+  const PieceIndex index(pieces);
   const auto max_width = static_cast<std::size_t>(std::clamp(options.max_width, kMinMaxWidth, kMaxMaxWidth));
   walk(tree.root, [&](const Node& node) {
     if (node.type == NodeType::Error) return false;
@@ -340,21 +356,21 @@ std::vector<Wrapped> plan(std::string_view s, const std::vector<Piece>& pieces, 
     std::size_t eq = kNoColumn;
     if (node.children.size() >= 2 && node.children[0].type == NodeType::Name &&
         node.children[1].type == NodeType::Punct)
-      eq = index_at(node.children[1].from);
+      eq = index.first_at(node.children[1].from);
     std::uint32_t to = node.from;
     for (const auto& c : node.children) {
       if (c.type == NodeType::ModelBody) break;
       if (c.type == NodeType::Error) return true;
       if (is_property(c.type)) {
-        const std::size_t i = index_at(c.from);
+        const std::size_t i = index.first_at(c.from);
         if (i >= pieces.size() || pieces[i].from != c.from) return true;
         w.props.push_back({i, own_line(node.type, c.type)});
       }
       to = c.to;
     }
     if (w.props.empty()) return true;
-    w.first = index_at(node.from);
-    w.end = index_at(to);
+    w.first = index.first_at(node.from);
+    w.end = index.first_at(to);
     if (w.first >= pieces.size() || pieces[w.first].from != node.from) return true;
     if (w.first > 0 && pieces[w.first].breaks == 0) return true;  // not at a line start
     for (std::size_t i = w.first; i < w.end; ++i) {
@@ -431,6 +447,156 @@ void differences(const Node& a, const Node& b, std::vector<Mismatch>& out) {
   else out.push_back({a.from, a.to});
 }
 
+// ── Grouping ─────────────────────────────────────────────────────────────────────────────────
+
+/// The groups Group puts a model body's statements in, in this order.
+enum class StatementGroup : std::uint8_t {
+  /// Element declarations and `group` blocks (and the old `port` clause, which is only read to
+  /// report the spelling to write, and stays where an element would).
+  Elements,
+  Lines,
+  Scenarios,
+};
+
+/// Which group a statement of a model body goes in; nullopt for anything else.
+std::optional<StatementGroup> group_of(NodeType type) {
+  switch (type) {
+    case NodeType::ElementDecl:
+    case NodeType::Group:
+    case NodeType::Port: return StatementGroup::Elements;
+    case NodeType::Relationship: return StatementGroup::Lines;
+    case NodeType::Scenario: return StatementGroup::Scenarios;
+    default: return std::nullopt;
+  }
+}
+
+/// A model body whose statements Group puts in order.
+struct Regrouped {
+  struct Chunk {
+    std::uint32_t from = 0;  ///< the start of the line its first piece is on
+    std::uint32_t to = 0;    ///< the end of its last piece
+    StatementGroup group = StatementGroup::Elements;
+    bool blank_before = false;  ///< a blank line before it in the source
+  };
+  std::uint32_t from = 0;  ///< the first chunk's start
+  std::uint32_t to = 0;    ///< the last chunk's end
+  std::vector<Chunk> chunks;  ///< in the order they are written out
+};
+
+/// Whether a line or a scenario sits in `node`'s body, at any depth.
+bool holds_lines(const Node& node) {
+  for (const Node& c : node.children)
+    if (c.type == NodeType::Relationship || c.type == NodeType::Scenario || holds_lines(c)) return true;
+  return false;
+}
+
+/// The model bodies whose statements are not in group order, or lack the blank line between two
+/// groups, outermost first, each with its statements as chunks: a statement, the comments
+/// between it and the statement before (or the line of the `{`) and the comments after it on its
+/// last line. A body is left as it is when it holds text that does not parse, is not closed, or
+/// has a statement or a `}` that does not start a line of its own; and when a line or a scenario would move
+/// past an element whose body holds lines or scenarios, since the model lists them in the order
+/// the text writes them (that order is what draws one line over another).
+std::vector<Regrouped> plan_groups(std::string_view s, const std::vector<Piece>& pieces, const Tree& tree) {
+  std::vector<Regrouped> out;
+  const PieceIndex index(pieces);
+  walk(tree.root, [&](const Node& body) {
+    if (body.type == NodeType::Error) return false;
+    if (body.type != NodeType::ModelBody) return true;
+    const auto& kids = body.children;
+    if (kids.size() < 4 || kids.front().type != NodeType::Punct || kids.back().type != NodeType::Punct ||
+        s.substr(kids.back().from, kids.back().to - kids.back().from) != "}")
+      return true;
+    Regrouped r;
+    bool sorted = true;
+    auto latest = StatementGroup::Elements;  // the last group of the statements so far
+    // The piece after the `{` and the comments on its line.
+    std::size_t next = index.first_at(kids.front().from) + 1;
+    while (next < pieces.size() && pieces[next].breaks == 0 && is_comment(pieces[next])) ++next;
+    for (std::size_t k = 1; k + 1 < kids.size(); ++k) {
+      const Node& statement = kids[k];
+      const std::optional<StatementGroup> group = group_of(statement.type);
+      if (!group) return true;
+      const std::size_t head = index.first_at(statement.from);
+      if (head >= pieces.size() || pieces[head].from != statement.from || next > head) return true;
+      for (std::size_t i = next; i < head; ++i)
+        if (!is_comment(pieces[i])) return true;
+      const Piece& first = pieces[next];
+      if (first.breaks == 0) return true;  // shares a line with what comes before it
+      std::size_t last = index.first_at(statement.to);  // one past the statement's last piece
+      while (last < pieces.size() && pieces[last].breaks == 0 && is_comment(pieces[last])) ++last;
+      // The next statement must start a line of its own (checked as `first` above), and so must
+      // the `}` (checked after the loop).
+      const std::size_t line = s.rfind('\n', first.from == 0 ? 0 : first.from - 1);
+      Regrouped::Chunk chunk;
+      chunk.from = line == std::string_view::npos ? 0 : static_cast<std::uint32_t>(line + 1);
+      chunk.to = pieces[last - 1].to;
+      chunk.group = *group;
+      chunk.blank_before = k > 1 && first.breaks > 1;  // not the blank lines after `{`, which go
+      if (latest > chunk.group) {
+        sorted = false;
+        if (holds_lines(statement)) return true;
+      }
+      latest = std::max(latest, chunk.group);
+      r.chunks.push_back(chunk);
+      next = last;
+    }
+    if (next < pieces.size() && pieces[next].breaks == 0) return true;  // `}` after the last statement
+    r.from = r.chunks.front().from;
+    r.to = r.chunks.back().to;
+    if (!sorted)
+      std::stable_sort(r.chunks.begin(), r.chunks.end(),
+                       [](const Regrouped::Chunk& a, const Regrouped::Chunk& b) { return a.group < b.group; });
+    // Already in order, a body still gets a blank line between two groups.
+    const bool spaced = std::ranges::adjacent_find(r.chunks, [](const auto& a, const auto& b) {
+                          return a.group != b.group && !b.blank_before;
+                        }) == r.chunks.end();
+    if (sorted && spaced) return true;
+    out.push_back(std::move(r));
+    return true;
+  });
+  return out;
+}
+
+/// The source with the statements of each body in `bodies` (outermost first, as plan_groups gives
+/// them) in group order: one blank line between two groups, and the blank lines the source has
+/// before a statement within a group. Every chunk is copied from the start of its line, so a block
+/// string in it keeps its indentation relative to the line.
+class Regrouper {
+public:
+  Regrouper(std::string_view s, const std::vector<Regrouped>& bodies, std::string_view eol)
+      : s_(s), bodies_(bodies), eol_(eol) {}
+
+  void render(std::string& out, std::uint32_t from, std::uint32_t to) const {
+    std::uint32_t pos = from;
+    for (auto it = next_body(pos); it != bodies_.end() && it->from < to; it = next_body(pos)) {
+      out.append(s_.substr(pos, it->from - pos));
+      for (std::size_t k = 0; k < it->chunks.size(); ++k) {
+        const auto& c = it->chunks[k];
+        if (k > 0) {
+          out.append(eol_);
+          if (c.group != it->chunks[k - 1].group || c.blank_before) out.append(eol_);
+        }
+        render(out, c.from, c.to);
+      }
+      pos = it->to;
+    }
+    out.append(s_.substr(pos, to - pos));
+  }
+
+private:
+  /// The first body that starts after `pos`. A chunk's span starts at its own first line, so a
+  /// body nested in it starts after that; the body that holds it starts there too, and is passed.
+  std::vector<Regrouped>::const_iterator next_body(std::uint32_t pos) const {
+    return std::upper_bound(bodies_.begin(), bodies_.end(), pos,
+                            [](std::uint32_t at, const Regrouped& r) { return at < r.from; });
+  }
+
+  std::string_view s_;
+  const std::vector<Regrouped>& bodies_;
+  std::string_view eol_;
+};
+
 }  // namespace
 
 std::string format_source(std::string_view source, const FormatOptions& options) {
@@ -443,9 +609,20 @@ std::string format_source(std::string_view source, const FormatOptions& options)
     s.remove_prefix(kBom.size());
   }
   const std::size_t bom = out.size();
-  const std::vector<Piece> pieces = scan(s);
+  std::vector<Piece> pieces = scan(s);
   if (pieces.empty()) return out;
-  const Tree tree = parse_syntax(s);
+  Tree tree = parse_syntax(s);
+  // Grouping moves whole lines; the text it gives is then formatted as any other.
+  std::string grouped;
+  if (options.group) {
+    if (const std::vector<Regrouped> bodies = plan_groups(s, pieces, tree); !bodies.empty()) {
+      grouped.reserve(s.size());
+      Regrouper(s, bodies, line_ending(s, pieces)).render(grouped, 0, static_cast<std::uint32_t>(s.size()));
+      s = grouped;
+      pieces = scan(s);
+      tree = parse_syntax(s);
+    }
+  }
   std::vector<Wrapped> wraps;
   if (options.wrap != Wrap::Never) wraps = plan(s, pieces, tree, indent_size, options);
   // Moving a line break can make the parser read a statement differently (a fact's value, an

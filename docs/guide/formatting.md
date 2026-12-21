@@ -17,8 +17,9 @@ Formatting changes only whitespace:
 - spaces at the ends of lines go (except after a string that is not closed yet), two or more
   blank lines become one, and blank lines right after a `{` or right before a `}` go.
 
-Nothing else changes: statements stay in the order you wrote them, comments stay where they are,
-and, unless you turn on [Wrap Properties](#wrap-properties), lines are never joined or split.
+Nothing else changes: statements stay in the order you wrote them (unless you turn on
+[Group Statements](#group-statements)), comments stay where they are, and, unless you turn on
+[Wrap Properties](#wrap-properties), lines are never joined or split.
 Text that has mistakes in it is formatted too. The lines inside a `"""` block string move along
 with the line it starts on, so the description reads the same afterwards.
 
@@ -91,6 +92,47 @@ On macOS and Windows choose it in **Edit ▸ Wrap Properties**, on Linux in **Wr
 the menu, and in the web app in **Wrap properties** in the **⋯** menu beside the **Source** heading. Like the indent size, the app remembers
 it for every diagram. **Never** and VS Code's **Format Document**, which does not wrap, keep the
 lines but indent each wrapped property one step in, as any line that continues a statement.
+
+## Group statements
+
+**Group Statements** puts the statements of every `model { … }` block, and of every element's
+`{ … }` block in it, in groups: the elements first (with `group` blocks), then the
+relationships, then the scenarios, with one blank line between two groups. Within a group, the
+statements keep the order you wrote them and the blank lines you put between them:
+
+```
+model {
+  customer = person "Customer"
+  customer -> shop "places order"
+  shop = system "Shop"
+}
+```
+
+becomes
+
+```
+model {
+  customer = person "Customer"
+  shop = system "Shop"
+
+  customer -> shop "places order"
+}
+```
+
+A statement takes its comments along: the comments between it and the statement before it, and a
+comment at the end of its last line. Comments after the last statement of a block stay at its end.
+Views, styles and themes are not grouped, and nor is the order of the blocks in the file.
+
+The diagram stays the same, so a block keeps its order when grouping it would change how the
+diagram is drawn: when a relationship would move past an element whose own `{ … }` block has
+relationships (DiaDraw draws relationships in the order the text writes them, so the later one
+goes on top). The element's own block is still grouped. A block that does not parse, with two
+statements on one line, or whose `}` follows a statement on its line, keeps its order too.
+
+It is off until you turn it on. On macOS and Windows choose **Edit ▸ Group Statements**, on Linux
+**Group Statements** in the menu, and in the web app **Group statements** in the **⋯** menu beside
+the **Source** heading. Like the indent size, the app remembers it for every diagram. VS Code's
+**Format Document** does not group.
 
 `diadraw format` on the command line is a different tool: it rewrites the file in DiaDraw's one
 canonical layout from the diagram itself, so it puts statements in its own order and drops

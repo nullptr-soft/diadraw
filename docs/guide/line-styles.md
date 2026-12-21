@@ -24,7 +24,9 @@ Select a line. The **Style** section of the properties panel has a control for e
 
 Each control writes one key into the style block that names the line (`style places { … }`) and
 leaves the rest of your text as it was. Setting a control back to its default removes its key
-again. A line needs a name for that: give it one in the Name field first.
+again. A line needs a name for that: a line without one is named when you first style it, from its label
+or else its ends (`a_b`), and its `route` follows the new name. To choose the name yourself, type
+it in the Name field first.
 
 ## Writing them in the text
 

@@ -7,7 +7,16 @@
 
 #import <AppKit/AppKit.h>
 
+#include <string>
+
 #include "diadraw/model/model.hpp"
+
+namespace dd::mac {
+/// A colour as the style keys write it, `#rrggbb` or `#rgb` (dd::host::normalized_color); nil
+/// for anything else. The style editor, the theme editors and the inspector's swatches
+/// share it.
+[[nodiscard]] NSColor* color_of(const std::string& value);
+}  // namespace dd::mac
 
 @interface DDStyleEditor : NSView
 - (instancetype)initWithTarget:(dd::StyleTarget)target;
@@ -27,4 +36,6 @@
 - (BOOL)setKey:(NSString*)key to:(NSString*)value;
 /// Shows or hides the keys only a port has (StyleKey::port_only), with their section.
 - (void)showPortKeys:(BOOL)shown;
+/// Shows or hides the keys only an element drawn with a body has (StyleKey::body_only).
+- (void)showBodyKeys:(BOOL)shown;
 @end

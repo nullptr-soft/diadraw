@@ -98,6 +98,7 @@ class RecordingShell final : public CanvasScriptShell {
     return size == 2 || size == 4;
   }
   bool set_wrap(const std::string& choice) override { return choice == "always"; }
+  void set_group(bool group) override { calls.push_back(group ? "group on" : "group off"); }
 
   bool type_line(const std::string& line) override {
     calls.push_back("type " + line);
@@ -134,6 +135,10 @@ class RecordingShell final : public CanvasScriptShell {
     return true;
   }
   std::vector<editor::FieldProblem> invalid_fields() override { return {{"id", "not a name"}}; }
+  bool click_swatch(const std::string& tag) override {
+    calls.push_back("look " + tag);
+    return true;
+  }
   bool set_style_field(const std::string& field, const std::string& value) override {
     calls.push_back("style " + field + "=" + value);
     return true;
@@ -239,16 +244,26 @@ TEST(Script, TypesIntoThePanelThatShows) {
                                                    "type-field id=2bad"}));
 }
 
+TEST(Script, ClicksASwatchOnlyWhenThePropertiesPanelShows) {
+  RecordingShell shell;
+  const std::string hidden = run_script(shell, "look blue\n");
+  EXPECT_EQ(hidden.substr(0, hidden.find('\n')), "FAIL look blue");
+  shell.inspector = true;
+  (void)run_script(shell, "look blue\nlook blue ellipse\n");
+  EXPECT_EQ(shell.calls, (std::vector<std::string>{"look blue", "look blue ellipse"}));
+}
+
 TEST(Script, FailsOnWordsThatAreNotNumbersRatherThanThrowing) {
   RecordingShell shell;
   const std::string log =
       run_script(shell,
                  "drag shop x 0\ngrid wide\nindent 2.5\nfold nine\ncaret 0 1\nband 0 0 1\nindent 1e20\nfold nan\n"
-                 "caret inf 1\nfold -2147483648\nindent 99999999999\ndrag shop 1e999 0\ngrid nan\nwrap sometimes\n");
+                 "caret inf 1\nfold -2147483648\nindent 99999999999\ndrag shop 1e999 0\ngrid nan\nwrap sometimes\n"
+                 "group-statements on\n");
   EXPECT_EQ(log.substr(0, log.find("--- text")),
             "FAIL drag shop x 0\nFAIL grid wide\nFAIL indent 2.5\nFAIL fold nine\nFAIL caret 0 1\nFAIL band 0 0 1\n"
             "FAIL indent 1e20\nFAIL fold nan\nFAIL caret inf 1\nFAIL fold -2147483648\nFAIL indent 99999999999\n"
-            "FAIL drag shop 1e999 0\nFAIL grid nan\nFAIL wrap sometimes\n");
+            "FAIL drag shop 1e999 0\nFAIL grid nan\nFAIL wrap sometimes\nFAIL group-statements on\n");
   EXPECT_TRUE(shell.calls.empty());
 }
 
@@ -302,9 +317,11 @@ TEST(Script, StylesClearsTheSelectionThenDrawsAndInspects) {
 
 TEST(Script, IsOkWhenTheShellTakesTheChoice) {
   RecordingShell shell;
-  const std::string log = run_script(shell, "add process\nadd nosuchkind\nindent 4\nindent 5\nwrap always\n");
+  const std::string log =
+      run_script(shell, "add process\nadd nosuchkind\nindent 4\nindent 5\nwrap always\ngroup-statements true\n");
   EXPECT_EQ(log.substr(0, log.find("--- text")),
-            "ok   add process\nFAIL add nosuchkind\nok   indent 4\nFAIL indent 5\nok   wrap always\n");
+            "ok   add process\nFAIL add nosuchkind\nok   indent 4\nFAIL indent 5\nok   wrap always\n"
+            "ok   group-statements true\n");
 }
 
 TEST(Script, PerformsEachStepBeforeTheNextAndLogsAtTheEnd) {

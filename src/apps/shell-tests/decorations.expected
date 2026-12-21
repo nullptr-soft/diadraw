@@ -1,0 +1,35 @@
+ok   select-decoration 0
+selected: decoration:0
+ok   selection
+ok   drag-decoration 0 40 20
+selected: decoration:0
+ok   selection
+ok   add-select api
+selected: api decoration:0
+ok   selection
+ok   select-decoration 2
+ok   delete-selection
+selected:
+ok   selection
+ok   undo
+ok   select-decoration 1
+selected: decoration:1
+ok   selection
+ok   drag-decoration 1 40 20
+--- text
+// a comment that must survive
+model {
+  api = container "API"
+  db = container "DB"
+  api -> db "reads"
+}
+
+view main {
+  include *
+  layout layered direction down
+  note memo "Cached for 5 minutes" at 196, 49 // why
+  box pci "PCI" around api db
+  legend below db
+}
+--- status
+

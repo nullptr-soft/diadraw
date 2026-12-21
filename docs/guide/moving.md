@@ -21,6 +21,10 @@ rerouted. Drag the same box again and its `pin … at` line changes to the new p
 Hold Option (Alt on Windows and Linux) while you drag to place the box relative to the others
 instead. While you drag, the line it would write is shown above the box:
 
+- If it stays in its own row (its column when the view flows sideways) and lands at another
+  place among the boxes there, the drag writes `order`: the box with the boxes it passed and the
+  one it now lies beside. Dragging `cache` of `api db web cache` between `api` and `db` writes
+  `order api cache db web`.
 - If it lines up with another box, within 14 pixels, the drag writes
   `align api db horizontally` (or `vertically`).
 - Otherwise it writes `pin db right of api` (or `left of`, `above`, `below`) against the nearest
@@ -29,6 +33,17 @@ instead. While you drag, the line it would write is shown above the box:
 Those lines keep their meaning when the layout changes, so they suit diagrams that keep
 growing. If the line is already true, for example two boxes that already share a row, the box
 stays where the layout had it.
+
+The row is the band the box covered before the drag, and its boxes are the others the layout
+lays out with it: in the same container or group, and in the same lanes. Radial and force
+layouts have no rows, so there the drag writes `align` or `pin`. An `order` drag keeps a `pin`
+above or below (beside, when the view flows sideways) and an `align` along the row, which still
+hold, and takes the box out of an `align` across the row and of the `order` lines that named it
+before, since those said where it was; a line left with a single name goes. When the last of
+those `order` lines still has the box's new neighbours side by side, the box goes back into
+that line instead of a new one: dragging `db` between `api` and `web` turns
+`order api web cache db` into `order api db web cache`. The label shown while you drag is the
+line on its own, before it goes into another.
 
 In a `layout fixed` view the drop always writes `pin … at`, Option or not. See
 [Drawing by hand in fixed views](fixed-views.md).

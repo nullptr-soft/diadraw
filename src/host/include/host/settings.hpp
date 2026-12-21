@@ -53,9 +53,14 @@ inline constexpr WrapChoice kWrapChoices[] = {
 /// (Never) when it is not set or not valid.
 [[nodiscard]] const WrapChoice& read_wrap(const std::filesystem::path& file = settings_file());
 bool write_wrap(const WrapChoice& choice, const std::filesystem::path& file = settings_file());
+/// Format Document's Group Statements switch (`format.group`, `true` or `false`): whether it puts
+/// a model block's element declarations before its relationships (dsl::FormatOptions::group).
+/// Off when it is not set or not valid.
+[[nodiscard]] bool read_group(const std::filesystem::path& file = settings_file());
+bool write_group(bool group, const std::filesystem::path& file = settings_file());
 /// The options Format Document runs with.
-[[nodiscard]] inline dsl::FormatOptions format_options(int indent_size, const WrapChoice& wrap) {
-  return dsl::FormatOptions{indent_size, wrap.wrap, wrap.max_width};
+[[nodiscard]] inline dsl::FormatOptions format_options(int indent_size, const WrapChoice& wrap, bool group = false) {
+  return dsl::FormatOptions{indent_size, wrap.wrap, wrap.max_width, group};
 }
 
 }  // namespace dd::host

@@ -327,6 +327,11 @@ export interface StyleKey {
   readonly section: string;
   /** Shown only for a port (`side`): on any other element the key does nothing but warn. */
   readonly portOnly?: boolean;
+  /**
+   * Shown only for an element drawn with a body apart from its header or tab (`bodyFill`): a
+   * frame, a swimlane, a UML container that holds others.
+   */
+  readonly bodyOnly?: boolean;
 }
 
 /**
@@ -388,6 +393,14 @@ const LINE_STYLES = pick(
 
 const ELEMENT_KEYS: readonly StyleKey[] = [
   { key: 'fill', label: 'Fill', control: 'color', section: 'Fill and line' },
+  // The body under a frame's tab, a swimlane's header or a package's tab, shown for those.
+  {
+    key: 'bodyFill',
+    label: 'Body fill',
+    control: 'color',
+    section: 'Fill and line',
+    bodyOnly: true,
+  },
   { key: 'stroke', label: 'Line', control: 'color', section: 'Fill and line' },
   {
     key: 'strokeWidth',

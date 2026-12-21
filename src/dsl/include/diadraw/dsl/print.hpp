@@ -114,6 +114,8 @@ void print_sequence(const std::vector<SequenceItem>& items, int depth, std::vect
 /// the model, steps of a scenario declared in an element name elements as seen from there.
 std::string print_scenario(const Scenario& scenario, int depth, const Model* model = nullptr);
 std::string print_layout(const View& view);
+/// A note, text, box or legend as written inside a view (one indent deep), without the indent.
+std::string print_decoration(const Decoration& d);
 std::string print_view(const View& view, const Model& model);
 /// As above, with the numbers of the model's lines worked out already (RouteNumbers(model)).
 std::string print_view(const View& view, const Model& model, const RouteNumbers& numbers);

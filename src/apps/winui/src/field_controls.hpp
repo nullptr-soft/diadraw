@@ -32,6 +32,9 @@
 
 namespace dd::winui {
 
+/// `#rrggbb` (as dd::host::normalized_color writes it) as a colour.
+[[nodiscard]] winrt::Windows::UI::Color color_of(const std::string& hex);
+
 /// Whether the keyboard focus is on `element` or inside it; while a FocusMove lives, whether the
 /// element the focus is moving to is.
 [[nodiscard]] bool has_focus_within(winrt::Microsoft::UI::Xaml::UIElement const& element);
@@ -204,6 +207,9 @@ class StyleEditor : public FieldControl {
   /// Shows or hides the keys only a port has (StyleKey::port_only): a port's editor offers its
   /// side, another element's does not.
   void show_port_keys(bool shown);
+  /// Shows or hides the keys only an element drawn with a body has (StyleKey::body_only): a
+  /// frame's or a package's editor offers its body's fill, another element's does not.
+  void show_body_keys(bool shown);
 
  private:
   struct Control {
@@ -232,6 +238,8 @@ class StyleEditor : public FieldControl {
   winrt::Microsoft::UI::Xaml::Controls::Button clear_;
   /// The headings, captions and controls of the port-only keys, hidden by show_port_keys.
   std::vector<winrt::Microsoft::UI::Xaml::FrameworkElement> port_rows_;
+  /// The captions and controls of the body-only keys, hidden by show_body_keys.
+  std::vector<winrt::Microsoft::UI::Xaml::FrameworkElement> body_rows_;
   bool filling_ = false;
 };
 

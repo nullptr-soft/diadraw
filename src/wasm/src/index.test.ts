@@ -48,6 +48,14 @@ describe('@diadraw/wasm', () => {
     );
   });
 
+  it('groups elements before lines when asked', () => {
+    const source = 'model {\n  a -> b\n  a = process\n  b = process\n}\n';
+    expect(dd.formatSource(source)).toBe(source);
+    expect(dd.formatSource(source, { group: true })).toBe(
+      'model {\n  a = process\n  b = process\n\n  a -> b\n}\n',
+    );
+  });
+
   it('reports syntax errors with UTF-16 lines and columns', () => {
     const { diagnostics } = dd.parse('model {\n  ö = process "😀" ]\n}\n');
     expect(diagnostics.length).toBeGreaterThan(0);
@@ -126,6 +134,29 @@ describe('Session', () => {
     expect(s.state().views.map((v) => v.id)).toEqual(['v']);
     s.dispose();
     expect(() => s.state()).toThrow(DiaDrawError);
+  });
+
+  it('lists the decorations drawn, moves them and removes them', () => {
+    const s = dd.createSession(
+      'model {\n  a = process "A"\n  b = process "B"\n}\n\nview v {\n  include *\n  note "On A" below a // why\n  box "Both" around a b\n  legend\n}\n',
+    );
+    const drawn = s.render('v').decorations;
+    expect(drawn.map((d) => [d.index, d.front, d.movable, d.name])).toEqual([
+      [0, true, true, 'On A'],
+      [1, false, false, 'Both'],
+      [2, true, true, 'Legend'],
+    ]);
+    const moved = s.moveDecoration('v', 0, { x: 120.4, y: -39.6 });
+    expect(moved?.minimal).toBe(true);
+    expect(s.source).toContain('  note "On A" at 120, -40 // why\n');
+    expect(s.moveDecoration('v', 1, { x: 0, y: 0 })).toBeUndefined();
+    expect(() => s.moveDecoration('v', 7, { x: 0, y: 0 })).toThrow(DiaDrawError);
+    const removed = s.remove({ elements: [], relationships: [], decorations: [2, 1] }, 'v');
+    expect(removed?.minimal).toBe(true);
+    expect(s.source).not.toContain('legend');
+    expect(s.source).not.toContain('box "Both"');
+    expect(s.source).toContain('// why');
+    s.dispose();
   });
 
   it('resizes nodes and moves bend points in fixed views', () => {
@@ -256,6 +287,16 @@ describe('Session', () => {
     expect(Object.keys(s.relationshipProblems(derived, '2nd'))).toEqual(['name']);
     expect(s.relationshipProblems(relationships.buys!, 'buys')).toEqual({});
     expect(s.state().model.elements['shop.web']).toEqual(web);
+    s.dispose();
+  });
+
+  it('names a line for its style from its label, else its ends', () => {
+    const s = dd.createSession(
+      'model {\n  a = process\n  b = process\n  a <-> b "operations"\n  b -> a\n}\n',
+    );
+    expect(s.lineName('a->b')).toBe('operations');
+    expect(s.lineName('b->a')).toBe('b_a');
+    expect(s.lineName('nothing')).toBe('');
     s.dispose();
   });
 

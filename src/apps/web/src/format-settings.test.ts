@@ -3,9 +3,11 @@ import {
   changeBetween,
   DEFAULT_INDENT_SIZE,
   DEFAULT_WRAP,
+  readGroup,
   readIndentSize,
   readWrap,
   WRAP_CHOICES,
+  writeGroup,
   writeIndentSize,
   writeWrap,
 } from './format-settings';
@@ -53,6 +55,20 @@ describe('wrap setting', () => {
     s.setItem('diadraw.format.wrap', 'sometimes');
     expect(readWrap(s)).toBe(DEFAULT_WRAP);
     expect(readWrap(undefined)).toBe(DEFAULT_WRAP);
+  });
+});
+
+describe('group setting', () => {
+  it('starts off, is remembered and ignores a bad value', () => {
+    const s = memory();
+    expect(readGroup(s)).toBe(false);
+    writeGroup(true, s);
+    expect(readGroup(s)).toBe(true);
+    writeGroup(false, s);
+    expect(readGroup(s)).toBe(false);
+    s.setItem('diadraw.format.group', 'yes');
+    expect(readGroup(s)).toBe(false);
+    expect(readGroup(undefined)).toBe(false);
   });
 });
 

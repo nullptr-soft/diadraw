@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace canvas_test {
@@ -1278,6 +1279,494 @@ TEST_F(CanvasTest, AccessibleItemsFollowTheZoomAndAreGoneWhenCleared) {
   EXPECT_NEAR(after->bounds.x, at_one.x * 2, 1e-9);
   canvas.clear();
   EXPECT_TRUE(canvas.accessible_items().empty());
+}
+
+// ── Groups ──
+
+constexpr const char* kGroupSource = R"(model {
+  user = person "Customer"
+  group "Backend" {
+    api = container "API"
+    db = database "Orders"
+  }
+  shop = system "Shop" {
+    group "Inner" {
+      web = container "Web"
+    }
+  }
+  user -> api "calls"
+  api -> db "reads"
+}
+
+view main {
+  include *
+  layout layered direction down
+}
+)";
+
+struct GroupCanvasTest : ::testing::Test {
+  dd::editor::Session session{kGroupSource};
+  Canvas canvas;
+  std::vector<std::string> log;
+
+  void SetUp() override {
+    auto r = session.render("main");
+    ASSERT_TRUE(r);
+    canvas.show(*r);
+    canvas.callbacks.selected = [&](const dd::editor::Selection& s) {
+      std::string line = "select";
+      for (const auto& e : s.elements) line += " " + e;
+      for (const auto& e : s.relationships) line += " " + e;
+      for (const auto& g : s.groups) line += " group " + g;
+      log.push_back(line);
+    };
+    canvas.callbacks.moved = [&](const std::vector<std::string>& ids, const dd::Point&) {
+      std::string line = "move";
+      for (const auto& id : ids) line += " " + id;
+      log.push_back(line);
+    };
+    canvas.callbacks.dropped = [&](const std::string& id, const dd::Box&, bool) { log.push_back("drop " + id); };
+    canvas.callbacks.deleted = [&](const dd::editor::Selection& s) {
+      std::string line = "delete";
+      for (const auto& e : s.elements) line += " " + e;
+      for (const auto& g : s.groups) line += " group " + g;
+      log.push_back(line);
+    };
+  }
+
+  /// A point in the group's box, off everything drawn in it: just inside its bottom-left corner.
+  dd::draw::Point empty_in(const std::string& group) {
+    const dd::Box* b = canvas.group_box(group);
+    EXPECT_TRUE(b);
+    if (!b) return {};
+    return canvas.to_view(b->x + 3, b->y + b->height - 3);
+  }
+  void click(dd::draw::Point p, Modifiers m = {}) {
+    canvas.press(p.x, p.y, 1, m);
+    canvas.release(p.x, p.y, m);
+  }
+};
+
+TEST_F(GroupCanvasTest, AClickInAGroupOffItsElementsSelectsTheGroup) {
+  ASSERT_TRUE(canvas.group_box("Backend"));
+  click(empty_in("Backend"));
+  EXPECT_EQ(log.back(), "select group Backend");
+  EXPECT_EQ(canvas.selection().groups, (std::vector<std::string>{"Backend"}));
+  // An element in it still wins.
+  click(*canvas.center_of("api"));
+  EXPECT_EQ(log.back(), "select api");
+  // Shift adds the group to the element, and takes it out again.
+  click(empty_in("Backend"), {.shift = true});
+  EXPECT_EQ(log.back(), "select api group Backend");
+  click(empty_in("Backend"), {.toggle = true});
+  EXPECT_EQ(log.back(), "select api");
+}
+
+TEST_F(GroupCanvasTest, AGroupInAContainerWinsOverTheContainer) {
+  ASSERT_TRUE(canvas.group_box("shop/Inner"));
+  click(empty_in("shop/Inner"));
+  EXPECT_EQ(log.back(), "select group shop/Inner");
+  // Off the group, in the container, the container is selected.
+  const dd::Box* inner = canvas.group_box("shop/Inner");
+  auto c = canvas.center_of("shop");
+  ASSERT_TRUE(c);
+  const auto box = session.render("main")->geometry.nodes.find("shop");
+  ASSERT_TRUE(box);
+  ASSERT_GT(inner->x, box->x + 3);
+  click(canvas.to_view(box->x + 2, box->y + box->height - 2));
+  EXPECT_EQ(log.back(), "select shop");
+}
+
+TEST_F(GroupCanvasTest, ASelectedGroupIsOutlinedAndHasNoHandles) {
+  const auto before = canvas.overlay().items.size();
+  click(empty_in("Backend"));
+  EXPECT_EQ(canvas.overlay().items.size(), before + 1);
+  EXPECT_TRUE(canvas.resize_points().empty());
+  EXPECT_FALSE(canvas.rotate_point());
+  EXPECT_FALSE(canvas.handle_point());
+}
+
+TEST_F(GroupCanvasTest, DraggingAGroupMovesWhatIsDrawnInIt) {
+  auto from = empty_in("Backend");
+  canvas.press(from.x, from.y, 1, {});
+  canvas.drag(from.x + 20, from.y + 10, {});
+  canvas.drag(from.x + 40, from.y + 20, {});
+  canvas.release(from.x + 40, from.y + 20, {});
+  EXPECT_EQ(log.back(), "move api db");
+}
+
+TEST_F(GroupCanvasTest, DraggingAGroupWithItsContainerSelectedCarriesBoth) {
+  click(*canvas.center_of("user"));
+  click(empty_in("Backend"), {.shift = true});
+  auto from = empty_in("Backend");
+  canvas.press(from.x, from.y, 1, {});
+  canvas.drag(from.x + 40, from.y + 20, {});
+  canvas.release(from.x + 40, from.y + 20, {});
+  EXPECT_EQ(log.back(), "move user api db");
+  // Dragging the element carries the group's too.
+  auto u = *canvas.center_of("user");
+  canvas.press(u.x, u.y, 1, {});
+  canvas.drag(u.x + 40, u.y + 20, {});
+  canvas.release(u.x + 40, u.y + 20, {});
+  EXPECT_EQ(log.back(), "move user api db");
+}
+
+TEST_F(GroupCanvasTest, ABandAndSelectAllTakeGroupsAndDeleteReportsThem) {
+  const dd::Box* b = canvas.group_box("Backend");
+  ASSERT_TRUE(b);
+  // From below its bottom-right corner: the line into it comes in at the top.
+  auto a = canvas.to_view(b->x + b->width + 2, b->y + b->height + 2), z = canvas.to_view(b->x - 2, b->y - 2);
+  canvas.press(a.x, a.y, 1, {});
+  canvas.drag(z.x, z.y, {});
+  canvas.release(z.x, z.y, {});
+  EXPECT_EQ(log.back(), "select api db api->db group Backend");
+  canvas.select_all();
+  EXPECT_EQ(canvas.selection().groups, (std::vector<std::string>{"Backend", "shop/Inner"}));
+  click(empty_in("Backend"));
+  EXPECT_TRUE(canvas.delete_selection());
+  EXPECT_EQ(log.back(), "delete group Backend");
+}
+
+TEST_F(GroupCanvasTest, GroupsAreAccessibleItems) {
+  click(empty_in("Backend"));
+  const auto items = canvas.accessible_items();
+  auto it = std::find_if(items.begin(), items.end(), [](const auto& i) {
+    return i.kind == dd::canvas::AccessibleItem::Kind::Group && i.id == "Backend";
+  });
+  ASSERT_NE(it, items.end());
+  EXPECT_EQ(it->name, "Backend");
+  EXPECT_TRUE(it->selected);
+  // Its middle is the group's press point, which selects it (the box's middle is on a member).
+  click({}, {});
+  const dd::draw::Point at{it->bounds.x + it->bounds.width / 2, it->bounds.y + it->bounds.height / 2};
+  EXPECT_NEAR(at.x, canvas.group_point("Backend")->x, 1e-9);
+  EXPECT_NEAR(at.y, canvas.group_point("Backend")->y, 1e-9);
+  click(at);
+  EXPECT_EQ(log.back(), "select group Backend");
+  click(*canvas.group_point("shop/Inner"));
+  EXPECT_EQ(log.back(), "select group shop/Inner");
+  // The points still press the group at another zoom.
+  canvas.set_zoom(2);
+  click(*canvas.group_point("Backend"));
+  EXPECT_EQ(log.back(), "select group Backend");
+}
+
+TEST_F(GroupCanvasTest, TheSelectionKeepsAGroupWhileItIsDrawn) {
+  click(empty_in("Backend"));
+  auto r = session.render("main");
+  ASSERT_TRUE(r);
+  canvas.show(*r);
+  EXPECT_EQ(canvas.selection().groups, (std::vector<std::string>{"Backend"}));
+}
+
+constexpr const char* kDecorationSource = R"(model {
+  api = container "API"
+  db = container "DB"
+  web = container "Web"
+  api -> db "reads"
+}
+
+view main {
+  include *
+  layout layered direction down
+  note memo "Cache for 5 minutes" right of api
+  text "Title"
+  box pci "PCI" around api db
+  box free "Free" at 400, 300 size 120, 80
+  legend below db
+}
+)";
+
+struct DecorationCanvasTest : ::testing::Test {
+  dd::editor::Session session{kDecorationSource};
+  Canvas canvas;
+  std::vector<std::string> log;
+
+  void SetUp() override {
+    auto r = session.render("main");
+    ASSERT_TRUE(r);
+    canvas.show(*r);
+    canvas.callbacks.selected = [&](const dd::editor::Selection& s) {
+      std::string line = "select";
+      for (const auto& e : s.elements) line += " " + e;
+      for (const auto& e : s.relationships) line += " " + e;
+      for (auto d : s.decorations) line += " decoration " + std::to_string(d);
+      log.push_back(line);
+    };
+    canvas.callbacks.decoration_moved = [&](std::size_t d, const dd::Point& at) {
+      log.push_back("move decoration " + std::to_string(d) + " to " + std::to_string(std::lround(at.x)) + "," +
+                    std::to_string(std::lround(at.y)));
+    };
+    canvas.callbacks.dropped = [&](const std::string& id, const dd::Box&, bool) { log.push_back("drop " + id); };
+    canvas.callbacks.deleted = [&](const dd::editor::Selection& s) {
+      std::string line = "delete";
+      for (const auto& e : s.elements) line += " " + e;
+      for (auto d : s.decorations) line += " decoration " + std::to_string(d);
+      log.push_back(line);
+    };
+  }
+
+  void click(dd::draw::Point p, Modifiers m = {}) {
+    canvas.press(p.x, p.y, 1, m);
+    canvas.release(p.x, p.y, m);
+  }
+  void drag(dd::draw::Point from, double dx, double dy, Modifiers m = {}) {
+    canvas.press(from.x, from.y, 1, m);
+    canvas.drag(from.x + dx / 2, from.y + dy / 2, m);
+    canvas.drag(from.x + dx, from.y + dy, m);
+    canvas.release(from.x + dx, from.y + dy, m);
+  }
+  static std::string at(double x, double y) { return std::to_string(std::lround(x)) + "," + std::to_string(std::lround(y)); }
+};
+
+TEST_F(DecorationCanvasTest, AClickOnANoteTextOrLegendSelectsIt) {
+  for (std::size_t d : {0U, 1U, 4U}) {
+    auto p = canvas.decoration_point(d);
+    ASSERT_TRUE(p) << d;
+    click(*p);
+    EXPECT_EQ(log.back(), "select decoration " + std::to_string(d));
+  }
+  // Shift adds an element to the note, and Command/Ctrl takes the note out again.
+  click(*canvas.decoration_point(0));
+  click(*canvas.center_of("web"), {.shift = true});
+  EXPECT_EQ(log.back(), "select web decoration 0");
+  click(*canvas.decoration_point(0), {.toggle = true});
+  EXPECT_EQ(log.back(), "select web");
+}
+
+TEST_F(DecorationCanvasTest, ABoxIsSelectedOffWhatItFrames) {
+  // Inside the box around api and db, off both: the box.
+  auto p = canvas.decoration_point(2);
+  ASSERT_TRUE(p);
+  click(*p);
+  EXPECT_EQ(log.back(), "select decoration 2");
+  // What it frames still wins.
+  click(*canvas.center_of("api"));
+  EXPECT_EQ(log.back(), "select api");
+  const dd::Box* free = canvas.decoration_box(3);
+  ASSERT_TRUE(free);
+  click(canvas.to_view(free->x + free->width / 2, free->y + free->height / 2));
+  EXPECT_EQ(log.back(), "select decoration 3");
+}
+
+TEST_F(DecorationCanvasTest, ASelectedDecorationIsOutlinedAndHasNoHandles) {
+  const auto before = canvas.overlay().items.size();
+  click(*canvas.decoration_point(0));
+  EXPECT_EQ(canvas.overlay().items.size(), before + 1);
+  EXPECT_TRUE(canvas.resize_points().empty());
+  EXPECT_FALSE(canvas.rotate_point());
+  EXPECT_FALSE(canvas.handle_point());
+}
+
+TEST_F(DecorationCanvasTest, DraggingANoteReportsWhereItLands) {
+  ASSERT_TRUE(canvas.decoration_box(0));
+  const dd::Box box = *canvas.decoration_box(0);
+  const double scale = 1 / canvas.units_per_pixel();
+  drag(*canvas.decoration_point(0), 40 * scale, 20 * scale);
+  EXPECT_EQ(log.back(), "move decoration 0 to " + at(box.x + 40, box.y + 20));
+  // On the grid, with one shown.
+  canvas.set_grid(50);
+  drag(*canvas.decoration_point(0), 40 * scale, 20 * scale);
+  EXPECT_EQ(log.back(), "move decoration 0 to " + at(std::round((box.x + 40) / 50) * 50, std::round((box.y + 20) / 50) * 50));
+}
+
+TEST_F(DecorationCanvasTest, ABoxAroundElementsDoesNotMoveADragInItDrawsABand) {
+  // From inside the box around api and db, a band over api's box selects api.
+  const dd::Box* pci = canvas.decoration_box(2);
+  const auto api = session.render("main")->geometry.nodes.find("api");
+  ASSERT_TRUE(pci && api);
+  const auto from = canvas.to_view(pci->x + 2, pci->y + 2);
+  const auto to = canvas.to_view(api->x + api->width + 2, api->y + api->height + 2);
+  canvas.press(from.x, from.y, 1, {});
+  canvas.drag((from.x + to.x) / 2, (from.y + to.y) / 2, {});
+  canvas.drag(to.x, to.y, {});
+  canvas.release(to.x, to.y, {});
+  EXPECT_EQ(log.back(), "select api");
+  // Without a drag it selects the box.
+  click(*canvas.decoration_point(2));
+  EXPECT_EQ(log.back(), "select decoration 2");
+  // With Shift the band adds what it encloses, and leaves the box as it was: out of the
+  // selection when it was out, in when it was in.
+  click(*canvas.center_of("web"));
+  auto band = [&](Modifiers m) {
+    canvas.press(from.x, from.y, 1, m);
+    canvas.drag((from.x + to.x) / 2, (from.y + to.y) / 2, m);
+    canvas.drag(to.x, to.y, m);
+    canvas.release(to.x, to.y, m);
+  };
+  band({.shift = true});
+  EXPECT_EQ(log.back(), "select web api");
+  click(*canvas.decoration_point(2), {.shift = true});
+  EXPECT_EQ(log.back(), "select web api decoration 2");
+  band({.toggle = true});
+  EXPECT_EQ(log.back(), "select web api decoration 2");
+  // A box at a place moves.
+  const dd::Box* free = canvas.decoration_box(3);
+  ASSERT_TRUE(free);
+  drag(canvas.to_view(free->x + free->width / 2, free->y + free->height / 2), 30, 0);
+  EXPECT_EQ(log.back().rfind("move decoration 3 to ", 0), 0U) << log.back();
+}
+
+TEST_F(DecorationCanvasTest, ABandAndSelectAllTakeDecorationsAndDeleteReportsThem) {
+  canvas.select_all();
+  EXPECT_EQ(canvas.selection().decorations, (std::vector<std::size_t>{0, 1, 2, 3, 4}));
+  canvas.escape();
+  // A band round the free box alone.
+  const dd::Box* free = canvas.decoration_box(3);
+  ASSERT_TRUE(free);
+  auto a = canvas.to_view(free->x + free->width + 5, free->y + free->height + 5);
+  auto b = canvas.to_view(free->x - 5, free->y - 5);
+  canvas.press(a.x, a.y, 1, {});
+  canvas.drag(b.x, b.y, {});
+  canvas.release(b.x, b.y, {});
+  EXPECT_EQ(canvas.selection().decorations, (std::vector<std::size_t>{3}));
+  EXPECT_TRUE(canvas.delete_selection());
+  EXPECT_EQ(log.back(), "delete decoration 3");
+}
+
+TEST_F(DecorationCanvasTest, DecorationsAreAccessibleItems) {
+  click(*canvas.decoration_point(0));
+  std::vector<std::string> names;
+  for (const auto& item : canvas.accessible_items())
+    if (item.kind == AccessibleItem::Kind::Decoration) {
+      names.push_back(item.id + " " + item.name + (item.selected ? " (selected)" : ""));
+      // A press in its middle takes it.
+      const dd::draw::Point mid{item.bounds.x + item.bounds.width / 2, item.bounds.y + item.bounds.height / 2};
+      EXPECT_EQ(canvas.hit(canvas.to_user(mid.x, mid.y)).decoration, std::stoul(item.id)) << item.id;
+    }
+  EXPECT_EQ(names, (std::vector<std::string>{"0 Cache for 5 minutes (selected)", "1 Title", "2 PCI", "3 Free",
+                                             "4 Legend"}));
+}
+
+TEST_F(DecorationCanvasTest, TheSelectionKeepsADecorationWhileItIsDrawn) {
+  click(*canvas.decoration_point(4));
+  auto r = session.render("main");
+  ASSERT_TRUE(r);
+  canvas.show(*r);
+  EXPECT_EQ(canvas.selection().decorations, (std::vector<std::size_t>{4}));
+  dd::editor::Session other{"model {\n  a = container \"A\"\n}\n\nview main {\n  include *\n}\n"};
+  auto bare = other.render("main");
+  ASSERT_TRUE(bare);
+  canvas.show(*bare);
+  EXPECT_TRUE(canvas.selection().decorations.empty());
+}
+
+TEST_F(DecorationCanvasTest, ADecorationIsNotKeptForAnotherOneAtItsIndex) {
+  // An index means something in its own view only: another view's note 0 is not the one chosen.
+  dd::editor::Session two{std::string(kDecorationSource) + "\nview other {\n  include *\n  note \"Elsewhere\"\n}\n"};
+  canvas.show(*two.render("main"));
+  click(*canvas.decoration_point(0));
+  ASSERT_EQ(canvas.selection().decorations, (std::vector<std::size_t>{0}));
+  canvas.show(*two.render("other"));
+  EXPECT_TRUE(canvas.selection().decorations.empty());
+  // Nor is a note the text puts at its index; a drag (the same note, moved) keeps it.
+  canvas.show(*two.render("main"));
+  click(*canvas.decoration_point(0));
+  std::string moved = kDecorationSource;
+  moved.replace(moved.find("right of api"), 12, "at 10, 10");
+  dd::editor::Session after_drag{moved};
+  canvas.show(*after_drag.render("main"));
+  EXPECT_EQ(canvas.selection().decorations, (std::vector<std::size_t>{0}));
+  std::string inserted = kDecorationSource;
+  inserted.insert(inserted.find("  note memo"), "  note \"New\"\n");
+  dd::editor::Session after_edit{inserted};
+  canvas.show(*after_edit.render("main"));
+  EXPECT_TRUE(canvas.selection().decorations.empty());
+}
+
+namespace {
+
+// The highlight drawn for the selected line `bend` from a to b, with `style` given to it.
+std::vector<dd::draw::Segment> highlight_of_bend(const std::string& style, const std::string& route,
+                                                 std::vector<dd::Point>* points) {
+  dd::editor::Session session{R"(model {
+  a = process "A"
+  b = process "B"
+  bend = a -> b "pays"
+}
+
+style bend {
+)" + style + R"(
+}
+
+view main {
+  include *
+  layout fixed
+  pin a at 0, 0
+  pin b at 300, 200
+)" + route + R"(
+}
+)"};
+  auto r = session.render("main");
+  EXPECT_TRUE(r) << (r ? "" : r.error().message);
+  if (!r) return {};
+  const auto* drawn = r->geometry.edges.find("bend");
+  EXPECT_NE(drawn, nullptr);
+  if (!drawn) return {};
+  *points = drawn->points;
+  Canvas canvas;
+  canvas.show(*r);
+  canvas.set_selection({{}, {"bend"}});
+  const auto overlay = canvas.overlay();
+  return overlay.items.empty() ? std::vector<dd::draw::Segment>{} : overlay.items.front().path;
+}
+
+bool has_curve(const std::vector<dd::draw::Segment>& path) {
+  return std::any_of(path.begin(), path.end(), [](const auto& s) { return s.op == dd::draw::Segment::Cubic; });
+}
+
+// Where `path` starts and ends.
+std::pair<dd::draw::Point, dd::draw::Point> ends_of(const std::vector<dd::draw::Segment>& path) {
+  const auto& last = path.back();
+  return {path.front().p[0], last.op == dd::draw::Segment::Cubic ? last.p[2] : last.p[0]};
+}
+
+}  // namespace
+
+TEST(CanvasOverlay, ACurvedLinesHighlightFollowsItsCurve) {
+  std::vector<dd::Point> points;
+  const auto path = highlight_of_bend("  curved true", "  route bend via 150, 30", &points);
+  ASSERT_FALSE(path.empty());
+  ASSERT_GE(points.size(), 2u);
+  // The line is drawn as a curve through its bend, so its highlight is one too, not a polyline.
+  EXPECT_TRUE(has_curve(path));
+  const auto [start, end] = ends_of(path);
+  EXPECT_NEAR(start.x, points.front().x, 0.5);
+  EXPECT_NEAR(start.y, points.front().y, 0.5);
+  EXPECT_NEAR(end.x, points.back().x, 0.5);
+  EXPECT_NEAR(end.y, points.back().y, 0.5);
+}
+
+TEST(CanvasOverlay, AStraightLinesHighlightRunsAlongIt) {
+  std::vector<dd::Point> points;
+  const auto path = highlight_of_bend("  stroke \"#336699\"", "", &points);
+  ASSERT_FALSE(path.empty());
+  ASSERT_GE(points.size(), 2u);
+  EXPECT_FALSE(has_curve(path));
+  const auto [start, end] = ends_of(path);
+  EXPECT_NEAR(start.x, points.front().x, 0.5);
+  EXPECT_NEAR(start.y, points.front().y, 0.5);
+  EXPECT_NEAR(end.x, points.back().x, 0.5);
+  EXPECT_NEAR(end.y, points.back().y, 0.5);
+}
+
+// A line drawn without a stroke has only its arrowhead and its label in the drawing; its highlight
+// is still its route, not the arrowhead's art or the label's box.
+TEST(CanvasOverlay, AnUnstrokedLinesHighlightIsItsRoute) {
+  for (const std::string style : {"  strokeWidth 0\n  curved true", "  stroke none\n  curved true",
+                                  "  stroke none\n  endArrow none\n  curved true"}) {
+    SCOPED_TRACE(style);
+    std::vector<dd::Point> points;
+    const auto path = highlight_of_bend(style, "  route bend via 150, 30", &points);
+    ASSERT_FALSE(path.empty());
+    ASSERT_GE(points.size(), 2u);
+    EXPECT_FALSE(has_curve(path));
+    ASSERT_EQ(path.size(), points.size());
+    for (std::size_t k = 0; k < points.size(); ++k) {
+      EXPECT_NEAR(path[k].p[0].x, points[k].x, 0.01);
+      EXPECT_NEAR(path[k].p[0].y, points[k].y, 0.01);
+    }
+  }
 }
 
 }  // namespace canvas_test

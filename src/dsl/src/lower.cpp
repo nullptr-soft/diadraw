@@ -2480,6 +2480,8 @@ class Lowering {
       if (auto dot = base.find(':'); dot != std::string::npos) {
         if (!result_.source_map.libraries.count(base.substr(0, dot)))
           report(Severity::Warning, *at, "No library is used as \"" + base.substr(0, dot) + "\"; add `use` for it");
+        else
+          check_library_kind(base, *at, k.name, /*declaration=*/true);
         continue;
       }
       if (is_relationship_kind(kinds, k.name)) {
@@ -2535,6 +2537,32 @@ class Lowering {
              !library::builtin_kind_ids(library).contains(id) && !library::builtin_shape_ids(library).contains(id);
     }
     return false;
+  }
+
+  /// Reports a built-in library's element kind (`er:attribute2`) that the library does not have,
+  /// where it is written: an element's kind (`element` the element's id), or with `declaration`,
+  /// a `kind` declaration's base (`element` the kind declared). It says what the hosts say of a
+  /// library on disk, which is theirs to check (library::kind_miss).
+  void check_library_kind(const std::string& kind, Span at, std::string_view element, bool declaration) {
+    // Worked out once per kind: a document has many elements of a few kinds.
+    auto it = library_kinds_.find(kind);
+    if (it == library_kinds_.end() || declaration) {
+      std::optional<library::KindMiss> miss;
+      if (const std::string library = builtin_library_of(kind); !library.empty()) {
+        const auto dot = kind.find(':');
+        const std::string_view id = std::string_view(kind).substr(dot + 1);
+        if (!library::builtin_has_kind(library, id))
+          miss = library::kind_miss(*library::builtin_bundle(library), std::string_view(kind).substr(0, dot), id,
+                                    declaration);
+      }
+      if (declaration) {  // rare, and what is said differs: not kept
+        if (miss) report(miss->error() ? Severity::Error : Severity::Warning, at, miss->message(kind, {}, element));
+        return;
+      }
+      it = library_kinds_.emplace(kind, std::move(miss)).first;
+    }
+    if (const auto& miss = it->second)
+      report(miss->error() ? Severity::Error : Severity::Warning, at, miss->message(kind, element, {}));
   }
 
   /// Warns about a relationship's kind that is not async, not a declared relationship kind and not
@@ -2788,13 +2816,17 @@ class Lowering {
     std::string id = join(with(scope, local), ".");
     std::string kind = kind_text(*kind_node);
     if (auto dot = kind.find(':'); dot != std::string::npos) {
-      // A library's kind: whether the library has it is the host's to check, once it is resolved.
+      // A library's kind: a built-in library's is checked here, one on disk by the host, once it
+      // is resolved.
       std::string alias = kind.substr(0, dot);
       if (!result_.source_map.libraries.count(alias))
         report(Severity::Warning, span(*kind_node), "No library is used as \"" + alias + "\"; add `use` for it");
+      else
+        check_library_kind(kind, span(*kind_node), id, /*declaration=*/false);
     } else if (is_relationship_kind(model().kinds, kind)) {
+      // Worded as a library's relationship kind on an element is.
       report(Severity::Warning, span(*kind_node),
-             "\"" + kind + "\" is a relationship kind: write it in an arrow, as a -[" + kind + "]-> b");
+             library::KindMiss{library::KindMiss::Why::Relationship, {}}.message(kind, id, {}));
     } else if (!is_builtin_kind(kind) && !find_kind(model().kinds, kind)) {
       unknown_kinds_.emplace_back(span(*kind_node), kind);
     }
@@ -6058,7 +6090,11 @@ class Lowering {
   std::map<std::string, std::optional<std::string>, std::less<>> near_style_key_;
   std::map<std::string, std::optional<std::string>, std::less<>> near_element_;
   static constexpr std::size_t kMaxElementSuggestions = 100;
+  /// The warnings for bare kinds that are neither built in nor declared, by kind (unknown_kind).
   std::map<std::string, std::string, std::less<>> unknown_kind_messages_;
+  /// Built-in libraries' element kinds (`er:entity`) as checked, by kind: what the library lacks,
+  /// or nothing (check_library_kind).
+  std::map<std::string, std::optional<library::KindMiss>, std::less<>> library_kinds_;
   /// Unknown kinds, where they are written, reported after the model is lowered.
   std::vector<std::pair<Span, std::string>> unknown_kinds_;
   /// Every element's id, and a nested element's own name, for `unknown_element`'s suggestions.
@@ -6192,6 +6228,22 @@ std::optional<Span> reference_span(const ParseResult& parsed, const library::Unk
   for (const auto& clause : std::views::reverse(e->second.clauses))
     if (clause.kind == ClauseSource::Kind::Shape) return clause.span;
   return e->second.decl;
+}
+
+bool reported_by_parse(const ParseResult& parsed, const library::UnknownReference& u) {
+  if (!u.kind || u.relationship || u.style_rule) return false;
+  const std::optional<Span> at = reference_span(parsed, u);
+  if (!at) return false;
+  // Sorted by position: only the diagnostics that start where `u` is written.
+  const auto& all = parsed.diagnostics;
+  auto it = std::ranges::lower_bound(all, at->from, {}, [](const Diagnostic& d) { return d.span.from; });
+  std::optional<std::string> message;  // only once a diagnostic starts there
+  for (; it != all.end() && it->span.from == at->from; ++it) {
+    if (it->span != *at) continue;
+    if (!message) message = u.message();
+    if (it->message == *message) return true;
+  }
+  return false;
 }
 
 ParseResult parse(std::string_view source) { return Lowering(source, {}).run(); }

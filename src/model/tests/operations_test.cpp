@@ -157,6 +157,70 @@ TEST(GroupViewAndHintOperations, AddsViewsEditsLayoutAndHintsAndInvertsEachStep)
   }
 }
 
+TEST(GroupViewAndHintOperations, AddsMovesAndRemovesDecorationsAndInvertsEachStep) {
+  Decoration note{DecorationKind::Note, "memo", "Cached", Placement::Below, "shop.web"};
+  Decoration pinned = note;
+  pinned.placement.reset();
+  pinned.reference.reset();
+  pinned.at = Point2{40, -10};
+  const std::vector<Operation> steps{
+      op::AddView{make_view("v")},
+      op::AddDecoration{"v", note, {}},
+      op::AddDecoration{"v", Decoration{DecorationKind::Legend}, 0},
+      op::ReplaceDecoration{"v", 1, pinned},
+      op::RemoveDecoration{"v", 0},
+  };
+  Model model = base_model();
+  std::vector<Model> history;
+  std::vector<Operation> inverses;
+  for (const auto& step : steps) {
+    history.push_back(model);
+    auto result = apply_ok(model, step);
+    model = std::move(result.model);
+    inverses.push_back(std::move(result.inverse));
+  }
+  EXPECT_TRUE((model.views.find("v")->decorations == std::vector<Decoration>{pinned}));
+  for (std::size_t i = steps.size(); i-- > 0;) {
+    model = apply_ok(model, inverses[i]).model;
+    EXPECT_TRUE(model == history[i]);
+  }
+  EXPECT_TRUE((contains(apply_error(history[1], op::RemoveDecoration{"v", 0}), "out of range")));
+  EXPECT_TRUE((contains(apply_error(history[1], op::ReplaceDecoration{"v", 0, note}), "out of range")));
+  EXPECT_TRUE((contains(apply_error(history[1], op::AddDecoration{"v", note, 1}), "out of range")));
+  EXPECT_TRUE((contains(apply_error(history[1], op::AddDecoration{"nope", note, {}}), "not found")));
+}
+
+TEST(GroupViewAndHintOperations, RefusesADecorationTheTextCouldNotWrite) {
+  const Model model = apply_ok(base_model(), op::AddView{make_view("v")}).model;
+  auto refused = [&](const Decoration& d, const std::string& why) {
+    EXPECT_TRUE(contains(apply_error(model, op::AddDecoration{"v", d, {}}), why)) << why;
+  };
+  Decoration both{DecorationKind::Note, {}, "x", Placement::Below, "shop.web"};
+  both.at = Point2{0, 0};
+  refused(both, "placed one way");
+  refused(Decoration{DecorationKind::Note, {}, "x", Placement::Below}, "both a side and an element");
+  Decoration around{DecorationKind::Note, {}, "x"};
+  around.around = {"shop.web"};
+  refused(around, "Only a box");
+  Decoration sized{DecorationKind::Note, {}, "x"};
+  sized.width = 10;
+  sized.height = 10;
+  refused(sized, "size goes with its point");
+  refused(Decoration{DecorationKind::Box, {}, "x"}, "around elements, or at a point");
+  refused(Decoration{DecorationKind::Legend, {}, "x"}, "no text");
+  refused(Decoration{DecorationKind::Text}, "needs its text");
+  refused(Decoration{DecorationKind::Note, {}, "x", Placement::Below, "nope"}, "not found");
+  // Names are unique in the view, but a decoration keeps its own when it is replaced.
+  const Model named = apply_ok(model, op::AddDecoration{"v", Decoration{DecorationKind::Note, "n", "x"}, {}}).model;
+  EXPECT_TRUE(contains(apply_error(named, op::AddDecoration{"v", Decoration{DecorationKind::Text, "n", "y"}, {}}),
+                       "already has a decoration named"));
+  (void)apply_ok(named, op::ReplaceDecoration{"v", 0, Decoration{DecorationKind::Note, "n", "z"}});
+  // An empty text is written `note ""` and reads back, so it is kept, and its removal undoes.
+  const auto empty = apply_ok(model, op::AddDecoration{"v", Decoration{DecorationKind::Note, {}, ""}, {}});
+  const auto removed = apply_ok(empty.model, op::RemoveDecoration{"v", 0});
+  EXPECT_EQ(apply_ok(removed.model, removed.inverse).model.views.find("v")->decorations.at(0).text, "");
+}
+
 TEST(GroupViewAndHintOperations, ValidatesViewScopeAndHintIndexes) {
   auto base = base_model();
   EXPECT_TRUE((contains(apply_error(base, op::AddView{make_view("v", "nope")}), "Scope")));

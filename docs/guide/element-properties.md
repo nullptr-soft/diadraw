@@ -54,8 +54,8 @@ The web app folds the inspector into sections, so the fields you change most com
 - An element has **General** (Label, which is the Name above, Kind, Id, Shape, Classifiers and
   Description), **Appearance** (the style editor), **Layout** (Attached to and In groups) and
   **Advanced** (Tags, Facts, Compartments, Properties and Shared styles).
-- A relationship has **General** (Label, Kind, Arrow and Name), **Appearance**, **Ends** (each
-  end's role, multiplicity and the rest) and **Advanced**.
+- A relationship has **General** (Label, Kind and Name), **Appearance** (with the line's Start
+  and End arrowheads), **Ends** (each end's role, multiplicity and the rest) and **Advanced**.
 
 Advanced and Ends start folded. Click a section's title to open or fold it: the web app remembers
 which sections you opened, in this browser, for every document. Hover over a field's title to see
@@ -88,14 +88,17 @@ field above describes.
   `key=value;…`, and **Clear style** removes the whole style.
 - **Colour buttons** open a palette of preset colours: greys from white to black, then light,
   bright and dark shades of ten hues. Picking the same swatches keeps colours consistent across
-  elements and diagrams. **Custom…** opens the system colour picker for any other colour, and
+  elements and diagrams. **Custom…** opens a colour picker for any other colour, and
   **Default** (**Inherited** in the web app) removes the key. Every app (macOS, Linux, web) offers the same swatches.
 - **Properties** is a table of keys and values: edit a cell, add a row with +, or select one and
   remove it with −.
 
 The web app differs in a few details: Tags are chips with × to remove one (Enter or a comma adds
-the tag typed, Backspace in the empty field removes the last), each property row has its own −,
-and a relationship's Arrow is three buttons that draw the line. A relationship's Name field shows the
+the tag typed, Backspace in the empty field removes the last), and each property row has its own −.
+Its **Custom…** turns the palette into a colour picker of its own, beside the button: a square
+for saturation and brightness (arrow keys move it too), a hue slider, and a hex field. **Use**
+or Enter writes the colour, and **Back** returns to the swatches.
+A relationship's Name field shows the
 id DiaDraw derives from its ends, greyed, until you type a name.
 
 The Linux (GTK) app has the same controls, with a few differences in how they look: Kind and
@@ -156,7 +159,6 @@ A relationship's inspector is titled with its line as you would write it, such a
 | Target navigable, aggregation, owned, qualifiers | the same on `target`           | as for the source                                                                                 |
 | In groups                                        | `in …`                         | the full ids of the groups the line belongs to, comma-separated                                   |
 | Classifiers                                      | one `classifier "…"` per entry | comma-separated: `HTTPS, JSON`                                                                    |
-| Arrow                                            | `->` or `<->`                  | pick one: one arrowhead, or arrowheads at both ends                                               |
 | Kind                                             | the kind in the arrow          | `async`, `uml:inherits`, …; left empty, the line has no kind                                      |
 | Name                                             | `name =` before the line       | an identifier such as `checkout`; left empty, the id is derived                                   |
 | Tags                                             | one `tag "…"` per tag          | comma-separated: `async, legacy`                                                                  |
@@ -164,12 +166,14 @@ A relationship's inspector is titled with its line as you would write it, such a
 | Properties                                       | one `prop "…" "…"` per key     | one `key=value` per line                                                                          |
 | Facts                                            | one `name value` clause each   | one per line, the facts the line's kind declares, such as `identifying true`; the hint lists them |
 
-Picking an arrow or an end's navigability, aggregation or ownership applies it at once; the other
+Picking an end's navigability, aggregation or ownership applies it at once; the other
 fields apply as for elements. The elements at the ends of a line are not in the inspector: to
 reconnect it, edit the text. An end that a line's kind presets (`uml:composes` presets a composite
 source) is not shown in its pop-ups, which show only what the line itself writes. A line's style is
-the style block that names it, so a line needs a Name before it can have one; a style on a line
-without a name is refused and the status line says so.
+the style block that names it, so a line needs a Name before it can have one. Styling a line
+without a name names it first, as DiaDraw names a line a route needs: from up to four words of its
+label, or else from its ends (`a_b`), with `2`, `3`, … after a name already taken. The line's
+`route` follows the new name. Type a Name of your own first to choose it.
 
 ### Naming a relationship from the inspector
 
@@ -211,7 +215,7 @@ The text stays the source of truth, so every change in the inspector becomes a c
 file, and the inspector writes as little as it can:
 
 - a changed value is replaced where you wrote it, so `classifier "React" tag "edge"` stays in that
-  order when you change the classifier, and a new arrow replaces just the arrow;
+  order when you change the classifier, and a new kind replaces just the kind in the arrow;
 - a cleared property is deleted together with the space before it;
 - a new property is added after the last one on the line, before any `{ … }` body or comment (a
   relationship's new label goes right after its target, where labels are written);

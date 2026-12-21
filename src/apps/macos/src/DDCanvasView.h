@@ -26,6 +26,8 @@
 - (void)canvas:(DDCanvasView*)canvas didDrop:(const std::string&)element box:(const dd::Box&)box freeform:(BOOL)freeform;
 /// Several selected nodes dragged together, each by `offset` (diagram units).
 - (void)canvas:(DDCanvasView*)canvas didMove:(const std::vector<std::string>&)elements by:(const dd::Point&)offset;
+/// A note, text, box or legend dragged so its top-left corner is at `at` (diagram units).
+- (void)canvas:(DDCanvasView*)canvas didMoveDecoration:(std::size_t)index to:(const dd::Point&)at;
 /// A node resized, or a relationship's bend points dragged (fixed views only).
 - (void)canvas:(DDCanvasView*)canvas didResize:(const std::string&)element box:(const dd::Box&)box;
 /// A resize corner double-clicked: size the node to fit its content.

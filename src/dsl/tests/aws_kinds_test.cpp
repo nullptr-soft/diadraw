@@ -31,7 +31,9 @@ std::vector<std::string> messages_in(const std::string& source) {
   auto r = dsl::parse(source);
   std::vector<std::string> out;
   for (const auto& d : r.diagnostics) out.push_back(d.message);
-  for (auto& line : test::unknown_reference_lines(r.model, aws_set())) out.push_back(std::move(line));
+  // What a host adds: less what the text already says (a built-in library's kinds).
+  for (const auto& u : library::unknown_references(r.model, aws_set()))
+    if (!dsl::reported_by_parse(r, u)) out.push_back((u.error ? "E " : "W ") + u.element + ": " + u.message());
   return out;
 }
 

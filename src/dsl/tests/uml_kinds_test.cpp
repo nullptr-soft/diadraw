@@ -124,6 +124,64 @@ model {
   EXPECT_LT(srv.find(kOpen + "device" + kClose), srv.find(">Server</text>")) << srv;
 }
 
+TEST(UmlKinds, AContainersBodyTakesItsBodyFill) {
+  std::string svg = svg_of(R"(use "uml@^1" as uml
+model {
+  plain = uml:package "Plain" {
+    a = uml:class "A"
+  }
+  shop = uml:package "Shop" {
+    q = uml:class "Quote"
+  }
+  srv = uml:node "Server" {
+    jvm = uml:executionenvironment "JVM"
+  }
+  bare = uml:package "Bare" {
+    b = uml:class "B"
+  }
+  st = uml:state "Busy" {
+    inner = uml:state "Inner"
+  }
+}
+
+style st {
+  bodyFill "#00aaaa"
+}
+
+style shop {
+  fill "#ff0000"
+  bodyFill "#00ff00"
+}
+
+style srv {
+  bodyFill "#0000ff"
+}
+
+style bare {
+  bodyFill none
+}
+)");
+  // Without one the body is unfilled, so what it holds shows; the tab takes the fill.
+  const std::string plain = node(svg, "plain");
+  EXPECT_TRUE(test::contains(plain, "fill=\"none\"")) << plain;
+  // The tab keeps the fill and the body under it takes the bodyFill.
+  const std::string shop = node(svg, "shop");
+  ASSERT_NE(shop.find("fill=\"#ff0000\""), npos) << shop;
+  ASSERT_NE(shop.find("fill=\"#00ff00\""), npos) << shop;
+  EXPECT_LT(shop.find("fill=\"#ff0000\""), shop.find("fill=\"#00ff00\"")) << shop;
+  EXPECT_FALSE(test::contains(shop, "fill=\"none\" stroke")) << shop;
+  // A node's box is its body.
+  EXPECT_TRUE(test::contains(node(svg, "srv"), "fill=\"#0000ff\"")) << svg;
+  // So is a state's rounded box, the line under its name left unfilled.
+  const std::string st = node(svg, "st");
+  EXPECT_TRUE(test::contains(st, "fill=\"#00aaaa\"")) << st;
+  const auto divider = st.find("<path d=\"M");
+  ASSERT_NE(divider, npos) << st;
+  EXPECT_FALSE(test::contains(st.substr(divider), "#00aaaa")) << st;
+  // `none` leaves it unfilled, as without one.
+  EXPECT_TRUE(test::contains(node(svg, "bare"), "fill=\"none\"")) << svg;
+}
+
 TEST(UmlKinds, PseudostatesAndActionsDrawTheirMarks) {
   std::string svg = svg_of(R"(use "uml@^1" as uml
 model {

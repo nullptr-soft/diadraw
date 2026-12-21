@@ -72,6 +72,7 @@ const COMMANDS = [
   'invalid',
   'notation',
   'styles',
+  'look',
   'grid',
   'add',
   'add-port',
@@ -86,6 +87,7 @@ const COMMANDS = [
   'clear-canvas',
   'indent',
   'wrap',
+  'group-statements',
   'format',
   'fold',
   'folds',
@@ -474,6 +476,9 @@ class WebSession implements Session {
         return w.length > 1 && this.#grid(number(1));
       case 'add':
         return w.length > 1 && this.#add(w[1]!);
+      case 'look':
+        // The properties panel's swatch of a predefined style.
+        return w.length > 1 && this.#changesText(() => this.#click(byId(`look.${w[1]!}`)));
       case 'add-port': {
         if (w.length < 2 || !(await this.#clickItem(w[1]!))) return false;
         return this.#changesText(() => this.#click(byId('action.add-port')));
@@ -526,6 +531,13 @@ class WebSession implements Session {
         return w.length > 1 && this.#choose(byId('indent-size'), w[1]!);
       case 'wrap':
         return w.length > 1 && this.#choose(byId('wrap-properties'), w[1]!);
+      case 'group-statements': {
+        if (w.length < 2 || (w[1] !== 'true' && w[1] !== 'false')) return false;
+        const box = await this.#reveal(byId('group-statements'));
+        if (!box) return false;
+        await box.setChecked(w[1] === 'true');
+        return true;
+      }
       case 'format':
         return this.#click(byId('action.format'), true);
       case 'fold':
@@ -1000,18 +1012,6 @@ class WebSession implements Session {
         return this.#setTags(field, value);
       case 'dd-props':
         return this.#setProps(field, value);
-      case 'dd-arrow': {
-        // Its buttons' tooltips start with the arrow they draw (`->  One way`).
-        const buttons = field.locator('button');
-        for (let i = 0; i < (await buttons.count()); i++) {
-          const title = (await buttons.nth(i).getAttribute('title')) ?? '';
-          if (title.split(/\s+/)[0] === value) {
-            await buttons.nth(i).click();
-            return true;
-          }
-        }
-        return false;
-      }
       case 'dd-style-editor':
         return this.#setStyle(field, value);
       case 'dd-style-blocks':
@@ -1175,8 +1175,8 @@ class WebSession implements Session {
   }
 
   /**
-   * A colour well: its × goes back to the default; Custom… under it opens the system's colour
-   * picker, where a person types the colour (the picker is the browser's: it is filled here).
+   * A colour well: its × goes back to the default; Custom… under it turns the swatches into the
+   * custom picker, whose hex field takes the colour on Enter.
    */
   async #setColor(control: Locator, value: string): Promise<boolean> {
     if (!value) {
@@ -1186,7 +1186,9 @@ class WebSession implements Session {
     }
     await control.locator('.dd-well').click();
     await control.locator('.dd-custom').click();
-    await control.locator('input[type="color"]').fill(value.toLowerCase(), { force: true });
+    const hex = control.locator('.dd-hex');
+    await hex.fill(value.toLowerCase());
+    await hex.press('Enter');
     return true;
   }
 

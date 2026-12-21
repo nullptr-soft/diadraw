@@ -154,6 +154,8 @@ export interface SessionState {
 
 /** A laid-out, rendered view: SVG markup to place in an `<svg>`, and the geometry behind it. */
 export interface RenderedView {
+  /** The view's id. */
+  readonly view: string;
   readonly content: string;
   readonly viewBox: string;
   readonly width: number;
@@ -197,6 +199,10 @@ export interface RenderedView {
    * reconnect those with a route of their own in `edges`.
    */
   readonly ends: Readonly<Record<string, { readonly source: string; readonly target: string }>>;
+  /** The `group "…" { }` blocks drawn as boxes, outermost first. */
+  readonly groups: readonly DrawnGroup[];
+  /** The notes, text, boxes and legends drawn, in the view's order. */
+  readonly decorations: readonly DrawnDecoration[];
   /** A sequence view's steps, for its canvas to pick and move; null for any other view. */
   readonly sequence: SequenceSteps | null;
 }
@@ -409,6 +415,51 @@ export interface LibraryIssue {
 export interface Selection {
   readonly elements: readonly string[];
   readonly relationships: readonly string[];
+  /** `group "…" { }` blocks the view draws as boxes (RenderedView.groups); absent: none. */
+  readonly groups?: readonly string[];
+  /** The view's notes, text, boxes and legends, by their index in its decorations; absent: none. */
+  readonly decorations?: readonly number[];
+}
+
+/** A note, text, box or legend a view draws. */
+export interface DrawnDecoration {
+  /** Its index in the view's decorations (the SVG's `data-decoration`). */
+  readonly index: number;
+  readonly kind: 'note' | 'text' | 'box' | 'legend';
+  readonly box: Box;
+  /** A note, text or legend, drawn over the nodes; a box is drawn behind them. */
+  readonly front: boolean;
+  /** False for a box drawn `around` elements, which goes with them. */
+  readonly movable: boolean;
+  /** What a screen reader calls it: its text, else its name, else what it is (`Legend`). */
+  readonly name: string;
+}
+
+/** A `group "…" { }` block a view draws as a box. */
+export interface DrawnGroup {
+  readonly id: string;
+  readonly name: string;
+  /** Its box's key in `nodes`. */
+  readonly node: string;
+  /**
+   * What a drag of the group moves: the drawn elements declared in it or in a group inside it,
+   * and every drawn element inside those, in the view's order.
+   */
+  readonly members: readonly string[];
+}
+
+/**
+ * A predefined style, as the inspector's swatch shows it: the look the view's theme gives a tag
+ * (`style tag "blue"` in the theme), applied by tagging an element or a line with it.
+ */
+export interface StyleSwatch {
+  readonly tag: string;
+  /** The fill, line and text colour its look gives an element; "" for one it does not set. */
+  readonly fill: string;
+  readonly stroke: string;
+  readonly text: string;
+  /** Whether every selected item has the tag, so a click takes it off. */
+  readonly on: boolean;
 }
 
 /** A change to a session's text: from the host (`setSource`), or an operation or gesture. */
@@ -516,6 +567,12 @@ export interface Session {
    */
   move(viewId: string, ids: readonly string[], offset: Point): SourceUpdate | undefined;
   /**
+   * A note, text, box or legend of the view (its index) dragged so its top-left corner is at
+   * `at`: `at X, Y` (whole numbers) in place of the element it was placed by; its size stays.
+   * Undefined when it stays where it is, or is a box drawn `around` elements.
+   */
+  moveDecoration(viewId: string, index: number, at: Point): SourceUpdate | undefined;
+  /**
    * A relationship's bend points dragged in a `layout fixed` view: `route name via …` or `route a -> b via …`, keeping its
    * `from` and `to`. No points and no `from`/`to` remove the route.
    */
@@ -542,7 +599,15 @@ export interface Session {
     kind: string,
     options?: { parent?: string; name?: string; shape?: string },
   ): { id: string; update: SourceUpdate };
-  remove(selection: Selection): SourceUpdate | undefined;
+  /** Deletes a selection; its decorations are view `viewId`'s. */
+  remove(selection: Selection, viewId?: string): SourceUpdate | undefined;
+  /** The predefined styles the view's theme offers, with `on` for `selection`. */
+  styleSwatches(viewId: string, selection: Selection): StyleSwatch[];
+  /**
+   * A swatch clicked: gives the selection the predefined style `tag` (taking the others off), or
+   * takes it off when every selected item has it. One change for the whole selection.
+   */
+  setStyleTag(viewId: string, selection: Selection, tag: string): SourceUpdate | undefined;
   /**
    * An inspector's edit of a relationship: `relationship`'s label, classifiers, arrow, tags, style
    * and properties (its id says which one), with `name` as its explicit id (`name = a -> b`), or
@@ -614,8 +679,19 @@ export interface Session {
   completionList(): CompletionList;
   /** A free id for a new view: `view1`, `view2`, … */
   freshViewId(): string;
+  /**
+   * The name a line without one gets when it is given a style, as a route gives it one: from its
+   * label, else its ends (`a_b`), not taken yet. Empty for no such line. For a line with no
+   * name only: a named line's own name counts as taken.
+   */
+  lineName(id: string): string;
   /** Whether an element is a port: its kind is `port`, or built on it here or in a library. */
   isPort(id: string): boolean;
+  /**
+   * Whether an element is drawn with a body apart from its header or tab, which `bodyFill` colours:
+   * a frame, a swimlane, a UML container that holds others.
+   */
+  takesBodyFill(id: string): boolean;
   /**
    * The alias a new `use` of library `name` gets, as the native apps' Add and the unknown-kind hint
    * give it: its preferred alias (`fc` for `flowchart`, else its default), or `fc2`, `fc3`… when a
@@ -730,7 +806,9 @@ export interface DiaDraw {
    * and respaced, keeping every token and comment. With `wrap` 'never' (the default) the line
    * breaks between tokens stay; with 'long' an element or a line longer than `maxWidth`
    * characters (20 to 1000, default 100) gets one property per line, and with 'always' every one
-   * with two or more properties does; the others get theirs on one line.
+   * with two or more properties does; the others get theirs on one line. With `group` (default
+   * false) the statements of each model body are put in groups: elements, then lines, then
+   * scenarios, one blank line between two groups.
    */
   formatSource(
     text: string,
@@ -738,6 +816,7 @@ export interface DiaDraw {
       readonly indentSize?: number;
       readonly wrap?: FormatWrap;
       readonly maxWidth?: number;
+      readonly group?: boolean;
     },
   ): string;
   /** Applies an operation to source text as a minimal patch. */
@@ -835,6 +914,8 @@ export interface ScriptModifiers {
 export interface ScriptShell {
   centerOf(element: string): ScriptPoint | null;
   labelPoint(relationship: string): ScriptPoint | null;
+  /** A note, text, box or legend by its index in the view. */
+  decorationPoint(index: number): ScriptPoint | null;
   handlePoint(): ScriptPoint | null;
   endPoint(end: 'source' | 'target'): ScriptPoint | null;
   /** Sequence views: where line `line` of the scenario is drawn, at a point that picks it. */
@@ -846,7 +927,12 @@ export interface ScriptShell {
   /** A point in diagram units, on the canvas. */
   toView(x: number, y: number): ScriptPoint;
   unitsPerPixel(): number;
-  selection(): { readonly elements: readonly string[]; readonly relationships: readonly string[] };
+  selection(): {
+    readonly elements: readonly string[];
+    readonly relationships: readonly string[];
+    readonly groups?: readonly string[];
+    readonly decorations?: readonly number[];
+  };
   clearSelection(): void;
 
   views(): readonly string[];
@@ -879,6 +965,7 @@ export interface ScriptShell {
   formatText(): void;
   setIndent(size: number): boolean;
   setWrap(choice: string): boolean;
+  setGroup(group: boolean): void;
 
   typeLine(line: string): boolean;
   /** Types at the caret one key at a time, as a person types, so the completion list follows. */
@@ -1004,6 +1091,8 @@ function wrapSession(
     move: (viewId, ids, offset) =>
       decode<SourceUpdate | null>(live().move(viewId, JSON.stringify(ids), offset.x, offset.y)) ??
       undefined,
+    moveDecoration: (viewId, index, at) =>
+      decode<SourceUpdate | null>(live().moveDecoration(viewId, index, at.x, at.y)) ?? undefined,
     reroute: (viewId, id, points) =>
       decode<SourceUpdate | null>(
         live().reroute(viewId, id, JSON.stringify(points.map(({ x, y }) => ({ x, y })))),
@@ -1019,8 +1108,14 @@ function wrapSession(
       decode<{ id: string; update: SourceUpdate }>(
         live().create(kind, options.parent ?? '', options.name ?? '', options.shape ?? ''),
       ),
-    remove: (selection) =>
-      decode<SourceUpdate | null>(live().remove(JSON.stringify(selection))) ?? undefined,
+    remove: (selection, viewId) =>
+      decode<SourceUpdate | null>(live().remove(JSON.stringify(selection), viewId ?? '')) ??
+      undefined,
+    styleSwatches: (viewId, selection) =>
+      decode<StyleSwatch[]>(live().styleSwatches(viewId, JSON.stringify(selection))),
+    setStyleTag: (viewId, selection, tag) =>
+      decode<SourceUpdate | null>(live().setStyleTag(viewId, JSON.stringify(selection), tag)) ??
+      undefined,
     updateRelationship: (relationship, name) => {
       const r = decode<{ id: string; update: SourceUpdate | null }>(
         live().updateRelationship(JSON.stringify(relationship), name ?? ''),
@@ -1048,7 +1143,9 @@ function wrapSession(
     completionClose: () => live().completionClose(),
     completionList: () => decode<CompletionList>(live().completionList()),
     freshViewId: () => live().freshViewId(),
+    lineName: (id) => live().lineName(id),
     isPort: (id) => live().isPort(id),
+    takesBodyFill: (id) => live().takesBodyFill(id),
     newLibraryAlias: (name) => live().newLibraryAlias(name),
     rowParent: (view, kind, selected) => live().rowParent(view, kind, selected ?? '') || undefined,
     addView: (id, scope) => decode<SourceUpdate>(live().addView(id, scope ?? '')),
@@ -1119,6 +1216,7 @@ function wrap(raw: RawModule): DiaDraw {
         options.indentSize ?? 2,
         options.wrap ?? 'never',
         options.maxWidth ?? 100,
+        options.group ?? false,
       ),
     updateSource: (source, operation) =>
       decode<SourceUpdate>(raw.updateSource(source, JSON.stringify(operation))),

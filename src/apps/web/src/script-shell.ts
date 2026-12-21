@@ -26,9 +26,11 @@ import {
   cornerId,
   CONNECT_HANDLE_ID,
   GRID_SIZE_ID,
+  GROUP_STATEMENTS_ID,
   INDENT_SIZE_ID,
   INSPECTOR_ID,
   itemId,
+  lookId,
   SOURCE_END_ID,
   STATUS_ID,
   STEPS_ADD_ID,
@@ -179,6 +181,11 @@ class WebScriptShell implements ScriptShell {
     return { x: p.x, y: p.y };
   }
 
+  decorationPoint(index: number): ScriptPoint | null {
+    const p = (this.#canvas as DiagramCanvas).decorationPoint(index);
+    return p ? this.toView(p.x, p.y) : null;
+  }
+
   handlePoint(): ScriptPoint | null {
     return this.#handle(CONNECT_HANDLE_ID);
   }
@@ -226,14 +233,22 @@ class WebScriptShell implements ScriptShell {
     return scale > 0 ? 1 / scale : 1;
   }
 
-  /** The selected elements, then the selected lines, as the canvas marks them. */
+  /** The selected elements, lines, groups and decorations, as the canvas marks them. */
   selection() {
     const selected = [
       ...this.#canvasRoot.querySelectorAll('[role="treeitem"][aria-selected="true"]'),
     ];
     const ids = (kind: string) =>
       selected.filter((e) => e.classList.contains(kind)).map((e) => e.getAttribute('data-id')!);
-    return { elements: ids('dd-node'), relationships: ids('dd-edge') };
+    const decorations = selected
+      .filter((e) => e.classList.contains('dd-decoration'))
+      .map((e) => Number(e.getAttribute('data-decoration')));
+    return {
+      elements: ids('dd-node'),
+      relationships: ids('dd-edge'),
+      groups: ids('dd-group'),
+      decorations,
+    };
   }
 
   /** Escape on the canvas selects nothing, so the panel shows the theme and styles. */
@@ -532,6 +547,14 @@ class WebScriptShell implements ScriptShell {
     return this.#choose(this.#control<HTMLSelectElement>(WRAP_PROPERTIES_ID), choice);
   }
 
+  setGroup(group: boolean): void {
+    const box = this.#control<HTMLInputElement>(GROUP_STATEMENTS_ID);
+    if (!box || box.checked === group) return;
+    box.checked = group;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    flush();
+  }
+
   // ── The text pane ──
 
   /** Types a line at the end of the text, and a new line. */
@@ -678,15 +701,12 @@ class WebScriptShell implements ScriptShell {
   /**
    * Sets a field as the person commits it: a line, a box of several lines or a pop-up gets the
    * text and a `change`, as leaving it does; the richer controls (tags, properties, the style
-   * editor, the arrow) get their value, as their parts give it.
+   * editor) get their value, as their parts give it.
    */
   #commit(field: HTMLElement, value: string): boolean {
-    // A pop-up, and the arrow's two buttons, take only what they offer.
+    // A pop-up takes only what it offers.
     if (field instanceof HTMLSelectElement) {
       if (![...field.options].some((o) => o.value === value)) return false;
-    } else if (field.localName === 'dd-arrow') {
-      const offered = [...field.querySelectorAll('button')].map((b) => b.title.split(/\s+/)[0]);
-      if (!offered.includes(value)) return false;
     }
     (field as HTMLInputElement).value = value;
     field.dispatchEvent(new Event('change', { bubbles: true }));
@@ -733,6 +753,15 @@ class WebScriptShell implements ScriptShell {
         field: kebab(e.getAttribute('data-field')!),
         message: e.getAttribute('title') ?? '',
       }));
+  }
+
+  /** Clicks the properties panel's swatch of a predefined style. */
+  clickSwatch(tag: string): boolean {
+    const swatch = this.#control(lookId(tag));
+    if (!(swatch instanceof HTMLButtonElement) || !shows(swatch)) return false;
+    swatch.click();
+    flush();
+    return true;
   }
 
   setStyleField(field: string, value: string): boolean {

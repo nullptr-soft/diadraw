@@ -58,6 +58,8 @@ class ScriptShell {
   [[nodiscard]] virtual std::optional<draw::Point> center_of(const std::string& element) = 0;
   /// The middle of a relationship's label, or of its line.
   [[nodiscard]] virtual std::optional<draw::Point> label_point(const std::string& relationship) = 0;
+  /// Where to press a note, text, box or legend, by its index in the view (Canvas::decoration_point).
+  [[nodiscard]] virtual std::optional<draw::Point> decoration_point(std::size_t index) = 0;
   /// The selected element's connect handle, and the selected line's ends.
   [[nodiscard]] virtual std::optional<draw::Point> handle_point() = 0;
   [[nodiscard]] virtual std::optional<draw::Point> end_point(editor::End end) = 0;
@@ -128,6 +130,8 @@ class ScriptShell {
   /// settings stay as they are); false for a choice the menu does not have.
   [[nodiscard]] virtual bool set_indent(int size) = 0;
   [[nodiscard]] virtual bool set_wrap(const std::string& choice) = 0;
+  /// Group Statements on or off for this run, as set_wrap.
+  virtual void set_group(bool group) = 0;
 
   // ── The text pane ──
   /// Appends `line` and a new line at the end of the text, as typing would, as one undo step;
@@ -156,6 +160,8 @@ class ScriptShell {
   [[nodiscard]] virtual bool type_inspector_field(const std::string& field, const std::string& value) = 0;
   /// The properties panel's fields outlined as invalid, and why.
   [[nodiscard]] virtual std::vector<editor::FieldProblem> invalid_fields() = 0;
+  /// Clicks the properties panel's swatch of the predefined style `tag`; false when it shows none.
+  [[nodiscard]] virtual bool click_swatch(const std::string& tag) = 0;
   /// Types `value` into a field of the theme and styles panel and commits it.
   [[nodiscard]] virtual bool set_style_field(const std::string& field, const std::string& value) = 0;
 
@@ -192,6 +198,9 @@ class CanvasScriptShell : public ScriptShell {
   [[nodiscard]] std::optional<draw::Point> center_of(const std::string& element) override { return canvas().center_of(element); }
   [[nodiscard]] std::optional<draw::Point> label_point(const std::string& relationship) override {
     return canvas().label_point(relationship);
+  }
+  [[nodiscard]] std::optional<draw::Point> decoration_point(std::size_t index) override {
+    return canvas().decoration_point(index);
   }
   [[nodiscard]] std::optional<draw::Point> handle_point() override { return canvas().handle_point(); }
   [[nodiscard]] std::optional<draw::Point> end_point(editor::End end) override { return canvas().end_point(end); }

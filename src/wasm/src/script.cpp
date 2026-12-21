@@ -104,6 +104,9 @@ class JsScriptShell final : public dd::canvas::ScriptShell {
   std::optional<Point> label_point(const std::string& relationship) override {
     return point(call("labelPoint", relationship));
   }
+  std::optional<Point> decoration_point(std::size_t index) override {
+    return point(call("decorationPoint", static_cast<double>(index)));
+  }
   std::optional<Point> handle_point() override { return point(call("handlePoint")); }
   std::optional<Point> end_point(dd::editor::End end) override {
     return point(call("endPoint", std::string(end == dd::editor::End::Source ? "source" : "target")));
@@ -119,7 +122,14 @@ class JsScriptShell final : public dd::canvas::ScriptShell {
   dd::editor::Selection selection() override {
     const val s = call("selection");
     if (absent(s)) return {};
-    return {.elements = strings(s["elements"]), .relationships = strings(s["relationships"])};
+    dd::editor::Selection out{.elements = strings(s["elements"]), .relationships = strings(s["relationships"])};
+    if (!absent(s["groups"])) out.groups = strings(s["groups"]);
+    if (!absent(s["decorations"]))
+      out.decorations = items(s["decorations"], [](const val& i) {
+        // Kept within what converts (NaN is 0).
+        return static_cast<std::size_t>(std::max(0.0, std::min(number(i), 4294967295.0)));
+      });
+    return out;
   }
   void clear_selection() override { call("clearSelection"); }
   std::optional<Point> step_point(std::size_t line) override {
@@ -166,6 +176,7 @@ class JsScriptShell final : public dd::canvas::ScriptShell {
   void format_text() override { call("formatText"); }
   bool set_indent(int size) override { return truth(call("setIndent", size)); }
   bool set_wrap(const std::string& choice) override { return truth(call("setWrap", choice)); }
+  void set_group(bool group) override { call("setGroup", group); }
 
   bool type_line(const std::string& line) override { return truth(call("typeLine", line)); }
   void place_caret(int line, int column) override { call("placeCaret", line, column); }
@@ -196,6 +207,7 @@ class JsScriptShell final : public dd::canvas::ScriptShell {
       return dd::editor::FieldProblem{.field = string_of(p["field"]), .message = string_of(p["message"])};
     });
   }
+  bool click_swatch(const std::string& tag) override { return truth(call("clickSwatch", tag)); }
   bool set_style_field(const std::string& field, const std::string& value) override {
     return truth(call("setStyleField", field, value));
   }

@@ -1,0 +1,5 @@
+# Group Statements: Format Document puts each model body's elements first and its lines after
+# them, one blank line between the two, and comments move with their statement.
+group-statements true
+format
+group-statements maybe

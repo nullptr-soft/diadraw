@@ -10,6 +10,7 @@
 #include <set>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 
@@ -32,9 +33,64 @@ bool hint_places(const LayoutHint& hint, std::string_view id) {
   return false;
 }
 
+std::optional<OrderHint> order_for_drop(const Geometry& geometry, const ElementId& id, const Box& dropped,
+                                        const DropLayer& layer) {
+  const Box* was = geometry.nodes.find(id);
+  if (!was) return std::nullopt;
+  // Layers run across the flow: rows when it goes down or up, columns when it goes sideways.
+  const bool rows = layer.direction == Direction::Down || layer.direction == Direction::Up;
+  auto across = [rows](const Box& b) { return rows ? b.x + b.width / 2 : b.y + b.height / 2; };
+  auto along = [rows](const Box& b) { return rows ? b.y + b.height / 2 : b.x + b.width / 2; };
+  // Whether `at` along the flow is in the band `b` covers (false for NaN).
+  auto in_band = [rows](double at, const Box& b) {
+    const double from = rows ? b.y : b.x;
+    return at >= from && at <= from + (rows ? b.height : b.width);
+  };
+  const double to = across(dropped);
+  if (!std::isfinite(to) || (!layer.one_layer && !in_band(along(dropped), *was))) return std::nullopt;
+  struct Mate {
+    const ElementId* id;
+    double at;
+  };
+  std::vector<Mate> mates;
+  mates.reserve(layer.mates.size());
+  for (const auto& m : layer.mates) {
+    if (m == id) continue;
+    const Box* b = geometry.nodes.find(m);
+    if (!b) continue;
+    if (!layer.one_layer && !in_band(along(*b), *was) && !in_band(along(*was), *b)) continue;
+    mates.push_back({&m, across(*b)});
+  }
+  if (mates.empty()) return std::nullopt;
+  std::stable_sort(mates.begin(), mates.end(), [](const Mate& a, const Mate& b) { return a.at < b.at; });
+  // The place among the mates: how many lie before it across the flow.
+  auto place = [&](double at) {
+    return static_cast<std::size_t>(std::ranges::count_if(mates, [at](const Mate& m) { return m.at < at; }));
+  };
+  const std::size_t now = place(to);
+  const std::size_t from = place(across(*was));
+  if (now == from) return std::nullopt;
+  // The mates it passed and the one it now comes before or after, so that each layout (one that
+  // pulls an element forward, or one that swaps the named ones among their places) draws it there.
+  OrderHint order;
+  if (now > from) {
+    for (std::size_t k = from; k < now; ++k) order.elements.push_back(*mates[k].id);
+    order.elements.push_back(id);
+    if (now < mates.size()) order.elements.push_back(*mates[now].id);
+  } else {
+    if (now > 0) order.elements.push_back(*mates[now - 1].id);
+    order.elements.push_back(id);
+    for (std::size_t k = now; k < from; ++k) order.elements.push_back(*mates[k].id);
+  }
+  return order;
+}
+
 std::optional<LayoutHint> hint_for_drop(const Geometry& geometry, const ElementId& id, const Box& dropped,
-                                        const std::vector<ElementId>& candidates, bool freeform) {
+                                        const std::vector<ElementId>& candidates, bool freeform,
+                                        const std::optional<DropLayer>& layer) {
   if (freeform) return PinAtHint{id, js_round(dropped.x), js_round(dropped.y), std::nullopt, std::nullopt};
+  if (layer)
+    if (auto order = order_for_drop(geometry, id, dropped, *layer)) return LayoutHint{std::move(*order)};
   Point c = center(dropped);
   struct Other {
     ElementId id;
@@ -87,6 +143,110 @@ AdornmentMove adornment_move(const Model& model, const Geometry& geometry, const
   return {true, Operation{op::UpdateElement{std::move(changed)}}};
 }
 
+namespace {
+
+/// `was` (an `order` that named `id`, without it) with `id` put back at the place `order` gives it:
+/// between its neighbours there when `was` has them next to each other, after the one before when
+/// that is `was`'s last (the one after then follows it), or before the one after when that is its
+/// first. Nothing when it fits none of these, or when the result would not order all of `order`.
+std::optional<std::vector<ElementId>> reorder_in(std::vector<ElementId> was, const ElementId& id,
+                                                 const std::vector<ElementId>& order) {
+  const auto self = std::ranges::find(order, id);
+  if (self == order.end()) return std::nullopt;
+  const ElementId* before = self != order.begin() ? &*(self - 1) : nullptr;
+  const ElementId* after = self + 1 != order.end() ? &*(self + 1) : nullptr;
+  const auto before_at = before ? std::ranges::find(was, *before) : was.end();
+  const auto after_at = after ? std::ranges::find(was, *after) : was.end();
+  if (before_at != was.end()) {
+    const auto next = before_at + 1;
+    if (after ? after_at != was.end() && after_at == next : next == was.end()) {
+      was.insert(next, id);
+    } else if (after && after_at == was.end() && next == was.end()) {
+      was.push_back(id);
+      was.push_back(*after);
+    } else {
+      return std::nullopt;
+    }
+  } else if (after_at == was.begin() && after_at != was.end()) {
+    // Nothing before it in `was`: the one before goes in too, when there is one.
+    std::vector<ElementId> front;
+    if (before) front.push_back(*before);
+    front.push_back(id);
+    was.insert(was.begin(), front.begin(), front.end());
+  } else {
+    return std::nullopt;
+  }
+  // Every name of `order` in its order (those it passed included), or the line would say less.
+  auto at = was.begin();
+  for (const auto& e : order) {
+    at = std::ranges::find(at, was.end(), e);
+    if (at == was.end()) return std::nullopt;
+  }
+  return was;
+}
+
+/// Whether a hint that places `id` still holds when `id` moves along its layer in a flow going
+/// `direction`: a pin along the flow (`below` in a downward one), or an `align` along the layer.
+bool holds_along_layer(const LayoutHint& hint, Direction direction) {
+  const bool rows = direction == Direction::Down || direction == Direction::Up;
+  if (const auto* pin = std::get_if<PinHint>(&hint))
+    return rows ? pin->placement == Placement::Below || pin->placement == Placement::Above
+                : pin->placement == Placement::LeftOf || pin->placement == Placement::RightOf;
+  if (const auto* align = std::get_if<AlignHint>(&hint)) return (align->axis == Axis::Horizontal) == rows;
+  return false;
+}
+
+/// place_operation for an `order` along a layer: `placing` are the view's hints that place `id`.
+Operation row_order_operation(const View& view, std::string_view view_id, const ElementId& id, OrderHint order,
+                          const std::vector<std::size_t>& placing) {
+  // What each changed hint becomes, by index: nothing removes it.
+  std::map<std::size_t, std::optional<LayoutHint>> changes;
+  // A hint that holds the element only in a list (`align`, `order`) loses it; one left with fewer
+  // than two names goes.
+  auto without_id = [&](std::vector<ElementId> elements) {
+    std::erase(elements, id);
+    return elements;
+  };
+  for (std::size_t i : placing) {
+    const LayoutHint& hint = view.hints[i];
+    if (holds_along_layer(hint, view.layout.direction)) continue;
+    if (const auto* align = std::get_if<AlignHint>(&hint)) {
+      auto rest = without_id(align->elements);
+      changes.emplace(i, rest.size() < 2 ? std::nullopt : std::optional<LayoutHint>{AlignHint{std::move(rest), align->axis}});
+    } else {
+      changes.emplace(i, std::nullopt);
+    }
+  }
+  std::optional<std::size_t> last;
+  std::vector<ElementId> last_rest;
+  for (std::size_t i = 0; i < view.hints.size(); ++i) {
+    const auto* was = std::get_if<OrderHint>(&view.hints[i]);
+    if (!was || std::ranges::find(was->elements, id) == was->elements.end()) continue;
+    auto rest = without_id(was->elements);
+    changes[i] = rest.size() < 2 ? std::nullopt : std::optional<LayoutHint>{OrderHint{rest}};
+    last = i;
+    last_rest = std::move(rest);
+  }
+  bool absorbed = false;
+  if (last)
+    if (auto into = reorder_in(std::move(last_rest), id, order.elements)) {
+      absorbed = true;
+      // Already what the line says: it stays as it is.
+      if (*into == std::get<OrderHint>(view.hints[*last]).elements) changes.erase(*last);
+      else changes[*last] = LayoutHint{OrderHint{std::move(*into)}};
+    }
+  op::Batch batch;
+  // Rewritten in place first, then removed last first, so the indices hold.
+  for (auto& [i, change] : changes)
+    if (change) batch.operations.emplace_back(op::ReplaceHint{std::string(view_id), i, std::move(*change)});
+  for (auto it = changes.rbegin(); it != changes.rend(); ++it)
+    if (!it->second) batch.operations.emplace_back(op::RemoveHint{std::string(view_id), it->first});
+  if (!absorbed) batch.operations.emplace_back(op::AddHint{std::string(view_id), std::move(order), std::nullopt});
+  return Operation{std::move(batch)};
+}
+
+}  // namespace
+
 Result<Operation> place_operation(const Model& model, std::string_view view_id, const ElementId& id, LayoutHint hint) {
   const View* view = model.views.find(view_id);
   if (!view) return fail("View \"", view_id, "\" not found");
@@ -99,6 +259,8 @@ Result<Operation> place_operation(const Model& model, std::string_view view_id, 
         at->width = was->width;
         at->height = was->height;
       }
+  if (auto* order = std::get_if<OrderHint>(&hint))
+    return row_order_operation(*view, view_id, id, std::move(*order), placing);
   op::Batch batch;
   // A hint of the same sort (a `pin … at` moved or resized) is rewritten where it stands; the
   // others are removed, last first so the indices hold, and a new sort of hint is appended.
@@ -710,9 +872,51 @@ Result<std::optional<Operation>> reconnect_operation(const dsl::ParseResult& par
   return std::optional<Operation>{std::move(op)};
 }
 
-std::optional<Operation> delete_operation(const Model& model, const Selection& selection) {
+Result<std::optional<Operation>> move_decoration_operation(const Model& model, std::string_view view_id,
+                                                           std::size_t index, Point at) {
+  const View* view = model.views.find(view_id);
+  if (!view) return fail("View \"", view_id, "\" not found");
+  if (index >= view->decorations.size()) return fail("The view has no decoration ", std::to_string(index));
+  const Decoration& d = view->decorations[index];
+  if (!std::isfinite(at.x) || !std::isfinite(at.y)) return fail("A decoration cannot move to a point that is not finite");
+  if (!d.around.empty()) return std::optional<Operation>{};
+  Decoration moved = d;
+  moved.at = Point2{js_round(at.x), js_round(at.y)};
+  moved.placement.reset();
+  moved.reference.reset();
+  if (moved == d) return std::optional<Operation>{};
+  return std::optional<Operation>{op::ReplaceDecoration{view->id, index, std::move(moved)}};
+}
+
+std::optional<Operation> delete_operation(const Model& model, const Selection& selection, std::string_view view) {
+  // The selected groups with every group inside them.
+  std::set<std::string, std::less<>> doomed_groups;
+  for (const auto& id : selection.groups)
+    if (model.groups.contains(id)) doomed_groups.insert(id);
+  std::vector<GroupId> removed_groups;
+  if (!doomed_groups.empty()) {
+    auto within = [&](const std::optional<GroupId>& group) {
+      // Bounded: groups from JSON may be parents in a cycle.
+      std::size_t steps = 0;
+      for (auto g = group; g && steps <= model.groups.size(); ++steps) {
+        if (doomed_groups.count(*g)) return true;
+        const Group* found = model.groups.find(*g);
+        g = found ? found->parent : std::nullopt;
+      }
+      return false;
+    };
+    for (const auto& g : model.groups)
+      if (within(g.id)) removed_groups.push_back(g.id);
+    doomed_groups.insert(removed_groups.begin(), removed_groups.end());
+  }
+  std::vector<ElementId> elements;  // the selected elements, then the selected groups' elements
+  elements.reserve(selection.elements.size());
+  for (const auto& id : selection.elements) elements.push_back(id);
+  if (!doomed_groups.empty())
+    for (const auto& e : model.elements)
+      if (e.group && doomed_groups.count(*e.group)) elements.push_back(e.id);
   std::set<std::string, std::less<>> selected;
-  for (const auto& id : selection.elements)
+  for (const auto& id : elements)
     if (model.elements.contains(id)) selected.insert(id);
   auto covered = [&](const ElementId& id) {
     const Element* e = model.elements.find(id);
@@ -726,7 +930,7 @@ std::optional<Operation> delete_operation(const Model& model, const Selection& s
   // Roots in selection order (as the TypeScript Set keeps them).
   std::vector<ElementId> roots;
   std::set<std::string, std::less<>> seen;
-  for (const auto& id : selection.elements)
+  for (const auto& id : elements)
     if (selected.count(id) && !seen.count(id) && !covered(id)) {
       roots.push_back(id);
       seen.insert(id);
@@ -740,6 +944,16 @@ std::optional<Operation> delete_operation(const Model& model, const Selection& s
     for (auto& id : removed_with(model, root)) doomed.insert(std::move(id));
   }
   op::Batch batch;
+  // The decorations first, the last one first, so that each index still names its decoration.
+  if (const View* v = selection.decorations.empty() ? nullptr : model.views.find(view)) {
+    std::vector<std::size_t> indices;
+    indices.reserve(selection.decorations.size());
+    for (std::size_t i : selection.decorations)
+      if (i < v->decorations.size()) indices.push_back(i);
+    std::sort(indices.begin(), indices.end(), std::greater<>());
+    indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+    for (std::size_t i : indices) batch.operations.emplace_back(op::RemoveDecoration{v->id, i});
+  }
   // A line on another selected line goes with that one, so it is not removed again.
   auto taken = [&](const Relationship& r) {
     if (!r.source.relationship && !r.target.relationship) return false;
@@ -752,6 +966,20 @@ std::optional<Operation> delete_operation(const Model& model, const Selection& s
       batch.operations.emplace_back(op::RemoveRelationship{rid});
   }
   for (const auto& id : removed_roots) batch.operations.emplace_back(op::RemoveElement{id});
+  // Emptied now, innermost first: a group goes once the groups in it are gone.
+  auto depth = [&](const GroupId& id) {
+    std::size_t d = 0;
+    for (const Group* g = model.groups.find(id); g && g->parent && d <= model.groups.size(); ++d)
+      g = model.groups.find(*g->parent);
+    return d;
+  };
+  // Of siblings, the later one first: removing a block renumbers the later ones of its name.
+  std::vector<std::pair<std::size_t, GroupId>> by_depth;
+  by_depth.reserve(removed_groups.size());
+  for (auto g = removed_groups.rbegin(); g != removed_groups.rend(); ++g)
+    by_depth.emplace_back(depth(*g), std::move(*g));
+  std::stable_sort(by_depth.begin(), by_depth.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+  for (auto& [d, g] : by_depth) batch.operations.emplace_back(op::RemoveGroup{std::move(g)});
   if (batch.operations.empty()) return std::nullopt;
   if (batch.operations.size() == 1) return batch.operations.front();
   return Operation{std::move(batch)};
@@ -826,6 +1054,77 @@ ReparentRoles reparent_roles(const ViewRender& render) {
       roles.holders.insert(*e.parent);
   }
   return roles;
+}
+
+std::vector<DrawnDecoration> drawn_decorations(const ViewRender& render) {
+  std::vector<DrawnDecoration> out;
+  const auto& written = render.view.view.decorations;
+  out.reserve(render.geometry.decorations.size());
+  for (const auto& g : render.geometry.decorations) {
+    if (g.index >= written.size()) continue;
+    const Decoration& d = written[g.index];
+    DrawnDecoration& drawn = out.emplace_back();
+    drawn.index = g.index;
+    drawn.kind = d.kind;
+    drawn.box = g.box;
+    drawn.front = d.kind != DecorationKind::Box;
+    drawn.movable = d.around.empty();
+    if (d.text && !d.text->empty() && d.kind != DecorationKind::Legend) drawn.name = *d.text;
+    else if (d.name) drawn.name = *d.name;
+    else
+      drawn.name = d.kind == DecorationKind::Note   ? "Note"
+                   : d.kind == DecorationKind::Text ? "Text"
+                   : d.kind == DecorationKind::Box  ? "Box"
+                                                    : "Legend";
+  }
+  return out;
+}
+
+std::vector<DrawnGroup> drawn_groups(const ViewRender& render) {
+  std::vector<DrawnGroup> out;
+  const auto& groups = render.view.groups;
+  if (groups.empty()) return out;
+  constexpr std::size_t kNone = static_cast<std::size_t>(-1);
+  // Indexes built once, so each element walks its own chains: O(elements × depth), not a scan of
+  // the elements per group.
+  std::unordered_map<std::string_view, std::size_t> group_index;
+  group_index.reserve(groups.size());
+  for (std::size_t i = 0; i < groups.size(); ++i) group_index.emplace(groups[i].id, i);
+  std::vector<std::size_t> parent(groups.size(), kNone), slot(groups.size(), kNone);
+  for (std::size_t i = 0; i < groups.size(); ++i) {
+    if (groups[i].parent)
+      if (auto it = group_index.find(*groups[i].parent); it != group_index.end()) parent[i] = it->second;
+    std::string node = group_node_id(groups[i].id);
+    if (!render.geometry.nodes.contains(node)) continue;
+    slot[i] = out.size();
+    DrawnGroup& drawn = out.emplace_back();
+    drawn.id = groups[i].id;
+    drawn.name = groups[i].name;
+    drawn.node = std::move(node);
+  }
+  const auto& elements = render.view.elements;
+  std::unordered_map<std::string_view, std::size_t> element_index;
+  element_index.reserve(elements.size());
+  for (std::size_t i = 0; i < elements.size(); ++i) element_index.emplace(elements[i].id, i);
+  // The element that last reached each group, so an element joins a group once, in view order.
+  std::vector<std::size_t> stamp(groups.size(), kNone);
+  for (std::size_t e = 0; e < elements.size(); ++e) {
+    // The element, then each element it is inside: a group any of them is declared in has it.
+    std::size_t at = e;
+    for (std::size_t up = 0; at != kNone && up <= elements.size(); ++up) {
+      const Element& el = elements[at];
+      if (el.group)
+        if (auto it = group_index.find(*el.group); it != group_index.end())
+          for (std::size_t g = it->second, steps = 0; g != kNone && stamp[g] != e && steps <= groups.size();
+               g = parent[g], ++steps) {
+            stamp[g] = e;
+            if (slot[g] != kNone) out[slot[g]].members.push_back(elements[e].id);
+          }
+      auto p = el.parent ? element_index.find(*el.parent) : element_index.end();
+      at = p == element_index.end() ? kNone : p->second;
+    }
+  }
+  return out;
 }
 
 std::vector<ElementId> drop_candidates(const Model& model, const std::vector<ElementId>& visible,
@@ -903,6 +1202,7 @@ void Session::refresh_libraries() {
   if (options_provider_ && ask_parse_options(parsed_.model)) {
     parsed_ = parse_with_options();
     model_ = with_default_view(parsed_.model);
+    drop_layer_.reset();
   }
   update_shapes(true);
   if (listener_) listener_(SessionEvent{SessionEvent::Kind::Libraries, {}, nullptr});
@@ -911,6 +1211,7 @@ void Session::refresh_libraries() {
 void Session::reparse() {
   parsed_ = parse_with_options();
   model_ = with_default_view(parsed_.model);
+  drop_layer_.reset();
   update_shapes();
 }
 
@@ -940,7 +1241,10 @@ Result<ViewRender> Session::render(std::string_view view_id, bool in_notation) {
   Geometry geometry = layout_nodes(*view, measure, last == last_.end() ? nullptr : &last->second);
   place_decorations(geometry, *view, measure_);
   // The view as the canvas draws it is the next layout's start, not a drawing for an export.
-  if (in_notation) last_.insert_or_assign(std::string(view_id), geometry);
+  if (in_notation) {
+    last_.insert_or_assign(std::string(view_id), geometry);
+    drop_layer_.reset();
+  }
   RenderOptions options;
   options.shapes = art.shapes;
   options.kinds = art.kinds;
@@ -1078,6 +1382,7 @@ dsl::SourceUpdate Session::adopt(const Operation& op, dsl::SourceUpdate update) 
     for (auto& [view, geometry] : last_) geometry.edges.rename_all(lines);
   }
   model_ = with_default_view(parsed_.model);
+  drop_layer_.reset();
   update_shapes();
   if (listener_) listener_(SessionEvent{SessionEvent::Kind::Source, before, &update});
   return update;
@@ -1092,6 +1397,35 @@ Result<const Geometry*> Session::last_geometry(std::string_view view_id) {
     if (last == last_.end()) return fail("View \"", view_id, "\" has no layout");
   }
   return &last->second;
+}
+
+std::optional<DropLayer> Session::layer_of(const ResolvedView& view, const Geometry& last, const ElementId& id) const {
+  // The nodes the layout lays out beside it may share its layer: those of the layout graph with the
+  // same parent (an element or a group) and the same lanes, and neither a lane nor a box drawn
+  // round its members, which no layer holds. The graph is the layout's own, so its siblings are
+  // the engines'. It is built with the default measure, which does not know a library's lanes or
+  // tables: the lanes are read from the drawn geometry instead, rows have no layer (drop_hint),
+  // and a group of either sort is no mate.
+  const LayoutGraph graph = to_layout_graph(view, default_measure());
+  // Only lanes split a layer; a box drawn round its members does not (layered.cpp).
+  const auto& lanes = last.lanes;
+  auto lanes_of = [&lanes](const LayoutNode& n) {
+    std::vector<std::string_view> in;
+    for (const auto& g : n.in)
+      if (lanes.contains(g)) in.push_back(g);
+    std::ranges::sort(in);
+    return in;
+  };
+  const auto self = std::ranges::find(graph.nodes, id, &LayoutNode::id);
+  if (self == graph.nodes.end() || self->grouping != Grouping::None || lanes.contains(id)) return std::nullopt;
+  const auto in = lanes_of(*self);
+  DropLayer layer{view.view.layout.direction, {}, false};
+  for (const auto& n : graph.nodes)
+    // Group and connector nodes are not the model's elements.
+    if (n.id != id && n.grouping == Grouping::None && !lanes.contains(n.id) && n.parent == self->parent &&
+        model_.elements.contains(n.id) && lanes_of(n) == in)
+      layer.mates.push_back(n.id);
+  return layer;
 }
 
 Result<std::optional<LayoutHint>> Session::drop_hint(std::string_view view_id, const ElementId& id,
@@ -1136,7 +1470,21 @@ Result<std::optional<LayoutHint>> Session::drop_hint(std::string_view view_id, c
   std::vector<ElementId> visible;
   for (const auto& e : view->elements)
     if (!(*last)->row_tables.count(e.id)) visible.push_back(e.id);
-  return hint_for_drop(**last, id, dropped, drop_candidates(model_, visible, view->ports), freeform);
+  // The nodes the layout lays out beside it may share its layer: those of the layout graph with the
+  // same parent (an element or a group) and the same lanes, and neither a lane nor a box drawn
+  // round its members, which no layer holds. The graph is the layout's own, so its siblings are
+  // the engines'. It is built with the default measure, which does not know a library's lanes or
+  // tables: the lanes are read from the drawn geometry instead, rows have no layer (above), and a
+  // group of either sort is no mate. Radial and force layouts have no layers.
+  std::optional<DropLayer> layer;
+  const std::string& algorithm = view->view.layout.algorithm;
+  // The same for every pointer move of one drag: worked out once, until the text or a layout changes.
+  if (!freeform && algorithm != "radial" && algorithm != "force") {
+    if (!drop_layer_ || drop_layer_->view != view_id || drop_layer_->id != id)
+      drop_layer_ = DropLayerCache{std::string(view_id), id, layer_of(*view, **last, id)};
+    layer = drop_layer_->layer;
+  }
+  return hint_for_drop(**last, id, dropped, drop_candidates(model_, visible, view->ports), freeform, layer);
 }
 
 Result<std::string> Session::export_svg(std::string_view view_id) {
@@ -1172,9 +1520,17 @@ Result<std::optional<dsl::SourceUpdate>> Session::drop(std::string_view view_id,
   auto hint = drop_hint(view_id, id, dropped, freeform);
   if (!hint) return hint.error();
   if (!*hint) return std::optional<dsl::SourceUpdate>{};
-  Result<Operation> op = std::holds_alternative<OrderHint>(**hint) ? order_operation(model_, view_id, std::move(**hint))
-                                                                    : place_operation(model_, view_id, id, std::move(**hint));
+  // A lifeline's `order` lists every lifeline and is the view's one `order`; an `order` along a
+  // layer goes in as place_operation says.
+  const auto drawn = last_.find(view_id);
+  const bool lifeline =
+      drawn != last_.end() && drawn->second.sequence && std::holds_alternative<OrderHint>(**hint);
+  Result<Operation> op = lifeline ? order_operation(model_, view_id, std::move(**hint))
+                                  : place_operation(model_, view_id, id, std::move(**hint));
   if (!op) return op.error();
+  // An `order` the text already says (one the layout did not follow) changes nothing.
+  if (const auto* batch = std::get_if<op::Batch>(&*op); batch && batch->operations.empty())
+    return std::optional<dsl::SourceUpdate>{};
   auto update = apply(*op);
   if (!update) return update.error();
   return std::optional<dsl::SourceUpdate>{std::move(*update)};
@@ -1225,6 +1581,23 @@ bool Session::is_port(const ElementId& id) const {
   return e && is_port_kind(model_.kinds, e->kind, kind_bases(art_.kinds));
 }
 
+bool Session::takes_body_fill(const ElementId& id) const {
+  const Element* e = model_.elements.find(id);
+  if (!e) return false;
+  const KindBaseResolver bases = kind_bases(art_.kinds);
+  bool holds = false;
+  for (const Element& child : model_.elements)
+    if (child.parent == id && !is_port_kind(model_.kinds, child.kind, bases)) {
+      holds = true;
+      break;
+    }
+  // Drawn with the shape its style blocks or its declared kind give it, as resolve_view gives it.
+  Element drawn = *e;
+  apply_rule_shape(RuleIndex(model_.styles, model_.kinds, bases), drawn);
+  apply_declared_kind(model_.kinds, drawn);
+  return dd::takes_body_fill(drawn, holds, art_.kinds);
+}
+
 Result<std::pair<ElementId, dsl::SourceUpdate>> Session::create(const std::string& kind,
                                                                 const std::optional<ElementId>& parent,
                                                                 const std::optional<std::string>& name,
@@ -1240,6 +1613,16 @@ Result<std::pair<ElementId, dsl::SourceUpdate>> Session::create(const std::strin
   auto update = apply(c.operation);
   if (!update) return update.error();
   return std::pair{c.id, std::move(*update)};
+}
+
+Result<std::optional<dsl::SourceUpdate>> Session::move_decoration(std::string_view view_id, std::size_t index,
+                                                                  Point at) {
+  auto op = move_decoration_operation(model_, view_id, index, at);
+  if (!op) return op.error();
+  if (!*op) return std::optional<dsl::SourceUpdate>{};
+  auto update = apply(**op);
+  if (!update) return update.error();
+  return std::optional<dsl::SourceUpdate>{std::move(*update)};
 }
 
 Result<std::optional<dsl::SourceUpdate>> Session::move(std::string_view view_id, const std::vector<ElementId>& ids,
@@ -1259,8 +1642,8 @@ Result<std::optional<dsl::SourceUpdate>> Session::move(std::string_view view_id,
   return std::optional<dsl::SourceUpdate>{std::move(*update)};
 }
 
-Result<std::optional<dsl::SourceUpdate>> Session::remove(const Selection& selection) {
-  auto op = delete_operation(model_, selection);
+Result<std::optional<dsl::SourceUpdate>> Session::remove(const Selection& selection, std::string_view view) {
+  auto op = delete_operation(model_, selection, view);
   if (!op) return std::optional<dsl::SourceUpdate>{};
   auto update = apply(*op);
   if (!update) return update.error();
@@ -1394,6 +1777,181 @@ Result<std::optional<Session::Reconnected>> Session::reconnect(const Relationshi
   if (!update) return update.error();
   after = follow_line_renames(std::move(after), update->renamed_lines);
   return std::optional<Reconnected>{Reconnected{std::move(after), std::move(*update)}};
+}
+
+std::vector<TagLook> view_tag_looks(const Model& model, std::string_view view_id, const ThemeResolver& themes) {
+  const View* view = model.views.find(view_id);
+  if (!view) return {};
+  const std::optional<std::string>& name = view->theme ? view->theme : model.theme;
+  if (!name) return tag_looks(default_theme());
+  auto theme = resolve_theme(*name, model.themes, themes);
+  return tag_looks(theme ? *theme : default_theme());
+}
+
+namespace {
+
+/// The look `look` gives an item: its element look for an element, its line look for a line.
+const Style& look_for(const TagLook& look, bool line) { return line ? look.line : look.element; }
+
+/// Whether two looks set a key in common, so that an item takes one or the other.
+bool overlap(const Style& a, const Style& b) {
+  return std::ranges::any_of(a, [&](const auto& kv) { return b.find(kv.first) != nullptr; });
+}
+
+/// Whether a look only colours (fill, stroke, text): one a swatch may swap for another. A look
+/// that says more (a declared theme's `critical`, with its wide outline) is a tag with a meaning,
+/// which a click never takes off.
+bool only_colours(const Style& look) {
+  return std::ranges::all_of(
+      look, [](const auto& kv) { return kv.first == "fill" || kv.first == "stroke" || kv.first == "fontColor"; });
+}
+
+/// The selected items the theme draws, so that a swatch can style them. An import keeps
+/// draw.io's look (ImportedLooks): its own `style "…"`, or the tag blocks the importer wrote.
+struct StyledItems {
+  std::vector<const Element*> elements;
+  std::vector<const Relationship*> lines;
+  [[nodiscard]] bool empty() const { return elements.empty() && lines.empty(); }
+};
+Result<StyledItems> styled_items(const Model& model, const Selection& selection) {
+  StyledItems out;
+  std::optional<ImportedLooks> imported;
+  auto keeps_import = [&](const auto& item) {
+    if (!keeps_inline_look(item.properties)) return false;
+    if (!imported) imported.emplace(model.styles, model.kinds, library::builtin_kind_bases(model.libraries));
+    return imported->look(item, item.style).has_value();
+  };
+  for (const auto& id : selection.elements) {
+    const Element* e = model.elements.find(id);
+    if (!e) return Error{"Element \"" + id + "\" not found"};
+    if (!keeps_import(*e)) out.elements.push_back(e);
+  }
+  for (const auto& id : selection.relationships) {
+    const Relationship* r = model.relationships.find(id);
+    if (!r) return Error{"Relationship \"" + id + "\" not found"};
+    if (!keeps_import(*r)) out.lines.push_back(r);
+  }
+  return out;
+}
+
+/// Whether `look` styles every kind of item in `items`: one for lines alone does nothing to an
+/// element.
+bool styles_all(const TagLook& look, const StyledItems& items) {
+  return !(!items.elements.empty() && look.element.empty()) && !(!items.lines.empty() && look.line.empty());
+}
+
+bool has_tag(const std::vector<std::string>& tags, std::string_view tag) {
+  return std::ranges::find(tags, tag) != tags.end();
+}
+
+/// Whether every item has the tag.
+bool all_tagged(const StyledItems& items, std::string_view tag) {
+  return std::ranges::all_of(items.elements, [&](const Element* e) { return has_tag(e->tags, tag); }) &&
+         std::ranges::all_of(items.lines, [&](const Relationship* r) { return has_tag(r->tags, tag); });
+}
+
+}  // namespace
+
+std::vector<StyleSwatch> style_swatches(const Model& model, const Selection& selection,
+                                        const std::vector<TagLook>& looks) {
+  std::vector<StyleSwatch> out;
+  auto items = styled_items(model, selection);
+  if (!items || items->empty()) return out;
+  out.reserve(looks.size());
+  for (const auto& look : looks) {
+    if (!styles_all(look, *items)) continue;
+    auto colour = [&](std::string_view key) {
+      const std::string* v = look.element.find(key);
+      if (!v && key != "fill") v = look.line.find(key);
+      return v ? *v : std::string();
+    };
+    out.push_back({look.tag, colour("fill"), colour("stroke"), colour("fontColor"), all_tagged(*items, look.tag)});
+  }
+  return out;
+}
+
+Result<std::optional<Operation>> tag_look_operation(const Model& model, const Selection& selection,
+                                                    const std::vector<TagLook>& looks, const std::string& tag) {
+  auto clicked = std::ranges::find(looks, tag, &TagLook::tag);
+  if (clicked == looks.end()) return Error{"\"" + tag + "\" is not a style of this view's theme"};
+  auto items = styled_items(model, selection);
+  if (!items) return items.error();
+  // The same items, and the same looks, as the swatches.
+  if (selection.elements.empty() && selection.relationships.empty()) return std::optional<Operation>{};
+  if (items->empty()) return Error{"The selection keeps its imported look, which predefined styles do not change"};
+  if (!styles_all(*clicked, *items))
+    return Error{"\"" + tag + "\" styles only " + (clicked->line.empty() ? "elements" : "lines")};
+  // A second click on the style every item has takes it off.
+  const bool all_have = all_tagged(*items, tag);
+  // Another look the item keeps (a tag with a meaning) that sets the same keys may hide the
+  // clicked one, as the theme's later rule wins; the click says so rather than maybe doing
+  // nothing visible.
+  auto hiding = [&](const std::vector<std::string>& tags, bool line) -> const std::string* {
+    for (const auto& t : tags) {
+      auto other = std::ranges::find(looks, t, &TagLook::tag);
+      if (t != tag && other != looks.end() && !only_colours(look_for(*other, line)) &&
+          overlap(look_for(*other, line), look_for(*clicked, line)))
+        return &t;
+    }
+    return nullptr;
+  };
+  if (!all_have) {
+    for (const Element* e : items->elements)
+      if (const std::string* t = hiding(e->tags, false))
+        return Error{"\"" + e->id + "\" has \"" + *t + "\", which sets the same keys; take it off first"};
+    for (const Relationship* r : items->lines)
+      if (const std::string* t = hiding(r->tags, true))
+        return Error{"\"" + r->id + "\" has \"" + *t + "\", which sets the same keys; take it off first"};
+  }
+  // The tags afterwards: `tag` added last (or taken off), and the other looks that only colour
+  // and set a key the clicked one sets taken off, as the item can show only one of them. Every
+  // other tag stays.
+  auto retagged = [&](const std::vector<std::string>& tags, bool line) {
+    const Style& wanted = look_for(*clicked, line);
+    auto replaced = [&](const std::string& t) {
+      if (t == tag) return all_have;
+      auto other = std::ranges::find(looks, t, &TagLook::tag);
+      return !all_have && other != looks.end() && only_colours(look_for(*other, line)) &&
+             overlap(look_for(*other, line), wanted);
+    };
+    std::vector<std::string> out;
+    for (const auto& t : tags)
+      if (!replaced(t)) out.push_back(t);
+    if (!all_have && !has_tag(out, tag)) out.push_back(tag);
+    return out;
+  };
+  op::Batch batch;
+  for (const Element* found : items->elements) {
+    if (auto tags = retagged(found->tags, false); tags != found->tags) {
+      Element e = *found;
+      e.tags = std::move(tags);
+      batch.operations.emplace_back(op::UpdateElement{std::move(e)});
+    }
+  }
+  for (const Relationship* found : items->lines) {
+    if (auto tags = retagged(found->tags, true); tags != found->tags) {
+      Relationship r = *found;
+      r.tags = std::move(tags);
+      batch.operations.emplace_back(op::UpdateRelationship{std::move(r)});
+    }
+  }
+  if (batch.operations.empty()) return std::optional<Operation>{};
+  if (batch.operations.size() == 1) return std::optional<Operation>{std::move(batch.operations.front())};
+  return std::optional<Operation>{Operation{std::move(batch)}};
+}
+
+std::vector<TagLook> Session::tag_looks(std::string_view view_id) const {
+  return view_tag_looks(model_, view_id, art_.themes);
+}
+
+Result<std::optional<dsl::SourceUpdate>> Session::set_tag_look(std::string_view view_id, const Selection& selection,
+                                                               const std::string& tag) {
+  auto op = tag_look_operation(model_, selection, tag_looks(view_id), tag);
+  if (!op) return op.error();
+  if (!*op) return std::optional<dsl::SourceUpdate>{};
+  auto update = apply(**op);
+  if (!update) return update.error();
+  return std::optional<dsl::SourceUpdate>{std::move(*update)};
 }
 
 Result<std::optional<dsl::SourceUpdate>> Session::update_element(const Element& element) {

@@ -17,16 +17,6 @@ namespace {
 NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
 std::string str(NSString* s) { return s.UTF8String ?: ""; }
 
-NSColor* colorOf(const std::string& value) {
-  auto c = dd::host::normalized_color(value);
-  if (!c) return nil;
-  unsigned v = (unsigned)std::stoul(c->substr(1), nullptr, 16);
-  return [NSColor colorWithSRGBRed:((v >> 16) & 0xff) / 255.0
-                             green:((v >> 8) & 0xff) / 255.0
-                              blue:(v & 0xff) / 255.0
-                             alpha:1];
-}
-
 std::string hexOf(NSColor* color) {
   NSColor* rgb = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
   if (!rgb) return "";
@@ -97,7 +87,7 @@ namespace {
 /// draws the diagonal line that means "default". `ring` marks the current colour. Drawn when shown,
 /// so the edge and ring follow light and dark mode.
 NSImage* swatchImage(NSString* hex, NSSize size, BOOL ring) {
-  NSColor* color = colorOf(str(hex));
+  NSColor* color = dd::mac::color_of(str(hex));
   NSImage* image = [NSImage imageWithSize:size
                                   flipped:NO
                            drawingHandler:^BOOL(NSRect r) {
@@ -291,7 +281,7 @@ void releasePanel(void* owner) {
   releasePanel(gPanelOwner);
   panel.showsAlpha = NO;
   panel.continuous = NO;
-  panel.color = colorOf(str(_value)) ?: NSColor.whiteColor;
+  panel.color = dd::mac::color_of(str(_value)) ?: NSColor.whiteColor;
   [panel setTarget:self];
   [panel setAction:@selector(panelPicked:)];
   gPanelOwner = (__bridge void*)self;

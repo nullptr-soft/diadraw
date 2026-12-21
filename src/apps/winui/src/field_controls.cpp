@@ -32,12 +32,6 @@ constexpr Color kDefaultLine{255, 0xe1, 0x1d, 0x48};  ///< #e11d48, as the other
 
 Media::SolidColorBrush brush(Color c) { return Media::SolidColorBrush(c); }
 
-/// `#rrggbb` (as normalized_color writes it) as a colour.
-Color color_of(const std::string& hex) {
-  auto byte = [&](std::size_t at) { return static_cast<uint8_t>(std::stoi(hex.substr(at, 2), nullptr, 16)); };
-  return {255, byte(1), byte(3), byte(5)};
-}
-
 std::string hex_of(Color c) {
   char out[8];
   std::snprintf(out, sizeof out, "#%02x%02x%02x", c.R, c.G, c.B);
@@ -123,6 +117,11 @@ FrameworkElement swatch(const std::string& color, double width, double height) {
 thread_local std::optional<DependencyObject> g_moving_to;
 
 }  // namespace
+
+winrt::Windows::UI::Color color_of(const std::string& hex) {
+  auto byte = [&](std::size_t at) { return static_cast<uint8_t>(std::stoi(hex.substr(at, 2), nullptr, 16)); };
+  return {255, byte(1), byte(3), byte(5)};
+}
 
 void on_leaving(UIElement const& element, std::function<void()> f) {
   element.LosingFocus([f = std::move(f)](auto const&, LosingFocusEventArgs const& e) {
@@ -602,6 +601,10 @@ void StyleEditor::show_port_keys(bool shown) {
   for (auto& element : port_rows_) element.Visibility(shown ? Visibility::Visible : Visibility::Collapsed);
 }
 
+void StyleEditor::show_body_keys(bool shown) {
+  for (auto& element : body_rows_) element.Visibility(shown ? Visibility::Visible : Visibility::Collapsed);
+}
+
 StyleEditor::StyleEditor(dd::StyleTarget target) : target_(target) {
   set_root(card_);
   card_.Background(brush(Color{255, 0xf7, 0xf7, 0xf8}));
@@ -620,8 +623,11 @@ StyleEditor::StyleEditor(dd::StyleTarget target) : target_(target) {
   int32_t row = 0;
   // A key only a port has (Port's side) is placed in a row hidden with the others like it.
   bool port_row = false;
+  // So is a key only an element drawn with a body has (Body fill), its section's heading aside.
+  bool body_row = false;
   auto place = [&](FrameworkElement const& element, int32_t column, int32_t span = 1) {
     if (port_row) port_rows_.push_back(element);
+    if (body_row) body_rows_.push_back(element);
     while (static_cast<int32_t>(grid.RowDefinitions().Size()) <= row) {
       RowDefinition r;
       r.Height(GridLengthHelper::Auto());
@@ -646,6 +652,7 @@ StyleEditor::StyleEditor(dd::StyleTarget target) : target_(target) {
   controls_.reserve(keys.size());
   for (const auto& k : keys) {
     port_row = k.port_only;
+    body_row = false;
     if (k.section != section) {
       section = k.section;
       TextBlock heading;
@@ -655,6 +662,7 @@ StyleEditor::StyleEditor(dd::StyleTarget target) : target_(target) {
       place(heading, 0, 2);
       ++row;
     }
+    body_row = k.body_only;
     place(caption(k.label), 0);
     Control c{&k};
     const std::size_t at = controls_.size();
@@ -768,7 +776,7 @@ StyleEditor::StyleEditor(dd::StyleTarget target) : target_(target) {
     ++row;
     controls_.push_back(std::move(c));
   }
-  port_row = false;
+  port_row = body_row = false;
   place(caption("Other"), 0);
   other_.PlaceholderText(L"shadow=1;whiteSpace=wrap");
   other_.FontFamily(Media::FontFamily(L"Consolas"));

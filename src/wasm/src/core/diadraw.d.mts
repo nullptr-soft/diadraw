@@ -46,6 +46,7 @@ export interface RawSession {
   freeConnectorLabel(viewId: string): string;
   /** `idsJson`: `["id", …]`. */
   move(viewId: string, idsJson: string, dx: number, dy: number): string;
+  moveDecoration(viewId: string, index: number, x: number, y: number): string;
   /** `pointsJson`: `[{ "x": …, "y": … }, …]`. */
   reroute(viewId: string, id: string, pointsJson: string): string;
   exportSvg(viewId: string): string;
@@ -53,7 +54,10 @@ export interface RawSession {
   connect(source: string, target: string, label: string): string;
   reconnect(id: string, end: string, element: string): string;
   create(kind: string, parent: string, name: string, shape: string): string;
-  remove(selectionJson: string): string;
+  remove(selectionJson: string, viewId: string): string;
+  /** `selectionJson` as for `remove`: `[{ "tag", "fill", "stroke", "text", "on" }, …]`. */
+  styleSwatches(viewId: string, selectionJson: string): string;
+  setStyleTag(viewId: string, selectionJson: string, tag: string): string;
   updateRelationship(relationshipJson: string, name: string): string;
   renameElement(id: string, to: string): string;
   elementProblems(elementJson: string, localId: string): string;
@@ -69,7 +73,9 @@ export interface RawSession {
   completionClose(): void;
   completionList(): string;
   freshViewId(): string;
+  lineName(id: string): string;
   isPort(id: string): boolean;
+  takesBodyFill(id: string): boolean;
   newLibraryAlias(name: string): string;
   rowParent(view: string, kind: string, selected: string): string;
   addView(id: string, scope: string): string;
@@ -121,7 +127,13 @@ export interface RawModule {
   loadDrawioIndex(indexJson: string): string;
   readStencilSets(text: string, file: string): string;
   highlight(text: string): string;
-  formatSource(text: string, indentSize: number, wrap: string, maxWidth: number): string;
+  formatSource(
+    text: string,
+    indentSize: number,
+    wrap: string,
+    maxWidth: number,
+    group: boolean,
+  ): string;
   exportDrawio(modelJson: string, pagesJson: string): string;
   exportBpmn(modelJson: string, pagesJson: string): string;
   bpmnFixedPages(modelJson: string): string;

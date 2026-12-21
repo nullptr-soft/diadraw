@@ -11,9 +11,14 @@
   for kinds could come later as an opt-in per `use`.
 - **The model stores the qualified kind as written.** Like `shape alias.x`, the alias is
   document-local; tools that read the model JSON resolve it through `libraries`.
-- **Checking a kind is the host's job.** The parser only checks that the alias is declared;
-  whether the library has the kind is reported where libraries are resolved (language server,
-  CLI), next to the unknown-shape warning (`library::unknown_references`).
+- **Checking a kind of a library on disk is the host's job.** The parser checks that the alias is
+  declared; whether a library on disk has the kind is reported where libraries are resolved
+  (language server, CLI), next to the unknown-shape warning (`library::unknown_references`).
+  The built-in libraries' kinds are checked as the text is read (`check_library_kind` in
+  `src/dsl/src/lower.cpp`), because the apps' editors show only the text's diagnostics: a
+  misspelt `er:attribute2` drew a plain box there and said nothing. Both say the same, from
+  `library::kind_miss`, and the hosts leave out what the text said (`dsl::reported_by_parse`). A
+  `use` named like a built-in library is read as the built-in one, as its facts are.
 - **Renderer: a `KindResolver` beside the `ShapeResolver`.** Kinds and shapes are separate
   namespaces in a library (`c4.person` may be both), so they resolve separately.
   `LibraryArt` carries both; it converts from a bare `ShapeResolver`, so existing session

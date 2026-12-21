@@ -146,6 +146,8 @@ class StyleEditor : public FieldControl {
   bool set_key(const std::string& key, const std::string& value);
   /// Shows or hides the keys only a port has (StyleKey::port_only), with their section.
   void show_port_keys(bool shown);
+  /// Shows or hides the keys only an element drawn with a body has (StyleKey::body_only).
+  void show_body_keys(bool shown);
 
  private:
   struct Control {
@@ -165,6 +167,8 @@ class StyleEditor : public FieldControl {
   std::vector<Control> controls_;
   /// The headings, captions and controls of the port-only keys.
   std::vector<Gtk::Widget*> port_rows_;
+  /// The captions and controls of the body-only keys.
+  std::vector<Gtk::Widget*> body_rows_;
   Gtk::Entry other_;
   Gtk::Button clear_{"Clear style"};
   bool filling_ = false;

@@ -386,6 +386,8 @@ const std::vector<StyleKey>& style_keys(StyleTarget target) {
   using C = StyleControl;
   static const std::vector<StyleKey> elements{
       {"fill", "Fill", C::Color, {}, 0, 0, 1, "", "Fill and line"},
+      // The body under a frame's tab, a swimlane's header or a package's tab, shown for those.
+      {"bodyFill", "Body fill", C::Color, {}, 0, 0, 1, "", "Fill and line", false, true},
       {"stroke", "Line", C::Color, {}, 0, 0, 1, "", "Fill and line"},
       {"strokeWidth", "Line width", C::Number, {}, 0, 20, 0.5, "1", "Fill and line"},
       {std::string(kLineStyleKey), "Line style", C::Choice, line_styles(), 0, 0, 1, "", "Fill and line"},

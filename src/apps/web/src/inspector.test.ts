@@ -76,6 +76,29 @@ describe('<dd-inspector>', () => {
     expect(el.hidden).toBe(true);
   });
 
+  it('shows the predefined styles as swatches and fires the tag of the one clicked', async () => {
+    const { el } = await inspector();
+    const tags: string[] = [];
+    el.addEventListener('dd-style-tag', (e) =>
+      tags.push((e as CustomEvent<{ tag: string }>).detail.tag),
+    );
+    el.swatches = [
+      { tag: 'red', fill: '#fee2e2', stroke: '#dc2626', text: '#7f1d1d', on: false },
+      { tag: 'blue', fill: '#dbeafe', stroke: '#2563eb', text: '#1e3a8a', on: true },
+    ];
+    el.element = db;
+    await el.updateComplete;
+    const swatches = [...el.querySelectorAll<HTMLButtonElement>('.dd-style-swatch')];
+    expect(swatches.map((b) => b.id)).toEqual(['look.red', 'look.blue']);
+    expect(swatches.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+    expect(swatches[0]!.style.getPropertyValue('--look-fill')).toBe('#fee2e2');
+    swatches[1]!.click();
+    expect(tags).toEqual(['blue']);
+    el.element = undefined;
+    await el.updateComplete;
+    expect(el.querySelector('.dd-style-swatch')).toBeNull();
+  });
+
   it('fires the updated element when a field is committed, and nothing when it is not changed', async () => {
     const { el, updates } = await inspector();
     el.sharedStyles = '';
