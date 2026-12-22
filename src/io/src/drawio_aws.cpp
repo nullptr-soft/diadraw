@@ -585,12 +585,12 @@ Page read_page(std::span<const Vertex> vertices) {
   std::vector<bool> holds(vertices.size(), false);
   for (const auto& [parent, members] : children) {
     std::vector<std::size_t> boxed;
-    std::vector<drawio_c4::Box> boxes;
+    std::vector<drawio_c4::PageBox> boxes;
     bool any_group = false;
     for (std::size_t i : members) {
       if (!vertices[i].box) continue;
       boxed.push_back(i);
-      boxes.push_back({vertices[i].x, vertices[i].y, vertices[i].width, vertices[i].height, is_group[i]});
+      boxes.push_back({{vertices[i].x, vertices[i].y, vertices[i].width, vertices[i].height}, is_group[i]});
       any_group = any_group || is_group[i];
     }
     if (!any_group) continue;

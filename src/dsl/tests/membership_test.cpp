@@ -676,7 +676,7 @@ view v {
   const Box& lane = *g.nodes.find("sales");
   const Box& a = *g.nodes.find("a");
   EXPECT_GE(a.x - lane.x, 30);  // padding and the name's column
-  EXPECT_LE(a.y - lane.y, 13);  // only padding above
+  EXPECT_LE(a.y - lane.y, 21);  // only padding above
 }
 
 TEST(Membership, ALinesGroupsGoOnItsHeadAboveItsEnds) {

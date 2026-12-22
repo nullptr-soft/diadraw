@@ -57,28 +57,28 @@ double number_or_zero(const std::string* v) {
 }
 
 /// Where `p` is on `box`, as a fraction of its width and height, kept on the box.
-Point2 relative(const Bounds& box, const Point2& p) {
+Point relative(const Box& box, const Point& p) {
   return {box.width != 0 ? std::clamp(round2((p.x - box.x) / box.width), 0.0, 1.0) : 0.5,
           box.height != 0 ? std::clamp(round2((p.y - box.y) / box.height), 0.0, 1.0) : 0.5};
 }
 
 }  // namespace
 
-Bounds bounds_in(const XmlNode& bounds) {
-  return Bounds{number_or_zero(bounds.attr("x")), number_or_zero(bounds.attr("y")), number_or_zero(bounds.attr("width")),
-                number_or_zero(bounds.attr("height"))};
+Box bounds_in(const XmlNode& bounds) {
+  return Box{number_or_zero(bounds.attr("x")), number_or_zero(bounds.attr("y")), number_or_zero(bounds.attr("width")),
+             number_or_zero(bounds.attr("height"))};
 }
 
-Point2 point_in(const XmlNode& point) { return {number_or_zero(point.attr("x")), number_or_zero(point.attr("y"))}; }
+Point point_in(const XmlNode& point) { return {number_or_zero(point.attr("x")), number_or_zero(point.attr("y"))}; }
 
-std::optional<Bounds> bounds_of(const XmlNode& shape) {
+std::optional<Box> bounds_of(const XmlNode& shape) {
   const XmlNode* bounds = kid(shape, "Bounds");
   if (!bounds) return std::nullopt;
   return bounds_in(*bounds);
 }
 
-std::vector<Point2> waypoints_of(const XmlNode& edge) {
-  std::vector<Point2> points;
+std::vector<Point> waypoints_of(const XmlNode& edge) {
+  std::vector<Point> points;
   for (const XmlNode* w : kids(edge, "waypoint")) points.push_back(point_in(*w));
   return points;
 }
@@ -91,9 +91,9 @@ int add_fixed_views(ModelBuilder& b, const std::vector<DiDiagram>& diagrams,
     std::vector<std::string> include;
     std::vector<LayoutHint> hints;
     // The bounds of each element this diagram draws (the first shape of it wins).
-    std::unordered_map<ElementId, const Bounds*> drawn;
+    std::unordered_map<ElementId, const Box*> drawn;
     drawn.reserve(diagram.shapes.size());
-    const auto drawn_bounds = [&](const ElementId& id) -> const Bounds* {
+    const auto drawn_bounds = [&](const ElementId& id) -> const Box* {
       const auto it = drawn.find(id);
       return it == drawn.end() ? nullptr : it->second;
     };
@@ -106,7 +106,7 @@ int add_fixed_views(ModelBuilder& b, const std::vector<DiDiagram>& diagrams,
       }
       if (!drawn.try_emplace(*id, &shape.bounds).second) continue;
       include.push_back(shape.ref);
-      const Bounds& box = shape.bounds;
+      const Box& box = shape.bounds;
       hints.emplace_back(PinAtHint{*id, round2(box.x), round2(box.y), round2(box.width), round2(box.height)});
     }
     if (include.empty()) continue;
@@ -116,8 +116,8 @@ int add_fixed_views(ModelBuilder& b, const std::vector<DiDiagram>& diagrams,
       const Relationship* r = b.model().relationships.find(*line);
       if (!r) continue;
       // A route for a line the view does not draw would name nothing there.
-      const Bounds* from = drawn_bounds(r->source.element);
-      const Bounds* to = drawn_bounds(r->target.element);
+      const Box* from = drawn_bounds(r->source.element);
+      const Box* to = drawn_bounds(r->target.element);
       if (!from || !to) continue;
       RouteHint route{*line, {}, std::nullopt, std::nullopt};
       for (std::size_t i = 1; i + 1 < edge.points.size(); ++i)

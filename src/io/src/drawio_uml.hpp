@@ -93,6 +93,28 @@ struct Line {
   std::optional<std::string> label;
 };
 
+/// Whether `shape` is one of draw.io's interface shapes: a ball (`lollipop`), a socket
+/// (`requiredInterface`) or a ball in a socket (`providedRequiredInterface`).
+[[nodiscard]] bool is_interface_shape(std::string_view shape);
+
+/// The way a shape drawn facing east (a socket's back, a ball in a socket's socket) faces on the
+/// page once its `direction` turns it and `flipH` / `flipV` mirror it: east, south, west or north.
+/// A view of `style`'s own `direction` value when that is the answer.
+[[nodiscard]] std::string_view facing(const Values& style);
+
+/// Whether a plain line from `toward` (the other end's centre less the shape's) to a ball in a
+/// socket that faces `facing` provides it: from the ball's side, the one the socket faces away
+/// from. From the socket's side, or straight across, it requires it. The export marks a line
+/// this would misread.
+[[nodiscard]] bool reads_provides(std::string_view facing, double toward_x, double toward_y);
+
+/// What a plain line between an element and one of draw.io's interface shapes says: `provides`
+/// to a ball (`lollipop`), `requires` to a socket (`requiredInterface`), and to a ball in a
+/// socket (`providedRequiredInterface`) by the side the element is on (reads_provides). `toward`
+/// is the other end's centre less the shape's centre. None for any other shape.
+[[nodiscard]] std::optional<std::string_view> interface_line(std::string_view shape, const Values& style,
+                                                             double toward_x, double toward_y);
+
 /// The uml kind of a line between `source` and `target` (their uml kinds, empty when none).
 [[nodiscard]] std::optional<Line> line_kind(const Values& style, std::string_view label, std::string_view source,
                               std::string_view target, const Page& page);

@@ -1,5 +1,6 @@
-// The raw Emscripten module built from src/wasm/src/bindings.cpp. Structured values cross as
-// JSON strings; src/index.ts wraps them in typed calls. Not part of the public API.
+// The raw Emscripten module built from src/wasm/src/bindings.cpp and session_bindings.cpp.
+// Structured values cross as JSON strings; src/index.ts wraps them in typed calls. Not part of the
+// public API.
 
 export interface RawSession {
   source(): string;
@@ -54,6 +55,10 @@ export interface RawSession {
   connect(source: string, target: string, label: string): string;
   reconnect(id: string, end: string, element: string): string;
   create(kind: string, parent: string, name: string, shape: string): string;
+  addInterface(owner: string, provided: boolean): string;
+  isInterfaceLine(id: string): boolean;
+  joinInterfaces(viewId: string, dropped: string, onto: string): string;
+  switchInterfaceLine(id: string): string;
   remove(selectionJson: string, viewId: string): string;
   /** `selectionJson` as for `remove`: `[{ "tag", "fill", "stroke", "text", "on" }, …]`. */
   styleSwatches(viewId: string, selectionJson: string): string;
@@ -79,18 +84,36 @@ export interface RawSession {
   newLibraryAlias(name: string): string;
   rowParent(view: string, kind: string, selected: string): string;
   addView(id: string, scope: string): string;
+  freshScenarioId(): string;
+  addScenario(id: string, view: string): string;
   removeView(id: string): string;
   renameView(id: string, to: string): string;
   scenarioSteps(id: string): string;
   editSteps(id: string, edit: string, row: number, text: string): string;
   editStepsOnCanvas(id: string, gestureJson: string): string;
   refreshLibraries(): void;
+  setCheckNotation(on: boolean): void;
   delete(): void;
 }
 
 export interface RawLanguageServer {
   send(messageJson: string): string;
   exitCode(): number;
+  delete(): void;
+}
+
+/** Alignment guides for a drag (bindings.cpp's GuideIndex). */
+export interface RawGuideIndex {
+  snap(x: number, y: number, width: number, height: number, tolerance: number): string;
+  shift(x: number, y: number, width: number, height: number, tolerance: number): string;
+  guides(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    vertical: boolean,
+    horizontal: boolean,
+  ): string;
   delete(): void;
 }
 
@@ -155,6 +178,8 @@ export interface RawModule {
   ) => RawLanguageServer;
   /** A gesture script's run against a shell (`ScriptShell` in src/index.ts), from script.cpp. */
   Script: new (shell: object) => RawScript;
+  /** Built from the boxes a drag can line up with: `[x, y, width, height, …]` as JSON. */
+  GuideIndex: new (boxesJson: string) => RawGuideIndex;
 }
 
 export interface ModuleOptions {

@@ -147,7 +147,7 @@ that a `route` names, update the `route` too, or name the relationship.
 ## More
 
 Full reference, in the DiaDraw repository (`github.com/mykulyak/diadraw`):
-`docs/dsl.md` (DSL), `docs/diadraw.grammar` (grammar), `docs/guide/` (user guide: layouts,
+`docs/dsl/` (DSL), `docs/diadraw.grammar` (grammar), `docs/guide/` (user guide: layouts,
 relationships, line styles, styles and themes, fixed views), `docs/libraries.md` (shape
 libraries) and `corpus/*.draw` (the example diagrams, including UML and BPMN). Read those when
 this skill and its references do not cover what you need.

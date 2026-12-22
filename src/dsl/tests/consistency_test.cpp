@@ -115,7 +115,7 @@ view v {
 }
 
 // Every clause that holds one value, written again, warns at the repeat, and the last valid
-// value wins (docs/dsl.md, "A clause written twice").
+// value wins (docs/dsl/semantics.md, "A clause written twice").
 TEST(SilentCases, EveryClauseThatHoldsOneValueWarnsWhenWrittenAgainAndTheLastWins) {
   auto r = parse(R"(kind box = container { fill "#111111" fill "#222222" }
 theme mine { background "#ffffff" background "#eeeeee" }

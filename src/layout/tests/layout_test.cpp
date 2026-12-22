@@ -4,6 +4,10 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
+#include <map>
+#include <set>
+#include <tuple>
 #include <gtest/gtest.h>
 
 #include "diadraw/dsl/parse.hpp"
@@ -38,8 +42,6 @@ bool orthogonal(const std::vector<Point>& points) {
   return true;
 }
 
-bool on(const Point& p, const Box& b) { return p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height; }
-
 Geometry lay_out(const std::string& source, const std::string& view_id) {
   auto parsed = dsl::parse(source);
   EXPECT_TRUE(parsed.diagnostics.empty());
@@ -69,15 +71,356 @@ TEST(OrthogonalRouter, RoutesAroundAnObstacleWithFewBends) {
 TEST(OrthogonalRouter, ConnectsFacingSidesAndAvoidsOtherBoxes) {
   Box a = box(0, 0), b = box(300, 0), blocker = box(150, -20, 60, 90);
   auto route = route_edge(a, b, {blocker});
-  EXPECT_TRUE(on(route.front(), a));
-  EXPECT_TRUE(on(route.back(), b));
+  EXPECT_TRUE(a.contains(route.front()));
+  EXPECT_TRUE(b.contains(route.back()));
   EXPECT_EQ(route_edge(a, b, {}), (std::vector<Point>{{100, 25}, {300, 25}}));
   EXPECT_FALSE(hits(route, blocker));
   EXPECT_TRUE(orthogonal(route));
 }
 
+TEST(OrthogonalRouter, KeepsSixteenPixelsClearOfTheShapesItPasses) {
+  // The blocker stands between the two boxes, reaching 20 px past their bottoms: the line goes
+  // under it, 16 px below its bottom edge (70).
+  Box a = box(0, 0), b = box(400, 0), blocker = box(180, -20, 60, 90);
+  EXPECT_EQ(route_edge(a, b, {blocker}), (std::vector<Point>{{50, 50}, {50, 86}, {450, 86}, {450, 50}}));
+}
+
 TEST(OrthogonalRouter, PutsLabelsOnTheLongestSegment) {
   EXPECT_EQ(label_on_route({{0, 0}, {0, 10}, {200, 10}}, {40, 10}), (Box{80, 5, 40, 10}));
+}
+
+namespace {
+
+/// Boxes `a` (left), `b` (down right), `c` (up right) and `d` (right), and the lines of `graph`
+/// routed as given.
+Geometry routed(LayoutGraph& graph, const std::vector<std::pair<std::string, std::vector<Point>>>& lines) {
+  Geometry g;
+  g.nodes.set("a", box(-100, 50, 100, 100));
+  g.nodes.set("b", box(150, 200, 100, 50));
+  g.nodes.set("c", box(250, -100, 100, 50));
+  g.nodes.set("d", box(400, 75, 100, 50));
+  for (const auto& [id, points] : lines) {
+    auto arrow = id.find("->");
+    graph.edges.push_back({id, id.substr(0, arrow), id.substr(arrow + 2)});
+    g.edges.set(id, EdgeRoute{points, std::nullopt});
+  }
+  return g;
+}
+
+std::vector<Point> points_of(const Geometry& g, std::string_view id) {
+  const EdgeRoute* route = g.edges.find(id);
+  EXPECT_NE(route, nullptr) << id;
+  return route ? route->points : std::vector<Point>{};
+}
+
+/// Whether two of the lines run on one another for more than a pixel.
+bool any_shared_track(const Geometry& g) {
+  struct Run {
+    std::string line;
+    bool vertical;
+    double at, lo, hi;
+  };
+  std::vector<Run> runs;
+  for (const auto& id : g.edges.keys()) {
+    const auto& pts = g.edges.find(id)->points;
+    for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
+      if (pts[i].x == pts[i + 1].x)
+        runs.push_back({id, true, pts[i].x, std::min(pts[i].y, pts[i + 1].y), std::max(pts[i].y, pts[i + 1].y)});
+      else if (pts[i].y == pts[i + 1].y)
+        runs.push_back({id, false, pts[i].y, std::min(pts[i].x, pts[i + 1].x), std::max(pts[i].x, pts[i + 1].x)});
+    }
+  }
+  for (std::size_t i = 0; i < runs.size(); ++i)
+    for (std::size_t j = i + 1; j < runs.size(); ++j)
+      if (runs[i].line != runs[j].line && runs[i].vertical == runs[j].vertical &&
+          std::fabs(runs[i].at - runs[j].at) < 0.5 && std::min(runs[i].hi, runs[j].hi) - std::max(runs[i].lo, runs[j].lo) > 1)
+        return true;
+  return false;
+}
+
+}  // namespace
+
+TEST(ParallelLines, SpreadsLinesOnOneTrackAGapApartAndKeepsThemParallel) {
+  LayoutGraph graph;
+  Geometry g = routed(graph, {{"a->d", {{0, 100}, {400, 100}}}, {"a->b", {{0, 100}, {200, 100}, {200, 200}}}});
+  separate_parallel_lines(g, graph, {}, 2);
+  const auto ad = points_of(g, "a->d");
+  const auto ab = points_of(g, "a->b");
+  // Centred on the track; b turns down, so its line goes on the lower side and crosses nothing.
+  EXPECT_EQ(ad, (std::vector<Point>{{0, 99}, {400, 99}}));
+  EXPECT_EQ(ab, (std::vector<Point>{{0, 101}, {200, 101}, {200, 200}}));
+  EXPECT_TRUE(orthogonal(ad));
+  EXPECT_TRUE(orthogonal(ab));
+}
+
+TEST(ParallelLines, OrdersTheLinesSoTheyDoNotCrossWhereTheyLeaveTheTrack) {
+  // Written in the order that would cross: b's line first.
+  LayoutGraph graph;
+  Geometry g = routed(graph, {{"a->b", {{0, 100}, {200, 100}, {200, 200}}},
+                              {"a->c", {{0, 100}, {300, 100}, {300, -50}}}});
+  separate_parallel_lines(g, graph, {}, 4);
+  EXPECT_EQ(points_of(g, "a->c")[1], (Point{300, 98}));
+  EXPECT_EQ(points_of(g, "a->b")[1], (Point{200, 102}));
+}
+
+TEST(ParallelLines, KeepsAnEndAtAPortAndSpreadsTheOthersBesideIt) {
+  LayoutGraph graph;
+  Geometry g = routed(graph, {{"a->d", {{0, 100}, {400, 100}}}, {"a->b", {{0, 100}, {200, 100}, {200, 200}}}});
+  graph.edges[0].source_port = "out";
+  separate_parallel_lines(g, graph, {}, 2);
+  EXPECT_EQ(points_of(g, "a->d"), (std::vector<Point>{{0, 100}, {400, 100}}));
+  EXPECT_EQ(points_of(g, "a->b").front(), (Point{0, 102}));
+}
+
+TEST(ParallelLines, LeavesLinesThatOnlyTouchOrCrossAndAnEndThatWouldLeaveItsBox) {
+  LayoutGraph graph;
+  // Meeting end to end, and crossing at right angles: nothing to spread.
+  Geometry g = routed(graph, {{"a->b", {{0, 100}, {200, 100}, {200, 200}}},
+                              {"c->d", {{300, -50}, {300, 100}, {400, 100}}},
+                              {"c->b", {{250, -75}, {200, -75}, {200, 0}, {100, 0}, {100, 210}, {150, 210}}}});
+  const Geometry before = g;
+  separate_parallel_lines(g, graph, {}, 2);
+  for (const auto& id : {"a->b", "c->d", "c->b"}) EXPECT_EQ(points_of(g, id), points_of(before, id)) << id;
+  // Two lines along the top edge of a box 2 px high cannot both stay on it.
+  LayoutGraph flat;
+  Geometry thin = routed(flat, {{"a->d", {{0, 100}, {400, 100}}}, {"a->b", {{0, 100}, {200, 100}, {200, 200}}}});
+  thin.nodes.set("a", box(-100, 99.5, 100, 1));
+  separate_parallel_lines(thin, flat, {}, 2);
+  EXPECT_EQ(points_of(thin, "a->d"), (std::vector<Point>{{0, 100}, {400, 100}}));
+}
+
+TEST(ParallelLines, KeepsTheRunsBesideAMovedRunGoingTheirWay) {
+  // a->d is held by its port, so a->b's run along y = 100 would move the whole gap, 2 px up, on
+  // the side it turns off to at both ends. Its last bend jogs only 1.5 px up: moving the run up
+  // would turn that jog round, so it goes down instead, and crosses a->d where it leaves.
+  LayoutGraph graph;
+  Geometry g = routed(graph, {{"a->d", {{0, 100}, {400, 100}}},
+                              {"a->b", {{0, 60}, {100, 60}, {100, 100}, {200, 100}, {200, 98.5}, {201, 98.5}, {201, -50}}}});
+  graph.edges[0].source_port = "out";
+  separate_parallel_lines(g, graph, {}, 2);
+  EXPECT_EQ(points_of(g, "a->d"), (std::vector<Point>{{0, 100}, {400, 100}}));
+  const auto ab = points_of(g, "a->b");
+  ASSERT_EQ(ab.size(), 7u);
+  EXPECT_EQ(ab[2], (Point{100, 102}));
+  EXPECT_EQ(ab[3], (Point{200, 102}));
+  EXPECT_LT(ab[4].y, ab[3].y);  // the jog still goes up
+  // With room for the jog, it moves.
+  LayoutGraph roomy_graph;
+  Geometry roomy = routed(roomy_graph, {{"a->d", {{0, 100}, {400, 100}}},
+                                       {"a->b", {{0, 60}, {100, 60}, {100, 100}, {200, 100}, {200, 90}, {201, 90}, {201, -50}}}});
+  roomy_graph.edges[0].source_port = "out";
+  separate_parallel_lines(roomy, roomy_graph, {}, 2);
+  EXPECT_EQ(points_of(roomy, "a->b")[2], (Point{100, 98}));
+}
+
+TEST(ParallelLines, MovesNoEndOffARoundOrTurnedOutlineAndNoLineAnArcCrosses) {
+  LayoutGraph graph;
+  Geometry g = routed(graph, {{"a->d", {{0, 100}, {400, 100}}}, {"a->b", {{0, 100}, {200, 100}, {200, 200}}}});
+  // a is a circle: both lines leave from its outline, so neither end may move, and they stay.
+  separate_parallel_lines(g, graph, {"a"}, 2);
+  EXPECT_EQ(points_of(g, "a->d"), (std::vector<Point>{{0, 100}, {400, 100}}));
+  g.rotations.set("a", 30);
+  separate_parallel_lines(g, graph, {}, 2);
+  EXPECT_EQ(points_of(g, "a->d"), (std::vector<Point>{{0, 100}, {400, 100}}));
+  g.rotations.erase("a");
+  g.arcs.set("x", ArcGeometry{{}, {{300, 100}}});  // across a->d, which holds the bundle round it
+  separate_parallel_lines(g, graph, {}, 2);
+  EXPECT_EQ(points_of(g, "a->d"), (std::vector<Point>{{0, 100}, {400, 100}}));
+  EXPECT_EQ(points_of(g, "a->b").front(), (Point{0, 102}));
+}
+
+namespace {
+
+/// A chain of `n` lines along y = 100, each overlapping only the next: line k comes down at
+/// x = 100k from `reach` above, runs right 150 px and goes down `reach` below.
+Geometry chain(LayoutGraph& graph, int n, double reach) {
+  std::vector<std::pair<std::string, std::vector<Point>>> lines;
+  for (int k = 0; k < n; ++k) {
+    double x = 100.0 * k;
+    lines.push_back({"a->x" + std::to_string(k), {{x, 100 - reach}, {x, 100}, {x + 150, 100}, {x + 150, 100 + reach}}});
+  }
+  return routed(graph, lines);
+}
+
+/// How many times the lines cross at right angles.
+int square_crossings(const Geometry& g) {
+  int n = 0;
+  const auto ids = g.edges.keys();
+  for (std::size_t a = 0; a < ids.size(); ++a)
+    for (std::size_t b = 0; b < ids.size(); ++b) {
+      if (a == b) continue;
+      const auto& p = g.edges.find(ids[a])->points;
+      const auto& q = g.edges.find(ids[b])->points;
+      for (std::size_t i = 0; i + 1 < p.size(); ++i)
+        for (std::size_t j = 0; j + 1 < q.size(); ++j)
+          if (p[i].y == p[i + 1].y && q[j].x == q[j + 1].x &&  // p across, q down
+              std::min(p[i].x, p[i + 1].x) < q[j].x && q[j].x < std::max(p[i].x, p[i + 1].x) &&
+              std::min(q[j].y, q[j + 1].y) < p[i].y && p[i].y < std::max(q[j].y, q[j + 1].y))
+            ++n;
+    }
+  return n;
+}
+
+std::set<double> tracks_near(const Geometry& g, double y, double within) {
+  std::set<double> out;
+  for (const auto& id : g.edges.keys())
+    for (const auto& p : g.edges.find(id)->points)
+      if (std::fabs(p.y - y) <= within) out.insert(p.y);
+  return out;
+}
+
+}  // namespace
+
+TEST(ParallelLines, ALongTrackIsSpreadSoItsLinesDoNotCrossWhereThereIsRoom) {
+  // Each line is better drawn below the one before (it would cross it on the way in and out), so
+  // the twenty step down across the track, 38 px, and none crosses another.
+  LayoutGraph graph;
+  Geometry g = chain(graph, 20, 100);
+  EXPECT_EQ(square_crossings(g), 0);  // drawn on one another
+  separate_parallel_lines(g, graph, {}, 2);
+  EXPECT_FALSE(any_shared_track(g));
+  EXPECT_EQ(square_crossings(g), 0);
+  EXPECT_EQ(tracks_near(g, 100, 40).size(), 20u);
+}
+
+TEST(ParallelLines, ALongTrackWithoutRoomIsSpreadAsNarrowAsItsDeepestPile) {
+  // 10 px up and down are too few for twenty steps: the runs take two slots instead, and cross.
+  LayoutGraph graph;
+  Geometry g = chain(graph, 20, 10);
+  separate_parallel_lines(g, graph, {}, 2);
+  EXPECT_FALSE(any_shared_track(g));
+  EXPECT_EQ(tracks_near(g, 100, 5), (std::set<double>{99, 101}));
+}
+
+TEST(ParallelLines, FallsBackToTheNarrowestSpreadWhicheverOrderTheLinesAreIn) {
+  // Five runs along y = 100, two deep at most, each coming up 2 px from below and going on 2 px
+  // up: a run may move 1 px either way, so only two slots fit. Taken along the track they need
+  // two, whatever order the lines are written in.
+  LayoutGraph graph;
+  std::vector<std::pair<std::string, std::vector<Point>>> lines;
+  for (auto [id, lo, hi] : {std::tuple{"a->x0", 0, 200}, {"a->x1", 400, 600}, {"a->x2", 100, 300},
+                            {"a->x3", 500, 700}, {"a->x4", 250, 450}}) {
+    double from = lo, to = hi;
+    lines.push_back({id, {{from, 102}, {from, 100}, {to, 100}, {to, 98}}});
+  }
+  Geometry g = routed(graph, lines);
+  separate_parallel_lines(g, graph, {}, 2);
+  EXPECT_FALSE(any_shared_track(g));
+  EXPECT_EQ(tracks_near(g, 100, 1.5), (std::set<double>{99, 101}));
+}
+
+TEST(ParallelLines, CarriesALabelWithItsRunAndKeepsThePointsAsRouted) {
+  LayoutGraph graph;
+  Geometry g = routed(graph, {{"a->d", {{0, 100}, {400, 100}}}, {"a->b", {{0, 100}, {200, 100}, {200, 200}}}});
+  EdgeRoute labelled = *g.edges.find("a->d");
+  labelled.label = Box{180, 92, 40, 16};
+  g.edges.set("a->d", labelled);
+  separate_parallel_lines(g, graph, {}, 2);
+  EXPECT_EQ(g.edges.find("a->d")->label, (Box{180, 91, 40, 16}));
+  EXPECT_EQ(g.edges.find("a->d")->routed, (std::vector<Point>{{0, 100}, {400, 100}}));
+}
+
+TEST(ParallelLines, LeavesSlantedRunsAndDoesNothingWithoutAGap) {
+  LayoutGraph graph;
+  Geometry g = routed(graph, {{"a->d", {{0, 100}, {400, 100}}}, {"a->b", {{0, 100}, {200, 100}, {200, 200}}},
+                              {"c->b", {{250, -50}, {150, 250}}}});
+  const Geometry before = g;
+  separate_parallel_lines(g, graph, {}, 0);
+  for (const auto& id : {"a->d", "a->b", "c->b"}) EXPECT_EQ(points_of(g, id), points_of(before, id)) << id;
+  separate_parallel_lines(g, graph, {}, 2);
+  EXPECT_EQ(points_of(g, "c->b"), points_of(before, "c->b"));
+  EXPECT_TRUE(g.edges.find("c->b")->routed.empty());
+}
+
+TEST(ParallelLines, KeepsTheStubsOfAPerpendicularLine) {
+  // a->b leaves a's right side on a 16 px stub and enters b's top on one, each in line with the
+  // run next to it: the stubs' tips stay points of the line, so the stubs are still its first
+  // and last segments.
+  LayoutGraph graph;
+  Geometry g = routed(graph, {{"a->d", {{0, 100}, {400, 100}}},
+                              {"a->b", {{0, 100}, {16, 100}, {200, 100}, {200, 184}, {200, 200}}}});
+  EdgeRoute stubbed = *g.edges.find("a->b");
+  stubbed.stubs = true;
+  g.edges.set("a->b", stubbed);
+  separate_parallel_lines(g, graph, {}, 2);
+  const EdgeRoute& ab = *g.edges.find("a->b");
+  EXPECT_TRUE(ab.stubs);
+  ASSERT_EQ(ab.points.size(), 5u);
+  EXPECT_EQ(ab.points[1].x, 16);
+  EXPECT_EQ(ab.points[3].y, 184);
+  EXPECT_NE(ab.points[2].y, 100);  // spread
+}
+
+TEST(ParallelLines, MovesTheStubsOfAPerpendicularLineSquareToItsTrackWithIt) {
+  // a->b leaves the bottom of a on a 16 px stub, runs along y = 66 and goes back up into b on
+  // another: the spread lengthens or shortens the stubs, and adds no point to the line.
+  LayoutGraph graph;
+  Geometry g;
+  g.nodes.set("a", box(50, 0, 100, 50));
+  g.nodes.set("b", box(250, 0, 100, 50));
+  g.nodes.set("c", box(0, 41, 20, 50));
+  g.nodes.set("d", box(400, 41, 20, 50));
+  graph.edges.push_back({"a->b", "a", "b"});
+  graph.edges.push_back({"c->d", "c", "d"});
+  g.edges.set("a->b", EdgeRoute{{{100, 50}, {100, 66}, {300, 66}, {300, 50}}, std::nullopt, true});
+  g.edges.set("c->d", EdgeRoute{{{20, 66}, {400, 66}}, std::nullopt});
+  separate_parallel_lines(g, graph, {}, 2);
+  const auto ab = points_of(g, "a->b");
+  ASSERT_EQ(ab.size(), 4u);
+  EXPECT_NE(ab[1].y, 66);
+  EXPECT_EQ(ab[1].y, ab[2].y);
+}
+
+TEST(ParallelLines, LeavesABundleWithTwoEndsAtPortsAsRouted) {
+  LayoutGraph graph;
+  Geometry g = routed(graph, {{"a->d", {{0, 100}, {400, 100}}}, {"a->b", {{0, 100}, {200, 100}, {200, 200}}}});
+  graph.edges[0].source_port = "out";
+  graph.edges[1].source_port = "out";
+  separate_parallel_lines(g, graph, {}, 2);
+  EXPECT_EQ(points_of(g, "a->d"), (std::vector<Point>{{0, 100}, {400, 100}}));
+  EXPECT_EQ(points_of(g, "a->b"), (std::vector<Point>{{0, 100}, {200, 100}, {200, 200}}));
+}
+
+TEST(ParallelLines, LaysOutNoTwoLinesOnOneTrack) {
+  // Lines out of one box to a row of four share a trunk as the layered engine routes them, and
+  // two fixed lines whose written bends put them on one track.
+  Geometry layered = lay_out(R"(model {
+  a = process "A"
+  b = process "B"
+  c = process "C"
+  d = process "D"
+  e = process "E"
+  a -> b
+  a -> c
+  a -> d
+  a -> e
+  b -> e
+}
+view v { include * }
+)",
+                             "v");
+  EXPECT_FALSE(any_shared_track(layered));
+  Geometry fixed = lay_out(R"(model {
+  a = process "A"
+  b = process "B"
+  c = process "C"
+  ab = a -> b
+  ac = a -> c
+}
+view v {
+  include *
+  layout fixed
+  pin a at 0, 75 size 100, 50
+  pin b at 300, 275 size 100, 50
+  pin c at 300, 375 size 100, 50
+  route ab via 200, 100 200, 300
+  route ac via 200, 100 200, 400
+}
+)",
+                           "v");
+  EXPECT_FALSE(any_shared_track(fixed));
+  ASSERT_GE(fixed.edges.find("ab")->routed.size(), 2u);
+  EXPECT_EQ(fixed.edges.find("ab")->routed[1], (Point{200, 100}));
 }
 
 TEST(LabelAnchor, ReadsDrawiosLabelKeysFromAStyle) {
@@ -127,9 +470,9 @@ view v {
 )", "v");
   EXPECT_EQ(*g.nodes.find("sys.a"), (Box{10, 20, 100, 40}));
   EXPECT_EQ(g.nodes.find("sys.b")->x, 200);
-  // The container wraps its children with 16 px padding and 32 px for its title.
+  // The container wraps its children with 20 px padding and 32 px for its title.
   const Box& sys = *g.nodes.find("sys");
-  EXPECT_EQ(sys.x, 10 - 16);
+  EXPECT_EQ(sys.x, 10 - 20);
   EXPECT_EQ(sys.y, 20 - 32);
   // `c` is unpinned: it goes in the row below everything pinned, and the `pin … below` holds.
   EXPECT_GT(g.nodes.find("c")->y, 60);
@@ -363,7 +706,7 @@ view v {
   EXPECT_EQ(g.nodes.find("box.loose")->y, 190);
   // An unpinned container wraps its other children; its adornment sits on the wrapped box.
   const Box& wrapper = *g.nodes.find("wrapper");
-  EXPECT_EQ(wrapper, (Box{400 - 16, 100 - 32, 100 + 32, 40 + 48}));
+  EXPECT_EQ(wrapper, (Box{400 - 20, 100 - 32, 100 + 40, 40 + 52}));
   EXPECT_EQ(*g.nodes.find("wrapper.label"), (Box{wrapper.x + 4, wrapper.y + 4, 8, 8}));
   // Malformed anchors are no anchors: those children stay at their pins.
   for (const char* id : {"odd.a", "odd.b", "odd.c", "odd.d", "odd.e"}) EXPECT_EQ(g.nodes.find(id)->y, 300) << id;
@@ -624,7 +967,7 @@ view v {
   EXPECT_TRUE(spare.y >= http.y + http.height || spare.y + spare.height <= http.y);
   // Pinned off the owner, it moves to the nearest point of its edge, and the pin counts as met.
   const Box& extra = *g.nodes.find("api.extra");
-  const Point c{extra.x + extra.width / 2, extra.y + extra.height / 2};
+  const Point c = extra.center();
   EXPECT_TRUE(c.x == api.x || c.y == api.y);
   EXPECT_TRUE(g.ignored_hints.empty());
   // The owner stays a box with its ports on it, and each port's name sits outside it.
@@ -670,7 +1013,7 @@ TEST(LayeredEngine, KeepsEdgesOrthogonalAndNodesApart) {
     for (std::size_t j = i + 1; j < leaves.size(); ++j) {
       const Box& p = *g.nodes.find(leaves[i]);
       const Box& q = *g.nodes.find(leaves[j]);
-      EXPECT_FALSE(overlaps(p, q)) << leaves[i] << " and " << leaves[j];
+      EXPECT_FALSE(p.overlaps(q)) << leaves[i] << " and " << leaves[j];
     }
 }
 
@@ -874,6 +1217,128 @@ view v {
 
 namespace {
 
+constexpr const char* kAlignedLoop = R"(model {
+  b = process "B"
+  c = process "C"
+  b -> c
+  d = decision "Decision"
+  c -> d
+  no = process "No"
+  d -> no "no"
+  yes = process "Yes"
+  d -> yes "yes"
+  yes -> c
+  finish = end "End"
+  no -> finish
+  begin = start "Start"
+  begin -> b
+  user = person "User"
+  yes -> user
+  user -> no
+}
+view v {
+  include *
+%s}
+)";
+
+std::string aligned_loop(const std::string& hints) {
+  std::string source(kAlignedLoop);
+  return source.replace(source.find("%s"), 2, hints);
+}
+
+}  // namespace
+
+TEST(LayeredEngine, LayersNodesAlignedAcrossTheFlowTogether) {
+  // `yes` and `user` come after the decision along the lines, but are aligned with `c` above
+  // it: they share its layer, and `no` follows the decision with no empty layers between.
+  auto parsed = dd::test::parse_clean(aligned_loop("  align c yes horizontally\n  align yes user horizontally\n"
+                                                   "  pin no below d\n"));
+  auto view = dd::test::ok(resolve_view(parsed.model, "v"));
+  const LayoutGraph graph = to_layout_graph(view, create_measure());
+  Geometry g = layered_layout(graph, view.view.hints, false);
+  EXPECT_TRUE(g.ignored_hints.empty());
+  const auto mid = [&](const char* id) { return g.nodes.find(id)->center().y; };
+  EXPECT_DOUBLE_EQ(mid("yes"), mid("c"));
+  EXPECT_DOUBLE_EQ(mid("user"), mid("c"));
+  // `no` is the layer right after the decision's (and its label's), not two layers further on.
+  const Box& d = *g.nodes.find("d");
+  const Box& no = *g.nodes.find("no");
+  const Box& user = *g.nodes.find("user");
+  EXPECT_LT(no.y, d.y + d.height + 2 * (no.height + 60));
+  EXPECT_GT(no.y, user.y + user.height);
+  // The line between two nodes of one layer is routed round them and still reaches both.
+  const EdgeRoute* across = g.edges.find("yes->user");
+  ASSERT_NE(across, nullptr);
+  ASSERT_GE(across->points.size(), 2u);
+  EXPECT_TRUE(orthogonal(across->points));
+
+  // Added to a layout that had them apart, the align still layers them together.
+  auto plain = dd::test::parse_clean(aligned_loop(""));
+  auto plain_view = dd::test::ok(resolve_view(plain.model, "v"));
+  const Geometry before = layered_layout(to_layout_graph(plain_view, create_measure()), plain_view.view.hints, false);
+  ASSERT_GT(before.nodes.find("yes")->center().y, before.nodes.find("c")->center().y);
+  Geometry again = layered_layout(graph, view.view.hints, false, &before);
+  EXPECT_TRUE(again.ignored_hints.empty());
+  EXPECT_DOUBLE_EQ(again.nodes.find("yes")->center().y, again.nodes.find("c")->center().y);
+}
+
+TEST(LayeredEngine, StraightensLinesBesideALineBetweenAlignedNodes) {
+  // `s -> h` runs within one layer, round the nodes; the other lines of the level are still
+  // straightened.
+  auto parsed = dd::test::parse_clean(R"(model {
+  a = process "Alpha"
+  s = process "S"
+  h = process "H"
+  b = process "Beta long name"
+  c = process "C"
+  e = process "E"
+  f = process "F"
+  g = process "Gamma"
+  i = process "I"
+  a -> s
+  a -> b
+  s -> h
+  b -> c
+  b -> e
+  b -> f
+  c -> g
+  e -> g
+  f -> g
+  g -> i
+  h -> i
+}
+view v {
+  include *
+  align s h horizontally
+}
+)");
+  auto view = dd::test::ok(resolve_view(parsed.model, "v"));
+  const Geometry g = layered_layout(to_layout_graph(view, create_measure()), view.view.hints, false);
+  EXPECT_TRUE(g.ignored_hints.empty());
+  for (const char* id : {"a->s", "c->g", "g->i"}) {
+    const EdgeRoute* route = g.edges.find(id);
+    ASSERT_NE(route, nullptr) << id;
+    EXPECT_EQ(route->points.size(), 2u) << id;
+  }
+}
+
+TEST(LayeredEngine, AnAlignAddedToAnUnchangedLayoutLayersItsNodesTogether) {
+  // Every line still fits the previous layers, which have `c` and `d` apart: the align decides.
+  const std::string lines = "model {\n  a = process \"A\"\n  b = process \"B\"\n  c = process \"C\"\n"
+                            "  d = process \"D\"\n  a -> b\n  b -> c\n  a -> d\n}\n";
+  auto plain = dd::test::parse_clean(lines + "view v {\n  include *\n}\n");
+  auto plain_view = dd::test::ok(resolve_view(plain.model, "v"));
+  const Geometry before = layered_layout(to_layout_graph(plain_view, create_measure()), plain_view.view.hints, false);
+  ASSERT_NE(before.nodes.find("c")->center().y, before.nodes.find("d")->center().y);
+  auto aligned = dd::test::parse_clean(lines + "view v {\n  include *\n  align c d horizontally\n}\n");
+  auto view = dd::test::ok(resolve_view(aligned.model, "v"));
+  const Geometry g = layered_layout(to_layout_graph(view, create_measure()), view.view.hints, false, &before);
+  EXPECT_TRUE(g.ignored_hints.empty());
+  EXPECT_DOUBLE_EQ(g.nodes.find("c")->center().y, g.nodes.find("d")->center().y);
+}
+
+namespace {
+
 /// Proper crossings between the segments of different lines.
 int crossings(const Geometry& g) {
   auto cross = [](Point o, Point a, Point b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
@@ -1054,10 +1519,10 @@ view v {
     EXPECT_EQ(g.nodes.find("a")->height, 30);
     ASSERT_TRUE(g.rotations.contains("b"));
     // The turned b does not cover a or c.
-    Box b = rotated_bounds(*g.nodes.find("b"), 90);
+    Box b = g.nodes.find("b")->rotated(90);
     for (const char* other : {"a", "c"}) {
       const Box& o = *g.nodes.find(other);
-      EXPECT_FALSE(overlaps(b, o)) << other;
+      EXPECT_FALSE(b.overlaps(o)) << other;
     }
     EXPECT_TRUE(g.ignored_hints.empty());
   }
@@ -1166,7 +1631,7 @@ TEST(OrthogonalRouter, NeverRunsThroughItsOwnEndsOnAnySide) {
   for (double dx : {-300.0, -120.0, -60.0, -59.0, -54.0, 0.0, 54.0, 59.0, 60.0, 120.0, 300.0})
     for (double dy : {-200.0, -60.0, -54.0, -12.0, 0.0, 12.0, 54.0, 60.0, 200.0}) {
       const Box target = box(dx, dy, 48, 48);
-      if (overlaps(source, target)) continue;
+      if (source.overlaps(target)) continue;
       for (std::size_t s = 0; s < sides.size(); ++s)
         for (std::size_t t = 0; t < sides.size(); ++t) {
           SCOPED_TRACE(testing::Message() << "target at " << dx << ", " << dy << ", sides " << s << ", " << t);
@@ -1185,7 +1650,7 @@ TEST(OrthogonalRouter, GoesThroughItsSourceOnlyWhenNothingElseLeadsOut) {
   const std::vector<Box> walls{box(-100, -20, 200, 10), box(-100, 58, 200, 10), box(80, -20, 10, 88)};
   auto route = route_edge(source, target, walls, PortSide::East, std::nullopt);
   EXPECT_EQ(route.front(), (Point{48, 24}));
-  EXPECT_TRUE(on(route.back(), target));
+  EXPECT_TRUE(target.contains(route.back()));
   EXPECT_TRUE(orthogonal(route));
   for (const Box& wall : walls) EXPECT_FALSE(hits(route, wall));
   EXPECT_TRUE(hits(route, source));
@@ -1291,10 +1756,10 @@ TEST(LayeredEngine, FlowsAContainerItsOwnWay) {
   EXPECT_LT(at("back.b2").y + at("back.b2").height, at("back.b1").y);
   // Every child inside its container.
   for (const char* child : {"across.a1", "across.a2", "across.a3", "across.inner"})
-    EXPECT_TRUE(inside(at(child), at("across"))) << child;
+    EXPECT_TRUE(at(child).within(at("across"))) << child;
   for (const char* child : {"across.inner.i1", "across.inner.i2"})
-    EXPECT_TRUE(inside(at(child), at("across.inner"))) << child;
-  for (const char* child : {"back.b1", "back.b2"}) EXPECT_TRUE(inside(at(child), at("back"))) << child;
+    EXPECT_TRUE(at(child).within(at("across.inner"))) << child;
+  for (const char* child : {"back.b1", "back.b2"}) EXPECT_TRUE(at(child).within(at("back"))) << child;
   // A line inside a container runs the container's way: from a1's right side to a2's left.
   const EdgeRoute* line = g.edges.find("across.a1->across.a2");
   ASSERT_NE(line, nullptr);
@@ -1390,6 +1855,137 @@ view v {
   // The grid fills a row in the order listed, so the order holds across a flow that goes down.
   EXPECT_LT(p->x + p->width / 2, q->x + q->width / 2);
   for (const auto& h : g.ignored_hints) EXPECT_FALSE(std::holds_alternative<OrderHint>(h));
+}
+
+namespace {
+
+/// The route of `a -> b` for `a` and `b` pinned at the screenshot's places, `edgeStyle` set.
+Geometry two_pinned_boxes(const std::string& edge_style, const std::string& route = "", const std::string& layout = "fixed") {
+  return lay_out(R"(style a_b { edgeStyle )" + edge_style + R"( }
+model {
+  a = process "A"
+  b = process "B"
+  a_b = a -> b
+}
+view v {
+  include *
+  layout )" + layout + R"(
+  pin a at 500, 80 size 240, 120
+  pin b at 80, 320 size 240, 160
+)" + route + R"(
+}
+)",
+                 "v");
+}
+
+}  // namespace
+
+TEST(FixedLayout, APerpendicularLineLeavesTheMiddleOfEachSideSquareToIt) {
+  // The line from a's centre to b's crosses a's bottom (it is steeper than a's diagonal) and b's
+  // right side: 16-pixel stubs from their middles, joined straight.
+  const Geometry g = two_pinned_boxes("perpendicular");
+  const EdgeRoute* route = g.edges.find("a_b");
+  ASSERT_NE(route, nullptr);
+  EXPECT_EQ(route->points, (std::vector<Point>{{620, 200}, {620, 216}, {336, 400}, {320, 400}}));
+  EXPECT_TRUE(route->stubs);
+}
+
+TEST(FixedLayout, APerpendicularLineGoesThroughItsBendPointsAndKeepsItsFixedEnds) {
+  // Each end faces its nearest bend point: a's left side towards (400, 140), b's top towards (200, 250).
+  const Geometry bent = two_pinned_boxes("perpendicular", "route a_b via 400, 140 200, 250");
+  const EdgeRoute* route = bent.edges.find("a_b");
+  ASSERT_NE(route, nullptr);
+  EXPECT_EQ(route->points,
+            (std::vector<Point>{{500, 140}, {484, 140}, {400, 140}, {200, 250}, {200, 304}, {200, 320}}));
+  // A fixed end leaves square to its nearest side: `from 1, 0.5` is a's right side.
+  const Geometry fixed = two_pinned_boxes("perpendicular", "route a_b from 1, 0.5");
+  route = fixed.edges.find("a_b");
+  ASSERT_NE(route, nullptr);
+  ASSERT_GE(route->points.size(), 2u);
+  EXPECT_EQ(route->points[0], (Point{740, 140}));
+  EXPECT_EQ(route->points[1], (Point{756, 140}));
+}
+
+TEST(FixedLayout, APerpendicularLineTurnsItsSidesWithATurnedBox) {
+  // b turned a quarter: the side facing a is its unturned top, turned to face right; the stub
+  // leaves its middle square to it, along the turned box's right side.
+  const Geometry g = two_pinned_boxes("perpendicular", "rotate b 90");
+  const EdgeRoute* route = g.edges.find("a_b");
+  ASSERT_NE(route, nullptr);
+  ASSERT_EQ(route->points.size(), 4u);
+  // b's centre is (200, 400); turned, its half-height of 80 lies along x.
+  EXPECT_NEAR(route->points[3].x, 280, 1e-9);
+  EXPECT_NEAR(route->points[3].y, 400, 1e-9);
+  EXPECT_NEAR(route->points[2].x, 296, 1e-9);
+  EXPECT_NEAR(route->points[2].y, 400, 1e-9);
+}
+
+TEST(FixedLayout, AStraightLineIsOneSegmentAndHasNoStubs) {
+  const Geometry g = two_pinned_boxes("none");
+  const EdgeRoute* route = g.edges.find("a_b");
+  ASSERT_NE(route, nullptr);
+  EXPECT_EQ(route->points.size(), 2u);
+  EXPECT_FALSE(route->stubs);
+}
+
+TEST(AutomaticLayout, StraightAndPerpendicularLinesAreDrawnFromWhereTheirEndsWerePlaced) {
+  for (const char* algorithm : {"layered", "tree", "grid", "radial", "force"}) {
+    const Geometry straight = two_pinned_boxes("none", "", algorithm);
+    const EdgeRoute* line = straight.edges.find("a_b");
+    ASSERT_NE(line, nullptr) << algorithm;
+    EXPECT_EQ(line->points.size(), 2u) << algorithm;
+    const Geometry squared = two_pinned_boxes("perpendicular", "", algorithm);
+    line = squared.edges.find("a_b");
+    const Box* a = squared.nodes.find("a");
+    const Box* b = squared.nodes.find("b");
+    ASSERT_TRUE(line && a && b) << algorithm;
+    ASSERT_EQ(line->points.size(), 4u) << algorithm;
+    EXPECT_TRUE(line->stubs) << algorithm;
+    // Each stub is 16 long, square to a side, from that side's middle.
+    for (std::size_t end : {std::size_t{0}, std::size_t{3}}) {
+      const Point& at = line->points[end];
+      const Point& tip = line->points[end == 0 ? 1 : 2];
+      const Box& box = end == 0 ? *a : *b;
+      EXPECT_DOUBLE_EQ(std::hypot(tip.x - at.x, tip.y - at.y), kPerpendicularStub) << algorithm << end;
+      EXPECT_TRUE(at.x == tip.x || at.y == tip.y) << algorithm << end;
+      const bool middle = at.x == box.x + box.width / 2 || at.y == box.y + box.height / 2;
+      EXPECT_TRUE(middle) << algorithm << end;
+    }
+  }
+}
+
+TEST(ToLayoutGraph, EdgeStyleNamesHowALineIsRouted) {
+  auto parsed = dsl::parse(R"(style s { edgeStyle none }
+style p { edgeStyle perpendicular }
+style o { edgeStyle elbowEdgeStyle }
+style m { edgeStyle manhattanEdgeStyle }
+style t { edgeStyle sideToSideEdgeStyle }
+style q { edgeStyle sequenceEdgeStyle }
+model {
+  a = process
+  b = process
+  s = a -> b
+  p = a -> b
+  o = a -> b
+  m = a -> b
+  t = a -> b
+  q = a -> b
+  d = a -> b
+}
+view v { include * }
+)");
+  auto view = dd::test::ok(resolve_view(parsed.model, "v"));
+  LayoutGraph graph = to_layout_graph(view, create_measure());
+  std::map<std::string, EdgeRouting> routing;
+  for (const auto& e : graph.edges) routing[e.id] = e.routing;
+  EXPECT_EQ(routing["s"], EdgeRouting::Straight);
+  EXPECT_EQ(routing["p"], EdgeRouting::Perpendicular);
+  EXPECT_EQ(routing["o"], EdgeRouting::Orthogonal);
+  EXPECT_EQ(routing["m"], EdgeRouting::Orthogonal);
+  EXPECT_EQ(routing["t"], EdgeRouting::Orthogonal);
+  // draw.io's sequence style draws no line of its own here: the layout routes it.
+  EXPECT_EQ(routing["q"], EdgeRouting::Default);
+  EXPECT_EQ(routing["d"], EdgeRouting::Default);
 }
 
 }  // namespace layout_test

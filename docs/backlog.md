@@ -4,13 +4,26 @@ Everything the plan in `docs/` promises that `main` does not do yet, plus a few 
 marked _beyond plan_. This is the single list of open work: other documents link here instead of
 keeping their own open-point lists. A copy is kept in a Claude Doc; this file is the source.
 
-Checked against `main` at `9dec11b` (2026-12-17, after PR #247). When an item lands on `main`, take it
-off this list; the history of done work is in the git log and the pull requests.
+Checked against `main` at `355c5e6` (2026-12-22, after PR #355). When an item lands on `main`, take it
+off this list; the history of done work is in the git log and the pull requests. Items marked
+_In progress_ have an open pull request or a design under way.
 
 ## DSL
 
-- [ ] **Multi-file models** (`import`). Today `use` only loads libraries.
-- [ ] **Lines and arrows between decorations** (notes, text, boxes).
+- [ ] **Multi-file models** (`import`). Today `use` only loads libraries. _In progress:_ #271,
+      open since 2026-12-18 and waiting on Andriy's review.
+- [ ] **A line-oriented DSL**: a statement ends with its line, and a deeper-indented line
+      continues it. _In progress:_ #235, open since 2026-12-13.
+- [ ] **Lines and arrows between decorations** (notes, text, boxes). Decorations belong to one
+      view, not to the model, so a relationship cannot start or end on one. Today the only link is
+      a note's fixed dashed leader line to the element it is attached to (`below db`). The item:
+      lines whose ends can be decorations, such as a note pointing at an element or at another
+      note, a caption pointing at a box, or one note linked to several elements. To decide: the
+      syntax (a decoration needs a name to be an end, and its names share the view's namespace
+      with element ids), that the line belongs to the view as the decoration does and model
+      exports leave it out, routing it after the layout without moving elements, and drawing,
+      reconnecting and deleting it on the canvas. BPMN's `note -[bpmn:association]-> pay` already
+      covers a note element (kind `note`), not a decoration.
 - [ ] **Root-anchored references**, so an edit can always name an element. When a reconnected
       end's target is hidden by a nested name (inside `shop { … }`, a top-level `db` is hidden by
       `shop.db`), the file is reprinted instead of patched. A root-anchored form would keep that
@@ -18,6 +31,7 @@ off this list; the history of done work is in the git log and the pull requests.
 - [ ] **Compartments for `uml:component`**: its provided and required interfaces as `provided` and
       `required` lines, drawn for a component with children too (a component that holds others is
       drawn as a container today, which shows no compartments). Left out of #126 for that reason.
+      The ball-and-socket notation for the same interfaces is done (#324, #329 to #331).
 - [ ] **Stereotype tagged values** in a compartment of their own (from #126).
 - [ ] **Compartment lines on an element a style rule draws as a container or a table** are dropped
       without a message: `style t { shape table }` on an element with compartment lines and
@@ -27,10 +41,6 @@ off this list; the history of done work is in the git log and the pull requests.
 - [ ] **Steps that end in a list of participants** (`note over a b`, `ref over a b`): the
       same-line rule the parser checks for single-name steps is not checked for them yet (left for
       a follow-up in #130 and #133).
-- [ ] **Fix the dotted kind in `docs/dsl.md`**: the Libraries section still writes
-      `db = team.store "Orders"` and `shape team.store`, missed when #208 moved library names to
-      the colon (`team:store`). English page only; the translations follow in their own pull
-      request.
 - [ ] **Decide on principle 8 for the cloud imports**: the PlantUML and Structurizr imports read
       AWS and Google Cloud names into the `aws` and `gcp` kinds from hard-coded tables, because a
       manifest mapping cannot carry a kind, shape, category and classifier yet. Either name this
@@ -42,12 +52,19 @@ off this list; the history of done work is in the git log and the pull requests.
 
 ## Canvas editing
 
-- [ ] **Real-time collaboration** on the operation log (planned for later).
+- [ ] **Real-time collaboration** on the operation log (planned for later). _In progress:_ a
+      design is waiting on Andriy's answers.
+- [ ] **Equal spacing for the alignment guides.** Variant A, the span guides, is merged (#314),
+      and B and C (#315, #316) are closed. Variant D (#320) adds snapping to even gaps with the
+      neighbours, and is still open against #314's branch: retarget it to `main` and merge it, or
+      close it.
 
 ## Layout
 
-- [ ] **A runnable benchmark** again (`@diadraw/bench` was removed; only saved results remain),
-      and a larger corpus (planned: a few hundred real diagrams).
+- [ ] **The overlapping lines that are left.** #323 draws lines that share a track side by side,
+      which took the overlapping pairs in 99 showcase and corpus views from 116 to 9. Most of the
+      9 end on round BPMN shapes, whose ends the pass does not move. Crossings that the overlaps
+      used to hide now show (`diadraw-bench --large`: 1,368 to 1,506).
 - [ ] **A bounded grid for the lines between containers**: in a layered view whose containers
       flow different ways (`layout of`), the lines routed afterwards cost four to eight times as
       much, as `shortest_orthogonal_by`'s grid takes every box's sides (see
@@ -113,16 +130,31 @@ The planned set (diagnostics, outline, go to definition, hover, completion) is d
 ## Apps and distribution
 
 - [ ] **Build the macOS app on the shared script interpreter** (#219, merged without being
-      compiled on the Mac): run `ctest -L gui` there. On Windows, #239 fixed the start-up crash
-      that failed all 33 WinUI gesture tests; confirm they pass, `winui_multi-select` especially,
-      and check WinUI's new Ctrl+A. The macOS AppKit,
+      compiled on the Mac): run `ctest -L gui` there. On Windows, check WinUI's Ctrl+A. The macOS AppKit,
       WinUI and GTK apps also still need a local look at the colon kind names (#208), the port
       drop (#206) and the shared automation ids (#214: Accessibility Inspector on the Mac,
       Accessibility Insights on Windows), and `diadraw_tests` in the Xcode build (#209).
-- [ ] **Update the WinUI README.** Its "Not yet built" section says the app has not been run, but
-      it builds by default on Windows since #238 and its gesture tests ran there for #239. Rewrite
-      that section, and the WinUI rows of `src/README.md`, which still say "not yet built" and
-      "not yet compiled".
+- [ ] **Check the canvas and inspector changes of #261 to #321 on the Mac and on Windows.** They
+      merged without CI and without being run in the macOS AppKit or WinUI app (#279 and #311
+      fixed the Windows build after some of them). Check: the Check Notation setting (#261),
+      selecting groups (#298) and notes, text, boxes and legends (#302), the style swatches
+      (#304), Custom… in the colour pop-up in the macOS desktop app (#310), the 16 px and 20 px
+      spacing around packages and containers (#318), and the Corners and Routing pop-ups (#321,
+      GTK too).
+- [ ] **Check #314 to #330 on the Mac and on Windows.** Also merged without being run in the macOS
+      AppKit or WinUI app: the alignment guides and View › Snap to Guides, and Command/Ctrl to drop
+      without them (#314); lines side by side, with bend handles on the routed points (#323);
+      balls and sockets (#324), Edit › Add Provided Interface, Add Required Interface and
+      Provided ⇄ Required (#329); and dropping a socket on a ball (#330). Run the `interfaces` and
+      `interface-join` gesture tests there, and try #329 and #330 in the web app, whose typecheck
+      and e2e runs need the WASM build.
+- [ ] **Draw every app's menus from the command table**
+      ([the decision](decisions/menus-and-commands-are-described-once.md)). The table (#345), the
+      GTK app (#346), the web app (#347), WinUI (#348) and macOS (#350) are done. Still to do:
+      close the parity gaps the table's `apps` column records.
+- [ ] **Fix the `macos_completion` gesture test.** It crashes under
+      `DocumentScriptShell::type_keys` with an `NSUndoManager` error (it must begin a group before
+      registering undo), on `main` as well as on #350; the other 39 macOS gesture tests pass.
 - [ ] **Sign the release packages before 0.1.0.** 0.1.0 must ship with every app signed. The
       first release (v0.0.16, built by the Release workflow of #224, #280 and #283) is unsigned: macOS asks to allow the app in Privacy & Security, and
       Windows gets the portable ZIP only, with no MSIX. In one pass, add the secrets of the
@@ -171,9 +203,9 @@ Steps 1 (shared automation ids, #214) and 2 (the shared interpreter and the web 
 ## Documentation and website
 
 - [ ] **A keyword reference**: one page that lists every DSL keyword with what it means and a
-      link to where [dsl.md](dsl.md) explains it, including the contextual keywords (`note`,
+      link to where [the DSL reference](dsl/README.md) explains it, including the contextual keywords (`note`,
       `text`, `box`, `legend`, `around`) and the words that are keywords only in a selector or
-      after another word. Today they are spread over `dsl.md` and the guides. English page only;
+      after another word. Today they are spread over the DSL reference's chapters and the guides. English page only;
       the translations follow in their own pull request.
 - [ ] **Say that the docs and the website copy were written with AI**, in a short note that readers
       see on the site, in `docs/` and in the in-app guide.
@@ -187,7 +219,7 @@ Steps 1 (shared automation ids, #214) and 2 (the shared interpreter and the web 
 
 - [ ] **Fix GitHub Actions billing.** Since 2026-11-20 every CI job fails without starting
       ("recent account payments have failed or your spending limit needs to be increased"), still
-      on `9dec11b` (2026-12-15), so neither CI nor the GitHub Pages site (#32) is built.
+      on `355c5e6` (2026-12-22), so neither CI nor the GitHub Pages site (#32) is built.
 - [ ] **Let the cloud build the C++ core and the WASM module without workarounds.** The
       e2e work (#214 to #219) built the core, the GTK app and the WASM module in the cloud with
       emsdk 6.0.10, but the pinned dependency tarballs still could not be downloaded through the

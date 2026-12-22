@@ -3,8 +3,9 @@
 // The DiaDraw language server, independent of any transport: JSON-RPC messages go in through
 // `handle`, and replies and notifications (diagnostics) come out through the `Send` callback.
 // `diadraw lsp` wraps it in stdio framing; the WebAssembly module hands it to JavaScript, where
-// the VS Code extension runs it. Diagnostics (syntax, missing libraries, unknown library shapes),
-// outline, go to definition, hover and completion. Positions are LSP's: lines and UTF-16 units.
+// the VS Code extension runs it. Diagnostics (syntax, missing libraries, unknown library shapes,
+// and the notation check when the client asks for it), outline, go to definition, hover and
+// completion. Positions are LSP's: lines and UTF-16 units.
 
 #include <functional>
 #include <map>
@@ -85,6 +86,11 @@ class Server {
   /// The client takes a completion list's `itemDefaults.editRange` (LSP 3.17): the range every
   /// item replaces is sent once, not with each item.
   bool completion_edit_range_ = false;
+  /// Whether diagnostics include the notation check's warnings (dsl::notation_warnings): the
+  /// client's `checkNotation` setting, in `initializationOptions` or a `diadraw` configuration.
+  bool check_notation_ = false;
+  /// Reads `checkNotation` from `options`, if it says it; true when the setting changed.
+  bool read_check_notation(const Json* options);
   std::optional<int> exit_code_;
   std::size_t parses_ = 0;
 };

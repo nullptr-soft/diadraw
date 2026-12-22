@@ -44,6 +44,8 @@ export const GRID_SIZE_ID = 'grid-size';
 export const INDENT_SIZE_ID = 'indent-size';
 /** The Wrap Properties picker. */
 export const WRAP_PROPERTIES_ID = 'wrap-properties';
+/** The Check Notation switch. */
+export const CHECK_NOTATION_ID = 'check-notation';
 /** The Group Statements switch. */
 export const GROUP_STATEMENTS_ID = 'group-statements';
 /** The picker of view commands: new, rename and remove view. */

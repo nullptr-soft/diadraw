@@ -52,6 +52,6 @@ render tools instead of the CLI.
 | `skills/diadraw/references/dsl.md`      | A one-page summary of the DSL                               |
 | `skills/diadraw/references/patterns.md` | Working starting points for each kind of diagram            |
 
-The full reference is [docs/dsl.md](../../docs/dsl.md) and the
+The full reference is [docs/dsl/](../../docs/dsl/README.md) and the
 [user guide](../../docs/guide/README.md); the skill points Claude there when it needs more.
 Every snippet in the skill checks clean and renders; if you change the DSL, keep them in step.

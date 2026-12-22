@@ -387,6 +387,23 @@ struct ReparentRoles {
 };
 ReparentRoles reparent_roles(const ViewRender& render);
 
+/// The UML interfaces a rendered view draws as a ball, a socket or both (SvgScene::
+/// interface_symbols): one dragged onto another joins them (Session::join_interfaces), as every
+/// canvas reads it.
+[[nodiscard]] std::set<ElementId, std::less<>> joinable_interfaces(const ViewRender& render);
+
+/// An id for a new scenario that add_scenario_operation accepts (no element, line, scenario,
+/// kind, style block, message or view of `declared` has it): `scenario1`, `scenario2`, …
+ElementId fresh_scenario_id(const Model& declared);
+
+/// Adds `id = scenario { … }` at the end of the model block: a new sequence diagram, which the
+/// document draws in a view of the same name (with_default_view). Its first step is a message
+/// between two boxes `current` draws that a lifeline can stand for (not a port, an adornment or a
+/// table's row), those that hold none of the others first; without `current`, two top-level
+/// elements of the model. With fewer than two, it has no steps. An error when `id` is not a name
+/// or is taken: by an element, a line, a scenario, a kind, a style block, a message or a view.
+Result<Operation> add_scenario_operation(const Model& declared, const ElementId& id, const ViewRender* current);
+
 /// A `group "…" { }` block a rendered view draws as a box, as every canvas selects it.
 struct DrawnGroup {
   GroupId id;
@@ -412,6 +429,9 @@ struct DrawnDecoration {
   bool movable = false;
   /// What a screen reader calls it: its text, else its name, else what it is (`Legend`).
   std::string name;
+  /// The elements it is placed by, so it moves when they do: the one it is placed beside
+  /// (`right of api`), or those a box is drawn `around`. None for one placed `at` a point.
+  std::vector<ElementId> follows{};
 };
 /// The decorations `render` draws, in the view's order.
 std::vector<DrawnDecoration> drawn_decorations(const ViewRender& render);
@@ -454,6 +474,13 @@ class Session {
   /// asking, and the text is read without options.
   using ParseOptionsProvider = std::function<std::optional<dsl::ParseOptions>(const Model&)>;
   void set_parse_options(ParseOptionsProvider provider);
+
+  /// Whether the text's diagnostics include the notation check's warnings
+  /// (dsl::notation_warnings): the apps' Check Notation setting, off by default. Setting it changes
+  /// `parsed().diagnostics` at once, without parsing again or telling the listener: the host
+  /// shows the diagnostics again.
+  void set_check_notation(bool on);
+  [[nodiscard]] bool check_notation() const { return check_notation_; }
 
   /// How many times the session parsed its text: once per edit, which tests guard.
   [[nodiscard]] std::size_t parse_count() const { return parses_; }
@@ -509,6 +536,27 @@ class Session {
                                                          const std::optional<ElementId>& parent = {},
                                                          const std::optional<std::string>& name = {},
                                                          const std::optional<std::string>& shape = {});
+  /// Add Provided Interface and Add Required Interface: a new `uml:interface` beside `owner` (a
+  /// port's beside the port's owner, since a port holds nothing) and a line from `owner` to it,
+  /// `uml:provides` (drawn as a ball) or `uml:requires` (a socket), in the alias the document
+  /// gives the uml library; with `use "uml@^1"` first when it uses none. One change; the id is the
+  /// interface's.
+  Result<std::pair<ElementId, dsl::SourceUpdate>> add_interface(const ElementId& owner, bool provided);
+  /// Whether `relationship` is a `uml:provides` or `uml:requires` line, which
+  /// switch_interface_line takes.
+  [[nodiscard]] bool is_interface_line(const RelationshipId& relationship) const;
+  /// Provided ⇄ Required: a `uml:provides` line becomes `uml:requires`, or back. Any other line is
+  /// refused.
+  Result<dsl::SourceUpdate> switch_interface_line(const RelationshipId& relationship);
+  /// An interface view `view_id` draws as a ball or a socket (joinable_interfaces) dropped on
+  /// another: every line that ends at `dropped` and comes down to `uml:provides` or `uml:requires`
+  /// moves to `onto`, except one that repeats a line already there word for word, with no name
+  /// and nothing on it, which goes. Then `dropped` goes too when that takes nothing else with it:
+  /// only its own `pin` and `size`, and its `include` in `view_id` (see stands_alone in the
+  /// source). One change. An error when either is not drawn so, when they are the same, or when
+  /// no such line ends at `dropped`.
+  Result<dsl::SourceUpdate> join_interfaces(std::string_view view_id, const ElementId& dropped,
+                                            const ElementId& onto);
   /// Deletes a selection (delete_operation); its decorations are view `view`'s.
   Result<std::optional<dsl::SourceUpdate>> remove(const Selection& selection, std::string_view view = {});
   /// Several elements dragged together by `offset`, one change (see move_operation).
@@ -585,6 +633,8 @@ class Session {
 
  private:
   void reparse();
+  /// Adds the notation check's warnings to `parsed_` when the setting is on.
+  void check_notation_now();
   /// Asks the provider for the options of `model`'s libraries; true when the text must be parsed
   /// again (it had options before or has them now).
   bool ask_parse_options(const Model& model);
@@ -615,6 +665,10 @@ class Session {
   /// The options for the `use` lines they were asked for (library_uses_key).
   std::optional<std::pair<std::string, std::optional<dsl::ParseOptions>>> options_;
   std::size_t parses_ = 0;
+  bool check_notation_ = false;
+  /// The parse's own diagnostics while the check's warnings are in `parsed_`, to put back when it
+  /// is turned off.
+  std::vector<dsl::Diagnostic> unchecked_;
   LibraryArt art_;
   std::optional<std::vector<LibraryUse>> uses_;
   bool resolved_ = false;

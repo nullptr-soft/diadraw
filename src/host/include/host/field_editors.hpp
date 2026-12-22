@@ -194,6 +194,11 @@ struct StyleKey {
 /// `dashPattern`. Its values are an empty value (solid), `dashed` (the plain dashes) and the dash patterns.
 inline constexpr std::string_view kLineStyleKey = "lineStyle";
 
+/// The key of the Corners pop-up, which stands for two style keys: `rounded` and `curved`. Its
+/// values are an empty value (sharp corners), `rounded` and `curved`; `curved` wins when a style
+/// sets both.
+inline constexpr std::string_view kCornersKey = "corners";
+
 /// The keys the editor shows for elements (and decorations) or for relationships.
 const std::vector<StyleKey>& style_keys(StyleTarget target);
 

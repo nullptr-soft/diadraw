@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -413,6 +414,19 @@ const std::vector<std::string>& legend_style_keys();
 bool numeric_style_key(std::string_view key);
 /// Whether a style key is on or off (`dashed`, `rounded`, `endFill`, …).
 bool boolean_style_key(std::string_view key);
+/// The values of a line's `edgeStyle` that DiaDraw draws itself: `none` (straight), `perpendicular`
+/// (straight between square stubs) and `orthogonalEdgeStyle` (right angles), in the order
+/// completion and the editors offer them.
+std::span<const std::string_view> edge_styles();
+/// Whether an `edgeStyle` is drawn here at right angles: `orthogonalEdgeStyle`, and draw.io's
+/// styles that DiaDraw draws so, which imported lines keep (`elbowEdgeStyle`, `isometricEdgeStyle`,
+/// `entityRelationEdgeStyle`, `segmentEdgeStyle`, `sideToSideEdgeStyle`, `topToBottomEdgeStyle`,
+/// `manhattanEdgeStyle`).
+bool right_angled_edge_style(std::string_view value);
+/// Whether `value` is an `edgeStyle` a line can have: one of edge_styles, one of draw.io's
+/// right-angled styles, or draw.io's `sequenceEdgeStyle` and `loopEdgeStyle`, which are drawn as
+/// the layout routes the line.
+bool known_edge_style(std::string_view value);
 /// The style keys that change a base shape's outline (draw.io's names and defaults). Unset, each
 /// shape keeps DiaDraw's own look.
 struct ShapeParams {
@@ -481,6 +495,10 @@ struct SvgScene {
   std::string view_box;
   /// Markers, background and the diagram itself.
   std::string content;
+  /// The UML interfaces drawn as a ball, a socket or both: those a `uml:provides` or
+  /// `uml:requires` line ends at, drawn as the uml library's interface with no members. A canvas
+  /// joins one dropped on another (editor::Session::join_interfaces).
+  std::set<std::string, std::less<>> interface_symbols;
 };
 
 SvgScene render_scene(const ResolvedView& view, const Geometry& geometry, const RenderOptions& options = {});

@@ -72,8 +72,16 @@ class DocumentWindow {
   /// the element named at the text cursor or selected on the canvas.
   bool add_port(const std::string& owner);
   void ask_add_port();
+  /// Add Provided Interface or Add Required Interface on `owner`, the new interface selected;
+  /// false when none was added. ask_add_interface adds one as ask_add_port adds a port.
+  bool add_interface(const std::string& owner, bool provided);
+  void ask_add_interface(bool provided);
+  /// Provided ⇄ Required on `relationship`; false when it is not such a line.
+  bool switch_interface_line(const std::string& relationship);
   /// Adds view `id` and shows it; renames or removes the view on the canvas.
   void new_view(const std::string& id);
+  /// New Sequence Diagram: adds scenario `id` between two elements of the view, and shows it.
+  void new_scenario(const std::string& id);
   void rename_view(const std::string& id);
   void remove_view();
   /// Open Inside: shows the view of `element`, adding one when there is none.
@@ -91,6 +99,9 @@ class DocumentWindow {
   void set_indent_size(int size, bool remember);
   /// Wrap Properties: as set_indent_size, for one of host::kWrapChoices.
   void set_wrap(const dd::host::WrapChoice& choice, bool remember);
+  /// Edit › Check Notation: turns the notation check's warnings on or off in the text (and with
+  /// `remember`, in the settings file).
+  void set_check_notation(bool on, bool remember);
   /// Group Statements: as set_indent_size, on or off.
   void set_group(bool group, bool remember);
   /// Renames an element (its id) and every reference to it; the selection follows.
@@ -117,6 +128,7 @@ class DocumentWindow {
   void restore(const std::string& text);
   void update_title();
   void ask_new_view();
+  void ask_new_scenario();
   void ask_rename_view();
   /// The element Rename Element and Open Inside act on (see Document::element_to_rename).
   [[nodiscard]] std::optional<std::string> element_to_rename();
@@ -199,6 +211,7 @@ class DocumentWindow {
   winrt::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton add_button_;
   winrt::Microsoft::UI::Xaml::Controls::ComboBox views_;
   winrt::Microsoft::UI::Xaml::Controls::ToggleMenuFlyoutItem grid_item_;  ///< View › Show Grid
+  winrt::Microsoft::UI::Xaml::Controls::ToggleMenuFlyoutItem guides_item_;  ///< View › Snap to Guides
   Side text_side_, panel_side_;
   /// Edit › Indent Size: one item per size in host::kIndentSizes, and the size chosen.
   std::vector<winrt::Microsoft::UI::Xaml::Controls::RadioMenuFlyoutItem> indent_items_;
@@ -212,6 +225,13 @@ class DocumentWindow {
   std::vector<winrt::Microsoft::UI::Xaml::Controls::RadioMenuFlyoutItem> wrap_items_;
   const dd::host::WrapChoice* wrap_ = &dd::host::kWrapChoices[0];
   bool keep_wrap_ = false;
+  /// Edit › Check Notation, whether it is on, and whether it stays as it is, as keep_indent_.
+  winrt::Microsoft::UI::Xaml::Controls::ToggleMenuFlyoutItem check_notation_item_;
+  bool check_notation_ = false;
+  bool keep_check_notation_ = false;
+  /// Reads the setting again when the window comes to the front; declared after window_, so it
+  /// is revoked before the window goes and its handler never outlives this object.
+  winrt::Microsoft::UI::Xaml::Window::Activated_revoker activated_;
   /// Edit › Group Statements, whether it is on, and whether it stays as it is, as keep_indent_.
   winrt::Microsoft::UI::Xaml::Controls::ToggleMenuFlyoutItem group_item_;
   bool group_ = false;
@@ -219,6 +239,9 @@ class DocumentWindow {
   /// Remove View in the View menu and beside the picker, off while the document has one view.
   winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem remove_view_item_;
   winrt::Microsoft::UI::Xaml::Controls::MenuFlyoutItem remove_view_button_item_;
+  /// The commands of the table (host/commands.hpp) that this app has no handler for: a test
+  /// script's log names them, so that every gesture test fails until each has one.
+  std::vector<std::string> missing_commands_;
   winrt::Microsoft::UI::Xaml::Controls::TextBlock status_;
   winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer timer_{nullptr};
   bool setting_ = false;        ///< the window itself is changing the text box

@@ -10,7 +10,10 @@ the canvas, `dd::host::Document` for the document, `dd::dsl::highlight` for synt
 | Canvas input, inline rename                  | `src/canvas_view.cpp`                                               |
 | Inspector (the selected item's properties)   | `src/inspector.cpp`, its controls in `src/field_controls.cpp`       |
 | Theme and styles (while nothing is selected) | `src/style_panel.cpp`, its controls in `src/field_controls.cpp`     |
-| Text pane, menus, status, undo, test scripts | `src/window.cpp` (RichEditBox; the window keeps the undo history)   |
+| Text pane, status, undo, panes               | `src/window.cpp` (RichEditBox; the window keeps the undo history)   |
+| Menus and toolbar                            | `src/window_toolbar.cpp`                                            |
+| Saving, the clouds, export                   | `src/window_files.cpp`                                              |
+| Test scripts                                 | `src/window_script.cpp`                                             |
 | App, runtime bootstrap, test hooks           | `src/main.cpp`                                                      |
 | Win2D registration, UTF-8 code page, DPI     | `app.manifest`                                                      |
 
@@ -53,20 +56,21 @@ From the repository root, after the build:
   Import-PfxCertificate -FilePath cert.pfx -CertStoreLocation Cert:\LocalMachine\TrustedPeople -Password (ConvertTo-SecureString <pw> -AsPlainText -Force)
   ```
 
-## Not yet built
+## If the build or the first run fails
 
-This app was written on a Mac. It now compiles and links with MSVC (Visual Studio 2026, Windows SDK
-10.0.26100), and the core's tests pass there, but it has not been run yet (status in the
-[backlog](../../../docs/backlog.md#apps-and-distribution)). The parts most likely
-to need a correction on first run:
+The app builds by default on Windows with MSVC (Visual Studio 2026, Windows SDK 10.0.26100) since
+#238, and `cmake --workflow --preset windows` runs its gesture tests there (all 33 passed in #239).
+What is still to check by hand is in the
+[backlog](../../../docs/backlog.md#apps-and-distribution). On a new machine or a new Windows App
+SDK, these are the parts most likely to need a correction:
 
 - **Package layouts.** `CMakeLists.txt` assumes where each package keeps its `.winmd` files, the
   bootstrapper's `.lib`/`.dll` and Win2D's DLL. If configuring stops with "Package metadata not
   found", look under `diadraw-build/windows/nuget` and fix the globs.
 - **Duplicate metadata.** If `cppwinrt` reports a type defined twice, two of the Windows App SDK's
   `lib/uap10.0*` folders hold the same `.winmd`; keep one.
-- **The core under MSVC.** The core has only been built with Clang so far. `/utf-8`, `/bigobj`
-  and `/Zc:__cplusplus` are set; other MSVC complaints in the core modules are likely to be small.
+- **The core under a newer MSVC.** `/utf-8`, `/bigobj` and `/Zc:__cplusplus` are set. A new
+  compiler can still reject code that Clang and GCC accept (#239 fixed two such errors).
 - **RichEdit's text.** `DocumentWindow::box_text` assumes RichEdit returns lines separated by
   `\r` plus one final paragraph mark. If saved files gain or lose a last newline, adjust it there.
 - **MSIX.** The framework dependency's name and version are read from the Windows App SDK's

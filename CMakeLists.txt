@@ -103,7 +103,7 @@ target_link_libraries(diadraw PRIVATE diadraw_warnings miniz_inflate)
 
 # ── WASM module ─────────────────────────────────────────────────────────────────────────────────
 if(EMSCRIPTEN)
-  add_executable(diadraw_wasm src/wasm/src/bindings.cpp src/wasm/src/script.cpp)
+  add_executable(diadraw_wasm src/wasm/src/bindings.cpp src/wasm/src/session_bindings.cpp src/wasm/src/script.cpp)
   set_target_properties(diadraw_wasm PROPERTIES OUTPUT_NAME diadraw SUFFIX ".mjs")
   target_link_libraries(diadraw_wasm PRIVATE diadraw diadraw_warnings)
   target_link_options(diadraw_wasm PRIVATE

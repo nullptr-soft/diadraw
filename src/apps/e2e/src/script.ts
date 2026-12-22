@@ -2,7 +2,7 @@
  * The shared gesture scripts (src/apps/shell-tests): one command per line, words split on white
  * space, blank lines and lines starting with `#` skipped, as the apps' in-process interpreter
  * reads them (`run_script` in src/canvas/src/script.cpp; the macOS and WinUI apps still have their
- * own, `runScript:` in DDDocument.mm and `run_script` in the WinUI window).
+ * own, `runScript:` in DDDocument+Scripts.mm and `run_script` in the WinUI window).
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -167,6 +167,15 @@ TEST_F(Mcp, ChecksADocument) {
   EXPECT_NE(text(no_view).find("no view declared"), std::string::npos);
 }
 
+TEST_F(Mcp, ChecksNotationWhenAskedTo) {
+  const char* mixed = "use \"uml@^1\"\nmodel {\n  a = container \"A\"\n  b = container \"B\"\n  c = uml:class \"C\"\n}\n";
+  Json plain = call("check", args({{"source", mixed}}));
+  EXPECT_EQ(text(plain).find("warning"), std::string::npos) << text(plain);
+  Json linted = call("check", args({{"source", mixed}, {"lint", Json(true)}}));
+  EXPECT_FALSE(is_error(linted));
+  EXPECT_NE(text(linted).find("5:7: warning: \"c\" is of kind uml:class"), std::string::npos) << text(linted);
+}
+
 TEST_F(Mcp, ReadsDocumentsFromFilesRelativeToItsFolder) {
   std::ofstream(dir_ / "doc.draw") << kDoc;
   Json ok = call("check", args({{"path", "doc.draw"}}));

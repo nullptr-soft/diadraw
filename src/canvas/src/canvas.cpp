@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <string_view>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -29,27 +30,16 @@ constexpr double kEdgeTolerance = 5;  ///< view pixels
 constexpr double kRotateReach = 17;   ///< from a node's top-right corner to its rotate handle (view pixels when zoomed out)
 constexpr double kSnapStep = 15;      ///< degrees a turn snaps to…
 constexpr double kSnapWithin = 5;     ///< …when it is this close
+constexpr double kGuideReach = 6;     ///< view pixels within which a dragged box lines up with another
+constexpr double kGuideOverhang = 8;  ///< view pixels a guide runs past the boxes it lines up
+constexpr double kGuideMark = 3.5;    ///< view pixels: half the side of a guide's cross
+constexpr draw::Rgb kGuide{0.882, 0.114, 0.282};  // #e11d48
 constexpr draw::Rgb kAccent{0.145, 0.388, 0.922};  // #2563eb
 constexpr double kBezier = 0.5522847498;
 
-bool inside(const Box& b, draw::Point p) {
-  return p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
-}
-
-Point mid(const Box& b) { return {b.x + b.width / 2, b.y + b.height / 2}; }
-
 /// Whether `p` is in `b` turned `degrees` about its centre.
-bool inside_turned(const Box& b, double degrees, draw::Point p) {
-  Point q = dd::rotate_point({p.x, p.y}, mid(b), -degrees);
-  return inside(b, {q.x, q.y});
-}
-
-double distance_to_segment(draw::Point p, Point a, Point b) {
-  double dx = b.x - a.x, dy = b.y - a.y;
-  double len = dx * dx + dy * dy;
-  double t = len == 0 ? 0 : std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len, 0.0, 1.0);
-  double x = a.x + t * dx - p.x, y = a.y + t * dy - p.y;
-  return std::sqrt(x * x + y * y);
+bool inside_turned(const Box& b, double degrees, Point p) {
+  return b.contains(p.rotated(b.center(), -degrees));
 }
 
 std::string trim_ascii_space(const std::string& s) {
@@ -85,8 +75,7 @@ std::vector<draw::Segment> turn_path(std::vector<draw::Segment> path, Point abou
   if (degrees == 0) return path;
   for (auto& seg : path)
     for (auto& pt : seg.p) {
-      Point q = dd::rotate_point({pt.x, pt.y}, about, degrees);
-      pt = {q.x, q.y};
+      pt = pt.rotated(about, degrees);
     }
   return path;
 }
@@ -129,8 +118,8 @@ DrawnLines drawn_lines(const draw::DisplayList& list, const std::vector<std::str
 bool runs_along(const std::vector<draw::Segment>& path, const std::vector<Point>& points) {
   if (path.empty() || points.empty() || path.front().op != draw::Segment::Move) return false;
   const draw::Segment& last = path.back();
-  const draw::Point end = last.op == draw::Segment::Cubic ? last.p[2] : last.p[0];
-  auto near = [](draw::Point a, Point b) { return std::abs(a.x - b.x) < 0.5 && std::abs(a.y - b.y) < 0.5; };
+  const Point end = last.op == draw::Segment::Cubic ? last.p[2] : last.p[0];
+  auto near = [](Point a, Point b) { return std::abs(a.x - b.x) < 0.5 && std::abs(a.y - b.y) < 0.5; };
   return last.op != draw::Segment::Close && near(path.front().p[0], points.front()) && near(end, points.back());
 }
 
@@ -150,8 +139,6 @@ draw::Item stroke(std::vector<draw::Segment> path, double width, double alpha, s
   return item;
 }
 
-double area(const Box& b) { return b.width * b.height; }
-
 /// The decoration of index `index` in `drawn`, which is in the view's order, so by index.
 const editor::DrawnDecoration* find_decoration(const std::vector<editor::DrawnDecoration>& drawn, std::size_t index) {
   auto it = std::lower_bound(drawn.begin(), drawn.end(), index,
@@ -160,7 +147,7 @@ const editor::DrawnDecoration* find_decoration(const std::vector<editor::DrawnDe
 }
 
 /// `base` with the ids of `add` it lacks appended after its own (each holds every id once).
-editor::Selection united(const editor::Selection& base, editor::Selection add) {
+editor::Selection merged(const editor::Selection& base, editor::Selection add) {
   editor::Selection out = base;
   // The lookups go over `base`, which nothing appends to, so the views stay valid.
   auto append = [](std::vector<std::string>& into, const std::vector<std::string>& have, std::vector<std::string>& from) {
@@ -252,6 +239,7 @@ void Canvas::show(const editor::ViewRender& render) {
   auto roles = editor::reparent_roles(render);
   attached_ = std::move(roles.attached);
   holders_ = std::move(roles.holders);
+  joinable_ = editor::joinable_interfaces(render);
   lines_.clear();
   auto add_line = [this](const auto& r) {
     if (r.implied) return;
@@ -357,13 +345,13 @@ void Canvas::set_selected_step(std::optional<std::size_t> row) {
 
 // ── Geometry ──
 
-draw::Point Canvas::to_user(double x, double y) const {
+Point Canvas::to_user(double x, double y) const {
   if (!list_) return {};
   const auto& r = list_->root;
   return {(x / zoom_ - r.e) / r.a, (y / zoom_ - r.f) / r.d};
 }
 
-draw::Point Canvas::to_view(double x, double y) const {
+Point Canvas::to_view(double x, double y) const {
   if (!list_) return {};
   const auto& r = list_->root;
   return {(x * r.a + r.e) * zoom_, (y * r.d + r.f) * zoom_};
@@ -388,7 +376,7 @@ void Canvas::split_background() {
 
 double Canvas::units_per_pixel() const { return list_ ? 1 / (list_->root.a * zoom_) : 1; }
 
-std::optional<std::string> Canvas::node_at(draw::Point p, bool leaves_only) const {
+std::optional<std::string> Canvas::node_at(Point p, bool leaves_only) const {
   std::optional<std::string> best;
   double best_area = 0;
   bool best_leaf = false;
@@ -397,7 +385,7 @@ std::optional<std::string> Canvas::node_at(draw::Point p, bool leaves_only) cons
     if (!b || !inside_turned(*b, rotation_of(id), p)) continue;
     bool leaf = std::find(containers_.begin(), containers_.end(), id) == containers_.end();
     if (leaves_only && !leaf) continue;
-    double area = b->width * b->height;
+    double area = b->area();
     // The smallest leaf, else the smallest container.
     if (!best || (leaf && !best_leaf) || (leaf == best_leaf && area < best_area)) {
       best = id;
@@ -408,7 +396,7 @@ std::optional<std::string> Canvas::node_at(draw::Point p, bool leaves_only) cons
   return best;
 }
 
-std::optional<std::string> Canvas::edge_at(draw::Point p) const {
+std::optional<std::string> Canvas::edge_at(Point p) const {
   double tolerance = kEdgeTolerance * units_per_pixel();
   // A connector and the short line to it stand for the line they are drawn for.
   auto line = [](const std::string& id) {
@@ -418,7 +406,7 @@ std::optional<std::string> Canvas::edge_at(draw::Point p) const {
   for (const auto& id : geometry_.edges.keys()) {
     const auto& pts = geometry_.edges.find(id)->points;
     for (std::size_t i = 0; i + 1 < pts.size(); ++i)
-      if (distance_to_segment(p, pts[i], pts[i + 1]) <= tolerance) return line(id);
+      if (p.distance_to_segment(pts[i], pts[i + 1]) <= tolerance) return line(id);
   }
   for (const auto& id : geometry_.nodes.keys())
     if (connector_of(id)) {
@@ -428,7 +416,7 @@ std::optional<std::string> Canvas::edge_at(draw::Point p) const {
   return std::nullopt;
 }
 
-Canvas::Hit Canvas::hit(draw::Point p) const {
+Canvas::Hit Canvas::hit(Point p) const {
   // Notes, text and legends are drawn over everything.
   if (const editor::DrawnDecoration* d = decoration_at(p, true)) return {.decoration = d->index};
   auto node = node_at(p, false);
@@ -441,24 +429,24 @@ Canvas::Hit Canvas::hit(draw::Point p) const {
   // A group's box and a `box` are under what is drawn in them: of them and a container the
   // smallest wins, a container on a tie, then a group.
   Hit best{.node = node};
-  double best_area = node ? area(*geometry_.nodes.find(*node)) : 0;
+  double best_area = node ? geometry_.nodes.find(*node)->area() : 0;
   auto consider = [&](const Box& b, Hit candidate) {
-    if ((best.node || best.group || best.decoration) && area(b) >= best_area) return;
+    if ((best.node || best.group || best.decoration) && b.area() >= best_area) return;
     best = std::move(candidate);
-    best_area = area(b);
+    best_area = b.area();
   };
   if (const editor::DrawnGroup* group = group_at(p)) consider(*geometry_.nodes.find(group->node), {.group = group->id});
   if (const editor::DrawnDecoration* box = decoration_at(p, false)) consider(box->box, {.decoration = box->index});
   return best;
 }
 
-const editor::DrawnGroup* Canvas::group_at(draw::Point p) const {
+const editor::DrawnGroup* Canvas::group_at(Point p) const {
   const editor::DrawnGroup* best = nullptr;
   double best_area = 0;
   for (const auto& g : groups_) {
     const Box* b = geometry_.nodes.find(g.node);
-    if (!b || !inside(*b, p)) continue;
-    const double area = b->width * b->height;
+    if (!b || !b->contains(p)) continue;
+    const double area = b->area();
     if (!best || area < best_area) {
       best = &g;
       best_area = area;
@@ -467,10 +455,10 @@ const editor::DrawnGroup* Canvas::group_at(draw::Point p) const {
   return best;
 }
 
-const editor::DrawnDecoration* Canvas::decoration_at(draw::Point p, bool front) const {
+const editor::DrawnDecoration* Canvas::decoration_at(Point p, bool front) const {
   const editor::DrawnDecoration* best = nullptr;
   for (const auto& d : decorations_)
-    if (d.front == front && inside(d.box, p) && (!best || area(d.box) < area(best->box))) best = &d;
+    if (d.front == front && d.box.contains(p) && (!best || d.box.area() < best->box.area())) best = &d;
   return best;
 }
 
@@ -483,7 +471,7 @@ const Box* Canvas::decoration_box(std::size_t decoration) const {
   return d ? &d->box : nullptr;
 }
 
-std::optional<draw::Point> Canvas::decoration_point(std::size_t decoration) const {
+std::optional<Point> Canvas::decoration_point(std::size_t decoration) const {
   const editor::DrawnDecoration* d = drawn_decoration(decoration);
   if (!list_ || !d) return std::nullopt;
   const auto i = static_cast<std::size_t>(d - decorations_.data());
@@ -501,7 +489,7 @@ const Box* Canvas::group_box(const std::string& group) const {
   return g ? geometry_.nodes.find(g->node) : nullptr;
 }
 
-std::optional<draw::Point> Canvas::group_point(const std::string& group) const {
+std::optional<Point> Canvas::group_point(const std::string& group) const {
   if (!list_) return std::nullopt;
   for (std::size_t i = 0; i < groups_.size() && i < group_points_.size(); ++i)
     if (groups_[i].id == group) {
@@ -533,14 +521,14 @@ void Canvas::place_group_points() {
       group_points_.emplace_back();
       continue;
     }
-    group_points_.emplace_back(inner_corner(*b, [&](const Point& c) { return hit({c.x, c.y}).group == g.id; }));
+    group_points_.emplace_back(inner_corner(*b, [&](const Point& c) { return hit(c).group == g.id; }));
   }
   // A note, text or legend is on top, so its middle takes it, unless a smaller one covers that;
   // a box is pressed as a group is.
   decoration_points_.reserve(decorations_.size());
   for (const auto& d : decorations_) {
-    auto takes = [&](const Point& c) { return hit({c.x, c.y}).decoration == d.index; };
-    const Point middle = mid(d.box);
+    auto takes = [&](const Point& c) { return hit(c).decoration == d.index; };
+    const Point middle = d.box.center();
     decoration_points_.push_back(d.front && takes(middle) ? middle : inner_corner(d.box, takes));
   }
 }
@@ -553,7 +541,7 @@ std::optional<Box> Canvas::handle_box() const {
   // Just off the middle of the right edge, turned with the node, so it stays clear of the corner
   // grips and the rotate handle whatever the turn.
   const Box* b = found;
-  Point c = dd::rotate_point({b->x + b->width + 10, b->y + b->height / 2}, mid(*b), rotation_of(selection_.elements[0]));
+  Point c = Point{b->x + b->width + 10, b->y + b->height / 2}.rotated(b->center(), rotation_of(selection_.elements[0]));
   return Box{c.x - kHandleRadius, c.y - kHandleRadius, 2 * kHandleRadius, 2 * kHandleRadius};
 }
 
@@ -575,16 +563,16 @@ std::optional<Box> Canvas::end_box(editor::End end) const {
   return Box{p.x - r, p.y - r, 2 * r, 2 * r};
 }
 
-std::optional<std::string> Canvas::port_at(draw::Point p) const {
+std::optional<std::string> Canvas::port_at(Point p) const {
   const double reach = kEdgeTolerance * units_per_pixel();
   const std::string* best = nullptr;
   double best_distance = 0;
   for (const auto& [id, owner] : port_owner_) {
     const Box* b = geometry_.nodes.find(id);
     if (!b) continue;
-    const Box grown{b->x - reach, b->y - reach, b->width + 2 * reach, b->height + 2 * reach};
+    const Box grown = b->inflated(reach);
     if (!inside_turned(grown, rotation_of(id), p)) continue;
-    const Point c = mid(*b);
+    const Point c = b->center();
     const double distance = std::hypot(p.x - c.x, p.y - c.y);
     if (!best || distance < best_distance) {
       best = &id;
@@ -594,7 +582,7 @@ std::optional<std::string> Canvas::port_at(draw::Point p) const {
   return best ? std::optional<std::string>(*best) : std::nullopt;
 }
 
-std::optional<std::string> Canvas::reconnect_target(draw::Point p) const {
+std::optional<std::string> Canvas::reconnect_target(Point p) const {
   auto found = ends_.find(gesture_.id);
   if (found == ends_.end()) return std::nullopt;
   const auto& [source, target] = found->second;
@@ -612,7 +600,24 @@ std::optional<std::string> Canvas::reconnect_target(draw::Point p) const {
   return node;
 }
 
-std::optional<std::string> Canvas::reparent_target(const std::string& element, draw::Point p) const {
+std::optional<std::string> Canvas::joinable_at(const std::string& element, Point p) const {
+  // The smallest under the pointer, other than the one dragged (still drawn where it was).
+  const std::string* best = nullptr;
+  double best_area = 0;
+  for (const auto& id : joinable_) {
+    if (id == element) continue;
+    const Box* b = geometry_.nodes.find(id);
+    if (!b || !inside_turned(*b, rotation_of(id), p)) continue;
+    const double area = b->area();
+    if (!best || area < best_area) {
+      best = &id;
+      best_area = area;
+    }
+  }
+  return best ? std::optional<std::string>(*best) : std::nullopt;
+}
+
+std::optional<std::string> Canvas::reparent_target(const std::string& element, Point p) const {
   // A box a notation draws for a line (`~…`) is no element of the text.
   if (sequence_ || element.starts_with('~') || !geometry_.nodes.contains(element) || port_owner_.contains(element) ||
       geometry_.row_tables.contains(element) || attached_.contains(element))
@@ -627,7 +632,7 @@ std::optional<std::string> Canvas::reparent_target(const std::string& element, d
     if (is_within(id, element)) continue;
     const Box* b = geometry_.nodes.find(id);
     if (!b || !inside_turned(*b, rotation_of(id), p)) continue;
-    const double area = b->width * b->height;
+    const double area = b->area();
     if (!best || area < best_area) {
       best = &id;
       best_area = area;
@@ -647,13 +652,19 @@ std::optional<std::string> Canvas::reparent_target(const std::string& element, d
 
 std::optional<Box> Canvas::moved_box() const {
   if (gesture_.kind != GestureKind::Move) return std::nullopt;
+  // On an axis it lines up on, by the guides' shift; otherwise on the grid, with one shown, unless
+  // Command/Ctrl is held.
+  const GuideSnap& aligned = gesture_.aligned;
+  auto place = [&](double v, const std::optional<double>& shift) {
+    return shift ? v + *shift : gesture_.loose ? v : snap(v);
+  };
   if (gesture_.decoration) {
-    // Where it is let go, on the grid with one shown.
+    // Where it is let go, lined up or on the grid.
     const editor::DrawnDecoration* d = drawn_decoration(*gesture_.decoration);
     if (!d) return std::nullopt;
     const Box& b = d->box;
-    return Box{snap(b.x + gesture_.current.x - gesture_.start.x), snap(b.y + gesture_.current.y - gesture_.start.y),
-               b.width, b.height};
+    return Box{place(b.x + gesture_.current.x - gesture_.start.x, aligned.dx),
+               place(b.y + gesture_.current.y - gesture_.start.y, aligned.dy), b.width, b.height};
   }
   const Box* b = geometry_.nodes.find(gesture_.id);
   if (!b) return std::nullopt;
@@ -662,10 +673,79 @@ std::optional<Box> Canvas::moved_box() const {
   double y = sequence_ ? b->y : b->y + gesture_.current.y - gesture_.start.y;
   // A drop placed by its neighbours goes where the layout puts it, so only a plain one snaps.
   if (gesture_.freeform && !sequence_) {
-    x = snap(x);
-    y = snap(y);
+    x = place(x, aligned.dx);
+    y = place(y, aligned.dy);
   }
   return Box{x, y, b->width, b->height};
+}
+
+std::optional<Box> Canvas::dragged_anchor() const {
+  if (gesture_.kind != GestureKind::Move) return std::nullopt;
+  const Box* b = nullptr;
+  if (gesture_.decoration) {
+    const editor::DrawnDecoration* d = drawn_decoration(*gesture_.decoration);
+    b = d ? &d->box : nullptr;
+  } else {
+    b = geometry_.nodes.find(gesture_.id);
+  }
+  if (!b) return std::nullopt;
+  return Box{b->x + gesture_.current.x - gesture_.start.x, b->y + gesture_.current.y - gesture_.start.y, b->width,
+             b->height};
+}
+
+std::optional<Box> Canvas::dragged_bounds() const {
+  if (gesture_.kind != GestureKind::Move) return std::nullopt;
+  const double dx = gesture_.current.x - gesture_.start.x;
+  const double dy = gesture_.current.y - gesture_.start.y;
+  auto shifted = [&](const Box& b) { return Box{b.x + dx, b.y + dy, b.width, b.height}; };
+  if (gesture_.decoration) {
+    const editor::DrawnDecoration* d = drawn_decoration(*gesture_.decoration);
+    return d ? std::optional<Box>(shifted(d->box)) : std::nullopt;
+  }
+  if (!grouped()) {
+    const Box* b = geometry_.nodes.find(gesture_.id);
+    return b ? std::optional<Box>(shifted(b->rotated(rotation_of(gesture_.id)))) : std::nullopt;
+  }
+  // The box around everything it carries (and a grabbed group's own box).
+  std::optional<Box> all;
+  auto add = [&](const Box& b) { all = all ? all->united(b) : b; };
+  for (const auto& id : gesture_.carried)
+    if (const Box* b = geometry_.nodes.find(id)) add(b->rotated(rotation_of(id)));
+  if (gesture_.group)
+    if (const Box* b = geometry_.nodes.find(gesture_.id)) add(*b);
+  return all ? std::optional<Box>(shifted(*all)) : std::nullopt;
+}
+
+GuideIndex Canvas::guide_index() const {
+  // What moves: the decoration, or the nodes (with what is inside them, whose ids go on from
+  // theirs after a '.').
+  std::unordered_set<std::string_view> moving;
+  if (!gesture_.decoration) {
+    if (grouped()) moving.insert(gesture_.carried.begin(), gesture_.carried.end());
+    else moving.insert(gesture_.id);
+  }
+  auto moves = [&](std::string_view id) {
+    for (;;) {
+      if (moving.contains(id)) return true;
+      const auto dot = id.rfind('.');
+      if (dot == std::string_view::npos) return false;
+      id = id.substr(0, dot);
+    }
+  };
+  std::vector<Box> targets;
+  targets.reserve(elements_.size() + decorations_.size());
+  for (const auto& id : elements_) {
+    if (moves(id) || attached_.contains(id) || port_owner_.contains(id) || id.starts_with('~')) continue;
+    if (geometry_.row_tables.contains(id)) continue;  // a table's row is drawn as part of its table
+    if (const Box* b = geometry_.nodes.find(id)) targets.push_back(b->rotated(rotation_of(id)));
+  }
+  // Not the dragged decoration, nor one placed by what moves: it goes with them.
+  for (const auto& d : decorations_) {
+    if (gesture_.decoration && d.index == *gesture_.decoration) continue;
+    if (std::any_of(d.follows.begin(), d.follows.end(), [&](const auto& id) { return moves(id); })) continue;
+    targets.push_back(d.box);
+  }
+  return GuideIndex(targets);
 }
 
 bool Canvas::grouped() const {
@@ -707,25 +787,23 @@ std::optional<Box> Canvas::band() const {
   return Box{std::min(a.x, b.x), std::min(a.y, b.y), std::abs(b.x - a.x), std::abs(b.y - a.y)};
 }
 
-editor::Selection Canvas::enclosed(draw::Point a, draw::Point b) const {
+editor::Selection Canvas::enclosed(Point a, Point b) const {
   Box area{std::min(a.x, b.x), std::min(a.y, b.y), std::abs(b.x - a.x), std::abs(b.y - a.y)};
-  auto within = [&](const Point& p) { return inside(area, {p.x, p.y}); };
+  auto in_band = [&](const Point& p) { return area.contains(p); };
+  // Both corners in the band, which for a box of negative size is not Box::within.
+  auto encloses = [&](const Box& r) { return in_band({r.x, r.y}) && in_band({r.x + r.width, r.y + r.height}); };
   editor::Selection out;
   for (const auto& id : elements_) {
     const Box* box = geometry_.nodes.find(id);
     if (!box) continue;
-    Box r = rotated_bounds(*box, rotation_of(id));
-    if (within({r.x, r.y}) && within({r.x + r.width, r.y + r.height})) out.elements.push_back(id);
+    if (encloses(box->rotated(rotation_of(id)))) out.elements.push_back(id);
   }
   for (const auto& g : groups_)
-    if (const Box* box = geometry_.nodes.find(g.node);
-        box && within({box->x, box->y}) && within({box->x + box->width, box->y + box->height}))
-      out.groups.push_back(g.id);
+    if (const Box* box = geometry_.nodes.find(g.node); box && encloses(*box)) out.groups.push_back(g.id);
   for (const auto& d : decorations_)
-    if (within({d.box.x, d.box.y}) && within({d.box.x + d.box.width, d.box.y + d.box.height}))
-      out.decorations.push_back(d.index);
+    if (encloses(d.box)) out.decorations.push_back(d.index);
   auto route_within = [&](const EdgeRoute* route) {
-    return route && !route->points.empty() && std::all_of(route->points.begin(), route->points.end(), within);
+    return route && !route->points.empty() && std::all_of(route->points.begin(), route->points.end(), in_band);
   };
   for (const auto& entry : ends_) {
     if (const EdgeRoute* route = geometry_.edges.find(entry.first)) {
@@ -739,8 +817,7 @@ editor::Selection Canvas::enclosed(draw::Point a, draw::Point b) const {
       const Box* box = geometry_.nodes.find(part);
       if (!box) continue;
       any = true;
-      all = all && route_within(geometry_.edges.find(part)) && within({box->x, box->y}) &&
-            within({box->x + box->width, box->y + box->height});
+      all = all && route_within(geometry_.edges.find(part)) && encloses(*box);
     }
     if (any && all) out.relationships.push_back(entry.first);
   }
@@ -782,15 +859,15 @@ std::optional<Point> Canvas::rotate_handle() const {
   // that come in at the middle of an edge. The two press areas touch at their far corners, outside
   // the drawn circle; `press` tests the corners first, so there a resize wins.
   double reach = kRotateReach * std::max(1.0, units_per_pixel()) / std::sqrt(2.0);
-  return dd::rotate_point({b.x + b.width + reach, b.y - reach}, mid(b), rotation_of(*id));
+  return Point{b.x + b.width + reach, b.y - reach}.rotated(b.center(), rotation_of(*id));
 }
 
 std::optional<double> Canvas::turned() const {
   if (gesture_.kind != GestureKind::Rotate || !gesture_.moved) return std::nullopt;
   const Box* b = geometry_.nodes.find(gesture_.id);
   if (!b) return std::nullopt;
-  Point c = mid(*b);
-  auto angle = [&](draw::Point p) { return std::atan2(p.y - c.y, p.x - c.x) * 180 / 3.14159265358979323846; };
+  Point c = b->center();
+  auto angle = [&](Point p) { return std::atan2(p.y - c.y, p.x - c.x) * 180 / 3.14159265358979323846; };
   if (gesture_.current.x == c.x && gesture_.current.y == c.y) return std::nullopt;
   // The node turns as far as the pointer turned about its centre since the press.
   double d = std::fmod(rotation_of(gesture_.id) + angle(gesture_.current) - angle(gesture_.start), 360);
@@ -817,7 +894,7 @@ const SequenceGeometry* Canvas::sequence() const {
   return sequence_ && geometry_.sequence ? &*geometry_.sequence : nullptr;
 }
 
-std::optional<std::size_t> Canvas::step_at(draw::Point p) const {
+std::optional<std::size_t> Canvas::step_at(Point p) const {
   const SequenceGeometry* seq = sequence();
   if (!seq) return std::nullopt;
   // A thin part (a message's arrow, an edge) is grabbed a few pixels either side.
@@ -825,9 +902,9 @@ std::optional<std::size_t> Canvas::step_at(draw::Point p) const {
   const StepHit* best = nullptr;
   double best_area = 0;
   for (const auto& h : seq->hits) {
-    const Box grown{h.box.x - reach, h.box.y - reach, h.box.width + 2 * reach, h.box.height + 2 * reach};
-    if (h.line >= seq->lines.size() || !inside(grown, p)) continue;
-    const double area = h.box.width * h.box.height;
+    const Box grown = h.box.inflated(reach);
+    if (h.line >= seq->lines.size() || !grown.contains(p)) continue;
+    const double area = h.box.area();
     if (!best || area < best_area) {
       best = &h;
       best_area = area;
@@ -836,7 +913,7 @@ std::optional<std::size_t> Canvas::step_at(draw::Point p) const {
   return best ? std::optional<std::size_t>(best->line) : std::nullopt;
 }
 
-std::optional<std::string> Canvas::lifeline_at(draw::Point p) const {
+std::optional<std::string> Canvas::lifeline_at(Point p) const {
   const SequenceGeometry* seq = sequence();
   if (!seq) return std::nullopt;
   const double reach = 3 * kEdgeTolerance * units_per_pixel();
@@ -848,7 +925,7 @@ std::optional<std::string> Canvas::lifeline_at(draw::Point p) const {
     const Box* head = geometry_.nodes.find(id);
     const double distance = std::abs(p.x - l.x);
     const bool on_line = distance <= reach && p.y >= l.top - reach && p.y <= l.bottom + reach;
-    if (!on_line && !(head && inside(*head, p))) continue;
+    if (!on_line && !(head && head->contains(p))) continue;
     if (!best || distance < best_distance) {
       best = &id;
       best_distance = distance;
@@ -901,23 +978,23 @@ std::optional<Box> Canvas::message_end_box(editor::End end) const {
   return Box{p.x - r, p.y - r, 2 * r, 2 * r};
 }
 
-std::optional<draw::Point> Canvas::step_point(std::size_t line) const {
+std::optional<Point> Canvas::step_point(std::size_t line) const {
   const SequenceGeometry* seq = sequence();
   if (!seq) return std::nullopt;
   for (const auto& h : seq->hits) {
     if (h.line != line) continue;
     // Its middle, or for a message the middle of its arrow, where nothing smaller is drawn.
-    Point c = mid(h.box);
+    Point c = h.box.center();
     if (h.message && *h.message < seq->messages.size() && seq->messages[*h.message].points.size() >= 2) {
       const auto& pts = seq->messages[*h.message].points;
       c = {(pts.front().x + pts[1].x) / 2, pts.front().y};
     }
-    if (step_at({c.x, c.y}) == line) return to_view(c.x, c.y);
+    if (step_at(c) == line) return to_view(c.x, c.y);
   }
   return std::nullopt;
 }
 
-std::optional<draw::Point> Canvas::lifeline_point(const std::string& element, std::size_t gap) const {
+std::optional<Point> Canvas::lifeline_point(const std::string& element, std::size_t gap) const {
   const SequenceGeometry* seq = sequence();
   if (!seq || gap >= seq->gaps.size()) return std::nullopt;
   const Lifeline* l = !element.empty()          ? seq->lifelines.find(element)
@@ -934,8 +1011,17 @@ std::vector<Point> corners(const Box& b) {
   return {{b.x, b.y}, {b.x + b.width, b.y}, {b.x + b.width, b.y + b.height}, {b.x, b.y + b.height}};
 }
 
+/// The part of a route whose inner points are its bend points: all of it, or a `perpendicular`
+/// line's without the stubs the layout adds at its ends, which are not bends. It is the route as
+/// it was routed, before the line was moved aside from lines on its track (EdgeRoute::routed), so
+/// a drag writes the bends the line was given, not where it is drawn.
+std::span<const Point> bendable_part(const EdgeRoute& route) {
+  const std::span<const Point> all(route.routed.empty() ? route.points : route.routed);
+  return route.stubs && all.size() >= 4 ? all.subspan(1, all.size() - 2) : all;
+}
+
 /// Bend points (the route's inner points), then the middle of each segment.
-std::vector<Point> bend_handles(const std::vector<Point>& route) {
+std::vector<Point> bend_handles(std::span<const Point> route) {
   std::vector<Point> out(route.begin() + 1, route.end() - 1);
   for (std::size_t i = 0; i + 1 < route.size(); ++i)
     out.push_back({(route[i].x + route[i + 1].x) / 2, (route[i].y + route[i + 1].y) / 2});
@@ -953,8 +1039,7 @@ std::optional<Box> Canvas::resized_box() const {
   // the node's own frame: the pointer's move is turned back first.
   Point fixed = corners(*b)[(gesture_.handle + 2) % 4];
   Point held = corners(*b)[gesture_.handle];
-  Point delta = dd::rotate_point({gesture_.current.x - gesture_.start.x, gesture_.current.y - gesture_.start.y}, {0, 0},
-                             -degrees);
+  Point delta = Point{gesture_.current.x - gesture_.start.x, gesture_.current.y - gesture_.start.y}.rotated({0, 0}, -degrees);
   double x = held.x + delta.x;
   double y = held.y + delta.y;
   bool left = gesture_.handle == 0 || gesture_.handle == 3;
@@ -992,8 +1077,8 @@ std::optional<Box> Canvas::resized_box() const {
   Box out{std::min(x, fixed.x), std::min(y, fixed.y), std::abs(x - fixed.x), std::abs(y - fixed.y)};
   if (degrees != 0) {
     // Turned about its new centre, the box must keep the fixed corner where it is on screen.
-    Point was = dd::rotate_point(fixed, mid(*b), degrees);
-    Point now = dd::rotate_point(fixed, mid(out), degrees);
+    Point was = fixed.rotated(b->center(), degrees);
+    Point now = fixed.rotated(out.center(), degrees);
     out.x += was.x - now.x;
     out.y += was.y - now.y;
   }
@@ -1004,40 +1089,41 @@ std::optional<std::vector<Point>> Canvas::bent_route() const {
   if (gesture_.kind != GestureKind::Bend || !gesture_.moved) return std::nullopt;
   const EdgeRoute* route = geometry_.edges.find(gesture_.id);
   if (!route) return std::nullopt;
-  std::vector<Point> points = route->points;
+  const std::span<const Point> part = bendable_part(*route);
+  std::vector<Point> points(part.begin(), part.end());
   Point at{snap(gesture_.current.x), snap(gesture_.current.y)};
   std::size_t i = gesture_.insert ? gesture_.handle + 1 : gesture_.handle;
   if (gesture_.insert) points.insert(points.begin() + static_cast<std::ptrdiff_t>(i), at);
   else if (i > 0 && i + 1 < points.size()) points[i] = at;
   else return std::nullopt;
   // A bend dragged onto the straight line between its neighbours is not a bend any more.
-  if (distance_to_segment({at.x, at.y}, points[i - 1], points[i + 1]) <= kStraighten * units_per_pixel())
+  if (at.distance_to_segment(points[i - 1], points[i + 1]) <= kStraighten * units_per_pixel())
     points.erase(points.begin() + static_cast<std::ptrdiff_t>(i));
   return points;
 }
 
-std::vector<draw::Point> Canvas::resize_points() const {
-  std::vector<draw::Point> out;
+std::vector<Point> Canvas::resize_points() const {
+  std::vector<Point> out;
   if (auto id = resizable()) {
     const Box& b = *geometry_.nodes.find(*id);
     for (const auto& c : corners(b)) {
-      Point q = dd::rotate_point(c, mid(b), rotation_of(*id));
+      Point q = c.rotated(b.center(), rotation_of(*id));
       out.push_back(to_view(q.x, q.y));
     }
   }
   return out;
 }
 
-std::optional<draw::Point> Canvas::rotate_point() const {
+std::optional<Point> Canvas::rotate_point() const {
   auto h = rotate_handle();
   if (!h) return std::nullopt;
   return to_view(h->x, h->y);
 }
 
-std::vector<draw::Point> Canvas::bend_points() const {
-  std::vector<draw::Point> out;
+std::vector<Point> Canvas::bend_points() const {
+  std::vector<Point> out;
   if (auto id = bendable())
-    for (const auto& p : bend_handles(geometry_.edges.find(*id)->points)) out.push_back(to_view(p.x, p.y));
+    for (const auto& p : bend_handles(bendable_part(*geometry_.edges.find(*id)))) out.push_back(to_view(p.x, p.y));
   return out;
 }
 
@@ -1046,11 +1132,11 @@ std::vector<AccessibleItem> Canvas::accessible_items() const {
   if (!list_) return out;
   // A box in diagram units, in view coordinates (the root transform only scales and moves).
   auto in_view = [this](const Box& b) {
-    const draw::Point a = to_view(b.x, b.y), c = to_view(b.x + b.width, b.y + b.height);
+    const Point a = to_view(b.x, b.y), c = to_view(b.x + b.width, b.y + b.height);
     return Box{std::min(a.x, c.x), std::min(a.y, c.y), std::abs(c.x - a.x), std::abs(c.y - a.y)};
   };
   // A square of side `2 * r` view pixels around a point in view coordinates.
-  auto square = [](draw::Point c, double r) { return Box{c.x - r, c.y - r, 2 * r, 2 * r}; };
+  auto square = [](Point c, double r) { return Box{c.x - r, c.y - r, 2 * r, 2 * r}; };
   // One look-up per item, not a scan of the selection: select-all makes both as long as the view.
   const std::unordered_set<std::string_view> chosen(selection_.elements.begin(), selection_.elements.end());
   const std::unordered_set<std::string_view> chosen_lines(selection_.relationships.begin(),
@@ -1067,7 +1153,7 @@ std::vector<AccessibleItem> Canvas::accessible_items() const {
   for (const auto& id : elements_) {
     const Box* b = geometry_.nodes.find(id);
     if (!b) continue;
-    AccessibleItem& item = add(AccessibleItem::Kind::Element, in_view(rotated_bounds(*b, rotation_of(id))));
+    AccessibleItem& item = add(AccessibleItem::Kind::Element, in_view(b->rotated(rotation_of(id))));
     item.id = id;
     item.name = callbacks.name_of ? callbacks.name_of(id) : std::string();
     if (item.name.empty()) item.name = id;
@@ -1086,7 +1172,7 @@ std::vector<AccessibleItem> Canvas::accessible_items() const {
   for (std::size_t i = 0; i < groups_.size() && i < group_points_.size(); ++i) {
     const auto& g = groups_[i];
     if (!group_points_[i]) continue;
-    const draw::Point at = to_view(group_points_[i]->x, group_points_[i]->y);
+    const Point at = to_view(group_points_[i]->x, group_points_[i]->y);
     AccessibleItem& item = add(AccessibleItem::Kind::Group, square(at, kEndRadius));
     item.id = g.id;
     item.name = g.name.empty() ? g.id : g.name;
@@ -1097,8 +1183,8 @@ std::vector<AccessibleItem> Canvas::accessible_items() const {
     // Pressed in its middle, its whole box; else (a box behind the nodes, a note under a smaller
     // one) a small square on where it is pressed.
     const Point& point = decoration_points_[i];
-    const bool middle = point.x == mid(d.box).x && point.y == mid(d.box).y;
-    const draw::Point at = to_view(point.x, point.y);
+    const bool middle = point.x == d.box.center().x && point.y == d.box.center().y;
+    const Point at = to_view(point.x, point.y);
     AccessibleItem& item = add(AccessibleItem::Kind::Decoration, middle ? in_view(d.box) : square(at, kEndRadius));
     item.id = std::to_string(d.index);
     item.name = d.name;
@@ -1114,23 +1200,26 @@ std::vector<AccessibleItem> Canvas::accessible_items() const {
   return out;
 }
 
-std::optional<draw::Point> Canvas::center_of(const std::string& element) const {
+std::optional<Point> Canvas::center_of(const std::string& element) const {
   const Box* b = geometry_.nodes.find(element);
   if (!b || !list_) return std::nullopt;
-  return to_view(b->x + b->width / 2, b->y + b->height / 2);
+  const Point c = b->center();
+  return to_view(c.x, c.y);
 }
 
-std::optional<draw::Point> Canvas::handle_point() const {
+std::optional<Point> Canvas::handle_point() const {
   auto h = handle_box();
   if (!h) return std::nullopt;
-  return to_view(h->x + h->width / 2, h->y + h->height / 2);
+  const Point c = h->center();
+  return to_view(c.x, c.y);
 }
 
-std::optional<draw::Point> Canvas::end_point(editor::End end) const {
+std::optional<Point> Canvas::end_point(editor::End end) const {
   auto b = end_box(end);
   if (!b) b = message_end_box(end);
   if (!b) return std::nullopt;
-  return to_view(b->x + b->width / 2, b->y + b->height / 2);
+  const Point c = b->center();
+  return to_view(c.x, c.y);
 }
 
 const EdgeRoute* Canvas::route_of(const std::string& relationship) const {
@@ -1139,7 +1228,7 @@ const EdgeRoute* Canvas::route_of(const std::string& relationship) const {
   return geometry_.edges.find(connector_id(relationship, ConnectorEnd::Target));
 }
 
-std::optional<draw::Point> Canvas::label_point(const std::string& relationship) const {
+std::optional<Point> Canvas::label_point(const std::string& relationship) const {
   const EdgeRoute* route = route_of(relationship);
   if (!route || route->points.size() < 2 || !list_) return std::nullopt;
   std::size_t i = (route->points.size() - 1) / 2;
@@ -1149,7 +1238,7 @@ std::optional<draw::Point> Canvas::label_point(const std::string& relationship) 
 
 // ── Events ──
 
-std::optional<Edit> Canvas::edit_at(draw::Point p) const {
+std::optional<Edit> Canvas::edit_at(Point p) const {
   Edit edit;
   Box anchor;
   auto [node, e, group, decoration] = hit(p);
@@ -1188,7 +1277,7 @@ std::optional<Edit> Canvas::edit_at(draw::Point p) const {
 
 bool Canvas::press(double x, double y, int clicks, Modifiers modifiers, std::optional<Edit>* edit) {
   if (!list_) return false;
-  draw::Point p = to_user(x, y);
+  Point p = to_user(x, y);
   double grip = (kGrip + 2) * std::max(1.0, units_per_pixel());
   auto near = [&](const Point& c) { return std::abs(p.x - c.x) <= grip && std::abs(p.y - c.y) <= grip; };
   // The resize handle under the press, if any.
@@ -1198,7 +1287,7 @@ bool Canvas::press(double x, double y, int clicks, Modifiers modifiers, std::opt
     const Box& b = *geometry_.nodes.find(*resizing);
     auto cs = corners(b);
     for (std::size_t i = 0; i < cs.size() && !corner; ++i)
-      if (near(dd::rotate_point(cs[i], mid(b), rotation_of(*resizing)))) corner = i;
+      if (near(cs[i].rotated(b.center(), rotation_of(*resizing)))) corner = i;
   }
   if (clicks >= 2) {
     gesture_ = {};
@@ -1229,14 +1318,14 @@ bool Canvas::press(double x, double y, int clicks, Modifiers modifiers, std::opt
     return true;
   }
   if (auto id = bendable()) {
-    const auto& route = geometry_.edges.find(*id)->points;
+    const auto route = bendable_part(*geometry_.edges.find(*id));
     auto handles = bend_handles(route);
     std::size_t bends = route.size() - 2;
     // Bend points first: a short segment's middle can sit on one. An end of the line wins over
     // the handle that adds a bend, which sits on it on a short stub, as a line to a port starts.
     auto on = [&](editor::End end) {
       auto b = end_box(end);
-      return b && inside(*b, p);
+      return b && b->contains(p);
     };
     const bool on_end = on(editor::End::Source) || on(editor::End::Target);
     for (std::size_t i = 0; i < handles.size(); ++i)
@@ -1248,12 +1337,12 @@ bool Canvas::press(double x, double y, int clicks, Modifiers modifiers, std::opt
       }
   }
   for (auto end : {editor::End::Target, editor::End::Source})
-    if (auto b = end_box(end); b && inside(*b, p)) {
+    if (auto b = end_box(end); b && b->contains(p)) {
       gesture_ = {GestureKind::Reconnect, selection_.relationships[0], p, p, false, std::nullopt};
       gesture_.end = end;
       return true;
     }
-  if (auto h = handle_box(); h && inside(*h, p)) {
+  if (auto h = handle_box(); h && h->contains(p)) {
     gesture_ = {GestureKind::Connect, selection_.elements[0], p, p, false, std::nullopt};
     return true;
   }
@@ -1261,7 +1350,7 @@ bool Canvas::press(double x, double y, int clicks, Modifiers modifiers, std::opt
     // Past the heads (below): a selected message's ends, then the steps, then the lifelines.
     if (auto m = selected_message())
       for (auto end : {editor::End::Target, editor::End::Source})
-        if (auto b = message_end_box(end); b && inside(*b, p)) {
+        if (auto b = message_end_box(end); b && b->contains(p)) {
           gesture_ = {GestureKind::StepEnd, "", p, p, false, std::nullopt};
           gesture_.end = end;
           gesture_.line = m->second;
@@ -1363,7 +1452,7 @@ bool Canvas::press(double x, double y, int clicks, Modifiers modifiers, std::opt
 }
 
 bool Canvas::drag(double x, double y, Modifiers modifiers) {
-  draw::Point p = to_user(x, y);
+  Point p = to_user(x, y);
   if (gesture_.kind == GestureKind::Press || gesture_.kind == GestureKind::Move) {
     // A box drawn around elements goes with them: a drag from inside it draws a band, as on
     // empty canvas.
@@ -1374,7 +1463,7 @@ bool Canvas::drag(double x, double y, Modifiers modifiers) {
         if (std::hypot(p.x - gesture_.start.x, p.y - gesture_.start.y) < kDragThreshold * units_per_pixel())
           return false;
         const bool extend = gesture_.extend;
-        const draw::Point start = gesture_.start;
+        const Point start = gesture_.start;
         // The press toggled the box; a band adds only what it encloses, as from empty canvas.
         // (Selected before the band is set up, as a press does: the callback may show a render.)
         if (gesture_.before) select(std::move(*gesture_.before));
@@ -1397,8 +1486,37 @@ bool Canvas::drag(double x, double y, Modifiers modifiers) {
     // A plain drop stays where it is let go; Option/Alt asks for a placement by the neighbours.
     // A group always lands where it is let go: its nodes keep their places relative to each other.
     gesture_.freeform = !modifiers.snap || grouped();
-    gesture_.target = grouped() || gesture_.decoration || !callbacks.reparented ? std::nullopt
-                                                                                : reparent_target(gesture_.id, p);
+    // A ball or a socket over another one joins it, rather than going into a container.
+    gesture_.join = !grouped() && !gesture_.decoration && callbacks.joined && joinable_.contains(gesture_.id);
+    if (gesture_.join) {
+      gesture_.target = joinable_at(gesture_.id, p);
+      gesture_.join = gesture_.target.has_value();
+    }
+    if (!gesture_.join)
+      gesture_.target = grouped() || gesture_.decoration || !callbacks.reparented ? std::nullopt
+                                                                                  : reparent_target(gesture_.id, p);
+    // A plain drop lines up with its neighbours, unless Command/Ctrl is held or it joins an
+    // interface. A lifeline's head goes by its order, not by where it is let go.
+    gesture_.aligned = {};
+    gesture_.loose = modifiers.toggle;
+    if (guides_ && !gesture_.join && gesture_.freeform && !sequence_ && !modifiers.toggle) {
+      if (!gesture_.guide_index) gesture_.guide_index = guide_index();
+      if (auto bounds = dragged_bounds()) {
+        GuideSnap& aligned = gesture_.aligned;
+        aligned = gesture_.guide_index->shift(*bounds, kGuideReach * units_per_pixel());
+        const bool vertical = aligned.dx.has_value(), horizontal = aligned.dy.has_value();
+        if (vertical || horizontal) {
+          Box landed{bounds->x + aligned.dx.value_or(0), bounds->y + aligned.dy.value_or(0), bounds->width,
+                     bounds->height};
+          // On an axis with no guide the drop goes on the grid, which moves the guides of the
+          // other axis along it: they are drawn where the box lands.
+          if (vertical != horizontal && grid_ > 0)
+            if (auto placed = moved_box(), raw = dragged_anchor(); placed && raw)
+              landed = {bounds->x + placed->x - raw->x, bounds->y + placed->y - raw->y, bounds->width, bounds->height};
+          aligned.guides = gesture_.guide_index->guides(landed, vertical, horizontal);
+        }
+      }
+    }
     return true;
   }
   if (gesture_.kind == GestureKind::Band) {
@@ -1458,11 +1576,15 @@ bool Canvas::release(double x, double y, Modifiers modifiers) {
   // A move drops as its preview last showed it: Option/Alt let go a moment before the button
   // does not change what is written.
   Modifiers at_release = modifiers;
-  if (gesture_.kind == GestureKind::Move) at_release.snap = !gesture_.freeform;
+  if (gesture_.kind == GestureKind::Move) {
+    at_release.snap = !gesture_.freeform;
+    at_release.toggle = gesture_.loose;
+  }
   // Likewise a resize writes the proportions its preview last showed, Shift or not at the end.
   if (gesture_.kind == GestureKind::Resize && gesture_.moved) at_release.shift = gesture_.keep_aspect;
   drag(x, y, at_release);
   std::vector<std::string> members = std::move(gesture_.carried);
+  gesture_.guide_index.reset();  // not copied: nothing after the drop needs it
   Gesture g = gesture_;
   auto moved = moved_box();
   auto resized = resized_box();
@@ -1480,6 +1602,8 @@ bool Canvas::release(double x, double y, Modifiers modifiers) {
     // Worked out before the gesture ends; a copy, as applying the move renders the view again,
     // which can change the selection.
     if ((offset.x != 0 || offset.y != 0) && callbacks.moved && !members.empty()) callbacks.moved(members, offset);
+  } else if (g.kind == GestureKind::Move && moved && g.join && g.target) {
+    callbacks.joined(g.id, *g.target);
   } else if (g.kind == GestureKind::Move && moved && g.target) {
     if (callbacks.reparented) callbacks.reparented(g.id, *g.target, *moved, g.freeform);
   } else if (g.kind == GestureKind::Move && moved) {
@@ -1491,7 +1615,7 @@ bool Canvas::release(double x, double y, Modifiers modifiers) {
   } else if (g.kind == GestureKind::Band) {
     if (!g.moved) return true;
     editor::Selection add = enclosed(g.start, g.current);
-    select(g.extend ? united(selection_, std::move(add)) : std::move(add));
+    select(g.extend ? merged(selection_, std::move(add)) : std::move(add));
   } else if (resized) {
     // A click straight after a resize is not the start of a double-click that would undo it.
     corner_press_.reset();
@@ -1578,7 +1702,7 @@ draw::DisplayList Canvas::backdrop(double width, double height) const {
   out.width = list_->width;
   out.height = list_->height;
   out.root = list_->root;
-  draw::Point from = to_user(0, 0), to = to_user(width, height);
+  Point from = to_user(0, 0), to = to_user(width, height);
   if (background_) {
     // The drawing's background spreads over the whole area, so the grid looks the same past the
     // drawing's edges as on it.
@@ -1667,7 +1791,7 @@ draw::DisplayList Canvas::overlay() const {
   std::optional<editor::Selection> banded;
   if (area) {
     editor::Selection add = enclosed(gesture_.start, gesture_.current);
-    banded = gesture_.extend ? united(selection_, std::move(add)) : std::move(add);
+    banded = gesture_.extend ? merged(selection_, std::move(add)) : std::move(add);
   }
   const editor::Selection& shown = banded ? *banded : selection_;
   // Each line's highlight follows the line as drawn, a curve included, not just its bends.
@@ -1700,12 +1824,12 @@ draw::DisplayList Canvas::overlay() const {
     if (const Box* b = geometry_.nodes.find(id)) {
       // While it turns, the outline turns with the pointer.
       double degrees = gesture_.kind == GestureKind::Rotate && gesture_.id == id && turned() ? *turned() : rotation_of(id);
-      out.items.push_back(stroke(turn_path(rounded_rect(b->x - 4, b->y - 4, b->width + 8, b->height + 8, 8), mid(*b), degrees),
+      out.items.push_back(stroke(turn_path(rounded_rect(b->x - 4, b->y - 4, b->width + 8, b->height + 8, 8), b->center(), degrees),
                                  2, 1, {5, 3}));
     }
   auto ghost = [&](const Box& b, double degrees = 0) {
     out.items.push_back(
-        stroke(turn_path(rounded_rect(b.x, b.y, b.width, b.height, 6), mid(b), degrees), 1.5, 1, {4, 3}, kAccent, 0.12));
+        stroke(turn_path(rounded_rect(b.x, b.y, b.width, b.height, 6), b.center(), degrees), 1.5, 1, {4, 3}, kAccent, 0.12));
   };
   if (area)
     out.items.push_back(stroke(rounded_rect(area->x, area->y, area->width, area->height, 0), 1, 0.8, {}, kAccent, 0.08));
@@ -1736,7 +1860,7 @@ draw::DisplayList Canvas::overlay() const {
     if (const Box* into = gesture_.target->empty() ? nullptr : geometry_.nodes.find(*gesture_.target)) {
       out.items.push_back(stroke(rounded_rect(into->x - 3, into->y - 3, into->width + 6, into->height + 6, 8), 2.5, 1,
                                  {}, kAccent, 0.06));
-      text = "into " + name(*gesture_.target);
+      text = (gesture_.join ? "join " : "into ") + name(*gesture_.target);
     } else if (auto from = parent_.find(gesture_.id); from != parent_.end() && from->second) {
       text = "out of " + name(*from->second);
     }
@@ -1758,8 +1882,7 @@ draw::DisplayList Canvas::overlay() const {
   } else if (gesture_.kind == GestureKind::Connect) {
     if (const Box* from = geometry_.nodes.find(gesture_.id))
       out.items.push_back(
-          stroke(polyline({dd::rotate_point({from->x + from->width, from->y + from->height / 2}, mid(*from),
-                                            rotation_of(gesture_.id)),
+          stroke(polyline({Point{from->x + from->width, from->y + from->height / 2}.rotated(from->center(), rotation_of(gesture_.id)),
                            {gesture_.current.x, gesture_.current.y}}),
                  1.5, 1, {4, 3}));
     if (gesture_.target)
@@ -1772,6 +1895,30 @@ draw::DisplayList Canvas::overlay() const {
     }
     if (gesture_.target)
       if (const Box* target = geometry_.nodes.find(*gesture_.target)) ghost(*target);
+  }
+  // The lines the dragged box shares with others, a hairline past each end, with a cross where
+  // each box meets it.
+  if (gesture_.kind == GestureKind::Move && !gesture_.aligned.guides.empty()) {
+    const double px = units_per_pixel();
+    const double r = kGuideMark * px;
+    for (const Guide& g : gesture_.aligned.guides) {
+      // The line and its crosses, as one path.
+      const double from = g.from - kGuideOverhang * px, to = g.to + kGuideOverhang * px;
+      std::vector<draw::Segment> path;
+      path.reserve(2 + g.marks.size() * 4);
+      path.push_back({draw::Segment::Move, {g.vertical ? Point{g.at, from} : Point{from, g.at}}});
+      path.push_back({draw::Segment::Line, {g.vertical ? Point{g.at, to} : Point{to, g.at}}});
+      for (const Point& m : g.marks) {
+        path.push_back({draw::Segment::Move, {{m.x - r, m.y - r}}});
+        path.push_back({draw::Segment::Line, {{m.x + r, m.y + r}}});
+        path.push_back({draw::Segment::Move, {{m.x - r, m.y + r}}});
+        path.push_back({draw::Segment::Line, {{m.x + r, m.y - r}}});
+      }
+      draw::Item item = stroke(std::move(path), px, 1);
+      item.paint.stroke = kGuide;
+      item.paint.cap = draw::LineCap::Butt;
+      out.items.push_back(std::move(item));
+    }
   }
   if (const SequenceGeometry* seq = sequence()) {
     // The selected step's parts, outlined.
@@ -1824,12 +1971,20 @@ draw::DisplayList Canvas::overlay() const {
       ghost(*b, *degrees);
       draw::Item label;
       label.kind = draw::Item::Label;
-      Box bounds = rotated_bounds(*b, *degrees);
+      Box bounds = b->rotated(*degrees);
       label.text = {js_number_string(*degrees) + "\u00b0", bounds.x, bounds.y - 10, "start", "", "system-ui", 12, true,
                     {0.114, 0.306, 0.847}, 1};
       out.items.push_back(std::move(label));
     }
-  if (auto route = bent_route()) out.items.push_back(stroke(polyline(*route), 1.5, 1, {4, 3}));
+  if (auto route = bent_route()) {
+    // A `perpendicular` line's stubs are drawn with it, as the layout will add them again.
+    if (const EdgeRoute* was = geometry_.edges.find(gesture_.id); was && was->stubs && was->points.size() >= 4) {
+      const auto& ends = was->routed.empty() ? was->points : was->routed;  // as bendable_part
+      route->insert(route->begin(), ends.front());
+      route->push_back(ends.back());
+    }
+    out.items.push_back(stroke(polyline(*route), 1.5, 1, {4, 3}));
+  }
   bool busy = gesture_.kind == GestureKind::Move || gesture_.kind == GestureKind::Resize ||
               gesture_.kind == GestureKind::Bend || gesture_.kind == GestureKind::Rotate || area;
   if (auto h = handle_box(); h && !busy)
@@ -1838,7 +1993,7 @@ draw::DisplayList Canvas::overlay() const {
     const Box& b = *geometry_.nodes.find(*id);
     double degrees = rotation_of(*id);
     for (const auto& c : corners(b)) {
-      Point q = dd::rotate_point(c, mid(b), degrees);
+      Point q = c.rotated(b.center(), degrees);
       out.items.push_back(stroke(turn_path(rounded_rect(q.x - kGrip, q.y - kGrip, 2 * kGrip, 2 * kGrip, 1), q, degrees),
                                  1.5, 1, {}, draw::Rgb{1, 1, 1}, 1));
     }
@@ -1846,13 +2001,13 @@ draw::DisplayList Canvas::overlay() const {
   if (auto h = rotate_handle(); h && !busy) {
     // A stalk from the top-right corner to a round handle.
     const Box& b = *geometry_.nodes.find(selection_.elements[0]);
-    Point top = dd::rotate_point({b.x + b.width, b.y}, mid(b), rotation_of(selection_.elements[0]));
+    Point top = Point{b.x + b.width, b.y}.rotated(b.center(), rotation_of(selection_.elements[0]));
     out.items.push_back(stroke(polyline({top, *h}), 1.5, 1));
     out.items.push_back(stroke(ellipse({h->x - kGrip, h->y - kGrip, 2 * kGrip, 2 * kGrip}), 1.5, 1, {},
                                draw::Rgb{1, 1, 1}, 1));
   }
   if (auto id = bendable(); id && !busy) {
-    const auto& route = geometry_.edges.find(*id)->points;
+    const auto route = bendable_part(*geometry_.edges.find(*id));
     auto handles = bend_handles(route);
     for (std::size_t i = 0; i < handles.size(); ++i) {
       bool middle = i >= route.size() - 2;  // past the bend points: a segment's middle

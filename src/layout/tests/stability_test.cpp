@@ -94,8 +94,6 @@ ResolvedView view_of(const std::string& source) {
   return dd::test::ok(resolve_view(parsed.model, "all"));
 }
 
-Point mid(const Box& b) { return {b.x + b.width / 2, b.y + b.height / 2}; }
-
 double median(std::vector<double> xs) {
   if (xs.empty()) return 0;
   std::nth_element(xs.begin(), xs.begin() + static_cast<std::ptrdiff_t>(xs.size() / 2), xs.end());
@@ -168,8 +166,8 @@ Change change(const Geometry& before, const Geometry& after) {
   std::vector<double> dr, dx, dy;
   for (const auto& id : shared) {
     dr.push_back(r1.at(id) - r0.at(id));
-    dx.push_back(mid(*after.nodes.find(id)).x - mid(*before.nodes.find(id)).x);
-    dy.push_back(mid(*after.nodes.find(id)).y - mid(*before.nodes.find(id)).y);
+    dx.push_back(after.nodes.find(id)->center().x - before.nodes.find(id)->center().x);
+    dy.push_back(after.nodes.find(id)->center().y - before.nodes.find(id)->center().y);
   }
   const double sr = median(dr), sx = median(dx), sy = median(dy);
   int moved = 0;
@@ -183,8 +181,8 @@ Change change(const Geometry& before, const Geometry& after) {
   long pairs = 0, flips = 0;
   for (std::size_t i = 0; i < shared.size(); ++i)
     for (std::size_t j = i + 1; j < shared.size(); ++j) {
-      const Point a0 = mid(*before.nodes.find(shared[i])), b0 = mid(*before.nodes.find(shared[j]));
-      const Point a1 = mid(*after.nodes.find(shared[i])), b1 = mid(*after.nodes.find(shared[j]));
+      const Point a0 = before.nodes.find(shared[i])->center(), b0 = before.nodes.find(shared[j])->center();
+      const Point a1 = after.nodes.find(shared[i])->center(), b1 = after.nodes.find(shared[j])->center();
       for (int axis = 0; axis < 2; ++axis) {
         const double d0 = axis == 0 ? a0.x - b0.x : a0.y - b0.y;
         const double d1 = axis == 0 ? a1.x - b1.x : a1.y - b1.y;

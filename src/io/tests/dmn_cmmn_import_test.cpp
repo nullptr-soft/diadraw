@@ -154,9 +154,9 @@ TEST(Dmn, EachDiagramIsAFixedView) {
   ASSERT_TRUE(kr);
   const RouteHint* route = hint_for<RouteHint>(v, kr->id);
   ASSERT_TRUE(route);
-  EXPECT_EQ(route->points, (std::vector<Point2>{{420, 63}}));
-  EXPECT_EQ(route->exit, std::optional<Point2>(Point2{0, 0.5}));
-  EXPECT_EQ(route->entry, std::optional<Point2>(Point2{1, 0.5}));
+  EXPECT_EQ(route->points, (std::vector<Point>{{420, 63}}));
+  EXPECT_EQ(route->exit, std::optional<Point>(Point{0, 0.5}));
+  EXPECT_EQ(route->entry, std::optional<Point>(Point{1, 0.5}));
 }
 
 TEST(Dmn, ReadsCamundasBoundsInADmn11File) {

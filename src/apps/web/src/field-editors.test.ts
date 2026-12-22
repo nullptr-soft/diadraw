@@ -1,6 +1,7 @@
 import type { Element, Model, PaletteItem, Relationship } from '@diadraw/wasm';
 import { describe, expect, it } from 'vitest';
 import {
+  CORNERS_KEY,
   LINE_STYLE_KEY,
   blockRows,
   blockText,
@@ -203,6 +204,26 @@ describe('style editor', () => {
     expect(fontStyleBits('5')).toBe(5);
     expect(fontStyleBits('bold')).toBe(0);
     expect(fontStyleBits('')).toBe(0);
+  });
+
+  it('picks the corners and the routing from pop-ups of their own, as the native apps do', () => {
+    const edge = styleKeys('relationships');
+    const corners = edge.find((k) => k.key === CORNERS_KEY)!;
+    expect(edge.some((k) => k.key === 'curved')).toBe(false);
+    expect(withStyleSetting('stroke=#c00', corners, 'curved')).toBe('stroke=#c00;curved=1');
+    expect(withStyleSetting('rounded=1', corners, 'curved')).toBe('curved=1');
+    expect(withStyleSetting('curved=1;rounded=1', corners, 'rounded')).toBe('rounded=1');
+    expect(withStyleSetting('stroke=#c00;curved=1', corners, '')).toBe('stroke=#c00');
+    expect(styleControlValue('stroke=#c00', corners)).toBeUndefined();
+    expect(styleControlValue('rounded=1', corners)).toBe('rounded');
+    expect(styleControlValue('rounded=1;curved=1', corners)).toBe('curved');
+    expect(otherStyle('curved=1;rounded=1;shadow=1', 'relationships')).toBe('shadow=1');
+    expect(edge.find((k) => k.key === 'edgeStyle')!.choices!.map((c) => c.value)).toEqual([
+      '',
+      'none',
+      'perpendicular',
+      'orthogonalEdgeStyle',
+    ]);
   });
 
   it('picks the line style from one pop-up and lists the ends as the native apps do', () => {

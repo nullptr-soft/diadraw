@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "diadraw/base/geometry.hpp"
 #include "drawio_style.hpp"
 
 namespace dd::io::drawio_c4 {
@@ -70,8 +71,8 @@ struct Line {
 [[nodiscard]] std::optional<Line> line_of(const Values& data, std::string_view label);
 
 /// A box on the page, in page coordinates, and whether it is a boundary (Element::boundary).
-struct Box {
-  double x = 0, y = 0, width = 0, height = 0;
+struct PageBox {
+  Box box;
   bool boundary = false;
 };
 
@@ -79,7 +80,7 @@ struct Box {
 /// boundary as an outline the boxes sit inside, not as their parent. A boundary may be inside
 /// another; no box is inside itself, and of two boundaries of one size neither holds the other.
 /// O(boxes × boundaries): a page with no boundary costs one pass.
-[[nodiscard]] std::vector<int> enclosing(std::span<const Box> boxes);
+[[nodiscard]] std::vector<int> enclosing(std::span<const PageBox> boxes);
 
 /// What the export writes for a C4 element or line: draw.io's palette label, its `%placeholders%`
 /// filled from `data` (`c4Name`, `c4Type`, …), so the cell stays editable in draw.io's C4 way.

@@ -53,7 +53,7 @@ TEST(HelpPages, EachPageIsOnTheWebsite) {
   const std::map<std::string_view, std::string_view> sources = {
       {"concepts/", "site/src/content/docs/concepts.mdx"},
       {"tutorial/", "site/src/content/docs/tutorial.mdx"},
-      {"reference/dsl/", "docs/dsl.md"},
+      {"reference/dsl/", "docs/dsl/README.md"},
       {"reference/guide/", "docs/guide/README.md"},
       {"reference/libraries/", "docs/libraries.md"},
   };

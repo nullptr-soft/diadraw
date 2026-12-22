@@ -27,7 +27,8 @@ let behind = 0;
 for (const [file, { source, syncedAt }] of Object.entries(manifest.files)) {
   let log;
   try {
-    log = git('log', '--format=%h %s', `${syncedAt}..HEAD`, '--', source);
+    // A source can be several paths: the reference was docs/dsl.md before it became docs/dsl/.
+    log = git('log', '--format=%h %s', `${syncedAt}..HEAD`, '--', ...[source].flat());
   } catch {
     console.log(`${file}: its syncedAt ${syncedAt.slice(0, 10)} is not in this clone's history`);
     behind++;
@@ -35,7 +36,7 @@ for (const [file, { source, syncedAt }] of Object.entries(manifest.files)) {
   }
   if (!log) continue;
   behind++;
-  console.log(`${file} is behind ${source}:`);
+  console.log(`${file} is behind ${[source].flat().join(' and ')}:`);
   for (const line of log.split('\n')) console.log(`  ${line}`);
 }
 console.log(behind ? `${behind} file(s) to bring up to date.` : 'Every translation is up to date.');

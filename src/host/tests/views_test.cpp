@@ -81,6 +81,103 @@ TEST(DocumentViews, ADocumentWithoutViewsKeepsTheOneItWasDrawnIn) {
   EXPECT_EQ(doc.view(), "second");
 }
 
+TEST(DocumentViews, NewSequenceDiagramAddsAScenarioBetweenTheViewsElementsAndShowsIt) {
+  Document doc(kSource, "test.draw");
+  doc.refresh();
+  EXPECT_EQ(doc.fresh_scenario(), "scenario1");
+  std::string text = applied(doc, kSource, doc.add_scenario(" checkout "));
+  EXPECT_NE(text.find("  web -> db\n  checkout = scenario {\n    shop.web -> shop.db \"message\"\n  }\n}\n"),
+            std::string::npos)
+      << text;
+  EXPECT_EQ(doc.views(), (std::vector<std::string>{"checkout", "orders"}));
+  EXPECT_EQ(doc.view(), "checkout");
+  auto shown = doc.refresh();
+  ASSERT_TRUE(shown.render);
+  ASSERT_TRUE(shown.render->view.sequence);
+  EXPECT_EQ(shown.render->view.sequence->size(), 1u);
+  EXPECT_EQ(doc.fresh_scenario(), "scenario1");
+  // Taken names and bad ones are refused, and the text stays.
+  EXPECT_FALSE(doc.add_scenario("checkout").ok());
+  EXPECT_FALSE(doc.add_scenario("orders").ok());
+  EXPECT_FALSE(doc.add_scenario("shop").ok());
+  EXPECT_FALSE(doc.add_scenario("2fast").ok());
+  // A kind's name, used here or not, would pick the kind.
+  EXPECT_FALSE(doc.add_scenario("queue").ok());
+  EXPECT_FALSE(doc.add_scenario("relationship").ok());
+  EXPECT_EQ(doc.text(), text);
+}
+
+TEST(DocumentViews, NewSequenceDiagramRefusesWhatTheTextWouldNotReadAsItsName) {
+  const std::string source = R"(use "uml@^1"
+
+model {
+  a = process
+  b = process
+  scenario1 = scenario {
+    scenario2 = a -> b "go"
+  }
+}
+)";
+  Document doc(source, "test.draw");
+  doc.refresh();
+  // scenario1 is a scenario, scenario2 a message's name: the name offered is free.
+  EXPECT_EQ(doc.fresh_scenario(), "scenario3");
+  EXPECT_FALSE(doc.add_scenario("uml").ok());        // a library's alias
+  EXPECT_FALSE(doc.add_scenario("scenario2").ok());  // a message's name
+  EXPECT_EQ(doc.text(), source);
+}
+
+TEST(DocumentViews, NewSequenceDiagramPutsLifelinesOnBoxesNotOnPortsOrStepWords) {
+  const std::string source = R"(model {
+  lost = process "Lost"
+  divider = process "Divider" {
+    x = process "X"  // written divider.x, which would read as a divider
+  }
+  api = system "API" {
+    http = port "HTTP"
+  }
+  web = container "Web"
+}
+)";
+  Document doc(source, "test.draw");
+  doc.refresh();
+  std::string text = applied(doc, source, doc.add_scenario("story"));
+  EXPECT_NE(text.find("  story = scenario {\n    api -> web \"message\"\n  }\n"), std::string::npos) << text;
+  EXPECT_FALSE(doc.refresh().error) << doc.refresh().status;
+}
+
+TEST(DocumentViews, NewSequenceDiagramPutsLifelinesOnBoxesNotOnRows) {
+  const std::string source = R"(use "er@^1"
+
+model {
+  divider = process "Divider"  // a step's word: a message from it would read as a divider
+  customer = er:entity "Customer" {
+    id = er:attribute "id"
+    name = er:attribute "name"
+  }
+  order = er:entity "Order" {
+    no = er:attribute "no"
+  }
+}
+)";
+  Document doc(source, "test.draw");
+  doc.refresh();
+  std::string text = applied(doc, source, doc.add_scenario("story"));
+  EXPECT_NE(text.find("  story = scenario {\n    customer -> order \"message\"\n  }\n"), std::string::npos) << text;
+}
+
+TEST(DocumentViews, NewSequenceDiagramInADocumentWithoutViewsKeepsItsView) {
+  const std::string source = "model {\n  a = process\n}\n";
+  Document doc(source, "test.draw");
+  doc.refresh();
+  std::string text = applied(doc, source, doc.add_scenario(doc.fresh_scenario()));
+  // One element: no message to draw yet, so no steps.
+  EXPECT_EQ(text, "model {\n  a = process\n  scenario1 = scenario\n}\n");
+  EXPECT_EQ(doc.view(), "scenario1");
+  doc.refresh();
+  EXPECT_EQ(doc.views(), (std::vector<std::string>{"scenario1", "default"}));
+}
+
 // The steps panel of a scenario's view, as every shell shows it.
 TEST(DocumentSteps, EditsTheScenarioTheViewDraws) {
   const std::string source = R"(model {

@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
@@ -34,17 +33,10 @@ namespace dd {
 
 namespace {
 
-/// A NodeStyle's colours as constants.
-struct NodeStyleView {
-  std::string_view fill, stroke, text;
-  [[nodiscard]] NodeStyle node() const { return {std::string(fill), std::string(stroke), std::string(text)}; }
-};
-
 // ── JavaScript semantics ──────────────────────────────────────────────────────────────────────
 
 /// `String(Math.round(v * 100) / 100)`
 std::string num(double v) { return coordinate_string(v); }
-
 
 std::vector<std::string> split(std::string_view s, char sep) {
   std::vector<std::string> out;
@@ -86,7 +78,6 @@ const std::string* style_value(const std::optional<Style>& style, std::string_vi
   return style ? style->find(key) : nullptr;
 }
 
-
 /// `color(v, fallback)`: a colour from a style, escaped for an attribute value (a document can
 /// put anything in one), or `fallback`, which must be safe there already: a literal or a colour of
 /// the theme render_scene draws with (see attribute_safe).
@@ -96,702 +87,6 @@ std::string color(const std::string* v, const std::string& fallback) {
 }
 
 }  // namespace
-
-// ── Theme ──────────────────────────────────────────────────────────────────────────────────────
-
-namespace {
-
-/// A built-in theme's rules from its colour table: `default` is `style *`, `note` the note
-/// decorations', the others a kind's; then the external tag's, and every relationship's.
-std::vector<StyleRule> theme_rules(const std::vector<std::pair<std::string, NodeStyle>>& nodes, const NodeStyle& external,
-                                   const std::string& edge, const std::string& edge_text) {
-  auto look = [](const NodeStyle& n) {
-    Style s;
-    s.set("fill", n.fill);
-    s.set("stroke", n.stroke);
-    s.set("fontColor", n.text);
-    return s;
-  };
-  std::vector<StyleRule> out;
-  for (const auto& [kind, n] : nodes)
-    out.push_back({StyleTarget::Elements, kind == "default" ? std::nullopt : std::optional<std::string>(kind),
-                   std::nullopt, look(n)});
-  out.push_back({StyleTarget::Elements, std::nullopt, std::string("external"), look(external)});
-  Style line;
-  line.set("stroke", edge);
-  line.set("fontColor", edge_text);
-  out.push_back({StyleTarget::Relationships, std::nullopt, std::nullopt, std::move(line)});
-  return out;
-}
-
-/// The looks every built-in theme gives the colour tags (`tag "blue"`), for elements and for
-/// lines: a light fill, a stronger line and dark text on a light theme, the other way round on a
-/// dark one. Each is fill, stroke and text; a line takes the stroke and the text.
-struct TagColour {
-  std::string_view tag;
-  NodeStyleView light;
-  NodeStyleView dark;
-};
-constexpr std::array<TagColour, 9> kTagColours{{
-    {"grey", {"#f3f4f6", "#4b5563", "#111827"}, {"#1f2937", "#9ca3af", "#f3f4f6"}},
-    {"red", {"#fee2e2", "#dc2626", "#7f1d1d"}, {"#7f1d1d", "#f87171", "#fee2e2"}},
-    {"orange", {"#ffedd5", "#ea580c", "#7c2d12"}, {"#7c2d12", "#fb923c", "#ffedd5"}},
-    {"yellow", {"#fef9c3", "#ca8a04", "#713f12"}, {"#713f12", "#facc15", "#fef9c3"}},
-    {"green", {"#dcfce7", "#16a34a", "#14532d"}, {"#14532d", "#4ade80", "#dcfce7"}},
-    {"teal", {"#ccfbf1", "#0d9488", "#134e4a"}, {"#134e4a", "#2dd4bf", "#ccfbf1"}},
-    {"blue", {"#dbeafe", "#2563eb", "#1e3a8a"}, {"#1e3a8a", "#60a5fa", "#dbeafe"}},
-    {"purple", {"#f3e8ff", "#9333ea", "#581c87"}, {"#581c87", "#c084fc", "#f3e8ff"}},
-    {"pink", {"#fce7f3", "#db2777", "#831843"}, {"#831843", "#f472b6", "#fce7f3"}},
-}};
-
-/// Whether a theme's background is dark (`#rrggbb` darker than mid-grey), so its colour tags take
-/// the dark shades.
-bool is_dark(std::string_view background) {
-  if (background.size() != 7 || background.front() != '#') return false;
-  // A channel that is not two hex digits counts as bright: only a background known to be dark
-  // takes the dark shades.
-  auto channel = [&](std::size_t at) {
-    unsigned v = 0;
-    const char* end = background.data() + at + 2;
-    auto [ptr, ec] = std::from_chars(background.data() + at, end, v, 16);
-    return ec == std::errc{} && ptr == end ? v : 255U;
-  };
-  return 299 * channel(1) + 587 * channel(3) + 114 * channel(5) < 128 * 1000;
-}
-
-/// Adds the colour tags' rules to a built-in theme, after its own (see kTagColours).
-void add_tag_colours(Theme& t, bool dark) {
-  for (const auto& colour : kTagColours) {
-    const NodeStyle n = (dark ? colour.dark : colour.light).node();
-    Style element;
-    element.set("fill", n.fill);
-    element.set("stroke", n.stroke);
-    element.set("fontColor", n.text);
-    t.rules.push_back({StyleTarget::Elements, std::nullopt, std::string(colour.tag), std::move(element)});
-    Style line;
-    line.set("stroke", n.stroke);
-    line.set("fontColor", n.text);
-    t.rules.push_back({StyleTarget::Relationships, std::nullopt, std::string(colour.tag), std::move(line)});
-  }
-}
-
-/// The default theme's element and line colours, which finish_theme gives a theme whose rules
-/// leave one out.
-constexpr NodeStyleView kDefaultBase{"#eef2ff", "#4f46e5", "#1e1b4b"};
-constexpr std::string_view kDefaultEdge = "#475569";
-constexpr std::string_view kDefaultEdgeText = "#334155";
-
-}  // namespace
-
-const Theme& default_theme() {
-  static const Theme theme = [] {
-    Theme t;
-    t.name = "default";
-    t.background = "#ffffff";
-    t.font_family = "Inter, system-ui, -apple-system, Segoe UI, sans-serif";
-    t.font_size = 13;
-    t.small_font_size = 11;
-    const std::string edge(kDefaultEdge);
-    const std::string edge_text(kDefaultEdgeText);
-    t.boundary = "#94a3b8";
-    t.boundary_text = "#475569";
-    const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-        {"default", kDefaultBase.node()},   {"person", {"#1e3a8a", "#1e3a8a", "#ffffff"}},
-        {"system", {"#1d4ed8", "#1e40af", "#ffffff"}},    {"container", {"#3b82f6", "#2563eb", "#ffffff"}},
-        {"component", {"#93c5fd", "#3b82f6", "#0f172a"}}, {"database", {"#3b82f6", "#2563eb", "#ffffff"}},
-        {"queue", {"#3b82f6", "#2563eb", "#ffffff"}},
-        {"start", {"#dcfce7", "#16a34a", "#14532d"}},     {"end", {"#fee2e2", "#dc2626", "#7f1d1d"}},
-        {"decision", {"#fef9c3", "#ca8a04", "#422006"}},  {"note", {"#fefce8", "#a16207", "#422006"}},
-    };
-    t.rules = theme_rules(nodes, {"#94a3b8", "#64748b", "#ffffff"}, edge, edge_text);
-    add_tag_colours(t, false);
-    finish_theme(t);
-    return t;
-  }();
-  return theme;
-}
-
-namespace {
-
-Theme dark_theme() {
-  Theme t = default_theme();
-  t.name = "dark";
-  t.background = "#0f172a";
-  const std::string edge = "#94a3b8";
-  const std::string edge_text = "#cbd5e1";
-  t.boundary = "#64748b";
-  t.boundary_text = "#94a3b8";
-  t.surface = "#1e293b";
-  t.divider_fill = "#334155";
-  t.label_text = "#e2e8f0";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#1e293b", "#818cf8", "#e0e7ff"}},   {"person", {"#1e40af", "#60a5fa", "#ffffff"}},
-      {"system", {"#1d4ed8", "#60a5fa", "#ffffff"}},    {"container", {"#2563eb", "#93c5fd", "#ffffff"}},
-      {"component", {"#1e3a8a", "#93c5fd", "#e0f2fe"}}, {"database", {"#2563eb", "#93c5fd", "#ffffff"}},
-      {"queue", {"#2563eb", "#93c5fd", "#ffffff"}},
-      {"start", {"#14532d", "#4ade80", "#dcfce7"}},     {"end", {"#7f1d1d", "#f87171", "#fee2e2"}},
-      {"decision", {"#713f12", "#facc15", "#fef9c3"}},  {"note", {"#422006", "#ca8a04", "#fef3c7"}},
-  };
-  t.rules = theme_rules(nodes, {"#334155", "#64748b", "#e2e8f0"}, edge, edge_text);
-  return t;
-}
-
-/// Black on white with grey fills, for print and for documents that bring their own colours.
-Theme mono_theme() {
-  Theme t = default_theme();
-  t.name = "mono";
-  const std::string edge = "#333333";
-  const std::string edge_text = "#333333";
-  t.boundary = "#888888";
-  t.boundary_text = "#555555";
-  t.label_text = "#111111";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#ffffff", "#333333", "#111111"}},   {"person", {"#e5e5e5", "#333333", "#111111"}},
-      {"system", {"#d4d4d4", "#333333", "#111111"}},    {"container", {"#e5e5e5", "#333333", "#111111"}},
-      {"component", {"#f5f5f5", "#333333", "#111111"}}, {"database", {"#e5e5e5", "#333333", "#111111"}},
-      {"queue", {"#e5e5e5", "#333333", "#111111"}},
-      {"start", {"#ffffff", "#333333", "#111111"}},     {"end", {"#d4d4d4", "#333333", "#111111"}},
-      {"decision", {"#f5f5f5", "#333333", "#111111"}},  {"note", {"#fafafa", "#666666", "#111111"}},
-  };
-  t.rules = theme_rules(nodes, {"#ffffff", "#999999", "#555555"}, edge, edge_text);
-  return t;
-}
-
-/// Cyan and teal on a pale blue-white page.
-Theme ocean_theme() {
-  Theme t = default_theme();
-  t.name = "ocean";
-  t.background = "#f5fdff";
-  const std::string edge = "#0e7490";
-  const std::string edge_text = "#164e63";
-  t.boundary = "#22d3ee";
-  t.boundary_text = "#0e7490";
-  t.surface = "#ffffff";
-  t.divider_fill = "#cffafe";
-  t.label_text = "#083344";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#ffffff", "#0891b2", "#083344"}},
-      {"person", {"#164e63", "#083344", "#ffffff"}},
-      {"system", {"#155e75", "#164e63", "#ffffff"}},
-      {"container", {"#0e7490", "#155e75", "#ffffff"}},
-      {"component", {"#a5f3fc", "#0891b2", "#083344"}},
-      {"database", {"#0e7490", "#164e63", "#ffffff"}}, {"queue", {"#0e7490", "#164e63", "#ffffff"}},
-      {"start", {"#dcfce7", "#16a34a", "#14532d"}},
-      {"end", {"#fee2e2", "#dc2626", "#7f1d1d"}},
-      {"decision", {"#fef3c7", "#d97706", "#451a03"}},
-      {"note", {"#fefce8", "#a16207", "#422006"}},
-  };
-  t.rules = theme_rules(nodes, {"#cbd5e1", "#64748b", "#0f172a"}, edge, edge_text);
-  return t;
-}
-
-/// Emerald greens on a soft green-white page.
-Theme forest_theme() {
-  Theme t = default_theme();
-  t.name = "forest";
-  t.background = "#f6fbf7";
-  const std::string edge = "#047857";
-  const std::string edge_text = "#064e3b";
-  t.boundary = "#34d399";
-  t.boundary_text = "#047857";
-  t.surface = "#ffffff";
-  t.divider_fill = "#d1fae5";
-  t.label_text = "#022c22";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#ffffff", "#059669", "#022c22"}},
-      {"person", {"#064e3b", "#022c22", "#ffffff"}},
-      {"system", {"#065f46", "#064e3b", "#ffffff"}},
-      {"container", {"#047857", "#065f46", "#ffffff"}},
-      {"component", {"#a7f3d0", "#059669", "#022c22"}},
-      {"database", {"#047857", "#064e3b", "#ffffff"}}, {"queue", {"#047857", "#064e3b", "#ffffff"}},
-      {"start", {"#ecfccb", "#65a30d", "#365314"}},
-      {"end", {"#fee2e2", "#dc2626", "#7f1d1d"}},
-      {"decision", {"#fef3c7", "#d97706", "#451a03"}},
-      {"note", {"#fefce8", "#a16207", "#422006"}},
-  };
-  t.rules = theme_rules(nodes, {"#d6d3d1", "#78716c", "#1c1917"}, edge, edge_text);
-  return t;
-}
-
-/// Warm oranges and rose on a cream page.
-Theme sunset_theme() {
-  Theme t = default_theme();
-  t.name = "sunset";
-  t.background = "#fffaf5";
-  const std::string edge = "#c2410c";
-  const std::string edge_text = "#7c2d12";
-  t.boundary = "#fb923c";
-  t.boundary_text = "#c2410c";
-  t.surface = "#ffffff";
-  t.divider_fill = "#ffedd5";
-  t.label_text = "#431407";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#ffffff", "#ea580c", "#431407"}},
-      {"person", {"#9f1239", "#881337", "#ffffff"}},
-      {"system", {"#9a3412", "#7c2d12", "#ffffff"}},
-      {"container", {"#c2410c", "#9a3412", "#ffffff"}},
-      {"component", {"#fed7aa", "#f97316", "#431407"}},
-      {"database", {"#c2410c", "#7c2d12", "#ffffff"}}, {"queue", {"#c2410c", "#7c2d12", "#ffffff"}},
-      {"start", {"#dcfce7", "#16a34a", "#14532d"}},
-      {"end", {"#ffe4e6", "#e11d48", "#881337"}},
-      {"decision", {"#fef9c3", "#ca8a04", "#422006"}},
-      {"note", {"#fffbeb", "#b45309", "#451a03"}},
-  };
-  t.rules = theme_rules(nodes, {"#d6d3d1", "#78716c", "#1c1917"}, edge, edge_text);
-  return t;
-}
-
-/// Violet and purple on a lilac-white page.
-Theme lavender_theme() {
-  Theme t = default_theme();
-  t.name = "lavender";
-  t.background = "#fbfaff";
-  const std::string edge = "#6d28d9";
-  const std::string edge_text = "#4c1d95";
-  t.boundary = "#a78bfa";
-  t.boundary_text = "#6d28d9";
-  t.surface = "#ffffff";
-  t.divider_fill = "#ede9fe";
-  t.label_text = "#2e1065";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#ffffff", "#7c3aed", "#2e1065"}},
-      {"person", {"#581c87", "#3b0764", "#ffffff"}},
-      {"system", {"#5b21b6", "#4c1d95", "#ffffff"}},
-      {"container", {"#6d28d9", "#5b21b6", "#ffffff"}},
-      {"component", {"#ddd6fe", "#7c3aed", "#2e1065"}},
-      {"database", {"#6d28d9", "#4c1d95", "#ffffff"}}, {"queue", {"#6d28d9", "#4c1d95", "#ffffff"}},
-      {"start", {"#dcfce7", "#16a34a", "#14532d"}},
-      {"end", {"#fee2e2", "#dc2626", "#7f1d1d"}},
-      {"decision", {"#fef3c7", "#d97706", "#451a03"}},
-      {"note", {"#fefce8", "#a16207", "#422006"}},
-  };
-  t.rules = theme_rules(nodes, {"#cbd5e1", "#64748b", "#0f172a"}, edge, edge_text);
-  return t;
-}
-
-/// Earthy browns and stone greys on a warm beige page.
-Theme sand_theme() {
-  Theme t = default_theme();
-  t.name = "sand";
-  t.background = "#fbf7f0";
-  const std::string edge = "#57534e";
-  const std::string edge_text = "#292524";
-  t.boundary = "#a8a29e";
-  t.boundary_text = "#57534e";
-  t.surface = "#ffffff";
-  t.divider_fill = "#e7e5e4";
-  t.label_text = "#1c1917";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#fffdf8", "#d97706", "#451a03"}},
-      {"person", {"#78350f", "#451a03", "#ffffff"}},
-      {"system", {"#92400e", "#78350f", "#ffffff"}},
-      {"container", {"#57534e", "#44403c", "#ffffff"}},
-      {"component", {"#fde68a", "#d97706", "#451a03"}},
-      {"database", {"#44403c", "#292524", "#ffffff"}}, {"queue", {"#44403c", "#292524", "#ffffff"}},
-      {"start", {"#dcfce7", "#16a34a", "#14532d"}},
-      {"end", {"#fee2e2", "#dc2626", "#7f1d1d"}},
-      {"decision", {"#fef9c3", "#ca8a04", "#422006"}},
-      {"note", {"#fafaf9", "#44403c", "#0c0a09"}},
-  };
-  t.rules = theme_rules(nodes, {"#d6d3d1", "#78716c", "#1c1917"}, edge, edge_text);
-  return t;
-}
-
-/// Neutral greys with a sky-blue accent, for technical documents.
-Theme graphite_theme() {
-  Theme t = default_theme();
-  t.name = "graphite";
-  t.background = "#fafafa";
-  const std::string edge = "#3f3f46";
-  const std::string edge_text = "#18181b";
-  t.boundary = "#a1a1aa";
-  t.boundary_text = "#52525b";
-  t.surface = "#ffffff";
-  t.divider_fill = "#f4f4f5";
-  t.label_text = "#09090b";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#ffffff", "#52525b", "#09090b"}},
-      {"person", {"#18181b", "#09090b", "#ffffff"}},
-      {"system", {"#27272a", "#18181b", "#ffffff"}},
-      {"container", {"#3f3f46", "#27272a", "#ffffff"}},
-      {"component", {"#e0f2fe", "#0ea5e9", "#082f49"}},
-      {"database", {"#0369a1", "#075985", "#ffffff"}}, {"queue", {"#0369a1", "#075985", "#ffffff"}},
-      {"start", {"#dcfce7", "#16a34a", "#14532d"}},
-      {"end", {"#fee2e2", "#dc2626", "#7f1d1d"}},
-      {"decision", {"#fef3c7", "#d97706", "#451a03"}},
-      {"note", {"#fefce8", "#a16207", "#422006"}},
-  };
-  t.rules = theme_rules(nodes, {"#d4d4d8", "#71717a", "#18181b"}, edge, edge_text);
-  return t;
-}
-
-/// A different soft pastel per kind, with dark text.
-Theme pastel_theme() {
-  Theme t = default_theme();
-  t.name = "pastel";
-  t.background = "#fffdfa";
-  const std::string edge = "#475569";
-  const std::string edge_text = "#334155";
-  t.boundary = "#cbd5e1";
-  t.boundary_text = "#475569";
-  t.surface = "#ffffff";
-  t.divider_fill = "#f1f5f9";
-  t.label_text = "#1e293b";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#f0f9ff", "#7dd3fc", "#0c4a6e"}},
-      {"person", {"#fbcfe8", "#f472b6", "#500724"}},
-      {"system", {"#ddd6fe", "#a78bfa", "#2e1065"}},
-      {"container", {"#bae6fd", "#38bdf8", "#082f49"}},
-      {"component", {"#ccfbf1", "#2dd4bf", "#134e4a"}},
-      {"database", {"#fde68a", "#fbbf24", "#451a03"}}, {"queue", {"#fde68a", "#fbbf24", "#451a03"}},
-      {"start", {"#bbf7d0", "#4ade80", "#14532d"}},
-      {"end", {"#fecdd3", "#fb7185", "#881337"}},
-      {"decision", {"#fef08a", "#facc15", "#713f12"}},
-      {"note", {"#fff7ed", "#fdba74", "#7c2d12"}},
-  };
-  t.rules = theme_rules(nodes, {"#f1f5f9", "#cbd5e1", "#334155"}, edge, edge_text);
-  return t;
-}
-
-/// A different saturated colour per kind, with white text.
-Theme vivid_theme() {
-  Theme t = default_theme();
-  t.name = "vivid";
-  t.background = "#ffffff";
-  const std::string edge = "#27272a";
-  const std::string edge_text = "#18181b";
-  t.boundary = "#a1a1aa";
-  t.boundary_text = "#52525b";
-  t.surface = "#ffffff";
-  t.divider_fill = "#f4f4f5";
-  t.label_text = "#18181b";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#ffffff", "#2563eb", "#172554"}},
-      {"person", {"#a21caf", "#86198f", "#ffffff"}},
-      {"system", {"#1d4ed8", "#1e40af", "#ffffff"}},
-      {"container", {"#c2410c", "#9a3412", "#ffffff"}},
-      {"component", {"#0f766e", "#115e59", "#ffffff"}},
-      {"database", {"#6d28d9", "#5b21b6", "#ffffff"}}, {"queue", {"#6d28d9", "#5b21b6", "#ffffff"}},
-      {"start", {"#15803d", "#166534", "#ffffff"}},
-      {"end", {"#b91c1c", "#991b1b", "#ffffff"}},
-      {"decision", {"#facc15", "#ca8a04", "#422006"}},
-      {"note", {"#fef3c7", "#f59e0b", "#451a03"}},
-  };
-  t.rules = theme_rules(nodes, {"#71717a", "#52525b", "#ffffff"}, edge, edge_text);
-  return t;
-}
-
-/// Black on white with bold fills and larger text, for accessibility and projectors.
-Theme contrast_theme() {
-  Theme t = default_theme();
-  t.name = "contrast";
-  t.background = "#ffffff";
-  t.font_size = 14;
-  t.small_font_size = 12;
-  const std::string edge = "#000000";
-  const std::string edge_text = "#000000";
-  t.boundary = "#000000";
-  t.boundary_text = "#000000";
-  t.surface = "#ffffff";
-  t.divider_fill = "#ffffff";
-  t.label_text = "#000000";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#ffffff", "#000000", "#000000"}},
-      {"person", {"#000000", "#000000", "#ffffff"}},
-      {"system", {"#003399", "#000000", "#ffffff"}},
-      {"container", {"#ffffff", "#000000", "#000000"}},
-      {"component", {"#fff4a3", "#000000", "#000000"}},
-      {"database", {"#dbe7ff", "#000000", "#000000"}}, {"queue", {"#dbe7ff", "#000000", "#000000"}},
-      {"start", {"#d6f5d6", "#000000", "#000000"}},
-      {"end", {"#000000", "#000000", "#ffffff"}},
-      {"decision", {"#ffe14d", "#000000", "#000000"}},
-      {"note", {"#ffffff", "#000000", "#000000"}},
-  };
-  t.rules = theme_rules(nodes, {"#ffffff", "#595959", "#000000"}, edge, edge_text);
-  return t;
-}
-
-/// White lines on blueprint blue.
-Theme blueprint_theme() {
-  Theme t = default_theme();
-  t.name = "blueprint";
-  t.background = "#123a6b";
-  const std::string edge = "#e0f2fe";
-  const std::string edge_text = "#ffffff";
-  t.boundary = "#7dd3fc";
-  t.boundary_text = "#bae6fd";
-  t.surface = "#123a6b";
-  t.divider_fill = "#1a4a85";
-  t.label_text = "#ffffff";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#17457f", "#bae6fd", "#f0f9ff"}},
-      {"person", {"#0b2a52", "#ffffff", "#ffffff"}},
-      {"system", {"#1d5aa6", "#ffffff", "#ffffff"}},
-      {"container", {"#1a4f94", "#e0f2fe", "#ffffff"}},
-      {"component", {"#15417a", "#7dd3fc", "#e0f2fe"}},
-      {"database", {"#1a4f94", "#e0f2fe", "#ffffff"}}, {"queue", {"#1a4f94", "#e0f2fe", "#ffffff"}},
-      {"start", {"#123a6b", "#86efac", "#dcfce7"}},
-      {"end", {"#123a6b", "#fca5a5", "#fee2e2"}},
-      {"decision", {"#123a6b", "#fde047", "#fef9c3"}},
-      {"note", {"#0f3360", "#93c5fd", "#e0f2fe"}},
-  };
-  t.rules = theme_rules(nodes, {"#123a6b", "#94a3b8", "#cbd5e1"}, edge, edge_text);
-  return t;
-}
-
-/// Violet and fuchsia on a near-black indigo page.
-Theme midnight_theme() {
-  Theme t = default_theme();
-  t.name = "midnight";
-  t.background = "#0c0a1f";
-  const std::string edge = "#a78bfa";
-  const std::string edge_text = "#ddd6fe";
-  t.boundary = "#7c3aed";
-  t.boundary_text = "#c4b5fd";
-  t.surface = "#17142e";
-  t.divider_fill = "#1e293b";
-  t.label_text = "#ede9fe";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#17142e", "#a78bfa", "#ede9fe"}},
-      {"person", {"#86198f", "#e879f9", "#ffffff"}},
-      {"system", {"#5b21b6", "#a78bfa", "#ffffff"}},
-      {"container", {"#6d28d9", "#c4b5fd", "#ffffff"}},
-      {"component", {"#4c1d95", "#c4b5fd", "#ede9fe"}},
-      {"database", {"#5b21b6", "#c4b5fd", "#ffffff"}}, {"queue", {"#5b21b6", "#c4b5fd", "#ffffff"}},
-      {"start", {"#14532d", "#4ade80", "#dcfce7"}},
-      {"end", {"#7f1d1d", "#f87171", "#fee2e2"}},
-      {"decision", {"#713f12", "#facc15", "#fef9c3"}},
-      {"note", {"#422006", "#ca8a04", "#fef3c7"}},
-  };
-  t.rules = theme_rules(nodes, {"#334155", "#64748b", "#f1f5f9"}, edge, edge_text);
-  return t;
-}
-
-/// Teal and violet on a dark sea-green page.
-Theme aurora_theme() {
-  Theme t = default_theme();
-  t.name = "aurora";
-  t.background = "#06181a";
-  const std::string edge = "#2dd4bf";
-  const std::string edge_text = "#99f6e4";
-  t.boundary = "#0d9488";
-  t.boundary_text = "#5eead4";
-  t.surface = "#0c2a2d";
-  t.divider_fill = "#1e293b";
-  t.label_text = "#ccfbf1";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#0c2a2d", "#2dd4bf", "#ccfbf1"}},
-      {"person", {"#6d28d9", "#a78bfa", "#ffffff"}},
-      {"system", {"#115e59", "#2dd4bf", "#ffffff"}},
-      {"container", {"#0f766e", "#5eead4", "#ffffff"}},
-      {"component", {"#164e63", "#67e8f9", "#cffafe"}},
-      {"database", {"#115e59", "#5eead4", "#ffffff"}}, {"queue", {"#115e59", "#5eead4", "#ffffff"}},
-      {"start", {"#14532d", "#4ade80", "#dcfce7"}},
-      {"end", {"#7f1d1d", "#f87171", "#fee2e2"}},
-      {"decision", {"#713f12", "#facc15", "#fef9c3"}},
-      {"note", {"#422006", "#ca8a04", "#fef3c7"}},
-  };
-  t.rules = theme_rules(nodes, {"#334155", "#64748b", "#f1f5f9"}, edge, edge_text);
-  return t;
-}
-
-/// Orange and red embers on a dark brown page.
-Theme ember_theme() {
-  Theme t = default_theme();
-  t.name = "ember";
-  t.background = "#1a120d";
-  const std::string edge = "#fb923c";
-  const std::string edge_text = "#fed7aa";
-  t.boundary = "#ea580c";
-  t.boundary_text = "#fdba74";
-  t.surface = "#2a1c14";
-  t.divider_fill = "#292524";
-  t.label_text = "#ffedd5";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#2a1c14", "#fb923c", "#ffedd5"}},
-      {"person", {"#991b1b", "#f87171", "#ffffff"}},
-      {"system", {"#9a3412", "#fb923c", "#ffffff"}},
-      {"container", {"#c2410c", "#fdba74", "#ffffff"}},
-      {"component", {"#7c2d12", "#fdba74", "#ffedd5"}},
-      {"database", {"#9a3412", "#fdba74", "#ffffff"}}, {"queue", {"#9a3412", "#fdba74", "#ffffff"}},
-      {"start", {"#14532d", "#4ade80", "#dcfce7"}},
-      {"end", {"#7f1d1d", "#f87171", "#fee2e2"}},
-      {"decision", {"#713f12", "#facc15", "#fef9c3"}},
-      {"note", {"#422006", "#ca8a04", "#fef3c7"}},
-  };
-  t.rules = theme_rules(nodes, {"#44403c", "#78716c", "#f5f5f4"}, edge, edge_text);
-  return t;
-}
-
-/// Phosphor green on black.
-Theme terminal_theme() {
-  Theme t = default_theme();
-  t.name = "terminal";
-  t.background = "#0a0f0a";
-  const std::string edge = "#22c55e";
-  const std::string edge_text = "#86efac";
-  t.boundary = "#15803d";
-  t.boundary_text = "#4ade80";
-  t.surface = "#0a0f0a";
-  t.divider_fill = "#052e16";
-  t.label_text = "#bbf7d0";
-  const std::vector<std::pair<std::string, NodeStyle>> nodes = {
-      {"default", {"#04140a", "#22c55e", "#bbf7d0"}},
-      {"person", {"#14532d", "#4ade80", "#f0fdf4"}},
-      {"system", {"#166534", "#4ade80", "#f0fdf4"}},
-      {"container", {"#052e16", "#4ade80", "#dcfce7"}},
-      {"component", {"#04140a", "#16a34a", "#86efac"}},
-      {"database", {"#052e16", "#22c55e", "#dcfce7"}}, {"queue", {"#052e16", "#22c55e", "#dcfce7"}},
-      {"start", {"#052e16", "#a3e635", "#ecfccb"}},
-      {"end", {"#450a0a", "#f87171", "#fee2e2"}},
-      {"decision", {"#1a2e05", "#facc15", "#fef9c3"}},
-      {"note", {"#0a1a0f", "#15803d", "#86efac"}},
-  };
-  t.rules = theme_rules(nodes, {"#111811", "#3f6212", "#a3e635"}, edge, edge_text);
-  return t;
-}
-
-const std::vector<Theme>& builtin_themes() {
-  static const std::vector<Theme> themes = [] {
-    std::vector<Theme> out{
-        default_theme(),   dark_theme(),      mono_theme(),      ocean_theme(),     forest_theme(),
-        sunset_theme(),    lavender_theme(),  sand_theme(),      graphite_theme(),  pastel_theme(),
-        vivid_theme(),     contrast_theme(),  blueprint_theme(), midnight_theme(),  aurora_theme(),
-        ember_theme(),     terminal_theme(),
-    };
-    // default_theme() comes finished; the others are built on it and finished here.
-    // Each gets the colour tags, in its light or dark shades by its background.
-    for (auto it = out.begin() + 1; it != out.end(); ++it) {
-      add_tag_colours(*it, is_dark(it->background));
-      finish_theme(*it);
-    }
-    return out;
-  }();
-  return themes;
-}
-
-}  // namespace
-
-const Theme* find_theme(std::string_view name) {
-  for (const auto& t : builtin_themes())
-    if (t.name == name) return &t;
-  return nullptr;
-}
-
-std::vector<std::string> theme_names() {
-  std::vector<std::string> out;
-  for (const auto& t : builtin_themes()) out.push_back(t.name);
-  return out;
-}
-
-const std::vector<std::string>& theme_keys() {
-  static const std::vector<std::string> keys{"background", "fontFamily",   "fontSize", "smallFontSize", "boundary",
-                                             "boundaryText", "surface",    "dividerFill", "labelText"};
-  return keys;
-}
-
-void finish_theme(Theme& t) {
-  // The rules for every element, every note and every relationship, in order: an element no
-  // other rule reaches, a note (`style note` over `*`), and a line no kind or tag rule reaches.
-  Style base, note, line;
-  for (const auto& rule : t.rules) {
-    if (rule.tag) continue;
-    Style* into = rule.target == StyleTarget::Relationships ? (rule.kind ? nullptr : &line)
-                  : !rule.kind                               ? &base
-                  : *rule.kind == "note"                     ? &note
-                                                             : nullptr;
-    if (into)
-      for (const auto& [k, v] : rule.style) into->set(k, v);
-  }
-  auto pick = [](const Style& s, std::string_view key, const std::string& fallback) {
-    const std::string* v = s.find(key);
-    return v && !v->empty() ? *v : fallback;
-  };
-  // Fallbacks for a theme whose rules leave a colour out: the default theme's.
-  const NodeStyle fallback = kDefaultBase.node();
-  t.base = {pick(base, "fill", fallback.fill), pick(base, "stroke", fallback.stroke),
-            pick(base, "fontColor", fallback.text)};
-  t.note = {pick(note, "fill", t.base.fill), pick(note, "stroke", t.base.stroke), pick(note, "fontColor", t.base.text)};
-  t.edge = pick(line, "stroke", std::string(kDefaultEdge));
-  t.edge_text = pick(line, "fontColor", std::string(kDefaultEdgeText));
-}
-
-bool takes_tag_step(const StyleRule& rule) {
-  // `external` says what an element is (a C4 importer writes it and the draw.io export reads
-  // it); the themes colour it, but it is not a look to pick, and it stays in the theme's layer.
-  return rule.tag && *rule.tag != "external";
-}
-
-bool is_predefined_style(const StyleRule& rule) { return takes_tag_step(rule) && !rule.kind; }
-
-std::vector<TagLook> tag_looks(const Theme& t) {
-  std::vector<TagLook> out;
-  for (const auto& rule : t.rules) {
-    if (!is_predefined_style(rule)) continue;
-    auto it = std::ranges::find(out, *rule.tag, &TagLook::tag);
-    if (it == out.end()) it = out.insert(out.end(), TagLook{*rule.tag, {}, {}});
-    Style& into = rule.target == StyleTarget::Relationships ? it->line : it->element;
-    for (const auto& [k, v] : rule.style) into.set(k, v);
-  }
-  return out;
-}
-
-namespace {
-
-void apply_theme(Theme& t, const ThemeDef& def) {
-  auto text = [&](std::string_view key, std::string& into) {
-    if (const std::string* v = def.values.find(key)) into = *v;
-  };
-  auto number = [&](std::string_view key, double& into) {
-    if (const std::string* v = def.values.find(key)) {
-      double n = js_to_number(*v);
-      if (n > 0) into = n;
-    }
-  };
-  text("background", t.background);
-  text("fontFamily", t.font_family);
-  number("fontSize", t.font_size);
-  number("smallFontSize", t.small_font_size);
-  text("boundary", t.boundary);
-  text("boundaryText", t.boundary_text);
-  text("surface", t.surface);
-  text("dividerFill", t.divider_fill);
-  text("labelText", t.label_text);
-  // Its rules go after its base's, so of two as specific the theme's own wins.
-  t.rules.insert(t.rules.end(), def.rules.begin(), def.rules.end());
-  finish_theme(t);
-}
-
-std::optional<Theme> resolve_theme_at(std::string_view name, const std::vector<ThemeDef>& declared,
-                                      const ThemeResolver& library, int depth) {
-  if (depth > 16) return std::nullopt;  // an `extends` cycle
-  std::optional<ThemeDef> def;
-  for (const auto& d : declared)
-    if (d.name == name) def = d;
-  if (!def && name.find(':') != std::string_view::npos && library) def = library(std::string(name));
-  if (!def) {
-    const Theme* builtin = find_theme(name);
-    return builtin ? std::optional<Theme>(*builtin) : std::nullopt;
-  }
-  auto base = resolve_theme_at(def->base.value_or("default"), declared, library, depth + 1);
-  if (!base) return std::nullopt;
-  apply_theme(*base, *def);
-  base->name = std::string(name);
-  return base;
-}
-
-}  // namespace
-
-std::optional<Theme> resolve_theme(std::string_view name, const std::vector<ThemeDef>& declared,
-                                   const ThemeResolver& library) {
-  return resolve_theme_at(name, declared, library, 0);
-}
-
-Theme theme_for(const ResolvedView& view, const ThemeResolver& library) {
-  if (!view.theme) return default_theme();
-  auto t = resolve_theme(*view.theme, view.themes, library);
-  return t ? std::move(*t) : default_theme();
-}
 
 // ── shapes.ts ──────────────────────────────────────────────────────────────────────────────────
 
@@ -878,8 +173,8 @@ const std::map<std::string, std::string, std::less<>>& aliases() {
   return table;
 }
 
-/// Every built-in kind with the base shape it draws (docs/dsl.md has the same table). A function,
-/// so other translation units' static initialisers can use it.
+/// Every built-in kind with the base shape it draws (docs/dsl/semantics.md has the same table). A
+/// function, so other translation units' static initialisers can use it.
 const std::vector<std::pair<std::string, std::string>>& kind_shapes() {
   static const std::vector<std::pair<std::string, std::string>> table{
     {"person", "person"},     {"system", "rounded"},  {"container", "rounded"}, {"component", "rounded"},
@@ -1104,6 +399,24 @@ bool boolean_style_key(std::string_view key) {
   return key == "dashed" || key == "rounded" || key == "bold" || key == "italic" || key == "startFill" ||
          key == "endFill" || key == "double" || key == "curved" || key == "boundedLbl" || key == "lifelineDashed" ||
          key == "horizontal" || key == "abstract" || key == "gatewayMarker";
+}
+
+namespace {
+constexpr auto kEdgeStyles = std::to_array<std::string_view>({"none", "perpendicular", "orthogonalEdgeStyle"});
+constexpr auto kRightAngledEdgeStyles = std::to_array<std::string_view>(
+    {"orthogonalEdgeStyle", "elbowEdgeStyle", "isometricEdgeStyle", "entityRelationEdgeStyle", "segmentEdgeStyle",
+     "sideToSideEdgeStyle", "topToBottomEdgeStyle", "manhattanEdgeStyle"});
+}  // namespace
+
+std::span<const std::string_view> edge_styles() { return kEdgeStyles; }
+
+bool right_angled_edge_style(std::string_view value) {
+  return std::ranges::find(kRightAngledEdgeStyles, value) != kRightAngledEdgeStyles.end();
+}
+
+bool known_edge_style(std::string_view value) {
+  return std::ranges::find(kEdgeStyles, value) != kEdgeStyles.end() || right_angled_edge_style(value) ||
+         value == "sequenceEdgeStyle" || value == "loopEdgeStyle";
 }
 
 bool numeric_style_key(std::string_view key) {
@@ -2013,7 +1326,7 @@ double line_width(const Line& l, bool drawio = false) {
 /// The height text_block gives `lines`.
 double lines_height(const std::vector<Line>& lines) {
   double total = 0;
-  for (const auto& l : lines) total += l.size * 1.25;
+  for (const auto& l : lines) total += l.size * kLineHeight;
   return total;
 }
 
@@ -2991,7 +2304,7 @@ std::string lifeline_node(const Element& e, const Box& b, const Paint& p, const 
 /// Whether any of `kids` reaches into the header row `header`: only then is the name measured
 /// and header_clear_of asked.
 bool reaches_into(const Box& header, std::span<const Box> kids) {
-  return std::ranges::any_of(kids, [&](const Box& k) { return overlaps(header, k); });
+  return std::ranges::any_of(kids, [&](const Box& k) { return header.overlaps(k); });
 }
 
 /// Where a container's one-line name goes when children placed inside it cover the text (`text`,
@@ -3003,11 +2316,11 @@ bool reaches_into(const Box& header, std::span<const Box> kids) {
 /// placed by hand or by an import (pins) can reach into it.
 std::optional<Box> header_clear_of(const Box& b, const Box& header, std::span<const Box> kids, const Box& text,
                                    double room) {
-  if (std::ranges::none_of(kids, [&](const Box& k) { return overlaps(text, k); })) return std::nullopt;
+  if (std::ranges::none_of(kids, [&](const Box& k) { return text.overlaps(k); })) return std::nullopt;
   // The gaps the children leave in the header row.
   std::vector<std::pair<double, double>> taken;
   for (const Box& k : kids)
-    if (overlaps(header, k)) taken.emplace_back(k.x, k.x + k.width);
+    if (header.overlaps(k)) taken.emplace_back(k.x, k.x + k.width);
   std::ranges::sort(taken);
   std::optional<Box> best;
   double from = header.x;
@@ -3269,6 +2582,9 @@ std::string boundary(const std::string& title, const std::optional<std::string>&
          text(name, at, color(rules.find("fontColor"), t.boundary_text), t.small_font_size, t, o);
 }
 
+/// The height of the tab a UML folder (a package's) draws `lines`, its keyword line and name, in.
+double uml_folder_tab(const std::vector<Line>& lines) { return std::max(kFolderTabMin, lines_height(lines) + 8); }
+
 /// A UML element that holds others, drawn in its kind's notation (`base` is its outline) with its
 /// keyword line (`keyword`, from uml_keyword_line) and name at the top: a package's folder with
 /// them in its tab, a node's box in three dimensions with them on its face, a state's rounded box
@@ -3297,7 +2613,7 @@ std::string uml_container_node(const Element& e, std::string_view notation, cons
     // The tab fits the title; the body starts under it.
     double widest = 0;
     for (const auto& l : lines) widest = std::max(widest, line_width(l, head.drawio));
-    const double th = std::min(b.height, std::max(22.0, text_h));
+    const double th = std::min(b.height, uml_folder_tab(lines));
     const double tw = std::min(b.width, std::max(60.0, widest + 16));
     const Box tab{b.x, b.y, tw, th};
     return "<rect x=\"" + num(tab.x) + "\" y=\"" + num(tab.y) + "\" width=\"" + num(tab.width) + "\" height=\"" +
@@ -3510,7 +2826,7 @@ CategoryLook category_look(const Element& set, std::span<const FactSpec> specs) 
 /// (the discriminator) beside it, to the right.
 std::string category_node(const Element& e, const Box& b, const Paint& p, const Theme& t, const CategoryLook& look) {
   const double r = std::min(b.width, b.height) / 2;
-  const Point c{b.x + b.width / 2, b.y + b.height / 2};
+  const Point c = b.center();
   std::string out = "<circle cx=\"" + num(c.x) + "\" cy=\"" + num(c.y) + "\" r=\"" + num(r) + "\" " + paint_attrs(p) + "/>";
   if (look.is_union) {
     // A cup, drawn rather than written: not every font a PNG or a PDF is drawn with has the sign.
@@ -3552,6 +2868,56 @@ std::string arc_node(const ArcGeometry& arc, const Paint& p) {
   for (const auto& c : arc.crossings)
     out += "<circle cx=\"" + num(c.x) + "\" cy=\"" + num(c.y) + "\" r=\"3\" fill=\"" + ink + "\"/>";
   return out;
+}
+
+// ── A UML interface's ball and socket ──
+
+/// The gap between a ball and the socket round it.
+constexpr double kSocketGap = 5;
+
+/// The side of a ball a line ends from, where its socket opens away from. Lines that end from one
+/// side share that side's socket (UML's channeled form).
+enum class SocketSide { Below, Right, Left, Above };
+
+/// The side of `centre` the line along `route` ends from.
+SocketSide socket_side(Point centre, const std::vector<Point>& route) {
+  // The end is on the ball's outline; the point before it says where the line comes from when
+  // the end sits on the centre (a route the layout could not clip).
+  Point from = route.back();
+  if (std::hypot(from.x - centre.x, from.y - centre.y) < 1e-6 && route.size() >= 2) from = route[route.size() - 2];
+  const double dx = from.x - centre.x, dy = from.y - centre.y;
+  if (std::abs(dx) >= std::abs(dy)) return dx < 0 ? SocketSide::Left : SocketSide::Right;
+  return dy < 0 ? SocketSide::Above : SocketSide::Below;
+}
+
+/// A socket: the half circle of radius `r` about `centre` that bulges towards `side` and opens
+/// away from it.
+std::string socket_svg(Point centre, double r, SocketSide at, const std::string& paint) {
+  const Point side = at == SocketSide::Left    ? Point{-1, 0}
+                     : at == SocketSide::Right ? Point{1, 0}
+                     : at == SocketSide::Above ? Point{0, -1}
+                                         : Point{0, 1};
+  // From a quarter turn back from `side` to a quarter turn on, clockwise on the page, through it.
+  const Point from{centre.x + side.y * r, centre.y - side.x * r};
+  const Point to{centre.x - side.y * r, centre.y + side.x * r};
+  return "<path class=\"dd-socket\" d=\"M" + num(from.x) + "," + num(from.y) + " A" + num(r) + "," + num(r) +
+         " 0 0 1 " + num(to.x) + "," + num(to.y) + "\" " + replace_fill(paint, "fill=\"none\"") + "/>";
+}
+
+/// `route` with its last segment cut where it reaches the circle of radius `r` about `centre`,
+/// so that a line to a ball in a socket ends on the socket. Unchanged when the segment starts
+/// inside the circle or misses it.
+std::vector<Point> to_socket(std::vector<Point> route, Point centre, double r) {
+  if (route.size() < 2) return route;
+  const Point a = route[route.size() - 2], b = route.back();
+  const double dx = b.x - a.x, dy = b.y - a.y, fx = a.x - centre.x, fy = a.y - centre.y;
+  const double qa = dx * dx + dy * dy, qb = 2 * (fx * dx + fy * dy), qc = fx * fx + fy * fy - r * r;
+  const double disc = qb * qb - 4 * qa * qc;
+  if (qa <= 0 || qc <= 0 || disc < 0) return route;
+  const double t = (-qb - std::sqrt(disc)) / (2 * qa);  // where the segment first meets the circle
+  if (t < 0 || t > 1) return route;
+  route.back() = {a.x + t * dx, a.y + t * dy};
+  return route;
 }
 
 /// A route cut for a zig-zag in the middle of its longest segment, as a flowchart draws a
@@ -3994,7 +3360,7 @@ std::vector<std::string> sequence_svg(const SequenceGeometry& seq, const Theme& 
     out.push_back("<rect class=\"dd-continuation\" x=\"" + num(b.x) + "\" y=\"" + num(b.y) + "\" width=\"" +
                   num(b.width) + "\" height=\"" + num(b.height) + "\" rx=\"" + num(b.height / 2) + "\" fill=\"" +
                   t.background + "\" stroke=\"" + ink + "\"/>" +
-                  text(label, {b.x + b.width / 2, b.y + b.height / 2}, ink, t.font_size, t));
+                  text(label, b.center(), ink, t.font_size, t));
   for (const auto& [b, body] : seq.invariants) {
     std::string s = "<rect class=\"dd-invariant\" x=\"" + num(b.x) + "\" y=\"" + num(b.y) + "\" width=\"" +
                     num(b.width) + "\" height=\"" + num(b.height) + "\" rx=\"8\" fill=\"" + t.background +
@@ -4239,10 +3605,23 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
   m.kind_bases = kind_bases(kinds);
   // As render_scene draws a container: its kind's shape unless it has its own, and the look of
   // its library kind and declared kinds, from one look-up of the library kind.
-  m.container = [kinds](const Element& e, const std::vector<KindDef>& declared) {
+  m.container = [kinds, font = theme.font_size, small = theme.small_font_size](const Element& e,
+                                                                               const std::vector<KindDef>& declared) {
     const std::optional<KindArt> kind = library_kind(e, kinds);
     const std::optional<std::string>& shape = e.shape || !kind ? e.shape : kind->shape;
-    return ContainerLook{base_shape(shape, e.kind), kind_style(declared, e, kind)};
+    ContainerLook look{base_shape(shape, e.kind), kind_style(declared, e, kind)};
+    // A UML package draws its name in a tab over its body (uml_container_node), which its
+    // children keep their padding below. The layout sizes the name again in the font size its
+    // style blocks give it.
+    if (kind && !e.style && look.shape == "folder" && uml_container(kind->notation)) {
+      std::vector<Line> lines;
+      if (auto keyword = uml_keyword_line(e, kind->notation, kind->stereotype))
+        lines.emplace_back(std::move(*keyword), small, false);
+      lines.emplace_back(e.name, font, true);
+      look.tab = lines_height(lines) + 8;  // as uml_folder_tab, but for its least height
+      look.tab_name_size = font;
+    }
+    return look;
   };
   // Neither lambda below copies the element through with_kind or looks its library kind up
   // twice: they run for every element on every re-layout.
@@ -4451,326 +3830,604 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
 
 namespace {
 
-/// render_scene's work. With `sample_markers` (a legend's samples), no background is drawn, no
-/// item carries the class and id by which hosts pick the diagram's elements, lines and
-/// decorations, and the markers the lines use go to `sample_markers` (once by id) in place of a
-/// <defs> of the scene's own.
-SvgScene draw_scene(const ResolvedView& view, const Geometry& geometry, const RenderOptions& options,
-                    MarkerDefs* sample_markers) {
-  const bool sample = sample_markers != nullptr;
-  // A legend's samples add the markers they draw with to this scene's.
-  MarkerDefs legend_markers;
-  Theme theme = options.theme ? *options.theme : theme_for(view, options.themes);
+/// The library kinds a view's elements are written with, and the colours of those that have their
+/// own: part of the kind's look, over the theme as a declared kind's look is.
+struct SceneKinds {
+  std::map<std::string, KindArt, std::less<>> art;
+  std::map<std::string, Style, std::less<>> colours;
+};
+
+/// A style of just these colours, each when given.
+Style colour_style(const std::optional<std::string>& fill, const std::optional<std::string>& stroke,
+                   const std::optional<std::string>& text) {
+  Style s;
+  if (fill) s.set("fill", *fill);
+  if (stroke) s.set("stroke", *stroke);
+  if (text) s.set("fontColor", *text);
+  return s;
+}
+
+SceneKinds scene_kinds(const ResolvedView& view, const RenderOptions& options) {
+  SceneKinds out;
+  if (!options.kinds) return out;
+  for (const auto& e : view.elements) {
+    if (e.kind.find(':') == std::string::npos || out.art.count(e.kind)) continue;
+    auto kind = options.kinds(e.kind);
+    if (!kind) continue;
+    // A shape used as a kind, or a kind built on another of its library's, is drawn as the kind
+    // it names: that kind's colours and stereotype when it has none of its own.
+    if (kind->base && kind->base->find(':') != std::string::npos)
+      if (auto base = options.kinds(*kind->base)) {
+        if (!kind->fill && !kind->stroke && !kind->text) {
+          kind->fill = base->fill;
+          kind->stroke = base->stroke;
+          kind->text = base->text;
+        }
+        if (!kind->stereotype) kind->stereotype = base->stereotype;
+      }
+    if (kind->fill || kind->stroke || kind->text)
+      out.colours.emplace(e.kind, colour_style(kind->fill, kind->stroke, kind->text));
+    out.art.emplace(e.kind, std::move(*kind));
+  }
+  return out;
+}
+
+/// The kind each element's notation is drawn by (`uml:class` whatever the library's alias).
+const std::string& notation_in(const std::map<std::string, KindArt, std::less<>>& kinds, const Element& e) {
+  auto it = kinds.find(e.kind);
+  return it != kinds.end() && !it->second.notation.empty() ? it->second.notation : e.kind;
+}
+
+/// The theme a view is drawn in, with the rules the renderer adds under the theme's own, from the
+/// theme's colours (a rule the theme has for the kind itself wins, as the later of two as
+/// specific), made safe to write in attributes.
+Theme scene_theme(Theme theme, const ResolvedView& view, const std::map<std::string, KindArt, std::less<>>& kinds) {
   // Whether the theme has a rule of its own for exactly this kind.
   auto theme_has_kind_rule = [&](std::string_view kind) {
     return std::ranges::any_of(theme.rules, [&](const StyleRule& r) {
       return r.target == StyleTarget::Elements && !r.tag && r.kind && *r.kind == kind;
     });
   };
-  // Rules the renderer adds under the theme's own, from the theme's colours: a rule the theme has
-  // for the kind itself wins, as the later of two as specific.
   std::vector<StyleRule> under;
-  auto colours = [](const std::optional<std::string>& fill, const std::optional<std::string>& stroke,
-                    const std::optional<std::string>& text) {
-    Style s;
-    if (fill) s.set("fill", *fill);
-    if (stroke) s.set("stroke", *stroke);
-    if (text) s.set("fontColor", *text);
-    return s;
-  };
-  // Library kinds, and the colours of those that have their own: part of the kind's look, over
-  // the theme as a declared kind's look is.
-  std::map<std::string, KindArt, std::less<>> kinds;
-  std::map<std::string, Style, std::less<>> kind_colours;
-  if (options.kinds)
-    for (const auto& e : view.elements) {
-      if (e.kind.find(':') == std::string::npos || kinds.count(e.kind)) continue;
-      auto kind = options.kinds(e.kind);
-      if (!kind) continue;
-      // A shape used as a kind, or a kind built on another of its library's, is drawn as the kind
-      // it names: that kind's colours and stereotype when it has none of its own.
-      if (kind->base && kind->base->find(':') != std::string::npos)
-        if (auto base = options.kinds(*kind->base)) {
-          if (!kind->fill && !kind->stroke && !kind->text) {
-            kind->fill = base->fill;
-            kind->stroke = base->stroke;
-            kind->text = base->text;
-          }
-          if (!kind->stereotype) kind->stereotype = base->stereotype;
-        }
-      if (kind->fill || kind->stroke || kind->text)
-        kind_colours.emplace(e.kind, colours(kind->fill, kind->stroke, kind->text));
-      kinds.emplace(e.kind, std::move(*kind));
-    }
-  // The library kind of an element, if it has one.
-  auto kind_art = [&](const Element& e) -> const KindArt* {
-    auto it = kinds.find(e.kind);
-    return it == kinds.end() ? nullptr : &it->second;
-  };
-  // The kind each element's notation is drawn by (`uml:class` whatever the library's alias).
-  auto notation = [&](const Element& e) -> const std::string& {
-    auto it = kinds.find(e.kind);
-    return it != kinds.end() && !it->second.notation.empty() ? it->second.notation : e.kind;
-  };
   // UML's initial node, fork and join are solid in the text colour, its final node a ring. BPMN's
   // pools and lanes are drawn on the page, in the text colour, so the tasks in them stand out.
-  {
-    const NodeStyle ink = theme.base;
-    std::set<std::string, std::less<>> done;
-    for (const auto& e : view.elements) {
-      if (!done.insert(e.kind).second || theme_has_kind_rule(e.kind)) continue;
-      const std::string& n = notation(e);
-      if (n == "uml:initial" || n == "uml:fork" || n == "uml:join" || n == "uml:junction")
-        under.push_back({StyleTarget::Elements, e.kind, std::nullopt, colours(ink.text, ink.text, ink.text)});
-      else if (n == "uml:final" || n == "uml:flowfinal" || n == "uml:shallowhistory" || n == "uml:deephistory" ||
-               n == "uml:entrypoint" || n == "uml:exitpoint" || n == "uml:terminate" || n == "bpmn:pool" ||
-               n == "bpmn:lane")
-        under.push_back({StyleTarget::Elements, e.kind, std::nullopt, colours(theme.background, ink.text, ink.text)});
-    }
+  const NodeStyle ink = theme.base;
+  std::set<std::string, std::less<>> done;
+  for (const auto& e : view.elements) {
+    if (!done.insert(e.kind).second || theme_has_kind_rule(e.kind)) continue;
+    const std::string& n = notation_in(kinds, e);
+    if (n == "uml:initial" || n == "uml:fork" || n == "uml:join" || n == "uml:junction")
+      under.push_back({StyleTarget::Elements, e.kind, std::nullopt, colour_style(ink.text, ink.text, ink.text)});
+    else if (n == "uml:final" || n == "uml:flowfinal" || n == "uml:shallowhistory" || n == "uml:deephistory" ||
+             n == "uml:entrypoint" || n == "uml:exitpoint" || n == "uml:terminate" || n == "bpmn:pool" ||
+             n == "bpmn:lane")
+      under.push_back({StyleTarget::Elements, e.kind, std::nullopt, colour_style(theme.background, ink.text, ink.text)});
   }
   theme.rules.insert(theme.rules.begin(), std::make_move_iterator(under.begin()), std::make_move_iterator(under.end()));
-  const Theme t = attribute_safe(std::move(theme));
+  return attribute_safe(std::move(theme));
+}
+
+/// The kinds a view is drawn with and its theme. The theme is chosen before the kinds are looked
+/// up, so the host's resolvers are called theme first.
+struct SceneStyle {
+  SceneKinds kinds;
+  Theme theme;
+};
+
+SceneStyle scene_style(const ResolvedView& view, const RenderOptions& options) {
+  Theme theme = options.theme ? *options.theme : theme_for(view, options.themes);
+  SceneKinds kinds = scene_kinds(view, options);
+  Theme styled = scene_theme(std::move(theme), view, kinds.art);
+  return {std::move(kinds), std::move(styled)};
+}
+
+/// The theme's tag rules but `external`'s (its predefined styles, and its kind-and-tag rules),
+/// which take the tag step of the document's order.
+std::vector<StyleRule> tag_step_rules_of(const Theme& t) {
+  std::vector<StyleRule> out;
+  std::ranges::copy_if(t.rules, std::back_inserter(out), takes_tag_step);
+  return out;
+}
+
+/// The tags the theme's tag-step rules name, and those of them whose rules give an element a text
+/// colour.
+struct StepTags {
+  std::set<std::string, std::less<>> all, text;
+};
+
+StepTags step_tags_of(const std::vector<StyleRule>& rules) {
+  StepTags out;
+  for (const StyleRule& r : rules) {
+    out.all.insert(*r.tag);
+    if (r.target == StyleTarget::Elements && r.style.find("fontColor")) out.text.insert(*r.tag);
+  }
+  return out;
+}
+
+/// An item of the back layer, with the box it covers when it is a node's or a box's.
+struct BackItem {
+  std::string svg;
+  std::optional<Box> box;
+};
+
+/// The frame round everything a scene draws, padding included.
+struct SceneFrame {
+  double min_x = 0, min_y = 0, width = 0, height = 0;
+};
+
+/// render_scene's work, for one view: its styling, then its nodes, lines and decorations in their
+/// layers, then the scene. With `sample_markers` (a legend's samples), no background is drawn, no
+/// item carries the class and id by which hosts pick the diagram's elements, lines and
+/// decorations, and the markers the lines use go to `sample_markers` (once by id) in place of a
+/// <defs> of the scene's own.
+class SceneBuilder {
+ public:
+  SceneBuilder(const ResolvedView& view, const Geometry& geometry, const RenderOptions& options,
+               MarkerDefs* sample_markers);
+  SceneBuilder(const SceneBuilder&) = delete;  // the rule indexes point into its members
+  SceneBuilder& operator=(const SceneBuilder&) = delete;
+
+  /// The scene, once: building moves the layers out.
+  [[nodiscard]] SvgScene build() &&;
+
+ private:
+  // ── Styling ──
+  [[nodiscard]] const KindArt* kind_art(const Element& e) const;
+  [[nodiscard]] const std::string& notation(const Element& e) const { return notation_in(kinds_, e); }
+  [[nodiscard]] const RuleIndex* between(std::span<const std::string> tags) const;
+  [[nodiscard]] bool theme_sets_text(const Element& e) const;
+  [[nodiscard]] Style rules_for(const Element& e);
+  [[nodiscard]] NodeStyle theme_paint(const Element& e) const;
+  [[nodiscard]] const std::optional<std::string>& kind_stereotype(const Element& e) const;
+  [[nodiscard]] const Style& kind_look(const Element& e) const;
+  [[nodiscard]] std::optional<std::string> stereotype(const Element& e) const;
+  [[nodiscard]] std::string drawn_base(const Element& e);
+
+  // ── What the nodes need from each other ──
+  void find_structure();
+  [[nodiscard]] std::string row_svg(const Element& e, const Box& b, const Style& rules, const NodeStyle& palette);
+  [[nodiscard]] std::span<const Box> kids_of(std::string_view id);
+  [[nodiscard]] const LoopFlows& loop_flows();
+  void mark_under_frames();
+
+  // ── Frame ──
+  [[nodiscard]] SceneFrame measure_frame();
+
+  // ── Layers ──
+  void add_back(std::string svg, std::optional<Box> b = std::nullopt) { back_.push_back({std::move(svg), b}); }
+  void add_node(std::size_t i, std::string svg, const Box& b);
+  void push_frame(const Element& e, const Box& b, const Paint& p, std::string svg);
+  void place_filled_frames();
+
+  // ── Nodes ──
+  void draw_back_decorations();
+  void draw_groups();
+  void draw_nodes();
+  void draw_container(const Element& declared, const Element& element, const KindArt* library, const Box& box,
+                      const std::string& attrs, const Style& rules, const NodeStyle& palette);
+  void draw_node(std::size_t index, const Element& declared, const Element& element, const KindArt* library,
+                 const Box& box, const std::string& attrs, const Style& rules, const NodeStyle& palette);
+  void draw_front_decorations();
+
+  // ── UML interfaces ──
+  void find_interfaces();
+  [[nodiscard]] std::optional<std::string> interface_outline(const Element& e, const Box& b, std::string ball,
+                                                             const std::string& paint);
+  void interface_label_side(const Element& e, const Box& b, Paint& p) const;
+
+  // ── Lines ──
+  [[nodiscard]] const Element* source_of(const ElementId& id);
+  [[nodiscard]] bool is_activity(const Element& e) const;
+  [[nodiscard]] const LineNotation* line_notation_for(const Relationship& r);
+  [[nodiscard]] Style line_rules(const Relationship& r, const RelationshipEnd& source_end, const RelationshipEnd& target_end);
+  [[nodiscard]] const std::string& line_notation(const Relationship& r);
+  [[nodiscard]] const std::pair<RelationshipEnd, RelationshipEnd>* end_preset(const Relationship& r);
+  void draw_sequence();
+  void draw_relationships();
+  void draw_attachments();
+  void draw_connectors();
+
+  [[nodiscard]] SvgScene assemble(const SceneFrame& frame);
+
+  const ResolvedView& view_;
+  const Geometry& geometry_;
+  const RenderOptions& options_;
+  MarkerDefs* sample_markers_;
+  const bool sample_;
+  // A legend's samples add the markers they draw with to this scene's.
+  MarkerDefs legend_markers_;
+
+  // Styling.
+  const SceneStyle style_;
+  const std::map<std::string, KindArt, std::less<>>& kinds_ = style_.kinds.art;
+  const std::map<std::string, Style, std::less<>>& kind_colours_ = style_.kinds.colours;
+  const Theme& t_ = style_.theme;
   // An element's style blocks over its kind's own look (a declared kind's style, or a built-in
   // kind's notation). The look is the same for every element written with that kind, so it is
   // worked out once per kind.
-  std::map<std::string, Style, std::less<>> kind_looks;
-  const KindBaseResolver bases = kind_bases(options.kinds);
-  const RuleIndex rule_index(view.styles, view.kinds, bases);
+  std::map<std::string, Style, std::less<>> kind_looks_;
+  const KindBaseResolver bases_;
+  const RuleIndex rule_index_;
   // The theme's rules, the lowest layer but for its predefined styles (below): under a declared
   // kind's look and the document's rules. An item with an inline style (an import's) is drawn as
   // draw.io draws it, without them.
-  const RuleIndex theme_index(t.rules, view.kinds, bases);
+  const RuleIndex theme_index_;
   // The theme's tag rules but `external`'s (its predefined styles, and its kind-and-tag rules)
   // take the tag step of the document's order: after the kind's look and the document's `*` and
   // kind blocks, before its tag blocks, in the theme's own order among themselves.
-  std::vector<StyleRule> tag_step_rules;
-  std::ranges::copy_if(t.rules, std::back_inserter(tag_step_rules),
-                       takes_tag_step);
-  const RuleIndex tag_step_index(tag_step_rules, view.kinds, bases);
-  std::set<std::string, std::less<>> step_tags;
-  // The tags whose rules give an element a text colour: that colour is for text on the style's
-  // fill, as every theme rule's is, so a label drawn on the canvas does not take it (kCanvasText).
-  std::set<std::string, std::less<>> theme_text_tags;
-  for (const StyleRule& r : tag_step_rules) {
-    step_tags.insert(*r.tag);
-    if (r.target == StyleTarget::Elements && r.style.find("fontColor")) theme_text_tags.insert(*r.tag);
+  const std::vector<StyleRule> tag_step_rules_;
+  const RuleIndex tag_step_index_;
+  // The tags those rules name, and those whose rules give an element a text colour: that colour
+  // is for text on the style's fill, as every theme rule's is, so a label drawn on the canvas does
+  // not take it (kCanvasText).
+  const StepTags step_tags_;
+  const bool document_sets_text_;
+
+  // What the nodes need from each other.
+  std::set<std::string, std::less<>> parents_;
+  // A library shape's base is looked up once per shape, not once per element drawn with it.
+  std::map<std::string, std::optional<std::string>, std::less<>> art_bases_;
+  // Each element's drawn base, worked out once for find_structure, measure_frame and
+  // mark_under_frames, which walk view.elements in order.
+  std::vector<std::string> drawn_bases_;
+  // The rows the layout placed in their tables (place_rows); a table with none is drawn as any
+  // container, and a row outside one as its text.
+  std::set<std::string_view, std::less<>> tables_;
+  // A table draws all its rows (parts of a composite row too) with one marks column, its widest.
+  std::unordered_map<std::string_view, double> columns_;
+  // A table's key area (its kind's keyArea): a line above its first row out of it, under the
+  // rows that state the fact (draw_in_notation put them first).
+  std::set<std::string_view, std::less<>> key_lines_;
+  // A port drawn as one has its name outside its owner, which may reach past everything else.
+  // Placed once while measuring the frame, and drawn with the nodes.
+  std::unordered_map<std::string_view, PortLabel> port_labels_;
+  // The flow round every loop's body, worked out on the first loop drawn.
+  std::optional<LoopFlows> flows_;
+  // Each container's children's boxes, gathered the first time a header asks for them.
+  std::optional<std::unordered_map<std::string_view, std::vector<Box>>> kid_boxes_;
+  // A UML interface drawn as a ball is a ball where the lines that provide it end and a socket
+  // where the lines that require it end, a ball in a socket when both do (UML 2.5.1, 10.4.4 and
+  // 11.2.4). Its lines are plain then. One drawn as a box of its members takes a provided line as
+  // a realization instead. Worked out once, before the nodes, which draw the balls and sockets,
+  // and only when the view has an interface (find_interfaces).
+  struct InterfaceLines {
+    std::vector<const Relationship*> provided, required;
+  };
+  std::unordered_map<std::string_view, InterfaceLines> interface_lines_;
+  // What an interface does to a line to it: the look it gives it, over its library kind's look
+  // and under its declared kinds' (line_rules), and the socket round a ball that the line ends on.
+  struct SocketEnd {
+    Point centre;
+    double r = 0;
+    std::string svg;  // the socket, drawn by the first line from its side
+  };
+  struct ToInterface {
+    std::span<const std::pair<std::string_view, std::string_view>> look;
+    std::optional<SocketEnd> socket;
+  };
+  // The looks an interface gives a line to it: plain to a ball or a socket, a realization to a box.
+  static constexpr std::array<std::pair<std::string_view, std::string_view>, 2> kPlainLine{
+      {{"dashed", "0"}, {"endArrow", "none"}}};
+  static constexpr std::array<std::pair<std::string_view, std::string_view>, 3> kRealization{
+      {{"dashed", "1"}, {"endArrow", "block"}, {"endFill", "0"}}};
+  std::unordered_map<std::string_view, ToInterface> to_interface_;
+  // Only a pin places a child where the layout left the header: without one there is nothing to
+  // gather.
+  std::optional<bool> pinned_;
+  // Whether each element goes into the back layer under a frame that encloses it.
+  std::vector<bool> under_frame_;
+  // A library kind's facts, asked for once a kind and only for its sets.
+  std::map<std::string, std::vector<FactSpec>, std::less<>> kind_facts_;
+  const std::vector<FactSpec> no_facts_;
+
+  // Layers. Note connectors get a layer of their own over `back`, so no filled container or frame
+  // hides them.
+  std::vector<std::string> connectors_, front_, edges_;
+  std::vector<BackItem> back_;
+  // Frames written in the DSL with a filled body, placed once every boxed back-layer item is in.
+  std::vector<BackItem> filled_frames_;
+  Markers markers_;
+
+  // Lines.
+  // A relationship's style blocks over its kind's look, which is the same for every relationship
+  // of that kind and so is worked out once per kind, as for elements.
+  std::map<std::string, Style, std::less<>> line_looks_;
+  // The elements by id, built on the first line that states facts: only those read their source.
+  std::unordered_map<std::string_view, const Element*> by_id_;
+  // What a library kind draws from a line's ends and facts, once per kind as well.
+  std::map<std::string, std::optional<LineNotation>, std::less<>> kind_notations_;
+  // The notation each relationship kind comes down to, and the ends a kind presets, worked out
+  // once per kind.
+  std::map<std::string, std::string, std::less<>> line_notations_;
+  std::map<std::string, std::optional<std::pair<RelationshipEnd, RelationshipEnd>>, std::less<>> end_presets_;
+};
+
+SceneBuilder::SceneBuilder(const ResolvedView& view, const Geometry& geometry, const RenderOptions& options,
+                           MarkerDefs* sample_markers)
+    : view_(view),
+      geometry_(geometry),
+      options_(options),
+      sample_markers_(sample_markers),
+      sample_(sample_markers != nullptr),
+      style_(scene_style(view, options)),
+      bases_(kind_bases(options.kinds)),
+      rule_index_(view.styles, view.kinds, bases_),
+      theme_index_(t_.rules, view.kinds, bases_),
+      tag_step_rules_(tag_step_rules_of(t_)),
+      tag_step_index_(tag_step_rules_, view.kinds, bases_),
+      step_tags_(step_tags_of(tag_step_rules_)),
+      document_sets_text_(std::ranges::any_of(
+          view.styles, [](const StyleRule& r) { return r.style.find("fontColor") != nullptr; })) {}
+
+// ── Styling ──
+
+// The library kind of an element, if it has one.
+const KindArt* SceneBuilder::kind_art(const Element& e) const {
+  auto it = kinds_.find(e.kind);
+  return it == kinds_.end() ? nullptr : &it->second;
+}
+
+// Only an item with a tag the theme's tag-step rules name reads them (an instance's tags hold
+// those of what it is an instance of too, views_c4); the others are styled by the document's
+// rules alone.
+const RuleIndex* SceneBuilder::between(std::span<const std::string> tags) const {
+  if (std::ranges::none_of(tags, [&](const std::string& g) { return step_tags_.all.contains(g); })) return nullptr;
+  return &tag_step_index_;
+}
+
+// An instance's tags hold those of what it is an instance of too (views_c4).
+bool SceneBuilder::theme_sets_text(const Element& e) const {
+  return std::ranges::any_of(e.tags, [&](const std::string& tag) { return step_tags_.text.contains(tag); });
+}
+
+Style SceneBuilder::rules_for(const Element& e) {
+  auto look = kind_looks_.find(e.written_kind());
+  if (look == kind_looks_.end())
+    look = kind_looks_.emplace(e.written_kind(), kind_style(view_.kinds, e, options_.kinds)).first;
+  // The look the element's facts add to its library kind's (a key attribute's underline), over
+  // the kind's and under the style blocks.
+  std::optional<Style> with_facts;
+  if (!e.facts.empty())
+    if (auto kind = kinds_.find(e.kind); kind != kinds_.end())
+      for (const auto& [fact, style] : kind->second.fact_styles)
+        if (fact_holds(e.facts, fact)) {
+          if (!with_facts) with_facts = look->second;
+          for (const auto& [k, v] : style) with_facts->set(k, v);
+        }
+  const Style& look_of_kind = with_facts ? *with_facts : look->second;
+  if (e.style) return rule_style(rule_index_, e, look_of_kind);
+  // The theme's other keys (a line width, dashes) lie under the kind's look; its colours are
+  // the element's palette (theme_paint), which a rule's colour overrides.
+  Style base = rule_style(theme_index_, e, Style{});
+  for (const char* key : {"fill", "stroke", "fontColor"}) base.erase(key);
+  if (auto own = kind_colours_.find(e.kind); own != kind_colours_.end())
+    for (const auto& [k, v] : own->second) base.set(k, v);
+  for (const auto& [k, v] : look_of_kind) base.set(k, v);
+  const RuleIndex* theme_tags = between(e.tags);
+  if (!theme_sets_text(e)) return rule_style(rule_index_, e, std::move(base), theme_tags);
+  // A label on the canvas takes the text colour the document gives the element without the
+  // theme's predefined styles (a `*` block's, a tag block's), or labelText.
+  std::string canvas;  // "" for labelText
+  if (document_sets_text_) {
+    const Style without = rule_style(rule_index_, e, base);
+    if (const std::string* c = without.find("fontColor")) canvas = *c;
+  } else if (const std::string* c = base.find("fontColor")) {
+    canvas = *c;
   }
-  // Only an item with such a tag reads them (an instance's tags hold those of what it is an
-  // instance of too, views_c4); the others are styled by the document's rules alone.
-  auto between = [&](std::span<const std::string> tags) -> const RuleIndex* {
-    if (std::ranges::none_of(tags, [&](const std::string& g) { return step_tags.contains(g); })) return nullptr;
-    return &tag_step_index;
-  };
-  const bool document_sets_text =
-      std::ranges::any_of(view.styles, [](const StyleRule& r) { return r.style.find("fontColor") != nullptr; });
-  // An instance's tags hold those of what it is an instance of too (views_c4).
-  auto theme_sets_text = [&](const Element& e) {
-    return std::ranges::any_of(e.tags, [&](const std::string& tag) { return theme_text_tags.contains(tag); });
-  };
-  auto rules_for = [&](const Element& e) {
-    auto look = kind_looks.find(e.written_kind());
-    if (look == kind_looks.end())
-      look = kind_looks.emplace(e.written_kind(), kind_style(view.kinds, e, options.kinds)).first;
-    // The look the element's facts add to its library kind's (a key attribute's underline), over
-    // the kind's and under the style blocks.
-    std::optional<Style> with_facts;
-    if (!e.facts.empty())
-      if (auto kind = kinds.find(e.kind); kind != kinds.end())
-        for (const auto& [fact, style] : kind->second.fact_styles)
-          if (fact_holds(e.facts, fact)) {
-            if (!with_facts) with_facts = look->second;
-            for (const auto& [k, v] : style) with_facts->set(k, v);
-          }
-    const Style& kind_look = with_facts ? *with_facts : look->second;
-    if (e.style) return rule_style(rule_index, e, kind_look);
-    // The theme's other keys (a line width, dashes) lie under the kind's look; its colours are
-    // the element's palette (theme_paint), which a rule's colour overrides.
-    Style base = rule_style(theme_index, e, Style{});
-    for (const char* key : {"fill", "stroke", "fontColor"}) base.erase(key);
-    if (auto own = kind_colours.find(e.kind); own != kind_colours.end())
-      for (const auto& [k, v] : own->second) base.set(k, v);
-    for (const auto& [k, v] : kind_look) base.set(k, v);
-    const RuleIndex* theme_tags = between(e.tags);
-    if (!theme_sets_text(e)) return rule_style(rule_index, e, std::move(base), theme_tags);
-    // A label on the canvas takes the text colour the document gives the element without the
-    // theme's predefined styles (a `*` block's, a tag block's), or labelText.
-    std::string canvas;  // "" for labelText
-    if (document_sets_text) {
-      const Style without = rule_style(rule_index, e, base);
-      if (const std::string* c = without.find("fontColor")) canvas = *c;
-    } else if (const std::string* c = base.find("fontColor")) {
-      canvas = *c;
-    }
-    Style out = rule_style(rule_index, e, std::move(base), theme_tags);
-    out.set(std::string(kCanvasText), std::move(canvas));
+  Style out = rule_style(rule_index_, e, std::move(base), theme_tags);
+  out.set(std::string(kCanvasText), std::move(canvas));
+  return out;
+}
+
+// The fill, line and text colour the theme's rules give an element.
+NodeStyle SceneBuilder::theme_paint(const Element& e) const {
+  const Style s = rule_style(theme_index_, e, Style{});
+  // A rule's value is escaped here; the fallback is `t_.base`, which attribute_safe escaped.
+  auto pick = [&](std::string_view key, const std::string& fallback) {
+    const std::string* v = s.find(key);
+    if (!v || v->empty()) return fallback;
+    std::string out = *v;
+    escape_in_place(out);
     return out;
   };
-  // The fill, line and text colour the theme's rules give an element.
-  auto theme_paint = [&](const Element& e) {
-    const Style s = rule_style(theme_index, e, Style{});
-    // A rule's value is escaped here; the fallback is `t.base`, which attribute_safe escaped.
-    auto pick = [&](std::string_view key, const std::string& fallback) {
-      const std::string* v = s.find(key);
-      if (!v || v->empty()) return fallback;
-      std::string out = *v;
-      escape_in_place(out);
-      return out;
-    };
-    return NodeStyle{pick("fill", t.base.fill), pick("stroke", t.base.stroke), pick("fontColor", t.base.text)};
-  };
-  // A uml kind's own stereotype, from its library («dataType»).
-  auto kind_stereotype = [&](const Element& e) -> const std::optional<std::string>& {
-    auto it = kinds.find(e.kind);
-    return it != kinds.end() ? it->second.stereotype : kNoStereotype;
-  };
-  // A library kind's look (a pin's label below it), as measure reads it.
-  auto kind_look = [&](const Element& e) -> const Style& {
-    auto it = kinds.find(e.kind);
-    return it != kinds.end() ? it->second.style : no_rules();
-  };
-  auto stereotype = [&](const Element& e) -> std::optional<std::string> {
-    if (const std::string& n = notation(e); is_uml(n)) return uml_keyword_line(e, n, kind_stereotype(e));
-    if (auto own = tech_line(e)) return own;
-    if (kC4Kinds.count(e.kind)) return "[" + e.kind + "]";
-    auto it = kinds.find(e.kind);
-    if (it != kinds.end() && it->second.stereotype) return "[" + *it->second.stereotype + "]";
-    if (it != kinds.end() && it->second.base && kC4Kinds.count(*it->second.base)) return "[" + *it->second.base + "]";
-    return std::nullopt;
-  };
-  const double pad = options.padding;
-  // Pinned nodes can sit at negative coordinates, so the frame is the union of everything drawn.
-  std::vector<Box> boxes{{0, 0, geometry.width, geometry.height}};
-  for (const auto& id : geometry.nodes.keys()) {
-    const double* turn = geometry.rotations.find(id);
-    boxes.push_back(turn ? rotated_bounds(*geometry.nodes.find(id), *turn) : *geometry.nodes.find(id));
-  }
-  std::set<std::string, std::less<>> parents;
-  for (const auto& e : view.elements)
-    if (e.parent && !view.is_port(e.id)) parents.insert(*e.parent);
-  // The base shape an element is drawn as, as the node loop below works it out: its library
-  // kind's shape when it has none, a library shape by the base it is drawn on.
-  // A library shape's base is looked up once per shape, not once per element drawn with it.
-  std::map<std::string, std::optional<std::string>, std::less<>> art_bases;
-  auto drawn_base = [&](const Element& e) {
-    auto kind = kinds.find(e.kind);
-    const auto& shape = !e.shape && kind != kinds.end() ? kind->second.shape : e.shape;
-    if (shape && shape->find(':') != std::string::npos && options.shapes) {
-      auto it = art_bases.find(*shape);
-      if (it == art_bases.end()) {
-        auto art = options.shapes(*shape);
-        it = art_bases.emplace(*shape, art ? art->base : std::nullopt).first;
-      }
-      if (it->second) return base_shape(it->second, e.kind);
+  return NodeStyle{pick("fill", t_.base.fill), pick("stroke", t_.base.stroke), pick("fontColor", t_.base.text)};
+}
+
+// A uml kind's own stereotype, from its library («dataType»).
+const std::optional<std::string>& SceneBuilder::kind_stereotype(const Element& e) const {
+  auto it = kinds_.find(e.kind);
+  return it != kinds_.end() ? it->second.stereotype : kNoStereotype;
+}
+
+// A library kind's look (a pin's label below it), as measure reads it.
+const Style& SceneBuilder::kind_look(const Element& e) const {
+  auto it = kinds_.find(e.kind);
+  return it != kinds_.end() ? it->second.style : no_rules();
+}
+
+std::optional<std::string> SceneBuilder::stereotype(const Element& e) const {
+  if (const std::string& n = notation(e); is_uml(n)) return uml_keyword_line(e, n, kind_stereotype(e));
+  if (auto own = tech_line(e)) return own;
+  if (kC4Kinds.count(e.kind)) return "[" + e.kind + "]";
+  auto it = kinds_.find(e.kind);
+  if (it != kinds_.end() && it->second.stereotype) return "[" + *it->second.stereotype + "]";
+  if (it != kinds_.end() && it->second.base && kC4Kinds.count(*it->second.base)) return "[" + *it->second.base + "]";
+  return std::nullopt;
+}
+
+// The base shape an element is drawn as, as draw_nodes works it out: its library kind's shape when
+// it has none, a library shape by the base it is drawn on.
+std::string SceneBuilder::drawn_base(const Element& e) {
+  auto kind = kinds_.find(e.kind);
+  const auto& shape = !e.shape && kind != kinds_.end() ? kind->second.shape : e.shape;
+  if (shape && shape->find(':') != std::string::npos && options_.shapes) {
+    auto it = art_bases_.find(*shape);
+    if (it == art_bases_.end()) {
+      auto art = options_.shapes(*shape);
+      it = art_bases_.emplace(*shape, art ? art->base : std::nullopt).first;
     }
-    return base_shape(shape, e.kind);
-  };
-  // Each element's, worked out once for the loops below, which walk view.elements in order.
-  std::vector<std::string> drawn_bases;
-  drawn_bases.reserve(view.elements.size());
-  for (const auto& e : view.elements) drawn_bases.push_back(drawn_base(e));
+    if (it->second) return base_shape(it->second, e.kind);
+  }
+  return base_shape(shape, e.kind);
+}
+
+// ── What the nodes need from each other ──
+
+void SceneBuilder::find_structure() {
+  for (const auto& e : view_.elements)
+    if (e.parent && !view_.is_port(e.id)) parents_.insert(*e.parent);
+  drawn_bases_.reserve(view_.elements.size());
+  for (const auto& e : view_.elements) drawn_bases_.push_back(drawn_base(e));
   // A group the view draws round its members (`in`) is drawn as a container is; a category set
   // and an arc hold lines, and an element in one leaves it as it is (the check warns).
   {
     std::set<std::string_view, std::less<>> held;  // ids something is `in`, each looked at once
-    for (const auto& e : view.elements)
-      if (!view.is_port(e.id))
+    for (const auto& e : view_.elements)
+      if (!view_.is_port(e.id))
         for (const auto& g : e.member_of)
-          if (!view.is_port(g) && geometry.nodes.contains(g)) held.insert(g);
-    for (std::size_t i = 0; i < view.elements.size(); ++i)
-      if (const auto& e = view.elements[i]; held.count(e.id) && !parents.count(e.id))
-        if (const std::string& base = drawn_bases[i]; base != "category" && base != "arc") parents.insert(e.id);
+          if (!view_.is_port(g) && geometry_.nodes.contains(g)) held.insert(g);
+    for (std::size_t i = 0; i < view_.elements.size(); ++i)
+      if (const auto& e = view_.elements[i]; held.count(e.id) && !parents_.count(e.id))
+        if (const std::string& base = drawn_bases_[i]; base != "category" && base != "arc") parents_.insert(e.id);
   }
-  // The rows the layout placed in their tables (place_rows); a table with none is drawn as any
-  // container, and a row outside one as its text.
-  std::set<std::string_view, std::less<>> tables;
-  for (const auto& [row, table] : geometry.row_tables) tables.insert(table);
-  // A table draws all its rows (parts of a composite row too) with one marks column, its widest.
-  std::unordered_map<std::string_view, double> columns;
-  for (const auto& e : view.elements)
-    if (auto table = geometry.row_tables.find(e.id); table != geometry.row_tables.end()) {
-      double& column = columns[table->second];
-      column = std::max(column, mark_column(row_marks(e, kind_art(e)), kind_art(e), t.small_font_size));
+  for (const auto& [row, table] : geometry_.row_tables) tables_.insert(table);
+  for (const auto& e : view_.elements)
+    if (auto table = geometry_.row_tables.find(e.id); table != geometry_.row_tables.end()) {
+      double& column = columns_[table->second];
+      column = std::max(column, mark_column(row_marks(e, kind_art(e)), kind_art(e), t_.small_font_size));
     }
-  // A table's key area (its kind's keyArea): a line above its first row out of it, under the
-  // rows that state the fact (draw_in_notation put them first).
-  std::set<std::string_view, std::less<>> key_lines;
-  if (!tables.empty()) {
+  if (!tables_.empty()) {
     std::set<std::string_view, std::less<>> keyed;  // tables whose key area has a row so far
     std::unordered_map<std::string_view, const Element*> tables_by_id;
-    for (const auto& e : view.elements)
-      if (tables.count(e.id)) tables_by_id.emplace(e.id, &e);
+    for (const auto& e : view_.elements)
+      if (tables_.count(e.id)) tables_by_id.emplace(e.id, &e);
     auto by_id = [&](std::string_view id) -> const Element* {
       auto it = tables_by_id.find(id);
       return it == tables_by_id.end() ? nullptr : it->second;
     };
-    for (const auto& e : view.elements) {
-      auto table = geometry.row_tables.find(e.id);
-      if (table == geometry.row_tables.end() || !e.parent || *e.parent != table->second) continue;
+    for (const auto& e : view_.elements) {
+      auto table = geometry_.row_tables.find(e.id);
+      if (table == geometry_.row_tables.end() || !e.parent || *e.parent != table->second) continue;
       const Element* owner = by_id(table->second);
       const KindArt* kind = owner ? kind_art(*owner) : nullptr;
       if (!kind || !kind->key_area) continue;
       if (fact_holds(e.facts, *kind->key_area)) keyed.insert(table->second);
-      else if (keyed.erase(table->second)) key_lines.insert(e.id);
+      else if (keyed.erase(table->second)) key_lines_.insert(e.id);
     }
   }
-  auto row_svg = [&](const Element& e, const Box& b, const Style& rules, const NodeStyle& palette) {
-    const KindArt* kind = kind_art(e);
-    auto table = geometry.row_tables.find(e.id);
-    const double column = table != geometry.row_tables.end() ? columns[table->second]
-                                                             : mark_column(row_marks(e, kind), kind, t.small_font_size);
-    std::string out = table_row(e, kind, column, b, t, rules, palette);
-    if (key_lines.count(e.id))
-      if (const Box* box = geometry.nodes.find(table->second)) {
-        const Paint p = element_paint(e, t, rules, &palette);
-        out += "<path d=\"M" + num(box->x) + "," + num(b.y) + " H" + num(box->x + box->width) + "\" fill=\"none\" stroke=\"" +
-               p.stroke + "\" stroke-width=\"1\"/>";
-      }
-    return out;
-  };
+}
+
+std::string SceneBuilder::row_svg(const Element& e, const Box& b, const Style& rules, const NodeStyle& palette) {
+  const KindArt* kind = kind_art(e);
+  auto table = geometry_.row_tables.find(e.id);
+  const double column = table != geometry_.row_tables.end()
+                            ? columns_[table->second]
+                            : mark_column(row_marks(e, kind), kind, t_.small_font_size);
+  std::string out = table_row(e, kind, column, b, t_, rules, palette);
+  if (key_lines_.count(e.id))
+    if (const Box* box = geometry_.nodes.find(table->second)) {
+      const Paint p = element_paint(e, t_, rules, &palette);
+      out += "<path d=\"M" + num(box->x) + "," + num(b.y) + " H" + num(box->x + box->width) +
+             "\" fill=\"none\" stroke=\"" + p.stroke + "\" stroke-width=\"1\"/>";
+    }
+  return out;
+}
+
+std::span<const Box> SceneBuilder::kids_of(std::string_view id) {
+  if (!pinned_)
+    pinned_ = std::ranges::any_of(view_.view.hints,
+                                  [](const LayoutHint& h) { return std::holds_alternative<PinAtHint>(h); });
+  if (!*pinned_) return {};
+  if (!kid_boxes_) {
+    kid_boxes_.emplace();
+    kid_boxes_->reserve(parents_.size());
+    for (const auto& kid : view_.elements)
+      if (kid.parent && !view_.is_port(kid.id))
+        if (const Box* k = geometry_.nodes.find(kid.id)) (*kid_boxes_)[*kid.parent].push_back(*k);
+  }
+  auto it = kid_boxes_->find(id);
+  return it == kid_boxes_->end() ? std::span<const Box>{} : std::span<const Box>{it->second};
+}
+
+const LoopFlows& SceneBuilder::loop_flows() {
+  if (!flows_) flows_.emplace(view_);
+  return *flows_;
+}
+
+// Frames go behind the nodes, so a node drawn before a frame and round it (a draw.io rectangle
+// with a umlFrame stacked on it) would hide it from the front layer. Such a node goes into the
+// back layer instead, in its place there, under the frame: draw.io's stacking for an import,
+// and the same for a pinned frame written in the DSL. A frame is told by its drawn base, so one
+// that a library kind draws as its own art is not one here.
+void SceneBuilder::mark_under_frames() {
+  under_frame_.assign(view_.elements.size(), false);
+  if (std::ranges::find(drawn_bases_, "frame") == drawn_bases_.end()) return;
+  std::vector<Box> later_frames;  // the frames after the element looked at, walking back
+  for (std::size_t i = view_.elements.size(); i-- > 0;) {
+    const auto& e = view_.elements[i];
+    const Box* b = geometry_.nodes.find(e.id);
+    if (!b) continue;
+    if (drawn_bases_[i] == "frame") {
+      if (const double* turn = geometry_.rotations.find(e.id)) later_frames.push_back(b->rotated(*turn));
+      else later_frames.push_back(*b);
+      continue;
+    }
+    // A set and an arc are drawn as lines round what they hold, a turned node is left as it is.
+    if (later_frames.empty() || drawn_bases_[i] == "category" || drawn_bases_[i] == "arc" || parents_.count(e.id) ||
+        view_.is_port(e.id) || geometry_.row_tables.count(e.id) || geometry_.rotations.find(e.id))
+      continue;
+    under_frame_[i] = std::ranges::any_of(later_frames, [&](const Box& f) { return f.within(*b); });
+  }
+}
+
+// ── Frame ──
+
+// Pinned nodes can sit at negative coordinates, so the frame is the union of everything drawn.
+SceneFrame SceneBuilder::measure_frame() {
+  std::vector<Box> boxes{{0, 0, geometry_.width, geometry_.height}};
+  for (const auto& id : geometry_.nodes.keys()) {
+    const double* turn = geometry_.rotations.find(id);
+    boxes.push_back(turn ? geometry_.nodes.find(id)->rotated(*turn) : *geometry_.nodes.find(id));
+  }
   // A container frame's tab can reach past its box, and a category set's name is beside its box.
-  for (std::size_t i = 0; i < view.elements.size(); ++i) {
-    const auto& e = view.elements[i];
-    const std::string& base = drawn_bases[i];
-    // Its name as the node loop below draws it: none when its kind hides one not written.
+  for (std::size_t i = 0; i < view_.elements.size(); ++i) {
+    const auto& e = view_.elements[i];
+    const std::string& base = drawn_bases_[i];
+    // Its name as draw_nodes draws it: none when its kind hides one not written.
     const KindArt* drawn_kind = base == "category" ? kind_art(e) : nullptr;
     // One with children is drawn as their container, its name inside.
-    if (!e.name.empty() && base == "category" && !parents.count(e.id) &&
+    if (!e.name.empty() && base == "category" && !parents_.count(e.id) &&
         (e.shape || !drawn_kind || shows_name(e, drawn_kind)))
-      if (const Box* b = geometry.nodes.find(e.id))
-        boxes.push_back({b->x + b->width + kCategoryNameGap, b->y,
-                         text_width(e.name, t.small_font_size) + 2, b->height});
-    if (!parents.count(e.id)) continue;
-    auto kind = kinds.find(e.kind);
-    if (base_shape(!e.shape && kind != kinds.end() ? kind->second.shape : e.shape, e.kind) != "frame") continue;
-    if (const Box* frame = geometry.nodes.find(e.id)) {
-      const Paint p = element_paint(e, t, rules_for(e));
+      if (const Box* b = geometry_.nodes.find(e.id))
+        boxes.push_back({b->x + b->width + kCategoryNameGap, b->y, text_width(e.name, t_.small_font_size) + 2, b->height});
+    if (!parents_.count(e.id)) continue;
+    auto kind = kinds_.find(e.kind);
+    if (base_shape(!e.shape && kind != kinds_.end() ? kind->second.shape : e.shape, e.kind) != "frame") continue;
+    if (const Box* frame = geometry_.nodes.find(e.id)) {
+      const Paint p = element_paint(e, t_, rules_for(e));
       boxes.push_back(frame_container_tab(*frame, frame_container_name(e), p.font_size, label_face(p), p.shape));
     }
   }
-  for (const auto& r : geometry.edges) {
+  for (const auto& r : geometry_.edges) {
     for (const auto& p : r.points) boxes.push_back({p.x, p.y, 0, 0});
     if (r.label) boxes.push_back(*r.label);
   }
-  // A port drawn as one has its name outside its owner, which may reach past everything else.
-  // Placed once here, and drawn below.
-  std::unordered_map<std::string_view, PortLabel> port_labels;
-  const auto turns = view.ports.empty() ? std::unordered_map<std::string_view, Point>{} : port_turns(view, geometry);
-  for (const auto& e : view.elements) {
-    if (!e.parent || !view.is_port(e.id)) continue;
-    const Box* port = geometry.nodes.find(e.id);
-    const Box* owner = geometry.nodes.find(*e.parent);
+  const auto turns = view_.ports.empty() ? std::unordered_map<std::string_view, Point>{} : port_turns(view_, geometry_);
+  for (const auto& e : view_.elements) {
+    if (!e.parent || !view_.is_port(e.id)) continue;
+    const Box* port = geometry_.nodes.find(e.id);
+    const Box* owner = geometry_.nodes.find(*e.parent);
     if (!port || !owner) continue;
-    auto art = art_of(e, options.shapes);
+    auto art = art_of(e, options_.shapes);
     if ((art && art->body && !art->body->empty()) || base_shape(art && art->base ? art->base : e.shape, e.kind) != "port")
       continue;
     const auto turn = turns.find(e.id);
-    PortLabel label = place_port_label(e, *port, *owner, element_paint(e, t, rules_for(e)),
+    PortLabel label = place_port_label(e, *port, *owner, element_paint(e, t_, rules_for(e)),
                                        turn == turns.end() ? std::nullopt : std::optional<Point>(turn->second));
     boxes.push_back(label.ink);
-    port_labels.emplace(e.id, std::move(label));
+    port_labels_.emplace(e.id, std::move(label));
   }
-  const auto& seq = geometry.sequence;
-  if (seq) {
+  if (const auto& seq = geometry_.sequence) {
     for (const auto& f : seq->frames) boxes.push_back(f.box);
     for (const auto& n : seq->notes) boxes.push_back(n.first);
     for (const auto& r : seq->refs) boxes.push_back(r.first);
@@ -4782,13 +4439,13 @@ SvgScene draw_scene(const ResolvedView& view, const Geometry& geometry, const Re
       for (const auto& p : m.points) boxes.push_back({p.x, p.y, 0, 0});
       if (m.label) boxes.push_back(*m.label);
     }
-    boxes.push_back({seq->left, 0, seq->right - seq->left, geometry.height});
+    boxes.push_back({seq->left, 0, seq->right - seq->left, geometry_.height});
   }
-  for (const auto& d : geometry.decorations) {
+  for (const auto& d : geometry_.decorations) {
     boxes.push_back(d.box);
     for (const auto& p : d.connector) boxes.push_back({p.x, p.y, 0, 0});
   }
-  for (const auto& line : geometry.attachments)
+  for (const auto& line : geometry_.attachments)
     for (const auto& p : line) boxes.push_back({p.x, p.y, 0, 0});
   constexpr double inf = std::numeric_limits<double>::infinity();
   double min_x = inf, min_y = inf, max_x = -inf, max_y = -inf;
@@ -4798,502 +4455,572 @@ SvgScene draw_scene(const ResolvedView& view, const Geometry& geometry, const Re
     max_x = std::max(max_x, b.x + b.width);
     max_y = std::max(max_y, b.y + b.height);
   }
+  const double pad = options_.padding;
   min_x -= pad;
   min_y -= pad;
-  double width = max_x + pad - min_x;
-  double height = max_y + pad - min_y;
-  // Note connectors get a layer of their own over `back`, so no filled container or frame hides them.
-  std::vector<std::string> connectors, front, edges;
-  struct BackItem {
-    std::string svg;
-    std::optional<Box> box;
-  };
-  std::vector<BackItem> back;
-  auto add_back = [&](std::string svg, std::optional<Box> b = std::nullopt) { back.push_back({std::move(svg), b}); };
-  // The flow round every loop's body, worked out on the first loop drawn.
-  std::optional<LoopFlows> flows;
-  auto loop_flows = [&]() -> const LoopFlows& {
-    if (!flows) flows.emplace(view);
-    return *flows;
-  };
-  // Each container's children's boxes, gathered the first time a header asks for them.
-  std::optional<std::unordered_map<std::string_view, std::vector<Box>>> kid_boxes;
-  // Only a pin places a child where the layout left the header: without one there is nothing to
-  // gather.
-  std::optional<bool> pinned;
-  auto kids_of = [&](std::string_view id) -> std::span<const Box> {
-    if (!pinned)
-      pinned = std::ranges::any_of(view.view.hints,
-                                   [](const LayoutHint& h) { return std::holds_alternative<PinAtHint>(h); });
-    if (!*pinned) return {};
-    if (!kid_boxes) {
-      kid_boxes.emplace();
-      kid_boxes->reserve(parents.size());
-      for (const auto& kid : view.elements)
-        if (kid.parent && !view.is_port(kid.id))
-          if (const Box* k = geometry.nodes.find(kid.id)) (*kid_boxes)[*kid.parent].push_back(*k);
-    }
-    auto it = kid_boxes->find(id);
-    return it == kid_boxes->end() ? std::span<const Box>{} : std::span<const Box>{it->second};
-  };
-  // Frames written in the DSL with a filled body, placed once every boxed back-layer item is in.
-  std::vector<BackItem> filled_frames;
-  auto push_frame = [&](const Element& e, const Box& b, const Paint& p, std::string svg) {
-    if (e.style || p.shape.body_fill.empty())
-      add_back(std::move(svg), b);  // a styled (imported) frame keeps its place, as draw.io stacks it
-    else
-      filled_frames.push_back({std::move(svg), b});
-  };
-  // A filled frame goes just after the last back-layer item that encloses it, and the items it
-  // encloses that were before that move to just after it, in their order: its body hides nothing
-  // it holds and nothing around it hides the frame. Every other item keeps its place.
-  auto place_filled_frames = [&] {
-    for (auto& frame : filled_frames) {
-      const Box& b = *frame.box;
-      std::size_t after = 0;  // one past the last encloser
-      for (std::size_t i = 0; i < back.size(); ++i)
-        if (back[i].box && within(b, *back[i].box)) after = i + 1;
-      const auto at = back.begin() + static_cast<std::ptrdiff_t>(after);
-      // Before `at`: the others, then what the frame encloses, which then follows the frame.
-      // An item with exactly the frame's box counts as enclosing it, so it stays under the frame.
-      const auto held = std::stable_partition(back.begin(), at, [&](const BackItem& item) {
-        return !(item.box && within(*item.box, b) && !within(b, *item.box));
-      });
-      back.insert(held, std::move(frame));
-    }
-  };
-  const auto& decorations = view.view.decorations;
-  // Boxes sit behind the nodes, note connectors over that back layer; notes and text in front.
-  for (const auto& g : geometry.decorations) {
+  return {min_x, min_y, max_x + pad - min_x, max_y + pad - min_y};
+}
+
+// ── Layers ──
+
+// A node's drawing, in the front layer unless it goes under a frame.
+void SceneBuilder::add_node(std::size_t i, std::string svg, const Box& b) {
+  if (under_frame_[i]) add_back(std::move(svg), b);
+  else front_.push_back(std::move(svg));
+}
+
+void SceneBuilder::push_frame(const Element& e, const Box& b, const Paint& p, std::string svg) {
+  if (e.style || p.shape.body_fill.empty())
+    add_back(std::move(svg), b);  // a styled (imported) frame keeps its place, as draw.io stacks it
+  else
+    filled_frames_.push_back({std::move(svg), b});
+}
+
+// A filled frame goes just after the last back-layer item that encloses it, and the items it
+// encloses that were before that move to just after it, in their order: its body hides nothing
+// it holds and nothing around it hides the frame. Every other item keeps its place.
+void SceneBuilder::place_filled_frames() {
+  for (auto& frame : filled_frames_) {
+    const Box& b = *frame.box;
+    std::size_t after = 0;  // one past the last encloser
+    for (std::size_t i = 0; i < back_.size(); ++i)
+      if (back_[i].box && b.within(*back_[i].box)) after = i + 1;
+    const auto at = back_.begin() + static_cast<std::ptrdiff_t>(after);
+    // Before `at`: the others, then what the frame encloses, which then follows the frame.
+    // An item with exactly the frame's box counts as enclosing it, so it stays under the frame.
+    const auto held = std::stable_partition(back_.begin(), at, [&](const BackItem& item) {
+      return !(item.box && item.box->within(b) && !b.within(*item.box));
+    });
+    back_.insert(held, std::move(frame));
+  }
+}
+
+// ── Nodes ──
+
+// Boxes sit behind the nodes, note connectors over that back layer; notes and text in front.
+void SceneBuilder::draw_back_decorations() {
+  const auto& decorations = view_.view.decorations;
+  for (const auto& g : geometry_.decorations) {
     if (g.index >= decorations.size()) continue;
     const Decoration& d = decorations[g.index];
     if (d.kind == DecorationKind::Box)
-      add_back("<g " + (sample ? "class=\"dd-sample\"" : decoration_attrs(d, g.index)) + ">" +
-                   decoration_svg(d, g, t) + "</g>",
+      add_back("<g " + (sample_ ? "class=\"dd-sample\"" : decoration_attrs(d, g.index)) + ">" +
+                   decoration_svg(d, g, t_) + "</g>",
                g.box);
     else if (g.connector.size() >= 2)
-      connectors.push_back("<path class=\"dd-note-connector\" d=\"" + path_d(g.connector) + "\" fill=\"none\" stroke=\"" +
-                           t.boundary + "\" stroke-width=\"1\" stroke-dasharray=\"4 3\"/>");
+      connectors_.push_back("<path class=\"dd-note-connector\" d=\"" + path_d(g.connector) +
+                            "\" fill=\"none\" stroke=\"" + t_.boundary + "\" stroke-width=\"1\" stroke-dasharray=\"4 3\"/>");
   }
-  for (const auto& group : view.groups) {
-    if (const Box* box = geometry.nodes.find(group_node_id(group.id)))
+}
+
+void SceneBuilder::draw_groups() {
+  for (const auto& group : view_.groups) {
+    if (const Box* box = geometry_.nodes.find(group_node_id(group.id)))
       add_back("<g class=\"dd-group\" data-id=\"" + escape_xml(group.id) + "\">" +
-                    boundary(group.name, std::nullopt, *box, t, "2 3") + "</g>",
-                *box);
+                   boundary(group.name, std::nullopt, *box, t_, "2 3") + "</g>",
+               *box);
   }
-  // A library kind's facts, asked for once a kind and only for its sets.
-  std::map<std::string, std::vector<FactSpec>, std::less<>> kind_facts;
-  const std::vector<FactSpec> no_facts;
-  // Frames go behind the nodes, so a node drawn before a frame and round it (a draw.io rectangle
-  // with a umlFrame stacked on it) would hide it from the front layer. Such a node goes into the
-  // back layer instead, in its place there, under the frame: draw.io's stacking for an import,
-  // and the same for a pinned frame written in the DSL. A frame is told by its drawn base, so one
-  // that a library kind draws as its own art is not one here.
-  std::vector<bool> under_frame(view.elements.size(), false);
-  if (std::ranges::find(drawn_bases, "frame") != drawn_bases.end()) {
-    std::vector<Box> later_frames;  // the frames after the element looked at, walking back
-    for (std::size_t i = view.elements.size(); i-- > 0;) {
-      const auto& e = view.elements[i];
-      const Box* b = geometry.nodes.find(e.id);
-      if (!b) continue;
-      if (drawn_bases[i] == "frame") {
-        if (const double* turn = geometry.rotations.find(e.id)) later_frames.push_back(rotated_bounds(*b, *turn));
-        else later_frames.push_back(*b);
-        continue;
-      }
-      // A set and an arc are drawn as lines round what they hold, a turned node is left as it is.
-      if (later_frames.empty() || drawn_bases[i] == "category" || drawn_bases[i] == "arc" || parents.count(e.id) ||
-          view.is_port(e.id) || geometry.row_tables.count(e.id) || geometry.rotations.find(e.id))
-        continue;
-      under_frame[i] = std::ranges::any_of(later_frames, [&](const Box& f) { return within(f, *b); });
-    }
-  }
-  // A node's drawing, in the front layer unless it goes under a frame.
-  auto add_node = [&](std::size_t i, std::string svg, const Box& b) {
-    if (under_frame[i]) add_back(std::move(svg), b);
-    else front.push_back(std::move(svg));
-  };
-  for (std::size_t index = 0; index < view.elements.size(); ++index) {
-    const Element& declared = view.elements[index];
-    const Box* box = geometry.nodes.find(declared.id);
+}
+
+void SceneBuilder::draw_nodes() {
+  for (std::size_t index = 0; index < view_.elements.size(); ++index) {
+    const Element& declared = view_.elements[index];
+    const Box* box = geometry_.nodes.find(declared.id);
     if (!box) continue;
     Element element = declared;
     const KindArt* library = nullptr;
-    if (auto kind = kinds.find(element.kind); kind != kinds.end()) {
+    if (auto kind = kinds_.find(element.kind); kind != kinds_.end()) {
       library = &kind->second;
       if (kind->second.shape && !element.shape) element.shape = kind->second.shape;
       if (!declared.shape && !shows_name(element, &kind->second)) element.name.clear();
     }
-    if (!sample) name_as_notation(element, library);  // a legend's sample has no name or type of its own
+    if (!sample_) name_as_notation(element, library);  // a legend's sample has no name or type of its own
     const Style rules = rules_for(element);
     const NodeStyle palette = theme_paint(element);
-    std::string attrs = sample ? "class=\"dd-sample\"" : "class=\"dd-node\" data-id=\"" + escape_xml(element.id) + "\"";
+    std::string attrs = sample_ ? "class=\"dd-sample\"" : "class=\"dd-node\" data-id=\"" + escape_xml(element.id) + "\"";
     // A turned node turns with its label, about the middle of its box.
-    if (const double* turn = geometry.rotations.find(element.id); turn && !parents.count(element.id))
+    if (const double* turn = geometry_.rotations.find(element.id); turn && !parents_.count(element.id))
       attrs += " transform=\"rotate(" + num(*turn) + " " + num(box->x + box->width / 2) + " " +
                num(box->y + box->height / 2) + ")\"";
-    if (parents.count(element.id)) {
-      // Styled containers (imported drawings), frames, lifelines and swimlanes (a pool or a lane)
-      // keep their look; other model containers get a boundary.
-      const std::string base = base_shape(element.shape, element.kind);
-      if (base == "table" && tables.count(element.id)) {
-        add_back("<g " + attrs + ">" + table_box(element, *box, t, rules, palette) + "</g>", *box);
-        continue;
-      }
-      if (geometry.row_tables.count(element.id)) {
-        front.push_back("<g " + attrs + ">" + row_svg(element, *box, rules, palette) + "</g>");
-        continue;
-      }
-      if (base == "frame") {
-        const Paint p = element_paint(element, t, rules, &palette);
-        push_frame(element, *box, p, "<g " + attrs + ">" + frame_node(element, *box, p, t, true) + "</g>");
-      } else if (base == "looplimit") {
-        const Paint p = element_paint(element, t, rules, &palette);
-        add_back("<g " + attrs + ">" + loop_container(element, *box, loop_flows().body(element.id, geometry), p, t) +
-                     "</g>",
-                 *box);
-      } else if (element.style || base == "lifeline" || base == "swimlane") {
-        std::optional<bool> side_header;
-        if (auto lane = geometry.lanes.find(element.id); lane != geometry.lanes.end()) side_header = lane->second;
-        add_back("<g " + attrs + ">" +
-                     styled_container(element, *box, t, rules, palette, side_header, [&] { return kids_of(element.id); }) +
-                     (library ? bpmn_extras(declared, library->notation, *box, view, t) : std::string()) + "</g>",
-                 *box);
-      } else if (const std::string& n = notation(element); uml_container(n)) {
-        add_back("<g " + attrs + ">" +
-                     uml_container_node(element, n, base, *box, t, rules, palette,
-                                        uml_keyword_line(element, n, kind_stereotype(element))) +
-                     "</g>",
-                 *box);
-      } else if ((base == "octagon" || base == "folder") && kind_gives_shape(view, declared, library)) {
-        // A kind drawn as one of these outlines keeps it round its children, with its name at the
-        // top (a CMMN stage's cut corners) or in its tab (a CMMN case plan model's), whether a
-        // library's kind or a document's. A shape a style block or the element itself gives draws
-        // the boundary, as any other shape does on a container.
-        add_back("<g " + attrs + ">" +
-                     styled_container(element, *box, t, rules, palette, std::nullopt, [&] { return kids_of(element.id); }) +
-                     "</g>",
-                 *box);
-      } else {
-        // A kind with a drawing of its own draws it in the frame's corner (AWS's groups and a
-        // service with children, a Google Cloud product with children), unless its label goes
-        // inside the drawing or a style block gives the element a shape (resolve_view copies a
-        // style block's shape onto the element).
-        std::optional<ShapeArt> icon;
-        if (!declared.shape && library && library->drawing && !library->drawing->label_inside)
-          icon = draw_kind(*library->drawing, facts_of(declared), rules);
-        add_back("<g " + attrs + ">" +
-                     boundary(element.name, stereotype(element), *box, t, "6 4", rules, [&] { return kids_of(element.id); },
-                              icon ? &*icon : nullptr) +
-                     (library ? c4_extras(declared, library->notation, *box, t) : std::string()) + "</g>",
-                  *box);
-      }
-      continue;
-    }
-    // A row in its table is one line of it, whatever compartments its kind declares.
-    if (geometry.row_tables.count(element.id)) {
-      front.push_back("<g " + attrs + ">" + row_svg(element, *box, rules, palette) + "</g>");
-      continue;
-    }
-    if (const KindArt* kind = kind_art(element); draws_compartments(element, kind)) {
-      add_node(index, "<g " + attrs + ">" +
-                      class_box(element, kind, *box, t, rules, palette, notation_of(element, kind),
-                                kind_stereotype(element)) +
-                      "</g>", *box);
-      continue;
-    }
-    // A kind with a drawing of its own is drawn from it, by the element's facts and style: the
-    // rules', and its own on the declaration (a draw.io item keeps its look there), which wins.
-    std::optional<ShapeArt> art;
-    if (!declared.shape && library && library->drawing) {
-      if (element.style && !element.style->empty()) {
-        Style looks = rules;
-        for (const auto& [k, v] : *element.style) looks.set(k, v);
-        art = draw_kind(*library->drawing, facts_of(declared), looks);
-      } else {
-        art = draw_kind(*library->drawing, facts_of(declared), rules);
-      }
-    } else {
-      art = art_of(element, options.shapes);
-    }
-    if (art && art->body && !art->body->empty()) {
-      add_node(index, "<g " + attrs + ">" + library_node(element, *box, *art, t, rules, palette) +
-                      (library ? bpmn_extras(declared, library->notation, *box, view, t) : std::string()) + "</g>",
-               *box);
-      continue;
-    }
-    Paint p = element_paint(element, t, rules, &palette);
-    std::string shape = base_shape(art && art->base ? art->base : element.shape, element.kind);
-    // Whether a person is a stick figure changes its size, so it is decided as layout measured it:
-    // by the element's own style and its kind's look, not by style blocks, which measure cannot see.
-    if (shape == "person" && !label_placement(element, shape, kind_look(element)).outside()) {
-      add_node(index, "<g " + attrs + ">" + person_node(element, *box, p, t) + "</g>", *box);
-      continue;
-    }
-    if (shape == "frame") {
-      // A frame encloses other nodes, so it goes behind them and the edges.
-      push_frame(element, *box, p, "<g " + attrs + ">" + frame_node(element, *box, p, t, false) + "</g>");
-      continue;
-    }
-    if (auto label = port_labels.find(element.id); label != port_labels.end()) {
-      front.push_back("<g " + attrs + ">" + shape_svg(shape, *box, paint_attrs(p), p.rounded, p.shape) +
-                      port_label(label->second, p, t) + "</g>");
-      continue;
-    }
-    if (shape == "row") {
-      add_node(index, "<g " + attrs + ">" + row_svg(element, *box, rules, palette) + "</g>", *box);
-      continue;
-    }
-    if (shape == "category") {
-      const std::vector<FactSpec>* specs = &no_facts;
-      if (options.kind_facts && element.kind.find(':') != std::string::npos) {
-        auto it = kind_facts.find(element.kind);
-        if (it == kind_facts.end()) it = kind_facts.emplace(element.kind, options.kind_facts(element.kind)).first;
-        specs = &it->second;
-      }
-      CategoryLook look = category_look(declared, *specs);
-      // A union's lines share their source, its subtype.
-      if (auto end = view.shared_ends.find(element.id); end != view.shared_ends.end()) look.is_union = !end->second.target;
-      if (const EdgeRoute* stem = geometry.stems.find(element.id))
-        edges.push_back(category_stem(element.id, stem->points, t, look));
-      front.push_back("<g " + attrs + ">" + category_node(element, *box, p, t, look) + "</g>");
-      continue;
-    }
-    if (shape == "arc") {
-      if (const ArcGeometry* arc = geometry.arcs.find(element.id))
-        front.push_back("<g " + attrs + ">" + arc_node(*arc, p) + "</g>");
-      continue;
-    }
-    if (shape == "swimlane") {
-      // An empty swimlane (a lane or a column with nothing in it yet) has its name in its header
-      // band, as one that holds some does, not in the middle of the box; its classifiers and
-      // description, which nothing covers, go in the body. When the box is too short for the name
-      // turned up a left-hand header (a style block's horizontal=0, which measure cannot see), the
-      // name goes in a header at the top instead. A draw.io swimlane (one with a `size`) keeps the
-      // header its drawing gives it: its box is the drawing's, not one measure chose.
-      Element lane = element;
-      lane.shape = shape;
-      std::optional<bool> side_header;
-      if (p.shape.sideways && !p.shape.size && box->height < text_width(element.name, p.font_size, label_face(p)) + 8)
-        side_header = false;
-      const bool sideways = p.shape.sideways && !side_header;
-      const double head = sideways ? std::min(p.shape.size.value_or(kSwimlaneSideHead), box->width)
-                                   : std::min(p.shape.size.value_or(26.0), box->height);
-      const Box body = sideways ? Box{box->x + head, box->y, box->width - head, box->height}
-                                : Box{box->x, box->y + head, box->width, box->height - head};
-      std::vector<Line> lines;
-      if (auto tech = tech_line(element)) lines.push_back({*tech, t.small_font_size, false});
-      append_description(lines, element, std::max(20.0, body.width - 10), t);
-      Paint q = p;
-      q.vertical_align = "top";
-      add_node(index, "<g " + attrs + ">" + styled_container(lane, *box, t, rules, palette, side_header) +
-                      (lines.empty() || body.width <= 0 || body.height <= 0 ? std::string() : text_block(lines, body, q, t)) +
-                      (library ? bpmn_extras(declared, library->notation, *box, view, t) : std::string()) + "</g>",
-               *box);
-      continue;
-    }
-    if (shape == "lifeline") {
-      // Activation bars and messages sit on the lifeline, so it goes behind them.
-      add_back("<g " + attrs + ">" + lifeline_node(element, *box, p, t) + "</g>", *box);
-      continue;
-    }
-    const std::string& n = notation(element);
-    const std::string paint = paint_attrs(p);
-    std::string outline = declared.shape ? std::string() : uml_outline(n, *box, paint, p.stroke);
-    if (outline.empty()) outline = shape_svg(shape, *box, paint, p.rounded, p.shape);
-    if (p.double_border && box->width > 12 && box->height > 12) {
-      // The inner outline 4 apart, the same shape and unfilled.
-      const Box inner{box->x + 4, box->y + 4, box->width - 8, box->height - 8};
-      outline += shape_svg(shape, inner, replace_fill(paint, "fill=\"none\""), p.rounded, p.shape);
-    }
-    const std::string marks = declared.shape ? std::string() : uml_marks(n, *box, p.stroke, p.fill, t);
-    add_node(index, "<g " + attrs + ">" + outline + marks +
-                    node_label(element, *box, p, t, shape, true, uml_keyword_line(element, n, kind_stereotype(element))) +
-                    (library ? bpmn_extras(declared, library->notation, *box, view, t) : std::string()) + "</g>", *box);
+    if (parents_.count(element.id)) draw_container(declared, element, library, *box, attrs, rules, palette);
+    else draw_node(index, declared, element, library, *box, attrs, rules, palette);
   }
-  for (const auto& g : geometry.decorations) {
+}
+
+// Styled containers (imported drawings), frames, lifelines and swimlanes (a pool or a lane) keep
+// their look; other model containers get a boundary.
+void SceneBuilder::draw_container(const Element& declared, const Element& element, const KindArt* library,
+                                  const Box& box, const std::string& attrs, const Style& rules,
+                                  const NodeStyle& palette) {
+  const std::string base = base_shape(element.shape, element.kind);
+  if (base == "table" && tables_.count(element.id)) {
+    add_back("<g " + attrs + ">" + table_box(element, box, t_, rules, palette) + "</g>", box);
+    return;
+  }
+  if (geometry_.row_tables.count(element.id)) {
+    front_.push_back("<g " + attrs + ">" + row_svg(element, box, rules, palette) + "</g>");
+    return;
+  }
+  if (base == "frame") {
+    const Paint p = element_paint(element, t_, rules, &palette);
+    push_frame(element, box, p, "<g " + attrs + ">" + frame_node(element, box, p, t_, true) + "</g>");
+  } else if (base == "looplimit") {
+    const Paint p = element_paint(element, t_, rules, &palette);
+    add_back("<g " + attrs + ">" + loop_container(element, box, loop_flows().body(element.id, geometry_), p, t_) + "</g>",
+             box);
+  } else if (element.style || base == "lifeline" || base == "swimlane") {
+    std::optional<bool> side_header;
+    if (auto lane = geometry_.lanes.find(element.id); lane != geometry_.lanes.end()) side_header = lane->second;
+    add_back("<g " + attrs + ">" +
+                 styled_container(element, box, t_, rules, palette, side_header, [&] { return kids_of(element.id); }) +
+                 (library ? bpmn_extras(declared, library->notation, box, view_, t_) : std::string()) + "</g>",
+             box);
+  } else if (const std::string& n = notation(element); uml_container(n)) {
+    add_back("<g " + attrs + ">" +
+                 uml_container_node(element, n, base, box, t_, rules, palette,
+                                    uml_keyword_line(element, n, kind_stereotype(element))) +
+                 "</g>",
+             box);
+  } else if ((base == "octagon" || base == "folder") && kind_gives_shape(view_, declared, library)) {
+    // A kind drawn as one of these outlines keeps it round its children, with its name at the
+    // top (a CMMN stage's cut corners) or in its tab (a CMMN case plan model's), whether a
+    // library's kind or a document's. A shape a style block or the element itself gives draws
+    // the boundary, as any other shape does on a container.
+    add_back("<g " + attrs + ">" +
+                 styled_container(element, box, t_, rules, palette, std::nullopt, [&] { return kids_of(element.id); }) +
+                 "</g>",
+             box);
+  } else {
+    // A kind with a drawing of its own draws it in the frame's corner (AWS's groups and a
+    // service with children, a Google Cloud product with children), unless its label goes
+    // inside the drawing or a style block gives the element a shape (resolve_view copies a
+    // style block's shape onto the element).
+    std::optional<ShapeArt> icon;
+    if (!declared.shape && library && library->drawing && !library->drawing->label_inside)
+      icon = draw_kind(*library->drawing, facts_of(declared), rules);
+    add_back("<g " + attrs + ">" +
+                 boundary(element.name, stereotype(element), box, t_, "6 4", rules, [&] { return kids_of(element.id); },
+                          icon ? &*icon : nullptr) +
+                 (library ? c4_extras(declared, library->notation, box, t_) : std::string()) + "</g>",
+             box);
+  }
+}
+
+// A node that holds nothing: by its kind's drawing, its shape, or its notation's outline.
+void SceneBuilder::draw_node(std::size_t index, const Element& declared, const Element& element,
+                             const KindArt* library, const Box& box, const std::string& attrs, const Style& rules,
+                             const NodeStyle& palette) {
+  // A row in its table is one line of it, whatever compartments its kind declares.
+  if (geometry_.row_tables.count(element.id)) {
+    front_.push_back("<g " + attrs + ">" + row_svg(element, box, rules, palette) + "</g>");
+    return;
+  }
+  if (const KindArt* kind = kind_art(element); draws_compartments(element, kind)) {
+    add_node(index,
+             "<g " + attrs + ">" +
+                 class_box(element, kind, box, t_, rules, palette, notation_of(element, kind), kind_stereotype(element)) +
+                 "</g>",
+             box);
+    return;
+  }
+  // A kind with a drawing of its own is drawn from it, by the element's facts and style: the
+  // rules', and its own on the declaration (a draw.io item keeps its look there), which wins.
+  std::optional<ShapeArt> art;
+  if (!declared.shape && library && library->drawing) {
+    if (element.style && !element.style->empty()) {
+      Style looks = rules;
+      for (const auto& [k, v] : *element.style) looks.set(k, v);
+      art = draw_kind(*library->drawing, facts_of(declared), looks);
+    } else {
+      art = draw_kind(*library->drawing, facts_of(declared), rules);
+    }
+  } else {
+    art = art_of(element, options_.shapes);
+  }
+  if (art && art->body && !art->body->empty()) {
+    add_node(index,
+             "<g " + attrs + ">" + library_node(element, box, *art, t_, rules, palette) +
+                 (library ? bpmn_extras(declared, library->notation, box, view_, t_) : std::string()) + "</g>",
+             box);
+    return;
+  }
+  Paint p = element_paint(element, t_, rules, &palette);
+  std::string shape = base_shape(art && art->base ? art->base : element.shape, element.kind);
+  // Whether a person is a stick figure changes its size, so it is decided as layout measured it:
+  // by the element's own style and its kind's look, not by style blocks, which measure cannot see.
+  if (shape == "person" && !label_placement(element, shape, kind_look(element)).outside()) {
+    add_node(index, "<g " + attrs + ">" + person_node(element, box, p, t_) + "</g>", box);
+    return;
+  }
+  if (shape == "frame") {
+    // A frame encloses other nodes, so it goes behind them and the edges.
+    push_frame(element, box, p, "<g " + attrs + ">" + frame_node(element, box, p, t_, false) + "</g>");
+    return;
+  }
+  if (auto label = port_labels_.find(element.id); label != port_labels_.end()) {
+    front_.push_back("<g " + attrs + ">" + shape_svg(shape, box, paint_attrs(p), p.rounded, p.shape) +
+                     port_label(label->second, p, t_) + "</g>");
+    return;
+  }
+  if (shape == "row") {
+    add_node(index, "<g " + attrs + ">" + row_svg(element, box, rules, palette) + "</g>", box);
+    return;
+  }
+  if (shape == "category") {
+    const std::vector<FactSpec>* specs = &no_facts_;
+    if (options_.kind_facts && element.kind.find(':') != std::string::npos) {
+      auto it = kind_facts_.find(element.kind);
+      if (it == kind_facts_.end()) it = kind_facts_.emplace(element.kind, options_.kind_facts(element.kind)).first;
+      specs = &it->second;
+    }
+    CategoryLook look = category_look(declared, *specs);
+    // A union's lines share their source, its subtype.
+    if (auto end = view_.shared_ends.find(element.id); end != view_.shared_ends.end()) look.is_union = !end->second.target;
+    if (const EdgeRoute* stem = geometry_.stems.find(element.id))
+      edges_.push_back(category_stem(element.id, stem->points, t_, look));
+    front_.push_back("<g " + attrs + ">" + category_node(element, box, p, t_, look) + "</g>");
+    return;
+  }
+  if (shape == "arc") {
+    if (const ArcGeometry* arc = geometry_.arcs.find(element.id))
+      front_.push_back("<g " + attrs + ">" + arc_node(*arc, p) + "</g>");
+    return;
+  }
+  if (shape == "swimlane") {
+    // An empty swimlane (a lane or a column with nothing in it yet) has its name in its header
+    // band, as one that holds some does, not in the middle of the box; its classifiers and
+    // description, which nothing covers, go in the body. When the box is too short for the name
+    // turned up a left-hand header (a style block's horizontal=0, which measure cannot see), the
+    // name goes in a header at the top instead. A draw.io swimlane (one with a `size`) keeps the
+    // header its drawing gives it: its box is the drawing's, not one measure chose.
+    Element lane = element;
+    lane.shape = shape;
+    std::optional<bool> side_header;
+    if (p.shape.sideways && !p.shape.size && box.height < text_width(element.name, p.font_size, label_face(p)) + 8)
+      side_header = false;
+    const bool sideways = p.shape.sideways && !side_header;
+    const double head = sideways ? std::min(p.shape.size.value_or(kSwimlaneSideHead), box.width)
+                                 : std::min(p.shape.size.value_or(26.0), box.height);
+    const Box body = sideways ? Box{box.x + head, box.y, box.width - head, box.height}
+                              : Box{box.x, box.y + head, box.width, box.height - head};
+    std::vector<Line> lines;
+    if (auto tech = tech_line(element)) lines.push_back({*tech, t_.small_font_size, false});
+    append_description(lines, element, std::max(20.0, body.width - 10), t_);
+    Paint q = p;
+    q.vertical_align = "top";
+    add_node(index,
+             "<g " + attrs + ">" + styled_container(lane, box, t_, rules, palette, side_header) +
+                 (lines.empty() || body.width <= 0 || body.height <= 0 ? std::string() : text_block(lines, body, q, t_)) +
+                 (library ? bpmn_extras(declared, library->notation, box, view_, t_) : std::string()) + "</g>",
+             box);
+    return;
+  }
+  if (shape == "lifeline") {
+    // Activation bars and messages sit on the lifeline, so it goes behind them.
+    add_back("<g " + attrs + ">" + lifeline_node(element, box, p, t_) + "</g>", box);
+    return;
+  }
+  const std::string& n = notation(element);
+  const std::string paint = paint_attrs(p);
+  std::string outline = declared.shape ? std::string() : uml_outline(n, box, paint, p.stroke);
+  if (outline.empty()) outline = shape_svg(shape, box, paint, p.rounded, p.shape);
+  if (shape == "interface") {
+    if (auto drawn = interface_outline(declared, box, outline, paint)) outline = std::move(*drawn);
+    // The name goes under the ball, or beside it when a line or a socket is under it.
+    if (p.vertical_label_position.empty() && p.label_position.empty()) interface_label_side(declared, box, p);
+  }
+  if (p.double_border && box.width > 12 && box.height > 12) {
+    // The inner outline 4 apart, the same shape and unfilled.
+    const Box inner{box.x + 4, box.y + 4, box.width - 8, box.height - 8};
+    outline += shape_svg(shape, inner, replace_fill(paint, "fill=\"none\""), p.rounded, p.shape);
+  }
+  const std::string marks = declared.shape ? std::string() : uml_marks(n, box, p.stroke, p.fill, t_);
+  add_node(index,
+           "<g " + attrs + ">" + outline + marks +
+               node_label(element, box, p, t_, shape, true, uml_keyword_line(element, n, kind_stereotype(element))) +
+               (library ? bpmn_extras(declared, library->notation, box, view_, t_) : std::string()) + "</g>",
+           box);
+}
+
+void SceneBuilder::draw_front_decorations() {
+  const auto& decorations = view_.view.decorations;
+  for (const auto& g : geometry_.decorations) {
     if (g.index >= decorations.size()) continue;
     const Decoration& d = decorations[g.index];
     if (d.kind == DecorationKind::Legend)
-      front.push_back("<g " + decoration_attrs(d, g.index) + ">" + legend_svg(d, g.box, view, options, legend_markers) +
-                      "</g>");
+      front_.push_back("<g " + decoration_attrs(d, g.index) + ">" +
+                       legend_svg(d, g.box, view_, options_, legend_markers_) + "</g>");
     else if (d.kind != DecorationKind::Box)
-      front.push_back("<g " + (sample ? "class=\"dd-sample\"" : decoration_attrs(d, g.index)) + ">" +
-                      decoration_svg(d, g, t) + "</g>");
+      front_.push_back("<g " + (sample_ ? "class=\"dd-sample\"" : decoration_attrs(d, g.index)) + ">" +
+                       decoration_svg(d, g, t_) + "</g>");
   }
-  place_filled_frames();
-  Markers markers;
-  if (seq) {
-    auto parts = sequence_svg(*seq, t, markers);
-    for (auto& part : parts) add_back(std::move(part));
-  }
-  // A relationship's style blocks over its kind's look, which is the same for every relationship
-  // of that kind and so is worked out once per kind, as for elements.
-  // The arrowheads its ends' facts draw go over the kind's look, under the style blocks.
-  std::map<std::string, Style, std::less<>> line_looks;
-  // The elements by id, built on the first line that states facts: only those read their source.
-  std::unordered_map<std::string_view, const Element*> by_id;
-  auto source_of = [&](const ElementId& id) -> const Element* {
-    if (by_id.empty()) {
-      by_id.reserve(view.elements.size());
-      for (const auto& e : view.elements) by_id.emplace(e.id, &e);
-    }
-    auto it = by_id.find(id);
-    return it == by_id.end() ? nullptr : it->second;
-  };
-  // A BPMN activity: built on a task or a sub-process, or a call or choreography activity.
-  auto is_activity = [&](const Element& e) {
-    static constexpr std::array<std::string_view, 4> kOthers{"bpmn:callactivity", "bpmn:choreographytask",
-                                                             "bpmn:subchoreography", "bpmn:callchoreography"};
-    if (std::ranges::find(kOthers, std::string_view(notation(e))) != kOthers.end()) return true;
-    auto it = kinds.find(e.kind);
-    std::optional<KindArt> next;
-    std::set<std::string, std::less<>> seen;  // a library loaded without validation may be cyclic
-    for (const KindArt* k = it == kinds.end() ? nullptr : &it->second; k;) {
-      if (k->notation == "bpmn:task" || k->notation == "bpmn:subprocess") return true;
-      if (!k->base || !options.kinds || !seen.insert(*k->base).second) break;
-      next = options.kinds(*k->base);
-      k = next ? &*next : nullptr;
-    }
-    return false;
-  };
-  // What a library kind draws from a line's ends and facts, once per kind as well.
-  std::map<std::string, std::optional<LineNotation>, std::less<>> kind_notations;
-  auto line_notation_for = [&](const Relationship& r) -> const LineNotation* {
-    if (!r.kind || !options.line_notations) return nullptr;
-    auto found = kind_notations.find(*r.kind);
-    if (found == kind_notations.end())
-      found = kind_notations.emplace(*r.kind, kind_line_notation(view.kinds, *r.kind, options.line_notations)).first;
-    return found->second ? &*found->second : nullptr;
-  };
-  auto line_rules = [&](const Relationship& r, const RelationshipEnd& source_end, const RelationshipEnd& target_end) {
-    static const Style kNoLook;
-    const Style* look = &kNoLook;
-    if (r.kind) {
-      auto found = line_looks.find(*r.kind);
-      if (found == line_looks.end())
-        found = line_looks.emplace(*r.kind, relationship_kind_style(view.kinds, r.kind, options.relationships)).first;
-      look = &found->second;
-    }
-    // What the kind draws from this line's ends and facts goes over the kind's look and under the
-    // ends' own arrowheads and the style blocks: each end's multiplicity as an arrowhead (a crow's
-    // foot), and the look a fact adds when it holds (`identifying true` draws the line solid).
-    std::optional<Style> drawn_look;
-    if (const LineNotation* drawn = line_notation_for(r)) {
-      drawn_look = *look;
-      auto arrow = [&](const RelationshipEnd& end, bool source) {
-        if (!end.multiplicity) return;
-        const std::string& m = *end.multiplicity;
-        const std::string* a = source ? drawn->source_arrows.find(m) : nullptr;
-        const bool own = a != nullptr;  // the source end's own, over both ends'
-        if (!a) a = drawn->end_arrows.find(m);
-        if (!a) return;
-        drawn_look->set(source ? "startArrow" : "endArrow", *a);
-        const auto& hollow = own ? drawn->hollow_sources : drawn->hollow_ends;
-        if (std::ranges::find(hollow, m) != hollow.end()) drawn_look->set(source ? "startFill" : "endFill", "0");
-      };
-      arrow(source_end, true);
-      arrow(target_end, false);
-      for (const auto& [fact, style] : drawn->fact_styles)
-        if (fact_holds(r.facts, fact))
-          for (const auto& [k, v] : style) drawn_look->set(k, v);
-      look = &*drawn_look;
-    }
-    // What BPMN draws from the line's facts, under the ends' own arrowheads
-    // and the style blocks. A plain `<->` has nothing
-    // more to draw; only a kind can make two ends a fact (`twoWay`).
-    std::optional<Style> with_facts;
-    if (!r.facts.empty() || (r.bidirectional && r.kind)) {
-      const std::string kind = r.kind ? library_named(view.libraries, relationship_kind_root(view.kinds, *r.kind)) : "";
-      // Only a line with facts reads its source (a two-ended association reads none).
-      const Element* source = r.facts.empty() ? nullptr : source_of(r.source.element);
-      // Only a conditional flow asks whether its source is an activity.
-      const bool from_activity = source && find_fact(r.facts, "condition") && is_activity(*source);
-      with_facts = with_line_facts(*look, r, kind, source ? std::string_view(notation(*source)) : std::string_view(),
-                                   from_activity);
-      look = &*with_facts;
-    }
-    // Copied only when an end draws an arrowhead of its own.
-    auto draws = [](const RelationshipEnd& e) { return e.aggregation != Aggregation::None || e.navigable; };
-    std::optional<Style> with_ends;
-    if (draws(source_end) || draws(target_end)) {
-      with_ends = *look;
-      put_end_arrows(*with_ends, source_end, target_end);
-      look = &*with_ends;
-    }
-    // As for an element, the theme's predefined styles take the tag step of the document's.
-    Style out = rule_style(rule_index, r, *look, r.style ? nullptr : between(r.tags));
-    if (r.style) return out;
-    // The theme's rules under all of that.
-    Style theme_look = rule_style(theme_index, r, Style{});
-    for (const auto& [k, v] : out) theme_look.set(k, v);
-    return theme_look;
-  };
-  // The notation each relationship kind comes down to, and the ends a kind presets, worked out
-  // once per kind.
-  std::map<std::string, std::string, std::less<>> line_notations;
-  std::map<std::string, std::optional<std::pair<RelationshipEnd, RelationshipEnd>>, std::less<>> end_presets;
-  for (const auto& r : view.relationships) {
-    if (const EdgeRoute* route = geometry.edges.find(r.id)) {
-      const std::string* line_notation = &kNoNotation;
-      if (r.kind) {
-        auto it = line_notations.find(*r.kind);
-        if (it == line_notations.end())
-          it = line_notations.emplace(*r.kind, relationship_notation(r, view.kinds, view.libraries)).first;
-        line_notation = &it->second;
-      }
-      // The ends as the line's kind presets them under what the line says (`uml:composes`).
-      const std::pair<RelationshipEnd, RelationshipEnd>* preset = nullptr;
-      if (r.kind && options.relationship_ends) {
-        auto found = end_presets.find(*r.kind);
-        if (found == end_presets.end())
-          found = end_presets.emplace(*r.kind, kind_ends(view.kinds, *r.kind, options.relationship_ends)).first;
-        if (found->second) preset = &*found->second;
-      }
-      std::optional<std::pair<RelationshipEnd, RelationshipEnd>> merged;
-      if (preset) merged.emplace(end_over_preset(preset->first, r.source_end), end_over_preset(preset->second, r.target_end));
-      const RelationshipEnd& source_end = merged ? merged->first : r.source_end;
-      const RelationshipEnd& target_end = merged ? merged->second : r.target_end;
-      edges.push_back((sample ? std::string("<g class=\"dd-sample\">")
-                              : "<g class=\"dd-edge\" data-id=\"" + escape_xml(r.id) + "\">") +
-                      edge(r, route->points, route->label, t, markers, line_rules(r, source_end, target_end),
-                           source_end, target_end, relationship_classifier_line(r, *line_notation),
-                           line_mark(*line_notation), line_notation_for(r)) +
-                      "</g>");
-    }
-  }
+}
 
-  // An element attached to a line (an association class) hangs from its middle by a dashed line.
-  for (const auto& e : view.elements) {
-    const std::vector<Point>* line = e.on_relationship ? geometry.attachments.find(e.id) : nullptr;
-    if (!line || line->size() < 2) continue;
-    edges.push_back("<path class=\"dd-attachment\" data-id=\"" + escape_xml(e.id) + "\" d=\"" + path_d(*line) +
-                    "\" fill=\"none\" stroke=\"" + t.edge + "\" stroke-width=\"1\" stroke-dasharray=\"6 4\"/>");
+// ── Lines ──
+
+const Element* SceneBuilder::source_of(const ElementId& id) {
+  if (by_id_.empty()) {
+    by_id_.reserve(view_.elements.size());
+    for (const auto& e : view_.elements) by_id_.emplace(e.id, &e);
   }
-  // A line drawn as connectors: at each end it has, a short line between the end and a connector.
-  // Both are the line's (its data-id), so picking either picks the line. The label, classifiers
-  // and multiplicities go on the part at their end; the source's part has the label, unless the
-  // connector is off-page at the target.
-  for (const auto& c : view.connectors) {
+  auto it = by_id_.find(id);
+  return it == by_id_.end() ? nullptr : it->second;
+}
+
+// A BPMN activity: built on a task or a sub-process, or a call or choreography activity.
+bool SceneBuilder::is_activity(const Element& e) const {
+  static constexpr std::array<std::string_view, 4> kOthers{"bpmn:callactivity", "bpmn:choreographytask",
+                                                           "bpmn:subchoreography", "bpmn:callchoreography"};
+  if (std::ranges::find(kOthers, std::string_view(notation(e))) != kOthers.end()) return true;
+  auto it = kinds_.find(e.kind);
+  std::optional<KindArt> next;
+  std::set<std::string, std::less<>> seen;  // a library loaded without validation may be cyclic
+  for (const KindArt* k = it == kinds_.end() ? nullptr : &it->second; k;) {
+    if (k->notation == "bpmn:task" || k->notation == "bpmn:subprocess") return true;
+    if (!k->base || !options_.kinds || !seen.insert(*k->base).second) break;
+    next = options_.kinds(*k->base);
+    k = next ? &*next : nullptr;
+  }
+  return false;
+}
+
+const LineNotation* SceneBuilder::line_notation_for(const Relationship& r) {
+  if (!r.kind || !options_.line_notations) return nullptr;
+  auto found = kind_notations_.find(*r.kind);
+  if (found == kind_notations_.end())
+    found = kind_notations_.emplace(*r.kind, kind_line_notation(view_.kinds, *r.kind, options_.line_notations)).first;
+  return found->second ? &*found->second : nullptr;
+}
+
+Style SceneBuilder::line_rules(const Relationship& r, const RelationshipEnd& source_end,
+                               const RelationshipEnd& target_end) {
+  static const Style kNoLook;
+  const Style* look = &kNoLook;
+  if (r.kind) {
+    auto found = line_looks_.find(*r.kind);
+    if (found == line_looks_.end())
+      found = line_looks_.emplace(*r.kind, relationship_kind_style(view_.kinds, r.kind, options_.relationships)).first;
+    look = &found->second;
+  }
+  // What the kind draws from this line's ends and facts goes over the kind's look and under the
+  // ends' own arrowheads and the style blocks: each end's multiplicity as an arrowhead (a crow's
+  // foot), and the look a fact adds when it holds (`identifying true` draws the line solid).
+  std::optional<Style> drawn_look;
+  if (const LineNotation* drawn = line_notation_for(r)) {
+    drawn_look = *look;
+    auto arrow = [&](const RelationshipEnd& end, bool source) {
+      if (!end.multiplicity) return;
+      const std::string& m = *end.multiplicity;
+      const std::string* a = source ? drawn->source_arrows.find(m) : nullptr;
+      const bool own = a != nullptr;  // the source end's own, over both ends'
+      if (!a) a = drawn->end_arrows.find(m);
+      if (!a) return;
+      drawn_look->set(source ? "startArrow" : "endArrow", *a);
+      const auto& hollow = own ? drawn->hollow_sources : drawn->hollow_ends;
+      if (std::ranges::find(hollow, m) != hollow.end()) drawn_look->set(source ? "startFill" : "endFill", "0");
+    };
+    arrow(source_end, true);
+    arrow(target_end, false);
+    for (const auto& [fact, style] : drawn->fact_styles)
+      if (fact_holds(r.facts, fact))
+        for (const auto& [k, v] : style) drawn_look->set(k, v);
+    look = &*drawn_look;
+  }
+  // What BPMN draws from the line's facts, under the ends' own arrowheads
+  // and the style blocks. A plain `<->` has nothing
+  // more to draw; only a kind can make two ends a fact (`twoWay`).
+  std::optional<Style> with_facts;
+  if (!r.facts.empty() || (r.bidirectional && r.kind)) {
+    const std::string kind = r.kind ? library_named(view_.libraries, relationship_kind_root(view_.kinds, *r.kind)) : "";
+    // Only a line with facts reads its source (a two-ended association reads none).
+    const Element* source = r.facts.empty() ? nullptr : source_of(r.source.element);
+    // Only a conditional flow asks whether its source is an activity.
+    const bool from_activity = source && find_fact(r.facts, "condition") && is_activity(*source);
+    with_facts = with_line_facts(*look, r, kind, source ? std::string_view(notation(*source)) : std::string_view(),
+                                 from_activity);
+    look = &*with_facts;
+  }
+  // A line to an interface drawn as a ball or a socket is plain, and one to an interface drawn
+  // as a box a realization: over the library kind's look, under the document's own kinds' keys,
+  // the ends' arrowheads and the style blocks.
+  std::optional<Style> with_interface;
+  if (!to_interface_.empty())
+    if (const auto it = to_interface_.find(r.id); it != to_interface_.end() && !it->second.look.empty()) {
+      with_interface = *look;
+      for (const auto& [k, v] : it->second.look) with_interface->set(std::string(k), std::string(v));
+      for (const auto& [k, v] : relationship_kind_style(view_.kinds, r.kind, {})) with_interface->set(k, v);
+      look = &*with_interface;
+    }
+  // Copied only when an end draws an arrowhead of its own.
+  auto draws = [](const RelationshipEnd& e) { return e.aggregation != Aggregation::None || e.navigable; };
+  std::optional<Style> with_ends;
+  if (draws(source_end) || draws(target_end)) {
+    with_ends = *look;
+    put_end_arrows(*with_ends, source_end, target_end);
+    look = &*with_ends;
+  }
+  // As for an element, the theme's predefined styles take the tag step of the document's.
+  Style out = rule_style(rule_index_, r, *look, r.style ? nullptr : between(r.tags));
+  if (r.style) return out;
+  // The theme's rules under all of that.
+  Style theme_look = rule_style(theme_index_, r, Style{});
+  for (const auto& [k, v] : out) theme_look.set(k, v);
+  return theme_look;
+}
+
+// The notation a relationship's kind comes down to, none without a kind.
+const std::string& SceneBuilder::line_notation(const Relationship& r) {
+  if (!r.kind) return kNoNotation;
+  auto it = line_notations_.find(*r.kind);
+  if (it == line_notations_.end())
+    it = line_notations_.emplace(*r.kind, relationship_notation(r, view_.kinds, view_.libraries)).first;
+  return it->second;
+}
+
+// The ends a relationship's kind presets (`uml:composes`), if it does.
+const std::pair<RelationshipEnd, RelationshipEnd>* SceneBuilder::end_preset(const Relationship& r) {
+  if (!r.kind || !options_.relationship_ends) return nullptr;
+  auto found = end_presets_.find(*r.kind);
+  if (found == end_presets_.end())
+    found = end_presets_.emplace(*r.kind, kind_ends(view_.kinds, *r.kind, options_.relationship_ends)).first;
+  return found->second ? &*found->second : nullptr;
+}
+
+void SceneBuilder::find_interfaces() {
+  if (!std::ranges::any_of(kinds_, [](const auto& k) { return k.second.notation == "uml:interface"; })) return;
+  // Each interface, and whether it is drawn as a ball: the shape it is drawn as is the uml
+  // library's interface, and it has no members to draw as a box.
+  std::unordered_map<std::string_view, bool> ball_of;
+  for (const auto& e : view_.elements) {
+    if (notation(e) != "uml:interface") continue;
+    const KindArt* art = kind_art(e);
+    const std::optional<std::string>& shape = e.shape || !art ? e.shape : art->shape;
+    ball_of.emplace(e.id, !draws_compartments(e, art) && base_shape(shape, e.kind) == "interface");
+  }
+  for (const auto& r : view_.relationships) {
+    if (!r.kind || r.target.relationship) continue;
+    const auto target = ball_of.find(r.target.element);
+    if (target == ball_of.end()) continue;
+    const std::string& n = line_notation(r);
+    const bool provides = n == "uml:provides", requires_it = n == "uml:requires";
+    if (!provides && !requires_it) continue;
+    if (target->second) {
+      InterfaceLines& lines = interface_lines_[target->first];
+      (provides ? lines.provided : lines.required).push_back(&r);
+      if (requires_it) to_interface_[r.id].look = kPlainLine;
+    } else if (provides) {
+      to_interface_[r.id].look = kRealization;
+    }
+  }
+}
+
+// An interface's ball and sockets, drawn in place of its outline: the ball unless only lines that
+// require it end on it, and a socket for each side such lines end from. Round a ball the sockets
+// go to the lines (to_interface_); alone they are the interface's.
+std::optional<std::string> SceneBuilder::interface_outline(const Element& e, const Box& b, std::string ball,
+                                                           const std::string& paint) {
+  const auto found = interface_lines_.find(e.id);
+  if (found == interface_lines_.end() || found->second.required.empty()) return std::nullopt;
+  const InterfaceLines& lines = found->second;
+  const bool provided = !lines.provided.empty();
+  const Point centre{b.x + b.width / 2, b.y + b.height / 2};
+  const double ball_r = std::min(b.width, b.height) / 2;
+  const double r = provided ? ball_r + kSocketGap : ball_r;
+  std::string out = provided ? std::move(ball) : std::string();
+  std::array<bool, 4> drawn{};  // a socket on that side already
+  for (const Relationship* line : lines.required) {
+    const EdgeRoute* route = geometry_.edges.find(line->id);
+    if (!route || route->points.empty()) continue;
+    const SocketSide side = socket_side(centre, route->points);
+    const bool first = !std::exchange(drawn[static_cast<std::size_t>(side)], true);
+    std::string socket = first ? socket_svg(centre, r, side, paint) : std::string();
+    if (provided) to_interface_[line->id].socket = SocketEnd{centre, r, std::move(socket)};
+    else out += socket;
+  }
+  if (out.empty()) return std::nullopt;  // no line has a route: drawn as a ball
+  return out;
+}
+
+// Where an interface's name goes when lines end on it from below: above it, or else beside it, on
+// the right or the left, on a side no line ends from. Under it when every side is taken. Layout
+// leaves room for it underneath only, so beside it, it may reach a neighbour.
+void SceneBuilder::interface_label_side(const Element& e, const Box& b, Paint& p) const {
+  const auto found = interface_lines_.find(e.id);
+  if (found == interface_lines_.end()) return;
+  const Point centre{b.x + b.width / 2, b.y + b.height / 2};
+  std::array<bool, 4> taken{};
+  for (const auto* lines : {&found->second.provided, &found->second.required})
+    for (const Relationship* line : *lines)
+      if (const EdgeRoute* route = geometry_.edges.find(line->id); route && !route->points.empty())
+        taken[static_cast<std::size_t>(socket_side(centre, route->points))] = true;
+  auto is_taken = [&](SocketSide s) { return taken[static_cast<std::size_t>(s)]; };
+  if (!is_taken(SocketSide::Below)) return;
+  if (!is_taken(SocketSide::Above)) {
+    p.vertical_label_position = "top";
+  } else if (!is_taken(SocketSide::Right) || !is_taken(SocketSide::Left)) {
+    p.vertical_label_position = "middle";
+    p.label_position = !is_taken(SocketSide::Right) ? "right" : "left";
+  }
+}
+
+void SceneBuilder::draw_sequence() {
+  if (!geometry_.sequence) return;
+  auto parts = sequence_svg(*geometry_.sequence, t_, markers_);
+  for (auto& part : parts) add_back(std::move(part));
+}
+
+void SceneBuilder::draw_relationships() {
+  for (const auto& r : view_.relationships) {
+    const EdgeRoute* route = geometry_.edges.find(r.id);
+    if (!route) continue;
+    const std::string& kind_notation = line_notation(r);
+    // The ends as the line's kind presets them under what the line says (`uml:composes`).
+    std::optional<std::pair<RelationshipEnd, RelationshipEnd>> merged;
+    if (const auto* preset = end_preset(r))
+      merged.emplace(end_over_preset(preset->first, r.source_end), end_over_preset(preset->second, r.target_end));
+    const RelationshipEnd& source_end = merged ? merged->first : r.source_end;
+    const RelationshipEnd& target_end = merged ? merged->second : r.target_end;
+    // A line that requires an interface drawn as a ball ends on the socket round it, which it
+    // draws when it is the first from its side.
+    const SocketEnd* socket = nullptr;
+    if (!to_interface_.empty())
+      if (const auto it = to_interface_.find(r.id); it != to_interface_.end() && it->second.socket)
+        socket = &*it->second.socket;
+    std::optional<std::vector<Point>> to_socket_route;
+    if (socket) to_socket_route = to_socket(route->points, socket->centre, socket->r);
+    edges_.push_back((sample_ ? std::string("<g class=\"dd-sample\">")
+                              : "<g class=\"dd-edge\" data-id=\"" + escape_xml(r.id) + "\">") +
+                     edge(r, to_socket_route ? *to_socket_route : route->points, route->label, t_, markers_,
+                          line_rules(r, source_end, target_end), source_end, target_end,
+                          relationship_classifier_line(r, kind_notation), line_mark(kind_notation),
+                          line_notation_for(r)) +
+                     (socket ? socket->svg : std::string()) + "</g>");
+  }
+}
+
+// An element attached to a line (an association class) hangs from its middle by a dashed line.
+void SceneBuilder::draw_attachments() {
+  for (const auto& e : view_.elements) {
+    const std::vector<Point>* line = e.on_relationship ? geometry_.attachments.find(e.id) : nullptr;
+    if (!line || line->size() < 2) continue;
+    edges_.push_back("<path class=\"dd-attachment\" data-id=\"" + escape_xml(e.id) + "\" d=\"" + path_d(*line) +
+                     "\" fill=\"none\" stroke=\"" + t_.edge + "\" stroke-width=\"1\" stroke-dasharray=\"6 4\"/>");
+  }
+}
+
+// A line drawn as connectors: at each end it has, a short line between the end and a connector.
+// Both are the line's (its data-id), so picking either picks the line. The label, classifiers
+// and multiplicities go on the part at their end; the source's part has the label, unless the
+// connector is off-page at the target.
+void SceneBuilder::draw_connectors() {
+  for (const auto& c : view_.connectors) {
     const Relationship& r = c.relationship;
     // The notation and the ends as the line's kind presets them, as for any line (and from the
     // same per-kind caches).
-    const std::string* line_notation = &kNoNotation;
-    const std::pair<RelationshipEnd, RelationshipEnd>* preset = nullptr;
-    if (r.kind) {
-      auto it = line_notations.find(*r.kind);
-      if (it == line_notations.end())
-        it = line_notations.emplace(*r.kind, relationship_notation(r, view.kinds, view.libraries)).first;
-      line_notation = &it->second;
-      if (options.relationship_ends) {
-        auto found = end_presets.find(*r.kind);
-        if (found == end_presets.end())
-          found = end_presets.emplace(*r.kind, kind_ends(view.kinds, *r.kind, options.relationship_ends)).first;
-        if (found->second) preset = &*found->second;
-      }
-    }
+    const std::string& kind_notation = line_notation(r);
     std::optional<std::pair<RelationshipEnd, RelationshipEnd>> merged;
-    if (preset) merged.emplace(end_over_preset(preset->first, r.source_end), end_over_preset(preset->second, r.target_end));
+    if (const auto* preset = end_preset(r))
+      merged.emplace(end_over_preset(preset->first, r.source_end), end_over_preset(preset->second, r.target_end));
     const RelationshipEnd& source_end = merged ? merged->first : r.source_end;
     const RelationshipEnd& target_end = merged ? merged->second : r.target_end;
     // The arrowhead the whole line has at each end, with its fill, or none where that end has a
@@ -5314,7 +5041,7 @@ SvgScene draw_scene(const ResolvedView& view, const Geometry& geometry, const Re
     std::string svg;
     for (ConnectorEnd end : {ConnectorEnd::Source, ConnectorEnd::Target}) {
       const std::string id = connector_id(r.id, end);
-      const Box* box = geometry.nodes.find(id);
+      const Box* box = geometry_.nodes.find(id);
       if (!box) continue;
       const bool source = end == ConnectorEnd::Source;
       // Each part draws the end it touches (its role, multiplicity and marks) and none of the
@@ -5336,44 +5063,72 @@ SvgScene draw_scene(const ResolvedView& view, const Geometry& geometry, const Re
         if (repeat) part.style->set(fill_at_connector, repeat->second);
       }
       if (!labelled) part.label.reset();
-      if (const EdgeRoute* route = geometry.edges.find(id))
-        svg += edge(part, route->points, labelled ? route->label : std::nullopt, t, markers, rules,
+      if (const EdgeRoute* route = geometry_.edges.find(id))
+        svg += edge(part, route->points, labelled ? route->label : std::nullopt, t_, markers_, rules,
                     source ? source_end : none, source ? none : target_end,
-                    labelled ? relationship_classifier_line(r, *line_notation) : std::nullopt,
-                    line_mark(*line_notation), line_notation_for(r));
-      svg += connector_shape(c, *box, t, rules);
+                    labelled ? relationship_classifier_line(r, kind_notation) : std::nullopt, line_mark(kind_notation),
+                    line_notation_for(r));
+      svg += connector_shape(c, *box, t_, rules);
     }
     if (!svg.empty())
-      edges.push_back("<g class=\"dd-edge dd-connector\" data-id=\"" + escape_xml(r.id) + "\">" + svg + "</g>");
+      edges_.push_back("<g class=\"dd-edge dd-connector\" data-id=\"" + escape_xml(r.id) + "\">" + svg + "</g>");
   }
+}
 
-  for (const auto& [id, def] : legend_markers) markers.add(id, [&def] { return def; });
+// ── Scene ──
+
+SvgScene SceneBuilder::assemble(const SceneFrame& frame) {
+  for (const auto& [id, def] : legend_markers_) markers_.add(id, [&def] { return def; });
   std::vector<std::string> content;
-  if (sample) {
-    for (auto& item : markers.items)
-      if (std::ranges::none_of(*sample_markers, [&](const auto& m) { return m.first == item.first; }))
-        sample_markers->push_back(std::move(item));
+  if (sample_) {
+    for (auto& item : markers_.items)
+      if (std::ranges::none_of(*sample_markers_, [&](const auto& m) { return m.first == item.first; }))
+        sample_markers_->push_back(std::move(item));
   } else {
     std::string defs = "<defs>";
-    for (const auto& [_, def] : markers.items) defs += def;
+    for (const auto& [_, def] : markers_.items) defs += def;
     defs += "</defs>";
     content.push_back(std::move(defs));
-    content.push_back("<rect class=\"dd-background\" x=\"" + num(min_x) + "\" y=\"" + num(min_y) + "\" width=\"" +
-                      num(width) + "\" height=\"" + num(height) + "\" fill=\"" + t.background + "\"/>");
+    content.push_back("<rect class=\"dd-background\" x=\"" + num(frame.min_x) + "\" y=\"" + num(frame.min_y) +
+                      "\" width=\"" + num(frame.width) + "\" height=\"" + num(frame.height) + "\" fill=\"" +
+                      t_.background + "\"/>");
   }
-  for (auto& item : back) content.push_back(std::move(item.svg));
-  content.insert(content.end(), connectors.begin(), connectors.end());
-  content.insert(content.end(), edges.begin(), edges.end());
-  content.insert(content.end(), front.begin(), front.end());
+  for (auto& item : back_) content.push_back(std::move(item.svg));
+  content.insert(content.end(), connectors_.begin(), connectors_.end());
+  content.insert(content.end(), edges_.begin(), edges_.end());
+  content.insert(content.end(), front_.begin(), front_.end());
   SvgScene scene;
-  scene.width = width;
-  scene.height = height;
-  scene.view_box = num(min_x) + " " + num(min_y) + " " + num(width) + " " + num(height);
+  scene.width = frame.width;
+  scene.height = frame.height;
+  scene.view_box = num(frame.min_x) + " " + num(frame.min_y) + " " + num(frame.width) + " " + num(frame.height);
+  for (const auto& [id, _] : interface_lines_) scene.interface_symbols.emplace(id);
   for (std::size_t i = 0; i < content.size(); ++i) {
     if (i) scene.content += "\n";
     scene.content += content[i];
   }
   return scene;
+}
+
+SvgScene SceneBuilder::build() && {
+  find_structure();
+  const SceneFrame frame = measure_frame();
+  draw_back_decorations();
+  draw_groups();
+  mark_under_frames();
+  find_interfaces();
+  draw_nodes();
+  draw_front_decorations();
+  place_filled_frames();
+  draw_sequence();
+  draw_relationships();
+  draw_attachments();
+  draw_connectors();
+  return assemble(frame);
+}
+
+SvgScene draw_scene(const ResolvedView& view, const Geometry& geometry, const RenderOptions& options,
+                    MarkerDefs* sample_markers) {
+  return SceneBuilder(view, geometry, options, sample_markers).build();
 }
 
 }  // namespace

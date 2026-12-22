@@ -1,21 +1,15 @@
-#import "DDDocument.h"
-
-#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
-#import <objc/message.h>
+#import "DDDocument+Internal.h"
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <string_view>
 #include <vector>
 
 #import "DDAddPanel.h"
-#import "DDAutomation.h"
 #import "DDCanvasView.h"
-#import "DDCloudPanel.h"
 #import "DDInspector.h"
 #import "DDStepsPanel.h"
 #import "DDStylePanel.h"
@@ -23,14 +17,12 @@
 #import "DDTextCompletion.h"
 #import "DDTextFolds.h"
 #include "diadraw/base/text.hpp"
-#include "diadraw/canvas/script.hpp"
 #include "diadraw/dsl/format.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/export/export.hpp"
 #include "diadraw/io/bpmn.hpp"
 #include "diadraw/io/drawio.hpp"
 #include "diadraw/model/views.hpp"
-#include "host/automation_ids.hpp"
 #include "host/document.hpp"
 #include "host/libraries.hpp"
 #include "host/settings.hpp"
@@ -39,24 +31,17 @@ namespace {
 
 NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
 
-
 // The grid is the person's preference, for every document: whether it shows and its step in
 // diagram units. Not in the text, which stays the drawing alone.
 NSString* const kShowGrid = @"DDShowGrid";
 NSString* const kGridSize = @"DDGridSize";
-NSString* const kGridChanged = @"DDGridChanged";
 
-// The toolbar's editing items, centred; Help and Give Feedback follow them at the trailing end.
-NSArray<NSToolbarItemIdentifier>* const kEditingItems = @[ @"view", @"viewActions", @"grid", @"add" ];
 constexpr double kDefaultGridSize = 10;
 
 double grid_size() {
   double size = [NSUserDefaults.standardUserDefaults doubleForKey:kGridSize];
   return std::isfinite(size) && size > 0 ? size : kDefaultGridSize;
 }
-
-/// The step to show the grid with: the chosen size, or 0 while it is hidden.
-double shown_grid_step() { return [NSUserDefaults.standardUserDefaults boolForKey:kShowGrid] ? grid_size() : 0; }
 
 // Format Document's indent size, the person's preference for every document.
 NSString* const kIndentSize = @"DDIndentSize";
@@ -76,155 +61,41 @@ const dd::host::WrapChoice& wrap_choice() {
   return choice ? *choice : dd::host::kWrapChoices[0];
 }
 
+// Check Notation: whether the text's diagnostics include the notation check's warnings.
+NSString* const kCheckNotation = @"DDCheckNotation";
+
+bool check_notation() { return [NSUserDefaults.standardUserDefaults boolForKey:kCheckNotation]; }
+
 // Format Document's Group Statements switch, off until it is turned on.
 NSString* const kFormatGroup = @"DDFormatGroup";
 
 bool group_statements() { return [NSUserDefaults.standardUserDefaults boolForKey:kFormatGroup]; }
 
-NSString* const kDefaultText =
-    @"model {\n  user = person \"Customer\"\n  shop = system \"Shop\"\n  user -> shop \"browses\"\n}\n";
+// Alignment guides are the person's preference too, on until they turn them off.
+NSString* const kSnapToGuides = @"DDSnapToGuides";
+
+/// Whether drags line up with alignment guides: on unless the person turned them off.
+BOOL snap_to_guides() {
+  NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+  return [defaults objectForKey:kSnapToGuides] == nil || [defaults boolForKey:kSnapToGuides];
+}
 
 }  // namespace
 
-/// The window's split view, with dividers that are easy to see and grab: a bar with a grip of three
-/// dots in its middle, the same on every platform.
-@interface DDSplitView : NSSplitView
-@end
+namespace dd::mac {
 
-@implementation DDSplitView
+NSString* const kGridChanged = @"DDGridChanged";
+NSString* const kGuidesChanged = @"DDGuidesChanged";
 
-- (CGFloat)dividerThickness {
-  return 8;
-}
+double shown_grid_step() { return [NSUserDefaults.standardUserDefaults boolForKey:kShowGrid] ? grid_size() : 0; }
 
-- (void)drawDividerInRect:(NSRect)rect {
-  NSColor* bar = [NSColor.windowBackgroundColor blendedColorWithFraction:0.03 ofColor:NSColor.labelColor];
-  [(bar ?: NSColor.windowBackgroundColor) setFill];
-  NSRectFill(rect);
-  [NSColor.separatorColor setFill];
-  // Over the bar, not instead of it: the separator colour is translucent.
-  [NSBezierPath fillRect:NSMakeRect(NSMinX(rect), NSMinY(rect), 1, NSHeight(rect))];
-  [NSBezierPath fillRect:NSMakeRect(NSMaxX(rect) - 1, NSMinY(rect), 1, NSHeight(rect))];
-  [NSColor.secondaryLabelColor setFill];
-  constexpr CGFloat kDot = 3, kGap = 4;
-  for (int i = -1; i <= 1; ++i) {
-    NSRect dot = NSMakeRect(NSMidX(rect) - kDot / 2, NSMidY(rect) - kDot / 2 + i * (kDot + kGap), kDot, kDot);
-    [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
-  }
-}
+}  // namespace dd::mac
 
-@end
+using dd::mac::kGridChanged;
+using dd::mac::kGuidesChanged;
+using dd::mac::shown_grid_step;
 
-@interface DDDocument () <NSTextViewDelegate, DDCanvasDelegate, NSSplitViewDelegate, DDCloudPanelDelegate>
-/// Makes the document the diagram at `place` in a cloud, last saved as `text`.
-- (void)takeCloudPlace:(const dd::host::cloud::Place&)place text:(NSString*)text;
-
-// What the gesture scripts' shell (below the class) calls.
-- (void)syncFromText;
-- (void)refresh;
-- (void)inspect;
-- (void)addElementOfKind:(NSString*)value;
-- (BOOL)addPortTo:(const std::string&)owner;
-- (void)setConnectorOf:(const std::string&)relationship label:(const std::optional<std::string>&)label;
-- (void)openInsideElement:(const std::string&)element;
-- (void)addViewNamed:(NSString*)name;
-- (void)renameViewTo:(NSString*)name;
-- (IBAction)removeView:(id)sender;
-- (void)clearCanvasNow;
-- (IBAction)formatDocument:(id)sender;
-- (std::size_t)caretByte;
-- (void)renameElement:(const std::string&)element to:(NSString*)name;
-- (void)flash:(NSString*)text sticky:(BOOL)sticky;
-- (IBAction)toggleTextPane:(id)sender;
-- (IBAction)toggleProperties:(id)sender;
-- (void)mouse:(NSEventType)type at:(NSPoint)p clicks:(NSInteger)clicks flags:(NSEventModifierFlags)flags;
-/// The document's session, asked for each time: loading a text replaces it.
-- (dd::host::Document&)hostDocument;
-@end
-
-namespace {
-
-/// What the gesture scripts' shell drives, which -runScript: hands it (the shell is below the
-/// class, where every method of it is declared).
-struct ScriptParts {
-  DDDocument* document;
-  DDCanvasView* canvas;
-  NSTextView* text_view;
-  DDTextFolds* folds;
-  DDTextCompletion* completion;
-  DDInspector* inspector;
-  DDStylePanel* style_panel;
-  DDStepsPanel* steps;
-  NSScrollView* text_scroll;
-  NSScrollView* inspector_scroll;
-  NSTextField* status;
-  /// Indent Size, Wrap Properties and Group Statements for this run, which Format Document reads.
-  int* indent_size;
-  const dd::host::WrapChoice** wrap;
-  std::optional<bool>* group;
-};
-
-/// Runs a gesture script with the shared interpreter and returns its log.
-std::string run_document_script(const ScriptParts& parts, std::string_view script);
-
-}  // namespace
-
-@implementation DDDocument {
-  std::unique_ptr<dd::host::Document> _doc;
-  NSString* _loadedText;
-  NSTextView* _textView;
-  /// The fold markers beside the text.
-  DDTextFolds* _folds;
-  /// The completion list under the word being typed.
-  DDTextCompletion* _completion;
-  DDCanvasView* _canvas;
-  DDInspector* _inspector;
-  /// The steps of the scenario a sequence view draws, below the properties.
-  DDStepsPanel* _steps;
-  DDStylePanel* _stylePanel;
-  /// What the panel says while several items are selected.
-  NSTextField* _panelNote;
-  NSScrollView* _inspectorScroll;
-  /// The window's split view (text | canvas | properties) and its text side, which View › Show
-  /// Text Pane and Show Properties Panel hide and show. While a side is hidden its minimum width
-  /// is off, and the width it had waits for its return.
-  NSSplitView* _split;
-  NSScrollView* _textScroll;
-  NSLayoutConstraint* _textMinWidth;
-  NSLayoutConstraint* _panelMinWidth;
-  CGFloat _textWidth;
-  CGFloat _panelWidth;
-  NSPopUpButton* _views;
-  NSButton* _gridButton;
-  /// Add's panel of kinds, left of the canvas, and what shows and hides it.
-  DDAddPanel* _addPanel;
-  /// The canvas column's constraints with the Add panel shown, and without it: a hidden panel
-  /// takes no part in the layout.
-  NSArray<NSLayoutConstraint*>* _addPanelShown;
-  NSArray<NSLayoutConstraint*>* _addPanelHidden;
-  NSButton* _addButton;
-  NSTextField* _status;
-  NSTimer* _timer;
-  /// The indent size a test script chose (`indent`), or 0 for the user defaults'.
-  int _scriptIndentSize;
-  /// The Wrap Properties choice a test script chose (`wrap`), or nullptr for the user defaults'.
-  const dd::host::WrapChoice* _scriptWrap;
-  /// Group Statements as a test script chose it (`group-statements`), or nullopt for the user
-  /// defaults'.
-  std::optional<bool> _scriptGroup;
-  BOOL _applying;
-  /// The diagnostics as placed in the text, the status summary, and whether the status line
-  /// currently shows the diagnostic under the caret instead of the summary.
-  std::vector<DDMark> _marks;
-  NSString* _summary;
-  BOOL _showingMark;
-  /// Where the document lives when it came from, or was saved to, Google Drive or OneDrive.
-  std::optional<dd::host::cloud::Place> _cloud;
-  /// Saves to `_cloud` one at a time.
-  dd::host::cloud::Saver _cloudSaver;
-  DDCloudPanel* _cloudPanel;
-  dd::host::cloud::Provider _lastProvider;
-}
+@implementation DDDocument
 
 + (BOOL)autosavesInPlace {
   return YES;
@@ -246,347 +117,6 @@ std::string run_document_script(const ScriptParts& parts, std::string_view scrip
 - (NSData*)dataOfType:(NSString*)type error:(NSError**)error {
   NSString* text = _textView ? _textView.string : (_loadedText ?: self.initialText ?: @"");
   return [text dataUsingEncoding:NSUTF8StringEncoding];
-}
-
-// ── The window ──
-
-- (void)makeWindowControllers {
-  NSWindow* window = [[NSWindow alloc]
-      initWithContentRect:NSMakeRect(0, 0, 1280, 800)
-                styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
-                          NSWindowStyleMaskResizable
-                  backing:NSBackingStoreBuffered
-                    defer:NO];
-  window.minSize = NSMakeSize(640, 400);
-  [window center];
-  window.contentView = [self buildContent];
-  window.toolbar = [self buildToolbar];
-  window.toolbarStyle = NSWindowToolbarStyleUnifiedCompact;
-  NSWindowController* controller = [[NSWindowController alloc] initWithWindow:window];
-  controller.shouldCascadeWindows = YES;
-  [self addWindowController:controller];
-  [self loadText:_loadedText ?: self.initialText ?: kDefaultText];
-  [self gridChanged:nil];
-  [NSNotificationCenter.defaultCenter addObserver:self
-                                         selector:@selector(gridChanged:)
-                                             name:kGridChanged
-                                           object:nil];
-  if (self.importReport.length) [self flash:self.importReport sticky:YES];
-}
-
-- (NSView*)buildContent {
-  NSView* root = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 1280, 800)];
-
-  NSSplitView* split = [[DDSplitView alloc] initWithFrame:NSZeroRect];
-  split.vertical = YES;
-  split.delegate = self;
-  split.translatesAutoresizingMaskIntoConstraints = NO;
-
-  NSScrollView* textScroll = [NSTextView scrollableTextView];
-  _textView = (NSTextView*)textScroll.documentView;
-  _textView.font = [NSFont monospacedSystemFontOfSize:13 weight:NSFontWeightRegular];
-  _textView.richText = NO;
-  _textView.allowsUndo = YES;
-  _textView.automaticQuoteSubstitutionEnabled = NO;
-  _textView.automaticDashSubstitutionEnabled = NO;
-  _textView.automaticTextReplacementEnabled = NO;
-  _textView.automaticSpellingCorrectionEnabled = NO;
-  _textView.textContainerInset = NSMakeSize(8, 8);
-  // Source code: no soft wrapping, scroll sideways instead.
-  textScroll.hasHorizontalScroller = YES;
-  _textView.horizontallyResizable = YES;
-  _textView.maxSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
-  _textView.textContainer.widthTracksTextView = NO;
-  _textView.textContainer.containerSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
-  _textView.delegate = self;
-  _folds = [[DDTextFolds alloc] initWithTextView:_textView];
-  __weak DDDocument* weakSelf = self;
-  _completion = [[DDTextCompletion alloc] initWithTextView:_textView
-                                                    source:[weakSelf](std::string_view text, std::size_t caret) {
-                                                      DDDocument* strongSelf = weakSelf;
-                                                      if (!strongSelf || !strongSelf->_doc) return dd::complete::Result{};
-                                                      return strongSelf->_doc->complete(text, caret);
-                                                    }];
-
-  NSScrollView* canvasScroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
-  canvasScroll.hasVerticalScroller = YES;
-  canvasScroll.hasHorizontalScroller = YES;
-  canvasScroll.drawsBackground = NO;
-  _canvas = [[DDCanvasView alloc] initWithFrame:NSMakeRect(0, 0, 800, 600)];
-  _canvas.delegate = self;
-  canvasScroll.documentView = _canvas;
-  canvasScroll.translatesAutoresizingMaskIntoConstraints = NO;
-
-  // The Add panel, hidden until Add is pressed, then left of the canvas.
-  _addPanel = [[DDAddPanel alloc] initWithFrame:NSMakeRect(0, 0, kDDAddPanelWidth, 600)];
-  _addPanel.translatesAutoresizingMaskIntoConstraints = NO;
-  _addPanel.hidden = YES;
-  NSView* canvasArea = [[NSView alloc] initWithFrame:NSZeroRect];
-  [canvasArea addSubview:_addPanel];
-  [canvasArea addSubview:canvasScroll];
-  _addPanelShown = @[
-    [_addPanel.widthAnchor constraintEqualToConstant:kDDAddPanelWidth],
-    [_addPanel.leadingAnchor constraintEqualToAnchor:canvasArea.leadingAnchor],
-    [_addPanel.topAnchor constraintEqualToAnchor:canvasArea.topAnchor],
-    [_addPanel.bottomAnchor constraintEqualToAnchor:canvasArea.bottomAnchor],
-    [canvasScroll.leadingAnchor constraintEqualToAnchor:_addPanel.trailingAnchor],
-  ];
-  _addPanelHidden = @[ [canvasScroll.leadingAnchor constraintEqualToAnchor:canvasArea.leadingAnchor] ];
-  [NSLayoutConstraint activateConstraints:_addPanelHidden];
-  [NSLayoutConstraint activateConstraints:@[
-    [canvasScroll.topAnchor constraintEqualToAnchor:canvasArea.topAnchor],
-    [canvasScroll.bottomAnchor constraintEqualToAnchor:canvasArea.bottomAnchor],
-    [canvasScroll.trailingAnchor constraintEqualToAnchor:canvasArea.trailingAnchor],
-  ]];
-
-  // The properties panel, on the right and always there, so selecting never moves the canvas:
-  // the selected element's or relationship's properties, the document's theme and styles while
-  // nothing is selected, or a note while several items are.
-  NSScrollView* inspectorScroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
-  inspectorScroll.hasVerticalScroller = YES;
-  inspectorScroll.drawsBackground = NO;
-  _inspector = [[DDInspector alloc] initWithFrame:NSMakeRect(0, 0, 260, 600)];
-  _inspector.translatesAutoresizingMaskIntoConstraints = NO;
-  _stylePanel = [[DDStylePanel alloc] initWithFrame:NSMakeRect(0, 0, 260, 600)];
-  _stylePanel.translatesAutoresizingMaskIntoConstraints = NO;
-  _panelNote = [NSTextField wrappingLabelWithString:@""];
-  _panelNote.translatesAutoresizingMaskIntoConstraints = NO;
-  _panelNote.textColor = NSColor.secondaryLabelColor;
-  _panelNote.font = [NSFont systemFontOfSize:12];
-  NSView* noteBox = [[NSView alloc] initWithFrame:NSZeroRect];
-  noteBox.translatesAutoresizingMaskIntoConstraints = NO;
-  [noteBox addSubview:_panelNote];
-  [NSLayoutConstraint activateConstraints:@[
-    [_panelNote.topAnchor constraintEqualToAnchor:noteBox.topAnchor constant:12],
-    [_panelNote.bottomAnchor constraintEqualToAnchor:noteBox.bottomAnchor constant:-12],
-    [_panelNote.leadingAnchor constraintEqualToAnchor:noteBox.leadingAnchor constant:10],
-    [_panelNote.trailingAnchor constraintEqualToAnchor:noteBox.trailingAnchor constant:-10],
-  ]];
-  noteBox.hidden = YES;
-  _steps = [[DDStepsPanel alloc] initWithFrame:NSMakeRect(0, 0, 260, 300)];
-  _steps.translatesAutoresizingMaskIntoConstraints = NO;
-  NSStackView* panels = [NSStackView stackViewWithViews:@[ _inspector, _stylePanel, noteBox, _steps ]];
-  panels.orientation = NSUserInterfaceLayoutOrientationVertical;
-  panels.alignment = NSLayoutAttributeLeading;
-  panels.spacing = 0;
-  panels.translatesAutoresizingMaskIntoConstraints = NO;
-  inspectorScroll.documentView = panels;
-  [panels.leadingAnchor constraintEqualToAnchor:inspectorScroll.contentView.leadingAnchor].active = YES;
-  [panels.trailingAnchor constraintEqualToAnchor:inspectorScroll.contentView.trailingAnchor].active = YES;
-  [panels.topAnchor constraintEqualToAnchor:inspectorScroll.contentView.topAnchor].active = YES;
-  [_inspector.widthAnchor constraintEqualToAnchor:panels.widthAnchor].active = YES;
-  [_stylePanel.widthAnchor constraintEqualToAnchor:panels.widthAnchor].active = YES;
-  [noteBox.widthAnchor constraintEqualToAnchor:panels.widthAnchor].active = YES;
-  [_steps.widthAnchor constraintEqualToAnchor:panels.widthAnchor].active = YES;
-  _addPanel.onChoose = ^(NSString* value) {
-    [weakSelf addElementOfKind:value];
-  };
-  _addPanel.onClose = ^{
-    [weakSelf showAddPanel:NO];
-  };
-  _steps.onEdit = ^std::optional<std::string>(dd::editor::StepEdit edit, std::optional<std::size_t> row,
-                                              const std::string& text) {
-    DDDocument* me = weakSelf;
-    if (!me || !me->_doc) return std::nullopt;
-    std::optional<std::size_t> selected;
-    std::string before = me->_doc->text();
-    auto result = me->_doc->edit_steps(edit, row, text, &selected);
-    if (!result) return result.error().message;
-    [me apply:result before:before];
-    [me->_steps selectRow:selected];
-    me->_canvas.selectedStep = selected;
-    return std::nullopt;
-  };
-  _steps.onChoose = ^(std::optional<std::size_t> row) {
-    DDDocument* me = weakSelf;
-    if (me) me->_canvas.selectedStep = row;
-  };
-  _inspector.onStyleTag = ^(const std::string& tag) {
-    DDDocument* me = weakSelf;
-    if (!me) return;
-    dd::editor::Selection selection = me->_canvas.selection;
-    [me change:[&] { return me->_doc->set_style_tag(selection, tag); }];
-  };
-  _inspector.onCommit = ^(const dd::host::ElementFields& fields) {
-    DDDocument* me = weakSelf;
-    if (!me) return;
-    std::string renamed;
-    [me change:[&] { return me->_doc->update(fields, &renamed); }];
-    // A new id: keep the element selected under it.
-    if (renamed != fields.id) {
-      me->_canvas.selection = {{renamed}, {}};
-      [me inspect];
-    }
-  };
-  _inspector.checkElement = ^std::vector<dd::editor::FieldProblem>(const dd::host::ElementFields& fields) {
-    DDDocument* me = weakSelf;
-    if (!me || !me->_doc) return {};
-    return me->_doc->problems(fields);
-  };
-  _inspector.checkRelationship = ^std::vector<dd::editor::FieldProblem>(const dd::host::RelationshipFields& fields) {
-    DDDocument* me = weakSelf;
-    if (!me || !me->_doc) return {};
-    return me->_doc->problems(fields);
-  };
-  _stylePanel.onCommit = ^(const dd::host::DocumentFields& fields) {
-    DDDocument* me = weakSelf;
-    if (!me) return;
-    [me change:[&]() -> dd::Result<std::optional<dd::host::Change>> {
-      auto op = dd::host::document_operation(me->_doc->session().model(), me->_doc->view(), fields);
-      if (!op) return op.error();
-      if (!*op) return std::optional<dd::host::Change>{};
-      return me->_doc->apply(**op);
-    }];
-  };
-  _inspector.onCommitRelationship = ^(const dd::host::RelationshipFields& fields) {
-    DDDocument* me = weakSelf;
-    if (!me) return;
-    std::string renamed;
-    [me change:[&] { return me->_doc->update(fields, &renamed); }];
-    // A new name is a new id: keep the line selected under it.
-    if (renamed != fields.id) {
-      me->_canvas.selection = {{}, {renamed}};
-      [me inspect];
-    }
-  };
-  _inspectorScroll = inspectorScroll;
-  _split = split;
-  _textScroll = textScroll;
-
-  [split addArrangedSubview:textScroll];
-  [split addArrangedSubview:canvasArea];
-  [split addArrangedSubview:inspectorScroll];
-  [root addSubview:split];
-
-  _status = [NSTextField labelWithString:@""];
-  _status.translatesAutoresizingMaskIntoConstraints = NO;
-  _status.textColor = NSColor.secondaryLabelColor;
-  _status.font = [NSFont systemFontOfSize:11];
-  // The ids the end-to-end tests find these by (host/automation_ids.hpp).
-  namespace ids = dd::host::automation_id;
-  dd::mac::set_automation_id(canvasScroll, ids::kCanvas);  // what is in sight of it
-  dd::mac::set_automation_id(_textView, ids::kTextPane);
-  dd::mac::set_automation_id(_status, ids::kStatus);
-  dd::mac::set_group_automation_id(_inspector, ids::kInspector, @"Properties");
-  dd::mac::set_group_automation_id(_stylePanel, ids::kStyles, @"Theme and styles");
-  dd::mac::set_group_automation_id(_steps, ids::kSteps, @"Steps");
-  _status.lineBreakMode = NSLineBreakByTruncatingTail;
-  [root addSubview:_status];
-
-  [NSLayoutConstraint activateConstraints:@[
-    [split.topAnchor constraintEqualToAnchor:root.topAnchor],
-    [split.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
-    [split.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
-    [split.bottomAnchor constraintEqualToAnchor:_status.topAnchor constant:-4],
-    [_status.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:10],
-    [_status.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-10],
-    [_status.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-4],
-  ]];
-  _textMinWidth = [textScroll.widthAnchor constraintGreaterThanOrEqualToConstant:280];
-  _panelMinWidth = [inspectorScroll.widthAnchor constraintGreaterThanOrEqualToConstant:240];
-  _textMinWidth.active = YES;
-  _panelMinWidth.active = YES;
-  _textWidth = 440;
-  _panelWidth = 280;
-  // The panel keeps its width when the window resizes; the canvas takes the difference.
-  NSLayoutConstraint* preferred = [inspectorScroll.widthAnchor constraintEqualToConstant:280];
-  preferred.priority = NSLayoutPriorityDefaultLow;
-  preferred.active = YES;
-  [split setHoldingPriority:NSLayoutPriorityDefaultLow forSubviewAtIndex:1];
-  [split setHoldingPriority:NSLayoutPriorityDefaultLow + 10 forSubviewAtIndex:2];
-  [split setPosition:440 ofDividerAtIndex:0];
-  return root;
-}
-
-- (NSToolbar*)buildToolbar {
-  NSToolbar* toolbar = [[NSToolbar alloc] initWithIdentifier:@"DiaDrawToolbar"];
-  toolbar.delegate = (id<NSToolbarDelegate>)self;
-  toolbar.displayMode = NSToolbarDisplayModeIconOnly;
-  // The editing items (view and its menu, grid, Add) sit together in the middle of the toolbar;
-  // Help and Give Feedback stay at the trailing end.
-  toolbar.centeredItemIdentifiers = [NSSet setWithArray:kEditingItems];
-  return toolbar;
-}
-
-- (NSArray<NSToolbarItemIdentifier>*)toolbarDefaultItemIdentifiers:(NSToolbar*)toolbar {
-  return [kEditingItems arrayByAddingObjectsFromArray:@[ NSToolbarFlexibleSpaceItemIdentifier, @"help", @"feedback" ]];
-}
-
-- (NSArray<NSToolbarItemIdentifier>*)toolbarAllowedItemIdentifiers:(NSToolbar*)toolbar {
-  return [self toolbarDefaultItemIdentifiers:toolbar];
-}
-
-- (NSToolbarItem*)toolbar:(NSToolbar*)toolbar
-        itemForItemIdentifier:(NSToolbarItemIdentifier)identifier
-    willBeInsertedIntoToolbar:(BOOL)flag {
-  NSToolbarItem* item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
-  if ([identifier isEqualToString:@"view"]) {
-    _views = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 180, 24) pullsDown:NO];
-    _views.target = self;
-    _views.action = @selector(viewChosen:);
-    dd::mac::set_automation_id(_views, dd::host::automation_id::kViews);
-    item.view = _views;
-    item.label = @"View";
-  } else if ([identifier isEqualToString:@"viewActions"]) {
-    // A pull-down beside the picker: its title is the first item (an icon), then the view actions.
-    NSPopUpButton* actions = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 44, 24) pullsDown:YES];
-    actions.bezelStyle = NSBezelStyleTexturedRounded;
-    [actions addItemWithTitle:@""];
-    actions.itemArray.firstObject.image = [NSImage imageWithSystemSymbolName:@"ellipsis.circle"
-                                                    accessibilityDescription:@"View actions"];
-    for (NSArray* entry in @[ @[ @"New View…", @"newView:" ], @[ @"Rename View…", @"renameView:" ],
-                              @[ @"Remove View", @"removeView:" ], @[ @"Open Inside", @"openInside:" ] ]) {
-      NSMenuItem* i = [[NSMenuItem alloc] initWithTitle:entry[0] action:NSSelectorFromString(entry[1]) keyEquivalent:@""];
-      i.target = self;
-      [actions.menu addItem:i];
-    }
-    actions.toolTip = @"Add, rename or remove views, or open what an element holds";
-    item.view = actions;
-    item.label = @"Views";
-  } else if ([identifier isEqualToString:@"grid"]) {
-    NSImage* image = [NSImage imageWithSystemSymbolName:@"grid" accessibilityDescription:@"Grid"];
-    _gridButton = [NSButton buttonWithImage:image target:self action:@selector(toggleGrid:)];
-    _gridButton.buttonType = NSButtonTypePushOnPushOff;
-    _gridButton.bezelStyle = NSBezelStyleTexturedRounded;
-    _gridButton.state = shown_grid_step() > 0 ? NSControlStateValueOn : NSControlStateValueOff;
-    _gridButton.toolTip = @"Show the grid; dragged elements line up with it";
-    item.view = _gridButton;
-    item.label = @"Grid";
-  } else if ([identifier isEqualToString:@"add"]) {
-    // Add: shows the panel of kinds beside the canvas, where clicking one adds an element of it.
-    _addButton = [NSButton buttonWithTitle:@"Add" target:self action:@selector(toggleAddPanel:)];
-    _addButton.buttonType = NSButtonTypePushOnPushOff;
-    _addButton.bezelStyle = NSBezelStyleTexturedRounded;
-    dd::mac::set_automation_id(_addButton, dd::host::automation_id::kAdd);
-    _addButton.state = _addPanel && !_addPanel.hidden ? NSControlStateValueOn : NSControlStateValueOff;
-    _addButton.toolTip = @"Show the kinds of element to add, with their pictures";
-    item.view = _addButton;
-    item.label = @"Add";
-  } else if ([identifier isEqualToString:@"help"]) {
-    // Help: what the canvas does with the mouse and the keyboard. No target: the app delegate
-    // answers showCanvasHelp:, as it does for the Help menu's item.
-    NSImage* image = [NSImage imageWithSystemSymbolName:@"questionmark.circle" accessibilityDescription:@"Help"];
-    NSButton* help = [NSButton buttonWithImage:image target:nil action:@selector(showCanvasHelp:)];
-    help.bezelStyle = NSBezelStyleTexturedRounded;
-    help.toolTip = @"What the canvas does with the mouse and the keyboard";
-    item.view = help;
-    item.label = @"Help";
-  } else if ([identifier isEqualToString:@"feedback"]) {
-    // Give Feedback: always in sight and one click away. No target: the app delegate answers
-    // sendFeedback:, as it does for the Help menu's item.
-    NSImage* image = [NSImage imageWithSystemSymbolName:@"bubble.left" accessibilityDescription:nil];
-    NSButton* feedback = [NSButton buttonWithTitle:@"Give Feedback"
-                                             image:image
-                                            target:nil
-                                            action:@selector(sendFeedback:)];
-    // A push button (what buttonWithTitle: makes), so bezelColor tints it with the accent colour.
-    feedback.imagePosition = NSImageLeading;
-    feedback.bezelColor = NSColor.controlAccentColor;
-    feedback.toolTip = @"Send an idea, a wish or anything that could be easier (opens a form on GitHub)";
-    item.view = feedback;
-    item.label = @"Give Feedback";
-  }
-  return item;
 }
 
 // ── Session ──
@@ -638,6 +168,8 @@ std::string run_document_script(const ScriptParts& parts, std::string_view scrip
 
 /// The views, the canvas and the status line, from the session.
 - (void)refresh {
+  // Check Notation is every document's: follow it here, whichever window turned it on or off.
+  _doc->session().set_check_notation(check_notation());
   auto refreshed = _doc->refresh();
   const auto& views = _doc->views();
   [_views removeAllItems];
@@ -802,6 +334,52 @@ std::string run_document_script(const ScriptParts& parts, std::string_view scrip
   return YES;
 }
 
+/// Edit › Add Provided Interface and Add Required Interface: a ball or a socket on the element
+/// named at the text cursor or selected on the canvas.
+- (IBAction)addProvidedInterface:(id)sender {
+  [self askAddInterface:YES];
+}
+
+- (IBAction)addRequiredInterface:(id)sender {
+  [self askAddInterface:NO];
+}
+
+- (void)askAddInterface:(BOOL)provided {
+  auto element = [self elementToRename];
+  if (!element) {
+    [self flash:@"Select one element or port, or put the cursor on its name, to add an interface to it" sticky:NO];
+    return;
+  }
+  [self addInterfaceTo:*element provided:provided];
+}
+
+/// Adds an interface beside `owner`, with its provides or requires line, and selects it; NO when
+/// none was added.
+- (BOOL)addInterfaceTo:(const std::string&)owner provided:(BOOL)provided {
+  std::string created;
+  [self change:[&] { return _doc->add_interface(owner, provided, &created); }];
+  if (created.empty()) return NO;
+  _canvas.selection = {{created}, {}};
+  [_canvas setNeedsDisplay:YES];
+  [self inspect];
+  return YES;
+}
+
+/// Edit › Provided ⇄ Required on the selected line.
+- (IBAction)switchInterfaceLine:(id)sender {
+  auto line = [self selectedLine];
+  if (!line || (![self switchInterfaceLineOf:*line] && !_doc->is_interface_line(*line)))
+    [self flash:@"Select one line that provides or requires an interface to switch it" sticky:NO];
+}
+
+/// NO when `relationship` is not a line that provides or requires an interface.
+- (BOOL)switchInterfaceLineOf:(const std::string&)relationship {
+  if (!_doc->is_interface_line(relationship)) return NO;
+  std::string before = _doc->text();
+  [self change:[&] { return _doc->switch_interface_line(relationship); }];
+  return _doc->text() != before;
+}
+
 // ── Views ──
 
 static NSString* const kNameRules = @"Letters, digits and _, not starting with a digit.";
@@ -834,6 +412,16 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
         initial:_doc->fresh_view()
            then:^(NSString* name) {
              [self addViewNamed:name];
+           }];
+}
+
+- (IBAction)newScenario:(id)sender {
+  [self askName:@"New Sequence Diagram"
+           info:kNameRules
+           verb:@"Add"
+        initial:_doc->fresh_scenario()
+           then:^(NSString* name) {
+             [self addScenarioNamed:name];
            }];
 }
 
@@ -917,6 +505,20 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
   [NSUserDefaults.standardUserDefaults setInteger:sender.tag forKey:kIndentSize];
 }
 
+/// Edit › Check Notation: on or off for every open document.
+- (IBAction)toggleCheckNotation:(id)sender {
+  [NSUserDefaults.standardUserDefaults setBool:!check_notation() forKey:kCheckNotation];
+  for (NSDocument* document in NSDocumentController.sharedDocumentController.documents)
+    if ([document isKindOfClass:DDDocument.class]) [(DDDocument*)document checkNotationChanged];
+}
+
+/// Shows the text's diagnostics with or without the notation check, as the setting now says.
+- (void)checkNotationChanged {
+  if (!_doc || _doc->session().check_notation() == check_notation()) return;
+  [self syncPendingText];  // check what is typed
+  [self refresh];
+}
+
 /// Edit › Wrap Properties: the item's tag is its choice's place in host::kWrapChoices.
 - (IBAction)chooseWrap:(NSMenuItem*)sender {
   const auto& choices = dd::host::kWrapChoices;
@@ -936,6 +538,11 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
 - (void)addViewNamed:(NSString*)name {
   std::string view_id = name.UTF8String;
   [self change:[&] { return _doc->add_view(view_id); }];
+}
+
+- (void)addScenarioNamed:(NSString*)name {
+  std::string scenario_id = name.UTF8String;
+  [self change:[&] { return _doc->add_scenario(scenario_id); }];
 }
 
 - (void)renameViewTo:(NSString*)name {
@@ -1079,6 +686,15 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
   [self inspect];
 }
 
+- (void)canvas:(DDCanvasView*)canvas didJoin:(const std::string&)dropped onto:(const std::string&)onto {
+  std::string kept = onto, before = _doc->text();
+  [self change:[&] { return _doc->join_interfaces(dropped, kept); }];
+  // The interface it joined stays, selected.
+  if (_doc->text() == before) return;
+  _canvas.selection = {{kept}, {}};
+  [self inspect];
+}
+
 - (void)canvas:(DDCanvasView*)canvas didConnect:(const std::string&)source to:(const std::string&)target {
   [self change:[&] { return _doc->connect(source, target); }];
 }
@@ -1134,234 +750,6 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
 
 - (std::string)canvas:(DDCanvasView*)canvas labelOf:(const std::string&)relationship {
   return _doc->label_of(relationship);
-}
-
-// ── Scripted tests ──
-
-/// Sends a mouse event to the canvas at a point in its own coordinates.
-- (void)mouse:(NSEventType)type at:(NSPoint)p clicks:(NSInteger)clicks flags:(NSEventModifierFlags)flags {
-  NSWindow* window = _canvas.window;
-  NSEvent* e = [NSEvent mouseEventWithType:type
-                                  location:[_canvas convertPoint:p toView:nil]
-                             modifierFlags:flags
-                                 timestamp:NSProcessInfo.processInfo.systemUptime
-                              windowNumber:window.windowNumber
-                                   context:nil
-                               eventNumber:0
-                                clickCount:clicks
-                                  pressure:1];
-  if (type == NSEventTypeLeftMouseDown) [_canvas mouseDown:e];
-  else if (type == NSEventTypeLeftMouseDragged) [_canvas mouseDragged:e];
-  else [_canvas mouseUp:e];
-}
-
-- (dd::host::Document&)hostDocument {
-  return *_doc;
-}
-
-- (NSString*)runScript:(NSString*)script {
-  [self syncFromText];
-  // The script never activates the app, so keystrokes meant for other apps cannot reach it; in
-  // turn, focus changes must not close a field the script opened.
-  _canvas.scripted = YES;
-  // Scripts start without the grid, whatever the person chose; `grid <step>` shows it.
-  _canvas.grid = 0;
-  // Each step is its own undo group, as each gesture is its own event in real use.
-  self.undoManager.groupsByEvent = NO;
-  const std::string log = run_document_script(
-      ScriptParts{
-          .document = self,
-          .canvas = _canvas,
-          .text_view = _textView,
-          .folds = _folds,
-          .completion = _completion,
-          .inspector = _inspector,
-          .style_panel = _stylePanel,
-          .steps = _steps,
-          .text_scroll = _textScroll,
-          .inspector_scroll = _inspectorScroll,
-          .status = _status,
-          .indent_size = &_scriptIndentSize,
-          .wrap = &_scriptWrap,
-          .group = &_scriptGroup,
-      },
-      script.UTF8String ?: "");
-  self.undoManager.groupsByEvent = YES;
-  _canvas.scripted = NO;
-  return ns(log);
-}
-
-// ── Google Drive and OneDrive ──
-
-- (IBAction)showCloudStorage:(id)sender {
-  [self showCloud:std::nullopt message:nil];
-}
-
-- (void)showCloud:(std::optional<dd::host::cloud::Provider>)provider message:(NSString*)message {
-  if (!_cloudPanel) {
-    _cloudPanel = [[DDCloudPanel alloc] initWithDelegate:self];
-    _lastProvider = dd::host::cloud::Provider::GoogleDrive;
-  }
-  const auto chosen = provider ? *provider : _cloud ? _cloud->provider : _lastProvider;
-  _lastProvider = chosen;
-  [_cloudPanel showOn:self.windowForSheet provider:chosen message:message];
-}
-
-- (NSString*)displayName {
-  if (!_cloud) return super.displayName;
-  return [NSString stringWithFormat:@"%@ (%@)", ns(dd::host::cloud::plain_name(_cloud->name)),
-                                    ns(std::string(dd::host::cloud::label(_cloud->provider)))];
-}
-
-- (void)takeCloudPlace:(const dd::host::cloud::Place&)place text:(NSString*)text {
-  _cloud = place;
-  _lastProvider = place.provider;
-  if ([_textView.string isEqualToString:text]) [self updateChangeCount:NSChangeCleared];
-  for (NSWindowController* controller in self.windowControllers) [controller synchronizeWindowTitleWithDocumentName];
-}
-
-/// Saves the text to the document's place in a cloud, in the background; `done` gets whether it did.
-- (void)saveToCloud:(std::function<void(bool)>)done {
-  namespace cloud = dd::host::cloud;
-  NSString* text = [_textView.string copy] ?: @"";
-  [self flash:[NSString stringWithFormat:@"Saving to %@…", ns(std::string(cloud::label(_cloud->provider)))] sticky:NO];
-  __weak DDDocument* weak = self;
-  _cloudSaver.save(DDPostToMain, *_cloud, text.UTF8String ?: "", [weak, done](const cloud::SaveOutcome& outcome) {
-    DDDocument* doc = weak;
-    if (!doc) return;
-    if (outcome.needs_sign_in) {
-      // The sign-in ran out: sign in from the panel, then save again.
-      [doc showCloud:outcome.place.provider message:ns(outcome.message)];
-    } else {
-      // Typing meanwhile, or a move to another place, keeps the document edited.
-      if (outcome.ok && doc->_cloud && doc->_cloud->provider == outcome.place.provider &&
-          doc->_cloud->id == outcome.place.id && std::string(doc->_textView.string.UTF8String ?: "") == outcome.text)
-        [doc updateChangeCount:NSChangeCleared];
-      [doc flash:ns(outcome.message) sticky:NO];
-    }
-    if (done) done(outcome.ok);
-  });
-}
-
-- (IBAction)saveDocument:(id)sender {
-  if (!_cloud) return [super saveDocument:sender];
-  [self saveToCloud:nullptr];
-}
-
-// A diagram from a cloud with unsaved changes: offer to save it there, not to a file.
-- (void)canCloseDocumentWithDelegate:(id)delegate shouldCloseSelector:(SEL)selector contextInfo:(void*)context {
-  if (!_cloud || !self.isDocumentEdited)
-    return [super canCloseDocumentWithDelegate:delegate shouldCloseSelector:selector contextInfo:context];
-  __weak DDDocument* weak = self;
-  std::function<void(bool)> reply = [delegate, selector, context, weak](bool close) {
-    DDDocument* doc = weak;
-    if (doc && delegate && selector)
-      ((void (*)(id, SEL, NSDocument*, BOOL, void*))objc_msgSend)(delegate, selector, doc, close ? YES : NO, context);
-  };
-  NSAlert* alert = [[NSAlert alloc] init];
-  alert.messageText = [NSString stringWithFormat:@"Save changes to “%@” in %@?",
-                                                 ns(dd::host::cloud::plain_name(_cloud->name)),
-                                                 ns(std::string(dd::host::cloud::label(_cloud->provider)))];
-  alert.informativeText = @"Your changes are lost if you don't save them.";
-  [alert addButtonWithTitle:@"Save"];
-  [alert addButtonWithTitle:@"Cancel"];
-  [alert addButtonWithTitle:@"Don't Save"];
-  [alert beginSheetModalForWindow:self.windowForSheet
-                completionHandler:^(NSModalResponse response) {
-                  DDDocument* doc = weak;
-                  if (!doc || response == NSAlertSecondButtonReturn) return reply(false);
-                  if (response == NSAlertThirdButtonReturn) return reply(true);
-                  [doc saveToCloud:reply];
-                }];
-}
-
-- (NSString*)cloudText {
-  return _textView.string ?: @"";
-}
-
-- (NSString*)cloudSuggestedName {
-  if (_cloud) return ns(dd::host::cloud::plain_name(_cloud->name));
-  return self.fileURL ? self.fileURL.lastPathComponent.stringByDeletingPathExtension : @"Untitled";
-}
-
-- (const dd::host::cloud::Place*)cloudEditing {
-  return _cloud ? &*_cloud : nullptr;
-}
-
-- (void)cloudOpened:(const dd::host::cloud::Place&)place text:(NSString*)text {
-  _lastProvider = place.provider;
-  // An untouched new window takes the diagram; otherwise it opens in a window of its own, as Open
-  // does.
-  if (!self.fileURL && !_cloud && !self.isDocumentEdited) {
-    [self loadText:text];
-    [self takeCloudPlace:place text:text];
-    return;
-  }
-  NSError* error = nil;
-  DDDocument* doc = [NSDocumentController.sharedDocumentController makeUntitledDocumentOfType:@"com.diadraw.draw"
-                                                                                        error:&error];
-  if (!doc) return;
-  doc.initialText = text;
-  [NSDocumentController.sharedDocumentController addDocument:doc];
-  [doc makeWindowControllers];
-  [doc takeCloudPlace:place text:text];
-  [doc showWindows];
-}
-
-- (void)cloudSaved:(const dd::host::cloud::Place&)place text:(NSString*)text {
-  [self takeCloudPlace:place text:text];
-  [self flash:[NSString stringWithFormat:@"Saved %@ in %@", ns(place.name),
-                                         ns(std::string(dd::host::cloud::label(place.provider)))]
-       sticky:NO];
-}
-
-- (void)cloudRenamed:(const dd::host::cloud::Place&)place {
-  if (!_cloud || _cloud->provider != place.provider || _cloud->id != place.id) return;
-  _cloud->name = place.name;
-  for (NSWindowController* controller in self.windowControllers) [controller synchronizeWindowTitleWithDocumentName];
-}
-
-- (void)cloudRemoved:(const dd::host::cloud::Place&)place {
-  if (!_cloud || _cloud->provider != place.provider || _cloud->id != place.id) return;
-  // The text stays, unsaved: saving again asks where.
-  _cloud.reset();
-  [self updateChangeCount:NSChangeDone];
-  for (NSWindowController* controller in self.windowControllers) [controller synchronizeWindowTitleWithDocumentName];
-}
-
-// ── Export ──
-
-- (void)saveExport:(NSString*)extension data:(NSData*)data {
-  NSSavePanel* panel = [NSSavePanel savePanel];
-  NSString* base = self.displayName.stringByDeletingPathExtension;
-  panel.nameFieldStringValue = [base stringByAppendingPathExtension:extension];
-  UTType* type = [UTType typeWithFilenameExtension:extension];
-  if (type) panel.allowedContentTypes = @[ type ];
-  [panel beginSheetModalForWindow:self.windowControllers.firstObject.window
-                completionHandler:^(NSModalResponse response) {
-                  if (response == NSModalResponseOK) [data writeToURL:panel.URL atomically:YES];
-                }];
-}
-
-- (void)export:(NSString*)extension result:(const dd::Result<std::string>&)result {
-  if (!result) return [self flash:ns(result.error().message) sticky:NO];
-  [self saveExport:extension data:[NSData dataWithBytes:result->data() length:result->size()]];
-}
-
-- (IBAction)exportSVG:(id)sender {
-  [self export:@"svg" result:_doc->svg()];
-}
-- (IBAction)exportPNG:(id)sender {
-  [self export:@"png" result:_doc->png()];
-}
-- (IBAction)exportPDF:(id)sender {
-  [self export:@"pdf" result:_doc->pdf()];
-}
-- (IBAction)exportDrawio:(id)sender {
-  [self export:@"drawio" result:_doc->drawio()];
-}
-- (IBAction)exportBPMN:(id)sender {
-  [self export:@"bpmn" result:_doc->bpmn()];
 }
 
 // ── Panels ──
@@ -1432,6 +820,18 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
   _gridButton.state = _canvas.grid > 0 ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
+// ── Guides ──
+
+- (IBAction)toggleGuides:(id)sender {
+  [NSUserDefaults.standardUserDefaults setBool:!snap_to_guides() forKey:kSnapToGuides];
+  [NSNotificationCenter.defaultCenter postNotificationName:kGuidesChanged object:nil];
+}
+
+- (void)guidesChanged:(NSNotification*)note {
+  if (_canvas.scripted) return;  // a test script sets its own
+  _canvas.guides = snap_to_guides();
+}
+
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
   if (item.action == @selector(toggleTextPane:) || item.action == @selector(toggleProperties:)) {
     NSView* side = item.action == @selector(toggleTextPane:) ? _textScroll : _inspectorScroll;
@@ -1444,13 +844,23 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
       ((NSMenuItem*)item).state = shown_grid_step() > 0 ? NSControlStateValueOn : NSControlStateValueOff;
     return YES;
   }
+  if (item.action == @selector(toggleGuides:)) {
+    if ([(id)item isKindOfClass:NSMenuItem.class])
+      ((NSMenuItem*)item).state = snap_to_guides() ? NSControlStateValueOn : NSControlStateValueOff;
+    return YES;
+  }
   if (item.action == @selector(fitToContent:)) return !_canvas.selection.elements.empty();
   // Rename Element… stays enabled: with nothing to rename it says how to pick an element.
   if (item.action == @selector(renameElement:) || item.action == @selector(addPort:) ||
+      item.action == @selector(addProvidedInterface:) || item.action == @selector(addRequiredInterface:) ||
       item.action == @selector(openInside:))
     return _doc != nullptr;
   // Draw as Connectors… stays enabled: with no line selected it says how to pick one.
   if (item.action == @selector(drawAsConnectors:)) return _doc != nullptr;
+  if (item.action == @selector(switchInterfaceLine:)) {
+    auto line = _doc ? [self selectedLine] : std::nullopt;
+    return line && _doc->is_interface_line(*line);
+  }
   if (item.action == @selector(drawAsLine:)) {
     auto line = _doc ? [self selectedLine] : std::nullopt;
     return line && _doc->connector_label(*line).has_value();
@@ -1460,6 +870,11 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
   if (item.action == @selector(chooseIndentSize:)) {
     if ([(id)item isKindOfClass:NSMenuItem.class])
       ((NSMenuItem*)item).state = item.tag == indent_size() ? NSControlStateValueOn : NSControlStateValueOff;
+    return YES;
+  }
+  if (item.action == @selector(toggleCheckNotation:)) {
+    if ([(id)item isKindOfClass:NSMenuItem.class])
+      ((NSMenuItem*)item).state = check_notation() ? NSControlStateValueOn : NSControlStateValueOff;
     return YES;
   }
   if (item.action == @selector(chooseWrap:)) {
@@ -1497,209 +912,3 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
 }
 
 @end
-
-// ── Gesture scripts ──
-
-namespace {
-
-NSPoint ns_point(dd::draw::Point p) { return NSMakePoint(p.x, p.y); }
-std::string utf8(NSString* s) { return s.UTF8String ?: ""; }
-
-/// The modifiers as AppKit reports them: Command adds to the selection, Option places a drop by
-/// its neighbours.
-NSEventModifierFlags flags_of(dd::canvas::Modifiers m) {
-  NSEventModifierFlags flags = 0;
-  if (m.shift) flags |= NSEventModifierFlagShift;
-  if (m.snap) flags |= NSEventModifierFlagOption;
-  if (m.toggle) flags |= NSEventModifierFlagCommand;
-  return flags;
-}
-
-/// The document window's side of the shared interpreter (diadraw/canvas/script.hpp).
-class DocumentScriptShell final : public dd::canvas::CanvasScriptShell {
- public:
-  explicit DocumentScriptShell(const ScriptParts& parts) : p_(parts) {}
-
-  std::vector<std::string> views() override { return doc().views(); }
-  std::string current_view() override { return doc().view(); }
-  void choose_view(const std::string& id) override {
-    doc().choose_view(id);
-    [p_.document refresh];
-  }
-
-  void press(dd::draw::Point at, int clicks, dd::canvas::Modifiers m) override {
-    [p_.document mouse:NSEventTypeLeftMouseDown at:ns_point(at) clicks:clicks flags:flags_of(m)];
-  }
-  void drag_to(dd::draw::Point at, dd::canvas::Modifiers m) override {
-    [p_.document mouse:NSEventTypeLeftMouseDragged at:ns_point(at) clicks:1 flags:flags_of(m)];
-  }
-  void release(dd::draw::Point at, dd::canvas::Modifiers m) override {
-    [p_.document mouse:NSEventTypeLeftMouseUp at:ns_point(at) clicks:1 flags:flags_of(m)];
-  }
-  bool commit_editing(const std::string& text) override { return [p_.canvas commitEditing:ns(text)]; }
-  void select_all() override { [p_.canvas selectAll:nil]; }
-  void delete_selection() override { [p_.canvas delete:nil]; }
-  void set_grid(double step) override { p_.canvas.grid = step; }
-
-  void undo() override {
-    [p_.document.undoManager undo];
-    [p_.document syncFromText];
-  }
-  void redo() override {
-    [p_.document.undoManager redo];
-    [p_.document syncFromText];
-  }
-  bool add_element(const std::string& kind) override {
-    if (!dd::host::is_add_choice(kind)) return false;
-    [p_.document addElementOfKind:ns(kind)];
-    return true;
-  }
-  bool add_port(const std::string& element) override { return [p_.document addPortTo:element]; }
-  std::string suggested_connector_label(const std::string& relationship) override {
-    return doc().suggested_connector_label(relationship);
-  }
-  void set_connector(const std::string& relationship, const std::optional<std::string>& label) override {
-    [p_.document setConnectorOf:relationship label:label];
-  }
-  void open_inside(const std::string& element) override { [p_.document openInsideElement:element]; }
-  void new_view(const std::string& name) override { [p_.document addViewNamed:ns(name)]; }
-  void rename_view(const std::string& name) override { [p_.document renameViewTo:ns(name)]; }
-  void remove_view() override { [p_.document removeView:nil]; }
-  void clear_canvas() override { [p_.document clearCanvasNow]; }
-  std::optional<std::string> element_at_caret() override { return or_say_why(doc().element_at([p_.document caretByte])); }
-  std::optional<std::string> selected_element_to_rename() override {
-    return or_say_why(doc().element_to_rename(canvas().selection(), false, dd::host::Document::kNoCaret));
-  }
-  void rename_element(const std::string& element, const std::string& name) override {
-    [p_.document renameElement:element to:ns(name)];
-  }
-  void format_text() override { [p_.document formatDocument:nil]; }
-  bool set_indent(int size) override {
-    if (std::ranges::find(dd::host::kIndentSizes, size) == std::end(dd::host::kIndentSizes)) return false;
-    *p_.indent_size = size;
-    return true;
-  }
-  bool set_wrap(const std::string& choice) override {
-    const dd::host::WrapChoice* wrap = dd::host::find_wrap(choice);
-    if (!wrap) return false;
-    *p_.wrap = wrap;
-    return true;
-  }
-  void set_group(bool group) override { *p_.group = group; }
-
-  bool type_line(const std::string& line) override {
-    NSTextView* text = p_.text_view;
-    const std::string before = this->text();
-    NSString* typed = [ns(line) stringByAppendingString:@"\n"];
-    NSRange end = NSMakeRange(text.string.length, 0);
-    [p_.document.undoManager beginUndoGrouping];
-    if ([text shouldChangeTextInRange:end replacementString:typed]) {
-      [text.textStorage replaceCharactersInRange:end withString:typed];
-      [text didChangeText];
-    }
-    [p_.document.undoManager endUndoGrouping];
-    [p_.document syncFromText];
-    return this->text() != before;
-  }
-  /// The column in UTF-16 units, as AppKit's text counts.
-  void place_caret(int line, int column) override {
-    NSString* text = p_.text_view.string;
-    NSUInteger at = 0;
-    for (int l = 1; l < line && at < text.length; ++l) {
-      NSRange nl = [text rangeOfString:@"\n" options:0 range:NSMakeRange(at, text.length - at)];
-      at = nl.location == NSNotFound ? text.length : NSMaxRange(nl);
-    }
-    at = MIN(at + static_cast<NSUInteger>(column - 1), text.length);
-    [p_.canvas.window makeFirstResponder:p_.text_view];
-    p_.text_view.selectedRange = NSMakeRange(at, 0);
-  }
-  bool type_keys(const std::string& keys) override {
-    NSTextView* text = p_.text_view;
-    [p_.canvas.window makeFirstResponder:text];
-    NSString* typed = ns(keys);
-    // One key at a time, as the keyboard types them (a character beyond the BMP is one key).
-    for (NSUInteger at = 0; at < typed.length;) {
-      NSRange key = [typed rangeOfComposedCharacterSequenceAtIndex:at];
-      [text insertText:[typed substringWithRange:key] replacementRange:text.selectedRange];
-      at = NSMaxRange(key);
-    }
-    return true;
-  }
-  bool press_text_key(const std::string& key) override {
-    static const std::pair<const char*, SEL> kKeys[] = {
-        {"up", @selector(moveUp:)},          {"down", @selector(moveDown:)},
-        {"pageup", @selector(scrollPageUp:)}, {"pagedown", @selector(scrollPageDown:)},
-        {"enter", @selector(insertNewline:)}, {"tab", @selector(insertTab:)},
-        {"escape", @selector(cancelOperation:)}, {"complete", @selector(complete:)}};
-    const auto* found = std::ranges::find_if(kKeys, [&](const auto& k) { return key == k.first; });
-    if (found == std::end(kKeys)) return false;
-    [p_.canvas.window makeFirstResponder:p_.text_view];
-    [p_.text_view doCommandBySelector:found->second];  // the delegate's list first, as a key press
-    return true;
-  }
-  dd::canvas::CompletionList completions() override { return [p_.completion list]; }
-  std::vector<dd::canvas::FoldMarker> folds() override {
-    std::vector<dd::canvas::FoldMarker> markers;
-    for (const auto& m : [p_.folds foldMarkers])
-      markers.push_back({.line = static_cast<int>(m.line), .folded = m.folded});
-    return markers;
-  }
-  bool toggle_fold(int line) override { return [p_.folds toggleLine:line]; }
-
-  bool inspecting() override { return !p_.inspector.hidden; }
-  bool set_inspector_field(const std::string& field, const std::string& value) override {
-    return [p_.inspector setField:ns(field) to:ns(value)];
-  }
-  bool type_inspector_field(const std::string& field, const std::string& value) override {
-    return [p_.inspector enterField:ns(field) to:ns(value)];
-  }
-  std::vector<dd::editor::FieldProblem> invalid_fields() override { return [p_.inspector invalidFields]; }
-  bool click_swatch(const std::string& tag) override { return [p_.inspector clickSwatch:ns(tag)]; }
-  bool set_style_field(const std::string& field, const std::string& value) override {
-    return [p_.style_panel setField:ns(field) to:ns(value)];
-  }
-
-  std::vector<dd::editor::StepRow> step_rows() override { return [p_.steps shownRows]; }
-  std::optional<std::size_t> selected_step() override { return [p_.steps selectedRow]; }
-  std::string step_error() override { return p_.steps.error; }
-  bool add_step(const std::string& label) override { return [p_.steps addTemplate:ns(label)]; }
-  void select_step(std::size_t row) override { [p_.steps selectRow:row]; }
-  bool type_step(std::size_t row, const std::string& text) override {
-    return [p_.steps typeRow:row text:ns(text)];
-  }
-  bool press_step_button(const std::string& button) override { return [p_.steps press:ns(button)]; }
-
-  void toggle_text_pane() override { [p_.document toggleTextPane:nil]; }
-  void toggle_properties_panel() override { [p_.document toggleProperties:nil]; }
-  bool text_pane_shown() override { return !p_.text_scroll.hidden; }
-  bool properties_panel_shown() override { return !p_.inspector_scroll.hidden; }
-  /// The View menu's check marks are worked out from what shows (validateMenuItem:), so they agree.
-  bool panel_checks_agree() override { return true; }
-
-  std::string text() override { return utf8(p_.text_view.string); }
-  std::string status() override { return utf8(p_.status.stringValue); }
-
- protected:
-  /// The canvas view exists from makeWindowControllers on, before any script can run.
-  dd::canvas::Canvas& canvas() override { return [p_.canvas core]; }
-  void redraw() override { [p_.canvas setNeedsDisplay:YES]; }
-  void inspect() override { [p_.document inspect]; }
-
- private:
-  /// Rename Element… with nothing to rename says why, as for a person.
-  std::optional<std::string> or_say_why(std::optional<std::string> element) {
-    if (!element) [p_.document flash:ns(std::string(dd::host::Document::kNothingToRename)) sticky:NO];
-    return element;
-  }
-  dd::host::Document& doc() { return [p_.document hostDocument]; }
-
-  ScriptParts p_;
-};
-
-std::string run_document_script(const ScriptParts& parts, std::string_view script) {
-  DocumentScriptShell shell(parts);
-  return dd::canvas::run_script(shell, script);
-}
-
-}  // namespace
-

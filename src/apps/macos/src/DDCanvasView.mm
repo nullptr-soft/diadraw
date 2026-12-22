@@ -49,6 +49,9 @@ NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_s
   c.reparented = [weak](const std::string& id, const std::string& parent, const dd::Box& box, bool freeform) {
     [weak.delegate canvas:weak didReparent:id into:parent box:box freeform:freeform];
   };
+  c.joined = [weak](const std::string& dropped, const std::string& onto) {
+    [weak.delegate canvas:weak didJoin:dropped onto:onto];
+  };
   c.connected = [weak](const std::string& a, const std::string& b) { [weak.delegate canvas:weak didConnect:a to:b]; };
   c.reconnected = [weak](const std::string& id, dd::editor::End end, const std::string& element) {
     [weak.delegate canvas:weak didReconnect:id end:end to:element];
@@ -123,6 +126,14 @@ NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_s
 - (void)setGrid:(CGFloat)grid {
   _canvas.set_grid(grid);
   [self setNeedsDisplay:YES];
+}
+
+- (BOOL)guides {
+  return _canvas.guides();
+}
+
+- (void)setGuides:(BOOL)guides {
+  _canvas.set_guides(guides);
 }
 
 - (void)updateSize {

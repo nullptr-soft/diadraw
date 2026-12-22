@@ -5,6 +5,7 @@
 #include <cctype>
 #include <iterator>
 #include <map>
+#include <set>
 #include <tuple>
 #include <variant>
 
@@ -199,6 +200,15 @@ const Regex& decl_regex() {
   return kDecl;
 }
 
+/// A class's lollipop: `I ()-- C`, `I ))-- C`, `C --() I` or `C --(( I`, and a label after `:`.
+/// Groups: 1 and 6 the ends, 2 the mark before the line or 5 the mark after it, 7 the label.
+const Regex& lollipop_regex() {
+  static const Regex kLollipop("^(" + kEndpoint + R"re()\s*(?:(\(\)|\)\))([-=.]+)|([-=.]+)(\(\)|\(\())\s*()re" +
+                                   kEndpoint + R"re()\s*(?::\s*(.*))?$)re",
+                               "u");
+  return kLollipop;
+}
+
 const Regex& relation_regex() {
   static const Regex kRelation("^(" + kEndpoint + R"re()\s*(?:"([^"]*)"\s*)?(\S*?[-.=~]\S*?)\s*(?:"([^"]*)"\s*)?()re" +
                                    kEndpoint + R"re()\s*(?::\s*(.*))?$)re",
@@ -252,6 +262,26 @@ struct Declaration {
 void parse_structural(Ctx& ctx, const std::string& type) {
   ModelBuilder& b = ctx.b;
   std::map<std::string, std::string, std::less<>> names;  // PlantUML name or alias → builder key
+  // Interfaces drawn as balls: named `() x`, or a class's lollipop.
+  std::set<std::string, std::less<>> balls;
+  // Makes the element `key` an interface drawn as a ball when it is a class declared
+  // `interface` (`interface Pay`), as PlantUML's lollipop and component diagram draw it.
+  auto as_ball = [&](const std::string& key) {
+    if (balls.contains(key)) return true;
+    const auto id = b.id(key);
+    const Element* named = id ? b.model().elements.find(*id) : nullptr;
+    if (!named || !named->kind.ends_with(":class") || std::ranges::find(named->classifiers, "interface") == named->classifiers.end())
+      return false;
+    const std::string uml = b.use_library("uml", "^1", "uml");  // in use already: the class is one of its kinds
+    if (named->kind != uml + ":class") return false;
+    const std::string kind = uml + ":interface";
+    b.patch(key, [&](Element& e) {
+      e.kind = kind;
+      std::erase(e.classifiers, "interface");
+    });
+    balls.insert(key);
+    return true;
+  };
   std::vector<Frame> stack;
   struct Members {
     std::vector<std::string> attributes, methods;
@@ -309,7 +339,8 @@ void parse_structural(Ctx& ctx, const std::string& type) {
         }
       if (!init.stereotypes.empty()) {
         b.patch(k, [&](Element& e) {
-          for (const auto& s : init.stereotypes) append_classifier(e, s);
+          for (const auto& s : init.stereotypes)  // a ball's «interface» is its kind's already
+            if (!(s == "interface" && balls.contains(k))) append_classifier(e, s);
         });
       }
       if (init.label && !init.label->empty() && *init.label != name) {
@@ -342,6 +373,9 @@ void parse_structural(Ctx& ctx, const std::string& type) {
     b.add_element(key, std::move(e));
     names[name] = key;
     ctx.include.push_back(key);
+    if (init.kind == "component" && init.shape == "interface") balls.insert(key);
+    // Outside a class diagram `interface Pay` is drawn as `() Pay` is: a ball.
+    if (type != "class" && type != "object") as_ball(key);
     return key;
   };
   auto declare_as = [&](const std::string& id, const std::string& kind, const std::string& label,
@@ -586,6 +620,32 @@ void parse_structural(Ctx& ctx, const std::string& type) {
       continue;
     }
 
+    // A class's lollipop: `I ()-- C` or `C --() I` is an interface C provides, `I ))-- C` or
+    // `C --(( I` one it requires (a half circle). PlantUML draws each as a symbol of its own; here
+    // one name is one interface: a class declared «interface» (`interface Pay`) is that interface.
+    // Only a line holding `()`, `))` or `((` is tried, which spares the others the regex.
+    const bool may_be_lollipop =
+        t.find("()") != std::string::npos || t.find("))") != std::string::npos || t.find("((") != std::string::npos;
+    if (auto m = may_be_lollipop ? lollipop_regex().exec(t) : std::nullopt) {
+      const bool before = m->has(2);  // the lollipop before the line
+      const std::string_view mark = before ? m->view(2) : m->view(5);
+      const std::string_view ball = before ? m->view(1) : m->view(6);
+      const std::string_view owner = before ? m->view(6) : m->view(1);
+      ReadName r = read_name(ball);
+      const std::string* known = name_of(r.name);
+      if (known && !as_ball(*known)) {
+        ctx.drop(line, "lollipop", "it names " + r.name + ", which is declared as something other than an interface");
+        continue;
+      }
+      const std::string from = endpoint(owner, true);
+      std::string to = known ? *known : declare(r.name, {"component", std::nullopt, "interface", std::nullopt});
+      RelationshipInit init;
+      init.kind = b.use_library("uml", "^1", "uml") + (mark[0] == mark[1] ? ":requires" : ":provides");
+      if (m->has(7) && !m->view(7).empty()) init.label = plain_label(m->view(7));
+      b.add_relationship(from, to, std::move(init), line);
+      continue;
+    }
+
     // Relationships.
     if (auto m = relation_regex().exec(t)) {
       std::string arrow_text = m->str(3);
@@ -639,6 +699,42 @@ void parse_structural(Ctx& ctx, const std::string& type) {
         }
         init.source_end.multiplicity = source_mult;
         init.target_end.multiplicity = target_mult;
+        // A line between an element and an interface drawn as a ball: plain, the element provides
+        // it; to a socket (`-(`) or dashed and open towards it (`..>`, a use), the element
+        // requires it. Either way it runs from the element.
+        bool at_ball = false;
+        if (balls.contains(from) != balls.contains(to) && !source_mult && !target_mult) {
+          const bool at_target = balls.contains(to);
+          const std::string& near = at_target ? arrow.right : arrow.left;
+          const std::string& far = at_target ? arrow.left : arrow.right;
+          const bool plain = near.empty() && far.empty() && !arrow.dashed;
+          const bool socket = (near == "(" || near == ")") && far.empty();
+          const bool use = at_target && near == ">" && far.empty() && arrow.dashed;
+          if (plain || socket || use) {
+            at_ball = true;
+            init.kind = b.use_library("uml", "^1", "uml") + (plain ? ":provides" : ":requires");
+            init.style.reset();
+            if (use && init.label && guillemet_word(*init.label) == "use") init.label.reset();
+            if (!at_target) {
+              std::swap(from, to);
+              if (arrow.direction) {
+                const std::string& d = *arrow.direction;
+                arrow.direction = d == "up" ? "down" : d == "down" ? "up" : d == "left" ? "right" : "left";
+              }
+            }
+            // An element that provides or requires an interface is a UML one: PlantUML's
+            // `[Shop]` is a uml:component then, as a line from the canvas needs it to be.
+            const std::string uml_component = b.use_library("uml", "^1", "uml") + ":component";
+            b.patch(from, [&](Element& e) {
+              if (e.kind == "component") e.kind = uml_component;
+            });
+          }
+        }
+        // A socket (`(`, `)`) means something only at an interface drawn as a ball.
+        if (!at_ball && (arrow.left == "(" || arrow.left == ")" || arrow.right == "(" || arrow.right == ")")) {
+          ctx.drop(line, "socket", "a socket is read only at an interface drawn as a ball, alone on a line with no multiplicities");
+          continue;
+        }
         b.add_relationship(from, to, std::move(init), line);
         if (auto hint = direction_hint(*b.id(from), *b.id(to), arrow.direction)) ctx.hints.push_back(*hint);
         continue;

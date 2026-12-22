@@ -128,7 +128,7 @@ and new work does not add one without a reason.
 Exceptions on `main`, each with where the core does it by name:
 
 - **A theme's `style note` rule** also colours the note decorations, which have no kind
-  (`finish_theme` in `src/render/src/svg.cpp`): a theme colours every note of a diagram at once.
+  (`finish_theme` in `src/render/src/theme.cpp`): a theme colours every note of a diagram at once.
 - **Compartments** are declared by kinds, as data: a kind names its compartments (`compartment`
   in a DSL kind, `compartments` in a library manifest), and an element of it is drawn as a box
   with them (`draws_compartments` in `svg.cpp`). What stays by name is the object's underlined
@@ -176,7 +176,24 @@ Exceptions on `main`, each with where the core does it by name:
   other ring-like pseudostates. The line keywords are one table, `uml_line_keyword` in
   `src/library/src/builtin.cpp`, since a manifest's relationship has no keyword field yet. A library manifest has
   no way to say a mark yet, and these are UML's own notation.
-- **A keyword as a classifier warns** in lowering (`src/dsl/src/lower.cpp`), for the `uml`
+- **A UML interface's ball and socket** are drawn by name: a `uml:interface` that `uml:provides`
+  lines end at is a ball, one that `uml:requires` lines end at a socket, and both a ball in a
+  socket (`svg.cpp`, `interface_outline`); the lines to it take a plain or a realization look, and
+  the layered layouts lay a requiring line out from it (`graph.cpp`). Lowering warns, for the
+  `uml` library only, about such a line that ends at anything but an interface
+  (`check_uml_interface_lines` in `src/dsl/src/lower_facts.cpp`). The editor's Add Provided Interface,
+  Add Required Interface and Provided ⇄ Required write and switch those two kinds by name
+  (`Session::add_interface` and `switch_interface_line` in `src/editor/src/session.cpp`), and
+  the canvas joins a ball and a socket by the same names (`joinable_interfaces` and
+  `Session::join_interfaces`). The draw.io export writes such an interface as draw.io's ball,
+  socket or ball-in-socket shape and its lines plain, and the draw.io, Mermaid and PlantUML
+  importers read those shapes and lollipops back into the same kinds (`ball_style` in
+  `src/io/src/drawio_export.cpp`, `interface_line` in `src/io/src/drawio_uml.cpp`, and
+  `src/io/src/plantuml/structural.cpp`). A
+  manifest cannot say "a line's end draws a mark on its target", "lay this line out the other
+  way" or "these two line kinds are each other's opposite" yet.
+- **A keyword as a classifier warns** in lowering (`check_kind_classifier` in
+  `src/dsl/src/lower_model.cpp`), for the `uml`
   library only: a classifier on a uml element that is a uml kind's `stereotype` (`uml:node …
 classifier "device"`), or on a uml line that is a keyword dependency's keyword, names the kind
   to write, or says that it repeats its own kind's keyword.
@@ -193,31 +210,38 @@ classifier "device"`), or on a uml line that is a keyword dependency's keyword, 
   keeps the library's own name when the document already writes names under it. No manifest key
   gives a library's preferred alias yet.
 - **Add's flowchart, uml, er, c4, gcp and aws kinds:** the apps' Add offers the flowchart, uml, er,
-  c4, gcp and aws libraries' kinds (`kAddLibraries` in `src/host/src/document.cpp`,
+  c4, gcp and aws libraries' kinds (`kAddLibraries` in `src/host/src/add_choices.cpp`,
   `ADD_LIBRARIES` in `src/apps/web/src/add-menu.ts`): no manifest key says that Add offers a
   library's kinds yet.
+- **C4's four built-in kinds in the notation check:** `person`, `system`, `container` and
+  `component` count as the `c4` library's kinds when the on-request notation check infers a
+  view's notation (`kC4Kinds` in `src/dsl/src/notation_check.cpp`): they are no library's, and no
+  manifest can say that a built-in kind is a library's word. `database` and `queue`, which C4's
+  type line also names (`src/render/src/c4.cpp`), are left out with the other built-in kinds,
+  which belong to no notation: a flowchart, a UML or a BPMN diagram draws them too.
 - **`external` is not a predefined style:** every built-in theme colours the `external` tag, but
   the inspectors' swatches leave it out, a swatch click never takes it off, and its theme rules
   stay in the theme's layer while its other tag rules take the tag step (`takes_tag_step` in
-  `src/render/src/svg.cpp`), as it says what an element is: the C4 and draw.io importers write
+  `src/render/src/theme.cpp`), as it says what an element is: the C4 and draw.io importers write
   it and the draw.io export reads it. A theme has no way to say which of its tag rules are looks
   to pick yet.
 - **The thirteen built-in kinds** and the base shapes are defined in the core (the kind table in
-  [dsl.md](dsl.md)), not in a library.
+  [DSL reference](dsl/semantics.md)), not in a library.
 - **A library kind's `owns`, and whether the library has an element kind,** are checked for the
-  built-in libraries only (`check_owned_kinds` and `check_library_kind` in
-  `src/dsl/src/lower.cpp`): the language reads their manifests, while a library on disk is known
+  built-in libraries only (`check_owned_kinds` in `src/dsl/src/lower_model.cpp` and
+  `check_library_kind` in `src/dsl/src/lower_kinds.cpp`): the language reads their manifests, while a library on disk is known
   only to the host, which checks its kinds (`library::unknown_references`).
 - **Ports:** an element of kind `port`, or of a kind built on it, is drawn on its owner's edge
   rather than inside it, and a line to it ends there (`place_ports` in
-  `src/layout/src/layout.cpp`). In a view (`view_members` and `idle_selectors` in
-  `src/model/src/views.cpp`): a view that draws the owner draws its ports too, so `include api`
+  `src/layout/src/ports.cpp`; lines on one track are spread beside it, not off it, by
+  `separate_parallel_lines` in `src/layout/src/separate.cpp`). In a view (`view_members` and
+  `idle_selectors` in `src/model/src/views.cpp`): a view that draws the owner draws its ports too, so `include api`
   picks `api.http`; a port the view names, or reaches as a neighbour, brings its owner; `*` in a
   view of the owner does not pick its ports, nor do they count as what it holds for the "shows
-  nothing" warning (`src/dsl/src/lower.cpp`); and a sequence has a lifeline only for a port a step
+  nothing" warning (`check_scope_has_children` in `src/dsl/src/lower_views.cpp`); and a sequence has a lifeline only for a port a step
   names. Ports do not make their owner a container (`svg.cpp`, `canvas.cpp`, the editor's drop
   targets, move and fit, and the draw.io export). `side` in a block for an element or kind not
-  built on `port` is a warning (`lower.cpp`). The model's operations refuse a port without an
+  built on `port` is a warning (`check_selector_kinds` in `lower_model.cpp`). The model's operations refuse a port without an
   owner or with children (`src/model/src/operations.cpp`). A port is neither a group nor in one
   (`in`): lowering (`groups_in`, `resolve_in`) and the operations (`membership_problem`,
   `port_problem`) refuse both, and the layout and the renderer ignore such a membership in a
@@ -239,16 +263,17 @@ classifier "device"`), or on a uml line that is a keyword dependency's keyword, 
   (`ImportedLooks`, used by `resolve_view`, the printer and the draw.io export). Its right-angled
   lines bend as draw.io bends them in a fixed view: through their waypoints, and halfway between
   two boxes that face each other when they have none (`drawio_bends` in
-  `src/layout/src/layout.cpp`). The printer
+  `src/layout/src/fixed.cpp`). The printer
   knows only the built-in libraries' kinds, so a kind-and-tag block for the base of a kind from
   a library on disk is not folded when it decides what an item writes inline. An imported item
   that still keeps draw.io's look or HTML label (`prop "drawio.style"`, `prop "drawio.label"`)
   draws no label of its kind (`kindLabel`), as its label already says what it is; one the
   importer read as its kind, its look dropped, draws it (`add_kind_label` in
-  `src/render/src/kind_label.cpp`).
+  `src/render/src/kind_label.cpp`). The notation check does not check its shape, which is
+  draw.io's (`notation_warnings` in `src/dsl/src/notation_check.cpp`).
 - **The `bpmn` library's BPMN keys:** lowering checks the `prop "bpmn.…"` keys of elements and
   lines, in any document, against the BPMN type the export gives the item
-  (`resolve_bpmn_props` in `src/dsl/src/lower.cpp`): its kind of the library named `bpmn`, or
+  (`resolve_bpmn_props` in `src/dsl/src/lower_facts.cpp`): its kind of the library named `bpmn`, or
   for an element of a kind from no library the type its built-in kind reads as (`start`,
   `group`…, or the one a declared kind is built on). A retired key shows the fact the kind
   has; a kept `bpmn.attr.<name>` may not restate a fact of a bpmn kind, an attribute the export

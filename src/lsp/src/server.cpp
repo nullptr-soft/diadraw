@@ -8,6 +8,7 @@
 #include "diadraw/diadraw.h"
 #include "diadraw/dsl/format.hpp"
 #include "diadraw/dsl/highlight.hpp"
+#include "diadraw/dsl/notation_check.hpp"
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/library/builtin.hpp"
 
@@ -178,6 +179,8 @@ void Server::publish(const std::string& uri, Document& doc) {
                                           {"source", Json("diadraw")}});
   };
   for (const auto& d : result.diagnostics) diagnostic(d.span, d.severity == dsl::Severity::Error ? 1 : 2, d.message);
+  if (check_notation_)
+    for (const auto& d : dsl::notation_warnings(result, doc.text)) diagnostic(d.span, 2, d.message);
   for (const auto& u : result.model.libraries.value_or(std::vector<LibraryUse>{})) {
     auto span = result.source_map.libraries.find(u.alias);
     if (span == result.source_map.libraries.end()) continue;
@@ -222,6 +225,13 @@ void Server::publish(const std::string& uri, Document& doc) {
          Json(Json::Object{{"uri", Json(uri)}, {"version", Json(doc.version)}, {"diagnostics", Json(std::move(diagnostics))}}));
 }
 
+bool Server::read_check_notation(const Json* options) {
+  const Json* on = options && options->is_object() ? options->get("checkNotation") : nullptr;
+  if (!on || !on->is_bool() || on->as_bool() == check_notation_) return false;
+  check_notation_ = on->as_bool();
+  return true;
+}
+
 void Server::handle(const Json& msg) {
   const Json* message = &msg;
   const Json* id = message->get("id");
@@ -240,6 +250,7 @@ void Server::handle(const Json& msg) {
     const Json* defaults = params;
     for (const char* key : {"capabilities", "textDocument", "completion", "completionList", "itemDefaults"})
       defaults = defaults && defaults->is_object() ? defaults->get(key) : nullptr;
+    read_check_notation(params ? params->get("initializationOptions") : nullptr);
     completion_edit_range_ = defaults && defaults->is_array() &&
                              std::ranges::any_of(defaults->as_array(), [](const Json& d) {
                                return d.is_string() && d.as_string() == "editRange";
@@ -286,6 +297,12 @@ void Server::handle(const Json& msg) {
     if (const Json* v = params->get("textDocument")->get("version")) doc->version = static_cast<int>(v->as_number());
     parse(*doc, uri);
     publish(uri, *doc);
+  } else if (method == "workspace/didChangeConfiguration") {
+    // `{ settings: { diadraw: { checkNotation } } }`, as VS Code sends its `diadraw` section.
+    const Json* settings = params ? params->get("settings") : nullptr;
+    const Json* section = settings && settings->is_object() ? settings->get("diadraw") : nullptr;
+    if (read_check_notation(section))
+      for (auto& [uri, doc] : documents_) publish(uri, doc);
   } else if (method == "textDocument/didClose") {
     auto [uri, doc] = doc_of(params);
     documents_.erase(uri);

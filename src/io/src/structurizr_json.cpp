@@ -281,11 +281,11 @@ Workspace parse_json(std::string_view text, ModelBuilder& b) {
         const Json* x = field(&e, "x");
         const Json* y = field(&e, "y");
         if (x && y && x->is_number() && y->is_number() && (x->as_number() != 0 || y->as_number() != 0))
-          view->positions[js_string(field(&e, "id"))] = Point2{x->as_number(), y->as_number()};
+          view->positions[js_string(field(&e, "id"))] = Point{x->as_number(), y->as_number()};
       }
-      std::vector<std::pair<std::string, std::vector<Point2>>> vertices;
+      std::vector<std::pair<std::string, std::vector<Point>>> vertices;
       for (const auto& r : arr(field(&v, "relationships"))) {
-        std::vector<Point2> vs;
+        std::vector<Point> vs;
         for (const auto& p : arr(field(&r, "vertices"))) vs.push_back({js_number(field(&p, "x")), js_number(field(&p, "y"))});
         if (vs.empty()) continue;
         std::string key = js_string(field(&r, "id"));

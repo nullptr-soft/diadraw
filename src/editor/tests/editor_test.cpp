@@ -206,6 +206,24 @@ TEST(Gestures, CreateElementsWithFreshIds) {
   EXPECT_EQ(create_operation(m, "container", std::string("s")).id, "s.container1");
 }
 
+TEST(Gestures, FreshIdsSkipKindsAndMessagesAtAnyLevel) {
+  // The text refuses a library's alias (`c4`) as an element's last name at any level, and an
+  // element named like a message.
+  auto parsed = dsl::parse(R"(use "c4@^1"
+model {
+  s = system "S" {
+    c1 = container
+    c2 = container
+    c3 = container
+  }
+  flow = scenario {
+    c5 = s.c1 -> s.c2 "go"
+  }
+}
+)");
+  EXPECT_EQ(fresh_element_id(parsed.model, "c", std::string("s")), "s.c6");
+}
+
 TEST(Gestures, ConnectWithTheIdTheTextWillProduce) {
   auto op = connect_operation(sample_model(), "b", "c");
   EXPECT_EQ(std::get<op::AddRelationship>(op).relationship.id, "b->c#2");
@@ -478,6 +496,36 @@ TEST(Session, ADragReplacesTheOldPinWithTheNewHint) {
   EXPECT_TRUE(r.minimal);
   EXPECT_TRUE(dd::test::contains(r.source, "  include *\n  align b c vertically\n}"));
   EXPECT_TRUE(dd::test::contains(r.source, "// start"));
+}
+
+TEST(Session, CheckNotationAddsAndTakesOutItsWarningsWithoutParsingAgain) {
+  // The parse's own warning, for the unknown kind, stays throughout.
+  Session session(R"(use "uml@^1"
+model {
+  a = container "A"
+  b = container "B"
+  c = uml:class "C"
+  x = nosuchkind "X"
+}
+)");
+  EXPECT_FALSE(session.check_notation());
+  ASSERT_EQ(session.parsed().diagnostics.size(), 1u);
+  const std::string own = session.parsed().diagnostics[0].message;
+  const auto parses = session.parse_count();
+  session.set_check_notation(true);
+  ASSERT_EQ(session.parsed().diagnostics.size(), 2u);
+  EXPECT_EQ(session.parsed().diagnostics[0].line, 5);
+  EXPECT_EQ(session.parse_count(), parses);
+  // An edit keeps it on: the text's update says so too.
+  auto created = dd::test::ok(session.create("container"));
+  EXPECT_EQ(created.second.result.diagnostics.size(), 2u);
+  EXPECT_EQ(session.parsed().diagnostics.size(), 2u);
+  session.set_source(session.source() + "model { d = uml:class \"D\" }\n");
+  EXPECT_EQ(session.parsed().diagnostics.size(), 3u);
+  // Turned off, the parse's own are back, and only they.
+  session.set_check_notation(false);
+  ASSERT_EQ(session.parsed().diagnostics.size(), 1u);
+  EXPECT_EQ(session.parsed().diagnostics[0].message, own);
 }
 
 TEST(Session, ConnectCreateAndDeleteRoundTripThroughTheText) {

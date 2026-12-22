@@ -75,6 +75,13 @@ const std::vector<Choice>& line_styles() {
 }
 
 bool is_line_style(const StyleKey& key) { return key.key == kLineStyleKey; }
+bool is_corners(const StyleKey& key) { return key.key == kCornersKey; }
+
+// The values of the Corners pop-up.
+const std::vector<Choice>& corner_styles() {
+  static const std::vector<Choice> all{{"", "Sharp", ""}, {"rounded", "Rounded", ""}, {"curved", "Curved", ""}};
+  return all;
+}
 
 }  // namespace
 
@@ -418,9 +425,12 @@ const std::vector<StyleKey>& style_keys(StyleTarget target) {
       {std::string(kLineStyleKey), "Line style", C::Choice, line_styles(), 0, 0, 1, "", "Line"},
       {"double", "Double line", C::Flag, {}, 0, 0, 1, "0", "Line"},
       {"edgeStyle", "Routing", C::Choice,
-       {{"", "Default", ""}, {"orthogonalEdgeStyle", "Right angles", ""}}, 0, 0, 1, "", "Line"},
-      {"curved", "Curved", C::Flag, {}, 0, 0, 1, "0", "Line"},
-      {"rounded", "Rounded corners", C::Flag, {}, 0, 0, 1, "0", "Line"},
+       {{"", "Default", ""},
+        {"none", "Straight", ""},
+        {"perpendicular", "Straight+ (square ends)", ""},
+        {"orthogonalEdgeStyle", "Right angles", ""}},
+       0, 0, 1, "", "Line"},
+      {std::string(kCornersKey), "Corners", C::Choice, corner_styles(), 0, 0, 1, "", "Line"},
       {"startArrow", "Start", C::Choice, arrowheads(), 0, 0, 1, "", "Arrows"},
       {"startFill", "Filled start", C::Flag, {}, 0, 0, 1, "1", "Arrows"},
       {"endArrow", "End", C::Choice, arrowheads(), 0, 0, 1, "", "Arrows"},
@@ -486,6 +496,17 @@ std::string with_style_value(std::string_view style, std::string_view key, const
 }
 
 std::optional<std::string> style_control_value(std::string_view style, const StyleKey& key) {
+  if (is_corners(key)) {
+    // One pass over the text: the pop-up reads two keys, and curved wins.
+    bool rounded = false, curved = false;
+    for (const auto& [k, v] : style_entries(style)) {
+      if (k == "rounded") rounded = v == "1" || v == "true";
+      else if (k == "curved") curved = v == "1" || v == "true";
+    }
+    if (curved) return std::string("curved");
+    if (rounded) return std::string("rounded");
+    return std::nullopt;
+  }
   if (!is_line_style(key)) return style_value(style, key.key);
   // One pass over the text: the pop-up reads two keys.
   std::optional<std::string> dashed, pattern;
@@ -501,6 +522,7 @@ std::optional<std::string> style_control_value(std::string_view style, const Sty
 
 bool style_key_covers(const StyleKey& key, std::string_view style_key) {
   if (is_line_style(key)) return style_key == "dashed" || style_key == "dashPattern";
+  if (is_corners(key)) return style_key == "rounded" || style_key == "curved";
   return key.key == style_key;
 }
 
@@ -522,6 +544,12 @@ std::optional<std::string> style_setting(const StyleKey& key, std::string_view v
 }
 
 std::string with_style_setting(std::string_view style, const StyleKey& key, std::string_view value) {
+  if (is_corners(key)) {
+    // One of the two keys at most: sharp removes both.
+    const auto on = [](bool set) { return set ? std::optional<std::string>("1") : std::nullopt; };
+    std::string out = with_style_value(style, "rounded", on(value == "rounded"));
+    return with_style_value(out, "curved", on(value == "curved"));
+  }
   if (!is_line_style(key)) return with_style_value(style, key.key, style_setting(key, value));
   // Solid removes both keys; the plain dashes keep no pattern; a pattern turns dashing on.
   bool dashed = !value.empty();

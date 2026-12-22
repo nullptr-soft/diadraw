@@ -17,12 +17,8 @@ using namespace bpmn;
 
 namespace {
 
-struct Bounds {
-  double x = 0, y = 0, width = 0, height = 0;
-};
-
 struct DiShape {
-  Bounds bounds;
+  Box bounds;
   std::optional<bool> expanded;
   std::optional<bool> horizontal;
   std::optional<bool> marker_visible;
@@ -61,7 +57,7 @@ struct Band {
 struct Plane {
   std::string name;
   LinkedMap<DiShape> shapes;
-  LinkedMap<std::vector<Point2>> edges;
+  LinkedMap<std::vector<Point>> edges;
 };
 
 using Nodes = std::vector<const XmlNode*>;
@@ -203,7 +199,7 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
       for (const XmlNode* e : kids(*plane, "BPMNEdge")) {
         std::string ref = attr_or(*e, "bpmnElement");
         if (ref.empty()) continue;
-        std::vector<Point2> points;
+        std::vector<Point> points;
         for (const XmlNode* w : kids(*e, "waypoint"))
           points.push_back({number_or_zero(w->attr("x")), number_or_zero(w->attr("y"))});
         p.edges.set(ref, std::move(points));
@@ -812,7 +808,7 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
   if (!groups_of_value.empty()) join_groups(join_groups, *definitions);
 
   // ---------------------------------------------------------------- views
-  auto relative = [](const Bounds& box, const Point2& p) -> Point2 {
+  auto relative = [](const Box& box, const Point& p) -> Point {
     return {box.width != 0 ? std::min(1.0, std::max(0.0, round2((p.x - box.x) / box.width))) : 0.5,
             box.height != 0 ? std::min(1.0, std::max(0.0, round2((p.y - box.y) / box.height))) : 0.5};
   };
@@ -828,7 +824,7 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options) {
           continue;
         }
         include.push_back(ref);
-        const Bounds& box = shape.bounds;
+        const Box& box = shape.bounds;
         hints.emplace_back(
             PinAtHint{*id, round2(box.x), round2(box.y), round2(box.width), round2(box.height)});
       }

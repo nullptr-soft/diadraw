@@ -49,7 +49,7 @@ Json string_map(const StringMap& m) {
   return out;
 }
 
-Json point(const Point2& p) { return Json(Json::Object{{"x", p.x}, {"y", p.y}}); }
+Json point(const Point& p) { return Json(Json::Object{{"x", p.x}, {"y", p.y}}); }
 
 void set_opt(Json& j, const char* key, const std::optional<std::string>& v) {
   if (v) j.set(key, *v);
@@ -221,10 +221,10 @@ class Reader {
   std::optional<Error> error_;
 };
 
-std::optional<Point2> read_point(Reader& r, const Json* j, const char* what) {
+std::optional<Point> read_point(Reader& r, const Json* j, const char* what) {
   if (!j) return std::nullopt;
   Reader p(*j, what);
-  Point2 out{p.num("x"), p.num("y")};
+  Point out{p.num("x"), p.num("y")};
   if (!p.ok()) {
     r.nested(p.error());
     return std::nullopt;

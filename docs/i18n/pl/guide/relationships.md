@@ -23,7 +23,7 @@ model {
 | `<->`               | groty na obu końcach              | wymiana dwukierunkowa         |
 | `-[uml:inherits]->` | w notacji rodzaju relacji         | co linia znaczy w UML         |
 
-Rodzaj w `-[…]->` mówi, co znaczy linia, i wnosi swoją notację: `inherits` z biblioteki uml rysuje pusty trójkąt, `composes` wypełniony romb. `->>` to skrót od `-[async]->`, a `<-[rodzaj]->` ma groty na obu końcach. Zob. [Rodzaje relacji](../dsl.md#rodzaje-relacji). W modelu `-->` jest błędem: napisz `->>` dla przepływu asynchronicznego albo `->` dla zwykłej strzałki. W scenariuszu `-->` oznacza odpowiedź (zob. [Scenariusze](../dsl.md#scenariusze)).
+Rodzaj w `-[…]->` mówi, co znaczy linia, i wnosi swoją notację: `inherits` z biblioteki uml rysuje pusty trójkąt, `composes` wypełniony romb. `->>` to skrót od `-[async]->`, a `<-[rodzaj]->` ma groty na obu końcach. Zob. [Rodzaje relacji](../dsl/styles-and-themes.md#rodzaje-relacji). W modelu `-->` jest błędem: napisz `->>` dla przepływu asynchronicznego albo `->` dla zwykłej strzałki. W scenariuszu `-->` oznacza odpowiedź (zob. [Scenariusze](../dsl/views-and-scenarios.md#scenariusze)).
 
 Po elemencie docelowym możesz podać etykietę oraz dowolne spośród właściwości `classifier`, `tag`, `style` i `prop`, tak jak dla elementów. Na linii na diagramie widać etykietę i klasyfikatory.
 
@@ -33,7 +33,7 @@ Strzałka określa domyślny wygląd linii. Aby uzyskać inny efekt, np. otwarty
 
 ## Punkty końcowe i porty
 
-Punktem końcowym jest element. Zapisz odwołanie do niego tak, jak wymaga tego miejsce deklaracji relacji: `web` wewnątrz `shop { … }`, a `shop.web` w dowolnym miejscu. Port jest dzieckiem rodzaju `port` (`api = container { http = port }`), więc zapis `api.http` przyłącza linię do tego portu, małego kwadratu na krawędzi `api`. Blok stylu umieszcza go na wybranej stronie: `style api.http { side north }` (zob. [Porty](../dsl.md#porty)).
+Punktem końcowym jest element. Zapisz odwołanie do niego tak, jak wymaga tego miejsce deklaracji relacji: `web` wewnątrz `shop { … }`, a `shop.web` w dowolnym miejscu. Port jest dzieckiem rodzaju `port` (`api = container { http = port }`), więc zapis `api.http` przyłącza linię do tego portu, małego kwadratu na krawędzi `api`. Blok stylu umieszcza go na wybranej stronie: `style api.http { side north }` (zob. [Porty](../dsl/ports-and-groups.md#porty)).
 
 Aby dodać port na kanwie, zaznacz element i wybierz **Edycja > Dodaj port** (w aplikacji webowej **Port on selected** na karcie **Edit** wstążki). Nowy port zostaje zapisany w treści elementu (`port1 = port "New port"`) i zaznaczony, więc można zmienić jego nazwę w inspektorze. Port niczego nie zawiera, dlatego port nie może dostać własnego portu. Edytor stylów portu ma pole **Strona**: stronę właściciela, po której leży port, albo **Według linii**, by zdecydowała jego pierwsza linia (zachodnia, gdy nie ma linii).
 
@@ -69,7 +69,7 @@ To, co stanie się z identyfikatorem linii i odwołaniami do niego, zależy od t
 
 Długą linię, albo taką, która przecina cały diagram, można narysować jako parę małych opisanych kółek: jedno przy źródle, do którego wchodzi krótka linia, i drugie przy celu, z którego krótka linia wychodzi. Zaznacz linię i wybierz **Edycja > Rysuj jako łączniki…** (w aplikacji webowej **Connectors…** na karcie **Edit** wstążki). Wpisz etykietę wspólną dla obu kółek, na przykład `A`; okno podpowiada taką, której nie ma żaden inny łącznik w widoku. Widok dostaje `connector "A" a -> b`, a `route` tej linii w widoku znika, bo łączniki nie mają punktów załamania. Ponowny wybór polecenia zmienia etykietę. **Edycja > Rysuj jako linię** (w aplikacji webowej pusta etykieta) znów rysuje ją jako jedną linię.
 
-Łączniki należą do widoku: linia pozostaje bez zmian w modelu i w każdym innym widoku. Widok sekwencji rysuje kroki, a nie linie, więc nie rysuje łączników. Zob. [Łączniki](../dsl.md#łączniki).
+Łączniki należą do widoku: linia pozostaje bez zmian w modelu i w każdym innym widoku. Widok sekwencji rysuje kroki, a nie linie, więc nie rysuje łączników. Zob. [Łączniki](../dsl/decorations-and-connectors.md#łączniki).
 
 ## Identyfikatory relacji
 
@@ -171,6 +171,6 @@ Model można też wczytać z JSON lub utworzyć programowo. Identyfikatory jego 
 
 ## Zobacz też
 
-- [Dokumentacja DSL: semantyka](../dsl.md#semantyka) — dokładne zasady.
-- [Diagramy swobodne](../dsl.md#diagramy-swobodne) — `route` i inne wskazówki dla algorytmu układu.
+- [Dokumentacja DSL: semantyka](../dsl/semantics.md) — dokładne zasady.
+- [Diagramy swobodne](../dsl/freeform.md) — `route` i inne wskazówki dla algorytmu układu.
 - [Rysowanie ręczne w widokach o stałym układzie](fixed-views.md) — zaginanie linii na płótnie.

@@ -10,6 +10,7 @@
 #include <variant>
 
 #include "diadraw/diadraw.h"
+#include "diadraw/dsl/notation_check.hpp"
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/io/import.hpp"
@@ -29,7 +30,9 @@ Commands:
                                    Render a view (SVG to stdout without -o); .drawio writes
                                    every view as a draw.io page, .bpmn as BPMN 2.0 with diagrams;
                                    --scale sets the PNG pixel density, above 0 and at most 8
-  check <file.draw>                Report syntax and model errors
+  check <file.draw> [--lint]       Report syntax and model errors; --lint also warns about
+                                   elements, lines and shapes that are not of the notation
+                                   their view is drawn in
   format <file.draw> [--write]     Print the file in canonical form
   import <file> [-o out.draw] [--from mermaid|plantuml|structurizr|drawio|bpmn|dmn|cmmn]
          [--geometry keep|drop] [--drawio-properties keep|drop]
@@ -68,7 +71,7 @@ struct Args {
 };
 
 std::optional<Args> parse_args(int argc, char** argv, std::string& error) {
-  static const std::set<std::string, std::less<>> kBooleans{"help", "version", "write"};
+  static const std::set<std::string, std::less<>> kBooleans{"help", "version", "write", "lint"};
   static const std::set<std::string, std::less<>> kStrings{"output", "view", "from", "geometry", "name",
                                                            "range", "drawio", "set", "scale",
                                                            "drawio-properties"};
@@ -197,6 +200,7 @@ int main(int argc, char** argv) {
   if (*command == "import") return import_command(file, *source, args);
 
   dd::host::Analysis analysis = dd::host::analyze(*source, file);
+  if (*command == "check" && args.flags.count("lint")) dd::dsl::add_notation_warnings(analysis.parse, *source);
   const auto& result = analysis.parse;
   const int errors = analysis.errors;
   for (const auto& d : result.diagnostics) std::cerr << format_diagnostic(file, d);

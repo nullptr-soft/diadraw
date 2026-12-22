@@ -27,14 +27,14 @@ winrt::Windows::UI::Color colour(const draw::Rgb& c, double alpha) {
   return {byte(alpha), byte(c.r), byte(c.g), byte(c.b)};
 }
 
-float2 pt(const draw::Point& p) { return {float(p.x), float(p.y)}; }
+float2 pt(const dd::Point& p) { return {float(p.x), float(p.y)}; }
 
 canvas::Geometry::CanvasGeometry geometry(canvas::CanvasDrawingSession const& ds, const std::vector<draw::Segment>& path,
                                           bool even_odd) {
   canvas::Geometry::CanvasPathBuilder builder(ds);
   if (even_odd) builder.SetFilledRegionDetermination(canvas::Geometry::CanvasFilledRegionDetermination::Alternate);
   bool open = false;
-  draw::Point start, current;
+  dd::Point start, current;
   // SVG continues after a close from the figure's start; Direct2D needs a new figure there.
   auto ensure_open = [&] {
     if (!open) {

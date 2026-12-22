@@ -21,6 +21,8 @@
     "version:bump": "node tools/bump-version.mjs",
     "release:tag": "node tools/release-tag.mjs",
     "format": "prettier --write .",
+    "format:cpp": "node tools/clang-format.mjs",
+    "lint:cpp": "node tools/clang-format.mjs --check",
     "dev:web": "turbo run dev --filter=@diadraw/web",
     "e2e": "node src/apps/e2e/src/cli.ts",
     "dev:site": "npm run dev --prefix site",

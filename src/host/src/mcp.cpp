@@ -11,6 +11,7 @@
 
 #include "diadraw/base/js_regex.hpp"
 #include "diadraw/base/text.hpp"
+#include "diadraw/dsl/notation_check.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/export/export.hpp"
 #include "diadraw/io/codec.hpp"
@@ -63,7 +64,7 @@ view checkout of shop {
 
 Work in a loop: write the document, call `check` until it reports no errors, call `render` and look at the image, then fix what looks wrong (direction, spacing, `pin` hints, labels) and render again. Prefer `path` to a .draw file in the user's project so the diagram stays in version control; use `source` for scratch work.
 
-`reference` lists element kinds, shapes, themes, layouts and libraries (`use "c4@^1"`; pass `library` to see a library's shapes). `examples` returns complete sample documents (C4, flowcharts, UML class/sequence/activity/state/use case/component, BPMN): read one close to what you need before writing a new kind of diagram. `import` converts Mermaid, PlantUML, Structurizr, draw.io and BPMN. The full language reference is at https://github.com/mykulyak/diadraw/blob/main/docs/dsl.md.)";
+`reference` lists element kinds, shapes, themes, layouts and libraries (`use "c4@^1"`; pass `library` to see a library's shapes). `examples` returns complete sample documents (C4, flowcharts, UML class/sequence/activity/state/use case/component, BPMN): read one close to what you need before writing a new kind of diagram. `import` converts Mermaid, PlantUML, Structurizr, draw.io and BPMN. The full language reference is in the chapters listed at https://github.com/mykulyak/diadraw/blob/main/docs/dsl/README.md.)";
 
 // ── JSON helpers ─────────────────────────────────────────────────────────────────────────────
 
@@ -139,6 +140,9 @@ Json tools_list() {
   Json tools = Json::array();
   {
     Json p = document_props("DiaDraw document (.draw)");
+    p.set("lint", prop("boolean",
+                       "Also warn about elements, lines and shapes that are not of the library most of their "
+                       "view's boxes are of, such as a UML class on a C4 view."));
     tools.push(tool("check", "Check a diagram",
                     "Parses a DiaDraw document and reports its errors and warnings as `line:column: severity: "
                     "message`, followed by its views. Call it after every edit, before rendering.",
@@ -304,6 +308,8 @@ class Tools {
     auto doc = load(args, "untitled.draw");
     if (!doc) return text_result(doc.error().message, true);
     Analysis analysis = analyze(doc->source, doc->file);
+    if (const Json* lint = args.get("lint"); lint && lint->is_bool() && lint->as_bool())
+      dsl::add_notation_warnings(analysis.parse, doc->source);
     std::string text = report(analysis);
     if (analysis.errors > 0) {
       text += std::to_string(analysis.errors) + (analysis.errors == 1 ? " error" : " errors") + "\n";

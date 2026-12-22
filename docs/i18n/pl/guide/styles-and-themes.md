@@ -17,13 +17,13 @@ style tag "external" { fill "#999999" dashed true }
 style relationship tag "legacy" { dashed true }
 ```
 
-Wszystkie selektory i klucze znajdziesz w [dokumentacji DSL](../dsl.md#style-i-motywy). Ten rozdział opisuje pracę na płótnie: możesz edytować wszystkie te ustawienia bez opuszczania diagramu, a każda zmiana i tak trafi do tekstu.
+Wszystkie selektory i klucze znajdziesz w [dokumentacji DSL](../dsl/styles-and-themes.md). Ten rozdział opisuje pracę na płótnie: możesz edytować wszystkie te ustawienia bez opuszczania diagramu, a każda zmiana i tak trafi do tekstu.
 
 ## Kiedy użyć którego ustawienia
 
 - Użyj **bloku stylu**, gdy wygląd zależy od rodzaju lub tagu: „każda baza danych jest pomarańczowa”, „wszystko z tagiem `external` jest szare i ma kreskowany obrys”. Nowe elementy tego rodzaju lub z tym tagiem automatycznie otrzymają taki sam wygląd.
 - Użyj pola **Styl** danego elementu, gdy tylko on ma wyglądać inaczej.
-- Użyj **motywu**, aby ustawić wygląd całego diagramu: tło, kolor linii, czcionkę i domyślne kolory poszczególnych rodzajów. Wybierz motyw wbudowany (`default`, `dark`, do druku `mono`, a także `ocean`, `blueprint` i inne, zob. [opis DSL](../dsl.md)) lub utwórz własny.
+- Użyj **motywu**, aby ustawić wygląd całego diagramu: tło, kolor linii, czcionkę i domyślne kolory poszczególnych rodzajów. Wybierz motyw wbudowany (`default`, `dark`, do druku `mono`, a także `ocean`, `blueprint` i inne, zob. [opis DSL](../dsl/README.md)) lub utwórz własny.
 
 Gdy kilka ustawień dotyczy tego samego obiektu, pierwszeństwo ma bardziej szczegółowe. Kolejność od najmniej do najbardziej szczegółowego jest następująca: motyw, bloki `*`, bloki rodzaju, bloki tagu, bloki rodzaju z tagiem i wreszcie własny styl elementu.
 
@@ -72,7 +72,7 @@ theme night
 Gdy widok używa motywu zadeklarowanego w dokumencie, w panelu pojawia się jego sekcja, **Motyw night**, z trzema dodatkowymi polami:
 
 - **Rozszerza**: motyw bazowy. Puste pole oznacza `default`.
-- **Klucze motywu**: jedna para `key=value` w wierszu. Dostępne klucze to `background`, `fontFamily`, `fontSize`, `boundary` i pozostałe wymienione w [dokumentacji DSL](../dsl.md#własne-motywy).
+- **Klucze motywu**: jedna para `key=value` w wierszu. Dostępne klucze to `background`, `fontFamily`, `fontSize`, `boundary` i pozostałe wymienione w [dokumentacji DSL](../dsl/styles-and-themes.md#własne-motywy).
 - **Reguły**: reguły `style` motywu, jako lista podobna do bloków stylu powyżej: selektor (`*`, rodzaj, tag, `relationship`, rodzaj relacji) i jego klucze w edytorze stylu. Reguła motywu wskazuje rodzaje i tagi, nie element ani linię, i nie ustawia kształtu. Klucz `fontColor` określa kolor nazwy osoby tylko wtedy, gdy `shape` nadaje jej postać wypełnionego pola. Etykieta poza swoim kształtem (pod postacią z kresek, aktorem lub ikoną) jest rysowana na płótnie w kolorze `labelText`.
 
 Motywów wbudowanych i bibliotecznych nie można edytować bezpośrednio. Aby je dostosować, utwórz własny motyw, który je rozszerza.

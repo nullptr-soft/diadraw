@@ -23,7 +23,7 @@ model {
 | `<->`               | Pfeilspitzen an beiden Enden              | wechselseitiger Austausch     |
 | `-[uml:inherits]->` | in der Notation der Beziehungsart         | was die Linie in UML bedeutet |
 
-Die Art in `-[…]->` sagt, was die Linie bedeutet, und bringt ihre Notation mit: `inherits` der uml-Bibliothek zeichnet ein hohles Dreieck, `composes` eine gefüllte Raute. `->>` ist kurz für `-[async]->`, `<-[art]->` hat Pfeilspitzen an beiden Enden. Siehe [Beziehungsarten](../dsl.md#beziehungsarten). Im Modell ist `-->` ein Fehler: schreibe `->>` für einen asynchronen Fluss oder `->` für einen einfachen Pfeil. In einem Szenario ist `-->` eine Antwort (siehe [Szenarien](../dsl.md#szenarien)).
+Die Art in `-[…]->` sagt, was die Linie bedeutet, und bringt ihre Notation mit: `inherits` der uml-Bibliothek zeichnet ein hohles Dreieck, `composes` eine gefüllte Raute. `->>` ist kurz für `-[async]->`, `<-[art]->` hat Pfeilspitzen an beiden Enden. Siehe [Beziehungsarten](../dsl/styles-and-themes.md#beziehungsarten). Im Modell ist `-->` ein Fehler: schreibe `->>` für einen asynchronen Fluss oder `->` für einen einfachen Pfeil. In einem Szenario ist `-->` eine Antwort (siehe [Szenarien](../dsl/views-and-scenarios.md#szenarien)).
 
 Nach dem Ziel können eine Beschriftung und wie bei Elementen `classifier`, `tag`, `style` und `prop` folgen. Auf der Linie zeigt das Diagramm die Beschriftung und die Klassifikatoren an.
 
@@ -33,7 +33,7 @@ Der Pfeil bestimmt das übliche Aussehen einer Linie. Für andere Darstellungen 
 
 ## Endpunkte und Ports
 
-Ein Endpunkt ist ein Element. Schreibe es so, wie du es vom Deklarationsort der Beziehung aus ansprichst: `web` innerhalb von `shop { … }`, `shop.web` überall. Ein Port ist ein Kind der Art `port` (`api = container { http = port }`), also schließt `api.http` die Linie an diesen Port an, ein kleines Quadrat auf dem Rand von `api`. Ein Stilblock setzt ihn auf eine Seite: `style api.http { side north }` (siehe [Ports](../dsl.md#ports)).
+Ein Endpunkt ist ein Element. Schreibe es so, wie du es vom Deklarationsort der Beziehung aus ansprichst: `web` innerhalb von `shop { … }`, `shop.web` überall. Ein Port ist ein Kind der Art `port` (`api = container { http = port }`), also schließt `api.http` die Linie an diesen Port an, ein kleines Quadrat auf dem Rand von `api`. Ein Stilblock setzt ihn auf eine Seite: `style api.http { side north }` (siehe [Ports](../dsl/ports-and-groups.md#ports)).
 
 Um einen Port auf der Zeichenfläche hinzuzufügen, wähle das Element aus und dann **Bearbeiten > Port hinzufügen** (in der Web-App **Port on selected** auf der Registerkarte **Edit** des Menübands). Der neue Port wird in den Rumpf des Elements geschrieben (`port1 = port "New port"`) und ausgewählt, sodass du ihn im Inspektor umbenennen kannst. Ein Port enthält nichts, also bekommt ein Port keinen eigenen. Der Stileditor eines Ports hat eine **Seite**: die Seite seines Besitzers, auf der er sitzt, oder **Von seiner Linie**, damit seine erste Linie entscheidet (ohne Linie die Westseite).
 
@@ -69,7 +69,7 @@ Was mit der ID der Linie und den Verweisen darauf passiert, hängt davon ab, ob 
 
 Eine lange Linie, oder eine, die das ganze Diagramm durchquert, kann stattdessen als Paar kleiner beschrifteter Kreise gezeichnet werden: einer an der Quelle mit einer kurzen Linie hinein, einer am Ziel mit einer kurzen Linie heraus. Wähle die Linie aus und dann **Bearbeiten > Als Konnektoren zeichnen…** (in der Web-App **Connectors…** auf der Registerkarte **Edit** des Menübands). Gib die Beschriftung ein, die beide Kreise teilen, etwa `A`; der Dialog schlägt eine vor, die kein anderer Konnektor der Ansicht hat. Die Ansicht erhält `connector "A" a -> b`, und eine `route` der Linie dort entfällt, da Konnektoren keine Knickpunkte haben. Wählst du den Befehl erneut, änderst du die Beschriftung. **Bearbeiten > Als Linie zeichnen** (in der Web-App eine leere Beschriftung) zeichnet sie wieder als eine Linie.
 
-Konnektoren gehören zur Ansicht: Die Linie bleibt im Modell und in jeder anderen Ansicht, wie sie ist. Eine Sequenzansicht zeichnet Schritte, keine Linien, also auch keine Konnektoren. Siehe [Konnektoren](../dsl.md#konnektoren).
+Konnektoren gehören zur Ansicht: Die Linie bleibt im Modell und in jeder anderen Ansicht, wie sie ist. Eine Sequenzansicht zeichnet Schritte, keine Linien, also auch keine Konnektoren. Siehe [Konnektoren](../dsl/decorations-and-connectors.md#konnektoren).
 
 ## Beziehungs-IDs
 
@@ -171,6 +171,6 @@ Ein Modell kann auch aus JSON geladen oder von einem Programm erstellt werden. S
 
 ## Siehe auch
 
-- [DSL-Referenz: Semantik](../dsl.md#semantik) für die genauen Regeln.
-- [Freiformdiagramme](../dsl.md#freiformdiagramme) für `route` und die übrigen Layout-Hinweise.
+- [DSL-Referenz: Semantik](../dsl/semantics.md) für die genauen Regeln.
+- [Freiformdiagramme](../dsl/freeform.md) für `route` und die übrigen Layout-Hinweise.
 - [Von Hand in festen Ansichten zeichnen](fixed-views.md) zum Knicken von Linien auf der Zeichenfläche.

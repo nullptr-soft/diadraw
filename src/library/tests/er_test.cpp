@@ -289,7 +289,7 @@ view main { include * }
   // Its label goes with it.
   ASSERT_TRUE(fk.label);
   const Box& l = *fk.label;
-  EXPECT_FALSE(overlaps(l, a));
+  EXPECT_FALSE(l.overlaps(a));
   // A key to its own table is a bracket beside it, from one row to the other.
   const Box& emp = *g.nodes.find("emp");
   const EdgeRoute& boss = *g.edges.find("boss");
@@ -794,6 +794,18 @@ TEST(ErLibrary, ManifestChecksConnectsAndListsIt) {
                                       "relationships.two.connects[1]", "relationships.two.connects[2].source",
                                       "relationships.two.connects[2].target", "relationships.two.connects[2].target"}));
   EXPECT_EQ(issues_at(kBad, false), (std::vector<std::string>{"relationships.two.connects[3].to"}));
+  // A built-in kind (`port`) is named as it is, and stays bare in the list; the library's own kind
+  // of a built-in kind's name is the library's.
+  const char* const kBuiltin = R"({"name": "x", "version": "1.0.0", "license": "MIT",
+    "kinds": {"a": {"base": "rect"}, "component": {"base": "rect"}},
+    "relationships": {"one": {"connects": [{"source": ["port", "component"], "target": ["a"]}]}}})";
+  EXPECT_TRUE(issues_at(kBuiltin, true).empty());
+  // A base shape is no kind.
+  const char* const kShape = R"({"name": "x", "version": "1.0.0", "license": "MIT", "kinds": {"a": {"base": "rect"}},
+    "relationships": {"one": {"connects": [{"source": ["hexagon"]}]}}})";
+  EXPECT_EQ(issues_at(kShape, true), (std::vector<std::string>{"relationships.one.connects[0].source"}));
+  const library::LibrarySet own({{{"x", "*", "x"}, std::make_shared<const Json>(test::ok(Json::parse(kBuiltin)))}});
+  EXPECT_EQ(own.line_connections(), (std::vector<LineConnection>{{"x:one", {"port", "x:component"}, {"x:a"}}}));
   // The built-in er library's pairs, in manifest order, under the document's alias.
   const library::LibrarySet set({{{"er", "^1", "e"}, std::make_shared<const Json>(*library::builtin_bundle("er"))}});
   const auto connections = set.line_connections();

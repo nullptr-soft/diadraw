@@ -34,7 +34,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       options: { execArgv: ['--nolazy', '--inspect=6009'] },
     },
   };
-  const clientOptions: LanguageClientOptions = { documentSelector: [{ language: 'diadraw' }] };
+  // The notation check is off unless `diadraw.checkNotation` is set; a change is sent to the
+  // server, which checks every open document again.
+  const clientOptions: LanguageClientOptions = {
+    documentSelector: [{ language: 'diadraw' }],
+    initializationOptions: {
+      checkNotation: vscode.workspace
+        .getConfiguration('diadraw')
+        .get<boolean>('checkNotation', false),
+    },
+    synchronize: { configurationSection: 'diadraw' },
+  };
   client = new LanguageClient('diadraw', 'DiaDraw', serverOptions, clientOptions);
   await client.start();
 

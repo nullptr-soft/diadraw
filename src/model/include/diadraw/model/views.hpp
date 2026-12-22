@@ -151,6 +151,23 @@ class KindCheck {
 /// outline (an outline takes no lines).
 [[nodiscard]] std::optional<ElementId> drawn_at(const Model& model, const ViewMembers& members, const ElementId& id);
 
+/// A line a view draws between two boxes: a relationship at its own ends, or lifted to the nearest
+/// drawn ancestors of its ends (`implied`).
+struct DrawnLine {
+  /// Points into the model.
+  const Relationship* relationship = nullptr;
+  ElementId source;
+  ElementId target;
+  bool implied = false;
+};
+/// The relationships between boxes that a view with these members draws as lines, in the order
+/// resolve_view draws them: direct ones (both ends shown) first, then lifted ones, the first for
+/// each pair of boxes; none inside one box or to an outline, and no lifted line between a box and
+/// its own ancestor. Not included: a scenario's messages, lines that end on another line, and the
+/// off-page connectors resolve_view adds later. A line a `connector` hint draws is included when
+/// both its ends are shown.
+[[nodiscard]] std::vector<DrawnLine> drawn_lines(const Model& model, const ViewMembers& members);
+
 /// The kind or tag selectors of `include` and `exclude` that pick nothing, as view_members finds
 /// them (`idle`), without working out the whole view unless an exclude selector needs it.
 /// `candidates`, when given, is what the view's selectors pick from, and must be exactly that:

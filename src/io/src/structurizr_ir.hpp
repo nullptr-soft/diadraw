@@ -113,9 +113,9 @@ struct IrView {
   std::vector<std::string> exclude;
   std::optional<AutoLayout> auto_layout;
   /// Element positions (JSON workspaces), by element key.
-  std::map<std::string, Point2, std::less<>> positions;
+  std::map<std::string, Point, std::less<>> positions;
   /// Relationship bend points (JSON workspaces), by relationship key, in JavaScript object order.
-  std::vector<std::pair<std::string, std::vector<Point2>>> vertices;
+  std::vector<std::pair<std::string, std::vector<Point>>> vertices;
   std::optional<std::vector<IrStep>> steps;
   std::optional<int> line;
 };

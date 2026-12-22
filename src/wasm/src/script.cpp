@@ -30,7 +30,7 @@ namespace {
 using emscripten::val;
 using dd::canvas::FoldMarker;
 using dd::canvas::Modifiers;
-using dd::draw::Point;
+using dd::Point;
 
 [[nodiscard]] bool absent(const val& v) { return v.isNull() || v.isUndefined(); }
 
@@ -150,11 +150,18 @@ class JsScriptShell final : public dd::canvas::ScriptShell {
   void select_all() override { call("selectAll"); }
   void delete_selection() override { call("deleteSelection"); }
   void set_grid(double step) override { call("setGrid", step); }
+  void set_guides(bool on) override { call("setGuides", on); }
 
   void undo() override { call("undo"); }
   void redo() override { call("redo"); }
   bool add_element(const std::string& kind) override { return truth(call("addElement", kind)); }
   bool add_port(const std::string& element) override { return truth(call("addPort", element)); }
+  bool add_interface(const std::string& element, bool provided) override {
+    return truth(call("addInterface", element, provided));
+  }
+  bool switch_interface_line(const std::string& relationship) override {
+    return truth(call("switchInterfaceLine", relationship));
+  }
   std::string suggested_connector_label(const std::string& relationship) override {
     return string_of(call("suggestedConnectorLabel", relationship));
   }
@@ -163,6 +170,7 @@ class JsScriptShell final : public dd::canvas::ScriptShell {
   }
   void open_inside(const std::string& element) override { call("openInside", element); }
   void new_view(const std::string& name) override { call("newView", name); }
+  void new_scenario(const std::string& name) override { call("newScenario", name); }
   void rename_view(const std::string& name) override { call("renameView", name); }
   void remove_view() override { call("removeView"); }
   void clear_canvas() override { call("clearCanvas"); }

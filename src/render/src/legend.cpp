@@ -348,7 +348,7 @@ std::string legend_svg(const Decoration& legend, const Box& box, const ResolvedV
   Decoration frame;
   frame.kind = DecorationKind::Box;
   frame.text = std::string(kHeading);
-  frame.at = Point2{box.x, box.y};
+  frame.at = Point{box.x, box.y};
   frame.width = box.width;
   frame.height = box.height;
   Style frame_look;

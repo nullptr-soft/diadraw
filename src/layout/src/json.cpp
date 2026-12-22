@@ -17,6 +17,12 @@ Json to_json(const EdgeRoute& route) {
   for (const auto& p : route.points) points.push(Json(Json::Object{{"x", p.x}, {"y", p.y}}));
   Json out(Json::Object{{"points", std::move(points)}});
   if (route.label) out.set("label", to_json(*route.label));
+  if (route.stubs) out.set("stubs", Json(true));
+  if (!route.routed.empty()) {
+    Json routed = Json::array();
+    for (const auto& p : route.routed) routed.push(Json(Json::Object{{"x", p.x}, {"y", p.y}}));
+    out.set("routed", std::move(routed));
+  }
   return out;
 }
 

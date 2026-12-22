@@ -198,7 +198,7 @@ TEST(Decorations, AreLaidOutBesideWhatTheyAnnotate) {
   for (const auto& d : g.decorations) {
     if (r.model.views.find("checkout")->decorations[d.index].kind == DecorationKind::Box) continue;
     if (d.index == 5) continue;  // placed by hand
-    for (const auto& n : g.nodes) EXPECT_FALSE(overlaps(d.box, n)) << d.index;
+    for (const auto& n : g.nodes) EXPECT_FALSE(d.box.overlaps(n)) << d.index;
   }
 }
 
@@ -212,7 +212,7 @@ view v {
 )");
   Geometry g = lay_out(r.model, "v");
   ASSERT_EQ(g.decorations.size(), 2u);
-  EXPECT_FALSE(overlaps(g.decorations[0].box, g.decorations[1].box));
+  EXPECT_FALSE(g.decorations[0].box.overlaps(g.decorations[1].box));
 }
 
 TEST(Decorations, WorkInSequenceAndFixedViews) {

@@ -356,7 +356,7 @@ view v {
 )");
   // Moved, its anchor is rewritten and its look stays as written, comment and all.
   Decoration pinned{DecorationKind::Note, "memo", "Cached"};
-  pinned.at = Point2{120, -40};
+  pinned.at = Point{120, -40};
   pinned.style = Style{};
   pinned.style->set("fill", "#fee2e2");
   auto moved = update(op::ReplaceDecoration{"v", 0, pinned}, kNotes);
@@ -376,7 +376,7 @@ view v {
 )");
   // A new look is written whole.
   Decoration plain{DecorationKind::Text, std::nullopt, "Title"};
-  plain.at = Point2{0, 0};
+  plain.at = Point{0, 0};
   auto text = update(op::ReplaceDecoration{"v", 1, plain}, kNotes);
   EXPECT_TRUE(text.minimal);
   EXPECT_NE(text.source.find("\n  text \"Title\" at 0, 0\n}"), std::string::npos) << text.source;

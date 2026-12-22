@@ -41,6 +41,12 @@ class ScriptRun::Run {
   explicit Run(ScriptShell& shell) : shell_(shell) {}
 
   void step(std::string_view raw) {
+    // Scripts start without guides, whatever the person chose, so a drag goes exactly where it
+    // says; `guides on` turns them on. Set at the first line, once the shell is ready for it.
+    if (!started_) {
+      started_ = true;
+      shell_.set_guides(false);
+    }
     words_ = script_words(raw);
     if (words_.empty() || words_[0].starts_with('#')) return;
     const bool ok = perform();
@@ -64,36 +70,40 @@ class ScriptRun::Run {
   }
 
   /// An element's middle, or a relationship's label (the middle of its line).
-  [[nodiscard]] std::optional<draw::Point> item_point(const std::string& id) {
+  [[nodiscard]] std::optional<Point> item_point(const std::string& id) {
     auto p = shell_.center_of(id);
     return p ? p : shell_.label_point(id);
   }
 
-  void click(draw::Point p, int clicks = 1, Modifiers modifiers = {}) {
+  void click(Point p, int clicks = 1, Modifiers modifiers = {}) {
     shell_.press(p, clicks, modifiers);
     if (clicks == 1) shell_.release(p, modifiers);
   }
 
-  /// Presses at `a`, moves to `b` in five steps and lets go.
-  void drag(draw::Point a, draw::Point b, Modifiers modifiers = {}) {
+  /// Presses at `a`, moves to `b` in five steps and lets go. `held` joins `modifiers` once the
+  /// drag has started, as a key pressed mid-drag does (Command/Ctrl at the press would toggle the
+  /// selection instead).
+  void drag(Point a, Point b, Modifiers modifiers = {}, Modifiers held = {}) {
     shell_.press(a, 1, modifiers);
+    modifiers = modifiers | held;
     for (int i = 1; i <= 5; ++i)
       shell_.drag_to({a.x + (b.x - a.x) * i / 5, a.y + (b.y - a.y) * i / 5}, modifiers);
     shell_.release(b, modifiers);
   }
 
   /// `a` moved by the diagram units in words `dx` and `dx + 1`, at the canvas's zoom.
-  [[nodiscard]] std::optional<draw::Point> moved(draw::Point a, std::size_t dx) {
+  [[nodiscard]] std::optional<Point> moved(Point a, std::size_t dx) {
     const auto x = number(words_[dx]);
     const auto y = number(words_[dx + 1]);
     if (!x || !y) return std::nullopt;
     const double scale = 1 / shell_.units_per_pixel();
-    return draw::Point{a.x + *x * scale, a.y + *y * scale};
+    return Point{a.x + *x * scale, a.y + *y * scale};
   }
 
   bool perform();
 
   ScriptShell& shell_;
+  bool started_ = false;
   std::ostringstream log_;
   std::vector<std::string> words_;
 };
@@ -159,12 +169,23 @@ bool ScriptRun::Run::perform() {
     return true;
   }
   if (cmd == "drag" && n > 3) {
-    // drag <id> <dx> <dy> [option]: in diagram units; a fifth word places it by its neighbours.
+    // drag <id> <dx> <dy> [option|command]: in diagram units; `option` (or any other fifth word)
+    // places it by its neighbours, `command` drops it where it is let go, lined up with nothing
+    // (Command/Ctrl pressed once the drag has started).
     auto p = shell_.center_of(w[1]);
     if (!p) return false;
     auto to = moved(*p, 2);
-    if (to) drag(*p, *to, {.snap = n > 4});
+    const bool command = n > 4 && w[4] == "command";
+    if (to) drag(*p, *to, {.snap = n > 4 && !command}, {.toggle = command});
     return to.has_value();
+  }
+  if (cmd == "drag-onto" && n > 2) {
+    // drag-onto <id> <element>: drags it from its middle to the other's (a ball onto a socket).
+    const std::string before = shell_.text();
+    auto a = shell_.center_of(w[1]);
+    auto b = shell_.center_of(w[2]);
+    if (a && b) drag(*a, *b);
+    return a && b && shell_.text() != before;
   }
   if (cmd == "connect" && n > 2) {
     auto a = shell_.center_of(w[1]);
@@ -268,11 +289,21 @@ bool ScriptRun::Run::perform() {
     if (step) shell_.set_grid(*step);
     return step.has_value();
   }
+  if (cmd == "guides" && n > 1 && (w[1] == "on" || w[1] == "off")) {
+    // guides on|off: View › Snap to Guides (scripts start with it off)
+    shell_.set_guides(w[1] == "on");
+    return true;
+  }
   if (cmd == "add" && n > 1) {
     // add <kind>: adds an element of that kind, as clicking it in Add does (`process`, `flowchart:loop`)
     return shell_.add_element(w[1]);
   }
   if (cmd == "add-port" && n > 1) return shell_.add_port(w[1]);
+  // provided-interface <element> / required-interface <element>: Edit › Add Provided Interface
+  // or Add Required Interface; switch-interface <relationship>: Edit › Provided ⇄ Required
+  if ((cmd == "provided-interface" || cmd == "required-interface") && n > 1)
+    return shell_.add_interface(w[1], cmd == "provided-interface");
+  if (cmd == "switch-interface" && n > 1) return shell_.switch_interface_line(w[1]);
   if ((cmd == "connectors" || cmd == "draw-line") && n > 1) {
     // connectors <relationship> [label]: Edit › Draw as Connectors… with that label, or the one
     // its dialog suggests; draw-line <relationship>: Edit › Draw as Line
@@ -288,6 +319,10 @@ bool ScriptRun::Run::perform() {
   }
   if (cmd == "new-view" && n > 1) {
     shell_.new_view(w[1]);
+    return true;
+  }
+  if (cmd == "new-sequence-diagram" && n > 1) {
+    shell_.new_scenario(w[1]);
     return true;
   }
   if (cmd == "rename-view" && n > 1) {

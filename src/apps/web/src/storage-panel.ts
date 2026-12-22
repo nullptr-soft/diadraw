@@ -2,7 +2,7 @@ import { html, nothing } from 'lit';
 import type { PropertyDeclarations, PropertyValues } from 'lit';
 import { createRef, ref } from 'lit/directives/ref.js';
 import type { LocationId, StorageLocation, StoredFile } from './storage';
-import { plainName } from './storage';
+import { plainName, sameName } from './storage';
 import { describeTime } from './library';
 import { closeOnBackdrop } from './help';
 import { LightElement } from './lit-field';
@@ -23,7 +23,8 @@ const errorMessage = (error: unknown): string =>
  * `<dd-storage>`: the diagrams kept in this browser, in Google Drive and in OneDrive, one tab
  * each, in a modal dialog. It signs in and out, lists, renames and deletes itself; opening a
  * diagram and saving the current one are the app's, through `dd-storage-open` ({ location, id })
- * and `dd-storage-save` ({ location, name }). Renaming and deleting fire `dd-storage-renamed`
+ * and `dd-storage-save` ({ location, name, replace? }), where `replace` is the id of a diagram
+ * by that name that the user agreed to overwrite. Renaming and deleting fire `dd-storage-renamed`
  * ({ location, id, name }) and `dd-storage-removed` ({ location, id }) so the app can follow.
  */
 export class StoragePanel extends LightElement {
@@ -268,10 +269,35 @@ export class StoragePanel extends LightElement {
     );
   }
 
-  #save(e: SubmitEvent): void {
+  async #save(e: SubmitEvent): Promise<void> {
     e.preventDefault();
     const name = this.#name.value!.value.trim();
-    if (name) this.#emit('dd-storage-save', { location: this.current, name });
+    const location = this.#location;
+    if (!name || !location) return;
+    // Ask the location, not the list on screen, which may be older than another tab's save.
+    let files: StoredFile[];
+    try {
+      files = await location.list();
+    } catch (error) {
+      this.error = errorMessage(error);
+      return;
+    }
+    const editing = this.editing?.location === location.id ? this.editing.id : undefined;
+    const existing = sameName(files, name);
+    // Saving the diagram being edited under its own name is just a save.
+    if (existing && existing.id !== editing && !this.#confirmReplace(location, existing)) return;
+    this.#emit('dd-storage-save', {
+      location: location.id,
+      name,
+      ...(existing && { replace: existing.id }),
+    });
+  }
+
+  #confirmReplace(location: StorageLocation, existing: StoredFile): boolean {
+    const where = location.id === 'browser' ? 'this browser' : location.label;
+    return confirm(
+      `A diagram named “${plainName(existing.name)}” already exists in ${where}. Replace it?`,
+    );
   }
 
   #signOut(): void {
@@ -336,6 +362,15 @@ export class StoragePanel extends LightElement {
     const next = typed?.trim();
     try {
       if (next && next !== name) {
+        const taken = sameName(await location.list(), next, id);
+        if (taken) {
+          if (!this.#confirmReplace(location, taken)) {
+            await this.refresh();
+            return;
+          }
+          await location.remove(taken.id);
+          this.#emit('dd-storage-removed', { location: location.id, id: taken.id });
+        }
         const renamed = await location.rename(id, next);
         if (renamed)
           this.#emit('dd-storage-renamed', { location: location.id, id, name: renamed.name });

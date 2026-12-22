@@ -1,16 +1,10 @@
 import { html } from 'lit';
 import { createRef, ref } from 'lit/directives/ref.js';
-import { canvasHelp } from './canvas-help';
+import { canvasHelp, platform } from './canvas-help';
 import { LightElement } from './lit-field';
 
 // Help: what the canvas does with the mouse and the keyboard, in a dialog the toolbar's Help
 // button opens (the list is canvas-help.ts, shared with the native apps).
-
-/** The platform the keys are named for: userAgentData's where there is one. */
-function platform(): string {
-  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
-  return nav.userAgentData?.platform || navigator.platform || navigator.userAgent;
-}
 
 /** `<dd-help>`: the Help dialog. `show()` opens it. */
 export class HelpDialog extends LightElement {

@@ -16,7 +16,7 @@ Everything a person needs to learn DiaDraw already exists, but outside the app:
 
 | Material                  | Where it is                                                      | Shape                                                 |
 | ------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------- |
-| DSL reference             | `docs/dsl.md`                                                    | 1,870 lines, 30 sections, translated into 4 languages |
+| DSL reference             | `docs/dsl/`                                                      | 1,870 lines, 30 sections, translated into 4 languages |
 | User guide                | `docs/guide/` (25 chapters)                                      | Markdown, translated into 4 languages (most chapters) |
 | Libraries and their kinds | `docs/libraries.md`, the library manifests                       | Markdown, JSON                                        |
 | Concepts                  | "DiaDraw in nine ideas" (project files, `concepts.draw`)         | A `.draw` file: each card is a live example           |
@@ -136,7 +136,7 @@ library compiles them in as it compiles the examples, and the website reads them
   shortcut (open question 4).
 - A diagnostic in the text pane gets a **Learn more** link to the reference section about it.
   This needs each diagnostic to name its section, which the core does not do today (diagnostics
-  are messages with spans, `docs/dsl.md#diagnostics`); adding a stable code or anchor to each
+  are messages with spans, `docs/dsl/references-and-diagnostics.md#diagnostics`); adding a stable code or anchor to each
   diagnostic is a change to the DSL's diagnostics and gets a DSL review.
 - Hover in the text pane (the core's `lsp::hover`, already used by VS Code) is a natural
   neighbour of this work, but a feature of the text pane, not of Help. It is listed here only
@@ -213,7 +213,7 @@ same way everywhere, with no Markdown renderer to write four times. The alternat
 
 A new script, `tools/gen/help.mjs`, builds `help/` from:
 
-- `docs/dsl.md`, `docs/guide/*.md`, `docs/libraries.md`, and their translations under
+- `docs/dsl/*.md`, `docs/guide/*.md`, `docs/libraries.md`, and their translations under
   `docs/i18n/<lang>/` (a page not yet translated falls back to English);
 - the concepts file (moved into the repository as `docs/concepts.draw`) and the tutorial (its text
   moved from the website's MDX into `docs/tutorial.md`, with the steps in `corpus/tutorial/`, so

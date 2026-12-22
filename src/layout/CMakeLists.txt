@@ -1,8 +1,19 @@
 target_sources(diadraw PRIVATE
   src/layout.cpp
+  src/graph.cpp
+  src/sets.cpp
+  src/hints.cpp
+  src/route.cpp
+  src/fixed.cpp
+  src/outlines.cpp
+  src/ports.cpp
+  src/rows.cpp
+  src/decorations.cpp
+  src/line_routes.cpp
   src/sequence.cpp
   src/constraints.cpp
   src/layered.cpp
+  src/separate.cpp
   src/placement.cpp
   src/json.cpp
 )

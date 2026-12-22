@@ -35,6 +35,13 @@
 // bend point lands on one. Option/Alt drops still go by the neighbours; turns keep their 15° steps.
 // Holding Shift while dragging a corner keeps the node's proportions; that resize ignores the grid.
 //
+// With guides on (`set_guides`), a plain move lines up with what else is drawn: when the dragged
+// box's left, centre or right comes within a few view pixels of another node's or decoration's
+// left, centre or right, it snaps onto that line, and likewise for top, middle and bottom. The
+// lines it then shares are drawn as guides (see guides.hpp), and on an axis it snapped on the grid
+// does not apply. Several nodes or a group line up by the box around them all. Holding
+// Command/Ctrl while dragging turns guides and the grid off for that drag.
+//
 // In a sequence view the scenario's steps are edited on the diagram (their text is the steps
 // panel's, see editor::edit_scenario_on_canvas). A click on a step (a message, a note, a frame's
 // tag, an activation's end, …) selects it, reported as its steps panel row; Delete removes it.
@@ -61,6 +68,8 @@
 #include <utility>
 #include <vector>
 
+#include "diadraw/base/geometry.hpp"
+#include "diadraw/canvas/guides.hpp"
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/render/display_list.hpp"
 
@@ -69,8 +78,15 @@ namespace dd::canvas {
 struct Modifiers {
   bool shift = false;     ///< add to / remove from the selection; on a resize, keep the proportions
   bool snap = false;      ///< place a drop by its neighbours, not at the exact spot (Option on macOS, Alt elsewhere)
-  bool toggle = false;    ///< add to / remove from the selection only (Command on macOS, Ctrl elsewhere)
+  /// On a press, add to / remove from the selection only (Command on macOS, Ctrl elsewhere); held
+  /// during a move, the drop lines up with neither the guides nor the grid.
+  bool toggle = false;
 };
+
+/// What either holds: `a` with the keys of `b` held as well.
+[[nodiscard]] constexpr Modifiers operator|(Modifiers a, Modifiers b) {
+  return {.shift = a.shift || b.shift, .snap = a.snap || b.snap, .toggle = a.toggle || b.toggle};
+}
 
 /// What the canvas asks of its host. Unset callbacks are skipped.
 struct Callbacks {
@@ -87,6 +103,9 @@ struct Callbacks {
   /// reported then.
   std::function<void(const std::string& element, const std::string& parent, const Box& box, bool freeform)>
       reparented;
+  /// An interface drawn as a ball or a socket dropped on another: join them (editor::Session::
+  /// join_interfaces). Neither `dropped` nor `reparented` is called for that drop.
+  std::function<void(const std::string& dropped, const std::string& onto)> joined;
   std::function<void(const std::string& source, const std::string& target)> connected;
   /// An end of a relationship was dropped on another element.
   std::function<void(const std::string& relationship, editor::End end, const std::string& element)> reconnected;
@@ -186,6 +205,13 @@ class Canvas {
   /// list's root, as with `overlay()`.
   [[nodiscard]] draw::DisplayList backdrop(double width, double height) const;
 
+  /// Whether a plain move lines up with what else is drawn (alignment guides); off at first.
+  [[nodiscard]] bool guides() const { return guides_; }
+  void set_guides(bool on) { guides_ = on; }
+  /// The guides the move being dragged shares with other boxes (diagram units); none otherwise.
+  /// For tests: shells paint them from `overlay()`.
+  [[nodiscard]] const std::vector<Guide>& active_guides() const { return gesture_.aligned.guides; }
+
   [[nodiscard]] const editor::Selection& selection() const { return selection_; }
   /// Sets the selection without reporting it (the host already knows).
   void set_selection(editor::Selection selection) { selection_ = std::move(selection); }
@@ -224,49 +250,52 @@ class Canvas {
   [[nodiscard]] draw::DisplayList overlay() const;
 
   // Geometry, also for scripted tests.
-  [[nodiscard]] draw::Point to_user(double x, double y) const;
-  [[nodiscard]] draw::Point to_view(double x, double y) const;
-  [[nodiscard]] std::optional<draw::Point> center_of(const std::string& element) const;
-  [[nodiscard]] std::optional<draw::Point> handle_point() const;
+  [[nodiscard]] Point to_user(double x, double y) const;
+  [[nodiscard]] Point to_view(double x, double y) const;
+  [[nodiscard]] std::optional<Point> center_of(const std::string& element) const;
+  [[nodiscard]] std::optional<Point> handle_point() const;
   /// Where the handle on an end of the selected relationship is (one relationship selected).
-  [[nodiscard]] std::optional<draw::Point> end_point(editor::End end) const;
-  [[nodiscard]] std::optional<draw::Point> label_point(const std::string& relationship) const;
+  [[nodiscard]] std::optional<Point> end_point(editor::End end) const;
+  [[nodiscard]] std::optional<Point> label_point(const std::string& relationship) const;
   /// Diagram units per view pixel.
   [[nodiscard]] double units_per_pixel() const;
-  [[nodiscard]] std::optional<std::string> node_at(draw::Point user, bool leaves_only) const;
-  [[nodiscard]] std::optional<std::string> edge_at(draw::Point user) const;
+  [[nodiscard]] std::optional<std::string> node_at(Point user, bool leaves_only) const;
+  [[nodiscard]] std::optional<std::string> edge_at(Point user) const;
   /// Where a node dragged with the pointer at `user` would go: the container under the pointer
   /// (empty for the top level) when that is not the container it is in; nothing when it stays.
   /// See the class comment for the nodes that never move into another container.
-  [[nodiscard]] std::optional<std::string> reparent_target(const std::string& element, draw::Point user) const;
+  [[nodiscard]] std::optional<std::string> reparent_target(const std::string& element, Point user) const;
+  /// The interface drawn as a ball or a socket that `element`, one too, dragged with the pointer
+  /// at `user` would join: the smallest under the pointer other than itself; nothing for none.
+  [[nodiscard]] std::optional<std::string> joinable_at(const std::string& element, Point user) const;
   /// True when the view is laid out `fixed`, so nodes move exactly and bend points move.
   [[nodiscard]] bool fixed() const { return fixed_; }
   /// Resize handles of the one selected node: top-left, top-right, bottom-right, bottom-left of
   /// its (possibly turned) box, in view coordinates. In views laid out automatically only leaf
   /// nodes resize, and not in sequence views' frames.
-  [[nodiscard]] std::vector<draw::Point> resize_points() const;
+  [[nodiscard]] std::vector<Point> resize_points() const;
   /// The rotate handle of the one selected leaf node, above its top edge (view coordinates); none
   /// in sequence views, which do not turn nodes.
-  [[nodiscard]] std::optional<draw::Point> rotate_point() const;
+  [[nodiscard]] std::optional<Point> rotate_point() const;
   /// The selected node's turn, in degrees (0 when it is upright).
   [[nodiscard]] double rotation_of(const std::string& element) const;
   /// What a band dragged from `a` to `b` (diagram units, any two opposite corners) selects: the
   /// nodes whose (turned) boxes lie wholly inside it, the relationships, implied ones excepted,
   /// whose whole lines do, and the groups and decorations whose boxes do.
-  [[nodiscard]] editor::Selection enclosed(draw::Point a, draw::Point b) const;
+  [[nodiscard]] editor::Selection enclosed(Point a, Point b) const;
   /// Bend handles of the one selected relationship in a fixed view (view coordinates): its bend
   /// points, then the middle of each segment, where dragging adds a bend point.
-  [[nodiscard]] std::vector<draw::Point> bend_points() const;
+  [[nodiscard]] std::vector<Point> bend_points() const;
   /// Sequence views: a point where line `line` of the scenario (SequenceGeometry::lines) is drawn
   /// that picks it, in view coordinates; nothing when it is not drawn.
-  [[nodiscard]] std::optional<draw::Point> step_point(std::size_t line) const;
+  [[nodiscard]] std::optional<Point> step_point(std::size_t line) const;
   /// Sequence views: the point on `element`'s lifeline (with an empty `element`, the first
   /// lifeline's) at the height of gap `gap`, in view coordinates.
-  [[nodiscard]] std::optional<draw::Point> lifeline_point(const std::string& element, std::size_t gap) const;
+  [[nodiscard]] std::optional<Point> lifeline_point(const std::string& element, std::size_t gap) const;
   /// Sequence views: the step line a click at `user` picks (the smallest part drawn there).
-  [[nodiscard]] std::optional<std::size_t> step_at(draw::Point user) const;
+  [[nodiscard]] std::optional<std::size_t> step_at(Point user) const;
   /// Sequence views: the lifeline at `user` (on its line or its head), the nearest one.
-  [[nodiscard]] std::optional<std::string> lifeline_at(draw::Point user) const;
+  [[nodiscard]] std::optional<std::string> lifeline_at(Point user) const;
   /// The elements, the lines, the groups and then the decorations drawn, each in the view's order,
   /// then the handles of the selection: what the accessibility API shows on the canvas (see
   /// AccessibleItem). Empty when nothing is shown.
@@ -282,21 +311,21 @@ class Canvas {
   /// What a click at `user` is on. A note, text or legend wins over everything (it is drawn on
   /// top; the smallest of several), leaf nodes over lines, lines over the containers, groups and
   /// boxes they cross, and of a container, a group and a box the smallest one wins.
-  [[nodiscard]] Hit hit(draw::Point user) const;
+  [[nodiscard]] Hit hit(Point user) const;
   /// Where the group's box is drawn (diagram units); null when it is not.
   [[nodiscard]] const Box* group_box(const std::string& group) const;
   /// Where to press the group, in view coordinates: just inside a corner of its box that nothing
   /// drawn over it takes (its middle is usually on a member), the top-left one first; the
   /// top-left one when lines cross all four, though a press there then takes the line. Nothing
   /// when the group is not drawn.
-  [[nodiscard]] std::optional<draw::Point> group_point(const std::string& group) const;
+  [[nodiscard]] std::optional<Point> group_point(const std::string& group) const;
   /// Where the decoration (its index in View::decorations) is drawn (diagram units); null when
   /// it is not.
   [[nodiscard]] const Box* decoration_box(std::size_t decoration) const;
   /// Where to press the decoration, in view coordinates: a note's, text's or legend's middle
   /// unless a smaller one covers it there, else (and for a `box`) a point just inside a corner
   /// that takes it, as `group_point` finds one. Nothing when it is not drawn.
-  [[nodiscard]] std::optional<draw::Point> decoration_point(std::size_t decoration) const;
+  [[nodiscard]] std::optional<Point> decoration_point(std::size_t decoration) const;
 
  private:
   enum class GestureKind {
@@ -308,10 +337,10 @@ class Canvas {
   struct Gesture {
     GestureKind kind = GestureKind::Idle;
     std::string id;
-    draw::Point start, current;
+    Point start, current;
     bool freeform = false;
     /// Connect, Reconnect: the element the line would go to. Move: the container the node would go
-    /// into (empty for the top level), when it leaves its own.
+    /// into (empty for the top level), when it leaves its own; with `join`, the interface it joins.
     std::optional<std::string> target;
     /// Resize: the corner held (0 top-left, clockwise). Bend: the route point held, or with
     /// `insert`, the segment whose middle was held.
@@ -339,6 +368,13 @@ class Canvas {
     std::size_t line = 0;                    ///< StepMove, StepEnd: the scenario's line
     std::optional<std::size_t> gap = std::nullopt;  ///< StepMove, StepAdd: where it would go
     std::vector<bool> movable = {};  ///< StepMove: the gaps the line can go to (movable_step_gaps)
+    /// Move with guides: what the dragged boxes can line up with, built as the move starts.
+    std::optional<GuideIndex> guide_index = std::nullopt;
+    /// Move with guides: where the drag snaps now, and the guides it shows.
+    GuideSnap aligned = {};
+    /// Move: Command/Ctrl was held at the last drag, so the drop lines up with nothing.
+    bool loose = false;
+    bool join = false;  ///< Move: an interface dragged onto another, which `target` is (it joins it)
   };
 
   [[nodiscard]] const SequenceGeometry* sequence() const;
@@ -362,11 +398,11 @@ class Canvas {
   [[nodiscard]] const EdgeRoute* reconnectable() const;
   [[nodiscard]] std::optional<Box> end_box(editor::End end) const;
   /// The port at `p`, or within a few view pixels of it (a port is small): the nearest one.
-  [[nodiscard]] std::optional<std::string> port_at(draw::Point p) const;
+  [[nodiscard]] std::optional<std::string> port_at(Point p) const;
   /// The element or port an end may be dropped on at `p`: a port near `p` first, over whatever
   /// else is drawn there. Not the one the end is on, nor the element whose port it is on (that
   /// keeps the port), nor the other end's element or any of its ports (no line to itself).
-  [[nodiscard]] std::optional<std::string> reconnect_target(draw::Point p) const;
+  [[nodiscard]] std::optional<std::string> reconnect_target(Point p) const;
   [[nodiscard]] std::optional<Box> moved_box() const;
   /// Whether a Move carries several nodes along: a group's, or the grabbed node is one of several
   /// selected items (otherwise it moves alone).
@@ -376,10 +412,10 @@ class Canvas {
   [[nodiscard]] std::vector<std::string> carried() const;
   [[nodiscard]] const editor::DrawnGroup* drawn_group(std::string_view id) const;
   /// The smallest group drawn at `user`.
-  [[nodiscard]] const editor::DrawnGroup* group_at(draw::Point user) const;
+  [[nodiscard]] const editor::DrawnGroup* group_at(Point user) const;
   [[nodiscard]] const editor::DrawnDecoration* drawn_decoration(std::size_t index) const;
   /// The smallest decoration drawn at `user` of those in front (`front`) or of the boxes behind.
-  [[nodiscard]] const editor::DrawnDecoration* decoration_at(draw::Point user, bool front) const;
+  [[nodiscard]] const editor::DrawnDecoration* decoration_at(Point user, bool front) const;
   /// Fills `group_points_` and `decoration_points_`.
   void place_group_points();
   /// The band's rectangle while one is dragged (diagram units).
@@ -392,10 +428,20 @@ class Canvas {
   [[nodiscard]] std::optional<std::string> bendable() const;
   [[nodiscard]] std::optional<Box> resized_box() const;
   [[nodiscard]] std::optional<std::vector<Point>> bent_route() const;
-  [[nodiscard]] std::optional<Edit> edit_at(draw::Point user) const;
+  [[nodiscard]] std::optional<Edit> edit_at(Point user) const;
 
   /// `v` on the nearest grid line (unchanged without a grid).
   [[nodiscard]] double snap(double v) const;
+  /// The box of the decoration or node a Move grabbed, where the pointer puts it before any snap
+  /// (`moved_box` is where it lands).
+  [[nodiscard]] std::optional<Box> dragged_anchor() const;
+  /// The box a Move drags before any snap (diagram units): the decoration's, the grabbed node's
+  /// turned box, or the box around everything a grouped move carries; nothing otherwise.
+  [[nodiscard]] std::optional<Box> dragged_bounds() const;
+  /// What a Move's boxes can line up with: the other nodes drawn (not those it carries or
+  /// anything inside them, ports, adornments, elements on an edge or a line, a table's rows) and
+  /// the other decorations (not one placed by what it carries).
+  [[nodiscard]] GuideIndex guide_index() const;
   /// Fills `bare_` from `list_` while the grid shows and the list has a background; clears it
   /// otherwise, so a render without the grid copies nothing.
   void split_background();
@@ -405,6 +451,7 @@ class Canvas {
   std::optional<draw::Item> background_;
   std::optional<draw::DisplayList> bare_;
   double grid_ = 0;
+  bool guides_ = false;
   Geometry geometry_;
   std::vector<std::string> elements_;
   std::vector<std::string> containers_;
@@ -429,6 +476,8 @@ class Canvas {
   /// The containers a node can be dropped into: each parent of a drawn child other than a port,
   /// an adornment or a table's row.
   std::set<std::string, std::less<>> holders_;
+  /// The interfaces drawn as a ball, a socket or both: one dragged onto another joins them.
+  std::set<std::string, std::less<>> joinable_;
   /// Each port of the view with its owner.
   std::map<std::string, std::string, std::less<>> port_owner_;
   bool fixed_ = false;

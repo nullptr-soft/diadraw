@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -30,6 +31,7 @@
 #include "drawio_flowchart.hpp"
 #include "gcp_import.hpp"
 #include "drawio_style.hpp"
+#include "drawio_uml.hpp"
 
 namespace dd::io {
 
@@ -233,6 +235,86 @@ void for_each_style_entry(std::string_view style, F&& f) {
     f(style.substr(start, end - start));
     start = end + 1;
   }
+}
+
+/// The side of a ball a line to it comes from, from the end of its route (on the ball's outline),
+/// or the point before the end when the end is the centre; as render places a socket.
+enum class BallSide : std::uint8_t { East, South, West, North };
+
+BallSide side_from(Point centre, const std::vector<Point>& route) {
+  Point from = route.back();
+  if (std::hypot(from.x - centre.x, from.y - centre.y) < 1e-6 && route.size() >= 2) from = route[route.size() - 2];
+  const double dx = from.x - centre.x, dy = from.y - centre.y;
+  if (std::abs(dx) >= std::abs(dy)) return dx < 0 ? BallSide::West : BallSide::East;
+  return dy < 0 ? BallSide::North : BallSide::South;
+}
+
+constexpr std::array<std::string_view, 4> kBallDirection{"east", "south", "west", "north"};
+
+/// A ball's lines on a page: whether any provides it and any requires it, the votes of its lines
+/// for the side a socket's back faces (a requiring line's side, the side across from a providing
+/// one's), the side it faces, and the lines drawn plain, each with the arrowhead (draw.io's
+/// socket or hollow ball) that says its kind where the side it comes from cannot.
+struct BallLines {
+  struct Line {
+    std::string_view id;
+    bool provides = false;
+    bool keyword = false;       // its label starts with a «keyword»: no plain line, then
+    std::optional<Point> from;  // the centre of the element it comes from
+  };
+  bool provided = false, required = false;
+  std::array<int, 4> votes{};
+  BallSide side = BallSide::East;
+  std::vector<Line> lines;
+  std::unordered_map<std::string_view, std::string_view> plain;  // line → its end mark, or none
+};
+
+/// The side a ball's socket faces, and the mark of each line the import would not read as its
+/// kind from the shape alone: a line with a «keyword» (only a plain line takes the shape's kind),
+/// and a ball in a socket's line from a side that reads as the other kind
+/// (drawio_uml::reads_provides). The mark is draw.io's socket or hollow ball at its end.
+void settle_ball(BallLines& ball, Point centre) {
+  ball.side = static_cast<BallSide>(std::ranges::max_element(ball.votes) - ball.votes.begin());
+  const std::string_view d = kBallDirection[static_cast<std::size_t>(ball.side)];
+  for (const auto& line : ball.lines) {
+    bool misread = line.keyword;
+    if (!misread && ball.provided && ball.required)
+      misread = !line.from || drawio_uml::reads_provides(d, line.from->x - centre.x, line.from->y - centre.y) != line.provides;
+    ball.plain.emplace(line.id, misread ? (line.provides ? "oval" : "halfCircle") : std::string_view());
+  }
+}
+
+/// The draw.io cell of a ball with lines to it, in `box` round the ball: draw.io's `lollipop`
+/// with no stick (a ball only provided), `requiredInterface` (a socket alone) or
+/// `providedRequiredInterface` (a ball in a socket), the last two turned (`direction`) to the
+/// side settle_ball chose. Its paint (`style`'s other keys) stays; the bounds of a socket alone
+/// are its half of the box. None when no line provides or requires it.
+std::optional<std::string> ball_style(const BallLines& lines, std::string_view style, Box& box) {
+  if (!lines.required && !lines.provided) return std::nullopt;
+  const BallSide side = lines.side;
+  std::string out;
+  if (!lines.required) {
+    out = "shape=lollipop;size=" + num(std::min(box.width, box.height)) + ";";
+  } else {
+    out = lines.provided ? "shape=providedRequiredInterface;" : "shape=requiredInterface;";
+    if (side != BallSide::East) out.append("direction=").append(kBallDirection[static_cast<std::size_t>(side)]).append(";");
+  }
+  for_each_style_entry(style, [&](std::string_view part) {
+    if (!part.empty() && part != "ellipse" && !part.starts_with("aspect=") && !part.starts_with("shape=") &&
+        !part.starts_with("direction=") && !part.starts_with("size="))
+      out.append(part).push_back(';');
+  });
+  if (!lines.provided) {
+    const double cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    if (side == BallSide::East || side == BallSide::West) {
+      box.width /= 2;
+      if (side == BallSide::East) box.x = cx;
+    } else {
+      box.height /= 2;
+      if (side == BallSide::South) box.y = cy;
+    }
+  }
+  return out;
 }
 
 /// The value of `key` in draw.io's `key=value;` style text, or nothing. A repeated key's last
@@ -933,6 +1015,46 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
     const bool uml_page = std::ranges::any_of(elements, [&](const Element* e) {
       return library_named(model.libraries, kind_root(model.kinds, e->kind)).starts_with("uml:");
     });
+    // A UML interface drawn as a ball (one with no members, drawn as the uml library's interface)
+    // is a ball, a socket, or a ball in a socket by the lines that provide and require it, as a view
+    // draws it; its lines are plain. draw.io's socket shapes open to one side: the side most of its
+    // lines say (settle_ball) is the one it turns to.
+    std::unordered_map<std::string_view, BallLines> balls;
+    if (uml_page) {
+      for (const Element* e : elements)
+        if (e->compartments.empty() && !e->properties.find("drawio.style") && styled_of(*e).shape == "interface" &&
+            library_named(model.libraries, kind_root(model.kinds, e->kind)) == "uml:interface")
+          balls.try_emplace(e->id);
+      if (!balls.empty()) {
+        std::map<std::string, std::string, std::less<>> line_kinds;
+        for (const auto& r : model.relationships) {
+          if (!r.kind || r.target.relationship) continue;
+          const auto ball = balls.find(r.target.element);
+          const EdgeRoute* route = ball == balls.end() ? nullptr : page.edges.find(r.id);
+          if (!route || route->points.empty()) continue;
+          auto kind = line_kinds.find(*r.kind);
+          if (kind == line_kinds.end())
+            kind = line_kinds.emplace(*r.kind, library_named(model.libraries, relationship_kind_root(model.kinds, *r.kind))).first;
+          const bool provides = kind->second == "uml:provides";
+          if (!provides && kind->second != "uml:requires") continue;
+          BallLines& lines = ball->second;
+          const Box& b = *page.nodes.find(ball->first);
+          const auto side = static_cast<std::size_t>(side_from(Point{b.x + b.width / 2, b.y + b.height / 2}, route->points));
+          ++lines.votes[provides ? (side + 2) % 4 : side];
+          (provides ? lines.provided : lines.required) = true;
+          const Box* from = page.nodes.find(r.source.element);
+          // The import's own test of a «keyword», which only a plain line has none of.
+          const bool keyword = !r.classifiers.empty() || (r.label && drawio_uml::split_keyword(*r.label).first);
+          lines.lines.push_back({r.id, provides, keyword,
+                                 from ? std::optional<Point>(Point{from->x + from->width / 2, from->y + from->height / 2})
+                                      : std::nullopt});
+        }
+        for (auto& [id, lines] : balls) {
+          const Box& b = *page.nodes.find(id);
+          settle_ball(lines, Point{b.x + b.width / 2, b.y + b.height / 2});
+        }
+      }
+    }
     // Whether the import reads the page as a flowchart, from the styles it is written with. Worked
     // out only when a lane is asked about.
     std::optional<bool> flowchart_page;
@@ -1140,8 +1262,12 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
         style = "group;container=1;";
         label.clear();
       }
-      std::string geometry = "<mxGeometry x=\"" + num(box.x - origin.x) + "\" y=\"" + num(box.y - origin.y) +
-                             "\" width=\"" + num(box.width) + "\" height=\"" + num(box.height) + "\" as=\"geometry\"/>";
+      // A ball that lines require is a socket, or a ball in one.
+      Box cell_box = box;
+      if (const auto ball = balls.find(e.id); ball != balls.end())
+        if (auto socket = ball_style(ball->second, style, cell_box)) style = std::move(*socket);
+      std::string geometry = "<mxGeometry x=\"" + num(cell_box.x - origin.x) + "\" y=\"" + num(cell_box.y - origin.y) +
+                             "\" width=\"" + num(cell_box.width) + "\" height=\"" + num(cell_box.height) + "\" as=\"geometry\"/>";
       // An adornment goes back as draw.io's relative geometry: a spot on its parent and an offset.
       if (auto anchor = parent ? anchor_of(e) : std::nullopt)
         geometry = "<mxGeometry x=\"" + num(anchor->at.x) + "\" y=\"" + num(anchor->at.y) + "\" width=\"" +
@@ -1277,7 +1403,7 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
                         [&](const std::string& c) { return reserve_id(c, nullptr); });
     }
 
-    std::map<std::string, const std::vector<Point2>*, std::less<>> routes;
+    std::map<std::string, const std::vector<Point>*, std::less<>> routes;
     if (view)
       for (const auto& h : view->hints)
         if (const auto* r = std::get_if<RouteHint>(&h)) routes[r->relationship] = &r->points;
@@ -1333,7 +1459,16 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
             (notation->participation_end == LineEnd::Source ? source_end : target_end).multiplicity;
         if (!m || drawio_er::least_of(*m) < 1) style = without_style_key(style, "shape");
       }
-      return style;
+      // A line that provides or requires a ball is plain, as a view draws it, unless draw.io
+      // needs its end mark to say which it is (settle_ball).
+      if (const auto ball = balls.find(r.target.element); ball != balls.end())
+        if (const auto line = ball->second.plain.find(r.id); line != ball->second.plain.end()) {
+          style = without_style_key(without_style_key(style, "dashed"), "endFill");
+          style = with_style_key(style, "endArrow", line->second.empty() ? std::string_view("none") : line->second);
+          if (line->second == "oval") style = with_style_key(style, "endFill", "0");
+        }
+      // A kept style's stub mark is the import's: whether the line has stubs now is the route's.
+      return without_style_key(style, "diadrawStubs");
     };
     // An end's role and multiplicity are labels on the line at that end, as draw.io's UML
     // association draws them: the role above the line, the multiplicity under it.
@@ -1460,7 +1595,16 @@ std::string export_drawio(const Model& as_written, const std::vector<DrawioPage>
       std::string style = line_style(r, source_end, target_end);
       std::string array;
       auto add_point = [&](double x, double y) { array += "<mxPoint x=\"" + num(x) + "\" y=\"" + num(y) + "\"/>"; };
-      if (auto it = routes.find(r.id); it != routes.end()) {
+      if (route->stubs && route->points.size() >= 4) {
+        // draw.io has no `perpendicular` style: the stubs' tips are written as waypoints, so it
+        // draws the line as the layout does, and `diadrawStubs=1` marks them for the import,
+        // which takes them off again.
+        // A line with a written route is written with the bends it was given, not as it is drawn
+        // aside from the lines on its track (EdgeRoute::routed).
+        style = with_style_key(style, "diadrawStubs", "1");
+        const auto& pts = route->routed.empty() || !routes.contains(r.id) ? route->points : route->routed;
+        for (std::size_t i = 1; i + 1 < pts.size(); ++i) add_point(pts[i].x, pts[i].y);
+      } else if (auto it = routes.find(r.id); it != routes.end()) {
         for (const auto& p : *it->second) add_point(p.x, p.y);
       } else if (route->points.size() > 2) {
         for (std::size_t i = 1; i + 1 < route->points.size(); ++i) add_point(route->points[i].x, route->points[i].y);

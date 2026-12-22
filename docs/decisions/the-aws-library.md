@@ -12,7 +12,7 @@ gcp library ships Google's icons](the-gcp-library.md)).
   licence of its own. The library's licence is `LicenseRef-AWS-Architecture-Icons`, which the
   licence check allows for this library only (its name, AWS's page as its source and no extra
   terms). Google's exception and AWS's are now two rows of one table in `check_license`
-  (`src/library/src/library.cpp`), so another vendor adds a row. `assets/builtin/aws/NOTICE` says
+  (`src/library/src/manifest.cpp`), so another vendor adds a row. `assets/builtin/aws/NOTICE` says
   whose they are. `tools/gen/aws_library.mjs` keeps every shape and colour and rounds numbers to
   two decimals, a thousandth of an icon's size or less, which makes the library about a quarter
   smaller. The other way, kinds with plain tiles and the icons from each user's own download,

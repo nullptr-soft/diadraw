@@ -257,6 +257,103 @@ view v { include *
   }
 }
 
+TEST(Ports, APerpendicularLineLeavesAPortSquareAndGoesRoundItsOwner) {
+  auto r = parse_clean(R"(model {
+  a = container
+  b = container { in = port }
+  c = container { out = port }
+  a -> b.in
+  a -> c.out
+}
+style b.in { side east }
+style c.out { side west }
+style relationship { edgeStyle perpendicular }
+view v { include *
+  layout fixed
+  pin a at 0, 0 size 100, 60
+  pin b at 300, 0 size 100, 60
+  pin c at 300, 200 size 100, 60 }
+)");
+  auto v = test::ok(resolve_view(r.model, "v"));
+  Geometry g = test::ok(layout(v, create_measure()));
+  // Facing the line, the port takes it with a 16-pixel stub square to its side.
+  const EdgeRoute& facing = *g.edges.find("a->c.out");
+  ASSERT_EQ(facing.points.size(), 4u);
+  EXPECT_TRUE(facing.stubs);
+  const Point end = facing.points[3], tip = facing.points[2];
+  EXPECT_DOUBLE_EQ(end.y, tip.y);
+  EXPECT_DOUBLE_EQ(end.x - tip.x, 16);
+  EXPECT_DOUBLE_EQ(end.x, 300 - 7);
+  // On the far side a stub would cut through the owner: between its stubs the line goes round it.
+  const Box& b = *g.nodes.find("b");
+  const EdgeRoute& round = *g.edges.find("a->b.in");
+  const auto& pts = round.points;
+  ASSERT_GT(pts.size(), 4u);
+  EXPECT_TRUE(round.stubs);
+  EXPECT_DOUBLE_EQ(pts.back().x, b.x + b.width + 7);
+  EXPECT_EQ(pts[pts.size() - 2], (Point{pts.back().x + 16, pts.back().y}));
+  EXPECT_EQ(pts[1], (Point{pts.front().x + 16, pts.front().y}));
+  for (std::size_t i = 1; i < pts.size(); ++i) {
+    const Point &p = pts[i - 1], &q = pts[i];
+    EXPECT_FALSE(std::max(p.x, q.x) > b.x + 1 && std::min(p.x, q.x) < b.x + b.width - 1 &&
+                 std::max(p.y, q.y) > b.y + 1 && std::min(p.y, q.y) < b.y + b.height - 1)
+        << "segment " << i << " crosses b";
+  }
+}
+
+TEST(Ports, APerpendicularLineWithBendPointsKeepsThemAndItsStubsAtAPort) {
+  auto r = parse_clean(R"(model {
+  a = container
+  b = container { in = port }
+  a -> b.in
+}
+style b.in { side east }
+style relationship { edgeStyle perpendicular }
+view v { include *
+  layout fixed
+  pin a at 0, 0 size 100, 60
+  pin b at 300, 0 size 100, 60
+  route a -> b.in via 200, 120 }
+)");
+  auto v = test::ok(resolve_view(r.model, "v"));
+  Geometry g = test::ok(layout(v, create_measure()));
+  const EdgeRoute& line = *g.edges.find("a->b.in");
+  EXPECT_TRUE(line.stubs);
+  ASSERT_EQ(line.points.size(), 5u);
+  EXPECT_EQ(line.points[2], (Point{200, 120}));
+  EXPECT_EQ(line.points[3], (Point{line.points[4].x + 16, line.points[4].y}));
+}
+
+TEST(Ports, APerpendicularLineWithFixedEndsButNoBendPointsStillGoesRoundAPortsOwner) {
+  auto r = parse_clean(R"(model {
+  a = container
+  b = container { in = port }
+  a -> b.in
+}
+style b.in { side east }
+style relationship { edgeStyle perpendicular }
+view v { include *
+  layout fixed
+  pin a at 0, 0 size 100, 60
+  pin b at 300, 0 size 100, 60
+  route a -> b.in from 1, 0.5 }
+)");
+  auto v = test::ok(resolve_view(r.model, "v"));
+  Geometry g = test::ok(layout(v, create_measure()));
+  const EdgeRoute& line = *g.edges.find("a->b.in");
+  EXPECT_TRUE(line.stubs);
+  const Box& b = *g.nodes.find("b");
+  const auto& pts = line.points;
+  ASSERT_GT(pts.size(), 4u);
+  EXPECT_EQ(pts.front(), (Point{100, 30}));
+  for (std::size_t i = 1; i < pts.size(); ++i) {
+    const Point &p = pts[i - 1], &q = pts[i];
+    EXPECT_FALSE(std::max(p.x, q.x) > b.x + 1 && std::min(p.x, q.x) < b.x + b.width - 1 &&
+                 std::max(p.y, q.y) > b.y + 1 && std::min(p.y, q.y) < b.y + b.height - 1)
+        << "segment " << i << " crosses b";
+  }
+}
+
 TEST(Ports, AreNoNeighboursOfWhatTheirOwnerHolds) {
   auto r = parse_clean(R"(model {
   api = container {

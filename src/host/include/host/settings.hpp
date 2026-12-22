@@ -53,6 +53,11 @@ inline constexpr WrapChoice kWrapChoices[] = {
 /// (Never) when it is not set or not valid.
 [[nodiscard]] const WrapChoice& read_wrap(const std::filesystem::path& file = settings_file());
 bool write_wrap(const WrapChoice& choice, const std::filesystem::path& file = settings_file());
+/// Check Notation (`check.notation`): whether the text's diagnostics include the notation check's
+/// warnings (editor::Session::set_check_notation). Off when it is not set or not `true`.
+[[nodiscard]] bool read_check_notation(const std::filesystem::path& file = settings_file());
+bool write_check_notation(bool on, const std::filesystem::path& file = settings_file());
+
 /// Format Document's Group Statements switch (`format.group`, `true` or `false`): whether it puts
 /// a model block's element declarations before its relationships (dsl::FormatOptions::group).
 /// Off when it is not set or not valid.

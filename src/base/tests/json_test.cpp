@@ -68,7 +68,7 @@ TEST(ModelJSON, AModelSurvivesARoundTripOrderAndOptionalFieldsIncluded) {
   View v = make_view("v", "shop");
   v.layout = {"layered", Direction::Right, 40.0};
   v.hints = {PinHint{"db", Placement::LeftOf, "shop"}, PinAtHint{"db", 1.5, 2, 100, {}},
-             RouteHint{"r1", {{1, 2}, {3, 4}}, Point2{1, 0.5}, {}}, AlignHint{{"a", "b"}, Axis::Vertical},
+             RouteHint{"r1", {{1, 2}, {3, 4}}, Point{1, 0.5}, {}}, AlignHint{{"a", "b"}, Axis::Vertical},
              OrderHint{{"x"}}};
   m.views.set("v", v);
   m.scenarios.set("login", Scenario{"login", "Log in", {
@@ -153,11 +153,11 @@ TEST(ModelJSON, EveryOperationSurvivesARoundTrip) {
       op::AddHint{"v", OrderHint{{"a"}}, 2},
       op::AddHint{"v", OrderHint{{"a"}}, {}},
       op::RemoveHint{"v", 0},
-      op::ReplaceHint{"v", 1, RouteHint{"pay", {{10, 20}}, Point2{1, 0.5}, std::nullopt}},
+      op::ReplaceHint{"v", 1, RouteHint{"pay", {{10, 20}}, Point{1, 0.5}, std::nullopt}},
       op::AddDecoration{"v", Decoration{DecorationKind::Note, "memo", "Hi", Placement::Below, "a"}, 1},
       op::AddDecoration{"v", Decoration{DecorationKind::Legend}, {}},
       op::RemoveDecoration{"v", 2},
-      op::ReplaceDecoration{"v", 0, Decoration{DecorationKind::Text, {}, "T", {}, {}, {}, Point2{10, -20}}},
+      op::ReplaceDecoration{"v", 0, Decoration{DecorationKind::Text, {}, "T", {}, {}, {}, Point{10, -20}}},
       op::UseLibrary{{"bpmn", "*", "bpmn"}, {}},
       op::UnuseLibrary{"bpmn"},
       op::ChangeElementId{"a.b", "a.c", {{"a.b->d", "a.c->d"}}, {{"a.b.g", "a.c.g"}}, "C"},

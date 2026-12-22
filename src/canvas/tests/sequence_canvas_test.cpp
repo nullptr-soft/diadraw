@@ -11,7 +11,7 @@
 namespace canvas_sequence_canvas_test {
 
 using dd::canvas::Canvas;
-using dd::draw::Point;
+using dd::Point;
 
 constexpr const char* kSource = R"(model {
   user = person "User"

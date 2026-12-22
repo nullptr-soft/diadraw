@@ -56,8 +56,16 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   void add_element(const std::string& kind);
   /// Add Port: a port on `owner`, selected; false when none was added.
   bool add_port(const std::string& owner);
+  /// Add Provided Interface or Add Required Interface on `owner`, the new interface selected;
+  /// false when none was added.
+  bool add_interface(const std::string& owner, bool provided);
+  /// Provided ⇄ Required on `relationship`; false when it is not such a line.
+  bool switch_interface_line(const std::string& relationship);
   /// Adds view `id` and shows it; renames or removes the view on the canvas.
   void new_view(const std::string& id);
+  /// New Sequence Diagram: adds scenario `id`, its first message between two elements of the
+  /// view on the canvas, and shows it.
+  void new_scenario(const std::string& id);
   /// Open Inside: shows the view of `element`, adding one when there is none.
   void open_inside(const std::string& element);
   void rename_view(const std::string& id);
@@ -81,6 +89,9 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   int sync_indent_size();
   /// Format Document's Wrap Properties choice, found as sync_indent_size finds the size.
   const dd::host::WrapChoice& sync_wrap();
+  /// Check Notation: turns the notation check's warnings on or off in the text, and moves the
+  /// menu's check mark.
+  void set_check_notation(bool on);
   /// Format Document's Group Statements switch, found as sync_indent_size finds the size.
   bool sync_group();
   /// Renames an element (its id) and every reference to it; the selection follows.
@@ -97,7 +108,7 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   std::string run_script(const std::string& script);
 
  private:
-  /// The window as the shared script interpreter drives it (window.cpp).
+  /// The window as the shared script interpreter drives it (window_script.cpp).
   friend class WindowScriptShell;
 
   void build();
@@ -158,6 +169,7 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   Gtk::Label status_;
   sigc::connection timer_;
   Glib::RefPtr<Gio::SimpleAction> grid_action_;
+  Glib::RefPtr<Gio::SimpleAction> guides_action_;  ///< View › Snap to Guides
   /// View > Show Text Pane and Show Properties Panel: the window's two sides, which the canvas
   /// takes the room of while hidden.
   Glib::RefPtr<Gio::SimpleAction> text_pane_action_;
@@ -174,6 +186,9 @@ class DocumentWindow : public Gtk::ApplicationWindow {
   Glib::RefPtr<Gio::SimpleAction> wrap_action_;
   /// As kept_indent_, for Wrap Properties; nullptr to follow the settings file.
   const dd::host::WrapChoice* kept_wrap_ = nullptr;
+  Glib::RefPtr<Gio::SimpleAction> check_notation_action_;
+  /// As kept_indent_, for Check Notation; nullopt to follow the settings file.
+  std::optional<bool> kept_check_notation_;
   Glib::RefPtr<Gio::SimpleAction> group_action_;
   /// As kept_indent_, for Group Statements; nullopt to follow the settings file.
   std::optional<bool> kept_group_;

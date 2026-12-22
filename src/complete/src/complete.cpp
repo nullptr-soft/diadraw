@@ -56,7 +56,7 @@ using dsl::NodeType;
 
 const std::vector<std::string> kDirections{"down", "left", "right", "up"};
 // An element's clauses. `shape` and `style` are left out: a look on a declaration is an error
-// (docs/dsl.md, principle 1), so they are never offered.
+// (docs/dsl-principles.md, principle 1), so they are never offered.
 const std::vector<std::string> kElementClauses{
     "classifier",
     "description",
@@ -129,7 +129,6 @@ constexpr auto kEnds = std::to_array<std::string_view>({
     "classic",    "block",     "open",        "async",  "openAsync",   "doubleBlock",  "diamond",
     "oval",       "box",       "circlePlus",  "halfCircle", "baseDash", "dash",        "cross",
     "ERone",      "ERmandOne", "ERzeroToOne", "ERmany", "ERoneToMany", "ERzeroToMany", "none"});
-constexpr auto kEdgeStyles = std::to_array<std::string_view>({"orthogonalEdgeStyle"});
 constexpr auto kAligns = std::to_array<std::string_view>({"left", "center", "right"});
 constexpr auto kVerticalAligns = std::to_array<std::string_view>({"top", "middle", "bottom"});
 constexpr auto kSides = std::to_array<std::string_view>({"north", "south", "east", "west"});
@@ -138,7 +137,7 @@ constexpr auto kBooleans = std::to_array<std::string_view>({"true", "false"});
 /// Values a style key takes, when it takes a fixed set; none when it takes any value.
 std::span<const std::string_view> style_values(std::string_view key) {
   if (key == "startArrow" || key == "endArrow") return kEnds;
-  if (key == "edgeStyle") return kEdgeStyles;
+  if (key == "edgeStyle") return edge_styles();
   if (key == "align") return kAligns;
   if (key == "verticalAlign") return kVerticalAligns;
   if (key == "side") return kSides;

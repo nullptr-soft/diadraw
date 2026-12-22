@@ -2,6 +2,8 @@ add_library(diadraw_host STATIC)
 target_sources(diadraw_host PRIVATE
   src/libraries.cpp
   src/document.cpp
+  src/fields.cpp
+  src/add_choices.cpp
   src/styles.cpp
   src/field_editors.cpp
   src/feedback.cpp
@@ -13,6 +15,7 @@ target_sources(diadraw_host PRIVATE
   src/credits.cpp
   src/settings.cpp
   src/canvas_help.cpp
+  src/commands.cpp
   src/help_pages.cpp
 )
 
@@ -46,6 +49,8 @@ diadraw_embed_text(credits "${CMAKE_CURRENT_SOURCE_DIR}/data/credits.tsv" credit
 # The Help dialogs' list of canvas gestures and shortcuts (host/canvas_help.hpp); the web app
 # imports it too.
 diadraw_embed_text(canvas_help "${CMAKE_CURRENT_SOURCE_DIR}/data/canvas-help.txt" help)
+# Every app's menus: their commands, shortcuts and when they run (host/commands.hpp).
+diadraw_embed_text(commands "${CMAKE_CURRENT_SOURCE_DIR}/data/commands.txt" commands)
 target_include_directories(diadraw_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 # File › Examples: corpus/*.draw, compiled in (host/examples.hpp).
 include(cmake/examples.cmake)

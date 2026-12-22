@@ -43,7 +43,7 @@ In the web app, Kind and Shape suggest the built-in names as you type. Shape and
 element's own style block, the one that names it (`style orders { shape cylinder fill "#fff" }`):
 the first change writes the block above the model, and clearing both removes it. Shared styles
 lists the other blocks that apply. Style takes the keys the
-[DSL reference](../dsl.md#freeform-diagrams) lists. An element imported from draw.io (it has
+[DSL reference](../dsl/freeform.md) lists. An element imported from draw.io (it has
 `prop "drawio.id"`) keeps its shape on its declaration instead, and its look in the tag blocks the
 import wrote for it, such as `style tag "blue ellipse" { … }`.
 
@@ -136,7 +136,7 @@ model {
 ```
 
 You can type it that way in the text too; `"""` opens and closes it, and the indentation the
-lines share is not part of the description (see the [DSL reference](../dsl.md#lexical-rules)).
+lines share is not part of the description (see the [DSL reference](../dsl/syntax.md#lexical-rules)).
 
 Each change is one undo step, shared with the text editor: ⌘Z on either side takes it back.
 

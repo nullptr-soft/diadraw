@@ -1,6 +1,6 @@
 # DiaDraw-Benutzerhandbuch
 
-Dieses Handbuch richtet sich an alle, die mit DiaDraw Diagramme zeichnen – im Texteditor, auf der Zeichenfläche oder mit beiden. Es erklärt, wozu die Funktionen dienen und wann du sie einsetzt. Die genaue Syntax steht in der [DSL-Referenz](../dsl.md); das Handbuch verweist darauf, statt sie zu wiederholen.
+Dieses Handbuch richtet sich an alle, die mit DiaDraw Diagramme zeichnen – im Texteditor, auf der Zeichenfläche oder mit beiden. Es erklärt, wozu die Funktionen dienen und wann du sie einsetzt. Die genaue Syntax steht in der [DSL-Referenz](../dsl/README.md); das Handbuch verweist darauf, statt sie zu wiederholen.
 
 ## Kapitel
 

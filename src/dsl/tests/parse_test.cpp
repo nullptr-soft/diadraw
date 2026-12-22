@@ -166,6 +166,18 @@ TEST(Parse, APortSitsOnAnElementAndHoldsNothing) {
             (std::vector<std::string>{"A port's side is north, south, east or west, not \"top\""}));
 }
 
+TEST(Parse, AnEdgeStyleALineCannotHaveIsAWarning) {
+  const std::string model = "model {\n  a = process\n  b = process\n  ab = a -> b\n}\n";
+  EXPECT_EQ(messages(parse(model + "style ab { edgeStyle crooked }")),
+            (std::vector<std::string>{"A line's edgeStyle is none (straight), perpendicular (straight, with square "
+                                      "ends) or orthogonalEdgeStyle (right angles), not \"crooked\""}));
+  // DiaDraw's own and draw.io's, which imported lines keep, are not.
+  for (const char* value : {"none", "perpendicular", "orthogonalEdgeStyle", "elbowEdgeStyle", "entityRelationEdgeStyle",
+                            "isometricEdgeStyle", "segmentEdgeStyle", "sideToSideEdgeStyle", "topToBottomEdgeStyle",
+                            "manhattanEdgeStyle", "sequenceEdgeStyle", "loopEdgeStyle"})
+    EXPECT_TRUE(messages(parse(model + "style ab { edgeStyle " + value + " }")).empty()) << value;
+}
+
 TEST(Parse, ASideOnWhatIsNotAPortIsAWarning) {
   const std::string model = "kind socket = port {}\nmodel { a = component { p = port\n s = socket } }\n";
   EXPECT_TRUE(messages(parse(model + "style a.p { side north }\nstyle socket { side east }\nstyle port { side west }"))
@@ -287,7 +299,7 @@ view page1 {
   EXPECT_TRUE((v->hints == std::vector<LayoutHint>{
                         PinAtHint{"a", 10, 20, 120.0, 60.0},
                         PinAtHint{"b", 200, 20.5, 80.0, 40.0},
-                        RouteHint{"a->b", {{150, 50}, {150, 40}}, Point2{1, 0.5}, Point2{0, 0.5}},
+                        RouteHint{"a->b", {{150, 50}, {150, 40}}, Point{1, 0.5}, Point{0, 0.5}},
                     }));
   check_round_trip(r.model);
   EXPECT_TRUE((messages(parse("model { a = process }\nview v { route \"a->z\" }")) ==

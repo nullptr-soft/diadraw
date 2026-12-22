@@ -16,6 +16,7 @@ namespace {
 
 constexpr std::string_view kIndentKey = "format.indent";
 constexpr std::string_view kWrapKey = "format.wrap";
+constexpr std::string_view kCheckNotationKey = "check.notation";
 constexpr std::string_view kGroupKey = "format.group";
 
 /// An environment variable as a path; empty when unset.
@@ -123,6 +124,12 @@ const WrapChoice& read_wrap(const fs::path& file) {
 }
 
 bool write_wrap(const WrapChoice& choice, const fs::path& file) { return write_setting(file, kWrapKey, choice.key); }
+
+bool read_check_notation(const fs::path& file) { return read_setting(file, kCheckNotationKey) == "true"; }
+
+bool write_check_notation(bool on, const fs::path& file) {
+  return write_setting(file, kCheckNotationKey, on ? "true" : "false");
+}
 
 bool read_group(const fs::path& file) { return read_setting(file, kGroupKey) == "true"; }
 

@@ -1,0 +1,5 @@
+# A component dragged onto a ball only moves. A socket dragged onto a ball joins them: its line
+# moves to the ball's interface, and the socket's interface, with nothing else on it, goes.
+drag-onto shop pay
+drag-onto need pay
+selection

@@ -148,6 +148,7 @@ Page page_of(const std::vector<Vertex>& vertices) {
     const auto keyword = keyword_of(v.label);
     if (shape.starts_with("uml") || shape.starts_with("mxgraph.uml25.") || shape == "endState" ||
         shape == "startState" || shape == "providedRequiredInterface" || shape == "requiredInterface" ||
+        shape == "lollipop" ||
         v.class_box || (keyword && (is_uml_keyword(*keyword) || is_constraint_keyword(*keyword))))
       page.uml = true;
     if (shape == "umlState" || ((label == "H" || label == "H*") && is_ellipse(v, shape))) page.state = true;
@@ -176,6 +177,9 @@ std::optional<Kind> vertex_kind(const Vertex& v, const Page& page) {
   if (shape == "umlBoundary") return Kind{"class", {"boundary"}, std::nullopt};
   if (shape == "umlEntity") return Kind{"class", {"entity"}, std::nullopt};
   if (shape == "umlControl") return Kind{"class", {"control"}, std::nullopt};
+  // draw.io's ball, socket and ball-in-socket shapes are one interface each, which the lines to
+  // them provide or require (interface_line).
+  if (is_interface_shape(shape)) return plain("interface");
   if (shape == "endState") return plain("final");
   if (shape == "startState") return plain("initial");
   if (shape == "umlState") return plain("state");
@@ -302,6 +306,38 @@ std::optional<ClassBox> class_box(std::string_view header, const std::vector<Row
   return box;
 }
 
+bool is_interface_shape(std::string_view shape) {
+  return shape == "lollipop" || shape == "requiredInterface" || shape == "providedRequiredInterface";
+}
+
+std::string_view facing(const Values& style) {
+  const std::string* direction = value_of(style, "direction");
+  const std::string_view d = direction && (*direction == "south" || *direction == "west" || *direction == "north")
+                                 ? std::string_view(*direction)
+                                 : "east";
+  const bool across = d == "east" || d == "west";
+  if (across && is(style, "flipH", "1")) return d == "east" ? "west" : "east";
+  if (!across && is(style, "flipV", "1")) return d == "south" ? "north" : "south";
+  return d;
+}
+
+std::optional<std::string_view> interface_line(std::string_view shape, const Values& style, double toward_x,
+                                               double toward_y) {
+  if (shape == "lollipop") return "provides";
+  if (shape == "requiredInterface") return "requires";
+  if (shape != "providedRequiredInterface") return std::nullopt;
+  return reads_provides(facing(style), toward_x, toward_y) ? "provides" : "requires";
+}
+
+bool reads_provides(std::string_view facing, double toward_x, double toward_y) {
+  // The ball is on the side the shape faces away from: on the left as drawn facing east.
+  const double along = facing == "south" ? toward_y
+                       : facing == "west" ? -toward_x
+                       : facing == "north" ? -toward_y
+                                           : toward_x;
+  return along < 0;
+}
+
 std::optional<Line> line_kind(const Values& style, std::string_view label, std::string_view source,
                               std::string_view target, const Page& page) {
   if (!page.uml || page.sequence) return std::nullopt;
@@ -326,8 +362,10 @@ std::optional<Line> line_kind(const Values& style, std::string_view label, std::
   const bool dashed = is(style, "dashed", "1");
   const bool hollow = is(style, "endFill", "0");
   if (end == "block" && hollow) return line(dashed ? "realizes" : "inherits");
-  if (end == "halfCircle") return line("requires");
-  if (end == "oval" && hollow) return line("provides");
+  // A socket or a ball at the end of a line says it requires or provides the interface it ends
+  // at; to anything else (the joint of a ball-and-socket drawn as an ellipse) it is the line's look.
+  if (end == "halfCircle" && target == "interface") return line("requires");
+  if (end == "oval" && hollow && target == "interface") return line("provides");
   auto note = [](std::string_view k) { return k == "comment" || k == "constraint"; };
   if (dashed && (end == "none" || end.empty()) && (note(source) || note(target))) return line("annotates");
   if (dashed && (end == "open" || end == "classic" || end == "block")) {

@@ -104,12 +104,6 @@ std::vector<ElementId> participant_order(const ResolvedView& view) {
   return out;
 }
 
-/// The smallest box that holds both.
-Box united(const Box& a, const Box& b) {
-  const double x = std::min(a.x, b.x), y = std::min(a.y, b.y);
-  return {x, y, std::max(a.x + a.width, b.x + b.width) - x, std::max(a.y + a.height, b.y + b.height) - y};
-}
-
 /// A JavaScript Set of ids: insertion order, no duplicates.
 struct OrderedIdSet {
   std::vector<ElementId> items;
@@ -389,7 +383,7 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure) {
             hi_y = std::max(hi_y, p.y);
           }
           Box area{lo_x, lo_y - 6, hi_x - lo_x, hi_y - lo_y + 12};
-          if (mg.label) area = united(area, *mg.label);
+          if (mg.label) area = area.united(*mg.label);
           hit(area, line, seq.messages.size());
         }
         seq.messages.push_back(std::move(mg));

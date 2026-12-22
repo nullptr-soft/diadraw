@@ -49,7 +49,7 @@ export const using = (
 
 /**
  * Whether a search matches an Add entry, as the native apps' Add panel matches one
- * (`add_choice_matches` in src/host/src/document.cpp): the query, trimmed and in any letter case,
+ * (`add_choice_matches` in src/host/src/add_choices.cpp): the query, trimmed and in any letter case,
  * is part of its label, its kind (`flowchart:terminal`), its library's name or its category; or of
  * one of its keywords. An empty query matches everything.
  */

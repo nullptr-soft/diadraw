@@ -862,8 +862,7 @@ std::vector<BpmnPage> fixed_pages(const Model& model) {
     for (const auto& h : view.hints)
       if (const auto* pin = std::get_if<PinAtHint>(&h))
         page.nodes.set(pin->element, Box{pin->x, pin->y, pin->width.value_or(0), pin->height.value_or(0)});
-    auto centre = [](const Box& b) { return Point{b.x + b.width / 2, b.y + b.height / 2}; };
-    auto at = [](const Box& b, const Point2& p) {
+    auto at = [](const Box& b, const Point& p) {
       return Point{js_round((b.x + b.width * p.x) * 100) / 100, js_round((b.y + b.height * p.y) * 100) / 100};
     };
     // A line on a line ends at the middle of that line's route, so lines between elements go first.
@@ -874,7 +873,7 @@ std::vector<BpmnPage> fixed_pages(const Model& model) {
         const Relationship* r = model.relationships.find(route->relationship);
         if (!r || (r->source.relationship || r->target.relationship) != on_lines) continue;
         // Where an end is: a box, or the middle of a line routed already.
-        auto end = [&](const Endpoint& e, const std::optional<Point2>& relative) -> std::optional<Point> {
+        auto end = [&](const Endpoint& e, const std::optional<Point>& relative) -> std::optional<Point> {
           if (e.relationship) {
             const EdgeRoute* other = page.edges.find(*e.relationship);
             if (!other || other->points.empty()) return std::nullopt;
@@ -883,7 +882,7 @@ std::vector<BpmnPage> fixed_pages(const Model& model) {
           }
           const Box* box = page.nodes.find(e.element);
           if (!box) return std::nullopt;
-          return relative ? at(*box, *relative) : centre(*box);
+          return relative ? at(*box, *relative) : box->center();
         };
         auto from = end(r->source, route->exit);
         auto to = end(r->target, route->entry);

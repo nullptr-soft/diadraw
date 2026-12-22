@@ -35,12 +35,6 @@ constexpr double kEps = 1e-6;
 
 double cross(Point o, Point a, Point b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); }
 
-/// Whether two boxes overlap by more than kEps: boxes that only touch do not.
-bool boxes_overlap(const Box& a, const Box& b) {
-  return a.x < b.x + b.width - kEps && b.x < a.x + a.width - kEps && a.y < b.y + b.height - kEps &&
-         b.y < a.y + a.height - kEps;
-}
-
 /// Rounded to `decimals` decimals, as @diadraw/bench rounded (JavaScript's Math.round).
 double round_to(double v, int decimals) {
   const double scale = std::pow(10.0, decimals);
@@ -107,9 +101,9 @@ Metrics measure_layout(const Geometry& geometry, const std::vector<std::string>&
     if (const auto* b = geometry.nodes.find(id)) boxes.push_back(b);
   for (std::size_t i = 0; i < boxes.size(); ++i)
     for (std::size_t j = i + 1; j < boxes.size(); ++j)
-      if (boxes_overlap(*boxes[i], *boxes[j])) ++m.node_overlaps;
+      if (boxes[i]->overlaps(*boxes[j], -kEps)) ++m.node_overlaps;
   for (const auto* route : routes)
-    if (route->label && std::ranges::any_of(boxes, [&](const Box* b) { return boxes_overlap(*route->label, *b); }))
+    if (route->label && std::ranges::any_of(boxes, [&](const Box* b) { return route->label->overlaps(*b, -kEps); }))
       ++m.label_overlaps;
   m.area = js_round(geometry.width * geometry.height);
   m.edge_length = js_round(length);
@@ -122,7 +116,7 @@ Drift measure_drift(const Geometry& before, const Geometry& after, const std::ve
   for (const auto& id : ids) {
     const auto* b = before.nodes.find(id);
     const auto* a = after.nodes.find(id);
-    if (b && a) shared.emplace_back(center(*b), center(*a));
+    if (b && a) shared.emplace_back(b->center(), a->center());
   }
   if (shared.size() < 2) return {};
   std::vector<double> xs;

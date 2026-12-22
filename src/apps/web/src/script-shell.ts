@@ -369,6 +369,11 @@ class WebScriptShell implements ScriptShell {
     if (toggle?.getAttribute('aria-checked') === 'true') this.#click(toggle);
   }
 
+  /** The canvas's own setting for this page, not the person's saved choice (as in the native apps). */
+  setGuides(on: boolean): void {
+    (this.#canvas as DiagramCanvas).guides = on;
+  }
+
   // ── Menu commands ──
 
   /** Clicks a control; false when it is missing or off. */
@@ -454,6 +459,21 @@ class WebScriptShell implements ScriptShell {
     return this.#click(this.#control(actionId('add-port'))) && this.text() !== before;
   }
 
+  addInterface(element: string, provided: boolean): boolean {
+    if (!this.#clickItem(element)) return false;
+    const before = this.text();
+    const action = provided ? 'add-provided-interface' : 'add-required-interface';
+    return this.#click(this.#control(actionId(action))) && this.text() !== before;
+  }
+
+  switchInterfaceLine(relationship: string): boolean {
+    const at = this.labelPoint(relationship);
+    if (!at) return false;
+    this.#clickAt(at);
+    const before = this.text();
+    return this.#click(this.#control(actionId('switch-interface'))) && this.text() !== before;
+  }
+
   /** What Draw as Connectors… suggests: its prompt is opened and dismissed. */
   suggestedConnectorLabel(relationship: string): string {
     const at = this.labelPoint(relationship);
@@ -462,7 +482,7 @@ class WebScriptShell implements ScriptShell {
     // No answer queued: the prompt is dismissed once it said what it suggests.
     this.answers.length = 0;
     this.suggested = '';
-    this.#click(this.#control(actionId('connectors')));
+    this.#click(this.#control(actionId('draw-connectors')));
     return this.suggested;
   }
 
@@ -472,7 +492,7 @@ class WebScriptShell implements ScriptShell {
     if (!at) return;
     this.#clickAt(at);
     this.answers.push(label ?? '');
-    this.#click(this.#control(actionId('connectors')));
+    this.#click(this.#control(actionId('draw-connectors')));
     this.answers.length = 0;
   }
 
@@ -492,6 +512,12 @@ class WebScriptShell implements ScriptShell {
     this.answers.length = 0;
   }
 
+  newScenario(name: string): void {
+    this.answers.push(name);
+    this.#pick(this.#control(VIEW_ACTIONS_ID), 'scenario');
+    this.answers.length = 0;
+  }
+
   renameView(name: string): void {
     this.answers.push(name);
     this.#pick(this.#control(VIEW_ACTIONS_ID), 'rename');
@@ -503,7 +529,7 @@ class WebScriptShell implements ScriptShell {
   }
 
   clearCanvas(): void {
-    this.#click(this.#control(actionId('clear')));
+    this.#click(this.#control(actionId('clear-canvas')));
   }
 
   /**

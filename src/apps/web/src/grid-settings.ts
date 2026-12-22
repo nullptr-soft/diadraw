@@ -51,3 +51,25 @@ export function writeGrid(settings: GridSettings, to: Store = store()): void {
 export function shownStep(settings: GridSettings): number {
   return settings.show ? settings.size : 0;
 }
+
+const GUIDES = 'diadraw.guides.snap';
+
+/**
+ * View › Snap to guides: whether a dragged box lines up with what else is drawn. On until the
+ * person turns it off, kept in the browser as the grid is.
+ */
+export function readGuides(from: Store = store()): boolean {
+  try {
+    return from?.getItem(GUIDES) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function writeGuides(on: boolean, to: Store = store()): void {
+  try {
+    to?.setItem(GUIDES, String(on));
+  } catch {
+    // Not remembered; the choice still holds for this page.
+  }
+}

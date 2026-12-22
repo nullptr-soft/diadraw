@@ -164,7 +164,8 @@ bool is_uml_keyword_kind(std::string_view kind);
 /// The `use` that the unknown-kind hint, the apps' Add (native and web) and MCP give library `name`
 /// in `model`: `^major` of a built-in library's version (`*` otherwise), under its preferred alias,
 /// or `fc2`, `fc3`… when a `use` or a declared kind has that name, or an element, a named line (at
-/// any depth) or a scenario has it as its last name, which docs/dsl.md forbids beside an alias.
+/// any depth) or a scenario has it as its last name, which docs/dsl/semantics.md forbids beside an
+/// alias.
 [[nodiscard]] LibraryUse new_library_use(const Model& model, std::string_view name);
 /// The same, with `uses` for the model's `use` lines: completion leaves out the one being written.
 [[nodiscard]] LibraryUse new_library_use(const Model& model, std::string_view name,

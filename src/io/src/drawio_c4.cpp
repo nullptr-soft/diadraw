@@ -283,17 +283,13 @@ std::optional<Line> line_of(const Values& data, std::string_view label) {
   return Line{text_of(data, "c4Description"), technologies_of(data), {kReads.begin(), kReads.end()}};
 }
 
-std::vector<int> enclosing(std::span<const Box> boxes) {
+std::vector<int> enclosing(std::span<const PageBox> boxes) {
   std::vector<int> out(boxes.size(), -1);
-  auto holds = [](const Box& outer, const Box& inner) {
-    return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width &&
-           inner.y + inner.height <= outer.y + outer.height;
-  };
-  auto area = [&](std::size_t k) { return boxes[k].width * boxes[k].height; };
+  auto area = [&](std::size_t k) { return boxes[k].box.area(); };
   // A box of no finite size (`width="Infinity"` in a broken file) holds nothing and is in nothing:
   // its area would not order, and two such boundaries would hold each other.
   auto finite = [&](std::size_t k) {
-    const Box& b = boxes[k];
+    const Box& b = boxes[k].box;
     return std::isfinite(b.x) && std::isfinite(b.y) && std::isfinite(b.width) && std::isfinite(b.height) &&
            std::isfinite(area(k));
   };
@@ -307,7 +303,7 @@ std::vector<int> enclosing(std::span<const Box> boxes) {
   for (std::size_t i = 0; i < boxes.size(); ++i) {
     if (!finite(i)) continue;
     for (const std::size_t j : bounds) {
-      if (i == j || !holds(boxes[j], boxes[i])) continue;
+      if (i == j || !boxes[i].box.within(boxes[j].box)) continue;
       // A holder is strictly larger, so no two boundaries hold each other.
       if (boxes[i].boundary && !(area(j) > area(i))) continue;
       out[i] = static_cast<int>(j);

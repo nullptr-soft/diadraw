@@ -26,6 +26,7 @@
 #include <set>
 #include <span>
 #include <tuple>
+#include <utility>
 
 #include "diadraw/layout/layout.hpp"
 
@@ -351,7 +352,7 @@ struct LevelLanes {
 
 /// The room a lane leaves for its name, and between its sides and its members.
 constexpr double kLaneHeader = 30;
-constexpr double kLanePad = 16;
+constexpr double kLanePad = kContainerPadding;
 
 /// Stable topological order: each item keeps its place unless a (before, after) pair moves it.
 std::vector<int> constrained_order(const std::vector<int>& items, const std::vector<std::pair<int, int>>& pairs) {
@@ -400,6 +401,28 @@ class Level {
   /// and every node has a prior_layer.
   void set_unchanged() { unchanged_ = true; }
 
+  /// Pairs of nodes that share a layer: an `align` across the flow. Each pair joins a class of
+  /// nodes that are ranked as one node and share its layer. Two nodes in different rows of a grid
+  /// stay apart: the rows already decide their layers.
+  void set_same_layer(const std::vector<std::pair<int, int>>& pairs) {
+    const int n = static_cast<int>(nodes_.size());
+    layer_class_.resize(static_cast<std::size_t>(n));
+    std::iota(layer_class_.begin(), layer_class_.end(), 0);
+    auto find = [&](int x) {
+      while (layer_class_[x] != x) x = layer_class_[x] = layer_class_[layer_class_[x]];
+      return x;
+    };
+    for (const auto& [a, b] : pairs) {
+      if (a < 0 || b < 0 || a >= n || b >= n || lanes_.along[a] != lanes_.along[b]) continue;
+      int ra = find(a), rb = find(b);
+      if (ra == rb) continue;
+      // The class is named by its first node in the input, so the cycle breaking sees it there.
+      if (nodes_[rb].model < nodes_[ra].model) std::swap(ra, rb);
+      layer_class_[rb] = ra;
+    }
+    for (int v = 0; v < n; ++v) layer_class_[v] = find(v);
+  }
+
   FResult run() {
     const int n = static_cast<int>(nodes_.size());
     FResult out;
@@ -413,10 +436,16 @@ class Level {
       if (e.id < 0 || !e.local) continue;
       ISide natural_s = reversed(e) ? ISide::AlongStart : ISide::AlongEnd;
       ISide natural_t = reversed(e) ? ISide::AlongEnd : ISide::AlongStart;
-      if ((e.s_side && *e.s_side != natural_s) || (e.t_side && *e.t_side != natural_t) || e.s == e.t) {
+      // A line between two nodes of one layer (an `align` put them there) has no layers to run
+      // through: it is routed after the level, round the nodes. It is not `elsewhere`, which would
+      // stop straighten_segments for the whole level: that keeps every node in its place in the
+      // layer, so a node between the line's ends stays between them however it moves, and the
+      // ends themselves are hinted and do not move.
+      const bool flat = e.s != e.t && rank_[e.s] == rank_[e.t];
+      if ((e.s_side && *e.s_side != natural_s) || (e.t_side && *e.t_side != natural_t) || e.s == e.t || flat) {
         if (e.s != e.t) {
           e.local = false;
-          nodes_[e.s].elsewhere = nodes_[e.t].elsewhere = true;
+          if (!flat) nodes_[e.s].elsewhere = nodes_[e.t].elsewhere = true;
           out.unrouted.push_back(e.id);
         }
       }
@@ -454,19 +483,24 @@ class Level {
   };
 
   bool reversed(const FEdge& e) const { return pos_[e.s] > pos_[e.t]; }
+  /// The node that stands for `v`'s class of nodes sharing a layer (set_same_layer); `v` itself
+  /// when it shares one with none.
+  [[nodiscard]] int layer_class(int v) const { return layer_class_.empty() ? v : layer_class_[v]; }
 
   // 1. Cycle breaking by depth-first search from the sources, in input order: the edges that
   // close a cycle are the ones a reader sees as going back (a loop back to the queue), so they
   // are the ones reversed. Nodes get reverse post-order positions; an edge is reversed exactly
-  // when its source comes after its target.
+  // when its source comes after its target. Nodes that share a layer (set_same_layer) are searched
+  // as one, and take consecutive positions, so the edges between classes point one way.
   void break_cycles() {
     const int n = static_cast<int>(nodes_.size());
     std::vector<std::vector<int>> out(static_cast<std::size_t>(n));
     std::vector<int> indegree(static_cast<std::size_t>(n), 0);
     for (const auto& e : edges_) {
-      if (e.s == e.t) continue;
-      out[e.s].push_back(e.t);
-      ++indegree[e.t];
+      const int s = layer_class(e.s), t = layer_class(e.t);
+      if (s == t) continue;
+      out[s].push_back(t);
+      ++indegree[t];
     }
     std::vector<int> order(static_cast<std::size_t>(n));
     std::iota(order.begin(), order.end(), 0);
@@ -481,11 +515,19 @@ class Level {
       postorder.push_back(v);
     };
     for (int v : order)
-      if (indegree[v] == 0 && state[v] == 0) dfs(v);
+      if (layer_class(v) == v && indegree[v] == 0 && state[v] == 0) dfs(v);
     for (int v : order)
-      if (state[v] == 0) dfs(v);
+      if (layer_class(v) == v && state[v] == 0) dfs(v);
     pos_.assign(static_cast<std::size_t>(n), 0);
-    for (int i = 0; i < n; ++i) pos_[postorder[static_cast<std::size_t>(n - 1 - i)]] = i;
+    if (layer_class_.empty()) {
+      for (int i = 0; i < n; ++i) pos_[postorder[static_cast<std::size_t>(n - 1 - i)]] = i;
+      return;
+    }
+    std::vector<std::vector<int>> members(static_cast<std::size_t>(n));
+    for (int v : order) members[layer_class(v)].push_back(v);
+    int next = 0;
+    for (auto it = postorder.rbegin(); it != postorder.rend(); ++it)
+      for (int v : members[*it]) pos_[v] = next++;
   }
 
   // Lanes along the flow (the rows of a grid) come one after the other: each node's row decides
@@ -517,11 +559,12 @@ class Level {
   // 2. Layering.
   void rank_nodes() {
     if (try_keep_previous_layers()) return;
+    // Nodes that share a layer are ranked as their class's node (layer_class), and take its rank.
     std::vector<RankEdge> re;
     for (const auto& e : edges_) {
-      if (e.s == e.t) continue;
-      int tail = reversed(e) ? e.t : e.s;
-      int head = reversed(e) ? e.s : e.t;
+      if (layer_class(e.s) == layer_class(e.t)) continue;
+      int tail = layer_class(reversed(e) ? e.t : e.s);
+      int head = layer_class(reversed(e) ? e.s : e.t);
       re.push_back({tail, head, e.minlen});
     }
     const std::size_t lines = re.size();  // the level's own edges, before the row separators'
@@ -532,6 +575,7 @@ class Level {
     // Every node gets its edges. Linking only a row's first and last nodes keeps the same
     // constraints with fewer edges, but measured slower: network simplex then needs more pivots.
     for (int v = 0; v < n && separators > 0; ++v) {
+      if (layer_class(v) != v) continue;  // in its class's row, which set_same_layer checked
       if (row_[v] < rows_ - 1) re.push_back({v, n + row_[v], 1});
       if (row_[v] > 0) re.push_back({n + row_[v] - 1, v, 0});
     }
@@ -540,6 +584,8 @@ class Level {
     std::vector<int> floors;
     const int count = helpers_from + anchor_previous_layers(re, lines, helpers_from, floors);
     rank_ = network_simplex(count, re, helpers_from, floors.empty() ? nullptr : &floors);
+    if (!layer_class_.empty())
+      for (int v = 0; v < n; ++v) rank_[v] = rank_[layer_class(v)];
     if (count > helpers_from) close_empty_layers(re, own_edges, helpers_from);
     rank_.resize(static_cast<std::size_t>(n));
   }
@@ -550,8 +596,11 @@ class Level {
   // separators. Fills rank_ and returns true when it keeps them.
   bool try_keep_previous_layers() {
     if (!unchanged_ || rows_ > 1) return false;
+    // An `align` added since then may want nodes in one layer that the previous layout had apart.
+    for (std::size_t v = 0; v < nodes_.size(); ++v)
+      if (*nodes_[v].prior_layer != *nodes_[layer_class(static_cast<int>(v))].prior_layer) return false;
     for (const auto& e : edges_) {
-      if (e.s == e.t) continue;
+      if (layer_class(e.s) == layer_class(e.t)) continue;
       const int tail = reversed(e) ? e.t : e.s, head = reversed(e) ? e.s : e.t;
       if (*nodes_[head].prior_layer - *nodes_[tail].prior_layer < e.minlen) return false;
     }
@@ -626,13 +675,15 @@ class Level {
       if (!nodes_[v].prior_layer) continue;
       const int prior = *nodes_[v].prior_layer;
       floors[v] = prior;
-      const int root = find(v);
+      // A node that shares a layer is held through its class's node, which carries its lines.
+      const int held = layer_class(v);
+      const int root = find(held);
       if (size[root] == 1) continue;
       if (anchor_of[root] < 0) {
         anchor_of[root] = next++;
         floors.push_back(0);
       }
-      re.push_back({next, v, 0, kStay});
+      re.push_back({next, held, 0, kStay});
       re.push_back({next, anchor_of[root], -prior, kStay});
       floors.push_back(prior);  // the helper, level with its node: both its edges are tight
       ++next;
@@ -658,6 +709,7 @@ class Level {
       int upper = reversed(e) ? e.t : e.s;
       int lower = reversed(e) ? e.s : e.t;
       int r0 = rank_[upper], r1 = rank_[lower];
+      if (r0 == r1) continue;  // a line in one layer, routed after the level (run)
       int label_layer = e.local && e.label ? r0 + (r1 - r0) / 2 : -1;
       std::vector<int> chain{upper};
       for (int r = r0 + 1; r < r1; ++r) {
@@ -1753,6 +1805,7 @@ class Level {
   std::vector<std::pair<int, int>> before_;
   Spacing sp_;
   std::vector<int> pos_, rank_;
+  std::vector<int> layer_class_;  ///< set_same_layer: each node's class, empty when none share
   std::vector<PNode> pnodes_;
   std::vector<Seg> segs_;
   std::vector<std::vector<int>> chains_;
@@ -1833,6 +1886,10 @@ class Engine {
             pins_.push_back({index_.at(order->elements[k - 1]), std::nullopt, index_.at(order->elements[k])});
       } else if (const auto* align = std::get_if<AlignHint>(&h)) {
         for (const auto& id : align->elements) hint_on(id);
+        Align a{{}, align->axis};
+        for (const auto& id : align->elements)
+          if (auto it = index_.find(id); it != index_.end()) a.nodes.push_back(it->second);
+        if (a.nodes.size() > 1) aligns_.push_back(std::move(a));
       }
     }
   }
@@ -1903,7 +1960,7 @@ class Engine {
     // Where a container's children start: inside its padding (the root has the picture's).
     auto content_origin = [&](int container) {
       if (container < 0) return Point{kRootPadding, kRootPadding};
-      const ContainerPadding pad = container_padding(g_.nodes[container].header);
+      const ContainerPadding pad = container_padding(g_.nodes[container]);
       return Point{abs[container].x + pad.left, abs[container].y + pad.top};
     };
     std::function<void(int, Point)> place = [&](int v, Point origin) {
@@ -2093,7 +2150,7 @@ class Engine {
     for (int v : members) {
       if (kids_[v].empty()) continue;
       const Size content = layout_level(v);
-      const ContainerPadding pad = container_padding(g_.nodes[v].header);
+      const ContainerPadding pad = container_padding(g_.nodes[v]);
       size_[v] = {content.width + pad.left + pad.right, content.height + pad.top + pad.bottom};
     }
     const std::string level_id = container_id(container);
@@ -2208,7 +2265,20 @@ class Engine {
       lanes.across.push_back(across_[v]);
       lanes.along.push_back(along_lane_[v]);
     }
+    // `align` across the flow: its nodes share a layer, when they are this level's own children.
+    // One along the flow (a column) is left to the order and to apply_constraints.
+    std::vector<std::pair<int, int>> same_layer;
+    for (const auto& a : aligns_) {
+      if ((a.axis == Axis::Horizontal) == o.horizontal()) continue;
+      int first = -1;
+      for (int v : a.nodes) {
+        if (group_[v] || parent_[v] != container) continue;  // only this level's own children
+        if (first < 0) first = v;
+        else same_layer.push_back({local[first], local[v]});
+      }
+    }
     Level level(std::move(nodes), std::move(edges), std::move(level_before), sp_, std::move(lanes));
+    if (!same_layer.empty()) level.set_same_layer(same_layer);
     if (unchanged) level.set_unchanged();
     FResult r = level.run();
     // Into the final picture's terms, relative to the content origin: the level's own turn.
@@ -2248,6 +2318,12 @@ class Engine {
     int reference;
   };
   std::vector<Pin> pins_;
+  /// An `align` hint's nodes (those in the graph, at least two), by node index, and its axis.
+  struct Align {
+    std::vector<int> nodes;
+    Axis axis;
+  };
+  std::vector<Align> aligns_;
   FlowDirections flow_;  ///< the way each container's children flow
   /// Nodes named in a `pin`, `align` or `order` hint.
   std::vector<int> hinted_;

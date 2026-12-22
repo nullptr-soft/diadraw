@@ -1,6 +1,6 @@
 // Renaming an element: the operation, where a rename can start in the text, and the text it
-// writes. Apart from editor.cpp so a program that only renames (the language server) links the
-// rest of the editor only where it uses it.
+// writes. Apart from the other editor sources so a program that only renames (the language
+// server) links the rest of the editor only where it uses it.
 
 #include <algorithm>
 #include <cstdint>

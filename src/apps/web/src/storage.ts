@@ -93,3 +93,16 @@ export const editorFileName = (name: string): string =>
 
 /** A stored diagram's name without `.draw`, for the name field. */
 export const plainName = (name: string): string => name.replace(/\.draw$/i, '');
+
+/**
+ * The diagram in `files` that goes by `name` (with or without `.draw`, in any case: the clouds
+ * do not tell names apart by case either), other than `except`.
+ */
+export const sameName = (
+  files: readonly StoredFile[],
+  name: string,
+  except?: string,
+): StoredFile | undefined => {
+  const key = plainName(name.trim()).toLocaleLowerCase();
+  return files.find((f) => f.id !== except && plainName(f.name).toLocaleLowerCase() === key);
+};

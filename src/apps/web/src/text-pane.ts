@@ -1,6 +1,7 @@
 import { isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
+import { forceLinting } from '@codemirror/lint';
 import { EditorView, keymap } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import type { Diagnostic, FoldRange, FormatWrap, TextEdit } from '@diadraw/wasm';
@@ -18,11 +19,13 @@ import {
 } from './format-settings';
 import {
   actionId,
+  CHECK_NOTATION_ID,
   GROUP_STATEMENTS_ID,
   INDENT_SIZE_ID,
   TEXT_PANE_ID,
   WRAP_PROPERTIES_ID,
 } from './automation-ids';
+import { readCheckNotation, writeCheckNotation } from './check-settings';
 import { completion, type CompletionDriver } from './completion';
 import { diadraw } from './language';
 import { changedRanges, type Range, setFlash, setLinked, sourceMarks } from './source-marks';
@@ -194,7 +197,8 @@ function adoptPaneStyles(root: ShadowRoot): void {
  * `{ offset }` (the cursor) on F2, to rename the element named there, and `dd-reveal` with
  * `{ offset }` from the context menu's Reveal on Canvas. Its heading's menu formats the text (Format
  * Source, or ⇧⌥F) with the indentation, the Wrap choice and Group Statements it holds, which the
- * browser remembers;
+ * browser remembers, and turns the notation check on and off (Check notation, remembered too),
+ * firing `dd-check-notation` with `{ on }`;
  * the status line under the text shows the cursor's line and column and counts the problems.
  */
 export class TextPane extends HTMLElement {
@@ -233,6 +237,8 @@ export class TextPane extends HTMLElement {
       <label title="Spaces per indentation level when formatting"><span class="glyph"></span><span class="text">Indentation</span><select data-role="indent" id="${INDENT_SIZE_ID}"></select></label>
       <label title="When formatting puts each property of an element or a line on a line of its own"><span class="glyph"></span><span class="text">Wrap properties</span><select data-role="wrap" id="${WRAP_PROPERTIES_ID}"></select></label>
       <label title="Whether formatting puts a model block's elements first, then its lines, then its scenarios"><span class="glyph"></span><span class="text">Group statements</span><input type="checkbox" data-role="group" id="${GROUP_STATEMENTS_ID}"></label>
+      <hr>
+      <label title="Warn about elements, lines and shapes that are not of the notation their view is drawn in, such as a UML class on a C4 view"><span class="glyph"></span><span class="text">Check notation</span><input type="checkbox" data-role="check-notation" id="${CHECK_NOTATION_ID}"></label>
     </div>
     <div class="menu context" role="menu" data-menu-for="source-context" aria-label="Source" hidden>
       <button type="button" role="menuitem" data-action="reveal"><span class="glyph">◎</span><span class="text">Reveal on canvas</span></button>
@@ -269,6 +275,12 @@ export class TextPane extends HTMLElement {
     );
     wrap.value = readWrap().key;
     wrap.addEventListener('change', () => writeWrap(this.#wrapChoice()));
+    const check = root.querySelector<HTMLInputElement>('[data-role="check-notation"]')!;
+    check.checked = readCheckNotation();
+    check.addEventListener('change', () => {
+      writeCheckNotation(check.checked);
+      this.dispatchEvent(new CustomEvent('dd-check-notation', { detail: { on: check.checked } }));
+    });
     const group = root.querySelector<HTMLInputElement>('[data-role="group"]')!;
     group.checked = readGroup();
     group.addEventListener('change', () => writeGroup(group.checked));
@@ -409,6 +421,17 @@ export class TextPane extends HTMLElement {
     if (dark === this.#dark) return;
     this.#dark = dark;
     this.#view?.dispatch({ effects: this.#colours.reconfigure(dark ? DARK : []) });
+  }
+
+  /** Whether the notation check is on (Check notation). */
+  get checkNotation(): boolean {
+    return this.shadowRoot!.querySelector<HTMLInputElement>('[data-role="check-notation"]')!
+      .checked;
+  }
+
+  /** Asks for the diagnostics again now, for the same text (after the check was turned on or off). */
+  relint(): void {
+    if (this.#view) forceLinting(this.#view);
   }
 
   /** Spaces per indentation level that Format uses. */

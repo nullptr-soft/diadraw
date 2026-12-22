@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -74,10 +75,11 @@ Box anchored_box(const Anchor& anchor, const Box& parent, Size size);
 [[nodiscard]] Box label_at(const std::vector<Point>& points, Size size, const LabelAnchor& anchor);
 
 /// The box of a group drawn around its members (Grouping::Around): round their boxes, with room
-/// for the group's name above them, down their left side for a ContainerHeader::Side (a swimlane
-/// with `horizontal 0`), or for a loop's limits above and below them (ContainerHeader::Limits).
-/// `members` must not be empty.
-[[nodiscard]] Box around_members(const std::vector<Box>& members, ContainerHeader header = ContainerHeader::Top);
+/// for the group's name above them (or under the `tab` it is drawn in, LayoutNode::tab), down their
+/// left side for a ContainerHeader::Side (a swimlane with `horizontal 0`), or for a loop's limits
+/// above and below them (ContainerHeader::Limits). `members` must not be empty.
+[[nodiscard]] Box around_members(const std::vector<Box>& members, ContainerHeader header = ContainerHeader::Top,
+                                 double tab = 0);
 /// Places the groups of a graph (Grouping) round their members' boxes in `geometry`, innermost
 /// first, and grows the containers they are declared in round them, except those in `keep`.
 /// Every lane is boxed too, unless `boxed_lanes` (by node index) says which: the layered engine
@@ -137,6 +139,16 @@ class FlowDirections {
 /// level it is placed in flows.
 bool hint_satisfied(const LayoutHint& hint, const OrderedMap<Box>& nodes, const FlowDirections& flow);
 
+/// The gap between lines drawn side by side where their routes would run on one track.
+inline constexpr double kParallelLineGap = 4;
+/// Spreads the lines of a finished layout that run on one track for a stretch across it, `gap`
+/// apart and centred on it, ordered so that they cross as little as possible where they leave it.
+/// Each run keeps its direction and the runs beside it keep theirs. An end moves only along a
+/// side of an unturned box that is not in `outlined` (the nodes drawn smaller than their boxes,
+/// whose lines end on the outline); an end at a port stays, and so does a line an exclusive arc
+/// crosses. A moved line keeps its points as routed in EdgeRoute::routed.
+void separate_parallel_lines(Geometry& geometry, const LayoutGraph& graph,
+                             const std::set<std::string, std::less<>>& outlined = {}, double gap = kParallelLineGap);
 /// Drops points that lie on a straight line between their neighbours.
 std::vector<Point> simplify(const std::vector<Point>& points);
 /// Shortest orthogonal path between two points avoiding the obstacles; nullopt when none exists.
@@ -157,15 +169,6 @@ std::vector<Point> route_line(const LayoutEdge& e, const Box& source, const Box&
                               std::optional<PortSide> target_side = std::nullopt);
 /// A label box on the longest route segment that keeps it clear of the obstacles.
 Box label_on_route(const std::vector<Point>& points, Size size, const std::vector<Box>& obstacles = {});
-/// Where the line from the box centre towards `toward` leaves the box.
-Point boundary_point(const Box& b, Point toward);
-/// The same for the box turned `degrees` clockwise about its centre.
-Point boundary_point(const Box& b, Point toward, double degrees);
-
-/// `p` turned `degrees` clockwise about `about` (y down, as on screen).
-Point rotate_point(Point p, Point about, double degrees);
-/// The axis-aligned box around `b` turned `degrees` clockwise about its centre.
-Box rotated_bounds(const Box& b, double degrees);
 /// The turn of each element a view rotates (its last `rotate`), leaving out 0° and elements that
 /// contain others in the view, which are not turned.
 std::map<std::string, double, std::less<>> view_rotations(const LayoutGraph& graph, const std::vector<LayoutHint>& hints);
@@ -212,7 +215,7 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
 
 /// Moves the ends of a layered layout's edges from the nodes' boxes onto their outlines, for
 /// shapes smaller than their box (diamonds, ellipses, circles). `layout` does this already.
-void clip_to_outlines(Geometry& geometry, const LayoutGraph& graph, const ResolvedView& view);
+void clip_to_outlines(Geometry& geometry, const LayoutGraph& graph, const ResolvedView& view, const Measure& measure);
 
 /// Places the view's notes, text and boxes around a finished layout: beside the element they are
 /// attached to, around the elements they frame, at their coordinates, or (unanchored) notes in a

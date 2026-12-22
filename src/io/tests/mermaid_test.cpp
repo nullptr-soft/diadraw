@@ -207,6 +207,19 @@ TEST(Mermaid, ReadsAClassDiagramAsUmlClasses) {
     EXPECT_TRUE(contains(text, line)) << line << "\n" << text;
 }
 
+TEST(Mermaid, ReadsALollipopAsAnInterfaceTheClassProvides) {
+  ImportResult r = import_mermaid(
+      "classDiagram\n"
+      "  class Shop\n"
+      "  Pay ()-- Shop\n"
+      "  Shop --() Audit\n");
+  EXPECT_TRUE(r.report.dropped.empty()) << r.report.dropped.front().message;
+  const std::string text = imported(r);
+  for (const char* line : {"Pay = uml:interface", "Audit = uml:interface", "Shop -[uml:provides]-> Pay",
+                           "Shop -[uml:provides]-> Audit"})
+    EXPECT_TRUE(contains(text, line)) << line << "\n" << text;
+}
+
 TEST(Mermaid, ReadsAStateDiagramAsUmlStates) {
   ImportResult r = import_mermaid(
       "stateDiagram-v2\n"

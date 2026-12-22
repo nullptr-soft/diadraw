@@ -589,12 +589,12 @@ Page read_page(std::span<const Vertex> vertices) {
   std::vector<bool> holds(vertices.size(), false);
   for (const auto& [parent, members] : children) {
     std::vector<std::size_t> boxed;
-    std::vector<drawio_c4::Box> boxes;
+    std::vector<drawio_c4::PageBox> boxes;
     bool any_zone = false;
     for (std::size_t i : members) {
       if (!vertices[i].box || page.absorbed.contains(vertices[i].id)) continue;
       boxed.push_back(i);
-      boxes.push_back({vertices[i].x, vertices[i].y, vertices[i].width, vertices[i].height, is_zone[i]});
+      boxes.push_back({{vertices[i].x, vertices[i].y, vertices[i].width, vertices[i].height}, is_zone[i]});
       any_zone = any_zone || is_zone[i];
     }
     if (!any_zone) continue;

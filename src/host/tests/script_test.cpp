@@ -49,17 +49,17 @@ class RecordingShell final : public CanvasScriptShell {
   void inspect() override { calls.push_back("inspect"); }
 
   // The pointer goes to the canvas too, so a click selects as it does in an app.
-  void press(draw::Point at, int clicks, Modifiers m) override {
+  void press(Point at, int clicks, Modifiers m) override {
     calls.push_back("press " + std::to_string(clicks) + (m.toggle ? " toggle" : "") + (m.snap ? " snap" : "") +
                     (m.shift ? " shift" : ""));
     (void)canvas_.press(at.x, at.y, clicks, m);
   }
-  void drag_to(draw::Point at, Modifiers m) override {
-    calls.push_back("drag");
+  void drag_to(Point at, Modifiers m) override {
+    calls.push_back(m.toggle ? "drag toggle" : "drag");
     (void)canvas_.drag(at.x, at.y, m);
   }
-  void release(draw::Point at, Modifiers m) override {
-    calls.push_back("release");
+  void release(Point at, Modifiers m) override {
+    calls.push_back(m.toggle ? "release toggle" : "release");
     (void)canvas_.release(at.x, at.y, m);
   }
   bool commit_editing(const std::string& text) override {
@@ -69,6 +69,9 @@ class RecordingShell final : public CanvasScriptShell {
   void select_all() override { calls.push_back("select-all"); }
   void delete_selection() override { calls.push_back("delete"); }
   void set_grid(double step) override { calls.push_back("grid " + std::to_string(static_cast<int>(step))); }
+  /// As the person left View › Snap to Guides (on), until the script sets it.
+  bool guides = true;
+  void set_guides(bool on) override { guides = on; }
 
   void undo() override { calls.push_back("undo"); }
   void redo() override { calls.push_back("redo"); }
@@ -77,6 +80,14 @@ class RecordingShell final : public CanvasScriptShell {
     return kind != "nosuchkind";
   }
   bool add_port(const std::string&) override { return false; }
+  bool add_interface(const std::string& element, bool provided) override {
+    calls.push_back(std::string(provided ? "provided " : "required ") + element);
+    return element != "nowhere";
+  }
+  bool switch_interface_line(const std::string& relationship) override {
+    calls.push_back("switch " + relationship);
+    return false;
+  }
   std::string suggested_connector_label(const std::string&) override { return "P1"; }
   void set_connector(const std::string& relationship, const std::optional<std::string>& label) override {
     calls.push_back("connectors " + relationship + " " + label.value_or("(line)"));
@@ -84,6 +95,7 @@ class RecordingShell final : public CanvasScriptShell {
   }
   void open_inside(const std::string&) override {}
   void new_view(const std::string&) override {}
+  void new_scenario(const std::string&) override {}
   void rename_view(const std::string&) override {}
   void remove_view() override {}
   void clear_canvas() override {}
@@ -202,7 +214,7 @@ TEST(Script, LogsEachStepThenTheTextAndTheStatus) {
 TEST(Script, ClicksAndDragsAsTheToolkitsReportThem) {
   RecordingShell shell;
   (void)run_script(shell, "select shop\nadd-select user\ndrag shop 30 0 option\nrename shop Store\n");
-  EXPECT_EQ(shell.calls, (std::vector<std::string>{"press 1", "release", "press 1 toggle", "release", "press 1 snap",
+  EXPECT_EQ(shell.calls, (std::vector<std::string>{"press 1", "release", "press 1 toggle", "release toggle", "press 1 snap",
                                                    "drag", "drag", "drag", "drag", "drag", "release", "press 2",
                                                    "commit Store"}));
 }
@@ -285,6 +297,15 @@ TEST(Script, DrawingAsConnectorsIsOkOnlyWhenTheTextChanges) {
                                                    "connectors user->shop Q"}));
 }
 
+TEST(Script, InterfaceCommandsSayWhichOne) {
+  RecordingShell shell;
+  const std::string log =
+      run_script(shell, "provided-interface shop\nrequired-interface nowhere\nswitch-interface user->shop\n");
+  EXPECT_EQ(log.substr(0, log.find("--- text")),
+            "ok   provided-interface shop\nFAIL required-interface nowhere\nFAIL switch-interface user->shop\n");
+  EXPECT_EQ(shell.calls, (std::vector<std::string>{"provided shop", "required nowhere", "switch user->shop"}));
+}
+
 TEST(Script, LogsTheStepsWithTheSelectedRowAndTheError) {
   RecordingShell shell;
   const std::string log = run_script(shell, "select-step 3\nselect-step 2\nedit-step 1 activate api\nsteps\n");
@@ -335,6 +356,28 @@ TEST(Script, PerformsEachStepBeforeTheNextAndLogsAtTheEnd) {
   run.step("nonsense");
   EXPECT_EQ(run.finish(), "ok   select shop\nok   drag shop 30 0\nFAIL nonsense\n--- text\n" + shell.text() +
                               "--- status\n\n");
+}
+
+TEST(Script, StartsWithoutGuidesAndDragsWithCommandHeld) {
+  RecordingShell shell;
+  ScriptRun run(shell);
+  EXPECT_TRUE(shell.guides);  // untouched until the script runs
+  run.step("# a comment first");
+  EXPECT_FALSE(shell.guides);
+  run.step("guides on");
+  EXPECT_TRUE(shell.guides);
+  run.step("drag shop 30 0 command");
+  // Command/Ctrl comes in once the drag has started: at the press it would toggle the selection.
+  ASSERT_EQ(shell.calls.size(), 7U);
+  EXPECT_EQ(shell.calls.front(), "press 1");
+  EXPECT_EQ(shell.calls[1], "drag toggle");
+  EXPECT_EQ(shell.calls.back(), "release toggle");
+  run.step("guides off");
+  EXPECT_FALSE(shell.guides);
+  run.step("guides maybe");
+  const std::string log = run.finish();
+  EXPECT_EQ(log.substr(0, log.find("--- text")),
+            "ok   guides on\nok   drag shop 30 0 command\nok   guides off\nFAIL guides maybe\n");
 }
 
 }  // namespace script_test

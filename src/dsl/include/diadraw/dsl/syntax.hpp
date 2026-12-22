@@ -187,7 +187,7 @@ struct Lexed {
 };
 Lexed lex_source(std::string_view source);
 
-/// Opens and closes a block string, which spans lines (see docs/dsl.md).
+/// Opens and closes a block string, which spans lines (see docs/dsl/syntax.md).
 inline constexpr std::string_view kBlockQuote = R"(""")";
 
 /// Where a block string whose text starts at `from` ends: the offset just after its closing `"""`,

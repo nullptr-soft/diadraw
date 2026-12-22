@@ -177,11 +177,6 @@ const Relationship* line(const ResolvedView& view, std::string_view id) {
   return nullptr;
 }
 
-bool inside(const Box& in, const Box& out) {
-  return in.x >= out.x && in.y >= out.y && in.x + in.width <= out.x + out.width &&
-         in.y + in.height <= out.y + out.height;
-}
-
 std::size_t count(const std::string& text, const std::string& what) {
   std::size_t n = 0;
   for (auto at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) ++n;
@@ -225,7 +220,7 @@ TEST(ErNotations, ChenDrawsAttributesOutsideTheirEntity) {
   EXPECT_EQ(join->source.element, "employee");
   EXPECT_EQ(line(view, "~employee.name.first")->source.element, "employee.name");
   const Geometry g = test::layout_with_libraries(model(), "chen");
-  EXPECT_FALSE(inside(*g.nodes.find("employee.ssn"), *g.nodes.find("employee")));
+  EXPECT_FALSE(g.nodes.find("employee.ssn")->within(*g.nodes.find("employee")));
   const std::string svg = test::render_with_libraries(model(), "chen");
   // An oval: a key underlined, a multivalued one doubled, a derived one dashed.
   const std::string ssn = test::item_svg(svg, "dd-node", "employee.ssn");
@@ -371,7 +366,7 @@ TEST(ErNotations, BarkerNestsSubtypes) {
     }
   }
   const Geometry g = test::layout_with_libraries(model(), "barker");
-  EXPECT_TRUE(inside(*g.nodes.find("student"), *g.nodes.find("human")));
+  EXPECT_TRUE(g.nodes.find("student")->within(*g.nodes.find("human")));
   const std::string svg = test::render_with_libraries(model(), "barker");
   EXPECT_TRUE(test::contains(test::item_svg(svg, "dd-node", "employee.ssn"), ">#<"));
   // A supertype with attributes keeps its table, and its subtypes' lines are drawn.

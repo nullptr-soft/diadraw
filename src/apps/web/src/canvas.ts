@@ -3,6 +3,8 @@ import type {
   DrawnDecoration,
   DrawnGroup,
   EdgeRoute,
+  GuideIndex,
+  GuideSnap,
   LayoutHint,
   Point,
   RenderedView,
@@ -22,6 +24,7 @@ import {
   TARGET_END_ID,
 } from './automation-ids';
 import {
+  writtenPoints,
   center,
   corners,
   lifelineAt,
@@ -80,6 +83,7 @@ import {
  *   dd-reconnect { id, end, element }
  *   dd-reparent { id, parent, box, freeform } (a node dropped into another container, or out of its own:
  *   `parent` '' is the top level; instead of dd-drop). Not for several nodes dragged together.
+ *   dd-join { dropped, onto } (a ball or a socket dropped on another: join them; instead of dd-drop)
  *   dd-rename { id, name } · dd-relabel { id, label } · dd-delete { selection } · dd-undo · dd-redo ·
  *   dd-rename-element (F2: rename the selected element's id)
  *   dd-resize { id, box } (unturned; fixed views pin it there, others keep the size) · dd-fit { id }
@@ -117,7 +121,8 @@ type Gesture =
   /** A band dragged over empty canvas; `extend`: Shift or ⌘/Ctrl adds what it encloses. */
   | { kind: 'band'; start: Point; at: Point; moved: boolean; extend: boolean }
   /**
-   * `target`: the container the node would go into ('' for the top level), when it leaves its own.
+   * `target`: the container the node would go into ('' for the top level), when it leaves its own;
+   * with `join`, the interface a ball or a socket joins.
    * `group`, `decoration`: the group or the decoration dragged, as for a press.
    */
   | {
@@ -127,8 +132,13 @@ type Gesture =
       delta: Point;
       freeform: boolean;
       target?: string;
+      join?: boolean;
       group?: string;
       decoration?: number;
+      /** With guides: where the drag snaps now, and the guides it shows. */
+      aligned?: GuideSnap;
+      /** ⌘/Ctrl is held: the drop lines up with neither the guides nor the grid. */
+      loose?: boolean;
     }
   | { kind: 'connect'; from: string; to: Point; target?: string }
   /** `handle`: the corner held, clockwise from the top left. */
@@ -201,6 +211,9 @@ const GRIP = 4.5; // half a resize handle's side
 const ROTATE_REACH = 17; // from a node's top-right corner to its rotate handle (pixels)
 const STRAIGHTEN = 6; // a bend this near its neighbours' line goes
 const PORT_REACH = 5; // pixels around a port that still drop a line's end on it
+const GUIDE_REACH = 6; // pixels within which a dragged box lines up with another
+const GUIDE_OVERHANG = 8; // pixels a guide runs past the boxes it lines up
+const GUIDE_MARK = 3.5; // pixels: half the side of a guide's cross
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const STYLE = `
@@ -229,6 +242,7 @@ const STYLE = `
   .overlay .stalk { stroke: #2563eb; stroke-width: 1.5; pointer-events: none; }
   .overlay .dd-bend { cursor: move; }
   .overlay .dd-bend.add { opacity: 0.6; }
+  .overlay .guide { stroke: #e11d48; stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
   .overlay .band { fill: #2563eb; fill-opacity: 0.08; stroke: #2563eb; stroke-opacity: 0.8; stroke-width: 1; pointer-events: none; }
   .overlay .bent { fill: none; stroke: #2563eb; stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
   .overlay .sel-step { fill: none; stroke: #2563eb; stroke-width: 2; stroke-dasharray: 5 3; pointer-events: none; }
@@ -240,6 +254,8 @@ const STYLE = `
 
 export class DiagramCanvas extends HTMLElement {
   #view: RenderedView | undefined;
+  /** The view's interfaces drawn as a ball or a socket (RenderedView.joinable), as a set. */
+  #joinable: ReadonlySet<string> = new Set();
   #selection: Selection = { elements: [], relationships: [] };
   /** Sequence views: the selected step, as its steps panel row. */
   #step: number | undefined;
@@ -254,6 +270,12 @@ export class DiagramCanvas extends HTMLElement {
   #editor: HTMLInputElement | HTMLTextAreaElement | undefined;
   #backdrop: SVGGElement;
   #grid = 0;
+  #guides = false;
+  /**
+   * What the move being dragged can line up with, built as it starts (see `guideIndex`); null
+   * when the hook had none to give, so it is not asked again at every move.
+   */
+  #guideIndex: GuideIndex | null | undefined;
   #zoom = 1;
   /** What the text's cursor is on, outlined (see `linked`). */
   #linked: readonly string[] = [];
@@ -266,6 +288,11 @@ export class DiagramCanvas extends HTMLElement {
   /** The hint a drop would write, for the preview while dragging. */
   previewDrop: (id: string, box: Box, freeform: boolean) => LayoutHint | undefined = () =>
     undefined;
+  /**
+   * What a move can line up with, from the boxes of everything else drawn (the core's
+   * dd::canvas::GuideIndex, through the WebAssembly module); without one, guides do nothing.
+   */
+  guideIndex: (boxes: readonly Box[]) => GuideIndex | undefined = () => undefined;
 
   constructor() {
     super();
@@ -307,6 +334,7 @@ export class DiagramCanvas extends HTMLElement {
   set view(view: RenderedView | undefined) {
     const before = this.#view;
     this.#view = view;
+    this.#joinable = new Set(view?.joinable ?? []);
     this.#paths = undefined;
     if (!view) {
       this.#scene.innerHTML = '';
@@ -393,6 +421,20 @@ export class DiagramCanvas extends HTMLElement {
     this.#grid = Number.isFinite(step) && step > 0 ? step : 0;
     this.#drawBackdrop();
     this.#drawOverlay();
+  }
+
+  /**
+   * Alignment guides: whether a plain move lines up with what else is drawn. Its left, centre or
+   * right within a few pixels of another node's or decoration's snaps onto that line (and its
+   * top, middle or bottom likewise), over the grid on that axis; the lines it shares are drawn.
+   * ⌘/Ctrl held while dragging turns them and the grid off for that drag. Off at first.
+   */
+  get guides(): boolean {
+    return this.#guides;
+  }
+
+  set guides(on: boolean) {
+    this.#guides = on;
   }
 
   get selection(): Selection {
@@ -753,6 +795,23 @@ export class DiagramCanvas extends HTMLElement {
     return view.elements.filter((id) => !containers.has(id));
   }
 
+  /**
+   * The interface drawn as a ball or a socket that `id`, one too, dragged with the pointer at `p`
+   * would join: the smallest under the pointer other than itself (Canvas::joinable_at).
+   */
+  #joinableAt(id: string, p: Point): string | undefined {
+    const view = this.#view;
+    if (!view || !this.#joinable.has(id)) return undefined;
+    let best: { id: string; area: number } | undefined;
+    for (const other of this.#joinable) {
+      const b = view.nodes[other];
+      if (other === id || !b || !insideTurned(b, this.#rotation(other), p)) continue;
+      const area = b.width * b.height;
+      if (!best || area < best.area) best = { id: other, area };
+    }
+    return best?.id;
+  }
+
   #nodeAt(p: Point): string | undefined {
     const view = this.#view;
     return this.#leaves().find((id) => {
@@ -948,15 +1007,18 @@ export class DiagramCanvas extends HTMLElement {
   }
 
   #moved(g: Extract<Gesture, { kind: 'move' }>): Box | undefined {
+    // On an axis it lines up on, by the guides' shift; otherwise on the grid, with one shown.
+    const place = (v: number, shift: number | undefined) =>
+      shift !== undefined ? v + shift : g.loose ? v : snap(v, this.#grid);
     if (g.decoration !== undefined) {
-      // Where it is let go, on the grid with one shown.
+      // Where it is let go, lined up or on the grid.
       const d = this.#decoration(g.decoration);
       if (!d) return undefined;
       const { box } = d;
       return {
         ...box,
-        x: snap(box.x + g.delta.x, this.#grid),
-        y: snap(box.y + g.delta.y, this.#grid),
+        x: place(box.x + g.delta.x, g.aligned?.dx),
+        y: place(box.y + g.delta.y, g.aligned?.dy),
       };
     }
     const b = this.#view?.nodes[g.id];
@@ -966,7 +1028,112 @@ export class DiagramCanvas extends HTMLElement {
     // A lifeline's head moves sideways only: its place among the others is all a drop changes.
     if (this.#sequence()) return { ...b, x };
     const y = b.y + g.delta.y;
-    return g.freeform ? { ...b, x: snap(x, this.#grid), y: snap(y, this.#grid) } : { ...b, x, y };
+    return g.freeform
+      ? { ...b, x: place(x, g.aligned?.dx), y: place(y, g.aligned?.dy) }
+      : { ...b, x, y };
+  }
+
+  /**
+   * The box a move drags before any snap: the decoration's, the grabbed node's turned box, or the
+   * box around everything a grouped move carries (as Canvas::dragged_bounds).
+   */
+  #draggedBounds(g: Extract<Gesture, { kind: 'move' }>): Box | undefined {
+    const view = this.#view;
+    if (!view) return undefined;
+    const shifted = (b: Box): Box => ({ ...b, x: b.x + g.delta.x, y: b.y + g.delta.y });
+    if (g.decoration !== undefined) {
+      const d = this.#decoration(g.decoration);
+      return d && shifted(d.box);
+    }
+    if (!this.#grouped(g)) {
+      const b = view.nodes[g.id];
+      return b && shifted(rotatedBounds(b, this.#rotation(g.id)));
+    }
+    const boxes = this.#carried(g).flatMap((id) => {
+      const b = view.nodes[id];
+      return b ? [rotatedBounds(b, this.#rotation(id))] : [];
+    });
+    if (g.group !== undefined && view.nodes[g.id]) boxes.push(view.nodes[g.id]!);
+    if (!boxes.length) return undefined;
+    const left = Math.min(...boxes.map((b) => b.x));
+    const top = Math.min(...boxes.map((b) => b.y));
+    const right = Math.max(...boxes.map((b) => b.x + b.width));
+    const bottom = Math.max(...boxes.map((b) => b.y + b.height));
+    return shifted({ x: left, y: top, width: right - left, height: bottom - top });
+  }
+
+  /**
+   * What a move's boxes can line up with (as Canvas::guide_index): the other nodes drawn, not
+   * those it carries or anything inside them, ports, adornments, elements on an edge or a line, or
+   * a table's rows; and the other decorations.
+   */
+  #guideTargets(g: Extract<Gesture, { kind: 'move' }>): Box[] {
+    const view = this.#view;
+    if (!view) return [];
+    // What moves, with what is inside it: an id that goes on from one of these after a '.'.
+    const moving = new Set(
+      g.decoration !== undefined ? [] : this.#grouped(g) ? this.#carried(g) : [g.id],
+    );
+    const moves = (id: string) => {
+      for (let at = id; ;) {
+        if (moving.has(at)) return true;
+        const dot = at.lastIndexOf('.');
+        if (dot < 0) return false;
+        at = at.slice(0, dot);
+      }
+    };
+    const attached = new Set(view.attached);
+    const out: Box[] = [];
+    for (const id of view.elements) {
+      if (moves(id) || attached.has(id) || id in view.ports || id in view.rowTables) continue;
+      if (id.startsWith('~')) continue;
+      const b = view.nodes[id];
+      if (b) out.push(rotatedBounds(b, this.#rotation(id)));
+    }
+    // Not the dragged decoration, nor one placed by what moves: it goes with them.
+    for (const d of view.decorations)
+      if (d.index !== g.decoration && !d.follows.some(moves)) out.push(d.box);
+    return out;
+  }
+
+  /**
+   * The box of the decoration or node a move grabbed, where the pointer puts it before any snap
+   * (`#moved` is where it lands).
+   */
+  #draggedAnchor(g: Extract<Gesture, { kind: 'move' }>): Box | undefined {
+    const b =
+      g.decoration !== undefined ? this.#decoration(g.decoration)?.box : this.#view?.nodes[g.id];
+    return b && { ...b, x: b.x + g.delta.x, y: b.y + g.delta.y };
+  }
+
+  /**
+   * Where the move lines up now, and the guides it shows (as Canvas::drag): on an axis with no
+   * guide the drop goes on the grid, which moves the guides of the other axis along with it.
+   */
+  #align(g: Extract<Gesture, { kind: 'move' }>, index: GuideIndex): GuideSnap | undefined {
+    const bounds = this.#draggedBounds(g);
+    if (!bounds) return undefined;
+    const reach = GUIDE_REACH * this.#unitsPerPixel();
+    // Without a grid the box lands where it snaps: one call gives the shift and the guides.
+    if (this.#grid <= 0) return index.snap(bounds, reach);
+    const shift = index.shift(bounds, reach);
+    const vertical = shift.dx !== undefined;
+    const horizontal = shift.dy !== undefined;
+    if (!vertical && !horizontal) return { guides: [] };
+    let landed: Box = { ...bounds, x: bounds.x + (shift.dx ?? 0), y: bounds.y + (shift.dy ?? 0) };
+    if (vertical !== horizontal) {
+      const raw = this.#draggedAnchor(g);
+      const placed = this.#moved({ ...g, aligned: { ...shift, guides: [] } });
+      if (raw && placed)
+        landed = { ...bounds, x: bounds.x + placed.x - raw.x, y: bounds.y + placed.y - raw.y };
+    }
+    return { ...shift, guides: index.guides(landed, vertical, horizontal) };
+  }
+
+  /** Lets go of the move's guide index, if it has one. */
+  #dropGuides(): void {
+    this.#guideIndex?.dispose();
+    this.#guideIndex = undefined;
   }
 
   /** A node's turn: degrees clockwise about its centre (0 when upright). */
@@ -1052,11 +1219,24 @@ export class DiagramCanvas extends HTMLElement {
     return turned(b, this.#rotation(g.id), g.start, g.at);
   }
 
+  /**
+   * The points of a line whose inner points are its bends: all of them, or a `perpendicular`
+   * line's without the stubs the layout adds at its ends, which are not bends. They are the line
+   * as routed, before it was drawn aside from lines on its track (`routed`), so a drag writes
+   * the bends it was given.
+   */
+  #bendablePart(id: string): Point[] {
+    const route = this.#view?.edges[id];
+    if (!route) return [];
+    const points = writtenPoints(route);
+    return route.stubs && points.length >= 4 ? points.slice(1, -1) : [...points];
+  }
+
   /** The route with the held bend point where the pointer is (or gone, if it lies straight). */
   #bent(g: Extract<Gesture, { kind: 'bend' }>): Point[] | undefined {
     const route = this.#view?.edges[g.id];
     if (!route || !g.moved) return undefined;
-    const points = [...route.points];
+    const points = this.#bendablePart(g.id);
     const at = { x: snap(g.at.x, this.#grid), y: snap(g.at.y, this.#grid) };
     const i = g.insert ? g.handle + 1 : g.handle;
     if (g.insert) points.splice(i, 0, at);
@@ -1294,13 +1474,26 @@ export class DiagramCanvas extends HTMLElement {
       // A plain drop stays where it is let go; Alt asks for a placement by the neighbours. A group
       // always lands where it is let go: its nodes keep their places relative to each other.
       next.freeform = !e.altKey || this.#grouped(next);
-      // Over another container it goes in; off the one it is drawn in, out (see reparentTarget).
+      // A ball or a socket over another one joins it, rather than going into a container. Else
+      // over another container it goes in; off the one it is drawn in, out (see reparentTarget).
       const view = this.#view;
+      const free = view !== undefined && !this.#grouped(next) && g.decoration === undefined;
+      const onto = free ? this.#joinableAt(g.id, p) : undefined;
       const target =
-        view && !this.#grouped(next) && g.decoration === undefined
-          ? reparentTarget(view, g.id, p, (id) => this.#rotation(id))
-          : undefined;
+        onto ??
+        (free && view ? reparentTarget(view, g.id, p, (id) => this.#rotation(id)) : undefined);
       if (target !== undefined) next.target = target;
+      if (onto !== undefined) next.join = true;
+      // A plain drop lines up with its neighbours, unless ⌘/Ctrl is held or it joins an
+      // interface. A lifeline's head goes by its order, not by where it is let go.
+      if (g.kind === 'press') this.#dropGuides();
+      if (e.metaKey || e.ctrlKey) next.loose = true;
+      else if (this.#guides && onto === undefined && next.freeform && !this.#sequence()) {
+        if (this.#guideIndex === undefined)
+          this.#guideIndex = this.guideIndex(this.#guideTargets(next)) ?? null;
+        const aligned = this.#guideIndex && this.#align(next, this.#guideIndex);
+        if (aligned) next.aligned = aligned;
+      }
       this.#gesture = next;
       this.#drawOverlay();
     } else if (g.kind === 'band') {
@@ -1385,6 +1578,7 @@ export class DiagramCanvas extends HTMLElement {
     this.#onPointerMove(e);
     const g = this.#gesture;
     this.#gesture = { kind: 'idle' };
+    this.#dropGuides();
     if (g.kind === 'move' && g.decoration !== undefined) {
       const box = this.#moved(g);
       const from = this.#decoration(g.decoration)?.box;
@@ -1399,7 +1593,9 @@ export class DiagramCanvas extends HTMLElement {
         this.#emit('dd-move', { ids, offset: { x: box.x - from.x, y: box.y - from.y } });
     } else if (g.kind === 'move') {
       const box = this.#moved(g);
-      if (box && g.target !== undefined)
+      if (box && g.join && g.target !== undefined)
+        this.#emit('dd-join', { dropped: g.id, onto: g.target });
+      else if (box && g.target !== undefined)
         this.#emit('dd-reparent', { id: g.id, parent: g.target, box, freeform: g.freeform });
       else if (box) this.#emit('dd-drop', { id: g.id, box, freeform: g.freeform });
     } else if (g.kind === 'press' && g.narrow) {
@@ -1570,6 +1766,7 @@ export class DiagramCanvas extends HTMLElement {
       this.#emit('dd-rename-element');
     } else if (e.key === 'Escape') {
       this.#gesture = { kind: 'idle' };
+      this.#dropGuides();
       this.#select({ elements: [], relationships: [] });
       this.#pickStep(undefined);
     }
@@ -1767,7 +1964,7 @@ export class DiagramCanvas extends HTMLElement {
             // The container it goes into, outlined.
             parts.push(
               `<rect class="drop-into" x="${into.x - 3}" y="${into.y - 3}" width="${into.width + 6}" height="${into.height + 6}" rx="8"/>`,
-              `<text class="hint-label" x="${box.x}" y="${box.y - 10}">into ${escape(this.nameOf(g.target!))}</text>`,
+              `<text class="hint-label" x="${box.x}" y="${box.y - 10}">${g.join ? 'join' : 'into'} ${escape(this.nameOf(g.target!))}</text>`,
             );
           } else if (g.target !== undefined && from !== undefined) {
             parts.push(
@@ -1819,7 +2016,12 @@ export class DiagramCanvas extends HTMLElement {
           `<text class="hint-label" x="${bounds.x}" y="${bounds.y - 10}">${turning}°</text>`,
         );
       }
-      const bent = g.kind === 'bend' ? this.#bent(g) : undefined;
+      let bent = g.kind === 'bend' ? this.#bent(g) : undefined;
+      // A `perpendicular` line's stubs are drawn with it, as the layout will add them again.
+      const was = g.kind === 'bend' ? view.edges[g.id] : undefined;
+      const written = was && writtenPoints(was);
+      if (bent && was?.stubs && written && written.length >= 4)
+        bent = [written[0]!, ...bent, written[written.length - 1]!];
       if (bent)
         parts.push(
           `<polyline class="bent" points="${bent.map((p) => `${p.x},${p.y}`).join(' ')}"/>`,
@@ -1860,7 +2062,7 @@ export class DiagramCanvas extends HTMLElement {
       }
       const bendable = this.#bendable();
       if (bendable !== undefined && !busy) {
-        const points = view.edges[bendable]!.points;
+        const points = this.#bendablePart(bendable);
         points
           .slice(1, -1)
           .forEach((p, i) =>
@@ -1899,6 +2101,25 @@ export class DiagramCanvas extends HTMLElement {
             parts.push(
               `<circle class="dd-end" id="${end === 'source' ? SOURCE_END_ID : TARGET_END_ID}" data-for="${escape(line)}" data-end="${end}" cx="${p.x}" cy="${p.y}" r="6"><title>Drag to another element or port to reconnect</title></circle>`,
             );
+      }
+      // The lines the dragged box shares with others, a hairline past each end, with a cross
+      // where each box meets it.
+      if (g.kind === 'move' && g.aligned) {
+        const px = this.#unitsPerPixel();
+        const r = GUIDE_MARK * px;
+        for (const guide of g.aligned.guides) {
+          const from = guide.from - GUIDE_OVERHANG * px;
+          const to = guide.to + GUIDE_OVERHANG * px;
+          const [x1, y1, x2, y2] = guide.vertical
+            ? [guide.at, from, guide.at, to]
+            : [from, guide.at, to, guide.at];
+          // The line and its crosses, as one path.
+          const crosses = guide.marks.map(
+            (m) =>
+              `M${m.x - r} ${m.y - r}L${m.x + r} ${m.y + r}M${m.x - r} ${m.y + r}L${m.x + r} ${m.y - r}`,
+          );
+          parts.push(`<path class="guide" d="M${x1} ${y1}L${x2} ${y2}${crosses.join('')}"/>`);
+        }
       }
       this.#svg.classList.toggle('dragging', busy);
     }

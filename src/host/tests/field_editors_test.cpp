@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <span>
 
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/lsp/features.hpp"
@@ -280,6 +281,32 @@ TEST(StyleEditor, OnePopUpPicksTheLineStyle) {
             "dashed=1;dashPattern=1 3");
   EXPECT_EQ(with_style_setting("", key("double"), "1"), "double=1");
   EXPECT_EQ(with_style_setting("double=1", key("double"), "0"), "");
+}
+
+TEST(StyleEditor, CornersAndRoutingArePopUpsOfTheirOwn) {
+  const auto& edge = style_keys(StyleTarget::Relationships);
+  auto key = [&](std::string_view name) {
+    return *std::find_if(edge.begin(), edge.end(), [&](const StyleKey& k) { return k.key == name; });
+  };
+  // Corners stands for rounded and curved: one of them at most, sharp removes both.
+  auto corners = key(kCornersKey);
+  EXPECT_EQ(with_style_setting("stroke=#c00", corners, "curved"), "stroke=#c00;curved=1");
+  EXPECT_EQ(with_style_setting("rounded=1", corners, "curved"), "curved=1");
+  EXPECT_EQ(with_style_setting("curved=1;rounded=1", corners, "rounded"), "rounded=1");
+  EXPECT_EQ(with_style_setting("stroke=#c00;curved=1", corners, ""), "stroke=#c00");
+  EXPECT_EQ(style_control_value("stroke=#c00", corners), std::nullopt);
+  EXPECT_EQ(style_control_value("rounded=1", corners), std::optional<std::string>("rounded"));
+  EXPECT_EQ(style_control_value("rounded=1;curved=1", corners), std::optional<std::string>("curved"));
+  EXPECT_EQ(style_control_value("curved=0", corners), std::nullopt);
+  EXPECT_EQ(other_style("curved=1;rounded=1;shadow=1", StyleTarget::Relationships), "shadow=1");
+  EXPECT_TRUE(std::none_of(edge.begin(), edge.end(), [](const StyleKey& k) { return k.key == "curved"; }));
+  // Routing offers the line's edge styles, Default first.
+  std::vector<std::string> routings;
+  for (const auto& c : key("edgeStyle").choices) routings.push_back(c.value);
+  ASSERT_EQ(routings, (std::vector<std::string>{"", "none", "perpendicular", "orthogonalEdgeStyle"}));
+  // After Default, the values the language reads, in its order.
+  EXPECT_TRUE(std::ranges::equal(std::span(routings).subspan(1), edge_styles()));
+  EXPECT_EQ(with_style_setting("", key("edgeStyle"), "perpendicular"), "edgeStyle=perpendicular");
 }
 
 TEST(StyleEditor, EndsAreGroupedAndUseDrawIoNames) {

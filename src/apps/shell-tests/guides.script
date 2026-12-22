@@ -1,0 +1,8 @@
+# With View › Snap to Guides on, a dragged box lines up with the others: its left edge 2 short of
+# b's snaps onto it. Command/Ctrl held drops it exactly where it is let go. (Scripts start with
+# guides off, so the other scripts' drags go where they say.)
+guides on
+drag a 302 100 command
+drag c 298 0
+guides off
+drag b 3 300

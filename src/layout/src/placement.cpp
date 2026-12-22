@@ -74,7 +74,7 @@ class Frame {
     std::vector<Box> abs(g_.nodes.size());
     std::function<void(int, Point)> place = [&](int v, Point origin) {
       abs[v] = Box{origin.x + rel_[v].x, origin.y + rel_[v].y, rel_[v].width, rel_[v].height};
-      const ContainerPadding pad = container_padding(g_.nodes[v].header);
+      const ContainerPadding pad = container_padding(g_.nodes[v]);
       for (int k : kids_[v]) place(k, {abs[v].x + pad.left, abs[v].y + pad.top});
     };
     for (int r : roots_) place(r, {kRootPadding, kRootPadding});
@@ -108,18 +108,21 @@ class Frame {
         engine_routed.insert(own->second.first);
         Point origin{kRootPadding, kRootPadding};
         if (parent_[s] >= 0) {
-          const ContainerPadding pad = container_padding(g_.nodes[parent_[s]].header);
+          const ContainerPadding pad = container_padding(g_.nodes[parent_[s]]);
           origin = {abs[parent_[s]].x + pad.left, abs[parent_[s]].y + pad.top};
         }
         for (const auto& p : own->second.second) r.points.push_back({origin.x + p.x, origin.y + p.y});
         label_on_last = true;
-      } else if (routing_ == Routing::Orthogonal || e.routing == EdgeRouting::Orthogonal || e.source_port ||
-                 e.target_port) {
+      } else if ((routing_ == Routing::Orthogonal || e.routing == EdgeRouting::Orthogonal || e.source_port ||
+                  e.target_port) &&
+                 e.routing != EdgeRouting::Straight && e.routing != EdgeRouting::Perpendicular) {
+        // Not a straight or `perpendicular` line: route_by_edge_style draws those again from their
+        // ends, so the straight route below does for them.
         r.points = route_line(e, sb, tb, obstacles, port_side(s, e.source_port), port_side(t, e.target_port));
       } else {
-        Point sc{sb.x + sb.width / 2, sb.y + sb.height / 2};
-        Point tc{tb.x + tb.width / 2, tb.y + tb.height / 2};
-        Point a = boundary_point(sb, tc), b = boundary_point(tb, sc);
+        Point sc = sb.center();
+        Point tc = tb.center();
+        Point a = sb.boundary_point(tc), b = tb.boundary_point(sc);
         r.points = {{round2(a.x), round2(a.y)}, {round2(b.x), round2(b.y)}};
       }
       if (e.label && label_on_last && r.points.size() >= 2) {
@@ -174,7 +177,7 @@ class Frame {
         sizes.push_back({g_.nodes[m].width, g_.nodes[m].height});
       } else {
         Size inner = level(m);
-        const ContainerPadding pad = container_padding(g_.nodes[m].header);
+        const ContainerPadding pad = container_padding(g_.nodes[m]);
         sizes.push_back({inner.width + pad.left + pad.right, inner.height + pad.top + pad.bottom});
       }
     }

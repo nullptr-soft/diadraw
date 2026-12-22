@@ -3,6 +3,7 @@
 // Layout input and output, a port of packages/layout/src/types.ts and the sequence geometry of
 // sequence.ts. All coordinates are absolute, with the origin at the top-left of the diagram.
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -11,50 +12,17 @@
 #include <string_view>
 #include <vector>
 
+#include "diadraw/base/geometry.hpp"
 #include "diadraw/base/ordered_map.hpp"
 #include "diadraw/model/model.hpp"
 
 namespace dd {
 
-struct Point {
-  double x = 0;
-  double y = 0;
-  bool operator==(const Point&) const = default;
-};
-
-struct Size {
-  double width = 0;
-  double height = 0;
-  bool operator==(const Size&) const = default;
-};
-
-struct Box {
-  double x = 0;
-  double y = 0;
-  double width = 0;
-  double height = 0;
-  bool operator==(const Box&) const = default;
-};
-
-/// The middle of a box.
-[[nodiscard]] constexpr Point center(const Box& b) { return {b.x + b.width / 2, b.y + b.height / 2}; }
-
-/// Whether two boxes overlap; boxes that only touch do not.
-[[nodiscard]] constexpr bool overlaps(const Box& a, const Box& b) {
-  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-}
-
-/// Whether `inner` lies within `outer`, edges included.
-[[nodiscard]] constexpr bool within(const Box& inner, const Box& outer) {
-  return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width &&
-         inner.y + inner.height <= outer.y + outer.height;
-}
-
 /// Where an adornment sits on its parent (draw.io's relative geometry): at `at`, a fraction of the
 /// parent's box (1, 0 is its top right corner), moved by `offset` pixels.
 struct Anchor {
-  Point2 at;
-  Point2 offset;
+  Point at;
+  Point offset;
   bool operator==(const Anchor&) const = default;
 };
 
@@ -128,6 +96,9 @@ struct LayoutNode {
   std::optional<Anchor> anchor = std::nullopt;
   /// Where a container's name goes, which its children keep clear of.
   ContainerHeader header = ContainerHeader::Top;
+  /// The height of a tab over a container's body that holds its name (a UML package's folder):
+  /// its children keep the container's padding below the tab, not below its top. 0 for none.
+  double tab = 0;
   /// The groups this node is `in` that are nodes of the graph and lay out their members (see
   /// Grouping), in the order written.
   std::vector<std::string> in = {};
@@ -135,10 +106,20 @@ struct LayoutNode {
   Grouping grouping = Grouping::None;
 };
 
+/// The least height of a folder's tab that holds a container's name (a UML package's).
+inline constexpr double kFolderTabMin = 22;
+/// The height of a line of text, per pixel of its font size.
+inline constexpr double kLineHeight = 1.25;
+
 /// A container as the renderer draws it, for Measure::container.
 struct ContainerLook {
   std::string shape;
   Style look;
+  /// The height of the text in the tab its name is drawn in over its body (LayoutNode::tab), with
+  /// the name at `tab_name_size`: the layout sizes it again for a `fontSize` its style sets, and
+  /// keeps it at least kFolderTabMin. 0 for no tab.
+  double tab = 0;
+  double tab_name_size = 0;
 };
 
 /// The room a container leaves round its children: its name above them, down its left side, or
@@ -146,20 +127,42 @@ struct ContainerLook {
 struct ContainerPadding {
   double top, left, bottom, right;
 };
+/// The room on a container's sides that hold no name. It stays wider than the margin lines keep
+/// from shapes (16 px), so a line round a member at the container's edge runs inside the outline,
+/// not on it.
+inline constexpr double kContainerPadding = 20;
 [[nodiscard]] constexpr ContainerPadding container_padding(ContainerHeader header) {
   constexpr double kLimits = kLoopLimitHeight + 20;
   switch (header) {
     case ContainerHeader::Side:
-      return {16, 46, 16, 16};
+      return {kContainerPadding, 46, kContainerPadding, kContainerPadding};
     case ContainerHeader::Limits:
-      return {kLimits, 16, kLimits, 16};
+      return {kLimits, kContainerPadding, kLimits, kContainerPadding};
     case ContainerHeader::Top:
       break;
   }
-  return {32, 16, 16, 16};
+  return {32, kContainerPadding, kContainerPadding, kContainerPadding};
+}
+/// The room a container leaves round its children: its header's, and the padding under a `tab`
+/// (LayoutNode::tab) that is taller than the header's room.
+[[nodiscard]] constexpr ContainerPadding container_padding(ContainerHeader header, double tab) {
+  ContainerPadding pad = container_padding(header);
+  if (tab > 0) pad.top = std::max(pad.top, tab + kContainerPadding);
+  return pad;
+}
+/// The room `node` leaves round its children.
+[[nodiscard]] constexpr ContainerPadding container_padding(const LayoutNode& node) {
+  return container_padding(node.header, node.tab);
 }
 
-enum class EdgeRouting { Default, Straight, Orthogonal };
+/// How a line runs between its ends (a relationship's `edgeStyle`): as the engine routes it, in one
+/// straight segment through its bend points (`none`), at right angles (`orthogonalEdgeStyle` and
+/// draw.io's other right-angled styles), or straight between two short stubs that leave each end
+/// square to its side (`perpendicular`).
+enum class EdgeRouting { Default, Straight, Orthogonal, Perpendicular };
+
+/// How far a `perpendicular` line runs straight out of each end's side before it turns.
+inline constexpr double kPerpendicularStub = 16;
 
 /// Where an edge's label sits on its route, as draw.io places it: at `along` (-1 the route's
 /// start, 0 halfway along its length, 1 its end), `away` pixels off the line (to the left of its
@@ -168,8 +171,8 @@ enum class EdgeRouting { Default, Straight, Orthogonal };
 struct LabelAnchor {
   double along = 0;
   double away = 0;
-  Point2 offset{0, 0};
-  Point2 side{0.5, 0.5};
+  Point offset{0, 0};
+  Point side{0.5, 0.5};
   bool operator==(const LabelAnchor&) const = default;
 };
 
@@ -242,6 +245,13 @@ struct EdgeRoute {
   /// Start point, bend points and end point.
   std::vector<Point> points;
   std::optional<Box> label;
+  /// The first and the last segments are stubs the layout adds (a `perpendicular` line's), not
+  /// segments through bend points: editing the line's bends leaves them out.
+  bool stubs = false;
+  /// The points as the line was routed, when it was then moved aside from lines on its track
+  /// (separate_parallel_lines); empty when `points` are as routed. Bend points are edited on these,
+  /// so a drag writes the bends the line was given, not where it is drawn.
+  std::vector<Point> routed = {};
 };
 
 // ── Sequence views ────────────────────────────────────────────────────────────────────────────

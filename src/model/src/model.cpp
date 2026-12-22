@@ -95,6 +95,17 @@ std::string default_library_alias(std::string_view name) {
   return id.empty() ? "lib" : id;
 }
 
+std::optional<std::string> library_alias(const std::optional<std::vector<LibraryUse>>& uses, std::string_view name) {
+  if (uses)
+    for (const auto& use : *uses)
+      if (use.name == name) return use.alias;
+  return std::nullopt;
+}
+
+std::optional<std::string> library_alias(const Model& model, std::string_view name) {
+  return library_alias(model.libraries, name);
+}
+
 std::string library_spec(const LibraryUse& use) {
   return use.range == "*" ? use.name : use.name + "@" + use.range;
 }

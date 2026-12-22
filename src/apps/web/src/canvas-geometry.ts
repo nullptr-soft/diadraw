@@ -1,4 +1,4 @@
-import type { Box, Point, SequenceSteps, StepLine } from '@diadraw/wasm';
+import type { Box, EdgeRoute, Point, SequenceSteps, StepLine } from '@diadraw/wasm';
 
 /**
  * The geometry behind the canvas's handles, without the DOM, so it can be tested. It follows the
@@ -8,6 +8,14 @@ import type { Box, Point, SequenceSteps, StepLine } from '@diadraw/wasm';
 export const MIN_SIZE = 10; // the smallest box a resize leaves
 const SNAP_STEP = 15; // degrees a turn snaps to…
 const SNAP_WITHIN = 5; // …when it is this close
+
+/**
+ * The points of a line its bends are edited on: as it was routed, before it was drawn aside from
+ * lines on its track, so a drag writes the bends it was given (`written_points` in canvas.cpp).
+ */
+export function writtenPoints(route: EdgeRoute): readonly Point[] {
+  return route.routed?.length ? route.routed : route.points;
+}
 
 export function center(b: Box): Point {
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };

@@ -111,8 +111,11 @@ char* dd_document_source(const dd_document* doc);
 
 /* Lays out view `view_id` of DSL source (NULL: the first view, or the default view of a document
  * without views): `{ "width", "height", "nodes": { id: { x, y, width, height } }, "edges": { id:
- * { "points": [{ x, y }], "label"?: { x, y, width, height } } }, "rotations": { id: degrees },
- * "ignoredHints": [hint] }`. NULL on error (source with errors, an unknown view). */
+ * { "points": [{ x, y }], "label"?: { x, y, width, height }, "stubs"?: true, "routed"?: [{ x, y }]
+ * } }, "rotations": { id: degrees }, "ignoredHints": [hint] }`; `stubs` marks a `perpendicular`
+ * line, whose first and last segments are stubs, not segments through bend points; `routed` is a
+ * line's points as routed when it is drawn aside from lines on its track, the points its bends are
+ * edited on. NULL on error (source with errors, an unknown view). */
 char* dd_layout_json(const char* source, const char* file, const char* view_id, char** error);
 
 /* Renders DSL source. SVG, PNG and PDF draw one view (`view_id`, or the first when NULL); draw.io

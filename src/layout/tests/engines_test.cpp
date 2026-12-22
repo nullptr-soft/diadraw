@@ -27,8 +27,6 @@ bool apart(const Box& a, const Box& b) {
   return a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
 }
 
-Point mid(const Box& b) { return {b.x + b.width / 2, b.y + b.height / 2}; }
-
 /// Every pair of the given nodes is apart, every edge has a route, and everything is on the canvas.
 void expect_tidy(const Geometry& g, const std::vector<std::string>& ids) {
   for (std::size_t i = 0; i < ids.size(); ++i)
@@ -85,16 +83,16 @@ TEST(TreeLayout, PutsChildrenOneRankBelowTheirParentCentredUnderIt) {
   EXPECT_GT(cto.y, ceo.y + ceo.height);
   EXPECT_EQ(cto.y, cfo.y);
   EXPECT_LT(cto.x, cfo.x);  // edge order
-  EXPECT_DOUBLE_EQ(mid(ceo).x, (mid(cto).x + mid(cfo).x) / 2);
+  EXPECT_DOUBLE_EQ(ceo.center().x, (cto.center().x + cfo.center().x) / 2);
   // acc is reached through cfo first; ops -> acc is not a tree edge.
   EXPECT_GT(g.nodes.find("acc")->y, cfo.y + cfo.height);
   // Tree edges go down, across and down; the label sits on the last stretch.
   const auto& runs = *g.edges.find("ceo->cto");
   ASSERT_EQ(runs.points.size(), 4u);
-  EXPECT_EQ(runs.points.front(), (Point{mid(ceo).x, ceo.y + ceo.height}));
-  EXPECT_EQ(runs.points.back(), (Point{mid(cto).x, cto.y}));
+  EXPECT_EQ(runs.points.front(), (Point{ceo.center().x, ceo.y + ceo.height}));
+  EXPECT_EQ(runs.points.back(), (Point{cto.center().x, cto.y}));
   ASSERT_TRUE(runs.label.has_value());
-  EXPECT_DOUBLE_EQ(mid(*runs.label).x, mid(cto).x);
+  EXPECT_DOUBLE_EQ(runs.label->center().x, cto.center().x);
   EXPECT_TRUE(g.ignored_hints.empty());
 }
 
@@ -137,9 +135,9 @@ TEST(RadialLayout, PutsTheBestConnectedNodeInTheMiddle) {
 view v { include * layout radial })",
                    "v");
   expect_tidy(g, {"hub", "a", "b", "c", "d", "e"});
-  Point hub = mid(*g.nodes.find("hub"));
+  Point hub = g.nodes.find("hub")->center();
   auto dist = [&](const char* id) {
-    Point p = mid(*g.nodes.find(id));
+    Point p = g.nodes.find(id)->center();
     return std::hypot(p.x - hub.x, p.y - hub.y);
   };
   EXPECT_NEAR(dist("a"), dist("b"), 0.02);
@@ -155,8 +153,8 @@ TEST(ForceLayout, KeepsNodesApartAndIsRepeatable) {
   auto again = lay_out(org("force"), "v");
   for (const auto& id : kOrgIds) EXPECT_EQ(*g.nodes.find(id), *again.nodes.find(id));
   // Connected nodes end up closer than the far ends of the graph.
-  Point ceo = mid(*g.nodes.find("ceo")), cto = mid(*g.nodes.find("cto")), acc = mid(*g.nodes.find("acc"));
-  Point dev = mid(*g.nodes.find("dev"));
+  Point ceo = g.nodes.find("ceo")->center(), cto = g.nodes.find("cto")->center(), acc = g.nodes.find("acc")->center();
+  Point dev = g.nodes.find("dev")->center();
   EXPECT_LT(std::hypot(ceo.x - cto.x, ceo.y - cto.y), std::hypot(dev.x - acc.x, dev.y - acc.y) + 1);
 }
 
@@ -182,7 +180,7 @@ view v { include web shop shop.ui shop.api shop.db mail layout )") +
     expect_tidy(g, {"web", "shop", "mail"});
     expect_tidy(g, {"shop.ui", "shop.api", "shop.db"});
     for (const char* child : {"shop.ui", "shop.api", "shop.db"})
-      EXPECT_TRUE(inside(*g.nodes.find(child), *g.nodes.find("shop"))) << child;
+      EXPECT_TRUE(g.nodes.find(child)->within(*g.nodes.find("shop"))) << child;
     EXPECT_TRUE(g.edges.contains("shop.api->mail"));
   }
 }

@@ -116,6 +116,30 @@ TEST(LanguageServer, AnswersAndPublishesThroughItsCallback) {
   EXPECT_EQ(server.exit_code(), 0);
 }
 
+TEST(LanguageServer, ChecksNotationWhenTheClientAsks) {
+  std::vector<Json> sent;
+  lsp::Server server([&](const Json& m) { sent.push_back(m); });
+  auto count = [&] { return sent.back().get("params")->get("diagnostics")->as_array().size(); };
+  server.handle(message(
+      R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"initializationOptions":{"checkNotation":true}}})"));
+  server.handle(message(
+      R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:n","version":1,"text":"use \"uml@^1\"\nmodel {\n  a = container \"A\"\n  b = container \"B\"\n  c = uml:class \"C\"\n}\n"}}})"));
+  ASSERT_EQ(count(), 1u);
+  const auto& d = sent.back().get("params")->get("diagnostics")->as_array()[0];
+  EXPECT_EQ(d.get("severity")->as_number(), 2);
+  EXPECT_EQ(d.get("range")->get("start")->get("line")->as_number(), 4);
+  // Turned off: every open document is published again, without it.
+  const auto before = sent.size();
+  server.handle(message(
+      R"({"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{"settings":{"diadraw":{"checkNotation":false}}}})"));
+  ASSERT_EQ(sent.size(), before + 1);
+  EXPECT_EQ(count(), 0u);
+  // The same setting again changes nothing.
+  server.handle(message(
+      R"({"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{"settings":{"diadraw":{"checkNotation":false}}}})"));
+  EXPECT_EQ(sent.size(), before + 1);
+}
+
 TEST(LanguageServer, FormatsWithTheEditorsTabSize) {
   std::vector<Json> sent;
   lsp::Server server([&](const Json& m) { sent.push_back(m); });

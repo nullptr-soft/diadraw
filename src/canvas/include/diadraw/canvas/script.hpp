@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 
+#include "diadraw/base/geometry.hpp"
 #include "diadraw/canvas/canvas.hpp"
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/editor/steps.hpp"
@@ -55,25 +56,25 @@ class ScriptShell {
 
   // ── Where things are on the canvas (as Canvas's helpers of the same names say) ──
   /// An element's middle; nothing when the canvas does not draw it.
-  [[nodiscard]] virtual std::optional<draw::Point> center_of(const std::string& element) = 0;
+  [[nodiscard]] virtual std::optional<Point> center_of(const std::string& element) = 0;
   /// The middle of a relationship's label, or of its line.
-  [[nodiscard]] virtual std::optional<draw::Point> label_point(const std::string& relationship) = 0;
+  [[nodiscard]] virtual std::optional<Point> label_point(const std::string& relationship) = 0;
   /// Where to press a note, text, box or legend, by its index in the view (Canvas::decoration_point).
-  [[nodiscard]] virtual std::optional<draw::Point> decoration_point(std::size_t index) = 0;
+  [[nodiscard]] virtual std::optional<Point> decoration_point(std::size_t index) = 0;
   /// The selected element's connect handle, and the selected line's ends.
-  [[nodiscard]] virtual std::optional<draw::Point> handle_point() = 0;
-  [[nodiscard]] virtual std::optional<draw::Point> end_point(editor::End end) = 0;
+  [[nodiscard]] virtual std::optional<Point> handle_point() = 0;
+  [[nodiscard]] virtual std::optional<Point> end_point(editor::End end) = 0;
   /// The selected element's resize corners, from the top left clockwise; none when it has none.
-  [[nodiscard]] virtual std::vector<draw::Point> resize_points() = 0;
+  [[nodiscard]] virtual std::vector<Point> resize_points() = 0;
   /// A point in diagram units, on the canvas.
-  [[nodiscard]] virtual draw::Point to_view(double x, double y) = 0;
+  [[nodiscard]] virtual Point to_view(double x, double y) = 0;
   /// Diagram units per view unit, at the canvas's zoom.
   [[nodiscard]] virtual double units_per_pixel() = 0;
   [[nodiscard]] virtual editor::Selection selection() = 0;
   /// Sequence views: where line `line` of the scenario is drawn, a point that picks it; and the
   /// point on `element`'s lifeline at the height of gap `gap` (Canvas::step_point, lifeline_point).
-  [[nodiscard]] virtual std::optional<draw::Point> step_point(std::size_t line) = 0;
-  [[nodiscard]] virtual std::optional<draw::Point> lifeline_point(const std::string& element, std::size_t gap) = 0;
+  [[nodiscard]] virtual std::optional<Point> step_point(std::size_t line) = 0;
+  [[nodiscard]] virtual std::optional<Point> lifeline_point(const std::string& element, std::size_t gap) = 0;
   /// Selects nothing, so the panel shows the document's theme and styles.
   virtual void clear_selection() = 0;
 
@@ -87,9 +88,9 @@ class ScriptShell {
   // ── The pointer and the keys on the canvas, as the toolkit reports them ──
   /// A press; `clicks` is 2 for the second press of a double-click, which the interpreter never
   /// follows with a release (a double-click is two clicks, then a press with `clicks` 2).
-  virtual void press(draw::Point at, int clicks, Modifiers modifiers) = 0;
-  virtual void drag_to(draw::Point at, Modifiers modifiers) = 0;
-  virtual void release(draw::Point at, Modifiers modifiers) = 0;
+  virtual void press(Point at, int clicks, Modifiers modifiers) = 0;
+  virtual void drag_to(Point at, Modifiers modifiers) = 0;
+  virtual void release(Point at, Modifiers modifiers) = 0;
   /// Types `text` into the name or label field a double-click opened and commits it; false when
   /// none is open.
   [[nodiscard]] virtual bool commit_editing(const std::string& text) = 0;
@@ -99,6 +100,9 @@ class ScriptShell {
   virtual void delete_selection() = 0;
   /// View › Grid: shows the grid with that step in diagram units, 0 hides it.
   virtual void set_grid(double step) = 0;
+  /// View › Snap to Guides: whether a drag lines up with what else is drawn. Only the canvas's
+  /// setting for this window, not the person's saved preference.
+  virtual void set_guides(bool on) = 0;
 
   // ── Menu commands ──
   virtual void undo() = 0;
@@ -107,6 +111,11 @@ class ScriptShell {
   [[nodiscard]] virtual bool add_element(const std::string& kind) = 0;
   /// Edit › Add Port on `element`; false when it cannot have one.
   [[nodiscard]] virtual bool add_port(const std::string& element) = 0;
+  /// Edit › Add Provided Interface, or Add Required Interface, on `element`; false when none was
+  /// added.
+  [[nodiscard]] virtual bool add_interface(const std::string& element, bool provided) = 0;
+  /// Edit › Provided ⇄ Required on `relationship`; false when it is not such a line.
+  [[nodiscard]] virtual bool switch_interface_line(const std::string& relationship) = 0;
   /// The label Draw as Connectors… suggests for `relationship`'s connectors.
   [[nodiscard]] virtual std::string suggested_connector_label(const std::string& relationship) = 0;
   /// Edit › Draw as Connectors… with `label`, or Draw as Line without one.
@@ -114,6 +123,8 @@ class ScriptShell {
   /// View › Open Inside on `element`.
   virtual void open_inside(const std::string& element) = 0;
   virtual void new_view(const std::string& name) = 0;
+  /// New Sequence Diagram… once the person typed `name` into its dialog.
+  virtual void new_scenario(const std::string& name) = 0;
   virtual void rename_view(const std::string& name) = 0;
   virtual void remove_view() = 0;
   virtual void clear_canvas() = 0;
@@ -195,21 +206,21 @@ class ScriptShell {
 /// the selection there (then draws and inspects it again).
 class CanvasScriptShell : public ScriptShell {
  public:
-  [[nodiscard]] std::optional<draw::Point> center_of(const std::string& element) override { return canvas().center_of(element); }
-  [[nodiscard]] std::optional<draw::Point> label_point(const std::string& relationship) override {
+  [[nodiscard]] std::optional<Point> center_of(const std::string& element) override { return canvas().center_of(element); }
+  [[nodiscard]] std::optional<Point> label_point(const std::string& relationship) override {
     return canvas().label_point(relationship);
   }
-  [[nodiscard]] std::optional<draw::Point> decoration_point(std::size_t index) override {
+  [[nodiscard]] std::optional<Point> decoration_point(std::size_t index) override {
     return canvas().decoration_point(index);
   }
-  [[nodiscard]] std::optional<draw::Point> handle_point() override { return canvas().handle_point(); }
-  [[nodiscard]] std::optional<draw::Point> end_point(editor::End end) override { return canvas().end_point(end); }
-  [[nodiscard]] std::vector<draw::Point> resize_points() override { return canvas().resize_points(); }
-  [[nodiscard]] draw::Point to_view(double x, double y) override { return canvas().to_view(x, y); }
+  [[nodiscard]] std::optional<Point> handle_point() override { return canvas().handle_point(); }
+  [[nodiscard]] std::optional<Point> end_point(editor::End end) override { return canvas().end_point(end); }
+  [[nodiscard]] std::vector<Point> resize_points() override { return canvas().resize_points(); }
+  [[nodiscard]] Point to_view(double x, double y) override { return canvas().to_view(x, y); }
   [[nodiscard]] double units_per_pixel() override { return canvas().units_per_pixel(); }
   [[nodiscard]] editor::Selection selection() override { return canvas().selection(); }
-  [[nodiscard]] std::optional<draw::Point> step_point(std::size_t line) override { return canvas().step_point(line); }
-  [[nodiscard]] std::optional<draw::Point> lifeline_point(const std::string& element, std::size_t gap) override {
+  [[nodiscard]] std::optional<Point> step_point(std::size_t line) override { return canvas().step_point(line); }
+  [[nodiscard]] std::optional<Point> lifeline_point(const std::string& element, std::size_t gap) override {
     return canvas().lifeline_point(element, gap);
   }
   void clear_selection() override {

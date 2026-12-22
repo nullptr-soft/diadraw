@@ -17,13 +17,13 @@ style tag "external" { fill "#999999" dashed true }
 style relationship tag "legacy" { dashed true }
 ```
 
-La [référence du DSL](../dsl.md#styles-et-thèmes) recense tous les sélecteurs et toutes les clés. Ce chapitre explique comment les modifier depuis le canevas : vous pouvez tout régler sans quitter le diagramme et chaque modification se retrouve dans votre texte.
+La [référence du DSL](../dsl/styles-and-themes.md) recense tous les sélecteurs et toutes les clés. Ce chapitre explique comment les modifier depuis le canevas : vous pouvez tout régler sans quitter le diagramme et chaque modification se retrouve dans votre texte.
 
 ## Quel réglage utiliser ?
 
 - Utilisez un **bloc de style** si l’apparence dépend d’un type ou d’une étiquette : « toutes les bases de données sont orange », « tout ce qui porte l’étiquette `external` est gris avec un contour en tirets ». Tout nouvel élément de ce type ou portant cette étiquette hérite du style sans intervention.
 - Utilisez le champ **Style** de l’élément pour celui qui doit se distinguer des autres.
-- Utilisez un **thème** pour tout le diagramme : arrière-plan, couleur des traits, police et couleurs par défaut de chaque type. Choisissez un thème intégré (`default`, `dark`, `mono` pour l’impression, `ocean`, `blueprint` et d’autres, voir la [référence du DSL](../dsl.md)) ou créez le vôtre.
+- Utilisez un **thème** pour tout le diagramme : arrière-plan, couleur des traits, police et couleurs par défaut de chaque type. Choisissez un thème intégré (`default`, `dark`, `mono` pour l’impression, `ocean`, `blueprint` et d’autres, voir la [référence du DSL](../dsl/README.md)) ou créez le vôtre.
 
 Quand plusieurs réglages s’appliquent, le plus précis l’emporte : d’abord le thème, puis les blocs `*`, les blocs de type, ceux d’étiquette, ceux combinant type et étiquette, et enfin le style propre à l’élément.
 
@@ -72,7 +72,7 @@ theme night
 Quand la vue est dessinée avec un thème déclaré dans le document, le panneau affiche sa section, **Theme night**, avec trois champs supplémentaires :
 
 - **Extends** : le thème de départ. Un champ vide signifie `default`.
-- **Theme keys** : une paire `key=value` par ligne : `background`, `fontFamily`, `fontSize`, `boundary` et les autres clés énumérées dans la [référence du DSL](../dsl.md#vos-propres-thèmes).
+- **Theme keys** : une paire `key=value` par ligne : `background`, `fontFamily`, `fontSize`, `boundary` et les autres clés énumérées dans la [référence du DSL](../dsl/styles-and-themes.md#vos-propres-thèmes).
 - **Rules** : les règles `style` du thème, en liste comme les blocs de style ci-dessus : un sélecteur (`*`, un type, une étiquette, `relationship`, un type de relation) et ses clés dans l’éditeur de style. Une règle de thème nomme des types et des étiquettes, pas un élément ni un trait, et ne fixe aucune forme. Le `fontColor` d’une personne ne colore son nom que lorsqu’une `shape` la représente comme un bloc rempli. Une étiquette hors de sa forme (celle d’un bonhomme bâton, d’un acteur ou sous une icône) repose sur le canevas et prend la couleur `labelText`.
 
 Les thèmes intégrés ou de bibliothèque ne sont pas modifiables sur place : créez votre propre thème qui en dérive.

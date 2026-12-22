@@ -54,7 +54,9 @@ Select one line and handles appear on it:
 - a smaller, lighter handle in the **middle of each segment**: drag it to add a bend there;
 - drag a bend onto the straight line between its neighbours to **remove** it.
 
-When you let go, the line's `route` lists all of its bend points, in order:
+When you let go, the line's `route` lists all of its bend points, in order. Where lines would run
+on top of each other, DiaDraw draws them a few pixels apart so you can tell them apart; the
+handles stay on the bends as written, and only those are written back:
 
 ```
   route writes via 380, 90 380, 150
@@ -97,4 +99,6 @@ the text editor (⌘Z on either side takes it back):
 - **One thing at a time.** Handles appear when exactly one box or one line is selected.
 - **Orthogonal lines** (`edgeStyle=orthogonalEdgeStyle`) keep their right angles: after you move
   a bend, the line gets the corners it needs to stay orthogonal.
+- **Straight+ lines** (`edgeStyle=perpendicular`) keep their stubs: the handles are on the bend
+  points between them, and the stubs move with the ends.
 - **Where it is available:** the web app, the macOS app, the Linux (GTK) app and the Windows app.

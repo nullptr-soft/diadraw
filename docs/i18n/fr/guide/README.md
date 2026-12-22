@@ -1,6 +1,6 @@
 # Guide d’utilisation de DiaDraw
 
-Ce guide s’adresse aux personnes qui dessinent des diagrammes avec DiaDraw, dans l’éditeur de texte, sur le canevas ou les deux. Il explique à quoi servent les fonctionnalités et quand les utiliser. Pour la syntaxe exacte, il renvoie à la [référence du DSL](../dsl.md) plutôt que de la répéter.
+Ce guide s’adresse aux personnes qui dessinent des diagrammes avec DiaDraw, dans l’éditeur de texte, sur le canevas ou les deux. Il explique à quoi servent les fonctionnalités et quand les utiliser. Pour la syntaxe exacte, il renvoie à la [référence du DSL](../dsl/README.md) plutôt que de la répéter.
 
 ## Chapitres
 

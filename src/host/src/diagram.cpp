@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <filesystem>
 #include <functional>
-#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -13,7 +12,6 @@
 #include <vector>
 
 #include "diadraw/base/json.hpp"
-#include "diadraw/base/text.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/export/export.hpp"
 #include "diadraw/io/bpmn.hpp"
@@ -157,30 +155,6 @@ std::string hint_warning(std::string_view hint) {
 
 namespace {
 
-/// Places diagnostics in `source` as the core places its own (the column counts UTF-16 code
-/// units), its line starts found once.
-class Placer {
- public:
-  explicit Placer(std::string_view source) : source_(source) {
-    starts_.push_back(0);
-    for (std::size_t i = 0; i < source.size(); ++i)
-      if (source[i] == '\n') starts_.push_back(i + 1);
-  }
-
-  dsl::Diagnostic operator()(dsl::Diagnostic d) const {
-    const std::size_t at = std::min<std::size_t>(d.span.from, source_.size());
-    const auto line = std::ranges::upper_bound(starts_, at) - starts_.begin();  // 1-based
-    const std::size_t start = starts_[static_cast<std::size_t>(line) - 1];
-    d.line = static_cast<int>(line);
-    d.column = static_cast<int>(utf16_length(source_.substr(start, at - start))) + 1;
-    return d;
-  }
-
- private:
-  std::string_view source_;
-  std::vector<std::size_t> starts_;
-};
-
 /// `source` parsed, with its libraries from `resolution` and what they could not supply.
 using Resolve = std::function<library::Resolution(const std::vector<LibraryUse>&)>;
 
@@ -206,11 +180,9 @@ Analysis analyze_with(std::string_view source, const Resolve& resolve) {
   bool options = false;
   dsl::ParseResult parsed = parse_resolving(source, resolve, resolution, options);
   Analysis out{std::move(parsed), std::move(*resolution), {}, 0};
-  std::optional<Placer> place;
   std::vector<dsl::Diagnostic> added;
   auto add = [&](dsl::Span span, dsl::Severity severity, std::string message) {
-    if (!place) place.emplace(source);
-    added.push_back((*place)(dsl::Diagnostic{span, severity, std::move(message)}));
+    added.push_back(dsl::Diagnostic{span, severity, std::move(message)});
   };
   // A mistake the core would report as an error had the library been built in, where it is written.
   // Less what lowering reported itself (the built-in libraries' element kinds).
@@ -233,14 +205,9 @@ Analysis analyze_with(std::string_view source, const Resolve& resolve) {
     }
   library::keep_counted_values(out.parse.model, fact_problems);
   // Into the diagnostics, which are sorted by position: once, however many there are.
-  if (!added.empty()) {
-    auto by_position = [](const dsl::Diagnostic& a, const dsl::Diagnostic& b) { return a.span.from < b.span.from; };
-    std::ranges::stable_sort(added, by_position);
-    auto& all = out.parse.diagnostics;
-    const auto middle = static_cast<std::ptrdiff_t>(all.size());
-    all.insert(all.end(), std::make_move_iterator(added.begin()), std::make_move_iterator(added.end()));
-    std::inplace_merge(all.begin(), all.begin() + middle, all.end(), by_position);
-  }
+  std::ranges::stable_sort(added, {}, [](const dsl::Diagnostic& d) { return d.span.from; });
+  dsl::place_diagnostics(added, source);
+  dsl::merge_diagnostics(out.parse, std::move(added));
   out.errors = static_cast<int>(std::ranges::count(out.parse.diagnostics, dsl::Severity::Error,
                                                    &dsl::Diagnostic::severity));
   out.library_warnings = library_warnings(out.parse.model, out.libraries, unknown, /*with_errors=*/false);

@@ -1,4 +1,4 @@
-// DiaDraw DSL — reference grammar in Lezer notation. See docs/dsl.md.
+// DiaDraw DSL — reference grammar in Lezer notation. See docs/dsl/README.md.
 // Nothing compiles this file. The parser in src/dsl/src/syntax.cpp is hand-written
 // to build the tree described here: node names match dd::dsl::NodeType, and
 // contextual keywords (kw<…>) and @dynamicPrecedence mirror its choices. Keep the
@@ -318,7 +318,7 @@ kw<term> { @extend[@name={term}]<Identifier, term> }
 
   String { '"' (!["\\\n] | "\\" _)* '"' | blockString }
 
-  // `"""` … `"""` across lines; see "Lexical rules" in dsl.md for the indentation it drops.
+  // `"""` … `"""` across lines; see "Lexical rules" in docs/dsl/syntax.md for the indentation it drops.
   blockString { '"""' blockStringRest }
   blockStringRest { !["\\] blockStringRest | "\\" _ blockStringRest | '"' blockStringQuote1 }
   blockStringQuote1 { !["\\] blockStringRest | "\\" _ blockStringRest | '"' blockStringQuote2 }

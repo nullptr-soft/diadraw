@@ -18,13 +18,8 @@ namespace {
 
 constexpr double kPinGap = 40;  // between a pinned node and its reference, and pushed-apart nodes
 
-bool overlaps(const Box& a, const Box& b, double gap) {
-  return a.x < b.x + b.width + gap && b.x < a.x + a.width + gap && a.y < b.y + b.height + gap &&
-         b.y < a.y + a.height + gap;
-}
-
 Box place_beside(Box el, const Box& ref, Placement placement) {
-  Point c = center(ref);
+  Point c = ref.center();
   switch (placement) {
     case Placement::Below: el.x = c.x - el.width / 2; el.y = ref.y + ref.height + kPinGap; break;
     case Placement::Above: el.x = c.x - el.width / 2; el.y = ref.y - kPinGap - el.height; break;
@@ -48,9 +43,9 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
   std::map<std::string, std::vector<std::string>, std::less<>> children;
   std::vector<std::string> parent_order;
   std::map<std::string, std::string, std::less<>> parent_of;
-  std::map<std::string, ContainerHeader, std::less<>> headers;
+  std::map<std::string, ContainerPadding, std::less<>> pads;  // where a container's differs from Top's
   for (const auto& n : graph.nodes) {
-    if (n.header != ContainerHeader::Top) headers.emplace(n.id, n.header);
+    if (n.header != ContainerHeader::Top || n.tab > 0) pads.emplace(n.id, container_padding(n));
     if (!n.parent) continue;
     parent_of[n.id] = *n.parent;
     if (!children.count(*n.parent)) parent_order.push_back(*n.parent);
@@ -96,7 +91,7 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
       if (align->elements.empty()) continue;
       const Box* anchor = nodes.find(align->elements.front());
       if (!anchor) continue;
-      Point c = center(*anchor);
+      Point c = anchor->center();
       for (std::size_t i = 1; i < align->elements.size(); ++i) {
         const std::string& id = align->elements[i];
         const Box* b = nodes.find(id);
@@ -127,7 +122,7 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
       if (!one_axis) continue;
       const bool across_x = direction == Direction::Down || direction == Direction::Up;
       std::vector<double> slots;
-      for (const auto& b : boxes) slots.push_back(across_x ? center(b).x : center(b).y);
+      for (const auto& b : boxes) slots.push_back(across_x ? b.center().x : b.center().y);
       std::stable_sort(slots.begin(), slots.end());
       for (std::size_t i = 0; i < order->elements.size(); ++i) {
         const std::string& id = order->elements[i];
@@ -153,7 +148,7 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
       for (const auto& b : leaves) {
         if (a == b) continue;
         Box A = *nodes.find(a), B = *nodes.find(b);
-        if (!overlaps(A, B, kPinGap / 4)) continue;
+        if (!A.overlaps(B, kPinGap / 4)) continue;
         // Move whichever node is not pinned; prefer moving the one that was not dragged.
         const std::string& victim = fixed.count(b) && !fixed.count(a) ? a : b;
         const Box& other = victim == a ? B : A;
@@ -161,8 +156,8 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
         // Across the flow of the level the node sits in.
         const Direction direction = flow.around(victim);
         const bool across_x = direction == Direction::Down || direction == Direction::Up;
-        double vc = across_x ? center(v).x : center(v).y;
-        double oc = across_x ? center(other).x : center(other).y;
+        double vc = across_x ? v.center().x : v.center().y;
+        double oc = across_x ? other.center().x : other.center().y;
         double v_pos = across_x ? v.x : v.y;
         double shift = vc >= oc ? (across_x ? other.x + other.width : other.y + other.height) + kPinGap / 2 - v_pos
                                 : (across_x ? other.x - v.width : other.y - v.height) - kPinGap / 2 - v_pos;
@@ -202,8 +197,8 @@ Geometry apply_constraints(const LayoutGraph& graph, const Geometry& geometry, c
       x1 = std::max(x1, k.x + k.width);
       y1 = std::max(y1, k.y + k.height);
     }
-    const auto header = headers.find(id);
-    const ContainerPadding pad = container_padding(header == headers.end() ? ContainerHeader::Top : header->second);
+    const auto padded = pads.find(id);
+    const ContainerPadding pad = padded == pads.end() ? container_padding(ContainerHeader::Top) : padded->second;
     x0 -= pad.left;
     y0 -= pad.top;
     x1 += pad.right;

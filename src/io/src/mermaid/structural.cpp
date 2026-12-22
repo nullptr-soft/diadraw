@@ -145,7 +145,6 @@ void read_class(const Doc& doc, ModelBuilder& b) {
   static const Regex kClassOpen(R"re(^class\s[^{]*\{$)re");
   static const Regex kNoteFor(R"re(^note\s+for\s+([\w.-]+)\s+"(.*)"$)re");
   static const Regex kNote(R"re(^note\s+"(.*)"$)re");
-  static const Regex kLollipop(R"re(\(\)\s*--|--\s*\(\))re");
 
   Direction direction = Direction::Down;
   std::vector<SourceLine> lines;
@@ -166,10 +165,6 @@ void read_class(const Doc& doc, ModelBuilder& b) {
       continue;
     }
     t = generics(t);
-    if (kLollipop.test(t)) {
-      b.drop("Lollipop interfaces are not imported: " + t, line.line, "class:lollipop");
-      continue;
-    }
     // `<<interface>> Shape`: a stereotype given after the class.
     if (auto a = annotation(t); a && plain_name(a->second)) {
       lines.push_back({"class " + std::string(a->second) + " <<" + a->first + ">>", line.line});

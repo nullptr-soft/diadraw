@@ -54,15 +54,13 @@ Geometry laid_out(const std::string& source, const char* view_name = "schema") {
   return test::ok(layout(test::ok(resolve_view(parsed.model, view_name)), create_measure()));
 }
 
-Point centre(const Box& b) { return {b.x + b.width / 2, b.y + b.height / 2}; }
-
 }  // namespace
 
 TEST(CategorySet, SubtypeLinesMeetAtItsCircleAndOneStemJoinsTheSupertype) {
   Geometry g = laid_out(kSets);
   ASSERT_TRUE(g.nodes.contains("byKind"));
   const Box& set = *g.nodes.find("byKind");
-  const Point c = centre(set);
+  const Point c = set.center();
   const double r = std::min(set.width, set.height) / 2;
   // Both subtype lines end on the circle, not on the supertype.
   for (const char* id : {"individual->customer", "company->customer"}) {
@@ -118,7 +116,7 @@ TEST(ExclusiveArc, CrossesItsLinesNearTheElementTheyShare) {
   // Every point of the arc, and each crossing, is the same distance from the account's centre,
   // and the crossings are on the arc's lines, just past the account's box.
   const Box& account = *g.nodes.find("account");
-  const Point c = centre(account);
+  const Point c = account.center();
   const double radius = std::hypot(arc->points.front().x - c.x, arc->points.front().y - c.y);
   for (const auto& p : arc->points) EXPECT_NEAR(std::hypot(p.x - c.x, p.y - c.y), radius, 0.01);
   for (const auto& p : arc->crossings) EXPECT_NEAR(std::hypot(p.x - c.x, p.y - c.y), radius, 0.5);
@@ -207,7 +205,7 @@ view v {
 )dd";
   Geometry g = laid_out(source, "v");
   const Box& set = *g.nodes.find("u");
-  const Point c = centre(set);
+  const Point c = set.center();
   const double r = std::min(set.width, set.height) / 2;
   for (const char* id : {"owner->individual", "owner->bank"}) {
     const Point start = g.edges.find(id)->points.front();
@@ -545,7 +543,7 @@ double off_box(Point p, const Box& b) {
 
 // How far `p` is from the circle of a set's box.
 double off_circle(Point p, const Box& b) {
-  const Point c = centre(b);
+  const Point c = b.center();
   return std::abs(std::hypot(p.x - c.x, p.y - c.y) - std::min(b.width, b.height) / 2);
 }
 

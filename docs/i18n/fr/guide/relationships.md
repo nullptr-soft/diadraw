@@ -23,7 +23,7 @@ model {
 | `<->`               | pointes aux deux extrémités          | échange bidirectionnel          |
 | `-[uml:inherits]->` | dans la notation du type de relation | ce que le trait signifie en UML |
 
-Le type dans `-[…]->` dit ce que signifie le trait et apporte sa notation : `inherits` de la bibliothèque uml trace un triangle creux, `composes` un losange plein. `->>` est le raccourci de `-[async]->`, et `<-[type]->` a des pointes aux deux extrémités. Voir [Types de relations](../dsl.md#types-de-relations). Dans le modèle, `-->` est une erreur : écrivez `->>` pour un flux asynchrone ou `->` pour une flèche simple. Dans un scénario, `-->` est une réponse (voir [Scénarios](../dsl.md#scénarios)).
+Le type dans `-[…]->` dit ce que signifie le trait et apporte sa notation : `inherits` de la bibliothèque uml trace un triangle creux, `composes` un losange plein. `->>` est le raccourci de `-[async]->`, et `<-[type]->` a des pointes aux deux extrémités. Voir [Types de relations](../dsl/styles-and-themes.md#types-de-relations). Dans le modèle, `-->` est une erreur : écrivez `->>` pour un flux asynchrone ou `->` pour une flèche simple. Dans un scénario, `-->` est une réponse (voir [Scénarios](../dsl/views-and-scenarios.md#scénarios)).
 
 Après la cible viennent un libellé facultatif et, comme pour les éléments, les clauses `classifier`, `tag`, `style` et `prop` que vous souhaitez. Le diagramme affiche le libellé et les classificateurs sur la ligne.
 
@@ -33,7 +33,7 @@ La flèche donne à la ligne son apparence habituelle. Pour obtenir une flèche 
 
 ## Éléments aux extrémités et ports
 
-Chaque extrémité est un élément, désigné comme vous le feriez depuis le lieu de déclaration de la relation : `web` dans `shop { … }`, `shop.web` partout. Un port est un enfant de type `port` (`api = container { http = port }`) : `api.http` rattache donc la ligne à ce port, un petit carré sur le bord de `api`. Un bloc de style le place sur un côté : `style api.http { side north }` (voir [Ports](../dsl.md#ports)).
+Chaque extrémité est un élément, désigné comme vous le feriez depuis le lieu de déclaration de la relation : `web` dans `shop { … }`, `shop.web` partout. Un port est un enfant de type `port` (`api = container { http = port }`) : `api.http` rattache donc la ligne à ce port, un petit carré sur le bord de `api`. Un bloc de style le place sur un côté : `style api.http { side north }` (voir [Ports](../dsl/ports-and-groups.md#ports)).
 
 Pour ajouter un port depuis le canevas, sélectionnez l’élément et choisissez **Édition > Ajouter un port** (dans l’application web, **Port on selected** dans l’onglet **Edit** du ruban). Le nouveau port est écrit dans le corps de l’élément (`port1 = port "New port"`) et sélectionné, pour que l’inspecteur puisse le renommer. Un port ne contient rien : un port ne peut donc pas en recevoir un. L’éditeur de styles d’un port a un **Côté** : le côté de son propriétaire où il se place, ou **D’après sa ligne** pour laisser sa première ligne décider (le côté ouest s’il n’en a pas).
 
@@ -69,7 +69,7 @@ Le sort de l’identifiant de la ligne et de ce qui le référence dépend de la
 
 Une ligne longue, ou qui traverse tout le diagramme, peut être dessinée à la place comme une paire de petits cercles étiquetés : l’un à la source, où entre une courte ligne, l’autre à la cible, d’où en sort une. Sélectionnez la ligne et choisissez **Édition > Dessiner en connecteurs…** (dans l’application web, **Connectors…** dans l’onglet **Edit** du ruban). Tapez l’étiquette que partagent les deux cercles, par exemple `A` ; la boîte de dialogue en propose une qu’aucun autre connecteur de la vue n’a. La vue reçoit `connector "A" a -> b`, et la `route` que la ligne y avait disparaît, car les connecteurs n’ont pas de points de pliage. Choisir à nouveau la commande change l’étiquette. **Édition > Dessiner en ligne** (dans l’application web, une étiquette vide) la redessine comme une seule ligne.
 
-Les connecteurs appartiennent à la vue : la ligne reste telle quelle dans le modèle et dans toutes les autres vues. Une vue de séquence dessine des étapes, pas des lignes, donc aucun connecteur. Voir [Connecteurs](../dsl.md#connecteurs).
+Les connecteurs appartiennent à la vue : la ligne reste telle quelle dans le modèle et dans toutes les autres vues. Une vue de séquence dessine des étapes, pas des lignes, donc aucun connecteur. Voir [Connecteurs](../dsl/decorations-and-connectors.md#connecteurs).
 
 ## Identifiants des relations
 
@@ -171,6 +171,6 @@ Un modèle peut aussi être chargé depuis du JSON ou construit par un programme
 
 ## Voir aussi
 
-- [Référence du DSL : sémantique](../dsl.md#sémantique) pour les règles exactes.
-- [Diagrammes à main levée](../dsl.md#diagrammes-à-main-levée) pour `route` et les autres indications de disposition.
+- [Référence du DSL : sémantique](../dsl/semantics.md) pour les règles exactes.
+- [Diagrammes à main levée](../dsl/freeform.md) pour `route` et les autres indications de disposition.
 - [Dessiner à la main dans les vues fixes](fixed-views.md) pour infléchir les lignes sur le canevas.

@@ -27,9 +27,9 @@ model {
 
 The kind in `-[…]->` says what the line means and brings its notation: the uml library's
 `inherits` draws a hollow triangle, `composes` a filled diamond. `->>` is short for `-[async]->`.
-`<-[kind]->` has arrowheads at both ends. See [Relationship kinds](../dsl.md#relationship-kinds).
+`<-[kind]->` has arrowheads at both ends. See [Relationship kinds](../dsl/styles-and-themes.md#relationship-kinds).
 In the model `-->` is an error: write `->>` for an asynchronous flow or `->` for a plain arrow.
-Inside a scenario `-->` is a reply (see [Scenarios](../dsl.md#scenarios)).
+Inside a scenario `-->` is a reply (see [Scenarios](../dsl/views-and-scenarios.md#scenarios)).
 
 After the target come an optional label and any of `classifier`, `tag`, `style` and `prop`, as
 on elements. The label and the classifiers are what the diagram shows on the line.
@@ -46,13 +46,35 @@ An endpoint is an element, written as you would refer to it from where the relat
 declared: `web` inside `shop { … }`, `shop.web` anywhere. A port is a child of kind `port`
 (`api = container { http = port }`), so `api.http` attaches the line to that port, a small square
 on the edge of `api`. A style block puts it on a side: `style api.http { side north }` (see
-[Ports](../dsl.md#ports)).
+[Ports](../dsl/ports-and-groups.md#ports)).
 
 To add a port from the canvas, select the element and choose **Edit > Add Port** (in the web app,
 **Edit ▸ Add port**, or **Add port** in the toolbar while one element is selected). The new port is
 written in the element's body (`port1 = port "New port"`) and selected, so the inspector can rename
 it. A port holds nothing, so a port cannot get one of its own. A port's style editor has a **Side**: the side of its owner
 it sits on, or **From its line** to let its first line decide (the west side when it has none).
+
+A UML interface goes on an element or a port the same way. Select it and choose **Edit > Add
+Provided Interface** for a ball, or **Edit > Add Required Interface** for a socket (in the web app,
+**Edit ▸ Add provided interface** and **Add required interface**). The new interface is written
+beside the element, or beside a port's owner, with its line (`interface1 = uml:interface "New
+interface"` and `api -[uml:provides]-> interface1`), and the document gets `use "uml@^1"` if it
+had no uml library yet. To turn a ball into a socket or back, select its line and choose **Edit >
+Provided ⇄ Required**. A line you draw on the canvas between an interface and a port, or a uml class, component, part,
+node, device, execution environment or artifact, is written as that element providing it; between
+an interface and anything else, such as a C4 `component` or a comment, it stays a plain line,
+and the menu commands add one there. See
+[Provided and required interfaces](../dsl/ports-and-groups.md#provided-and-required-interfaces).
+
+To join a socket to a ball, drag the socket's interface onto the ball's (or the ball onto the
+socket); the target is outlined, with **join** and its name, while you drag. In one change,
+the lines that provide or require the dragged interface (also through a declared kind such as `kind uses = uml:requires`) move to the other one, except a line
+that repeats one already there word for word, with no name and nothing on it, which goes; then
+the dragged interface goes too, unless something else still names it or it says more than its
+name (for example a description, tags, a style block, a note or hint by it, a line of another kind, or another view that includes it by name). The two are then drawn as one ball in a socket. A line between the same two elements
+may take a new derived id (`shop->pay#2`). There is no way to drag them apart again: an interface
+is one symbol. Undo brings them back, and a line can be pointed at another interface by
+dragging its end.
 
 ## Reconnecting a line
 
@@ -105,14 +127,14 @@ follows it.
 A long line, or one that crosses the whole diagram, can be drawn as a pair of small labelled
 circles instead: one at the source with a short line into it, one at the target with a short
 line out of it. Select the line and choose **Edit > Draw as Connectors…** (in the web app,
-**Edit ▸ Connectors…**, or **Connectors…** in the toolbar while a line is selected). Type the label the two circles share, such as `A`; the dialog suggests
+**Edit ▸ Draw as connectors…**, or **Connectors…** in the toolbar while a line is selected). Type the label the two circles share, such as `A`; the dialog suggests
 one that no other connector in the view has. The view gets `connector "A" a -> b`, and any
 `route` the line had there goes, since connectors have no bend points. Choosing it again changes
 the label. **Edit > Draw as Line** (in the web app, an empty label) draws it as one line again.
 
 Connectors belong to the view: the line stays as it is in the model and in every other view. A
 sequence view draws steps, not lines, so it draws no connectors. See
-[Connectors](../dsl.md#connectors).
+[Connectors](../dsl/decorations-and-connectors.md#connectors).
 
 ## Relationship ids
 
@@ -277,6 +299,6 @@ written without a name, so reading the text back gives them derived ids.
 
 ## See also
 
-- [DSL reference: semantics](../dsl.md#semantics) for the exact rules.
-- [Freeform diagrams](../dsl.md#freeform-diagrams) for `route` and the other layout hints.
+- [DSL reference: semantics](../dsl/semantics.md) for the exact rules.
+- [Freeform diagrams](../dsl/freeform.md) for `route` and the other layout hints.
 - [Drawing by hand in fixed views](fixed-views.md) for bending lines on the canvas.

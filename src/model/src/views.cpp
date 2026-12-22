@@ -498,6 +498,52 @@ std::optional<ElementId> drawn_at(const Model& model, const ViewMembers& members
   return std::nullopt;
 }
 
+std::vector<DrawnLine> drawn_lines(const Model& model, const ViewMembers& members) {
+  auto parent_of = [&](std::string_view id) -> const std::optional<ElementId>* {
+    const Element* e = model.elements.find(id);
+    return e ? &e->parent : nullptr;
+  };
+  // A model read from JSON may have parents in a cycle: no walk up takes more steps than there
+  // are elements.
+  const std::size_t max_steps = model.elements.size();
+  auto is_ancestor = [&](const ElementId& a, const ElementId& b) {
+    const auto* p = parent_of(b);
+    std::optional<ElementId> cur = p ? *p : std::nullopt;
+    for (std::size_t step = 0; cur && step <= max_steps; ++step) {
+      if (*cur == a) return true;
+      p = parent_of(*cur);
+      cur = p ? *p : std::nullopt;
+    }
+    return false;
+  };
+  std::vector<DrawnLine> out;
+  // Direct relationships first, then implied ones; the first relationship for a pair wins.
+  NameSet pairs;
+  auto pair_key = [](const ElementId& s, const ElementId& t) { return s + '\0' + t; };
+  for (const auto& r : model.relationships) {
+    auto source = drawn_at(model, members, r.source.element);
+    auto target = drawn_at(model, members, r.target.element);
+    if (!source || !target || *source == *target) continue;
+    if (*source == r.source.element && *target == r.target.element) {
+      pairs.insert(pair_key(*source, *target));
+      out.push_back(DrawnLine{&r, std::move(*source), std::move(*target), false});
+    }
+  }
+  for (const auto& r : model.relationships) {
+    auto source = drawn_at(model, members, r.source.element);
+    auto target = drawn_at(model, members, r.target.element);
+    if (!source || !target || *source == *target) continue;
+    if (*source == r.source.element && *target == r.target.element) continue;
+    // An edge between an element and its own ancestor says nothing at this level.
+    if (is_ancestor(*source, *target) || is_ancestor(*target, *source)) continue;
+    auto key = pair_key(*source, *target);
+    if (pairs.count(key)) continue;
+    pairs.insert(std::move(key));
+    out.push_back(DrawnLine{&r, std::move(*source), std::move(*target), true});
+  }
+  return out;
+}
+
 Result<ResolvedView> resolve_view(const Model& model, std::string_view view_id, const KindBaseResolver& library) {
   const View* view = model.views.find(view_id);
   if (!view) return fail("View \"", view_id, "\" not found");
@@ -561,54 +607,22 @@ Result<ResolvedView> resolve_view(const Model& model, std::string_view view_id, 
 
   out.ports = std::move(members.ports);  // only `shown` and `outlines` are read below
 
-  auto parent_of = [&](std::string_view id) -> const std::optional<ElementId>* {
-    const Element* e = model.elements.find(id);
-    return e ? &e->parent : nullptr;
-  };
-  // A model read from JSON may have parents in a cycle: no walk up takes more steps than there
-  // are elements.
-  const std::size_t max_steps = model.elements.size();
   auto visible_ancestor = [&](const ElementId& id) { return drawn_at(model, members, id); };
-  auto is_ancestor = [&](const ElementId& a, const ElementId& b) {
-    const auto* p = parent_of(b);
-    std::optional<ElementId> cur = p ? *p : std::nullopt;
-    for (std::size_t step = 0; cur && step <= max_steps; ++step) {
-      if (*cur == a) return true;
-      p = parent_of(*cur);
-      cur = p ? *p : std::nullopt;
-    }
-    return false;
-  };
 
   if (on_boxes) {
     // On the boxes, the scenario's messages are the lines (views_dynamic.cpp), and no other.
     out.relationships = scenario_message_lines(model, members, *scenario).lines;
   } else {
-    // Direct relationships first, then implied ones; the first relationship for a pair wins.
-    NameSet pairs;
-    auto pair_key = [](const ElementId& s, const ElementId& t) { return s + '\0' + t; };
-    for (const auto& r : model.relationships) {
-      auto source = visible_ancestor(r.source.element);
-      auto target = visible_ancestor(r.target.element);
-      if (!source || !target || *source == *target) continue;
-      if (*source == r.source.element && *target == r.target.element) {
-        out.relationships.push_back(r);
-        pairs.insert(pair_key(*source, *target));
+    auto lines = drawn_lines(model, members);
+    out.relationships.reserve(lines.size());
+    for (auto& line : lines) {
+      if (!line.implied) {
+        out.relationships.push_back(*line.relationship);
+        continue;
       }
-    }
-    for (const auto& r : model.relationships) {
-      auto source = visible_ancestor(r.source.element);
-      auto target = visible_ancestor(r.target.element);
-      if (!source || !target || *source == *target) continue;
-      if (*source == r.source.element && *target == r.target.element) continue;
-      // An edge between an element and its own ancestor says nothing at this level.
-      if (is_ancestor(*source, *target) || is_ancestor(*target, *source)) continue;
-      auto key = pair_key(*source, *target);
-      if (pairs.count(key)) continue;
-      pairs.insert(key);
-      Relationship lifted = r;
-      lifted.source = Endpoint{*source};
-      lifted.target = Endpoint{*target};
+      Relationship lifted = *line.relationship;
+      lifted.source = Endpoint{std::move(line.source)};
+      lifted.target = Endpoint{std::move(line.target)};
       lifted.implied = true;
       out.relationships.push_back(std::move(lifted));
     }

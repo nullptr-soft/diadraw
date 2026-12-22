@@ -1,5 +1,5 @@
 // The GTK and Windows apps' settings file: Format Document's indent size, Wrap Properties and
-// Group Statements survive a restart.
+// Group Statements, and Check Notation, survive a restart.
 
 #include <gtest/gtest.h>
 
@@ -85,6 +85,17 @@ TEST(Settings, GroupIsOffUntilTurnedOn) {
   ASSERT_TRUE(write_setting(file, "format.group", "yes"));
   EXPECT_FALSE(read_group(file));
   EXPECT_TRUE(format_options(2, *find_wrap("never"), true).group);
+}
+
+TEST(Settings, CheckNotationIsOffUntilTurnedOn) {
+  fs::path file = temp_file("check.ini");
+  EXPECT_FALSE(read_check_notation(file));
+  ASSERT_TRUE(write_check_notation(true, file));
+  EXPECT_TRUE(read_check_notation(file));
+  ASSERT_TRUE(write_check_notation(false, file));
+  EXPECT_FALSE(read_check_notation(file));
+  ASSERT_TRUE(write_setting(file, "check.notation", "yes"));
+  EXPECT_FALSE(read_check_notation(file));
 }
 
 TEST(Settings, FileFollowsTheConfigFolder) {

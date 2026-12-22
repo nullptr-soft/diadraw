@@ -53,6 +53,12 @@ export function parseCanvasHelp(source: string, keys: HelpKeys): HelpSection[] {
   return sections.filter((s) => s.entries.length > 0);
 }
 
+/** The platform the keys are named for: userAgentData's where there is one. */
+export function platform(): string {
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  return nav.userAgentData?.platform || navigator.platform || navigator.userAgent;
+}
+
 /** Whether `platform` (navigator.platform or userAgentData's) is a Mac's, iPad's or iPhone's. */
 export const isApple = (platform: string): boolean => /mac|iphone|ipad|ipod/i.test(platform);
 

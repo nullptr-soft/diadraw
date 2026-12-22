@@ -1,8 +1,7 @@
 # Examples
 
-Every app ships a set of example diagrams to open, read and change. On macOS, Linux and Windows
-they are under **File › Examples**; in the web app they are under
-**Help ▸ Examples**. Choosing one opens it as a new, untitled document, so nothing you change touches the
+Every app ships a set of example diagrams to open, read and change, under **File › Examples**.
+Choosing one opens it as a new, untitled document, so nothing you change touches the
 example itself; save it under a name of your own to keep it.
 
 The first time you open the web app, it shows `flow-03-ci-pipeline`, a CI pipeline drawn as a
@@ -21,7 +20,7 @@ your last diagram.
 | `uml-03-activity-order`       | A UML activity diagram: initial and final nodes, a decision and its merge, a fork and a join                                                                           |
 | `uml-04-state-order`          | A UML state machine: transitions with events, guards and actions, a composite state                                                                                    |
 | `uml-05-use-case-shop`        | A UML use case diagram: actors, a system boundary, «include» and «extend», actor generalization                                                                        |
-| `uml-06-component-shop`       | A UML component diagram: components, provided interfaces as lollipops, required interfaces                                                                             |
+| `uml-06-component-shop`       | A UML component diagram: components, provided interfaces as balls, required ones as sockets round them                                                                 |
 
 The examples are the `.draw` files in the repository's `corpus/` folder, which also serve as
 test and benchmark documents: every one of them must parse without a warning and lay out every
@@ -37,7 +36,7 @@ DiaDraw has no separate UML or BPMN diagram types; the examples use the ordinary
 multiplicity "1"` and `target multiplicity "0..*" navigable`. The kinds of line are the
   library's relationship kinds, such as `-[uml:inherits]->`, `-[uml:associates]->` and
   `-[uml:composes]->`, which bring their notation.
-- **Sequence diagrams** are scenarios in the model, drawn by a view `of` each (see the [DSL reference](../dsl.md#scenarios)).
+- **Sequence diagrams** are scenarios in the model, drawn by a view `of` each (see the [DSL reference](../dsl/views-and-scenarios.md#scenarios)).
 - **Activity and state diagrams** use the uml library's `uml:initial` and `uml:final` nodes,
   `uml:fork` and `uml:join` bars and `uml:state` boxes, with `decision` for decisions and merges.
 - **Use case diagrams** use `uml:actor` and `uml:usecase` inside a `system` element, which is

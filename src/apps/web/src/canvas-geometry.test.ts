@@ -11,7 +11,23 @@ import {
   rotatedBounds,
   snap,
   turned,
+  writtenPoints,
 } from './canvas-geometry';
+
+describe('writtenPoints', () => {
+  it('edits a line drawn aside from others on the bends it was routed through', () => {
+    const points = [
+      { x: 0, y: 99 },
+      { x: 200, y: 99 },
+    ];
+    const routed = [
+      { x: 0, y: 100 },
+      { x: 200, y: 100 },
+    ];
+    expect(writtenPoints({ points, routed })).toBe(routed);
+    expect(writtenPoints({ points })).toBe(points);
+  });
+});
 
 // The same cases as the shared C++ canvas's tests (src/canvas/tests/canvas_test.cpp), so the web
 // canvas writes what the native shells write. One difference: the web grid is dots, not lines

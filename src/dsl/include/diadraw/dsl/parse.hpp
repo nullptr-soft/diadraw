@@ -324,11 +324,18 @@ std::pair<Severity, std::string> fact_problem_message(std::string_view source, c
                                                       const library::FactProblem& problem,
                                                       const NameSet* in_use = nullptr);
 
+/// Sets each diagnostic's `line` and `column` from its span's start in `source`, as lowering
+/// does: 1-based, the column in UTF-16 code units.
+void place_diagnostics(std::span<Diagnostic> diagnostics, std::string_view source);
+/// Adds `more`, sorted by position, to `parsed.diagnostics`, keeping them sorted by position
+/// (those already there first, at one position).
+void merge_diagnostics(ParseResult& parsed, std::vector<Diagnostic> more);
+
 // ── Text helpers shared with print and patch ─────────────────────────────────────────────────
 
 /// The contents of a string literal: quotes removed, `\n` a newline, `\x` → `x`. A block string
-/// (`"""` … `"""`, see docs/dsl.md) also loses a blank first and last line and the indentation
-/// its lines share.
+/// (`"""` … `"""`, see docs/dsl/syntax.md) also loses a blank first and last line and the
+/// indentation its lines share.
 std::string unquote(std::string_view literal);
 /// A string literal for `text`, escaping `\`, `"` and newlines.
 std::string quote(std::string_view text);

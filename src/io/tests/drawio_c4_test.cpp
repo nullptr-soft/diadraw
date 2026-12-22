@@ -149,13 +149,13 @@ TEST(DrawioC4, BoundaryApplicationAndNodeCount) {
 }
 
 TEST(DrawioC4, SmallestBoundaryHoldsABox) {
-  const std::vector<c4::Box> boxes{
-      {0, 0, 1000, 1000, true},   // 0: outer boundary
-      {10, 10, 500, 500, true},   // 1: inner boundary
-      {20, 20, 100, 100, false},  // 2: inside both
-      {600, 600, 100, 100, false},  // 3: inside the outer only
-      {900, 900, 200, 200, false},  // 4: across the outer's edge
-      {0, 0, 1000, 1000, true},   // 5: a twin of the outer
+  const std::vector<c4::PageBox> boxes{
+      {{0, 0, 1000, 1000}, true},   // 0: outer boundary
+      {{10, 10, 500, 500}, true},   // 1: inner boundary
+      {{20, 20, 100, 100}, false},  // 2: inside both
+      {{600, 600, 100, 100}, false},  // 3: inside the outer only
+      {{900, 900, 200, 200}, false},  // 4: across the outer's edge
+      {{0, 0, 1000, 1000}, true},   // 5: a twin of the outer
   };
   EXPECT_EQ(c4::enclosing(boxes), (std::vector<int>{-1, 0, 1, 0, -1, -1}));
 }
@@ -455,11 +455,11 @@ TEST(DrawioC4, ANoteInsideABoundaryIsInIt) {
 
 TEST(DrawioC4, FindsTheBoundariesOfManyBoxesAndFewBoundariesInTime) {
   // Many plain boxes and one boundary: only boundaries are searched (boxes × boundaries).
-  std::vector<c4::Box> boxes;
+  std::vector<c4::PageBox> boxes;
   constexpr int kBoxes = 200000;
   boxes.reserve(kBoxes + 1);
-  for (int i = 0; i < kBoxes; ++i) boxes.push_back({static_cast<double>(i), 0, 10, 10, false});
-  boxes.push_back({0, 0, 100, 100, true});
+  for (int i = 0; i < kBoxes; ++i) boxes.push_back({{static_cast<double>(i), 0, 10, 10}, false});
+  boxes.push_back({{0, 0, 100, 100}, true});
   const auto start = std::chrono::steady_clock::now();
   const std::vector<int> inside = c4::enclosing(boxes);
   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
@@ -491,9 +491,9 @@ TEST(DrawioC4, BoundariesOfNoFiniteSizeHoldNothing) {
   ASSERT_NE(cell(r.model, "a"), nullptr);
   EXPECT_FALSE(cell(r.model, "a")->parent);
   EXPECT_FALSE(cell(r.model, "b")->parent);
-  const std::vector<c4::Box> boxes{{0, 0, std::numeric_limits<double>::infinity(), 0, true},
-                                   {0, 0, std::numeric_limits<double>::infinity(), 0, true},
-                                   {0, 0, 10, 10, false}};
+  const std::vector<c4::PageBox> boxes{{{0, 0, std::numeric_limits<double>::infinity(), 0}, true},
+                                       {{0, 0, std::numeric_limits<double>::infinity(), 0}, true},
+                                       {{0, 0, 10, 10}, false}};
   EXPECT_EQ(c4::enclosing(boxes), (std::vector<int>{-1, -1, -1}));
 }
 

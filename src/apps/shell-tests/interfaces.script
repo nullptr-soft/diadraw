@@ -1,0 +1,9 @@
+# Add Provided Interface puts a ball beside a port's owner, Add Required Interface a socket beside
+# an element, with the uml library; Provided ⇄ Required switches a line between the two.
+provided-interface shop.api
+required-interface web
+switch-interface web->interface2
+switch-interface shop.api->interface1
+switch-interface nothing
+required-interface nowhere
+undo

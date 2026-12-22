@@ -310,7 +310,7 @@ ImportResult read(std::string_view xml, bool keep_geometry) {
       const std::string id = attr_or(*child, "id");
       if (const XmlNode* bounds = kid(*ext, "bounds"); bounds && !id.empty()) d.shapes.push_back({id, bounds_in(*bounds)});
       for (const XmlNode* edge : kids(*ext, "edge")) {
-        std::vector<Point2> points;
+        std::vector<Point> points;
         for (const XmlNode* w : kids(*edge, "waypoints")) points.push_back(point_in(*w));
         d.edges.push_back({{}, href_id(attr_or(*edge, "source")), id, std::move(points)});
       }

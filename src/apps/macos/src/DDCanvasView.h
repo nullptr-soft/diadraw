@@ -43,6 +43,8 @@
            into:(const std::string&)parent
             box:(const dd::Box&)box
        freeform:(BOOL)freeform;
+/// A ball or a socket dropped on another interface drawn so: join them.
+- (void)canvas:(DDCanvasView*)canvas didJoin:(const std::string&)dropped onto:(const std::string&)onto;
 - (void)canvas:(DDCanvasView*)canvas didConnect:(const std::string&)source to:(const std::string&)target;
 - (void)canvas:(DDCanvasView*)canvas
     didReconnect:(const std::string&)relationship
@@ -72,6 +74,9 @@
 /// The grid's step in diagram units; 0 hides it. While it shows, drags, resizes and bend points
 /// land on it.
 @property(nonatomic) CGFloat grid;
+/// Alignment guides: whether a dragged box lines up with the others drawn (snapping within a few
+/// points, and drawing the lines it shares); Command held during a drag turns them off for it.
+@property(nonatomic) BOOL guides;
 /// Shows a newly rendered view; the selection keeps what still exists.
 - (void)showRender:(const dd::editor::ViewRender&)render;
 - (void)clear;

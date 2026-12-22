@@ -1,0 +1,95 @@
+// The commands of every app's menus, in menu order: what each is called, where it goes, its
+// shortcut and when it can run (docs/decisions/menus-and-commands-are-described-once.md). The
+// native apps read it through dd::host::command_menus() (host/commands.hpp), and the web app
+// reads the same file (src/apps/web/src/commands.ts).
+//
+// `# Menu` starts a menu, `---` starts a new group within it (the apps draw a separator), and
+// every other line is seven fields separated by tabs:
+//
+//   id <TAB> kind <TAB> label <TAB> shortcut <TAB> when <TAB> apps <TAB> what it does
+//
+// - id: the command's name, and its control's automation id (`action.<id>`).
+// - kind: `do` runs it; `switch` turns something on or off and shows a tick while on; `menu` is a
+//   submenu whose entries the app fills from the host's list for it (the examples, the export
+//   formats, the indent sizes); `items` puts that list's entries in the menu itself.
+// - label: in Title Case, as the native apps show it; the web app shows it in sentence case.
+// - shortcut: `-` for none, else the keys joined by `+` with the modifiers first: Primary (⌘ on a
+//   Mac, Ctrl elsewhere), Shift, Alt (⌥ on a Mac) and Ctrl (the Control key on a Mac too), then
+//   one key: a letter, a digit, F1 to F12, or `=`, `'`, `Plus`, `Minus`, `?`. A Mac or Windows
+//   shortcut that differs follows after ` | mac ` or ` | windows `, or `-` there for none where the
+//   others have one. Windows has no Ctrl+Alt shortcuts: it reports AltGr as Ctrl+Alt, and AltGr
+//   types characters on many layouts (`}` with = on a French keyboard).
+// - when: `always`; `one-element` (one element selected, or the text cursor on its name); `elements`
+//   (at least one element selected); `one-line` (one line selected); `views` (more than one view).
+// - apps: `all`, or the apps that have it today among `mac`, `gtk`, `windows` and `web`. A command
+//   missing from an app is a gap to close (the platform parity rule), written down here so it is
+//   not missed.
+// - what it does: the tooltip, one short sentence; `-` when the label says it all.
+//
+// Blank lines and `//` comment lines are skipped.
+
+# File
+new	do	New	Primary+N	always	mac,gtk,windows	-
+open	do	Open…	Primary+O	always	all	-
+import	do	Import…	Primary+Shift+I	always	all	Import Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN
+import-without-drawio-properties	do	Import Without draw.io Properties…	-	always	mac,gtk,windows	Import a draw.io file without the properties only draw.io uses
+examples	menu	Examples	-	always	all	Open one of the example diagrams
+---
+save	do	Save	Primary+S	always	all	-
+save-as	do	Save As…	Primary+Shift+S	always	mac,gtk,windows	Save the diagram in another file
+cloud	do	Cloud Storage…	-	always	all	Open or save diagrams in Google Drive or OneDrive
+---
+export	menu	Export	-	always	all	Save the view as SVG or PNG, or every view as draw.io or BPMN
+share	do	Share Link	-	always	web	Copy a link that opens this diagram
+
+# Edit
+undo	do	Undo	Primary+Z	always	all	-
+redo	do	Redo	Primary+Shift+Z | windows Primary+Y	always	all	-
+---
+add-shape	do	Add Shape…	Shift+A	always	web	Show the kinds of element to add, with their pictures
+rename-element	do	Rename Element…	F2	one-element	mac,gtk,windows	Rename the selected element, or the one named at the text cursor
+add-port	do	Add Port	-	one-element	all	Add a port to the selected element, drawn on its edge
+add-provided-interface	do	Add Provided Interface	-	one-element	all	Add an interface the selected element or port provides, drawn as a ball
+add-required-interface	do	Add Required Interface	-	one-element	all	Add an interface the selected element or port requires, drawn as a socket
+switch-interface	do	Provided ⇄ Required	-	one-line	all	Switch the selected line between providing and requiring its interface
+fit	do	Size to Fit Content	Primary+Alt+= | windows -	elements	all	Size the selected elements to fit their content
+draw-connectors	do	Draw as Connectors…	-	one-line	all	Draw the selected line as a pair of labelled connectors
+draw-line	do	Draw as Line	-	one-line	mac,gtk,windows	Draw the selected connectors as a line again
+---
+clear-canvas	do	Clear Canvas	-	always	all	Start again from an empty diagram (Undo brings it back)
+---
+format	do	Format Document	Shift+Alt+F	always	mac,gtk,windows	Lay the text out the one way the printer writes it
+indent-size	menu	Indent Size	-	always	mac,gtk,windows	How many spaces the printer indents by
+wrap-properties	menu	Wrap Properties	-	always	mac,gtk,windows	When the printer puts an element's properties on lines of their own
+check-notation	switch	Check Notation	-	always	mac,gtk,windows	Underline what the view's notation does not allow
+group-statements	switch	Group Statements	-	always	mac,gtk,windows	Write an element's relationships beside it
+
+# View
+text-pane	switch	Show Text Pane	Primary+B	always	all	Show or hide the text
+properties-panel	switch	Show Properties Panel	Primary+Alt+B | windows Primary+Shift+B	always	all	Show or hide the properties
+---
+grid	switch	Show Grid	Primary+'	always	all	Show the grid that drags and resizes line up with
+grid-size	menu	Grid Size	-	always	mac,web	The grid's step (choosing one shows the grid)
+guides	switch	Snap to Guides	-	always	all	Line a dragged box up with the others drawn
+---
+zoom-in	do	Zoom In	Primary+Plus	always	all	-
+zoom-out	do	Zoom Out	Primary+Minus	always	all	-
+zoom-actual	do	Actual Size	Primary+0	always	all	-
+zoom-fit	do	Zoom to Fit	Primary+Shift+H	always	all	-
+---
+new-view	do	New View…	- | mac Primary+Alt+N	always	mac,gtk,windows	Add a view of the model
+new-scenario	do	New Sequence Diagram…	-	always	mac,gtk,windows	Add a sequence diagram
+rename-view	do	Rename View…	-	always	mac,gtk,windows	-
+remove-view	do	Remove View	-	views	mac,gtk,windows	-
+open-inside	do	Open Inside	-	one-element	all	Open the view that shows what the selected element holds
+---
+present	do	Presentation Mode	Primary+Alt+P	always	web	Present the diagram full screen; the arrows step through the views
+
+# Help
+help-pages	items	Help Pages	-	always	all	The guides on the DiaDraw website
+help	do	Mouse and Keyboard	F1 | mac Primary+?	always	all	What the canvas does with the mouse and the keyboard
+---
+report-bug	do	Report a Bug…	-	always	all	Report a bug (opens a form on GitHub)
+send-feedback	do	Give Feedback…	-	always	all	Send an idea, a wish or anything that could be easier (opens a form on GitHub)
+---
+about	do	About DiaDraw	-	always	all	Version, licence and the open-source software DiaDraw uses

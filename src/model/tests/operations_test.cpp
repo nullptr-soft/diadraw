@@ -162,7 +162,7 @@ TEST(GroupViewAndHintOperations, AddsMovesAndRemovesDecorationsAndInvertsEachSte
   Decoration pinned = note;
   pinned.placement.reset();
   pinned.reference.reset();
-  pinned.at = Point2{40, -10};
+  pinned.at = Point{40, -10};
   const std::vector<Operation> steps{
       op::AddView{make_view("v")},
       op::AddDecoration{"v", note, {}},
@@ -196,7 +196,7 @@ TEST(GroupViewAndHintOperations, RefusesADecorationTheTextCouldNotWrite) {
     EXPECT_TRUE(contains(apply_error(model, op::AddDecoration{"v", d, {}}), why)) << why;
   };
   Decoration both{DecorationKind::Note, {}, "x", Placement::Below, "shop.web"};
-  both.at = Point2{0, 0};
+  both.at = Point{0, 0};
   refused(both, "placed one way");
   refused(Decoration{DecorationKind::Note, {}, "x", Placement::Below}, "both a side and an element");
   Decoration around{DecorationKind::Note, {}, "x"};

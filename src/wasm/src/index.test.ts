@@ -326,6 +326,17 @@ describe('Session', () => {
     s.dispose();
   });
 
+  it('adds a sequence diagram between the elements of a view', () => {
+    const s = dd.createSession('model {\n  a = process\n  b = process\n}\n');
+    expect(s.freshScenarioId()).toBe('scenario1');
+    const added = s.addScenario(' flow ', 'default');
+    expect(added.source).toContain('  flow = scenario {\n    a -> b "message"\n  }\n}\n');
+    expect(s.state().views.map((v) => v.id)).toEqual(['flow', 'default']);
+    expect(() => s.addScenario('flow')).toThrow(DiaDrawError);
+    expect(() => s.addScenario('a')).toThrow(DiaDrawError);
+    s.dispose();
+  });
+
   it('offers the elements a fact of an element names', () => {
     const s = dd.createSession(
       'use "c4@^1"\n\nmodel {\n  user = person "Customer"\n  bank = system "Bank" {\n    api = container "API"\n  }\n  i = c4:instance\n}\n',
@@ -664,6 +675,60 @@ describe('events', () => {
   });
 });
 
+describe('createGuideIndex', () => {
+  it('snaps a box onto the nearest line and lists the guides it shares', () => {
+    const index = dd.createGuideIndex([
+      { x: 0, y: 0, width: 100, height: 50 },
+      { x: 300, y: 0, width: 100, height: 50 },
+    ]);
+    const snap = index.snap({ x: 302, y: 100, width: 40, height: 20 }, 6);
+    expect(snap.dx).toBe(-2);
+    expect(snap.dy).toBeUndefined();
+    expect(snap.guides).toEqual([
+      {
+        vertical: true,
+        at: 300,
+        from: 0,
+        to: 120,
+        marks: [
+          { x: 300, y: 0 },
+          { x: 300, y: 50 },
+          { x: 300, y: 100 },
+          { x: 300, y: 120 },
+        ],
+      },
+    ]);
+    // Where it lands after the grid moved it down: the same line, to the new place.
+    expect(index.guides({ x: 300, y: 80, width: 40, height: 20 }, true, false)[0]?.to).toBe(100);
+    expect(index.guides({ x: 300, y: 80, width: 40, height: 20 }, false, false)).toEqual([]);
+    expect(index.shift({ x: 302, y: 100, width: 40, height: 20 }, 6)).toEqual({ dx: -2 });
+    index.dispose();
+    index.dispose();
+    expect(() => index.snap({ x: 0, y: 0, width: 1, height: 1 }, 6)).toThrow(DiaDrawError);
+    expect(() => index.guides({ x: 0, y: 0, width: 1, height: 1 }, true, true)).toThrow(
+      DiaDrawError,
+    );
+  });
+
+  it('skips boxes that are not numbers and snaps nothing without any', () => {
+    const odd = dd.createGuideIndex([
+      { x: Number.NaN, y: 0, width: 10, height: 10 },
+      { x: 0, y: 0, width: 'wide', height: 10 } as unknown as {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+      },
+    ]);
+    expect(odd.snap({ x: 1, y: 1, width: 10, height: 10 }, 6)).toEqual({ guides: [] });
+    odd.dispose();
+    const empty = dd.createGuideIndex([]);
+    expect(empty.snap({ x: 1, y: 1, width: 10, height: 10 }, 6)).toEqual({ guides: [] });
+    expect(empty.snap({ x: 1, y: 1, width: 10, height: 10 }, Number.NaN)).toEqual({ guides: [] });
+    empty.dispose();
+  });
+});
+
 describe('createScriptRun', () => {
   /** A shell that records what it is asked and answers with what `answers` holds. */
   function recording(answers: Record<string, unknown>) {
@@ -700,7 +765,8 @@ describe('createScriptRun', () => {
         '--- text\nshop = process\n--- status\na message\n',
     );
     const none = { shift: false, snap: false, toggle: false };
-    expect(calls.slice(0, 4)).toEqual([
+    expect(calls.slice(0, 5)).toEqual([
+      'setGuides [false]',
       'centerOf ["shop"]',
       'unitsPerPixel',
       `press ${JSON.stringify([{ x: 10, y: 20 }, 1, none])}`,
@@ -733,6 +799,7 @@ describe('createScriptRun', () => {
 
   it('ends the run when the shell throws, and refuses a shell that calls back', () => {
     const throwing = dd.createScriptRun({
+      setGuides: () => undefined,
       selection: () => {
         throw new Error('the shell broke');
       },

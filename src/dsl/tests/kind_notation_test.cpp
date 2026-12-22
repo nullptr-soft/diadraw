@@ -77,7 +77,7 @@ TEST(KindNotation, APoolOrALaneHasItsNameDownTheSide) {
     const Box lane = box(g, "shop.sales");
     const Box task = box(g, "shop.t");
     EXPECT_GE(lane.x, pool.x + 30) << algorithm;
-    EXPECT_LE(lane.y, pool.y + 16) << algorithm;
+    EXPECT_LE(lane.y, pool.y + 20) << algorithm;
     EXPECT_GE(task.x, lane.x) << algorithm;
     EXPECT_GE(task.y, lane.y) << algorithm;
     EXPECT_LE(task.x + task.width, lane.x + lane.width) << algorithm;
@@ -108,7 +108,7 @@ TEST(KindNotation, HorizontalOnePutsAPoolsNameBackOnTop) {
   EXPECT_TRUE(test::contains(test::item_svg(svg, "dd-node", "shop.sales"), "rotate(-90")) << svg;
   Geometry g = laid_out(model, "v");
   EXPECT_GE(box(g, "shop.sales").y, box(g, "shop").y + 32);
-  EXPECT_LE(box(g, "shop.sales").x, box(g, "shop").x + 16);
+  EXPECT_LE(box(g, "shop.sales").x, box(g, "shop").x + 20);
   std::string xml = io::export_bpmn(model, {page(model, "v")});
   EXPECT_TRUE(test::contains(xml, "isHorizontal=\"false\"")) << xml;
 }
@@ -255,7 +255,7 @@ TEST(KindNotation, AFixedViewFitsAPoolRoundItsSideHeader) {
 )");
   Geometry g = laid_out(model, "v");
   EXPECT_EQ(box(g, "shop").x, 150 - 46);
-  EXPECT_EQ(box(g, "shop").y, 80 - 16);
+  EXPECT_EQ(box(g, "shop").y, 80 - 20);
 }
 
 TEST(KindNotation, ABpmnFilesHorizontalPoolStaysHorizontal) {

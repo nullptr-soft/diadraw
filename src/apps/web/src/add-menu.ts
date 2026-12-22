@@ -2,7 +2,7 @@ import type { Model } from '@diadraw/wasm';
 
 /**
  * The libraries whose kinds the Add panel adds as the native apps' Add panel does
- * (`kAddLibraries` in src/host/src/document.cpp): into the selected table when drawn as a row, and
+ * (`kAddLibraries` in src/host/src/add_choices.cpp): into the selected table when drawn as a row, and
  * under the alias the core gives a new `use` of the library (`Session.newLibraryAlias`).
  */
 export const ADD_LIBRARIES: readonly string[] = ['flowchart', 'uml', 'er', 'c4', 'gcp', 'aws'];

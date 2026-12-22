@@ -55,7 +55,10 @@ async function panel(files: StoredFile[]) {
 const rows = (el: StoragePanel) =>
   [...el.querySelectorAll<HTMLElement>('.library-open')].map((b) => b.textContent!.trim());
 
-afterEach(() => document.body.replaceChildren());
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+});
 
 describe('<dd-storage>', () => {
   it('lists the diagrams, marks the one being edited, and opens one', async () => {
@@ -83,7 +86,72 @@ describe('<dd-storage>', () => {
     el.querySelector('form.library-save')!.dispatchEvent(
       new Event('submit', { bubbles: true, cancelable: true }),
     );
+    await flush(el);
     expect(events).toEqual([['dd-storage-save', { location: 'browser', name: 'Orders' }]]);
+  });
+
+  const submit = async (el: StoragePanel, value: string) => {
+    el.querySelector<HTMLInputElement>('input[name="name"]')!.value = value;
+    el.querySelector('form.library-save')!.dispatchEvent(
+      new Event('submit', { bubbles: true, cancelable: true }),
+    );
+    await flush(el);
+  };
+
+  it('asks before saving over a diagram with the same name, and replaces it when told to', async () => {
+    const { el, events } = await panel([{ id: '1', name: 'Orders', updated: 0 }]);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await submit(el, 'orders');
+    expect(confirm).toHaveBeenCalledWith(
+      'A diagram named “Orders” already exists in this browser. Replace it?',
+    );
+    expect(events).toEqual([]);
+    confirm.mockReturnValue(true);
+    await submit(el, 'Orders ');
+    expect(events).toEqual([
+      ['dd-storage-save', { location: 'browser', name: 'Orders', replace: '1' }],
+    ]);
+  });
+
+  it('does not ask when saving the diagram being edited under its own name', async () => {
+    const { el, events } = await panel([{ id: '1', name: 'Orders', updated: 0 }]);
+    el.editing = { location: 'browser', id: '1' };
+    const confirm = vi.spyOn(window, 'confirm');
+    await submit(el, 'Orders');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(events).toEqual([
+      ['dd-storage-save', { location: 'browser', name: 'Orders', replace: '1' }],
+    ]);
+  });
+
+  it('asks before renaming onto another diagram’s name, and replaces it when told to', async () => {
+    const files = [
+      { id: '1', name: 'shop', updated: 0 },
+      { id: '2', name: 'store', updated: 0 },
+    ];
+    const { el, events } = await panel(files);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const rename = async () => {
+      el.querySelector<HTMLElement>('[data-op="rename"]')!.click();
+      await el.updateComplete;
+      const input = el.querySelector<HTMLInputElement>('.library-rename')!;
+      input.value = 'Store';
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await flush(el);
+    };
+    await rename();
+    expect(confirm).toHaveBeenCalledWith(
+      'A diagram named “store” already exists in this browser. Replace it?',
+    );
+    expect(events).toEqual([]);
+    expect(rows(el).sort()).toEqual(['shop', 'store']);
+    confirm.mockReturnValue(true);
+    await rename();
+    expect(events).toEqual([
+      ['dd-storage-removed', { location: 'browser', id: '2' }],
+      ['dd-storage-renamed', { location: 'browser', id: '1', name: 'Store' }],
+    ]);
+    expect(rows(el)).toEqual(['Store']);
   });
 
   it('renames in place on Enter, and cancels on Escape', async () => {

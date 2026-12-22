@@ -6,6 +6,7 @@
 
 #include <limits>
 #include <string>
+#include <utility>
 
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/library/builtin.hpp"
@@ -122,6 +123,52 @@ model {
   const std::string srv = node(svg, "srv");
   ASSERT_NE(srv.find(kOpen + "device" + kClose + "</text>"), npos) << srv;
   EXPECT_LT(srv.find(kOpen + "device" + kClose), srv.find(">Server</text>")) << srv;
+}
+
+/// The y of the `n`th rect in a node's SVG; NaN, with a failure, when it has fewer.
+double rect_y(const std::string& svg, int n) {
+  std::size_t at = 0;
+  for (int i = 0; i <= n && at != npos; ++i) at = svg.find("<rect ", i == 0 ? 0 : at + 1);
+  const std::size_t y = at == npos ? npos : svg.find(" y=\"", at);
+  if (y == npos) {
+    ADD_FAILURE() << "no rect " << n << " in " << svg;
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  return std::stod(svg.substr(y + 4));
+}
+
+/// How far below the body of the folder `pkg` its member `kid` stands in the view `view`.
+double gap_under_tab(const std::string& source, const char* view, const std::string& pkg, const std::string& kid) {
+  const std::string svg = test::render_with_libraries(test::parsed_model(source), view);
+  // The folder's body is its second rect, under the tab.
+  return rect_y(node(svg, kid), 0) - rect_y(node(svg, pkg), 1);
+}
+
+TEST(UmlKinds, APackageKeepsItsPaddingBelowItsTab) {
+  // With a keyword line («profile») in the tab as without one, and with its name in a larger
+  // font.
+  const std::string model = R"(use "uml@^1" as uml
+model {
+  shop = uml:package "Shop" {
+    c = uml:class "Cart"
+  }
+  prof = uml:profile "Profiles" {
+    s = uml:class "Stereo"
+  }
+  big = uml:package "Big" {
+    b = uml:class "Bag"
+  }
+  g = uml:package "Group"
+  x = uml:class "Member" in g
+}
+style big { fontSize 28 }
+)";
+  for (const auto& [pkg, kid] : {std::pair{"shop", "shop.c"}, {"prof", "prof.s"}, {"big", "big.b"}, {"g", "x"}})
+    EXPECT_NEAR(gap_under_tab(model + "view v {\n  include **\n}\n", "v", pkg, kid), 20, 0.01) << pkg;
+  // A fixed layout wraps the package round its pinned member the same way.
+  EXPECT_NEAR(gap_under_tab(model + "view v {\n  include **\n  layout fixed\n  pin shop.c at 100, 100 size 120, 60\n}\n",
+                            "v", "shop", "shop.c"),
+              20, 0.01);
 }
 
 TEST(UmlKinds, AContainersBodyTakesItsBodyFill) {
@@ -436,6 +483,201 @@ view v {
   auto text_x = [&](const std::string& id, const std::string& name) { return text_coord(node(svg, id), name, 'x'); };
   EXPECT_LT(text_x("send", "S"), 50);   // left of the middle, away from the point
   EXPECT_GT(text_x("wait", "W"), 250);  // right of the middle, away from the notch
+}
+
+// ── Provided and required interfaces: a ball, a socket, a ball in a socket ──
+
+constexpr const char* kAssembly = R"dd(use "uml@^1" as uml
+
+model {
+  shop = component "Shop" {
+    pay = port
+  }
+  billing = component "Billing" {
+    api = port
+  }
+  ipayment = uml:interface "IPayment"
+  billing.api -[uml:provides]-> ipayment
+  shop.pay -[uml:requires]-> ipayment
+}
+
+view main {
+  include *
+  layout layered direction right
+}
+)dd";
+
+TEST(UmlInterfaces, ABallInASocketWhenProvidedAndRequired) {
+  const std::string svg = test::render_with_libraries(test::parsed_model(kAssembly), "main");
+  // The interface is the ball; the socket round it is the requiring line's, which is plain.
+  const std::string ball = node(svg, "ipayment");
+  EXPECT_NE(ball.find("<circle"), npos) << ball;
+  EXPECT_EQ(ball.find("dd-socket"), npos) << ball;
+  const std::string requires_line = line(svg, "shop.pay-&gt;ipayment");
+  EXPECT_NE(requires_line.find("class=\"dd-socket\""), npos) << requires_line;
+  EXPECT_EQ(requires_line.find("stroke-dasharray"), npos) << requires_line;
+  EXPECT_EQ(requires_line.find("marker-end"), npos) << requires_line;
+  const std::string provides_line = line(svg, "billing.api-&gt;ipayment");
+  EXPECT_EQ(provides_line.find("dd-socket"), npos) << provides_line;
+}
+
+TEST(UmlInterfaces, TheBallInASocketComesBetweenItsTwoEnds) {
+  const Geometry g = test::layout_with_libraries(test::parsed_model(kAssembly), "main");
+  const Box* billing = g.nodes.find("billing");
+  const Box* shop = g.nodes.find("shop");
+  const Box* ipayment = g.nodes.find("ipayment");
+  ASSERT_TRUE(billing && shop && ipayment);
+  EXPECT_LT(billing->x, ipayment->x);
+  EXPECT_LT(ipayment->x, shop->x);
+  // The requiring line still runs as written, from its port to the interface.
+  const EdgeRoute* route = g.edges.find("shop.pay->ipayment");
+  ASSERT_TRUE(route && route->points.size() >= 2);
+  EXPECT_GT(route->points.front().x, route->points.back().x);
+}
+
+TEST(UmlInterfaces, ASocketAloneWhenOnlyRequired) {
+  const std::string svg = svg_of(R"dd(use "uml@^1" as uml
+
+model {
+  shop = component "Shop"
+  ipayment = uml:interface "IPayment"
+  shop -[uml:requires]-> ipayment
+}
+)dd");
+  const std::string socket = node(svg, "ipayment");
+  EXPECT_NE(socket.find("class=\"dd-socket\""), npos) << socket;
+  EXPECT_EQ(socket.find("<circle"), npos) << socket;
+  EXPECT_EQ(line(svg, "shop-&gt;ipayment").find("stroke-dasharray"), npos) << svg;
+}
+
+TEST(UmlInterfaces, AnInterfaceDrawnAsABoxIsRealized) {
+  const std::string svg = svg_of(R"dd(use "uml@^1" as uml
+
+model {
+  billing = component "Billing"
+  ipayment = uml:interface "IPayment"
+    method "pay(amount)"
+  billing -[uml:provides]-> ipayment
+}
+)dd");
+  const std::string provides_line = line(svg, "billing-&gt;ipayment");
+  EXPECT_NE(provides_line.find("stroke-dasharray"), npos) << provides_line;
+  EXPECT_NE(provides_line.find("marker-end"), npos) << provides_line;
+  EXPECT_EQ(svg.find("dd-socket"), npos) << svg;
+}
+
+TEST(UmlInterfaces, ALineThatProvidesOrRequiresEndsAtAnInterface) {
+  const auto r = dsl::parse(R"dd(use "uml@^1" as uml
+
+kind api = uml:interface {}
+kind offers = uml:provides {}
+
+model {
+  billing = component "Billing"
+  ledger = uml:class "Ledger"
+  ipayment = api "IPayment"
+  link = billing -[uml:depends]-> ledger
+  billing -[offers]-> ledger
+  billing -[uml:requires]-> ipayment
+  ledger -[uml:requires]-> link
+}
+)dd");
+  EXPECT_TRUE(test::errors(r).empty()) << testing::PrintToString(test::errors(r));
+  const auto warnings = test::warnings(r);
+  ASSERT_EQ(warnings.size(), 2u) << testing::PrintToString(warnings);
+  // In the kind the line was written with.
+  EXPECT_NE(warnings[0].find("A -[offers]-> line ends at the interface it provides, drawn as a ball there, but ledger "
+                             "is not one: end it at a uml:interface"),
+            npos)
+      << warnings[0];
+  EXPECT_NE(warnings[1].find("socket there, but the line link is not one"), npos) << warnings[1];
+}
+
+TEST(UmlInterfaces, RequirersFromOneSideShareASocket) {
+  // Two requirers under the ball share one socket; one above it has its own.
+  const std::string svg = test::render_with_libraries(test::parsed_model(R"dd(use "uml@^1" as uml
+
+model {
+  billing = component "Billing"
+  shop = component "Shop"
+  admin = component "Admin"
+  ipayment = uml:interface "IPayment"
+  billing -[uml:provides]-> ipayment
+  shop -[uml:requires]-> ipayment
+  admin -[uml:requires]-> ipayment
+}
+
+view main {
+  include *
+  layout layered direction down
+}
+)dd"),
+                                                     "main");
+  std::size_t sockets = 0;
+  for (auto at = svg.find("class=\"dd-socket\""); at != npos; at = svg.find("class=\"dd-socket\"", at + 1)) ++sockets;
+  EXPECT_EQ(sockets, 1u) << svg;
+  // The name moves out of the lines' way under the ball: above it, where Billing's line is, so
+  // beside it.
+  const std::string ball = node(svg, "ipayment");
+  EXPECT_NE(ball.find("text-anchor=\"start\""), npos) << ball;
+}
+
+TEST(UmlInterfaces, ARequiringLineEndsOnTheSocket) {
+  const auto model = test::parsed_model(kAssembly);
+  const Geometry g = test::layout_with_libraries(model, "main");
+  const Box* ipayment = g.nodes.find("ipayment");
+  ASSERT_NE(ipayment, nullptr);
+  const std::string svg = test::render_with_libraries(model, "main");
+  const std::string requires_line = line(svg, "shop.pay-&gt;ipayment");
+  // The path ends 5 out from the ball, on the socket: its last x is right of the ball's edge.
+  const auto d = requires_line.find(" d=\"");
+  ASSERT_NE(d, npos) << requires_line;
+  const std::string path = requires_line.substr(d + 4, requires_line.find('"', d + 4) - d - 4);
+  const auto last = path.find_last_of("LM ");
+  const double end_x = std::stod(path.substr(last + 1));
+  EXPECT_NEAR(end_x, ipayment->x + ipayment->width + 5, 0.5) << path;
+}
+
+TEST(UmlInterfaces, ALineToABoxIsLaidOutAsWritten) {
+  // Only a line to a ball or a socket is laid out from the interface: a box is ranked as the line
+  // runs.
+  const Geometry g = test::layout_with_libraries(test::parsed_model(R"dd(use "uml@^1" as uml
+
+model {
+  shop = component "Shop"
+  billing = component "Billing"
+  ipayment = uml:interface "IPayment"
+    method "pay(amount)"
+  billing -[uml:provides]-> ipayment
+  shop -[uml:requires]-> ipayment
+}
+
+view main {
+  include *
+  layout layered direction right
+}
+)dd"),
+                                                 "main");
+  const Box* shop = g.nodes.find("shop");
+  const Box* ipayment = g.nodes.find("ipayment");
+  ASSERT_TRUE(shop && ipayment);
+  EXPECT_LT(shop->x, ipayment->x);
+}
+
+TEST(UmlInterfaces, ADeclaredKindsKeysGoOverTheInterfacesLook) {
+  const std::string svg = svg_of(R"dd(use "uml@^1" as uml
+
+kind uses = uml:requires { dashed true }
+
+model {
+  shop = component "Shop"
+  billing = component "Billing"
+  ipayment = uml:interface "IPayment"
+  billing -[uml:provides]-> ipayment
+  shop -[uses]-> ipayment
+}
+)dd");
+  EXPECT_NE(line(svg, "shop-&gt;ipayment").find("stroke-dasharray"), npos) << svg;
 }
 
 }  // namespace uml_kinds_test

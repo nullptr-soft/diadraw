@@ -1,7 +1,8 @@
 #pragma once
 
 // What the tests of the draw.io readers of the cloud vendors' palettes (drawio_gcp_test,
-// drawio_aws_test) build pages with and look the result up by.
+// drawio_aws_test) build pages with and look the result up by; io_test_helpers.hpp shares its
+// page, cell and edge lookups with the other importers' tests.
 
 #include <optional>
 #include <string>

@@ -15,11 +15,9 @@
 #include <string_view>
 #include <vector>
 
-namespace dd::draw {
+#include "diadraw/base/geometry.hpp"
 
-struct Point {
-  double x = 0, y = 0;
-};
+namespace dd::draw {
 
 struct Rgb {
   double r = 0, g = 0, b = 0;

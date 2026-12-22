@@ -332,14 +332,14 @@ view v {
   pin d at 300, 0
   pin e at 300, 300
   route a -> b via 150, 30 150, 130
-  route a -> c via 150, 30 150, 230
+  route a -> c via 170, 30 170, 230
 }
 )");
   std::string svg = render(r.model, "v");
   std::string curved = item_svg(svg, "dd-edge", "a-&gt;b");
   EXPECT_TRUE(has(curved, " Q150,30 150,80 Q150,130 ")) << curved;
   std::string rounded = item_svg(svg, "dd-edge", "a-&gt;c");
-  EXPECT_TRUE(has(rounded, " Q150,30 150,40 L150,220 Q150,230 ")) << rounded;
+  EXPECT_TRUE(has(rounded, " Q170,30 170,40 L170,220 Q170,230 ")) << rounded;
   // Two lines with the background between them; the ends keep the plain width's size.
   std::string twin = item_svg(svg, "dd-edge", "a-&gt;d");
   EXPECT_TRUE(has(twin, "stroke=\"#000000\" stroke-width=\"6\"/>")) << twin;
@@ -520,8 +520,9 @@ TEST(Styles, BuiltInThemesKeepTextReadable) {
   for (const auto& name : theme_names()) {
     const Theme& t = *find_theme(name);
     SCOPED_TRACE(name);
-    // The original three keep rendering byte for byte as before; some of `default`'s white
-    // labels (container, external) are below 4.5:1.
+    // `default`'s white container and external labels and `dark`'s divider labels are below
+    // 4.5:1, and `mono` is for print; PlainElementsAreReadableAndApartFromGrey checks the plain
+    // elements of the first two.
     if (name == "default" || name == "dark" || name == "mono") continue;
     for (const auto* text : {&t.edge_text, &t.boundary_text, &t.label_text})
       EXPECT_GE(contrast(*text, t.background), 4.5) << *text << " on " << t.background;
@@ -535,6 +536,20 @@ TEST(Styles, BuiltInThemesKeepTextReadable) {
       const NodeStyle n = theme_node(t, rule.kind.value_or(""), tags);
       EXPECT_GE(contrast(n.text, n.fill), 4.5) << rule.kind.value_or("*") << " " << rule.tag.value_or("");
     }
+  }
+}
+
+TEST(Styles, PlainElementsAreReadableAndApartFromGrey) {
+  for (const char* name : {"default", "dark"}) {
+    const Theme& t = *find_theme(name);
+    SCOPED_TRACE(name);
+    const NodeStyle plain = theme_node(t, "", {});
+    EXPECT_GE(contrast(plain.text, plain.fill), 4.5) << plain.text << " on " << plain.fill;
+    EXPECT_GE(contrast(plain.stroke, t.background), 3.0) << plain.stroke << " on " << t.background;
+    // The `grey` tag has to show on a plain element, which is grey too.
+    const NodeStyle grey = theme_node(t, "", {"grey"});
+    EXPECT_GE(contrast(grey.stroke, plain.stroke), 1.5) << grey.stroke << " against " << plain.stroke;
+    EXPECT_GE(contrast(grey.fill, plain.fill), 1.1) << grey.fill << " against " << plain.fill;
   }
 }
 

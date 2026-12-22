@@ -11,6 +11,7 @@ on:
       - 'cmake/**'
       - 'tools/**'
       - '.github/workflows/cpp.yml'
+      - '.clang-format*'
   pull_request:
     paths:
       - 'CMakeLists.txt'
@@ -20,6 +21,7 @@ on:
       - 'cmake/**'
       - 'tools/**'
       - '.github/workflows/cpp.yml'
+      - '.clang-format*'
   workflow_dispatch:
 
 concurrency:
@@ -27,6 +29,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  format:
+    # The C++ lines a pull request changes, by .clang-format at the pinned clang-format version.
+    name: clang-format (changed lines)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: pipx install "clang-format==$(cat .clang-format-version)"
+      - run: node tools/clang-format.mjs --check --base "origin/${{ github.base_ref }}"
+
   linux:
     name: Linux (core, CLI, gtkmm app)
     runs-on: ubuntu-24.04

@@ -9,6 +9,8 @@ import type {
   Box,
   EdgeRoute,
   Element,
+  Guide,
+  GuideSnap,
   LayoutHint,
   Model,
   Operation,
@@ -191,6 +193,8 @@ export interface RenderedView {
   readonly attached: readonly string[];
   /** The containers a node can be dropped into: parents of a drawn child other than a port, an adornment or a row. */
   readonly holders: readonly string[];
+  /** The interfaces drawn as a ball, a socket or both: one dropped on another joins them. */
+  readonly joinable: readonly string[];
   /** Each element drawn as a row of a table, with the table. */
   readonly rowTables: Readonly<Record<string, string>>;
   /**
@@ -309,7 +313,14 @@ export interface ExportPage {
   readonly view: string;
   readonly nodes: Readonly<Record<string, Box>>;
   readonly edges: Readonly<
-    Record<string, { readonly points: readonly { x: number; y: number }[] }>
+    Record<
+      string,
+      {
+        readonly points: readonly { x: number; y: number }[];
+        /** A `perpendicular` line's stubs (EdgeRoute.stubs), which draw.io gets as waypoints. */
+        readonly stubs?: boolean;
+      }
+    >
   >;
   /** The lanes the layout placed (RenderedView.lanes): their orientation in the file. */
   readonly lanes?: Readonly<Record<string, boolean>>;
@@ -433,6 +444,11 @@ export interface DrawnDecoration {
   readonly movable: boolean;
   /** What a screen reader calls it: its text, else its name, else what it is (`Legend`). */
   readonly name: string;
+  /**
+   * The elements it is placed by, so it moves when they do: the one it is placed beside, or those
+   * a box is drawn `around`. Empty for one placed `at` a point.
+   */
+  readonly follows: readonly string[];
 }
 
 /** A `group "…" { }` block a view draws as a box. */
@@ -599,6 +615,23 @@ export interface Session {
     kind: string,
     options?: { parent?: string; name?: string; shape?: string },
   ): { id: string; update: SourceUpdate };
+  /**
+   * Add Provided Interface (`provided`) or Add Required Interface: a new `uml:interface` beside
+   * `owner` (a port's beside the port's owner) and a `uml:provides` or `uml:requires` line from
+   * `owner` to it, with `use "uml@^1"` when the document uses no uml library yet. `id` is the
+   * interface's.
+   */
+  addInterface(owner: string, provided: boolean): { id: string; update: SourceUpdate };
+  /**
+   * A ball or a socket dropped on another in view `viewId`: the `uml:provides` and
+   * `uml:requires` lines of `dropped` move to `onto`, and `dropped` goes when that takes nothing
+   * else with it (see the core's Session::join_interfaces).
+   */
+  joinInterfaces(viewId: string, dropped: string, onto: string): SourceUpdate;
+  /** Whether a line provides or requires an interface, so switchInterfaceLine takes it. */
+  isInterfaceLine(id: string): boolean;
+  /** Provided ⇄ Required: a `uml:provides` line becomes `uml:requires`, or back. */
+  switchInterfaceLine(id: string): SourceUpdate;
   /** Deletes a selection; its decorations are view `viewId`'s. */
   remove(selection: Selection, viewId?: string): SourceUpdate | undefined;
   /** The predefined styles the view's theme offers, with `on` for `selection`. */
@@ -711,6 +744,14 @@ export interface Session {
    * a name or is taken.
    */
   addView(id: string, scope?: string): SourceUpdate;
+  /** A free id for a new scenario: `scenario1`, `scenario2`, … */
+  freshScenarioId(): string;
+  /**
+   * New Sequence Diagram: adds `id = scenario { … }` at the end of the model block, its first
+   * message between two elements that view `view` draws, so its lifelines show at once. The
+   * document draws it in a view named `id`. Throws when `id` is not a name or is taken.
+   */
+  addScenario(id: string, view?: string): SourceUpdate;
   /** Removes a view; throws for the document's only view. */
   removeView(id: string): SourceUpdate;
   /** Gives a view a new id where it stands; undefined when the id stays. */
@@ -743,6 +784,12 @@ export interface Session {
   ): { row: number | undefined; update: SourceUpdate | undefined };
   /** Draws library shapes again, after `addLibrary` made more libraries available. */
   refreshLibraries(): void;
+  /**
+   * The Check Notation setting, off by default: whether the diagnostics warn about elements,
+   * lines and shapes that are not of the notation their view is drawn in. `state()` has them at
+   * once; no `change` event is sent.
+   */
+  setCheckNotation(on: boolean): void;
   dispose(): void;
 }
 
@@ -792,6 +839,24 @@ export interface HostFileSystem {
   env(name: string): string | undefined;
 }
 
+/**
+ * What a drag can line up with (alignment guides), built from the boxes of everything else drawn
+ * as the drag starts: the canvas asks it where the dragged box snaps at each move. Call
+ * `dispose()` when the drag ends.
+ */
+export interface GuideIndex {
+  /** Where `box` snaps within `tolerance` diagram units, and the guides it then shares. */
+  snap(box: Box, tolerance: number): GuideSnap;
+  /** `snap` without its guides, for a drop moved again before they are drawn (see `guides`). */
+  shift(box: Box, tolerance: number): Omit<GuideSnap, 'guides'>;
+  /**
+   * The guides `box` shares with the targets where it lands: across x when `vertical`, across y
+   * when `horizontal` (for a drop moved again after `snap`, onto the grid on its other axis).
+   */
+  guides(box: Box, vertical: boolean, horizontal: boolean): readonly Guide[];
+  dispose(): void;
+}
+
 export interface DiaDraw {
   readonly version: string;
   parse(source: string): ParseResult;
@@ -835,6 +900,8 @@ export interface DiaDraw {
    * the interpreter the native apps use. Only test builds need it.
    */
   createScriptRun(shell: ScriptShell): ScriptRun;
+  /** Alignment guides for a drag, from the boxes it can line up with (see GuideIndex). */
+  createGuideIndex(boxes: readonly Box[]): GuideIndex;
   /** A language server; unsaved documents resolve libraries as if they were in `cwd`. */
   createLanguageServer(options?: { readonly cwd?: string }): LanguageServer;
   /**
@@ -947,15 +1014,20 @@ export interface ScriptShell {
   selectAll(): void;
   deleteSelection(): void;
   setGrid(step: number): void;
+  /** View › Snap to guides, for this canvas only (scripts start with it off). */
+  setGuides(on: boolean): void;
 
   undo(): void;
   redo(): void;
   addElement(kind: string): boolean;
   addPort(element: string): boolean;
+  addInterface(element: string, provided: boolean): boolean;
+  switchInterfaceLine(relationship: string): boolean;
   suggestedConnectorLabel(relationship: string): string;
   setConnector(relationship: string, label: string | null): void;
   openInside(element: string): void;
   newView(name: string): void;
+  newScenario(name: string): void;
   renameView(name: string): void;
   removeView(): void;
   clearCanvas(): void;
@@ -1108,6 +1180,12 @@ function wrapSession(
       decode<{ id: string; update: SourceUpdate }>(
         live().create(kind, options.parent ?? '', options.name ?? '', options.shape ?? ''),
       ),
+    addInterface: (owner, provided) =>
+      decode<{ id: string; update: SourceUpdate }>(live().addInterface(owner, provided)),
+    joinInterfaces: (viewId, dropped, onto) =>
+      decode<SourceUpdate>(live().joinInterfaces(viewId, dropped, onto)),
+    isInterfaceLine: (id) => live().isInterfaceLine(id),
+    switchInterfaceLine: (id) => decode<SourceUpdate>(live().switchInterfaceLine(id)),
     remove: (selection, viewId) =>
       decode<SourceUpdate | null>(live().remove(JSON.stringify(selection), viewId ?? '')) ??
       undefined,
@@ -1149,6 +1227,8 @@ function wrapSession(
     newLibraryAlias: (name) => live().newLibraryAlias(name),
     rowParent: (view, kind, selected) => live().rowParent(view, kind, selected ?? '') || undefined,
     addView: (id, scope) => decode<SourceUpdate>(live().addView(id, scope ?? '')),
+    freshScenarioId: () => live().freshScenarioId(),
+    addScenario: (id, view) => decode<SourceUpdate>(live().addScenario(id, view ?? '')),
     removeView: (id) => decode<SourceUpdate>(live().removeView(id)),
     renameView: (id, to) => decode<SourceUpdate | null>(live().renameView(id, to)) ?? undefined,
     scenarioSteps: (id) =>
@@ -1166,6 +1246,7 @@ function wrapSession(
       return { row: r.row ?? undefined, update: r.update ?? undefined };
     },
     refreshLibraries: () => live().refreshLibraries(),
+    setCheckNotation: (on) => live().setCheckNotation(on),
     dispose: () => {
       if (!disposed) raw.delete();
       disposed = true;
@@ -1226,6 +1307,40 @@ function wrap(raw: RawModule): DiaDraw {
     createSession: (source = '', options = {}) =>
       wrapSession((listener) => new raw.Session(source, options.path ?? '', listener)),
     createLanguageServer: (options = {}) => wrapLanguageServer(raw, options.cwd ?? ''),
+    createGuideIndex: (boxes) => {
+      const index = new raw.GuideIndex(
+        JSON.stringify(boxes.flatMap((b) => [b.x, b.y, b.width, b.height])),
+      );
+      let disposed = false;
+      const live = () => {
+        if (disposed) throw new DiaDrawError('The guide index was disposed');
+      };
+      return {
+        snap: (box, tolerance) => {
+          live();
+          return JSON.parse(
+            index.snap(box.x, box.y, box.width, box.height, tolerance),
+          ) as GuideSnap;
+        },
+        shift: (box, tolerance) => {
+          live();
+          return JSON.parse(index.shift(box.x, box.y, box.width, box.height, tolerance)) as Omit<
+            GuideSnap,
+            'guides'
+          >;
+        },
+        guides: (box, vertical, horizontal) => {
+          live();
+          return JSON.parse(
+            index.guides(box.x, box.y, box.width, box.height, vertical, horizontal),
+          ) as Guide[];
+        },
+        dispose: () => {
+          if (!disposed) index.delete();
+          disposed = true;
+        },
+      };
+    },
     createScriptRun: (shell) => {
       const run = new raw.Script(shell);
       let finished = false;

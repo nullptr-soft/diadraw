@@ -27,6 +27,7 @@
 #include <variant>
 #include <vector>
 
+#include "diadraw/base/geometry.hpp"
 #include "diadraw/base/ordered_map.hpp"
 
 namespace dd {
@@ -82,14 +83,8 @@ class StringMap {
 
 /// Free-form properties attached to model items.
 using Properties = StringMap;
-/// Visual style as `key → value` (see docs/dsl.md). Unknown keys are kept.
+/// Visual style as `key → value` (see docs/dsl/freeform.md). Unknown keys are kept.
 using Style = StringMap;
-
-struct Point2 {
-  double x = 0;
-  double y = 0;
-  bool operator==(const Point2&) const = default;
-};
 
 /// One compartment of an element's box: the lines written with its word (`attribute "id: UUID"`,
 /// `literal "RED"`), free text that DiaDraw draws and does not read. The element's kind declares
@@ -392,9 +387,9 @@ struct PinAtHint {
 /// A fixed route for a relationship: bend points, and where it leaves and enters (0..1 of the box).
 struct RouteHint {
   RelationshipId relationship;
-  std::vector<Point2> points;
-  std::optional<Point2> exit;
-  std::optional<Point2> entry;
+  std::vector<Point> points;
+  std::optional<Point> exit;
+  std::optional<Point> entry;
   bool operator==(const RouteHint&) const = default;
 };
 
@@ -667,7 +662,7 @@ struct Decoration {
   /// `box around a b …`: drawn around the boxes of these elements.
   std::vector<ElementId> around{};
   /// `at x, y [size w, h]`: an absolute position (and size), in diagram coordinates.
-  std::optional<Point2> at{};
+  std::optional<Point> at{};
   std::optional<double> width{};
   std::optional<double> height{};
   std::optional<Style> style{};
@@ -780,7 +775,8 @@ struct ThemeDef {
   /// The theme it starts from: a built-in, another declared theme or `alias:name`; `default`
   /// when absent.
   std::optional<std::string> base;
-  /// Theme-wide keys: `background`, `fontFamily`, `boundary`, … (see docs/dsl.md).
+  /// Theme-wide keys: `background`, `fontFamily`, `boundary`, … (see
+  /// docs/dsl/styles-and-themes.md).
   Style values;
   /// Its style rules, in order (`style person { fill … }`, `style relationship { stroke … }`):
   /// the lowest layer of a drawing's look. A rule names `*`, a kind, `relationship` with or
@@ -982,8 +978,8 @@ using LineNotationResolver = std::function<std::optional<LineNotation>(const std
 
 /// A line kind the canvas draws between elements of given kinds (a relationship kind's `connects`
 /// in its library's manifest): `er:participates` from an `er:entity` to an `er:relationship`,
-/// `fc:annotates` from an `fc:comment` to anything. Each kind is `alias:kind`; an empty side takes
-/// any element.
+/// `fc:annotates` from an `fc:comment` to anything. Each kind is `alias:kind`, or a built-in kind
+/// (`port`) as it is; an empty side takes any element.
 struct LineConnection {
   std::string kind;
   std::vector<std::string> source;
@@ -1067,6 +1063,11 @@ struct LibrarySpec {
 LibrarySpec parse_library_spec(std::string_view spec);
 /// The alias a `use` gets without `as`: the last name segment, as an identifier.
 std::string default_library_alias(std::string_view name);
+/// The alias `model` gives library `name` in its first `use` of it; none when it uses none.
+[[nodiscard]] std::optional<std::string> library_alias(const Model& model, std::string_view name);
+/// The same for a list of `use`s (a resolved view's).
+[[nodiscard]] std::optional<std::string> library_alias(const std::optional<std::vector<LibraryUse>>& uses,
+                                                       std::string_view name);
 /// `name@range`, or just `name` for `*`.
 std::string library_spec(const LibraryUse& use);
 /// A key that changes exactly when the `use` lines do (`spec as alias`, one per line): what a host

@@ -265,14 +265,11 @@ inline bool contains(const std::string& haystack, const std::string& needle) {
   return haystack.find(needle) != std::string::npos;
 }
 
-/// Whether `inner` lies within `outer`, edges included.
-inline bool inside(const Box& inner, const Box& outer) { return within(inner, outer); }
-
 /// Whether the node `child` lies within the node `parent` in `g`; false when either has no box.
 inline bool inside(const Geometry& g, std::string_view child, std::string_view parent) {
   const Box* c = g.nodes.find(child);
   const Box* p = g.nodes.find(parent);
-  return c && p && inside(*c, *p);
+  return c && p && c->within(*p);
 }
 
 }  // namespace dd::test

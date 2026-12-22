@@ -361,7 +361,7 @@ std::size_t common(Ctx& ctx, const std::vector<SourceLine>& lines, std::size_t i
 
 const Regex& arrow_regex() {
   static const std::string kHeads =
-      R"re(<\|?|\*|o|#|x|\}|\^|\+|0\)?|\(0?|\|\||\|\{|\}\||\}o|o\{|\|o|o\||>|\|>|\\\\|//|<<|>>)re";
+      R"re(<\|?|\*|o|#|x|\}|\^|\+|0\)?|\)|\(0?|\|\||\|\{|\}\||\}o|o\{|\|o|o\||>|\|>|\\\\|//|<<|>>)re";
   static const Regex kArrow("((?:" + kHeads +
                             R"re()?)([-.=~]+)(?:\[([^\]]*)\])?(up|down|left|right|u|d|l|r|le|ri|do)?(?:\[([^\]]*)\])?([-.=~]*)((?:)re" +
                             kHeads + ")?)");

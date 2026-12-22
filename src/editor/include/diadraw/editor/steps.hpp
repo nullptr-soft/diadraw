@@ -152,7 +152,8 @@ struct StepTemplate {
   bool operator==(const StepTemplate&) const = default;
 };
 
-/// The Add menu of scenario `id`: one template per step form, in the order of docs/dsl.md.
+/// The Add menu of scenario `id`: one template per step form, in the order of
+/// docs/dsl/views-and-scenarios.md.
 [[nodiscard]] std::vector<StepTemplate> step_templates(const Model& model, std::string_view id);
 
 }  // namespace dd::editor

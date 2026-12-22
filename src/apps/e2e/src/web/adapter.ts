@@ -80,6 +80,7 @@ const COMMANDS = [
   'draw-line',
   'open-inside',
   'new-view',
+  'new-sequence-diagram',
   'rename-at',
   'rename-selected',
   'rename-view',
@@ -493,7 +494,7 @@ class WebSession implements Session {
         this.#answers.push(
           commandOf(step) === 'draw-line' ? '' : w.length > 2 ? restOf(step, 2) : null,
         );
-        return this.#changesText(() => this.#click(byId('action.connectors')));
+        return this.#changesText(() => this.#click(byId('action.draw-connectors')));
       }
       case 'open-inside':
         if (w.length < 2 || !(await this.#clickItem(w[1]!))) return false;
@@ -506,10 +507,14 @@ class WebSession implements Session {
           byId('view-actions'),
           commandOf(step) === 'new-view' ? 'new' : 'rename',
         );
+      case 'new-sequence-diagram':
+        if (w.length < 2) return false;
+        this.#answers.push(w[1]!);
+        return this.#choose(byId('view-actions'), 'scenario');
       case 'remove-view':
         return this.#choose(byId('view-actions'), 'remove', false, true);
       case 'clear-canvas':
-        return this.#click(byId('action.clear'), true);
+        return this.#click(byId('action.clear-canvas'), true);
       case 'rename-at':
       case 'rename-selected': {
         if (w.length < 2) return false;

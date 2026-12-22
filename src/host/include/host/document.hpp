@@ -314,6 +314,12 @@ class Document {
   /// Adds a view named `id_typed` trimmed (as typed into a dialog), showing what the current
   /// view's scope holds (`include *`), and shows it.
   Result<std::optional<Change>> add_view(const std::string& id_typed);
+  /// A name a new scenario could take (`scenario1`, `scenario2`, …), to offer when asking for one.
+  [[nodiscard]] std::string fresh_scenario() const;
+  /// New Sequence Diagram: adds a scenario named `id_typed` trimmed, whose first message goes
+  /// between two elements of the current view (editor::add_scenario_operation), and shows the
+  /// view that draws it.
+  Result<std::optional<Change>> add_scenario(const std::string& id_typed);
   /// Removes the current view from the text; an error for the only view.
   Result<std::optional<Change>> remove_view();
   /// Gives the current view the id `to_typed` trimmed.
@@ -347,6 +353,20 @@ class Document {
   /// drawn on its edge wherever the owner is drawn; `created` is its id. A port holds nothing, so
   /// an owner that is a port is refused.
   Result<std::optional<Change>> add_port(const std::string& owner, std::string* created = nullptr);
+  /// Add Provided Interface and Add Required Interface: a new `uml:interface` beside `owner` (a
+  /// port's beside the port's owner, since a port holds nothing), and a line from `owner` to it,
+  /// `uml:provides` (a ball) or `uml:requires` (a socket); with `use "uml@^1"` when the document
+  /// uses no uml library yet, all one change. `created` is the interface's id.
+  Result<std::optional<Change>> add_interface(const std::string& owner, bool provided,
+                                              std::string* created = nullptr);
+  /// Provided ⇄ Required: turns a `uml:provides` line into a `uml:requires` one, or back, in the
+  /// alias the document uses for the uml library. Any other line is refused.
+  Result<std::optional<Change>> switch_interface_line(const std::string& relationship);
+  /// An interface drawn as a ball or a socket dropped on another in the current view: see
+  /// editor::Session::join_interfaces.
+  Result<std::optional<Change>> join_interfaces(const std::string& dropped, const std::string& onto);
+  /// Whether switch_interface_line takes `relationship`, so a menu item can be enabled.
+  [[nodiscard]] bool is_interface_line(const std::string& relationship) const;
   /// Open Inside: shows what `element` holds, in a view of it (`view … of element`): the current
   /// view when it is one, else the first; otherwise a new one named after it (`post`, or `post2`,
   /// `post3`… when that view exists), in which Add makes children of it. `opened` is the view

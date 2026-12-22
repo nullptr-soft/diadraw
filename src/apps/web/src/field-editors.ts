@@ -77,7 +77,7 @@ export const BUILTIN_KINDS: readonly string[] = [
   'port',
 ];
 
-/** The base shapes `shape` takes (docs/dsl.md). */
+/** The base shapes `shape` takes (docs/dsl/freeform.md). */
 export const BASE_SHAPES: readonly string[] =
   'rect rounded ellipse circle rhombus triangle hexagon octagon cylinder parallelogram trapezoid document cloud actor person note card step arrow process stadium cube swimlane folder queue interface text image invisible bar frame module lifeline port delay display stored internal tape drum documents papertape manualinput manual merge extract collate sort offline parallel bracket cardfile looplimit table row category arc'.split(
     ' ',
@@ -341,6 +341,13 @@ export interface StyleKey {
 export const LINE_STYLE_KEY = 'lineStyle';
 const PLAIN_DASHES = 'dashed';
 
+/**
+ * The key of the Corners pop-up, which stands for two style keys: `rounded` and `curved`. Its
+ * values are an empty value (sharp corners), `rounded` and `curved`; `curved` wins when a style
+ * sets both.
+ */
+export const CORNERS_KEY = 'corners';
+
 const pick = (...pairs: [string, string][]): Choice[] =>
   pairs.map(([value, label]) => ({ value, label, group: '' }));
 
@@ -513,11 +520,21 @@ const RELATIONSHIP_KEYS: readonly StyleKey[] = [
     key: 'edgeStyle',
     label: 'Routing',
     control: 'choice',
-    choices: pick(['', 'Default'], ['orthogonalEdgeStyle', 'Right angles']),
+    choices: pick(
+      ['', 'Default'],
+      ['none', 'Straight'],
+      ['perpendicular', 'Straight+ (square ends)'],
+      ['orthogonalEdgeStyle', 'Right angles'],
+    ),
     section: 'Line',
   },
-  { key: 'curved', label: 'Curved', control: 'flag', fallback: '0', section: 'Line' },
-  { key: 'rounded', label: 'Rounded corners', control: 'flag', fallback: '0', section: 'Line' },
+  {
+    key: CORNERS_KEY,
+    label: 'Corners',
+    control: 'choice',
+    choices: pick(['', 'Sharp'], ['rounded', 'Rounded'], ['curved', 'Curved']),
+    section: 'Line',
+  },
   { key: 'startArrow', label: 'Start', control: 'choice', choices: ARROWHEADS, section: 'Arrows' },
   { key: 'startFill', label: 'Filled start', control: 'flag', fallback: '1', section: 'Arrows' },
   { key: 'endArrow', label: 'End', control: 'choice', choices: ARROWHEADS, section: 'Arrows' },
@@ -584,9 +601,17 @@ export function withStyleValue(style: string, key: string, value: string | undef
 
 /**
  * What the control for `key` shows for `style`: the key's value, or for the Line style pop-up the
- * value its `dashed` and `dashPattern` add up to; undefined when the key is absent (solid).
+ * value its `dashed` and `dashPattern` add up to (for Corners, its `rounded` and `curved`);
+ * undefined when the key is absent (solid, sharp).
  */
 export function styleControlValue(style: string, key: StyleKey): string | undefined {
+  if (key.key === CORNERS_KEY) {
+    const on = (k: string) => {
+      const v = styleValue(style, k);
+      return v === '1' || v === 'true';
+    };
+    return on('curved') ? 'curved' : on('rounded') ? 'rounded' : undefined;
+  }
   if (key.key !== LINE_STYLE_KEY) return styleValue(style, key.key);
   const entries = styleEntries(style);
   if (entries.find((e) => e[0] === 'dashed')?.[1] !== '1') return undefined;
@@ -597,7 +622,9 @@ export function styleControlValue(style: string, key: StyleKey): string | undefi
 export const styleKeyCovers = (key: StyleKey, styleKey: string): boolean =>
   key.key === LINE_STYLE_KEY
     ? styleKey === 'dashed' || styleKey === 'dashPattern'
-    : key.key === styleKey;
+    : key.key === CORNERS_KEY
+      ? styleKey === 'rounded' || styleKey === 'curved'
+      : key.key === styleKey;
 
 /**
  * What a control for `key` sets the key to: undefined when `value` is the key's fallback (or,
@@ -622,9 +649,15 @@ export function styleSetting(key: StyleKey, value: string): string | undefined {
 
 /**
  * `style` with `key` set as its control sets it to `value` (see styleSetting). The Line style
- * pop-up sets `dashed` and `dashPattern` together: solid removes both, a pattern sets both.
+ * pop-up sets `dashed` and `dashPattern` together: solid removes both, a pattern sets both. The
+ * Corners pop-up sets `rounded` or `curved`, and removes the other.
  */
 export function withStyleSetting(style: string, key: StyleKey, value: string): string {
+  if (key.key === CORNERS_KEY) {
+    // One of the two keys at most: sharp removes both.
+    const out = withStyleValue(style, 'rounded', value === 'rounded' ? '1' : undefined);
+    return withStyleValue(out, 'curved', value === 'curved' ? '1' : undefined);
+  }
   if (key.key !== LINE_STYLE_KEY) return withStyleValue(style, key.key, styleSetting(key, value));
   const dashed = value !== '';
   const patterned = dashed && value !== PLAIN_DASHES;

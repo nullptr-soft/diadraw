@@ -22,6 +22,7 @@
 #include "host/feedback.hpp"
 #include "host/help_pages.hpp"
 #include "host/libraries.hpp"
+#include "menus.hpp"
 #include "painter.hpp"
 #include "window.hpp"
 
@@ -110,25 +111,7 @@ class App : public Gtk::Application {
     add_action("send-feedback", [this] { open_feedback(dd::host::FeedbackKind::Feedback); });
     add_action("about", sigc::mem_fun(*this, &App::show_about));
     add_action("help", sigc::mem_fun(*this, &App::show_help));
-    set_accel_for_action("app.new", "<Primary>n");
-    set_accel_for_action("app.open", "<Primary>o");
-    set_accel_for_action("app.import", "<Primary><Shift>i");
-    set_accel_for_action("app.quit", "<Primary>q");
-    set_accel_for_action("win.save", "<Primary>s");
-    set_accel_for_action("win.save-as", "<Primary><Shift>s");
-    set_accel_for_action("win.undo", "<Primary>z");
-    set_accel_for_action("win.redo", "<Primary><Shift>z");
-    set_accel_for_action("win.fit", "<Primary><Alt>equal");
-    set_accel_for_action("win.zoom-in", "<Primary>plus");
-    set_accel_for_action("win.zoom-out", "<Primary>minus");
-    set_accel_for_action("win.zoom-actual", "<Primary>0");
-    set_accel_for_action("win.zoom-fit", "<Primary><Shift>h");
-    set_accel_for_action("win.grid", "<Primary>apostrophe");
-    set_accel_for_action("win.text-pane", "<Primary>b");
-    set_accel_for_action("win.properties-panel", "<Primary><Alt>b");
-    set_accel_for_action("win.rename-element", "F2");
-    set_accel_for_action("win.format", "<Shift><Alt>f");
-    set_accel_for_action("app.help", "F1");
+    dd::gtk::set_shortcuts(*this);
   }
 
   void on_activate() override { open_window("", ""); }

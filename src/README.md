@@ -37,7 +37,7 @@ proposal and milestones are in the project doc "DiaDraw C++ core: architecture p
 | C4 | `layout`: in-house layered engine, constraint pass, stability | done: beats ELK on the benchmark except bends (+0.8%), see below |
 | C5 | ship: `@diadraw/wasm`, Web Components front end, native CLI | done |
 | C6 | `io`, `library`, `lsp`, `export`: importers, exporters, libraries, language server, PNG/PDF | done: import, export, library, CLI and language-server parity clean (see below) |
-| C7 | native shells: macOS (AppKit), Linux (gtkmm), Windows (WinUI) | macOS and gtkmm done; WinUI written, not yet built |
+| C7 | native shells: macOS (AppKit), Linux (gtkmm), Windows (WinUI) | done: all three build; WinUI builds by default on Windows and runs its gesture tests there |
 
 ## Build
 
@@ -117,13 +117,21 @@ a display list), `host/include/host/document.hpp` (the session, views, status li
 text edits, exports, importing from disk), `dsl/highlight.hpp` (syntax colouring) and
 `canvas/script.hpp` (the gesture scripts' interpreter, through a `ScriptShell` each shell
 implements: the macOS, GTK and WinUI apps', and the web app's test build through the
-WebAssembly module). Each shell adds a painter for the display list and its own text view.
+WebAssembly module). `canvas/guides.hpp` snaps a dragged box to the alignment guides, and the
+overlay draws them. Each shell adds a painter for the display list and its own text view.
+
+The menu commands are described once, in `host/data/commands.txt`: each command's id, label,
+shortcuts, when it is enabled and which apps have it. `host/include/host/commands.hpp` reads it
+for the native apps, and the web app reads the same file (`src/apps/web/src/commands.ts`). The GTK
+and web apps draw their menus and shortcuts from it; the WinUI and macOS apps follow (see
+[the decision](../docs/decisions/menus-and-commands-are-described-once.md)). A command the table
+gives an app that has no handler for it fails that app's gesture tests.
 
 | Shell | Where | Build |
 | --- | --- | --- |
 | macOS, AppKit + Objective-C++ | `apps/macos` | on by default on macOS: `diadraw-build/dev/apps/macos/DiaDraw.app` |
 | Linux, gtkmm 4 | `apps/gtk` | on by default on Linux; on macOS `brew install gtkmm4` and `-DDIADRAW_BUILD_GTK=ON` |
-| Windows, WinUI 3 + C++/WinRT | `apps/winui` | on by default with MSVC: `diadraw-build/windows/apps/winui/DiaDraw.exe`; not yet run, see `apps/winui/README.md` |
+| Windows, WinUI 3 + C++/WinRT | `apps/winui` | on by default with MSVC: `diadraw-build/windows/apps/winui/DiaDraw.exe`; see `apps/winui/README.md` |
 
 File › Cloud Storage (Google Drive and OneDrive) is shared too: `host/include/host/cloud.hpp`
 signs in through the system browser and a loopback redirect (OAuth with PKCE), and reads and
@@ -244,6 +252,12 @@ bindings/              Python (nanobind), Node.js (Node-API) and Rust (C ABI) bi
 
 ## Conventions
 
+- Format C++ and Objective-C++ with clang-format by the root `.clang-format`, at the version in
+  `.clang-format-version` (`pipx install clang-format==$(cat .clang-format-version)`; another
+  version formats some lines differently). `npm run format:cpp` formats the lines changed since
+  the merge base with `origin/main`, and `npm run lint:cpp` checks them, as CI does on a pull
+  request; `node tools/clang-format.mjs --all` formats every file. Files listed in
+  `.clang-format-ignore` (generated code compared byte for byte, `third_party/`) are left alone.
 - Never move an object in one argument of a call and read it in another
   (`map.set(e.id, std::move(e))`): GCC on x86-64 and MSVC evaluate arguments right to left, so
   the read sees a moved-from object. Take what you need first. `python3 tools/check-move-order.py`

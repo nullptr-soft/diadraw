@@ -1,11 +1,13 @@
 #include "diadraw/canvas/canvas.hpp"
 #include "diadraw/layout/layout.hpp"
+#include "helpers.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -62,16 +64,16 @@ struct CanvasTest : ::testing::Test {
     c.label_of = [](const std::string&) { return std::string("browses"); };
   }
 
-  dd::draw::Point center(const std::string& id) {
+  dd::Point center(const std::string& id) {
     auto p = canvas.center_of(id);
     EXPECT_TRUE(p);
-    return p.value_or(dd::draw::Point{});
+    return p.value_or(dd::Point{});
   }
-  void click(dd::draw::Point p, Modifiers m = {}) {
+  void click(dd::Point p, Modifiers m = {}) {
     canvas.press(p.x, p.y, 1, m);
     canvas.release(p.x, p.y, m);
   }
-  void drag(dd::draw::Point a, dd::draw::Point b, Modifiers m = {}) {
+  void drag(dd::Point a, dd::Point b, Modifiers m = {}) {
     canvas.press(a.x, a.y, 1, m);
     for (int i = 1; i <= 5; ++i) canvas.drag(a.x + (b.x - a.x) * i / 5, a.y + (b.y - a.y) * i / 5, m);
     canvas.release(b.x, b.y, m);
@@ -312,12 +314,12 @@ struct FixedCanvasTest : ::testing::Test {
   }
 
   /// A diagram point in view coordinates.
-  dd::draw::Point at(double x, double y) { return canvas.to_view(x, y); }
-  void click(dd::draw::Point p) {
+  dd::Point at(double x, double y) { return canvas.to_view(x, y); }
+  void click(dd::Point p) {
     canvas.press(p.x, p.y, 1, {});
     canvas.release(p.x, p.y, {});
   }
-  void drag(dd::draw::Point a, dd::draw::Point b, Modifiers m = {}) {
+  void drag(dd::Point a, dd::Point b, Modifiers m = {}) {
     canvas.press(a.x, a.y, 1, m);
     for (int i = 1; i <= 5; ++i) canvas.drag(a.x + (b.x - a.x) * i / 5, a.y + (b.y - a.y) * i / 5, m);
     canvas.release(b.x, b.y, m);
@@ -362,7 +364,7 @@ TEST_F(FixedCanvasTest, DoubleClickingNearTheCornerOfAnUnselectedNodeRenamesIt) 
   // Seen from far away the handles' grip covers much of a small box; an unselected node shows no
   // handles, so a double-click on it renames it whatever the first click selected.
   canvas.set_zoom(0.25);
-  dd::draw::Point p = at(4, 4);
+  dd::Point p = at(4, 4);
   std::optional<Edit> edit;
   // AppKit: one press per click, with its count.
   click(p);
@@ -468,6 +470,85 @@ TEST_F(FixedCanvasTest, BendPointsMoveAddAndGo) {
   EXPECT_EQ(log.size(), 2u);
 }
 
+TEST(FixedCanvas, DraggingABendOfASpreadLineWritesTheOtherBendsAsWritten) {
+  // Both lines run down x = 200 from y = 100, so they are drawn side by side, 1 px either way.
+  dd::editor::Session session{R"(model {
+  a = process "A"
+  b = process "B"
+  c = process "C"
+  ab = a -> b
+  ac = a -> c
+}
+view v {
+  include *
+  layout fixed
+  pin a at 0, 75 size 100, 50
+  pin b at 300, 275 size 100, 50
+  pin c at 300, 375 size 100, 50
+  route ab via 200, 100 200, 300
+  route ac via 200, 100 200, 400
+}
+)"};
+  auto r = session.render("v");
+  ASSERT_TRUE(r);
+  const auto* drawn = r->geometry.edges.find("ab");
+  ASSERT_NE(drawn, nullptr);
+  ASSERT_GE(drawn->points.size(), 3u);
+  EXPECT_NE(drawn->points[1].y, 100);  // spread
+  Canvas canvas;
+  canvas.show(*r);
+  std::vector<std::vector<dd::Point>> written;
+  canvas.callbacks.rerouted = [&](const std::string&, const std::vector<dd::Point>& points) { written.push_back(points); };
+  canvas.set_selection({{}, {"ab"}});
+  auto handles = canvas.bend_points();
+  ASSERT_GE(handles.size(), 2u);
+  // The handles are on the bends as written, and dragging the last writes the first unchanged.
+  const auto first = canvas.to_view(200, 100);
+  EXPECT_NEAR(handles[0].x, first.x, 1e-9);
+  EXPECT_NEAR(handles[0].y, first.y, 1e-9);
+  const auto from = handles[1], to = canvas.to_view(240, 300);
+  canvas.press(from.x, from.y, 1, {});
+  for (int i = 1; i <= 5; ++i) canvas.drag(from.x + (to.x - from.x) * i / 5, from.y + (to.y - from.y) * i / 5, {});
+  canvas.release(to.x, to.y, {});
+  ASSERT_EQ(written.size(), 1u);
+  ASSERT_EQ(written[0].size(), 2u);
+  EXPECT_EQ(written[0][0], (dd::Point{200, 100}));
+  EXPECT_EQ(written[0][1], (dd::Point{240, 300}));
+}
+
+TEST(FixedCanvas, APerpendicularLinesStubsAreNotBendPoints) {
+  // pay leaves the bottom of a and enters the bottom of b, 16-pixel stubs from their middles:
+  // its one bend point and the two segments between the stubs' tips have handles, the stubs none.
+  dd::editor::Session session{std::string("style pay { edgeStyle perpendicular }\n") + kFixedSource};
+  auto r = session.render("v");
+  ASSERT_TRUE(r);
+  Canvas canvas;
+  canvas.show(*r);
+  std::vector<std::string> log;
+  canvas.callbacks.rerouted = [&](const std::string& id, const std::vector<dd::Point>& points) {
+    std::string line = "route " + id;
+    for (const auto& p : points)
+      line += " " + std::to_string(std::lround(p.x)) + "," + std::to_string(std::lround(p.y));
+    log.push_back(line);
+  };
+  auto l = canvas.label_point("pay");
+  ASSERT_TRUE(l);
+  canvas.press(l->x, l->y, 1, {});
+  canvas.release(l->x, l->y, {});
+  auto handles = canvas.bend_points();
+  ASSERT_EQ(handles.size(), 3u);
+  const auto bend = canvas.to_view(200, 150);
+  EXPECT_NEAR(handles[0].x, bend.x, 1e-9);
+  EXPECT_NEAR(handles[0].y, bend.y, 1e-9);
+  const auto to = canvas.to_view(200, 200);
+  canvas.press(handles[0].x, handles[0].y, 1, {});
+  for (int i = 1; i <= 5; ++i)
+    canvas.drag(handles[0].x + (to.x - handles[0].x) * i / 5, handles[0].y + (to.y - handles[0].y) * i / 5, {});
+  canvas.release(to.x, to.y, {});
+  ASSERT_FALSE(log.empty());
+  EXPECT_EQ(log.back(), "route pay 200,200");
+}
+
 TEST_F(FixedCanvasTest, WithTheGridShownGesturesLandOnIt) {
   canvas.callbacks.dropped = [&](const std::string& id, const dd::Box& b, bool freeform) {
     log.push_back("drop " + id + " " + num(b.x) + "," + num(b.y) + (freeform ? "" : " by neighbours"));
@@ -493,6 +574,277 @@ TEST_F(FixedCanvasTest, WithTheGridShownGesturesLandOnIt) {
   canvas.set_grid(0);
   drag(at(50, 25), at(83, 52));
   EXPECT_EQ(log.back(), "drop a 33,27");
+}
+
+/// Logs where each plain drop lands, in whole diagram units.
+void log_drops(FixedCanvasTest& t) {
+  t.canvas.callbacks.dropped = [&t](const std::string& id, const dd::Box& b, bool freeform) {
+    t.log.push_back("drop " + id + " " + FixedCanvasTest::num(b.x) + "," + FixedCanvasTest::num(b.y) +
+                    (freeform ? "" : " by neighbours"));
+  };
+}
+
+TEST_F(FixedCanvasTest, GuidesAreOffUntilTurnedOn) {
+  log_drops(*this);
+  EXPECT_FALSE(canvas.guides());
+  drag(at(50, 25), at(348, 105));  // a's left at 298, 2 from b's
+  EXPECT_EQ(log.back(), "drop a 298,80");
+}
+
+TEST_F(FixedCanvasTest, WithGuidesADropLinesUpWithAnotherNode) {
+  log_drops(*this);
+  canvas.set_guides(true);
+  // At 200% the reach is 6 view pixels, 3 diagram units: 2 off b's left edge snaps onto it.
+  drag(at(50, 25), at(348, 105));
+  EXPECT_EQ(log.back(), "drop a 300,80");
+  // 4 off is out of reach at this zoom…
+  drag(at(50, 25), at(346, 105));
+  EXPECT_EQ(log.back(), "drop a 296,80");
+  // …and within it at 50%, where 6 view pixels are 12 units.
+  canvas.set_zoom(0.5);
+  drag(at(50, 25), at(346, 105));
+  EXPECT_EQ(log.back(), "drop a 300,80");
+}
+
+TEST_F(FixedCanvasTest, AGuideWinsOverTheGridOnItsAxisOnly) {
+  log_drops(*this);
+  canvas.set_guides(true);
+  canvas.set_grid(20);
+  drag(at(50, 25), at(348, 108));  // x by b's left edge, y by the grid (83 → 80)
+  EXPECT_EQ(log.back(), "drop a 300,80");
+  canvas.set_grid(7);
+  drag(at(50, 25), at(348, 108));  // 298 would go to 294 on a 7-unit grid; the guide puts it at 300
+  EXPECT_EQ(log.back(), "drop a 300,84");
+}
+
+TEST_F(FixedCanvasTest, CommandOrCtrlHeldDropsWithoutGuidesOrGrid) {
+  log_drops(*this);
+  canvas.set_guides(true);
+  canvas.set_grid(20);
+  drag(at(50, 25), at(348, 108), {.toggle = true});
+  EXPECT_EQ(log.back(), "drop a 298,83");
+  // What is written is what the preview showed, whatever is held as the button comes up.
+  auto from = at(50, 25), to = at(348, 108);
+  canvas.press(from.x, from.y, 1, {});
+  for (int i = 1; i <= 5; ++i)
+    canvas.drag(from.x + (to.x - from.x) * i / 5, from.y + (to.y - from.y) * i / 5, {.toggle = true});
+  canvas.release(to.x, to.y, {});
+  EXPECT_EQ(log.back(), "drop a 298,83");
+}
+
+TEST_F(FixedCanvasTest, TheOverlayDrawsTheGuidesWhileDragging) {
+  canvas.set_guides(true);
+  auto from = at(50, 25), to = at(348, 105);
+  canvas.press(from.x, from.y, 1, {});
+  canvas.drag((from.x + to.x) / 2, (from.y + to.y) / 2, {});
+  EXPECT_TRUE(canvas.active_guides().empty());  // halfway, nothing lines up
+  canvas.drag(to.x, to.y, {});
+  // As wide as b, a lines up with its left edge, centre and right edge at once.
+  ASSERT_EQ(canvas.active_guides().size(), 3u);
+  const dd::canvas::Guide& g = canvas.active_guides()[0];
+  EXPECT_TRUE(g.vertical);
+  EXPECT_EQ(g.at, 300);
+  EXPECT_EQ(g.from, 0);   // b's top
+  EXPECT_EQ(g.to, 130);   // a's bottom, where it is dragged
+  EXPECT_EQ(g.marks.size(), 4u);
+  EXPECT_EQ(canvas.active_guides()[1].at, 350);
+  EXPECT_EQ(canvas.active_guides()[1].marks.size(), 2u);  // a centre: one cross at each middle
+  // Each line with its crosses as one path, in the guides' colour: a line (move, line) and a
+  // cross (two of them) for each mark.
+  auto items = canvas.overlay().items;
+  std::vector<const dd::draw::Item*> guide_items;
+  for (const auto& i : items)
+    if (i.paint.stroke && i.paint.stroke->r > 0.8 && i.paint.stroke->g < 0.2) guide_items.push_back(&i);
+  ASSERT_EQ(guide_items.size(), 3u);
+  EXPECT_EQ(guide_items[0]->path.size(), 2 + 4 * 4u);
+  EXPECT_EQ(guide_items[1]->path.size(), 2 + 4 * 2u);
+  canvas.release(to.x, to.y, {});
+  EXPECT_TRUE(canvas.active_guides().empty());
+}
+
+TEST_F(FixedCanvasTest, TheGuidesShowWhereTheGridPutsTheBox) {
+  canvas.set_guides(true);
+  canvas.set_grid(20);
+  auto from = at(50, 25), to = at(348, 108);  // x by b's left edge, y by the grid (83 → 80)
+  canvas.press(from.x, from.y, 1, {});
+  canvas.drag(to.x, to.y, {});
+  ASSERT_FALSE(canvas.active_guides().empty());
+  const dd::canvas::Guide& g = canvas.active_guides()[0];
+  EXPECT_EQ(g.at, 300);
+  EXPECT_EQ(g.to, 130);  // a's bottom where it lands, not 133
+  EXPECT_NE(std::find(g.marks.begin(), g.marks.end(), dd::Point{300, 80}), g.marks.end());
+  canvas.release(to.x, to.y, {});
+}
+
+TEST_F(FixedCanvasTest, ADropByTheNeighboursIgnoresTheGuides) {
+  log_drops(*this);
+  canvas.set_guides(true);
+  auto from = at(50, 25), to = at(348, 105);
+  canvas.press(from.x, from.y, 1, {});
+  canvas.drag(to.x, to.y, {.snap = true});
+  EXPECT_TRUE(canvas.active_guides().empty());
+  canvas.release(to.x, to.y, {.snap = true});
+  EXPECT_EQ(log.back(), "drop a 298,80 by neighbours");
+}
+
+constexpr const char* kThreeSource = R"(model {
+  a = process "A"
+  b = process "B"
+  c = process "C"
+  shop = system "Shop" {
+    web = container "Web"
+  }
+}
+
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0 size 100, 50
+  pin b at 0, 100 size 100, 50
+  pin c at 400, 300 size 60, 40
+  pin shop at 600, 0 size 200, 200
+  pin shop.web at 620, 40 size 80, 40
+  note "Remember" at 0, 400
+}
+)";
+
+TEST(CanvasGuides, SeveralNodesLineUpByTheBoxAroundThem) {
+  dd::editor::Session session{kThreeSource};
+  Canvas canvas;
+  auto r = session.render("v");
+  ASSERT_TRUE(r);
+  canvas.show(*r);
+  canvas.set_guides(true);
+  std::vector<std::pair<std::vector<std::string>, dd::Point>> moves;
+  canvas.callbacks.moved = [&](const std::vector<std::string>& ids, const dd::Point& offset) {
+    moves.emplace_back(ids, offset);
+  };
+  auto at = [&](double x, double y) { return canvas.to_view(x, y); };
+  auto a = at(50, 25), b = at(50, 125);
+  canvas.press(a.x, a.y, 1, {});
+  canvas.release(a.x, a.y, {});
+  canvas.press(b.x, b.y, 1, {.shift = true});
+  canvas.release(b.x, b.y, {.shift = true});
+  ASSERT_EQ(canvas.selection().elements.size(), 2u);
+  // Together they are 0..100 across; moved 402 right, their left edge is 2 off c's (400).
+  auto to = at(50 + 402, 25 + 3);
+  canvas.press(a.x, a.y, 1, {});
+  for (int i = 1; i <= 5; ++i) canvas.drag(a.x + (to.x - a.x) * i / 5, a.y + (to.y - a.y) * i / 5, {});
+  // Neither of them lines up with the other, which moves along.
+  for (const auto& g : canvas.active_guides()) EXPECT_FALSE(!g.vertical && g.at == 100);
+  canvas.release(to.x, to.y, {});
+  ASSERT_EQ(moves.size(), 1u);
+  EXPECT_EQ(moves[0].second.x, 400);
+}
+
+TEST(CanvasGuides, ANodeDoesNotLineUpWithWhatIsInsideItButDoesWithItsContainer) {
+  dd::editor::Session session{kThreeSource};
+  Canvas canvas;
+  auto r = session.render("v");
+  ASSERT_TRUE(r);
+  canvas.show(*r);
+  canvas.set_guides(true);
+  std::vector<dd::Box> drops;
+  canvas.callbacks.dropped = [&](const std::string&, const dd::Box& b, bool) { drops.push_back(b); };
+  canvas.callbacks.reparented = [&](const std::string&, const std::string&, const dd::Box& b, bool) {
+    drops.push_back(b);
+  };
+  auto at = [&](double x, double y) { return canvas.to_view(x, y); };
+  // shop's left 600, web's left 620: dragged so its left is at 618, shop lines up with nothing
+  // (web moves with it), and stays at 618.
+  auto from = at(700, 10), to = at(718, 160);
+  canvas.press(from.x, from.y, 1, {});
+  for (int i = 1; i <= 5; ++i) canvas.drag(from.x + (to.x - from.x) * i / 5, from.y + (to.y - from.y) * i / 5, {});
+  canvas.release(to.x, to.y, {});
+  ASSERT_EQ(drops.size(), 1u);
+  EXPECT_EQ(std::lround(drops[0].x), 618);
+  // web, dragged so its left is 3 off its container's left (602 → 600), lines up with it.
+  from = at(660, 60);
+  to = at(660 - 18 + 0.5, 60 + 100);
+  canvas.press(from.x, from.y, 1, {});
+  for (int i = 1; i <= 5; ++i) canvas.drag(from.x + (to.x - from.x) * i / 5, from.y + (to.y - from.y) * i / 5, {});
+  canvas.release(to.x, to.y, {});
+  ASSERT_EQ(drops.size(), 2u);
+  EXPECT_EQ(std::lround(drops[1].x), 600);
+}
+
+TEST(CanvasGuides, ANoteLinesUpWithTheNodes) {
+  dd::editor::Session session{kThreeSource};
+  Canvas canvas;
+  auto r = session.render("v");
+  ASSERT_TRUE(r);
+  canvas.show(*r);
+  canvas.set_guides(true);
+  std::vector<dd::Point> moved;
+  canvas.callbacks.decoration_moved = [&](std::size_t, const dd::Point& p) { moved.push_back(p); };
+  const dd::Box* note = canvas.decoration_box(0);
+  ASSERT_TRUE(note);
+  auto from = canvas.decoration_point(0);
+  ASSERT_TRUE(from);
+  // Moved so its left is 3 right of c's left (400).
+  auto to = dd::Point{from->x + (403 - note->x) / canvas.units_per_pixel(), from->y};
+  canvas.press(from->x, from->y, 1, {});
+  for (int i = 1; i <= 5; ++i) canvas.drag(from->x + (to.x - from->x) * i / 5, from->y, {});
+  canvas.release(to.x, to.y, {});
+  ASSERT_EQ(moved.size(), 1u);
+  EXPECT_EQ(moved[0].x, 400);
+}
+
+constexpr const char* kBesideSource = R"(model {
+  a = process "A"
+  b = process "B"
+}
+
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0 size 100, 50
+  pin b at 300, 0 size 100, 50
+  rotate b 90
+  note "Beside" right of a
+}
+)";
+
+TEST(CanvasGuides, ATurnedNodeLinesUpByItsTurnedBox) {
+  dd::editor::Session session{kBesideSource};
+  Canvas canvas;
+  auto r = session.render("v");
+  ASSERT_TRUE(r);
+  canvas.show(*r);
+  canvas.set_guides(true);
+  std::vector<dd::Box> drops;
+  canvas.callbacks.dropped = [&](const std::string&, const dd::Box& b, bool) { drops.push_back(b); };
+  auto at = [&](double x, double y) { return canvas.to_view(x, y); };
+  // b turned a quarter is 50 wide, from 325 to 375: a's left 2 short of it snaps onto it.
+  auto from = at(50, 25), to = at(50 + 327, 25 + 300);
+  canvas.press(from.x, from.y, 1, {});
+  for (int i = 1; i <= 5; ++i) canvas.drag(from.x + (to.x - from.x) * i / 5, from.y + (to.y - from.y) * i / 5, {});
+  canvas.release(to.x, to.y, {});
+  ASSERT_EQ(drops.size(), 1u);
+  EXPECT_EQ(std::lround(drops[0].x), 325);
+}
+
+TEST(CanvasGuides, ANodeDoesNotLineUpWithANotePlacedBesideIt) {
+  dd::editor::Session session{kBesideSource};
+  Canvas canvas;
+  auto r = session.render("v");
+  ASSERT_TRUE(r);
+  canvas.show(*r);
+  canvas.set_guides(true);
+  const dd::Box* note = canvas.decoration_box(0);
+  ASSERT_TRUE(note);
+  const double left = note->x;
+  std::vector<dd::Box> drops;
+  canvas.callbacks.dropped = [&](const std::string&, const dd::Box& b, bool) { drops.push_back(b); };
+  auto at = [&](double x, double y) { return canvas.to_view(x, y); };
+  // The note goes with a, so a's left 2 past where the note is now stays there.
+  auto from = at(50, 25), to = at(50 + left + 2, 25 + 300);
+  canvas.press(from.x, from.y, 1, {});
+  for (int i = 1; i <= 5; ++i) canvas.drag(from.x + (to.x - from.x) * i / 5, from.y + (to.y - from.y) * i / 5, {});
+  EXPECT_TRUE(canvas.active_guides().empty());
+  canvas.release(to.x, to.y, {});
+  ASSERT_EQ(drops.size(), 1u);
+  EXPECT_EQ(std::lround(drops[0].x), std::lround(left + 2));
 }
 
 TEST_F(FixedCanvasTest, TheBackdropHoldsTheBackgroundAndTheGrid) {
@@ -552,7 +904,7 @@ TEST_F(FixedCanvasTest, TheRotateHandleTurnsAndSnapsToFifteenDegrees) {
   // The handle, carried `degrees` clockwise about the centre of `a` (50, 25).
   auto carried = [&](double degrees) {
     auto u = canvas.to_user(h->x, h->y);
-    auto q = dd::rotate_point({u.x, u.y}, {50, 25}, degrees);
+    auto q = u.rotated({50, 25}, degrees);
     return at(q.x, q.y);
   };
   drag(*h, carried(90));
@@ -979,7 +1331,7 @@ struct PortCanvasTest : ::testing::Test {
     };
   }
   /// Drags `end` of `line` to `to`; what it reconnected to, or "" when nothing.
-  std::string drop(const std::string& line, dd::editor::End end, dd::draw::Point to) {
+  std::string drop(const std::string& line, dd::editor::End end, dd::Point to) {
     canvas.set_selection({{}, {line}});
     auto from = canvas.end_point(end);
     EXPECT_TRUE(from);
@@ -991,8 +1343,8 @@ struct PortCanvasTest : ::testing::Test {
     canvas.release(to.x, to.y, {});
     return log.size() > before ? log.back() : "";
   }
-  [[nodiscard]] dd::draw::Point center(const std::string& id) const {
-    return canvas.center_of(id).value_or(dd::draw::Point{});
+  [[nodiscard]] dd::Point center(const std::string& id) const {
+    return canvas.center_of(id).value_or(dd::Point{});
   }
 };
 
@@ -1105,8 +1457,8 @@ struct ReparentTest : ::testing::Test {
     auto c = canvas.center_of(id);
     ASSERT_TRUE(c);
     const double scale = 1 / canvas.units_per_pixel();
-    const dd::draw::Point a = *c;
-    const dd::draw::Point b{c->x + dx * scale, c->y + dy * scale};
+    const dd::Point a = *c;
+    const dd::Point b{c->x + dx * scale, c->y + dy * scale};
     canvas.press(a.x, a.y, 1, {});
     for (int i = 1; i <= 5; ++i) canvas.drag(a.x + (b.x - a.x) * i / 5, a.y + (b.y - a.y) * i / 5, {});
     canvas.release(b.x, b.y, {});
@@ -1139,7 +1491,7 @@ TEST_F(ReparentTest, ATopLevelBoxGoesIntoAContainerAndAContainerNotIntoItself) {
 TEST_F(ReparentTest, OverlayNamesTheContainer) {
   const auto a = *canvas.center_of("shop.web");
   const double scale = 1 / canvas.units_per_pixel();
-  const dd::draw::Point b{a.x + 430 * scale, a.y + 80 * scale};
+  const dd::Point b{a.x + 430 * scale, a.y + 80 * scale};
   canvas.press(a.x, a.y, 1, {});
   canvas.drag(b.x, b.y, {});
   bool named = false;
@@ -1180,15 +1532,9 @@ view v {
 
 }  // namespace
 
-}  // namespace canvas_test
-
-namespace canvas_test {
-
 using dd::canvas::AccessibleItem;
 
 namespace {
-
-dd::draw::Point middle(const dd::Box& b) { return {b.x + b.width / 2, b.y + b.height / 2}; }
 
 const AccessibleItem* find_item(const std::vector<AccessibleItem>& items, AccessibleItem::Kind kind,
                                 const std::string& id = "", std::size_t corner = 0) {
@@ -1210,7 +1556,7 @@ TEST_F(CanvasTest, AccessibleItemsAreTheElementsAndLinesWherePressesTakeThem) {
     EXPECT_FALSE(item->selected);
     EXPECT_GT(item->bounds.width, 0);
     EXPECT_GT(item->bounds.height, 0);
-    const auto c = middle(item->bounds);
+    const auto c = item->bounds.center();
     EXPECT_NEAR(c.x, center(id).x, 1e-9);
     EXPECT_NEAR(c.y, center(id).y, 1e-9);
   }
@@ -1219,10 +1565,10 @@ TEST_F(CanvasTest, AccessibleItemsAreTheElementsAndLinesWherePressesTakeThem) {
   EXPECT_EQ(line->name, "browses");
   const auto at = canvas.label_point("user->shop");
   ASSERT_TRUE(at);
-  EXPECT_NEAR(middle(line->bounds).x, at->x, 1e-9);
-  EXPECT_NEAR(middle(line->bounds).y, at->y, 1e-9);
+  EXPECT_NEAR(line->bounds.center().x, at->x, 1e-9);
+  EXPECT_NEAR(line->bounds.center().y, at->y, 1e-9);
   // A press in the line's middle takes it.
-  click(middle(line->bounds));
+  click(line->bounds.center());
   EXPECT_EQ(log.back(), "select user->shop");
 }
 
@@ -1239,15 +1585,15 @@ TEST_F(CanvasTest, AccessibleItemsShowTheSelectionsHandles) {
   for (std::size_t i = 0; i < corners.size(); ++i) {
     const auto* corner = find_item(items, AccessibleItem::Kind::Corner, "", i);
     ASSERT_TRUE(corner) << i;
-    EXPECT_NEAR(middle(corner->bounds).x, corners[i].x, 1e-9);
-    EXPECT_NEAR(middle(corner->bounds).y, corners[i].y, 1e-9);
+    EXPECT_NEAR(corner->bounds.center().x, corners[i].x, 1e-9);
+    EXPECT_NEAR(corner->bounds.center().y, corners[i].y, 1e-9);
   }
   EXPECT_TRUE(find_item(items, AccessibleItem::Kind::RotateHandle));
   EXPECT_FALSE(find_item(items, AccessibleItem::Kind::SourceEnd));
   // Dragging the connect handle from its middle to another element connects them.
   const auto* handle = find_item(items, AccessibleItem::Kind::ConnectHandle);
   ASSERT_TRUE(handle);
-  const auto from = middle(handle->bounds);
+  const auto from = handle->bounds.center();
   EXPECT_NEAR(from.x, canvas.handle_point()->x, 1e-9);
   drag(from, center("db"));
   EXPECT_EQ(log.back(), "connect shop db");
@@ -1263,7 +1609,7 @@ TEST_F(CanvasTest, AccessibleItemsShowTheSelectionsHandles) {
   const auto* target = find_item(items, AccessibleItem::Kind::TargetEnd);
   ASSERT_TRUE(target);
   ASSERT_TRUE(find_item(items, AccessibleItem::Kind::SourceEnd));
-  EXPECT_NEAR(middle(target->bounds).x, canvas.end_point(dd::editor::End::Target)->x, 1e-9);
+  EXPECT_NEAR(target->bounds.center().x, canvas.end_point(dd::editor::End::Target)->x, 1e-9);
 }
 
 TEST_F(CanvasTest, AccessibleItemsFollowTheZoomAndAreGoneWhenCleared) {
@@ -1335,13 +1681,13 @@ struct GroupCanvasTest : ::testing::Test {
   }
 
   /// A point in the group's box, off everything drawn in it: just inside its bottom-left corner.
-  dd::draw::Point empty_in(const std::string& group) {
+  dd::Point empty_in(const std::string& group) {
     const dd::Box* b = canvas.group_box(group);
     EXPECT_TRUE(b);
     if (!b) return {};
     return canvas.to_view(b->x + 3, b->y + b->height - 3);
   }
-  void click(dd::draw::Point p, Modifiers m = {}) {
+  void click(dd::Point p, Modifiers m = {}) {
     canvas.press(p.x, p.y, 1, m);
     canvas.release(p.x, p.y, m);
   }
@@ -1438,7 +1784,7 @@ TEST_F(GroupCanvasTest, GroupsAreAccessibleItems) {
   EXPECT_TRUE(it->selected);
   // Its middle is the group's press point, which selects it (the box's middle is on a member).
   click({}, {});
-  const dd::draw::Point at{it->bounds.x + it->bounds.width / 2, it->bounds.y + it->bounds.height / 2};
+  const dd::Point at = it->bounds.center();
   EXPECT_NEAR(at.x, canvas.group_point("Backend")->x, 1e-9);
   EXPECT_NEAR(at.y, canvas.group_point("Backend")->y, 1e-9);
   click(at);
@@ -1506,11 +1852,11 @@ struct DecorationCanvasTest : ::testing::Test {
     };
   }
 
-  void click(dd::draw::Point p, Modifiers m = {}) {
+  void click(dd::Point p, Modifiers m = {}) {
     canvas.press(p.x, p.y, 1, m);
     canvas.release(p.x, p.y, m);
   }
-  void drag(dd::draw::Point from, double dx, double dy, Modifiers m = {}) {
+  void drag(dd::Point from, double dx, double dy, Modifiers m = {}) {
     canvas.press(from.x, from.y, 1, m);
     canvas.drag(from.x + dx / 2, from.y + dy / 2, m);
     canvas.drag(from.x + dx, from.y + dy, m);
@@ -1631,7 +1977,7 @@ TEST_F(DecorationCanvasTest, DecorationsAreAccessibleItems) {
     if (item.kind == AccessibleItem::Kind::Decoration) {
       names.push_back(item.id + " " + item.name + (item.selected ? " (selected)" : ""));
       // A press in its middle takes it.
-      const dd::draw::Point mid{item.bounds.x + item.bounds.width / 2, item.bounds.y + item.bounds.height / 2};
+      const dd::Point mid = item.bounds.center();
       EXPECT_EQ(canvas.hit(canvas.to_user(mid.x, mid.y)).decoration, std::stoul(item.id)) << item.id;
     }
   EXPECT_EQ(names, (std::vector<std::string>{"0 Cache for 5 minutes (selected)", "1 Title", "2 PCI", "3 Free",
@@ -1716,7 +2062,7 @@ bool has_curve(const std::vector<dd::draw::Segment>& path) {
 }
 
 // Where `path` starts and ends.
-std::pair<dd::draw::Point, dd::draw::Point> ends_of(const std::vector<dd::draw::Segment>& path) {
+std::pair<dd::Point, dd::Point> ends_of(const std::vector<dd::draw::Segment>& path) {
   const auto& last = path.back();
   return {path.front().p[0], last.op == dd::draw::Segment::Cubic ? last.p[2] : last.p[0]};
 }
@@ -1767,6 +2113,66 @@ TEST(CanvasOverlay, AnUnstrokedLinesHighlightIsItsRoute) {
       EXPECT_NEAR(path[k].p[0].y, points[k].y, 0.01);
     }
   }
+}
+
+}  // namespace canvas_test
+
+namespace canvas_test {
+
+namespace {
+
+constexpr const char* kInterfaces = R"(use "uml@^1" as uml
+
+model {
+  shop = uml:component "Shop"
+  bank = uml:component "Bank"
+  pay = uml:interface "Pay"
+  need = uml:interface "Payment"
+  bank -[uml:provides]-> pay
+  shop -[uml:requires]-> need
+}
+
+view main {
+  include *
+  layout fixed
+  pin shop at 0, 0 size 120, 60
+  pin bank at 400, 0 size 120, 60
+  pin pay at 300, 200
+  pin need at 60, 200
+}
+)";
+
+}  // namespace
+
+TEST(InterfaceJoin, ASocketDraggedOntoABallJoinsIt) {
+  // The uml library's art, as a host gives it: it says which interfaces are drawn as balls.
+  dd::editor::Session session{kInterfaces, [](const dd::Model& m) { return dd::test::builtin_art(m); }};
+  auto r = session.render("main");
+  ASSERT_TRUE(r);
+  EXPECT_EQ(dd::editor::joinable_interfaces(*r), (std::set<std::string, std::less<>>{"need", "pay"}));
+  Canvas canvas;
+  canvas.show(*r);
+  std::vector<std::string> log;
+  canvas.callbacks.dropped = [&](const std::string& id, const dd::Box&, bool) { log.push_back("drop " + id); };
+  canvas.callbacks.reparented = [&](const std::string& id, const std::string&, const dd::Box&, bool) {
+    log.push_back("reparent " + id);
+  };
+  canvas.callbacks.joined = [&](const std::string& dropped, const std::string& onto) {
+    log.push_back("join " + dropped + " onto " + onto);
+  };
+  auto drag = [&](const std::string& from, dd::Point to) {
+    auto a = canvas.center_of(from);
+    ASSERT_TRUE(a);
+    canvas.press(a->x, a->y, 1, {});
+    for (int i = 1; i <= 5; ++i) canvas.drag(a->x + (to.x - a->x) * i / 5, a->y + (to.y - a->y) * i / 5, {});
+    canvas.release(to.x, to.y, {});
+  };
+  auto pay = canvas.center_of("pay");
+  ASSERT_TRUE(pay);
+  drag("need", *pay);
+  // A component is no interface: dragged onto a ball, it is only dropped there.
+  drag("shop", *pay);
+  EXPECT_EQ(log, (std::vector<std::string>{"join need onto pay", "drop shop"}));
 }
 
 }  // namespace canvas_test

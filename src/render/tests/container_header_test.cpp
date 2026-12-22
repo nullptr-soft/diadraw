@@ -75,7 +75,7 @@ TEST(ContainerHeader, ABoundarysNameMovesOffAChildOverIt) {
   const auto name = test::text_box(test::render(m, "v"), "box", 9);
   ASSERT_TRUE(name);
   EXPECT_LT(middle(*name), 26);
-  EXPECT_FALSE(overlaps(*name, Box{5, 5, 200, 100})) << name->x;
+  EXPECT_FALSE(name->overlaps(Box{5, 5, 200, 100})) << name->x;
 }
 
 TEST(ContainerHeader, AnUnnamedContainerHasNothingToMove) {
@@ -150,11 +150,11 @@ view v {
   ASSERT_TRUE(name) << svg;
   const Box* party = g.nodes.find("party");
   ASSERT_TRUE(party);
-  EXPECT_TRUE(within(*name, *party)) << name->x << "," << name->y;
+  EXPECT_TRUE(name->within(*party)) << name->x << "," << name->y;
   for (const char* sub : {"per", "org"}) {
     const Box* b = g.nodes.find(sub);
     ASSERT_TRUE(b) << sub;
-    EXPECT_FALSE(overlaps(*name, *b)) << sub << " " << name->x << "," << name->y;
+    EXPECT_FALSE(name->overlaps(*b)) << sub << " " << name->x << "," << name->y;
   }
 }
 
@@ -420,7 +420,7 @@ view v {
   // The name is in the 160 by 26 tab at the top left.
   const auto name = test::text_box(svg, "plan", 5);
   ASSERT_TRUE(name);
-  EXPECT_TRUE(test::inside(*name, Box{0, 0, 160, 26})) << name->x << "," << name->y;
+  EXPECT_TRUE(name->within(Box{0, 0, 160, 26})) << name->x << "," << name->y;
   // A document's own octagon kind keeps its outline too; a style block's shape draws the
   // boundary, on a library kind's element or a built-in kind's (PlantUML's `folder` imports so).
   const Model own = test::parse_clean(R"(use "c4@^1"

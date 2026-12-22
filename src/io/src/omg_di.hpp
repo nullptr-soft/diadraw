@@ -36,14 +36,10 @@ std::string label_of(std::string_view name);
 /// The first child of `parent` whose local name is `name`: the root element of a document.
 const XmlNode* root_named(const XmlNode& document, std::string_view name);
 
-struct Bounds {
-  double x = 0, y = 0, width = 0, height = 0;
-};
-
 struct DiShape {
   /// The element it draws.
   std::string ref;
-  Bounds bounds;
+  Box bounds;
 };
 
 struct DiEdge {
@@ -51,7 +47,7 @@ struct DiEdge {
   std::string ref;
   /// The shapes or elements it joins, when the format names them (CMMN).
   std::string source, target;
-  std::vector<Point2> points;
+  std::vector<Point> points;
 };
 
 /// One diagram of a file, its shapes and edges in document order.
@@ -62,13 +58,13 @@ struct DiDiagram {
 };
 
 /// The `x`, `y`, `width` and `height` attributes of an element (`<dc:Bounds>`).
-Bounds bounds_in(const XmlNode& bounds);
+Box bounds_in(const XmlNode& bounds);
 /// The `x` and `y` attributes of an element (`<di:waypoint>`).
-Point2 point_in(const XmlNode& point);
+Point point_in(const XmlNode& point);
 /// `<dc:Bounds>` of a DI shape, or nothing.
-std::optional<Bounds> bounds_of(const XmlNode& shape);
+std::optional<Box> bounds_of(const XmlNode& shape);
 /// `<di:waypoint>`s of a DI edge.
-std::vector<Point2> waypoints_of(const XmlNode& edge);
+std::vector<Point> waypoints_of(const XmlNode& edge);
 
 /// Adds a fixed view for each diagram that draws an element the builder has: a `pin … at … size`
 /// for each shape and a `route` for each edge that `line_of` finds a line for whose ends the

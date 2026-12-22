@@ -10,7 +10,7 @@ copy of draw.io's restricted sets, or as icon boxes. This is decisions 1, 2, 3, 
   and more", with no licence of its own. The library's licence is `LicenseRef-Google-Cloud-Icons`,
   which the licence check allows as its one vendor exception, for this library only (its
   name, Google's page as its source and no extra terms; `check_license` in
-  `src/library/src/library.cpp`): a manifest must name the built-in gcp library and Google's
+  `src/library/src/manifest.cpp`): a manifest must name the built-in gcp library and Google's
   page to carry it, and `assets/builtin/gcp/NOTICE` says whose they are. Only the
   2025 icon system ships (19 core product icons, 26 category icons): Google says its legacy console
   icons should not be used from 2026. `tools/gen/gcp_library.mjs` keeps every shape and colour and
