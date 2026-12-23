@@ -23,187 +23,200 @@
 namespace dd::library {
 struct FactProblem;
 struct UnknownReference;
-}  // namespace dd::library
+} // namespace dd::library
 
 namespace dd::dsl {
 
 struct Span {
-  std::uint32_t from = 0;
-  std::uint32_t to = 0;
-  bool operator==(const Span&) const = default;
+    std::uint32_t from = 0;
+    std::uint32_t to = 0;
+    bool operator==(const Span&) const = default;
 };
 
 enum class Severity { Error, Warning };
 
 struct Diagnostic {
-  Span span;
-  Severity severity = Severity::Error;
-  std::string message;
-  /// 1-based line and column of `span.from`; the column counts UTF-16 code units.
-  int line = 1;
-  int column = 1;
+    Span span;
+    Severity severity = Severity::Error;
+    std::string message;
+    /// 1-based line and column of `span.from`; the column counts UTF-16 code units.
+    int line = 1;
+    int column = 1;
 };
 
 /// One `classifier`, `shape`, `tag`, `description`, `style` or `prop` clause of a declaration.
 /// (Relationships ignore `shape` and `description`, with a warning, but their clauses are kept.)
 struct ClauseSource {
-  /// `Multiplicity` is the old `multiplicity "…" "…"` (an error); `SourceEnd` and `TargetEnd` are
-  /// the `source …` and `target …` clauses.
-  enum class Kind {
-    Classifier, Shape, Tag, Description, Style, Prop, Member, Multiplicity, On, In, SourceEnd, TargetEnd, Fact
-  };
-  Kind kind = Kind::Classifier;
-  /// The whole clause, keyword included.
-  Span span;
-  /// The tag (`tag "x"`), the classifier, a compartment's line, the property key (`prop "k" "v"`)
-  /// or the fact's name (`trigger timer`); for the old `multiplicity`, how many values it has;
-  /// empty for the others.
-  std::string key;
-  /// A compartment's line's word, which names its compartment (`attribute`); empty for the others.
-  std::string compartment{};
+    /// `Multiplicity` is the old `multiplicity "…" "…"` (an error); `SourceEnd` and `TargetEnd` are
+    /// the `source …` and `target …` clauses.
+    enum class Kind {
+        Classifier,
+        Shape,
+        Tag,
+        Description,
+        Style,
+        Prop,
+        Member,
+        Multiplicity,
+        On,
+        In,
+        SourceEnd,
+        TargetEnd,
+        Fact
+    };
+    Kind kind = Kind::Classifier;
+    /// The whole clause, keyword included.
+    Span span;
+    /// The tag (`tag "x"`), the classifier, a compartment's line, the property key (`prop "k" "v"`)
+    /// or the fact's name (`trigger timer`); for the old `multiplicity`, how many values it has;
+    /// empty for the others.
+    std::string key;
+    /// A compartment's line's word, which names its compartment (`attribute`); empty for the
+    /// others.
+    std::string compartment { };
 };
 
 struct ElementSource {
-  Span decl;
-  Span name;
-  Span kind;
-  std::optional<Span> label;
-  /// The `{ … }` body, when the declaration has one.
-  std::optional<Span> body;
-  /// The clauses after the label, in source order (complete ones only).
-  std::vector<ClauseSource> clauses;
+    Span decl;
+    Span name;
+    Span kind;
+    std::optional<Span> label;
+    /// The `{ … }` body, when the declaration has one.
+    std::optional<Span> body;
+    /// The clauses after the label, in source order (complete ones only).
+    std::vector<ClauseSource> clauses;
 };
 
 struct RelationshipSource {
-  Span decl;
-  /// The target reference; a new label goes after it.
-  Span target;
-  std::optional<Span> label;
-  /// The explicit id in `name = a -> b`, when there is one.
-  std::optional<Span> id;
-  /// The source reference; a new name goes before it.
-  Span source;
-  /// `->`, `-->` or `<->`.
-  Span arrow;
-  /// The clauses after the label, in source order (complete ones only).
-  std::vector<ClauseSource> clauses;
-  /// The element whose body declares the relationship (its id split at the dots; empty in a
-  /// `model` block): references in the declaration resolve from here outwards.
-  std::vector<std::string> scope;
+    Span decl;
+    /// The target reference; a new label goes after it.
+    Span target;
+    std::optional<Span> label;
+    /// The explicit id in `name = a -> b`, when there is one.
+    std::optional<Span> id;
+    /// The source reference; a new name goes before it.
+    Span source;
+    /// `->`, `-->` or `<->`.
+    Span arrow;
+    /// The clauses after the label, in source order (complete ones only).
+    std::vector<ClauseSource> clauses;
+    /// The element whose body declares the relationship (its id split at the dots; empty in a
+    /// `model` block): references in the declaration resolve from here outwards.
+    std::vector<std::string> scope;
 };
 
 struct GroupSource {
-  Span decl;
-  Span body;
+    Span decl;
+    Span body;
 };
 
 struct SelectorSource {
-  bool include = true;  ///< `include` or `exclude`
-  /// The element id, or `*`.
-  std::string selector;
-  Span span;
-  /// The whole `include …` / `exclude …` statement.
-  Span statement;
+    bool include = true; ///< `include` or `exclude`
+    /// The element id, or `*`.
+    std::string selector;
+    Span span;
+    /// The whole `include …` / `exclude …` statement.
+    Span statement;
 };
 
 struct ScenarioSource {
-  Span decl;
-  /// The scenario's name before `=`.
-  Span name;
-  /// The `{ … }` of steps, when it has one.
-  std::optional<Span> body;
+    Span decl;
+    /// The scenario's name before `=`.
+    Span name;
+    /// The `{ … }` of steps, when it has one.
+    std::optional<Span> body;
 };
 
 /// What names the line of a `route` hint, as written.
 struct RouteSource {
-  /// The quoted id, the name, or `a -> b` whole.
-  Span ref;
-  /// For a route by its ends: the ends (`a -> b`), and the `#2` after them when written. A route
-  /// that reads has no `#n` (UnnamedLineRef); the patcher writes one for a moment, between steps.
-  std::optional<Span> ends;
-  std::optional<Span> number;
-  /// The number written after `#` (1 when none).
-  int written_number = 1;
-  /// Whether the ends are written from the line's target: a two-way line found from its far end.
-  bool reversed = false;
+    /// The quoted id, the name, or `a -> b` whole.
+    Span ref;
+    /// For a route by its ends: the ends (`a -> b`), and the `#2` after them when written. A route
+    /// that reads has no `#n` (UnnamedLineRef); the patcher writes one for a moment, between steps.
+    std::optional<Span> ends;
+    std::optional<Span> number;
+    /// The number written after `#` (1 when none).
+    int written_number = 1;
+    /// Whether the ends are written from the line's target: a two-way line found from its far end.
+    bool reversed = false;
 };
 
 /// A `route` or a `connector` whose ends join more lines than one, so that it names none of them
 /// (an error: such a line needs a name). `line` is the one the ends meant when lines were counted:
 /// the `#n`-th, or the first without a `#`. The patcher names that line and writes its name here.
 struct UnnamedLineRef {
-  /// `a -> b` or `a -> b #2` whole.
-  Span ref;
-  RelationshipId line;
-  /// The scope its view resolves names in (`shop`, `api` in `view v of shop.api`), or empty.
-  std::vector<std::string> scope;
+    /// `a -> b` or `a -> b #2` whole.
+    Span ref;
+    RelationshipId line;
+    /// The scope its view resolves names in (`shop`, `api` in `view v of shop.api`), or empty.
+    std::vector<std::string> scope;
 };
 
 struct ViewSource {
-  Span decl;
-  /// The view's id after `view`.
-  Span name;
-  Span body;
-  std::optional<Span> layout;
-  /// One span per hint, in the order of `view.hints`.
-  std::vector<Span> hints;
-  /// For each `route` hint, by its index in `hints`: what names the relationship, as written.
-  std::map<std::size_t, RouteSource> routes;
-  /// One span per decoration, in the order of `view.decorations`.
-  std::vector<Span> decorations;
-  /// The `{ … }` look of each decoration that has one, braces included, in order. Not aligned
-  /// with `decorations`: a decoration without a look, or one the lowering drops, has no entry.
-  std::vector<Span> decoration_looks;
-  std::vector<SelectorSource> selectors;
-  /// The view's `theme …` statement.
-  std::optional<Span> theme;
-  /// The view's `notation …` statement.
-  std::optional<Span> notation;
+    Span decl;
+    /// The view's id after `view`.
+    Span name;
+    Span body;
+    std::optional<Span> layout;
+    /// One span per hint, in the order of `view.hints`.
+    std::vector<Span> hints;
+    /// For each `route` hint, by its index in `hints`: what names the relationship, as written.
+    std::map<std::size_t, RouteSource> routes;
+    /// One span per decoration, in the order of `view.decorations`.
+    std::vector<Span> decorations;
+    /// The `{ … }` look of each decoration that has one, braces included, in order. Not aligned
+    /// with `decorations`: a decoration without a look, or one the lowering drops, has no entry.
+    std::vector<Span> decoration_looks;
+    std::vector<SelectorSource> selectors;
+    /// The view's `theme …` statement.
+    std::optional<Span> theme;
+    /// The view's `notation …` statement.
+    std::optional<Span> notation;
 };
 
 /// One `key value` line of a `style` block or a theme.
 struct EntrySource {
-  std::string key;
-  /// The whole entry, key and value.
-  Span span;
+    std::string key;
+    /// The whole entry, key and value.
+    Span span;
 };
 
 /// A `style` block, in the order of `model.styles`.
 struct StyleSource {
-  Span decl;
-  /// `container tag "legacy"`, between `style` and the body.
-  Span selector;
-  Span body;
-  /// Its entries in source order (complete ones only).
-  std::vector<EntrySource> entries;
-  /// The kind or id in the selector (`shop.db`), when it has one.
-  std::optional<Span> kind;
+    Span decl;
+    /// `container tag "legacy"`, between `style` and the body.
+    Span selector;
+    Span body;
+    /// Its entries in source order (complete ones only).
+    std::vector<EntrySource> entries;
+    /// The kind or id in the selector (`shop.db`), when it has one.
+    std::optional<Span> kind;
 };
 
 /// A `theme name { … }` declaration, in the order of `model.themes`.
 struct ThemeSource {
-  Span decl;
-  Span name;
-  /// `extends base`, when written.
-  std::optional<Span> base;
-  Span body;
-  /// The theme-wide `key value` entries.
-  std::vector<EntrySource> entries;
-  /// Its `style` rules, in the order of `ThemeDef::rules`.
-  std::vector<StyleSource> rules;
+    Span decl;
+    Span name;
+    /// `extends base`, when written.
+    std::optional<Span> base;
+    Span body;
+    /// The theme-wide `key value` entries.
+    std::vector<EntrySource> entries;
+    /// Its `style` rules, in the order of `ThemeDef::rules`.
+    std::vector<StyleSource> rules;
 };
 
 /// A `kind name = base { … }` declaration, in the order of `model.kinds`.
 struct KindSource {
-  Span decl;
-  Span name;
-  /// The base after `=`, when written.
-  std::optional<Span> base;
-  Span body;
-  /// The name its `shape` gives, when written (the last one, when written twice); for
-  /// `shape "ellipse"`, the text inside the quotes, which is the name: the lowering refuses a
-  /// quoted shape with escapes or anything but a name in it.
-  std::optional<Span> shape;
+    Span decl;
+    Span name;
+    /// The base after `=`, when written.
+    std::optional<Span> base;
+    Span body;
+    /// The name its `shape` gives, when written (the last one, when written twice); for
+    /// `shape "ellipse"`, the text inside the quotes, which is the name: the lowering refuses a
+    /// quoted shape with escapes or anything but a name in it.
+    std::optional<Span> shape;
 };
 
 /// A reference to an element (a port is one too) as the text writes it and the lowering resolved
@@ -211,82 +224,89 @@ struct KindSource {
 /// A view's `of` can name a scenario: the target is then the scenario's id, whose parts before the
 /// last name the elements it is declared in.
 struct ReferenceSource {
-  /// Its parts, one span per dotted part in order (`shop` and `web` in `shop.web`), are
-  /// SourceMap::reference_parts[first, first + count).
-  std::uint32_t first = 0;
-  std::uint32_t count = 0;
-  /// What it names.
-  Endpoint target;
+    /// Its parts, one span per dotted part in order (`shop` and `web` in `shop.web`), are
+    /// SourceMap::reference_parts[first, first + count).
+    std::uint32_t first = 0;
+    std::uint32_t count = 0;
+    /// What it names.
+    Endpoint target;
 
-  /// How many parts the target's whole path has: the element's dotted parts.
-  [[nodiscard]] std::size_t path_length() const {
-    return static_cast<std::size_t>(std::count(target.element.begin(), target.element.end(), '.')) + 1;
-  }
-  /// Where written part `j` sits in the target's whole path: a reference writes the path's tail,
-  /// so part j is path part j + (path_length - count). Callers check count <= path_length().
-  [[nodiscard]] std::size_t path_index(std::size_t j) const { return j + path_length() - count; }
+    /// How many parts the target's whole path has: the element's dotted parts.
+    [[nodiscard]] std::size_t path_length() const
+    {
+        return static_cast<std::size_t>(
+                   std::count(target.element.begin(), target.element.end(), '.'))
+            + 1;
+    }
+    /// Where written part `j` sits in the target's whole path: a reference writes the path's tail,
+    /// so part j is path part j + (path_length - count). Callers check count <= path_length().
+    [[nodiscard]] std::size_t path_index(std::size_t j) const { return j + path_length() - count; }
 };
 
 /// Where each model item came from in the text. Canvas edits use it to patch the source.
 struct SourceMap {
-  /// Body of the first `model { … }` block.
-  std::optional<Span> model;
-  std::map<ElementId, ElementSource, std::less<>> elements;
-  std::map<RelationshipId, RelationshipSource, std::less<>> relationships;
-  std::map<GroupId, GroupSource, std::less<>> groups;
-  std::map<ViewId, ViewSource, std::less<>> views;
-  std::map<ElementId, ScenarioSource, std::less<>> scenarios;
-  /// `use` statements by alias.
-  std::map<std::string, Span, std::less<>> libraries;
-  /// The `theme …` statement that sets `model.theme` (the last one).
-  std::optional<Span> theme;
-  /// Every top-level `use`, `theme`, `kind`, `style`, `model` and `view` statement, in source order: where
-  /// new top-level statements go.
-  std::vector<Span> statements;
-  std::vector<StyleSource> styles;
-  std::vector<ThemeSource> themes;
-  std::vector<KindSource> kinds;
-  /// Every reference that resolved, in the order the lowering resolved them (not source order).
-  std::vector<ReferenceSource> references;
-  /// The parts of every reference, one after another (kept flat: one allocation for them all).
-  std::vector<Span> reference_parts;
-  /// Every route and connector by its ends that more than one line joins, in source order.
-  std::vector<UnnamedLineRef> unnamed_line_refs;
+    /// Body of the first `model { … }` block.
+    std::optional<Span> model;
+    std::map<ElementId, ElementSource, std::less<>> elements;
+    std::map<RelationshipId, RelationshipSource, std::less<>> relationships;
+    std::map<GroupId, GroupSource, std::less<>> groups;
+    std::map<ViewId, ViewSource, std::less<>> views;
+    std::map<ElementId, ScenarioSource, std::less<>> scenarios;
+    /// `use` statements by alias.
+    std::map<std::string, Span, std::less<>> libraries;
+    /// The `theme …` statement that sets `model.theme` (the last one).
+    std::optional<Span> theme;
+    /// Every top-level `use`, `theme`, `kind`, `style`, `model` and `view` statement, in source
+    /// order: where new top-level statements go.
+    std::vector<Span> statements;
+    std::vector<StyleSource> styles;
+    std::vector<ThemeSource> themes;
+    std::vector<KindSource> kinds;
+    /// Every reference that resolved, in the order the lowering resolved them (not source order).
+    std::vector<ReferenceSource> references;
+    /// The parts of every reference, one after another (kept flat: one allocation for them all).
+    std::vector<Span> reference_parts;
+    /// Every route and connector by its ends that more than one line joins, in source order.
+    std::vector<UnnamedLineRef> unnamed_line_refs;
 
-  /// A reference's parts.
-  [[nodiscard]] std::span<const Span> parts(const ReferenceSource& ref) const {
-    return std::span<const Span>(reference_parts).subspan(ref.first, ref.count);
-  }
-  /// The `style` block at `rule` of `model.styles`, or with `in_theme`, of that theme's rules.
-  [[nodiscard]] const StyleSource* style(std::optional<std::size_t> in_theme, std::size_t rule) const {
-    if (in_theme && *in_theme >= themes.size()) return nullptr;
-    const auto& blocks = in_theme ? themes[*in_theme].rules : styles;
-    return rule < blocks.size() ? &blocks[rule] : nullptr;
-  }
+    /// A reference's parts.
+    [[nodiscard]] std::span<const Span> parts(const ReferenceSource& ref) const
+    {
+        return std::span<const Span>(reference_parts).subspan(ref.first, ref.count);
+    }
+    /// The `style` block at `rule` of `model.styles`, or with `in_theme`, of that theme's rules.
+    [[nodiscard]] const StyleSource* style(
+        std::optional<std::size_t> in_theme, std::size_t rule) const
+    {
+        if (in_theme && *in_theme >= themes.size()) {
+            return nullptr;
+        }
+        const auto& blocks = in_theme ? themes[*in_theme].rules : styles;
+        return rule < blocks.size() ? &blocks[rule] : nullptr;
+    }
 };
 
 /// What lowering knows besides the source.
 struct ParseOptions {
-  /// The manifests of libraries the document uses that are not built in, by alias. Lowering
-  /// resolves and checks the facts of their kinds as it does the built-in libraries' (a host that
-  /// passes them here need not report library::fact_problems for them).
-  std::function<const Json*(std::string_view alias)> libraries;
-  /// What their kinds are built on, for the facts a kind inherits.
-  KindBaseResolver kind_bases;
+    /// The manifests of libraries the document uses that are not built in, by alias. Lowering
+    /// resolves and checks the facts of their kinds as it does the built-in libraries' (a host that
+    /// passes them here need not report library::fact_problems for them).
+    std::function<const Json*(std::string_view alias)> libraries;
+    /// What their kinds are built on, for the facts a kind inherits.
+    KindBaseResolver kind_bases;
 };
 
 struct ParseResult {
-  Model model;
-  /// Sorted by position.
-  std::vector<Diagnostic> diagnostics;
-  SourceMap source_map;
-  /// The operations that build `model` from an empty model, in order.
-  std::vector<Operation> operations;
-  Tree tree;
-  /// What it was parsed with: dsl::update_source parses its patches the same way.
-  ParseOptions options;
+    Model model;
+    /// Sorted by position.
+    std::vector<Diagnostic> diagnostics;
+    SourceMap source_map;
+    /// The operations that build `model` from an empty model, in order.
+    std::vector<Operation> operations;
+    Tree tree;
+    /// What it was parsed with: dsl::update_source parses its patches the same way.
+    ParseOptions options;
 };
-
 
 /// Parses DiaDraw source into a model. Never fails: problems become diagnostics.
 ParseResult parse(std::string_view source);
@@ -294,7 +314,8 @@ ParseResult parse(std::string_view source, const ParseOptions& options);
 
 /// What a host parses with for the libraries a text uses: given its `use` lines as lowering reads
 /// them (never empty), the options for those libraries, or nullopt when lowering knows them all.
-using OptionsForUses = std::function<std::optional<ParseOptions>(const std::vector<LibraryUse>& uses)>;
+using OptionsForUses
+    = std::function<std::optional<ParseOptions>(const std::vector<LibraryUse>& uses)>;
 /// Parses with the options `options_for` gives for the text's `use` lines, asked once they are
 /// read: one parse however the libraries turn out.
 ParseResult parse(std::string_view source, const OptionsForUses& options_for);
@@ -302,8 +323,8 @@ ParseResult parse(std::string_view source, const OptionsForUses& options_for);
 /// Where the fact at index `fact` of an element's (or with `relationship`, a relationship's)
 /// `facts` is written: the clause of its value at index `value`, or its first clause. For
 /// placing a library::FactProblem.
-std::optional<Span> fact_clause_span(const ParseResult& parsed, std::string_view owner, bool relationship,
-                                     std::size_t fact, std::optional<std::size_t> value = std::nullopt);
+std::optional<Span> fact_clause_span(const ParseResult& parsed, std::string_view owner,
+    bool relationship, std::size_t fact, std::optional<std::size_t> value = std::nullopt);
 /// Where a library::UnknownReference is written: a style block's selector (or its `shape` entry),
 /// a relationship's arrow, a `kind` declaration's base or shape, or an element's kind or `shape`
 /// clause. Nullopt when the source map has no such place.
@@ -320,9 +341,8 @@ std::optional<Span> reference_span(const ParseResult& parsed, const library::Unk
 /// it is a declaration missing its `=`, an error (missing_equals_message). Lowering checks the
 /// kinds whose facts it knows, hosts those of libraries on disk. `in_use` is the model's
 /// kinds_in_use, for a caller with many problems.
-std::pair<Severity, std::string> fact_problem_message(std::string_view source, const Model& model, Span at,
-                                                      const library::FactProblem& problem,
-                                                      const NameSet* in_use = nullptr);
+std::pair<Severity, std::string> fact_problem_message(std::string_view source, const Model& model,
+    Span at, const library::FactProblem& problem, const NameSet* in_use = nullptr);
 
 /// Sets each diagnostic's `line` and `column` from its span's start in `source`, as lowering
 /// does: 1-based, the column in UTF-16 code units.
@@ -359,4 +379,4 @@ std::string print_style_entries(const Style& style);
 /// The id a relationship gets from its endpoints; `index` disambiguates parallel edges.
 std::string relationship_id(const Endpoint& source, const Endpoint& target, int index = 1);
 
-}  // namespace dd::dsl
+} // namespace dd::dsl

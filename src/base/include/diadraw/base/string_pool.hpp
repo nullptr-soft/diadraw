@@ -17,14 +17,14 @@ inline constexpr std::uint32_t kStringPoolChunk = 32768;
 /// A string of the pool `Chunks`, an array of literals of kStringPoolChunk bytes at most, by its
 /// offset (kStringPoolChunk for each chunk before its own, then the offset within that chunk) and
 /// size.
-template <const auto& Chunks>
-struct PoolStr {
-  std::uint32_t offset : 24;
-  std::uint32_t size : 8;
-  [[nodiscard]] constexpr std::string_view view() const {
-    return {Chunks[offset / kStringPoolChunk] + offset % kStringPoolChunk, size};
-  }
-  [[nodiscard]] constexpr bool empty() const { return size == 0; }
+template <const auto& Chunks> struct PoolStr {
+    std::uint32_t offset : 24;
+    std::uint32_t size : 8;
+    [[nodiscard]] constexpr std::string_view view() const
+    {
+        return { Chunks[offset / kStringPoolChunk] + offset % kStringPoolChunk, size };
+    }
+    [[nodiscard]] constexpr bool empty() const { return size == 0; }
 };
 
-}  // namespace dd
+} // namespace dd

@@ -26,4 +26,4 @@ namespace dd::host {
 /// Whether a file name ends with `suffix` (lower case, such as `.svg`), ignoring ASCII case.
 [[nodiscard]] bool ends_with_ci(std::string_view name, std::string_view suffix);
 
-}  // namespace dd::host
+} // namespace dd::host

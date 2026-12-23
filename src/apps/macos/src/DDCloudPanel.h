@@ -33,5 +33,7 @@ void DDPostToMain(std::function<void()> fn);
 @interface DDCloudPanel : NSWindowController
 - (instancetype)initWithDelegate:(id<DDCloudPanelDelegate>)delegate;
 /// Shows the panel as a sheet on `window`, on `provider`, with `message` above the list.
-- (void)showOn:(NSWindow*)window provider:(dd::host::cloud::Provider)provider message:(NSString*)message;
+- (void)showOn:(NSWindow*)window
+      provider:(dd::host::cloud::Provider)provider
+       message:(NSString*)message;
 @end

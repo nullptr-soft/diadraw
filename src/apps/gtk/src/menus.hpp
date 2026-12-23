@@ -18,8 +18,8 @@ namespace dd::gtk {
 /// One of File › Export's formats: the menu's label and the extension that `win.export-<ext>`
 /// writes.
 struct ExportFormat {
-  std::string_view label;
-  std::string_view ext;
+    std::string_view label;
+    std::string_view ext;
 };
 
 /// File › Export's formats, in menu order; the window adds an action for each.
@@ -38,6 +38,7 @@ void set_shortcuts(Gtk::Application& app);
 /// What the table asks of the GTK app that it does not have: a command whose action is in neither
 /// `app` nor `window`, a submenu or list it has no entries for or whose entries run a missing
 /// action, or an empty view menu. Empty when everything is there.
-[[nodiscard]] std::vector<std::string> missing_commands(const Gio::ActionMap& app, const Gio::ActionMap& window);
+[[nodiscard]] std::vector<std::string> missing_commands(
+    const Gio::ActionMap& app, const Gio::ActionMap& window);
 
-}  // namespace dd::gtk
+} // namespace dd::gtk

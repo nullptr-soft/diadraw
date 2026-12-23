@@ -27,25 +27,25 @@ inline constexpr int kMaxMaxWidth = 1000;
 /// and a relationship's ends (`source …`, `target …`) go on lines of their own whenever Wrap is
 /// not Never, as print() writes them.
 enum class Wrap : std::uint8_t {
-  Never,   ///< line breaks stay where they are written (the default)
-  /// A statement with a line longer than `max_width` gets one property per line; a shorter one
-  /// has them on its head's line.
-  Long,
-  /// A statement with two or more properties that can join its head gets one property per line;
-  /// one with a single such property keeps it on its head's line.
-  Always,
+    Never, ///< line breaks stay where they are written (the default)
+    /// A statement with a line longer than `max_width` gets one property per line; a shorter one
+    /// has them on its head's line.
+    Long,
+    /// A statement with two or more properties that can join its head gets one property per line;
+    /// one with a single such property keeps it on its head's line.
+    Always,
 };
 
 struct FormatOptions {
-  /// Spaces per level of indentation, from kMinIndentSize to kMaxIndentSize; others are clamped.
-  int indent_size = kDefaultIndentSize;
-  Wrap wrap = Wrap::Never;
-  /// Characters per line for Wrap::Long, from kMinMaxWidth to kMaxMaxWidth; others are clamped.
-  int max_width = kDefaultMaxWidth;
-  /// Puts the statements of each model block and element body in groups: element declarations
-  /// (with `group` blocks) first, then relationships, then scenarios, one blank line
-  /// between two groups; within a group they stay in the order written.
-  bool group = false;
+    /// Spaces per level of indentation, from kMinIndentSize to kMaxIndentSize; others are clamped.
+    int indent_size = kDefaultIndentSize;
+    Wrap wrap = Wrap::Never;
+    /// Characters per line for Wrap::Long, from kMinMaxWidth to kMaxMaxWidth; others are clamped.
+    int max_width = kDefaultMaxWidth;
+    /// Puts the statements of each model block and element body in groups: element declarations
+    /// (with `group` blocks) first, then relationships, then scenarios, one blank line
+    /// between two groups; within a group they stay in the order written.
+    bool group = false;
 };
 
 /// Formats DiaDraw source:
@@ -66,8 +66,8 @@ struct FormatOptions {
 /// between two groups. A statement moves with the comments between it and the statement before
 /// it (or the `{`) and the comments after it on its last line; comments after a body's last
 /// statement stay at its end. A body is left as it is when it holds text that does not parse, or
-/// a statement or a `}` that does not start a line, and when a line or a scenario would move past an
-/// element whose body holds lines or scenarios (the model lists lines in the order the text
+/// a statement or a `}` that does not start a line, and when a line or a scenario would move past
+/// an element whose body holds lines or scenarios (the model lists lines in the order the text
 /// writes them). The tokens stay the same, in another order, and the model they lower to does not
 /// change.
 ///
@@ -92,6 +92,7 @@ struct FormatOptions {
 /// an unclosed string can gain or keep a `\r` before its line break.
 /// A byte order mark at the start is kept. Not to be confused with the C ABI's
 /// dd_format_source and `diadraw format`, which reprint the model with print().
-[[nodiscard]] std::string format_source(std::string_view source, const FormatOptions& options = {});
+[[nodiscard]] std::string format_source(
+    std::string_view source, const FormatOptions& options = { });
 
-}  // namespace dd::dsl
+} // namespace dd::dsl

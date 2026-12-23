@@ -25,4 +25,4 @@ namespace dd::gtk {
 /// it asks for when it needs them).
 void set_canvas_items(GtkWidget* area, const std::vector<dd::canvas::AccessibleItem>& items);
 
-}  // namespace dd::gtk
+} // namespace dd::gtk

@@ -6,4 +6,4 @@ namespace dd::exporting {
 
 std::unique_ptr<PdfWriter> make_pdf_writer() { return nullptr; }
 
-}  // namespace dd::exporting
+} // namespace dd::exporting

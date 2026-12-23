@@ -57,8 +57,10 @@ function run(cmd, argv, options = {}) {
   return r;
 }
 
+// Paths unquoted (core.quotePath), and diffs without colour (color.diff, which overrides color.ui)
+// or an external diff tool (--no-ext-diff below), whatever the user's git configuration says.
 function git(...argv) {
-  const r = run('git', argv);
+  const r = run('git', ['-c', 'core.quotePath=false', '-c', 'color.diff=false', ...argv]);
   if (r.status !== 0) {
     process.stderr.write(r.stderr);
     process.exit(2);
@@ -103,6 +105,9 @@ if (version !== pinned) {
 
 /** [path, ["first:last", ...] or null for the whole file] */
 let jobs = [];
+for (const file of only) {
+  if (!formatted(file)) console.warn(`${file}: not a C++ source, or in .clang-format-ignore`);
+}
 if (all) {
   const files = only.length ? only : lines(git('ls-files', '--', ...patterns));
   jobs = files.filter(formatted).map((f) => [f, null]);
@@ -118,6 +123,10 @@ if (all) {
       .map((l) => l.split('\t'))
       .map(([, from, to]) => [to, from]),
   );
+  for (const file of only) {
+    if (formatted(file) && !changed.has(file))
+      console.warn(`${file}: no lines changed since ${base}`);
+  }
   for (const file of changed) {
     if (!existsSync(file) || !formatted(file)) continue;
     if (only.length && !only.includes(file)) continue;
@@ -129,8 +138,8 @@ if (all) {
       continue;
     }
     const diff = old
-      ? git('diff', '-U0', '-M', mergeBase, '--', old, file)
-      : git('diff', '-U0', mergeBase, '--', file);
+      ? git('diff', '--no-color', '--no-ext-diff', '-U0', '-M', mergeBase, '--', old, file)
+      : git('diff', '--no-color', '--no-ext-diff', '-U0', mergeBase, '--', file);
     const ranges = [];
     for (const m of diff.matchAll(/^@@ [^+]*\+(\d+)(?:,(\d+))? @@/gm)) {
       const start = Number(m[1]);
@@ -151,23 +160,18 @@ for (const [file, ranges] of jobs)
 const unformatted = new Set();
 let errors = 0;
 for (const [files, lineArgs] of batches) {
-  const argv = [
-    '--style=file',
-    ...lineArgs,
-    ...(check ? ['--dry-run', '--Werror'] : ['-i']),
-    ...files,
-  ];
+  const argv = ['--style=file', ...lineArgs, ...(check ? ['--dry-run'] : ['-i']), ...files];
   const r = run(clangFormat, argv);
-  if (r.status === 0) continue;
-  const reported = [
-    ...r.stderr.matchAll(/^(.+?):\d+:\d+: (?:error|warning): code should be clang-formatted/gm),
-  ];
-  if (check && reported.length)
-    for (const [, file] of reported) unformatted.add(file.replaceAll('\\', '/'));
-  else {
+  // Without --Werror, a dry run exits with 0 unless clang-format itself fails; the unformatted
+  // files are the ones its warnings name.
+  if (r.status !== 0) {
     process.stderr.write(r.stderr);
     errors++;
   }
+  const violation = /^(.+?):\d+:\d+: warning: code should be clang-formatted/gm;
+  if (check)
+    for (const [, file] of r.stderr.matchAll(violation))
+      unformatted.add(file.replaceAll('\\', '/'));
 }
 const failed = unformatted.size;
 for (const file of [...unformatted].sort()) console.error(`not formatted: ${file}`);

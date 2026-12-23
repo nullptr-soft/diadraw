@@ -1,4 +1,5 @@
-// Paints a core display list with Cairo, text with Pango (the bundled Inter, else the system's fonts).
+// Paints a core display list with Cairo, text with Pango (the bundled Inter, else the system's
+// fonts).
 
 #pragma once
 
@@ -16,4 +17,4 @@ void load_bundled_font();
 /// Draws `list` into `cr`, whose user space is y-down with the list's page at the origin.
 void paint(cairo_t* cr, const dd::draw::DisplayList& list);
 
-}  // namespace dd::gtk
+} // namespace dd::gtk

@@ -27,36 +27,36 @@ using Vertex = drawio_cloud::Vertex;
 
 /// What a vertex stands for.
 struct Meaning {
-  /// A gcp kind without its alias (`cloudsql`, `product`, `region`), or with `library` false a
-  /// built-in kind (`group`).
-  std::string kind;
-  bool library = true;
-  std::optional<std::string> category;  // gcp:product's `category` fact
-  /// The element's name, when the label says more than it (a card's first line) or only the
-  /// product (an empty name: the kind draws the product); none keeps the label as the name.
-  std::optional<std::string> name;
-  std::optional<std::string> classifier;   // gcp:product's: the product the label names
-  std::optional<std::string> description;  // a card's lines between its name and its product
-  std::optional<std::string> tag;          // a zone's: `on-premises`, `optional`, `account`, `firewall`
-  /// A product: the kind draws Google's icon, so draw.io's look of the card or icon is dropped.
-  bool product = false;
-  /// A zone: it holds the boxes drawn inside it.
-  bool zone = false;
+    /// A gcp kind without its alias (`cloudsql`, `product`, `region`), or with `library` false a
+    /// built-in kind (`group`).
+    std::string kind;
+    bool library = true;
+    std::optional<std::string> category; // gcp:product's `category` fact
+    /// The element's name, when the label says more than it (a card's first line) or only the
+    /// product (an empty name: the kind draws the product); none keeps the label as the name.
+    std::optional<std::string> name;
+    std::optional<std::string> classifier; // gcp:product's: the product the label names
+    std::optional<std::string> description; // a card's lines between its name and its product
+    std::optional<std::string> tag; // a zone's: `on-premises`, `optional`, `account`, `firewall`
+    /// A product: the kind draws Google's icon, so draw.io's look of the card or icon is dropped.
+    bool product = false;
+    /// A zone: it holds the boxes drawn inside it.
+    bool zone = false;
 };
 
 /// What a page's vertices mean in Google Cloud. Empty on a page that draws no shape of draw.io's
 /// Google Cloud palettes (`google`).
 struct Page {
-  std::map<std::string, Meaning, std::less<>> meanings;  // by cell id
-  /// Cells read into the cell they are drawn on (a card's icon, the Google Cloud logo on its
-  /// zone), by cell id, with that cell's id: they are no element of their own.
-  std::map<std::string, std::string, std::less<>> absorbed;
-  /// For a cell drawn inside a zone that is not its draw.io parent (a sibling of it), that zone's
-  /// cell id: the smallest that holds it whole.
-  std::map<std::string, std::string, std::less<>> holder;
-  /// Whether the page draws a shape of draw.io's Google Cloud palettes (an icon, a pictogram, the
-  /// Google Cloud logo): only then are its pictures, zones and path colours read.
-  bool google = false;
+    std::map<std::string, Meaning, std::less<>> meanings; // by cell id
+    /// Cells read into the cell they are drawn on (a card's icon, the Google Cloud logo on its
+    /// zone), by cell id, with that cell's id: they are no element of their own.
+    std::map<std::string, std::string, std::less<>> absorbed;
+    /// For a cell drawn inside a zone that is not its draw.io parent (a sibling of it), that zone's
+    /// cell id: the smallest that holds it whole.
+    std::map<std::string, std::string, std::less<>> holder;
+    /// Whether the page draws a shape of draw.io's Google Cloud palettes (an icon, a pictogram, the
+    /// Google Cloud logo): only then are its pictures, zones and path colours read.
+    bool google = false;
 };
 
 /// Reads a page; only a page that draws a shape of draw.io's Google Cloud palettes (`google`).
@@ -83,14 +83,13 @@ void apply(ElementInit& init, const Meaning& meaning, std::string_view alias);
 /// for a boundary kind. `kind` is without its alias (`cloudsql`). None for a kind of another
 /// library, or no kind of gcp.
 struct Cell {
-  std::string style;
-  std::string label;
-  /// The Google Cloud logo's style, for draw.io's Google Cloud zone (gcp:cloud); empty for none.
-  std::string logo;
+    std::string style;
+    std::string label;
+    /// The Google Cloud logo's style, for draw.io's Google Cloud zone (gcp:cloud); empty for none.
+    std::string logo;
 };
 [[nodiscard]] std::optional<Cell> vertex_cell(std::string_view kind, const std::string& name,
-                                              std::span<const std::string> classifiers,
-                                              const std::optional<std::string>& description, const Facts& facts,
-                                              bool container);
+    std::span<const std::string> classifiers, const std::optional<std::string>& description,
+    const Facts& facts, bool container);
 
-}  // namespace dd::io::drawio_gcp
+} // namespace dd::io::drawio_gcp

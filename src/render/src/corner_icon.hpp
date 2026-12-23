@@ -18,4 +18,4 @@ inline constexpr double kCornerIconSize = 24;
 /// has no body or no view box.
 [[nodiscard]] std::string corner_icon(const ShapeArt& art, Point at);
 
-}  // namespace dd
+} // namespace dd

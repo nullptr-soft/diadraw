@@ -47,4 +47,4 @@ Result<Scenario> scenario_from_json(const Json& j);
 Result<Model> model_from_json(const Json& j);
 Result<Operation> operation_from_json(const Json& j);
 
-}  // namespace dd
+} // namespace dd

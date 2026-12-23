@@ -20,29 +20,30 @@
 #include "diadraw/model/views.hpp"
 #include "diadraw/render/display_list.hpp"
 #include "diadraw/render/svg.hpp"
-#include "host/diagram.hpp"
 #include "helpers.hpp"
+#include "host/diagram.hpp"
 #include "io_test_helpers.hpp"
 
 namespace drawio_import_test {
 
 using namespace dd;
 using namespace dd::io;
-using test::io_helpers::deflate_raw;
+using test::io_helpers::cell;
 using test::io_helpers::deflate_bomb;
+using test::io_helpers::deflate_raw;
 using test::io_helpers::drawio_page;
 using test::io_helpers::vertex;
-using test::io_helpers::cell;
 
 namespace {
 
-/// The import budget of the tests that need not use the real one: 1 MiB, so they run on KB.
-constexpr std::size_t kSmallBudget = std::size_t{1} << 20;
+    /// The import budget of the tests that need not use the real one: 1 MiB, so they run on KB.
+    constexpr std::size_t kSmallBudget = std::size_t { 1 } << 20;
 
-}  // namespace
+} // namespace
 
-TEST(Drawio, ImportsAPlainFileWithGeometry) {
-  const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+TEST(Drawio, ImportsAPlainFileWithGeometry)
+{
+    const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
     <mxCell id="a" value="Start" style="ellipse;fillColor=#dae8fc;" vertex="1" parent="1">
       <mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell>
@@ -51,26 +52,27 @@ TEST(Drawio, ImportsAPlainFileWithGeometry) {
     <mxCell id="e" value="go" style="endArrow=open;dashed=1;" edge="1" parent="1" source="a" target="b">
       <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="150" y="40"/></Array></mxGeometry></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
-  ImportResult r = import_drawio(xml);
-  EXPECT_TRUE(r.report.dropped.empty());
-  ASSERT_EQ(r.model.elements.size(), 2u);
-  const Element& b = *r.model.elements.find("Check");
-  EXPECT_EQ(b.kind, "decision");
-  EXPECT_EQ(b.shape, std::optional<std::string>("rhombus"));
-  ASSERT_EQ(r.model.relationships.size(), 1u);
-  const Relationship& e = *r.model.relationships.begin();
-  EXPECT_EQ(e.label, std::optional<std::string>("go"));
-  ASSERT_TRUE(e.style && e.style->find("dashed"));
-  EXPECT_EQ(*e.style->find("dashed"), "1");
-  const View& v = *r.model.views.find("Main");
-  EXPECT_EQ(v.layout.algorithm, "fixed");
-  ASSERT_EQ(v.hints.size(), 3u);
-  EXPECT_EQ(std::get<PinAtHint>(v.hints[0]).x, 10);
-  EXPECT_EQ(std::get<RouteHint>(v.hints[2]).points, (std::vector<Point>{{150, 40}}));
+    ImportResult r = import_drawio(xml);
+    EXPECT_TRUE(r.report.dropped.empty());
+    ASSERT_EQ(r.model.elements.size(), 2u);
+    const Element& b = *r.model.elements.find("Check");
+    EXPECT_EQ(b.kind, "decision");
+    EXPECT_EQ(b.shape, std::optional<std::string>("rhombus"));
+    ASSERT_EQ(r.model.relationships.size(), 1u);
+    const Relationship& e = *r.model.relationships.begin();
+    EXPECT_EQ(e.label, std::optional<std::string>("go"));
+    ASSERT_TRUE(e.style && e.style->find("dashed"));
+    EXPECT_EQ(*e.style->find("dashed"), "1");
+    const View& v = *r.model.views.find("Main");
+    EXPECT_EQ(v.layout.algorithm, "fixed");
+    ASSERT_EQ(v.hints.size(), 3u);
+    EXPECT_EQ(std::get<PinAtHint>(v.hints[0]).x, 10);
+    EXPECT_EQ(std::get<RouteHint>(v.hints[2]).points, (std::vector<Point> { { 150, 40 } }));
 }
 
-TEST(Drawio, LeavesOutItsPropertiesButTheIdWhenAsked) {
-  const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+TEST(Drawio, LeavesOutItsPropertiesButTheIdWhenAsked)
+{
+    const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
     <mxCell id="a" value="Start" style="ellipse;fillColor=#dae8fc;" vertex="1" parent="1">
       <mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell>
@@ -79,277 +81,342 @@ TEST(Drawio, LeavesOutItsPropertiesButTheIdWhenAsked) {
     <mxCell id="e" value="go" style="endArrow=open;dashed=1;" edge="1" parent="1" source="a" target="b">
       <mxGeometry relative="1" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
-  const ImportResult kept = import_drawio(xml);
-  DrawioOptions options;
-  options.keep_properties = false;
-  const ImportResult dropped = import_drawio(xml, options);
-  const Element& check = *dropped.model.elements.find("Check");
-  EXPECT_TRUE(kept.model.elements.find("Check")->properties.find("drawio.label"));
-  EXPECT_EQ(check.properties, (Properties{{"drawio.id", "b"}, {"owner", "ops"}}));  // its own data stays
-  EXPECT_EQ(dropped.model.elements.find("Start")->properties, (Properties{{"drawio.id", "a"}}));
-  EXPECT_EQ(dropped.model.relationships.begin()->properties, (Properties{{"drawio.id", "e"}}));
-  // Nothing else changes: the look is draw.io's still, and the views draw the same.
-  Model stripped = kept.model;
-  drop_drawio_properties(stripped);
-  EXPECT_EQ(stripped, dropped.model);
-  const std::string text = dsl::print(dropped.model);
-  EXPECT_EQ(text.find("drawio.style"), std::string::npos) << text;
-  auto back = dsl::parse(text);
-  EXPECT_TRUE(back.diagnostics.empty()) << text;
-  const LibraryArt art = test::builtin_art(kept.model);
-  auto before = host::render_view(kept.model, "Main", art);
-  auto after = host::render_view(back.model, "Main", art);
-  ASSERT_TRUE(before && after);
-  EXPECT_EQ(before->svg, after->svg);
+    const ImportResult kept = import_drawio(xml);
+    DrawioOptions options;
+    options.keep_properties = false;
+    const ImportResult dropped = import_drawio(xml, options);
+    const Element& check = *dropped.model.elements.find("Check");
+    EXPECT_TRUE(kept.model.elements.find("Check")->properties.find("drawio.label"));
+    EXPECT_EQ(check.properties,
+        (Properties { { "drawio.id", "b" }, { "owner", "ops" } })); // its own data stays
+    EXPECT_EQ(
+        dropped.model.elements.find("Start")->properties, (Properties { { "drawio.id", "a" } }));
+    EXPECT_EQ(
+        dropped.model.relationships.begin()->properties, (Properties { { "drawio.id", "e" } }));
+    // Nothing else changes: the look is draw.io's still, and the views draw the same.
+    Model stripped = kept.model;
+    drop_drawio_properties(stripped);
+    EXPECT_EQ(stripped, dropped.model);
+    const std::string text = dsl::print(dropped.model);
+    EXPECT_EQ(text.find("drawio.style"), std::string::npos) << text;
+    auto back = dsl::parse(text);
+    EXPECT_TRUE(back.diagnostics.empty()) << text;
+    const LibraryArt art = test::builtin_art(kept.model);
+    auto before = host::render_view(kept.model, "Main", art);
+    auto after = host::render_view(back.model, "Main", art);
+    ASSERT_TRUE(before && after);
+    EXPECT_EQ(before->svg, after->svg);
 }
 
-TEST(Drawio, ImportsWriteTheirStyleBlocksLast) {
-  const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+TEST(Drawio, ImportsWriteTheirStyleBlocksLast)
+{
+    const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
     <mxCell id="a" value="Start" style="ellipse;fillColor=#dae8fc;" vertex="1" parent="1">
       <mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
-  const ImportResult imported = import_drawio(xml);
-  const Model& m = imported.model;
-  ASSERT_FALSE(m.styles.empty());
-  const std::string last = host::print_imported(m);
-  EXPECT_TRUE(last.starts_with("model {")) << last;
-  EXPECT_LT(last.find("view Main"), last.find("style tag")) << last;
-  EXPECT_TRUE(last.ends_with("}\n")) << last;
-  EXPECT_FALSE(last.ends_with("\n\n")) << last;
-  // The same document in another order.
-  auto first = dsl::parse(dsl::print(m));
-  auto again = dsl::parse(last);
-  EXPECT_TRUE(again.diagnostics.empty()) << last;
-  EXPECT_EQ(first.model, again.model);
-  // Nothing to put last: the text is the canonical one.
-  Model plain = m;
-  plain.styles.clear();
-  EXPECT_EQ(host::print_imported(plain), dsl::print(plain));
+    const ImportResult imported = import_drawio(xml);
+    const Model& m = imported.model;
+    ASSERT_FALSE(m.styles.empty());
+    const std::string last = host::print_imported(m);
+    EXPECT_TRUE(last.starts_with("model {")) << last;
+    EXPECT_LT(last.find("view Main"), last.find("style tag")) << last;
+    EXPECT_TRUE(last.ends_with("}\n")) << last;
+    EXPECT_FALSE(last.ends_with("\n\n")) << last;
+    // The same document in another order.
+    auto first = dsl::parse(dsl::print(m));
+    auto again = dsl::parse(last);
+    EXPECT_TRUE(again.diagnostics.empty()) << last;
+    EXPECT_EQ(first.model, again.model);
+    // Nothing to put last: the text is the canonical one.
+    Model plain = m;
+    plain.styles.clear();
+    EXPECT_EQ(host::print_imported(plain), dsl::print(plain));
 }
 
 namespace {
 
-const char* const kOnePage =
-    R"(<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>)"
-    R"(<mxCell id="a" value="Start" vertex="1" parent="1"><mxGeometry x="10" y="20" width="80" height="40" as="geometry"/>)"
-    R"(</mxCell></root></mxGraphModel>)";
+    const char* const kOnePage
+        = R"(<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>)"
+          R"(<mxCell id="a" value="Start" vertex="1" parent="1"><mxGeometry x="10" y="20" width="80" height="40" as="geometry"/>)"
+          R"(</mxCell></root></mxGraphModel>)";
 
-/// A `<diagram>` whose page is compressed as draw.io does it (base64 of raw deflate).
-std::string compressed_page(const std::string& name, std::string_view xml) {
-  return "<diagram name=\"" + name + "\">" + base64_encode(deflate_raw(xml)) + "</diagram>";
+    /// A `<diagram>` whose page is compressed as draw.io does it (base64 of raw deflate).
+    std::string compressed_page(const std::string& name, std::string_view xml)
+    {
+        return "<diagram name=\"" + name + "\">" + base64_encode(deflate_raw(xml)) + "</diagram>";
+    }
+
+    /// A page of `size` bytes: a model padded with a comment, which deflate shrinks a thousandfold.
+    std::string padded_page(std::size_t size)
+    {
+        std::string xml = kOnePage;
+        xml.insert(xml.size() - std::string_view("</root></mxGraphModel>").size(), "<!--");
+        std::string pad(size - xml.size() - 3, ' ');
+        xml.insert(xml.size() - std::string_view("</root></mxGraphModel>").size(), pad + "-->");
+        return xml;
+    }
+
+} // namespace
+
+TEST(Drawio, ImportsACompressedPage)
+{
+    ImportResult r = import_drawio("<mxfile>" + compressed_page("Main", kOnePage) + "</mxfile>");
+    EXPECT_TRUE(r.report.dropped.empty());
+    EXPECT_EQ(r.model.elements.size(), 1u);
 }
 
-/// A page of `size` bytes: a model padded with a comment, which deflate shrinks a thousandfold.
-std::string padded_page(std::size_t size) {
-  std::string xml = kOnePage;
-  xml.insert(xml.size() - std::string_view("</root></mxGraphModel>").size(), "<!--");
-  std::string pad(size - xml.size() - 3, ' ');
-  xml.insert(xml.size() - std::string_view("</root></mxGraphModel>").size(), pad + "-->");
-  return xml;
+TEST(Drawio, RefusesACompressedPagePastTheLimit)
+{
+    const std::string file = "<mxfile><diagram name=\"Bomb\">" + base64_encode(deflate_bomb())
+        + "</diagram>" + compressed_page("Fine", kOnePage) + "</mxfile>";
+    EXPECT_LT(file.size(), 200'000u);
+    ImportResult r = import_drawio(file);
+    ASSERT_EQ(r.report.dropped.size(), 1u);
+    EXPECT_EQ(r.report.dropped[0].message,
+        "Page \"Bomb\" could not be decompressed: the file would decompress to more than 64 MiB in "
+        "all");
+    EXPECT_EQ(r.model.elements.size(), 1u); // the other page still imports
 }
 
-}  // namespace
-
-TEST(Drawio, ImportsACompressedPage) {
-  ImportResult r = import_drawio("<mxfile>" + compressed_page("Main", kOnePage) + "</mxfile>");
-  EXPECT_TRUE(r.report.dropped.empty());
-  EXPECT_EQ(r.model.elements.size(), 1u);
+TEST(Drawio, CapsTheCompressedPagesTogether)
+{
+    // Each page fits on its own, but three of them pass the limit: the third is refused.
+    const std::string page = compressed_page("P", padded_page(kSmallBudget / 2 - 1024));
+    ImportResult r = import_drawio(
+        "<mxfile>" + page + page + page + "</mxfile>", { .max_inflated = kSmallBudget });
+    ASSERT_EQ(r.report.dropped.size(), 1u);
+    EXPECT_EQ(r.report.dropped[0].message,
+        "Page \"P\" could not be decompressed: the file would decompress to more than 1 MiB in "
+        "all");
 }
 
-TEST(Drawio, RefusesACompressedPagePastTheLimit) {
-  const std::string file = "<mxfile><diagram name=\"Bomb\">" + base64_encode(deflate_bomb()) + "</diagram>" +
-                           compressed_page("Fine", kOnePage) + "</mxfile>";
-  EXPECT_LT(file.size(), 200'000u);
-  ImportResult r = import_drawio(file);
-  ASSERT_EQ(r.report.dropped.size(), 1u);
-  EXPECT_EQ(r.report.dropped[0].message,
-            "Page \"Bomb\" could not be decompressed: the file would decompress to more than 64 MiB in all");
-  EXPECT_EQ(r.model.elements.size(), 1u);  // the other page still imports
+TEST(Drawio, CountsCompressedPagesBeforeUriDecoding)
+{
+    // draw.io URI-encodes a page before deflating it, which can triple its size; the budget counts
+    // what was decompressed, so two pages of 600 KB of escapes exceed 1 MiB though each decodes
+    // smaller.
+    std::string xml = std::string(kOnePage);
+    std::string encoded;
+    for (char c : xml) {
+        encoded += c == '<' ? "%3C" : c == '>' ? "%3E" : c == '"' ? "%22" : std::string(1, c);
+    }
+    encoded.insert(
+        encoded.size() - std::string_view("%3C/root%3E%3C/mxGraphModel%3E").size(), "%3C!--");
+    std::string pad;
+    while (pad.size() < 600'000) {
+        pad += "%20";
+    }
+    encoded.insert(
+        encoded.size() - std::string_view("%3C/root%3E%3C/mxGraphModel%3E").size(), pad + "--%3E");
+    const std::string page
+        = "<diagram name=\"P\">" + base64_encode(deflate_raw(encoded)) + "</diagram>";
+    ImportResult r
+        = import_drawio("<mxfile>" + page + page + "</mxfile>", { .max_inflated = kSmallBudget });
+    ASSERT_EQ(r.report.dropped.size(), 1u);
+    EXPECT_NE(r.report.dropped[0].message.find("more than 1 MiB in all"), std::string::npos);
+    EXPECT_EQ(r.model.elements.size(), 1u);
 }
 
-TEST(Drawio, CapsTheCompressedPagesTogether) {
-  // Each page fits on its own, but three of them pass the limit: the third is refused.
-  const std::string page = compressed_page("P", padded_page(kSmallBudget / 2 - 1024));
-  ImportResult r = import_drawio("<mxfile>" + page + page + page + "</mxfile>", {.max_inflated = kSmallBudget});
-  ASSERT_EQ(r.report.dropped.size(), 1u);
-  EXPECT_EQ(r.report.dropped[0].message,
-            "Page \"P\" could not be decompressed: the file would decompress to more than 1 MiB in all");
+TEST(Drawio, ReadsALargeContentAttributeOfAnSvg)
+{
+    std::string page = padded_page(300'000);
+    std::string escaped;
+    for (char c : page) {
+        escaped += c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '"' ? "&quot;" : std::string(1, c);
+    }
+    const std::string svg = "<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" "
+                            "width=\"10\"\n content=\""
+        + escaped + "\"><g/></svg>";
+    DrawioFile file = read_drawio_file(svg);
+    EXPECT_EQ(file.xml, std::optional<std::string>(page));
+    EXPECT_EQ(file.inflated, 0u);
+    DrawioFile compressed = read_drawio_file("<svg  data-x=\"<svg\" content=\""
+        + base64_encode(deflate_raw("<mxfile>" + page + "</mxfile>")) + "\"/>");
+    EXPECT_EQ(compressed.xml, std::optional<std::string>("<mxfile>" + page + "</mxfile>"));
+    EXPECT_EQ(compressed.inflated, page.size() + std::string_view("<mxfile></mxfile>").size());
+    EXPECT_EQ(read_drawio_file("<svgx content=\"&lt;a/&gt;\"/><svg width=\"1\"/>").problem,
+        std::optional<std::string>("SVG has no embedded draw.io diagram"));
 }
 
-TEST(Drawio, CountsCompressedPagesBeforeUriDecoding) {
-  // draw.io URI-encodes a page before deflating it, which can triple its size; the budget counts
-  // what was decompressed, so two pages of 600 KB of escapes exceed 1 MiB though each decodes smaller.
-  std::string xml = std::string(kOnePage);
-  std::string encoded;
-  for (char c : xml) encoded += c == '<' ? "%3C" : c == '>' ? "%3E" : c == '"' ? "%22" : std::string(1, c);
-  encoded.insert(encoded.size() - std::string_view("%3C/root%3E%3C/mxGraphModel%3E").size(), "%3C!--");
-  std::string pad;
-  while (pad.size() < 600'000) pad += "%20";
-  encoded.insert(encoded.size() - std::string_view("%3C/root%3E%3C/mxGraphModel%3E").size(), pad + "--%3E");
-  const std::string page = "<diagram name=\"P\">" + base64_encode(deflate_raw(encoded)) + "</diagram>";
-  ImportResult r = import_drawio("<mxfile>" + page + page + "</mxfile>", {.max_inflated = kSmallBudget});
-  ASSERT_EQ(r.report.dropped.size(), 1u);
-  EXPECT_NE(r.report.dropped[0].message.find("more than 1 MiB in all"), std::string::npos);
-  EXPECT_EQ(r.model.elements.size(), 1u);
-}
-
-TEST(Drawio, ReadsALargeContentAttributeOfAnSvg) {
-  std::string page = padded_page(300'000);
-  std::string escaped;
-  for (char c : page) escaped += c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '"' ? "&quot;" : std::string(1, c);
-  const std::string svg = "<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\"\n content=\"" +
-                          escaped + "\"><g/></svg>";
-  DrawioFile file = read_drawio_file(svg);
-  EXPECT_EQ(file.xml, std::optional<std::string>(page));
-  EXPECT_EQ(file.inflated, 0u);
-  DrawioFile compressed = read_drawio_file("<svg  data-x=\"<svg\" content=\"" +
-                                           base64_encode(deflate_raw("<mxfile>" + page + "</mxfile>")) + "\"/>");
-  EXPECT_EQ(compressed.xml, std::optional<std::string>("<mxfile>" + page + "</mxfile>"));
-  EXPECT_EQ(compressed.inflated, page.size() + std::string_view("<mxfile></mxfile>").size());
-  EXPECT_EQ(read_drawio_file("<svgx content=\"&lt;a/&gt;\"/><svg width=\"1\"/>").problem,
+TEST(Drawio, FindsTheSvgContentAttributeInLinearTime)
+{
+    // Many tags, tags never closed and a quote never closed: each would take minutes if every
+    // <svg searched the rest of the file again.
+    std::string many;
+    for (int i = 0; i < 400'000; ++i) {
+        many += "<svg>";
+    }
+    std::string open_tags;
+    for (int i = 0; i < 400'000; ++i) {
+        open_tags += "<svg ";
+    }
+    std::string open_quotes;
+    for (int i = 0; i < 200'000; ++i) {
+        open_quotes += "<svg xcontent=\"";
+    }
+    for (const std::string* text : { &many, &open_tags, &open_quotes }) {
+        auto start = std::chrono::steady_clock::now();
+        EXPECT_EQ(read_drawio_file(*text).problem,
             std::optional<std::string>("SVG has no embedded draw.io diagram"));
+        EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+    }
 }
 
-TEST(Drawio, FindsTheSvgContentAttributeInLinearTime) {
-  // Many tags, tags never closed and a quote never closed: each would take minutes if every
-  // <svg searched the rest of the file again.
-  std::string many;
-  for (int i = 0; i < 400'000; ++i) many += "<svg>";
-  std::string open_tags;
-  for (int i = 0; i < 400'000; ++i) open_tags += "<svg ";
-  std::string open_quotes;
-  for (int i = 0; i < 200'000; ++i) open_quotes += "<svg xcontent=\"";
-  for (const std::string* text : {&many, &open_tags, &open_quotes}) {
-    auto start = std::chrono::steady_clock::now();
-    EXPECT_EQ(read_drawio_file(*text).problem, std::optional<std::string>("SVG has no embedded draw.io diagram"));
-    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
-  }
+TEST(Drawio, RefusesACompressedSvgOrPngDiagramPastTheLimit)
+{
+    const std::string bomb = deflate_raw(std::string(kSmallBudget + 1, '<'));
+    DrawioFile svg
+        = read_drawio_file("<svg content=\"" + base64_encode(bomb) + "\"></svg>", kSmallBudget);
+    EXPECT_FALSE(svg.xml);
+    EXPECT_EQ(svg.problem,
+        std::optional<std::string>("The SVG's draw.io diagram could not be decompressed: "
+                                   "The decompressed data is larger than 1 MiB"));
+    // A PNG with a zTXt chunk `mxfile` (keyword, NUL, method 0, zlib data).
+    std::string zlib = "\x78\x9c" + bomb;
+    std::string chunk = std::string("mxfile\0\0", 8) + zlib;
+    auto be32 = [](std::size_t v) {
+        std::string out;
+        for (int i = 3; i >= 0; --i) {
+            out.push_back(static_cast<char>((v >> (8 * i)) & 0xFF));
+        }
+        return out;
+    };
+    std::string png
+        = std::string("\x89PNG\r\n\x1a\n", 8) + be32(chunk.size()) + "zTXt" + chunk + "CRC!";
+    DrawioFile from_png = read_drawio_file(png, kSmallBudget);
+    EXPECT_FALSE(from_png.xml);
+    EXPECT_EQ(from_png.problem,
+        std::optional<std::string>("The PNG's draw.io diagram could not be decompressed: "
+                                   "The decompressed data is larger than 1 MiB"));
+    // import_drawio gives the file its budget too.
+    ImportResult imported = import_drawio(png, { .max_inflated = kSmallBudget });
+    ASSERT_EQ(imported.report.dropped.size(), 1u);
+    EXPECT_EQ(imported.report.dropped[0].message, *from_png.problem);
+    // A chunk that is not deflate data reports that no diagram is embedded.
+    std::string junk = std::string("mxfile\0\0", 8) + "not zlib";
+    DrawioFile malformed = read_drawio_file(
+        std::string("\x89PNG\r\n\x1a\n", 8) + be32(junk.size()) + "zTXt" + junk + "CRC!");
+    EXPECT_EQ(malformed.problem, std::optional<std::string>("PNG has no embedded draw.io diagram"));
+    // A valid chunk counts what it decompressed against the import's budget.
+    std::string fine = std::string("mxfile\0\0", 8)
+        + std::string("\x78\x9c\xcb\x48\xcd\xc9\xc9\x07\x00\x06\x2c\x02\x15", 13);
+    DrawioFile from_fine = read_drawio_file(
+        std::string("\x89PNG\r\n\x1a\n", 8) + be32(fine.size()) + "zTXt" + fine + "CRC!");
+    EXPECT_EQ(from_fine.xml, std::optional<std::string>("hello")); // zlib of "hello"
+    EXPECT_EQ(from_fine.inflated, 5u);
 }
 
-TEST(Drawio, RefusesACompressedSvgOrPngDiagramPastTheLimit) {
-  const std::string bomb = deflate_raw(std::string(kSmallBudget + 1, '<'));
-  DrawioFile svg = read_drawio_file("<svg content=\"" + base64_encode(bomb) + "\"></svg>", kSmallBudget);
-  EXPECT_FALSE(svg.xml);
-  EXPECT_EQ(svg.problem, std::optional<std::string>("The SVG's draw.io diagram could not be decompressed: "
-                                                    "The decompressed data is larger than 1 MiB"));
-  // A PNG with a zTXt chunk `mxfile` (keyword, NUL, method 0, zlib data).
-  std::string zlib = "\x78\x9c" + bomb;
-  std::string chunk = std::string("mxfile\0\0", 8) + zlib;
-  auto be32 = [](std::size_t v) {
-    std::string out;
-    for (int i = 3; i >= 0; --i) out.push_back(static_cast<char>((v >> (8 * i)) & 0xFF));
-    return out;
-  };
-  std::string png = std::string("\x89PNG\r\n\x1a\n", 8) + be32(chunk.size()) + "zTXt" + chunk + "CRC!";
-  DrawioFile from_png = read_drawio_file(png, kSmallBudget);
-  EXPECT_FALSE(from_png.xml);
-  EXPECT_EQ(from_png.problem, std::optional<std::string>("The PNG's draw.io diagram could not be decompressed: "
-                                                         "The decompressed data is larger than 1 MiB"));
-  // import_drawio gives the file its budget too.
-  ImportResult imported = import_drawio(png, {.max_inflated = kSmallBudget});
-  ASSERT_EQ(imported.report.dropped.size(), 1u);
-  EXPECT_EQ(imported.report.dropped[0].message, *from_png.problem);
-  // A chunk that is not deflate data reports that no diagram is embedded.
-  std::string junk = std::string("mxfile\0\0", 8) + "not zlib";
-  DrawioFile malformed =
-      read_drawio_file(std::string("\x89PNG\r\n\x1a\n", 8) + be32(junk.size()) + "zTXt" + junk + "CRC!");
-  EXPECT_EQ(malformed.problem, std::optional<std::string>("PNG has no embedded draw.io diagram"));
-  // A valid chunk counts what it decompressed against the import's budget.
-  std::string fine = std::string("mxfile\0\0", 8) + std::string("\x78\x9c\xcb\x48\xcd\xc9\xc9\x07\x00\x06\x2c\x02\x15", 13);
-  DrawioFile from_fine =
-      read_drawio_file(std::string("\x89PNG\r\n\x1a\n", 8) + be32(fine.size()) + "zTXt" + fine + "CRC!");
-  EXPECT_EQ(from_fine.xml, std::optional<std::string>("hello"));  // zlib of "hello"
-  EXPECT_EQ(from_fine.inflated, 5u);
+TEST(Drawio, CountsWhatTheFileDecompressedAgainstItsPages)
+{
+    // An SVG whose content decompresses to 600 KB, holding a page that decompresses to 500 KB: each
+    // fits a 1 MiB budget alone, but not together.
+    const std::string page = compressed_page("P", padded_page(500'000));
+    std::string mxfile = "<mxfile>" + page + "<!--";
+    constexpr std::string_view kEnd = "--></mxfile>";
+    mxfile += std::string(600'000 - mxfile.size() - kEnd.size(), ' ') + std::string(kEnd);
+    const std::string svg = "<svg content=\"" + base64_encode(deflate_raw(mxfile)) + "\"/>";
+    const DrawioOptions small { .max_inflated = kSmallBudget };
+    EXPECT_TRUE(import_drawio("<mxfile>" + page + "</mxfile>", small).report.dropped.empty());
+    ImportResult r = import_drawio(svg, small);
+    ASSERT_FALSE(r.report.dropped.empty());
+    EXPECT_EQ(r.report.dropped[0].message,
+        "Page \"P\" could not be decompressed: the file would decompress to more than 1 MiB in "
+        "all");
 }
 
-TEST(Drawio, CountsWhatTheFileDecompressedAgainstItsPages) {
-  // An SVG whose content decompresses to 600 KB, holding a page that decompresses to 500 KB: each
-  // fits a 1 MiB budget alone, but not together.
-  const std::string page = compressed_page("P", padded_page(500'000));
-  std::string mxfile = "<mxfile>" + page + "<!--";
-  constexpr std::string_view kEnd = "--></mxfile>";
-  mxfile += std::string(600'000 - mxfile.size() - kEnd.size(), ' ') + std::string(kEnd);
-  const std::string svg = "<svg content=\"" + base64_encode(deflate_raw(mxfile)) + "\"/>";
-  const DrawioOptions small{.max_inflated = kSmallBudget};
-  EXPECT_TRUE(import_drawio("<mxfile>" + page + "</mxfile>", small).report.dropped.empty());
-  ImportResult r = import_drawio(svg, small);
-  ASSERT_FALSE(r.report.dropped.empty());
-  EXPECT_EQ(r.report.dropped[0].message,
-            "Page \"P\" could not be decompressed: the file would decompress to more than 1 MiB in all");
+TEST(Drawio, DecodesNamedEntitiesInLabels)
+{
+    EXPECT_EQ(io::decode_entities("&laquo;a&raquo; &rarr; &rArr; &copy; &mdash; &bogus;"),
+        "«a» → ⇒ © — &bogus;");
+    EXPECT_EQ(io::html_to_text("&laquo;Annotation&raquo;<br/><b>Component</b>"),
+        "«Annotation»\nComponent");
 }
 
-TEST(Drawio, DecodesNamedEntitiesInLabels) {
-  EXPECT_EQ(io::decode_entities("&laquo;a&raquo; &rarr; &rArr; &copy; &mdash; &bogus;"),
-            "«a» → ⇒ © — &bogus;");
-  EXPECT_EQ(io::html_to_text("&laquo;Annotation&raquo;<br/><b>Component</b>"), "«Annotation»\nComponent");
+TEST(Drawio, ReadsTheFontStyleOfEachLineOfAnHtmlLabel)
+{
+    EXPECT_EQ(
+        io::html_line_font_styles("&laquo;A&raquo;<br/><b>B</b>", 0), (std::vector<int> { 0, 1 }));
+    // A line is bold only when all of its text is; the cell's fontStyle runs under every line.
+    EXPECT_EQ(io::html_line_font_styles("<b>A</b> b<br><i>c</i>", 4), (std::vector<int> { 4, 6 }));
+    // Blank lines collapse as html_to_text collapses them.
+    EXPECT_EQ(io::html_line_font_styles("<br><u>x</u><br><br><br>y<br>", 0),
+        (std::vector<int> { 4, 0, 0 }));
+    EXPECT_EQ(
+        io::html_line_font_styles("<strong>a <em>b</em></strong>", 0), (std::vector<int> { 1 }));
+    // A stray </b> closes nothing; a '<' without a '>' is text.
+    EXPECT_EQ(io::html_line_font_styles("</b>a<br><b>b", 0), (std::vector<int> { 0, 1 }));
+    EXPECT_EQ(io::html_line_font_styles("a<br><b>c</b> <d <e", 0), (std::vector<int> { 0, 0 }));
+    // A <br> with attributes breaks the line (draw.io writes `<br style="font-size: 16px;">`).
+    EXPECT_EQ(
+        io::html_line_font_styles("a<br class=\"x\"><b>b</b>", 0), (std::vector<int> { 0, 1 }));
+    // Inline CSS sets and clears bits: an inner `font-weight: normal` undoes the cell's bold.
+    EXPECT_EQ(io::html_line_font_styles(
+                  "Task 3<br style=\"font-size: 16px;\"><span style=\"font-weight: normal; "
+                  "font-size: 16px;\"><i>New</i></span>",
+                  1),
+        (std::vector<int> { 1, 2 }));
+    EXPECT_EQ(io::html_line_font_styles(
+                  "<span style='font-style:italic;text-decoration: underline line-through'>a"
+                  "</span><br><span style=\"font-weight: 700\">b</span>",
+                  0),
+        (std::vector<int> { 14, 1 }));
+    // A closing tag closes the innermost element of its name, whatever is open inside it.
+    EXPECT_EQ(io::html_line_font_styles("<b><span>a</b>b</span>", 0).size(), 1U);
 }
 
-TEST(Drawio, ReadsTheFontStyleOfEachLineOfAnHtmlLabel) {
-  EXPECT_EQ(io::html_line_font_styles("&laquo;A&raquo;<br/><b>B</b>", 0), (std::vector<int>{0, 1}));
-  // A line is bold only when all of its text is; the cell's fontStyle runs under every line.
-  EXPECT_EQ(io::html_line_font_styles("<b>A</b> b<br><i>c</i>", 4), (std::vector<int>{4, 6}));
-  // Blank lines collapse as html_to_text collapses them.
-  EXPECT_EQ(io::html_line_font_styles("<br><u>x</u><br><br><br>y<br>", 0), (std::vector<int>{4, 0, 0}));
-  EXPECT_EQ(io::html_line_font_styles("<strong>a <em>b</em></strong>", 0), (std::vector<int>{1}));
-  // A stray </b> closes nothing; a '<' without a '>' is text.
-  EXPECT_EQ(io::html_line_font_styles("</b>a<br><b>b", 0), (std::vector<int>{0, 1}));
-  EXPECT_EQ(io::html_line_font_styles("a<br><b>c</b> <d <e", 0), (std::vector<int>{0, 0}));
-  // A <br> with attributes breaks the line (draw.io writes `<br style="font-size: 16px;">`).
-  EXPECT_EQ(io::html_line_font_styles("a<br class=\"x\"><b>b</b>", 0), (std::vector<int>{0, 1}));
-  // Inline CSS sets and clears bits: an inner `font-weight: normal` undoes the cell's bold.
-  EXPECT_EQ(io::html_line_font_styles("Task 3<br style=\"font-size: 16px;\"><span style=\"font-weight: normal; "
-                                      "font-size: 16px;\"><i>New</i></span>",
-                                      1),
-            (std::vector<int>{1, 2}));
-  EXPECT_EQ(io::html_line_font_styles("<span style='font-style:italic;text-decoration: underline line-through'>a"
-                                      "</span><br><span style=\"font-weight: 700\">b</span>",
-                                      0),
-            (std::vector<int>{14, 1}));
-  // A closing tag closes the innermost element of its name, whatever is open inside it.
-  EXPECT_EQ(io::html_line_font_styles("<b><span>a</b>b</span>", 0).size(), 1U);
-}
-
-TEST(Drawio, ReadsAMalformedFontStyleAsDrawioDoes) {
-  for (const char* font_style : {"abc", "1e300", "-1e300", "NaN"}) {
-    std::string xml = std::string(R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+TEST(Drawio, ReadsAMalformedFontStyleAsDrawioDoes)
+{
+    for (const char* font_style : { "abc", "1e300", "-1e300", "NaN" }) {
+        std::string xml = std::string(R"(<mxfile><diagram name="Main"><mxGraphModel><root>
       <mxCell id="0"/><mxCell id="1" parent="0"/>
-      <mxCell id="a" vertex="1" parent="1" value="x&lt;br&gt;&lt;b&gt;y&lt;/b&gt;" style="html=1;fontStyle=)") +
-                      font_style + R"(;"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell>
+      <mxCell id="a" vertex="1" parent="1" value="x&lt;br&gt;&lt;b&gt;y&lt;/b&gt;" style="html=1;fontStyle=)")
+            + font_style
+            + R"(;"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell>
     </root></mxGraphModel></diagram></mxfile>)";
-    ImportResult r = import_drawio(xml);
-    const Element* a = r.model.elements.begin() == r.model.elements.end() ? nullptr : &*r.model.elements.begin();
-    ASSERT_NE(a, nullptr) << font_style;
-    ASSERT_TRUE(a->style && a->style->find("lineFontStyles")) << font_style;
-    EXPECT_EQ(*a->style->find("lineFontStyles"), "0,1") << font_style;
-  }
+        ImportResult r = import_drawio(xml);
+        const Element* a = r.model.elements.begin() == r.model.elements.end()
+            ? nullptr
+            : &*r.model.elements.begin();
+        ASSERT_NE(a, nullptr) << font_style;
+        ASSERT_TRUE(a->style && a->style->find("lineFontStyles")) << font_style;
+        EXPECT_EQ(*a->style->find("lineFontStyles"), "0,1") << font_style;
+    }
 }
 
-TEST(Drawio, ReadsStrikeThroughAsFontStyleEight) {
-  EXPECT_EQ(io::html_line_font_styles("<strike>a</strike><br><s>b</s><br><del>c</del> <b>d</b>", 0),
-            (std::vector<int>{8, 8, 0}));
-  EXPECT_EQ(io::html_line_font_styles("<b><strike>a</strike></b>", 2), (std::vector<int>{11}));
+TEST(Drawio, ReadsStrikeThroughAsFontStyleEight)
+{
+    EXPECT_EQ(
+        io::html_line_font_styles("<strike>a</strike><br><s>b</s><br><del>c</del> <b>d</b>", 0),
+        (std::vector<int> { 8, 8, 0 }));
+    EXPECT_EQ(io::html_line_font_styles("<b><strike>a</strike></b>", 2), (std::vector<int> { 11 }));
 }
 
-TEST(Drawio, ReadsTheFontStyleOfEachRunOfAnHtmlLabel) {
-  using io::FontRun;
-  // fig6: one line with a struck-through, a bold, an italic and an underlined word.
-  EXPECT_EQ(io::html_font_runs("Text <strike>Text</strike> Text Text <b>Text</b> Text Text <i>Text</i> Text Text "
-                               "Text <u>Text</u> Text&nbsp;",
-                               0),
-            (std::vector<FontRun>{{5, 0}, {4, 8}, {11, 0}, {4, 1}, {11, 0}, {4, 2}, {16, 0}, {4, 4}, {5, 0}}));
-  // A run of blanks takes the style of its first blank; a line break that of the run before it.
-  EXPECT_EQ(io::html_font_runs("<u>a&nbsp; </u> b<br><b>c</b>", 0),
-            (std::vector<FontRun>{{2, 4}, {2, 0}, {1, 1}}));
-  // Code points, not bytes: "é" is one.
-  EXPECT_EQ(io::html_font_runs("<b>é</b>x", 0), (std::vector<FontRun>{{1, 1}, {1, 0}}));
-  EXPECT_EQ(io::html_font_runs("a<br class=\"x\"><b>b</b>", 0), (std::vector<FontRun>{{2, 0}, {1, 1}}));
+TEST(Drawio, ReadsTheFontStyleOfEachRunOfAnHtmlLabel)
+{
+    using io::FontRun;
+    // fig6: one line with a struck-through, a bold, an italic and an underlined word.
+    EXPECT_EQ(
+        io::html_font_runs(
+            "Text <strike>Text</strike> Text Text <b>Text</b> Text Text <i>Text</i> Text Text "
+            "Text <u>Text</u> Text&nbsp;",
+            0),
+        (std::vector<FontRun> { { 5, 0 }, { 4, 8 }, { 11, 0 }, { 4, 1 }, { 11, 0 }, { 4, 2 },
+            { 16, 0 }, { 4, 4 }, { 5, 0 } }));
+    // A run of blanks takes the style of its first blank; a line break that of the run before it.
+    EXPECT_EQ(io::html_font_runs("<u>a&nbsp; </u> b<br><b>c</b>", 0),
+        (std::vector<FontRun> { { 2, 4 }, { 2, 0 }, { 1, 1 } }));
+    // Code points, not bytes: "é" is one.
+    EXPECT_EQ(io::html_font_runs("<b>é</b>x", 0), (std::vector<FontRun> { { 1, 1 }, { 1, 0 } }));
+    EXPECT_EQ(io::html_font_runs("a<br class=\"x\"><b>b</b>", 0),
+        (std::vector<FontRun> { { 2, 0 }, { 1, 1 } }));
 }
 
-TEST(Drawio, DrawsAGitflowPageAsDrawioDoes) {
-  // From a gitflow diagram: a branch's name in a filled, outlined `text` box, and a rounded,
-  // dashed line at right angles through a waypoint below its source.
-  const char* xml = R"(<mxfile><diagram name="Flow"><mxGraphModel><root>
+TEST(Drawio, DrawsAGitflowPageAsDrawioDoes)
+{
+    // From a gitflow diagram: a branch's name in a filled, outlined `text` box, and a rounded,
+    // dashed line at right angles through a waypoint below its source.
+    const char* xml = R"(<mxfile><diagram name="Flow"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
     <mxCell id="t" value="Feature team 1" vertex="1" parent="1" style="text;html=1;strokeColor=#654E70;fillColor=#e1d5e7;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;">
       <mxGeometry x="300" y="200" width="90" height="20" as="geometry"/></mxCell>
@@ -360,49 +427,54 @@ TEST(Drawio, DrawsAGitflowPageAsDrawioDoes) {
     <mxCell id="e" edge="1" parent="1" source="a" target="b" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;endArrow=none;">
       <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="90" y="190"/></Array></mxGeometry></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
-  ImportResult r = import_drawio(xml);
-  const Element* box = nullptr;
-  for (const auto& e : r.model.elements)
-    if (e.name == "Feature team 1") box = &e;
-  ASSERT_NE(box, nullptr);
-  // A `text` cell with a fill or a line is a box, not bare text; one with neither stays text.
-  EXPECT_EQ(box->shape, std::optional<std::string>("rect"));
-  EXPECT_EQ(shape_for({"text"}, {{"fillColor", "none"}, {"strokeColor", "none"}}).base, "text");
-  EXPECT_EQ(shape_for({"text"}, {{"strokeColor", "#654E70"}}).base, "rect");
-  ASSERT_EQ(r.model.relationships.size(), 1u);
-  const Relationship& line = *r.model.relationships.begin();
-  ASSERT_TRUE(line.style && line.style->find("rounded"));
-  EXPECT_EQ(*line.style->find("rounded"), "1");
+    ImportResult r = import_drawio(xml);
+    const Element* box = nullptr;
+    for (const auto& e : r.model.elements) {
+        if (e.name == "Feature team 1") {
+            box = &e;
+        }
+    }
+    ASSERT_NE(box, nullptr);
+    // A `text` cell with a fill or a line is a box, not bare text; one with neither stays text.
+    EXPECT_EQ(box->shape, std::optional<std::string>("rect"));
+    EXPECT_EQ(
+        shape_for({ "text" }, { { "fillColor", "none" }, { "strokeColor", "none" } }).base, "text");
+    EXPECT_EQ(shape_for({ "text" }, { { "strokeColor", "#654E70" } }).base, "rect");
+    ASSERT_EQ(r.model.relationships.size(), 1u);
+    const Relationship& line = *r.model.relationships.begin();
+    ASSERT_TRUE(line.style && line.style->find("rounded"));
+    EXPECT_EQ(*line.style->find("rounded"), "1");
 
-  auto view = dd::test::ok(resolve_view(r.model, "Flow"));
-  auto geometry = dd::test::ok(layout(view, create_measure()));
-  // draw.io's SegmentConnector: the waypoint is in both of the source's channels, so the target
-  // decides, and the line runs on down past the waypoint and in at the target's left.
-  const EdgeRoute* route = geometry.edges.find(line.id);
-  ASSERT_NE(route, nullptr);
-  ASSERT_EQ(route->points.size(), 3u);
-  EXPECT_EQ(route->points[0], (Point{90, 190}));
-  EXPECT_EQ(route->points[1], (Point{90, 210}));
-  EXPECT_EQ(route->points[2], (Point{120, 210}));
-  const std::string svg = render_svg(view, geometry);
-  const std::string node = dd::test::item_svg(svg, "dd-node", box->id);
-  EXPECT_NE(node.find("<rect"), std::string::npos) << node;
-  EXPECT_NE(node.find("fill=\"#e1d5e7\""), std::string::npos) << node;
-  // In draw.io's 12px, on one line, as draw.io fits it in the box.
-  EXPECT_NE(node.find("font-size=\"12\""), std::string::npos) << node;
-  EXPECT_NE(node.find("font-family=\"Helvetica"), std::string::npos) << node;
-  EXPECT_NE(node.find(">Feature team 1<"), std::string::npos) << node;
-  // A line 1px wide, its dashes 3px on and 3px off, with rounded corners.
-  const std::string edge = dd::test::item_svg(svg, "dd-edge", escape_xml(line.id));
-  EXPECT_NE(edge.find("stroke-width=\"1\""), std::string::npos) << edge;
-  EXPECT_NE(edge.find("stroke-dasharray=\"3 3\""), std::string::npos) << edge;
-  EXPECT_NE(edge.find(" Q"), std::string::npos) << edge;
+    auto view = dd::test::ok(resolve_view(r.model, "Flow"));
+    auto geometry = dd::test::ok(layout(view, create_measure()));
+    // draw.io's SegmentConnector: the waypoint is in both of the source's channels, so the target
+    // decides, and the line runs on down past the waypoint and in at the target's left.
+    const EdgeRoute* route = geometry.edges.find(line.id);
+    ASSERT_NE(route, nullptr);
+    ASSERT_EQ(route->points.size(), 3u);
+    EXPECT_EQ(route->points[0], (Point { 90, 190 }));
+    EXPECT_EQ(route->points[1], (Point { 90, 210 }));
+    EXPECT_EQ(route->points[2], (Point { 120, 210 }));
+    const std::string svg = render_svg(view, geometry);
+    const std::string node = dd::test::item_svg(svg, "dd-node", box->id);
+    EXPECT_NE(node.find("<rect"), std::string::npos) << node;
+    EXPECT_NE(node.find("fill=\"#e1d5e7\""), std::string::npos) << node;
+    // In draw.io's 12px, on one line, as draw.io fits it in the box.
+    EXPECT_NE(node.find("font-size=\"12\""), std::string::npos) << node;
+    EXPECT_NE(node.find("font-family=\"Helvetica"), std::string::npos) << node;
+    EXPECT_NE(node.find(">Feature team 1<"), std::string::npos) << node;
+    // A line 1px wide, its dashes 3px on and 3px off, with rounded corners.
+    const std::string edge = dd::test::item_svg(svg, "dd-edge", escape_xml(line.id));
+    EXPECT_NE(edge.find("stroke-width=\"1\""), std::string::npos) << edge;
+    EXPECT_NE(edge.find("stroke-dasharray=\"3 3\""), std::string::npos) << edge;
+    EXPECT_NE(edge.find(" Q"), std::string::npos) << edge;
 }
 
-TEST(Drawio, WritesEachLookOnceAsATagBlock) {
-  // Two shapes and a line of one look each, and a shape of another: one block per look, named
-  // by its colour and shape, and no style string on a declaration.
-  const char* xml = R"(<mxfile><diagram name="Flow"><mxGraphModel><root>
+TEST(Drawio, WritesEachLookOnceAsATagBlock)
+{
+    // Two shapes and a line of one look each, and a shape of another: one block per look, named
+    // by its colour and shape, and no style string on a declaration.
+    const char* xml = R"(<mxfile><diagram name="Flow"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
     <mxCell id="a" value="A" vertex="1" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;">
       <mxGeometry x="0" y="0" width="40" height="40" as="geometry"/></mxCell>
@@ -413,33 +485,38 @@ TEST(Drawio, WritesEachLookOnceAsATagBlock) {
     <mxCell id="e" edge="1" parent="1" source="a" target="b" style="dashed=1;endArrow=none;strokeColor=#82b366;">
       <mxGeometry relative="1" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
-  ImportResult r = import_drawio(xml);
-  const std::string text = dsl::print(r.model);
-  EXPECT_NE(text.find("style tag \"blue ellipse\" {"), std::string::npos) << text;
-  EXPECT_NE(text.find("style tag \"green ellipse\" {"), std::string::npos) << text;
-  EXPECT_NE(text.find("style relationship tag \"green dashed line\" {"), std::string::npos) << text;
-  EXPECT_EQ(text.find("blue ellipse 2"), std::string::npos) << text;  // A and B share theirs
-  EXPECT_EQ(text.find(" style \""), std::string::npos) << text;
-  EXPECT_NE(text.find("tag \"blue ellipse\" prop \"drawio.id\" \"a\""), std::string::npos) << text;
+    ImportResult r = import_drawio(xml);
+    const std::string text = dsl::print(r.model);
+    EXPECT_NE(text.find("style tag \"blue ellipse\" {"), std::string::npos) << text;
+    EXPECT_NE(text.find("style tag \"green ellipse\" {"), std::string::npos) << text;
+    EXPECT_NE(text.find("style relationship tag \"green dashed line\" {"), std::string::npos)
+        << text;
+    EXPECT_EQ(text.find("blue ellipse 2"), std::string::npos) << text; // A and B share theirs
+    EXPECT_EQ(text.find(" style \""), std::string::npos) << text;
+    EXPECT_NE(text.find("tag \"blue ellipse\" prop \"drawio.id\" \"a\""), std::string::npos)
+        << text;
 
-  // Read back, a view draws each item with the style it was imported with.
-  auto parsed = dsl::parse(text);
-  ASSERT_TRUE(std::none_of(parsed.diagnostics.begin(), parsed.diagnostics.end(),
-                           [](const dsl::Diagnostic& d) { return d.severity == dsl::Severity::Error; }));
-  auto imported = dd::test::ok(resolve_view(r.model, "Flow"));
-  auto read = dd::test::ok(resolve_view(parsed.model, "Flow"));
-  ASSERT_EQ(read.elements.size(), imported.elements.size());
-  for (std::size_t i = 0; i < read.elements.size(); ++i) EXPECT_EQ(read.elements[i].style, imported.elements[i].style);
-  ASSERT_EQ(read.relationships.size(), 1u);
-  EXPECT_EQ(read.relationships[0].style, imported.relationships[0].style);
-  // The printed text reads back to itself.
-  EXPECT_EQ(dsl::print(parsed.model), text);
+    // Read back, a view draws each item with the style it was imported with.
+    auto parsed = dsl::parse(text);
+    ASSERT_TRUE(std::none_of(parsed.diagnostics.begin(), parsed.diagnostics.end(),
+        [](const dsl::Diagnostic& d) { return d.severity == dsl::Severity::Error; }));
+    auto imported = dd::test::ok(resolve_view(r.model, "Flow"));
+    auto read = dd::test::ok(resolve_view(parsed.model, "Flow"));
+    ASSERT_EQ(read.elements.size(), imported.elements.size());
+    for (std::size_t i = 0; i < read.elements.size(); ++i) {
+        EXPECT_EQ(read.elements[i].style, imported.elements[i].style);
+    }
+    ASSERT_EQ(read.relationships.size(), 1u);
+    EXPECT_EQ(read.relationships[0].style, imported.relationships[0].style);
+    // The printed text reads back to itself.
+    EXPECT_EQ(dsl::print(parsed.model), text);
 }
 
-TEST(Drawio, NamesEachLookByItsColourAndShape) {
-  // Colours by their hue, in #rgb or #rrggbb, either case; greys by lightness; a look on two
-  // shapes is two looks; and two looks of one name are numbered.
-  const char* xml = R"(<mxfile><diagram name="P"><mxGraphModel><root>
+TEST(Drawio, NamesEachLookByItsColourAndShape)
+{
+    // Colours by their hue, in #rgb or #rrggbb, either case; greys by lightness; a look on two
+    // shapes is two looks; and two looks of one name are numbered.
+    const char* xml = R"(<mxfile><diagram name="P"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
     <mxCell id="a" value="A" vertex="1" parent="1" style="ellipse;html=1;fillColor=#DAE8FC;"><mxGeometry width="40" height="40" as="geometry"/></mxCell>
     <mxCell id="b" value="B" vertex="1" parent="1" style="rhombus;html=1;fillColor=#DAE8FC;"><mxGeometry x="50" width="40" height="40" as="geometry"/></mxCell>
@@ -450,75 +527,92 @@ TEST(Drawio, NamesEachLookByItsColourAndShape) {
     <mxCell id="g" value="G" vertex="1" parent="1" style="ellipse;html=1;fillColor=#dae8fc;fontSize=10;"><mxGeometry x="300" width="40" height="40" as="geometry"/></mxCell>
     <mxCell id="h" value="H" vertex="1" parent="1" style="ellipse;html=1;fillColor=none;"><mxGeometry x="350" width="40" height="40" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
-  const Model m = import_drawio(xml).model;
-  auto tag_of = [&](const char* label) {
-    for (const auto& e : m.elements)
-      if (e.name == label) return e.tags.empty() ? std::string() : e.tags.front();
-    return std::string("(none)");
-  };
-  EXPECT_EQ(tag_of("A"), "blue ellipse");
-  EXPECT_EQ(tag_of("B"), "blue rhombus");
-  EXPECT_EQ(tag_of("C"), "orange ellipse");
-  EXPECT_EQ(tag_of("D"), "grey ellipse");
-  EXPECT_EQ(tag_of("E"), "white ellipse");
-  EXPECT_EQ(tag_of("F"), "black ellipse");  // a fill that is no colour: named by its stroke
-  EXPECT_EQ(tag_of("G"), "blue ellipse 2");
-  EXPECT_EQ(tag_of("H"), "plain ellipse");
+    const Model m = import_drawio(xml).model;
+    auto tag_of = [&](const char* label) {
+        for (const auto& e : m.elements) {
+            if (e.name == label) {
+                return e.tags.empty() ? std::string() : e.tags.front();
+            }
+        }
+        return std::string("(none)");
+    };
+    EXPECT_EQ(tag_of("A"), "blue ellipse");
+    EXPECT_EQ(tag_of("B"), "blue rhombus");
+    EXPECT_EQ(tag_of("C"), "orange ellipse");
+    EXPECT_EQ(tag_of("D"), "grey ellipse");
+    EXPECT_EQ(tag_of("E"), "white ellipse");
+    EXPECT_EQ(tag_of("F"), "black ellipse"); // a fill that is no colour: named by its stroke
+    EXPECT_EQ(tag_of("G"), "blue ellipse 2");
+    EXPECT_EQ(tag_of("H"), "plain ellipse");
 }
 
-TEST(Drawio, ImportsTextStylesWithinALine) {
-  // fig6.drawio: a label with styled words, and three blank labels in styled <div>s.
-  const char* xml = R"(<mxfile><diagram name="Page-1"><mxGraphModel><root>
+TEST(Drawio, ImportsTextStylesWithinALine)
+{
+    // fig6.drawio: a label with styled words, and three blank labels in styled <div>s.
+    const char* xml = R"(<mxfile><diagram name="Page-1"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
     <mxCell id="b1" parent="1" vertex="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontColor=#000000;" value="&lt;div style=&quot;background-color: rgb(18, 19, 20); font-family: Menlo, Monaco, &amp;quot;Courier New&amp;quot;, monospace; line-height: 18px; white-space: pre;&quot;&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;/div&gt;"><mxGeometry height="30" width="60" x="240" y="160" as="geometry"/></mxCell>
     <mxCell id="b2" parent="1" vertex="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="&lt;div style=&quot;color: rgb(187, 190, 191); white-space: pre;&quot;&gt;&lt;br&gt;&lt;/div&gt;"><mxGeometry height="60" width="550" x="-17" y="220" as="geometry"/></mxCell>
     <mxCell id="t" parent="1" vertex="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="Text &lt;strike&gt;Text&lt;/strike&gt; Text Text &lt;b&gt;Text&lt;/b&gt; Text Text &lt;i&gt;Text&lt;/i&gt; Text Text Text &lt;u&gt;Text&lt;/u&gt; Text&amp;nbsp;"><mxGeometry height="75" width="120" x="140" y="223" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
-  ImportResult r = import_drawio(xml);
-  const Element* t = nullptr;
-  for (const auto& e : r.model.elements)
-    if (e.name.rfind("Text", 0) == 0) t = &e;
-  ASSERT_NE(t, nullptr);
-  EXPECT_EQ(t->name, "Text Text Text Text Text Text Text Text Text Text Text Text Text");
-  ASSERT_TRUE(t->style && t->style->find("fontRuns"));
-  EXPECT_EQ(*t->style->find("fontRuns"), "5:0,4:8,11:0,4:1,11:0,4:2,16:0,4:4,5:0");
-  EXPECT_FALSE(t->style->find("lineFontStyles"));
+    ImportResult r = import_drawio(xml);
+    const Element* t = nullptr;
+    for (const auto& e : r.model.elements) {
+        if (e.name.rfind("Text", 0) == 0) {
+            t = &e;
+        }
+    }
+    ASSERT_NE(t, nullptr);
+    EXPECT_EQ(t->name, "Text Text Text Text Text Text Text Text Text Text Text Text Text");
+    ASSERT_TRUE(t->style && t->style->find("fontRuns"));
+    EXPECT_EQ(*t->style->find("fontRuns"), "5:0,4:8,11:0,4:1,11:0,4:2,16:0,4:4,5:0");
+    EXPECT_FALSE(t->style->find("lineFontStyles"));
 
-  auto view = dd::test::ok(resolve_view(r.model, "Page_1"));
-  auto geometry = dd::test::ok(layout(view, create_measure()));
-  const std::string svg = render_svg(view, geometry);
-  const std::string node = dd::test::item_svg(svg, "dd-node", t->id);
-  EXPECT_NE(node.find("<tspan text-decoration=\"line-through\">Text</tspan>"), std::string::npos) << node;
-  EXPECT_NE(node.find("<tspan font-weight=\"600\">Text</tspan>"), std::string::npos) << node;
-  EXPECT_NE(node.find("<tspan font-style=\"italic\">Text</tspan>"), std::string::npos) << node;
-  EXPECT_NE(node.find("<tspan text-decoration=\"underline\">Text</tspan>"), std::string::npos) << node;
-  // The blank labels stay blank: no box behind them, no text.
-  for (const auto& e : r.model.elements) {
-    if (&e == t) continue;
-    EXPECT_EQ(e.name, "");
-    const std::string blank = dd::test::item_svg(svg, "dd-node", e.id);
-    EXPECT_EQ(blank.find("<text"), std::string::npos) << blank;
-    EXPECT_EQ(blank.find("fill=\"#121314\""), std::string::npos) << blank;
-  }
+    auto view = dd::test::ok(resolve_view(r.model, "Page_1"));
+    auto geometry = dd::test::ok(layout(view, create_measure()));
+    const std::string svg = render_svg(view, geometry);
+    const std::string node = dd::test::item_svg(svg, "dd-node", t->id);
+    EXPECT_NE(node.find("<tspan text-decoration=\"line-through\">Text</tspan>"), std::string::npos)
+        << node;
+    EXPECT_NE(node.find("<tspan font-weight=\"600\">Text</tspan>"), std::string::npos) << node;
+    EXPECT_NE(node.find("<tspan font-style=\"italic\">Text</tspan>"), std::string::npos) << node;
+    EXPECT_NE(node.find("<tspan text-decoration=\"underline\">Text</tspan>"), std::string::npos)
+        << node;
+    // The blank labels stay blank: no box behind them, no text.
+    for (const auto& e : r.model.elements) {
+        if (&e == t) {
+            continue;
+        }
+        EXPECT_EQ(e.name, "");
+        const std::string blank = dd::test::item_svg(svg, "dd-node", e.id);
+        EXPECT_EQ(blank.find("<text"), std::string::npos) << blank;
+        EXPECT_EQ(blank.find("fill=\"#121314\""), std::string::npos) << blank;
+    }
 
-  // The native canvases and the PDF get each run in its own style.
-  auto list = draw::display_list_from_svg(svg);
-  ASSERT_TRUE(list);
-  std::vector<draw::TextSpan> spans;
-  for (const auto& item : list->items)
-    if (item.kind == draw::Item::Label && item.owner == t->id)
-      for (const auto& sp : item.text.spans) spans.push_back(sp);
-  auto styled = [&](auto has) {
-    return std::count_if(spans.begin(), spans.end(), [&](const draw::TextSpan& sp) { return has(sp); });
-  };
-  EXPECT_EQ(styled([](const draw::TextSpan& sp) { return sp.strike; }), 1);
-  EXPECT_EQ(styled([](const draw::TextSpan& sp) { return sp.bold; }), 1);
-  EXPECT_EQ(styled([](const draw::TextSpan& sp) { return sp.italic; }), 1);
-  EXPECT_EQ(styled([](const draw::TextSpan& sp) { return sp.underline; }), 1);
+    // The native canvases and the PDF get each run in its own style.
+    auto list = draw::display_list_from_svg(svg);
+    ASSERT_TRUE(list);
+    std::vector<draw::TextSpan> spans;
+    for (const auto& item : list->items) {
+        if (item.kind == draw::Item::Label && item.owner == t->id) {
+            for (const auto& sp : item.text.spans) {
+                spans.push_back(sp);
+            }
+        }
+    }
+    auto styled = [&](auto has) {
+        return std::count_if(
+            spans.begin(), spans.end(), [&](const draw::TextSpan& sp) { return has(sp); });
+    };
+    EXPECT_EQ(styled([](const draw::TextSpan& sp) { return sp.strike; }), 1);
+    EXPECT_EQ(styled([](const draw::TextSpan& sp) { return sp.bold; }), 1);
+    EXPECT_EQ(styled([](const draw::TextSpan& sp) { return sp.italic; }), 1);
+    EXPECT_EQ(styled([](const draw::TextSpan& sp) { return sp.underline; }), 1);
 }
 
-TEST(Drawio, DrawsFontRunsOnlyWhenTheyFitTheName) {
-  auto r = dsl::parse(R"(model {
+TEST(Drawio, DrawsFontRunsOnlyWhenTheyFitTheName)
+{
+    auto r = dsl::parse(R"(model {
   a = process "ab cd\nef" style "fontRuns=1:1,2:0,2:12,1:0,2:2" prop "drawio.id" "d1"
   b = process "edited" style "fontRuns=1:1,2:0" prop "drawio.id" "d2"
   c = process "bad" style "fontRuns=x:1,2:0" prop "drawio.id" "d3"
@@ -533,121 +627,139 @@ view v {
   pin d at 0, 300 size 200, 60
 }
 )");
-  ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
-  auto view = dd::test::ok(resolve_view(r.model, "v"));
-  auto geometry = dd::test::ok(layout(view, create_measure()));
-  const std::string svg = render_svg(view, geometry);
-  auto node = [&](const std::string& id) { return dd::test::item_svg(svg, "dd-node", id); };
-  EXPECT_NE(node("a").find("<tspan font-weight=\"600\">a</tspan><tspan>b </tspan><tspan "
-                           "text-decoration=\"underline line-through\">cd</tspan></text>"),
-            std::string::npos)
-      << node("a");
-  // The second line is all one style: no runs.
-  EXPECT_NE(node("a").find("font-style=\"italic\" fill=\"#000000\">ef</text>"), std::string::npos) << node("a");
-  for (const char* id : {"b", "c", "d"}) EXPECT_EQ(node(id).find("<tspan"), std::string::npos) << node(id);
+    ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
+    auto view = dd::test::ok(resolve_view(r.model, "v"));
+    auto geometry = dd::test::ok(layout(view, create_measure()));
+    const std::string svg = render_svg(view, geometry);
+    auto node = [&](const std::string& id) { return dd::test::item_svg(svg, "dd-node", id); };
+    EXPECT_NE(node("a").find("<tspan font-weight=\"600\">a</tspan><tspan>b </tspan><tspan "
+                             "text-decoration=\"underline line-through\">cd</tspan></text>"),
+        std::string::npos)
+        << node("a");
+    // The second line is all one style: no runs.
+    EXPECT_NE(node("a").find("font-style=\"italic\" fill=\"#000000\">ef</text>"), std::string::npos)
+        << node("a");
+    for (const char* id : { "b", "c", "d" }) {
+        EXPECT_EQ(node(id).find("<tspan"), std::string::npos) << node(id);
+    }
 
-  auto list = draw::display_list_from_svg(svg);
-  ASSERT_TRUE(list);
-  const draw::Text* first = nullptr;
-  for (const auto& item : list->items)
-    if (item.kind == draw::Item::Label && item.owner == "a" && !first) first = &item.text;
-  ASSERT_NE(first, nullptr);
-  EXPECT_EQ(first->content, "ab cd");
-  ASSERT_EQ(first->spans.size(), 3U);
-  EXPECT_TRUE(first->spans[0].bold);
-  EXPECT_EQ(first->spans[1].content, "b ");
-  EXPECT_TRUE(first->spans[2].underline && first->spans[2].strike);
+    auto list = draw::display_list_from_svg(svg);
+    ASSERT_TRUE(list);
+    const draw::Text* first = nullptr;
+    for (const auto& item : list->items) {
+        if (item.kind == draw::Item::Label && item.owner == "a" && !first) {
+            first = &item.text;
+        }
+    }
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(first->content, "ab cd");
+    ASSERT_EQ(first->spans.size(), 3U);
+    EXPECT_TRUE(first->spans[0].bold);
+    EXPECT_EQ(first->spans[1].content, "b ");
+    EXPECT_TRUE(first->spans[2].underline && first->spans[2].strike);
 }
 
-TEST(Labels, TurnLineBreakTagsIntoNewlinesThenDropTheOtherTags) {
-  // <br>s and closing block tags become line breaks first, then any other tag goes.
-  EXPECT_EQ(html_to_text("a<BR \t/>b<br/>c<br  >d</DIV>e</h7>f</h6>g"), "a\nb\nc\nd\nef\ng");
-  EXPECT_EQ(html_to_text("<a <br>x"), "<a\nx");          // the <br> goes first, so "<a" stays open
-  EXPECT_EQ(html_to_text("x<br/ >y<brx>z<br"), "xyz<br");  // not <br>s; the last is never closed
-  EXPECT_EQ(html_to_text("1 < 2 <b\nold>and</b> 3"), "1 and 3");  // a tag runs to the next '>'
-  EXPECT_EQ(html_to_text("a > b <i>c"), "a > b c");
-  EXPECT_EQ(html_to_text("</ div>a</divx>b</p >c"), "abc");
+TEST(Labels, TurnLineBreakTagsIntoNewlinesThenDropTheOtherTags)
+{
+    // <br>s and closing block tags become line breaks first, then any other tag goes.
+    EXPECT_EQ(html_to_text("a<BR \t/>b<br/>c<br  >d</DIV>e</h7>f</h6>g"), "a\nb\nc\nd\nef\ng");
+    EXPECT_EQ(html_to_text("<a <br>x"), "<a\nx"); // the <br> goes first, so "<a" stays open
+    EXPECT_EQ(html_to_text("x<br/ >y<brx>z<br"), "xyz<br"); // not <br>s; the last is never closed
+    EXPECT_EQ(html_to_text("1 < 2 <b\nold>and</b> 3"), "1 and 3"); // a tag runs to the next '>'
+    EXPECT_EQ(html_to_text("a > b <i>c"), "a > b c");
+    EXPECT_EQ(html_to_text("</ div>a</divx>b</p >c"), "abc");
 }
 
-TEST(Drawio, ImportsALabelWithALargeEmbeddedImage) {
-  // A data URI of a few hundred KB inside one tag, which a recursive matcher overflows the stack on.
-  const std::string image = "&lt;img src=&quot;data:image/png;base64," + std::string(300'000, 'A') + "&quot;&gt;";
-  const std::string xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+TEST(Drawio, ImportsALabelWithALargeEmbeddedImage)
+{
+    // A data URI of a few hundred KB inside one tag, which a recursive matcher overflows the stack
+    // on.
+    const std::string image
+        = "&lt;img src=&quot;data:image/png;base64," + std::string(300'000, 'A') + "&quot;&gt;";
+    const std::string xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
-    <mxCell id="a" vertex="1" parent="1" value=")" + image + R"(&lt;br&gt;&lt;b&gt;Logo&lt;/b&gt;" style="html=1;">
+    <mxCell id="a" vertex="1" parent="1" value=")"
+        + image + R"(&lt;br&gt;&lt;b&gt;Logo&lt;/b&gt;" style="html=1;">
       <mxGeometry x="0" y="0" width="160" height="60" as="geometry"/></mxCell>
-    <mxCell id="b" vertex="1" parent="1" value=")" + image + R"(&lt;div&gt;Plain&lt;/div&gt;" style="rounded=1;">
+    <mxCell id="b" vertex="1" parent="1" value=")"
+        + image + R"(&lt;div&gt;Plain&lt;/div&gt;" style="rounded=1;">
       <mxGeometry x="0" y="80" width="160" height="60" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
-  auto start = std::chrono::steady_clock::now();
-  ImportResult r = import_drawio(xml);
-  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
-  ASSERT_EQ(r.model.elements.size(), 2u);
-  const Element* a = nullptr;
-  const Element* b = nullptr;
-  for (const auto& e : r.model.elements) {
-    const std::string* id = e.properties.find("drawio.id");
-    ASSERT_NE(id, nullptr);
-    (*id == "a" ? a : b) = &e;
-  }
-  ASSERT_TRUE(a && b);
-  EXPECT_EQ(a->name, "Logo");
-  EXPECT_EQ(b->name, "Plain");
-  ASSERT_NE(a->properties.find("drawio.label"), nullptr);  // html=1 with tags keeps the HTML
-  EXPECT_EQ(b->properties.find("drawio.label"), nullptr);
+    auto start = std::chrono::steady_clock::now();
+    ImportResult r = import_drawio(xml);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
+    ASSERT_EQ(r.model.elements.size(), 2u);
+    const Element* a = nullptr;
+    const Element* b = nullptr;
+    for (const auto& e : r.model.elements) {
+        const std::string* id = e.properties.find("drawio.id");
+        ASSERT_NE(id, nullptr);
+        (*id == "a" ? a : b) = &e;
+    }
+    ASSERT_TRUE(a && b);
+    EXPECT_EQ(a->name, "Logo");
+    EXPECT_EQ(b->name, "Plain");
+    ASSERT_NE(a->properties.find("drawio.label"), nullptr); // html=1 with tags keeps the HTML
+    EXPECT_EQ(b->properties.find("drawio.label"), nullptr);
 }
 
-TEST(Drawio, TellsHtmlLabelsAndTheHtmlToKeepByTheirTags) {
-  // Without html=1, a label is HTML when it holds one of a few tags as a whole word, in any case.
-  // With html=1, its HTML is kept when it holds a '<' and a letter with a '>' after them.
-  const std::vector<std::tuple<std::string, std::string, std::string, bool>> cases{
-      // value, style, name, keeps drawio.label
-      {"&lt;bold&gt;x", "", "<bold>x", false},
-      {"&lt;brx&gt;x", "", "<brx>x", false},
-      {"&lt;fonts&gt;x", "", "<fonts>x", false},
-      {"&lt;b_&gt;x", "", "<b_>x", false},
-      {"x&lt;SPAN class=a&gt;y", "", "xy", false},
-      {"x&lt;B&gt;y", "", "xy", false},
-      {"x&lt;b-c&gt;y", "", "xy", false},
-      {"x&lt;b", "", "x<b", false},
-      {"a &lt;1&gt; b", "html=1;", "a b", false},
-      {"x &lt;a", "html=1;", "x <a", false},
-      {"x &lt;", "html=1;", "x <", false},
-      {"x &lt;A href=y&gt;z", "html=1;", "x z", true},
-      {"&lt;a &lt;1&gt;", "html=1;", "", true},
-  };
-  for (const auto& [value, style, name, keeps] : cases) {
-    SCOPED_TRACE(value);
-    const std::string xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+TEST(Drawio, TellsHtmlLabelsAndTheHtmlToKeepByTheirTags)
+{
+    // Without html=1, a label is HTML when it holds one of a few tags as a whole word, in any case.
+    // With html=1, its HTML is kept when it holds a '<' and a letter with a '>' after them.
+    const std::vector<std::tuple<std::string, std::string, std::string, bool>> cases {
+        // value, style, name, keeps drawio.label
+        { "&lt;bold&gt;x", "", "<bold>x", false },
+        { "&lt;brx&gt;x", "", "<brx>x", false },
+        { "&lt;fonts&gt;x", "", "<fonts>x", false },
+        { "&lt;b_&gt;x", "", "<b_>x", false },
+        { "x&lt;SPAN class=a&gt;y", "", "xy", false },
+        { "x&lt;B&gt;y", "", "xy", false },
+        { "x&lt;b-c&gt;y", "", "xy", false },
+        { "x&lt;b", "", "x<b", false },
+        { "a &lt;1&gt; b", "html=1;", "a b", false },
+        { "x &lt;a", "html=1;", "x <a", false },
+        { "x &lt;", "html=1;", "x <", false },
+        { "x &lt;A href=y&gt;z", "html=1;", "x z", true },
+        { "&lt;a &lt;1&gt;", "html=1;", "", true },
+    };
+    for (const auto& [value, style, name, keeps] : cases) {
+        SCOPED_TRACE(value);
+        const std::string xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
       <mxCell id="0"/><mxCell id="1" parent="0"/>
-      <mxCell id="a" vertex="1" parent="1" value=")" + value + R"(" style=")" + style + R"(">
+      <mxCell id="a" vertex="1" parent="1" value=")"
+            + value + R"(" style=")" + style + R"(">
         <mxGeometry x="0" y="0" width="160" height="20" as="geometry"/></mxCell>
     </root></mxGraphModel></diagram></mxfile>)";
-    ImportResult r = import_drawio(xml);
-    ASSERT_EQ(r.model.elements.size(), 1u);
-    const Element& e = *r.model.elements.begin();
-    EXPECT_EQ(e.name, name);
-    EXPECT_EQ(e.properties.find("drawio.label") != nullptr, keeps);
-  }
+        ImportResult r = import_drawio(xml);
+        ASSERT_EQ(r.model.elements.size(), 1u);
+        const Element& e = *r.model.elements.begin();
+        EXPECT_EQ(e.name, name);
+        EXPECT_EQ(e.properties.find("drawio.label") != nullptr, keeps);
+    }
 }
 
-TEST(Drawio, KeepsAngleBracketsInLabelsThatAreNotHtml) {
-  const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+TEST(Drawio, KeepsAngleBracketsInLabelsThatAreNotHtml)
+{
+    const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
     <mxCell id="a" vertex="1" parent="1" value="+ pair: Pair&lt;S, T&gt;" style="text;align=left;">
       <mxGeometry x="0" y="0" width="160" height="20" as="geometry"/></mxCell>
     <mxCell id="b" vertex="1" parent="1" value="+ f: Function&lt;U, T&gt;" style="text;align=left;">
       <mxGeometry x="0" y="40" width="160" height="20" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
-  ImportResult r = import_drawio(xml);
-  std::vector<std::string> names;
-  for (const auto& e : r.model.elements) names.push_back(e.name);
-  std::sort(names.begin(), names.end());
-  EXPECT_EQ(names, (std::vector<std::string>{"+ f: Function<U, T>", "+ pair: Pair<S, T>"}));
+    ImportResult r = import_drawio(xml);
+    std::vector<std::string> names;
+    for (const auto& e : r.model.elements) {
+        names.push_back(e.name);
+    }
+    std::sort(names.begin(), names.end());
+    EXPECT_EQ(names, (std::vector<std::string> { "+ f: Function<U, T>", "+ pair: Pair<S, T>" }));
 }
 
-TEST(Drawio, DrawsAStruckThroughLabel) {
-  auto r = dsl::parse(R"(model {
+TEST(Drawio, DrawsAStruckThroughLabel)
+{
+    auto r = dsl::parse(R"(model {
   a = process "gone" style "fontStyle=12" prop "drawio.id" "d1"
 }
 view v {
@@ -656,55 +768,65 @@ view v {
   pin a at 0, 0 size 120, 60
 }
 )");
-  ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
-  auto view = dd::test::ok(resolve_view(r.model, "v"));
-  auto geometry = dd::test::ok(layout(view, create_measure()));
-  const std::string svg = render_svg(view, geometry);
-  const std::string node = dd::test::item_svg(svg, "dd-node", "a");
-  EXPECT_NE(node.find("text-decoration=\"underline line-through\""), std::string::npos) << node;
-  auto list = draw::display_list_from_svg(svg);
-  ASSERT_TRUE(list);
-  bool struck = false;
-  for (const auto& item : list->items)
-    if (item.kind == draw::Item::Label && item.owner == "a")
-      struck = item.text.strike && item.text.underline && item.text.spans.empty();
-  EXPECT_TRUE(struck);
+    ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
+    auto view = dd::test::ok(resolve_view(r.model, "v"));
+    auto geometry = dd::test::ok(layout(view, create_measure()));
+    const std::string svg = render_svg(view, geometry);
+    const std::string node = dd::test::item_svg(svg, "dd-node", "a");
+    EXPECT_NE(node.find("text-decoration=\"underline line-through\""), std::string::npos) << node;
+    auto list = draw::display_list_from_svg(svg);
+    ASSERT_TRUE(list);
+    bool struck = false;
+    for (const auto& item : list->items) {
+        if (item.kind == draw::Item::Label && item.owner == "a") {
+            struck = item.text.strike && item.text.underline && item.text.spans.empty();
+        }
+    }
+    EXPECT_TRUE(struck);
 }
 
-TEST(Drawio, TrimsTheRunsOfATextAsItsText) {
-  // Blanks at either end go, from the runs too; a run cut by the trim keeps its style.
-  auto list = draw::display_list_from_svg(
-      R"(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40"><text x="0" y="20" fill="#000">)"
-      R"(<tspan> </tspan><tspan font-weight="600"> a</tspan><tspan>b</tspan>)"
-      R"(<tspan text-decoration="line-through">c </tspan><tspan>  </tspan></text></svg>)");
-  ASSERT_TRUE(list);
-  const draw::Text* text = nullptr;
-  for (const auto& item : list->items)
-    if (item.kind == draw::Item::Label) text = &item.text;
-  ASSERT_NE(text, nullptr);
-  EXPECT_EQ(text->content, "abc");
-  ASSERT_EQ(text->spans.size(), 3U);
-  EXPECT_EQ(text->spans[0].content, "a");
-  EXPECT_TRUE(text->spans[0].bold);
-  EXPECT_EQ(text->spans[1].content, "b");
-  EXPECT_EQ(text->spans[2].content, "c");
-  EXPECT_TRUE(text->spans[2].strike);
-  // Runs all in one style are the text's own style.
-  auto plain = draw::display_list_from_svg(
-      R"(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40"><text x="0" y="20" fill="#000">)"
-      R"(<tspan font-style="italic">a </tspan><tspan font-style="italic">b</tspan></text></svg>)");
-  ASSERT_TRUE(plain);
-  const draw::Text* one = nullptr;
-  for (const auto& item : plain->items)
-    if (item.kind == draw::Item::Label) one = &item.text;
-  ASSERT_NE(one, nullptr);
-  EXPECT_TRUE(one->italic);
-  EXPECT_TRUE(one->spans.empty());
-  EXPECT_EQ(one->content, "a b");
+TEST(Drawio, TrimsTheRunsOfATextAsItsText)
+{
+    // Blanks at either end go, from the runs too; a run cut by the trim keeps its style.
+    auto list = draw::display_list_from_svg(
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40"><text x="0" y="20" fill="#000">)"
+        R"(<tspan> </tspan><tspan font-weight="600"> a</tspan><tspan>b</tspan>)"
+        R"(<tspan text-decoration="line-through">c </tspan><tspan>  </tspan></text></svg>)");
+    ASSERT_TRUE(list);
+    const draw::Text* text = nullptr;
+    for (const auto& item : list->items) {
+        if (item.kind == draw::Item::Label) {
+            text = &item.text;
+        }
+    }
+    ASSERT_NE(text, nullptr);
+    EXPECT_EQ(text->content, "abc");
+    ASSERT_EQ(text->spans.size(), 3U);
+    EXPECT_EQ(text->spans[0].content, "a");
+    EXPECT_TRUE(text->spans[0].bold);
+    EXPECT_EQ(text->spans[1].content, "b");
+    EXPECT_EQ(text->spans[2].content, "c");
+    EXPECT_TRUE(text->spans[2].strike);
+    // Runs all in one style are the text's own style.
+    auto plain = draw::display_list_from_svg(
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40"><text x="0" y="20" fill="#000">)"
+        R"(<tspan font-style="italic">a </tspan><tspan font-style="italic">b</tspan></text></svg>)");
+    ASSERT_TRUE(plain);
+    const draw::Text* one = nullptr;
+    for (const auto& item : plain->items) {
+        if (item.kind == draw::Item::Label) {
+            one = &item.text;
+        }
+    }
+    ASSERT_NE(one, nullptr);
+    EXPECT_TRUE(one->italic);
+    EXPECT_TRUE(one->spans.empty());
+    EXPECT_EQ(one->content, "a b");
 }
 
-TEST(Drawio, KeepsTheHeaderLabelOfTablesAndLifelinesThatHoldOthers) {
-  const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+TEST(Drawio, KeepsTheHeaderLabelOfTablesAndLifelinesThatHoldOthers)
+{
+    const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
     <mxCell id="t" value="Customer" vertex="1" parent="1" style="shape=table;startSize=30;container=1;html=1;">
       <mxGeometry x="0" y="40" width="180" height="120" as="geometry"/></mxCell>
@@ -719,157 +841,179 @@ TEST(Drawio, KeepsTheHeaderLabelOfTablesAndLifelinesThatHoldOthers) {
     <mxCell id="c" value="child" vertex="1" parent="g" style="html=1;">
       <mxGeometry x="20" y="20" width="60" height="40" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
-  ImportResult r = import_drawio(xml);
-  auto valign = [&](const std::string& id) {
-    const Element* e = r.model.elements.find(id);
-    const std::string* v = e && e->style ? e->style->find("verticalAlign") : nullptr;
-    return v ? *v : std::string("<none>");
-  };
-  EXPECT_EQ(valign("Customer"), "<none>");
-  EXPECT_EQ(valign("obj_Lifeline"), "<none>");
-  EXPECT_EQ(valign("Group"), "middle");
+    ImportResult r = import_drawio(xml);
+    auto valign = [&](const std::string& id) {
+        const Element* e = r.model.elements.find(id);
+        const std::string* v = e && e->style ? e->style->find("verticalAlign") : nullptr;
+        return v ? *v : std::string("<none>");
+    };
+    EXPECT_EQ(valign("Customer"), "<none>");
+    EXPECT_EQ(valign("obj_Lifeline"), "<none>");
+    EXPECT_EQ(valign("Group"), "middle");
 }
 
-TEST(DrawioImport, UsesAStencilSetUnderTheCoresAlias) {
-  dd::io::DrawioIndex index;
-  index.sets.push_back({"drawio-test-set", "2.1.0"});
-  index.styles.emplace("mxgraph.test.box", std::pair<std::size_t, std::string>(0, "box"));
-  dd::io::DrawioOptions options;
-  options.stencils = &index;
-  const std::string xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+TEST(DrawioImport, UsesAStencilSetUnderTheCoresAlias)
+{
+    dd::io::DrawioIndex index;
+    index.sets.push_back({ "drawio-test-set", "2.1.0" });
+    index.styles.emplace("mxgraph.test.box", std::pair<std::size_t, std::string>(0, "box"));
+    dd::io::DrawioOptions options;
+    options.stencils = &index;
+    const std::string xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
     <mxCell id="a" value="Box" style="shape=mxgraph.test.box;" vertex="1" parent="1">
       <mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
-  dd::io::ImportResult r = dd::io::import_drawio(xml, options);
-  // library::preferred_library_alias's name for the set, as the web palette and MCP give it.
-  ASSERT_TRUE(r.model.libraries);
-  ASSERT_EQ(r.model.libraries->size(), 1u);
-  EXPECT_EQ(r.model.libraries->front(), (LibraryUse{"drawio-test-set", "^2", "test_set"}));
+    dd::io::ImportResult r = dd::io::import_drawio(xml, options);
+    // library::preferred_library_alias's name for the set, as the web palette and MCP give it.
+    ASSERT_TRUE(r.model.libraries);
+    ASSERT_EQ(r.model.libraries->size(), 1u);
+    EXPECT_EQ(r.model.libraries->front(), (LibraryUse { "drawio-test-set", "^2", "test_set" }));
 }
 
-TEST(Labels, StartABlockOpenedAfterTextOnANewLine) {
-  // A browser draws `text<div>more</div>` on two lines; a block opened on an empty line adds none.
-  EXPECT_EQ(html_to_text("this is a multi line&nbsp;<div>text</div><div>oh, even a 3-line !!</div>"),
-            "this is a multi line\ntext\noh, even a 3-line !!");
-  EXPECT_EQ(html_to_text("<div>a</div><div>b</div>"), "a\nb");
-  EXPECT_EQ(html_to_text("a <p class=\"x\">b</p>c"), "a\nb\nc");
-  EXPECT_EQ(html_to_text("a<divx>c<span>d"), "acd");  // not blocks
-  EXPECT_EQ(html_to_text("a<br style=\"font-size: 16px;\">b<br\tclass=x/>c"), "a\nb\nc");
-  EXPECT_EQ(io::html_line_font_styles("a<div><b>b</b></div>", 0), (std::vector<int>{0, 1}));
+TEST(Labels, StartABlockOpenedAfterTextOnANewLine)
+{
+    // A browser draws `text<div>more</div>` on two lines; a block opened on an empty line adds
+    // none.
+    EXPECT_EQ(
+        html_to_text("this is a multi line&nbsp;<div>text</div><div>oh, even a 3-line !!</div>"),
+        "this is a multi line\ntext\noh, even a 3-line !!");
+    EXPECT_EQ(html_to_text("<div>a</div><div>b</div>"), "a\nb");
+    EXPECT_EQ(html_to_text("a <p class=\"x\">b</p>c"), "a\nb\nc");
+    EXPECT_EQ(html_to_text("a<divx>c<span>d"), "acd"); // not blocks
+    EXPECT_EQ(html_to_text("a<br style=\"font-size: 16px;\">b<br\tclass=x/>c"), "a\nb\nc");
+    EXPECT_EQ(io::html_line_font_styles("a<div><b>b</b></div>", 0), (std::vector<int> { 0, 1 }));
 }
 
-TEST(Drawio, FillsPlaceholdersFromTheContainersWhenAskedTo) {
-  // draw.io fills a `placeholders="1"` cell's %name% from its own attributes, then its containers'.
-  const std::string xml = drawio_page(
-      R"(<object label="DOING" status="In progress" id="col"><mxCell style="swimlane;startSize=1;" vertex="1" parent="1">)"
-      R"(<mxGeometry x="0" y="34" width="180" height="300" as="geometry"/></mxCell></object>)"
-      R"(<object label="Task 4&lt;br&gt;%status%" placeholders="1" id="card"><mxCell style="html=1;" vertex="1" parent="col">)"
-      R"(<mxGeometry x="20" y="20" width="140" height="80" as="geometry"/></mxCell></object>)"
-      R"(<object label="%status% %owner%" owner="Ann" id="own"><mxCell style="html=1;" vertex="1" parent="col">)"
-      R"(<mxGeometry x="20" y="120" width="140" height="80" as="geometry"/></mxCell></object>)");
-  ImportResult r = import_drawio(xml);
-  ASSERT_TRUE(cell(r.model, "card"));
-  EXPECT_EQ(cell(r.model, "card")->name, "Task 4\nIn progress");
-  // Without placeholders="1" only the cell's own attributes fill it, as before.
-  ASSERT_TRUE(cell(r.model, "own"));
-  EXPECT_EQ(cell(r.model, "own")->name, "%status% Ann");
+TEST(Drawio, FillsPlaceholdersFromTheContainersWhenAskedTo)
+{
+    // draw.io fills a `placeholders="1"` cell's %name% from its own attributes, then its
+    // containers'.
+    const std::string xml = drawio_page(
+        R"(<object label="DOING" status="In progress" id="col"><mxCell style="swimlane;startSize=1;" vertex="1" parent="1">)"
+        R"(<mxGeometry x="0" y="34" width="180" height="300" as="geometry"/></mxCell></object>)"
+        R"(<object label="Task 4&lt;br&gt;%status%" placeholders="1" id="card"><mxCell style="html=1;" vertex="1" parent="col">)"
+        R"(<mxGeometry x="20" y="20" width="140" height="80" as="geometry"/></mxCell></object>)"
+        R"(<object label="%status% %owner%" owner="Ann" id="own"><mxCell style="html=1;" vertex="1" parent="col">)"
+        R"(<mxGeometry x="20" y="120" width="140" height="80" as="geometry"/></mxCell></object>)");
+    ImportResult r = import_drawio(xml);
+    ASSERT_TRUE(cell(r.model, "card"));
+    EXPECT_EQ(cell(r.model, "card")->name, "Task 4\nIn progress");
+    // Without placeholders="1" only the cell's own attributes fill it, as before.
+    ASSERT_TRUE(cell(r.model, "own"));
+    EXPECT_EQ(cell(r.model, "own")->name, "%status% Ann");
 }
 
-TEST(Drawio, ReadsASwimlaneColourAsTheColourOfItsSwimlane) {
-  const std::string xml = drawio_page(
-      vertex("lane", "DONE", "swimlane;startSize=1;fillColor=#1BA1E2;strokeColor=none;verticalAlign=bottom;", 0, 0, 180,
-             300) +
-      vertex("card", "Task 7", "rounded=1;fillColor=swimlane;strokeColor=swimlane;fontColor=#FFFFFF;", 20, 20, 140, 80,
-             "lane") +
-      vertex("loose", "x", "fillColor=swimlane;fontColor=swimlane;", 300, 0, 80, 40));
-  ImportResult r = import_drawio(xml);
-  const Element* card = cell(r.model, "card");
-  ASSERT_TRUE(card && card->style);
-  EXPECT_EQ(*card->style->find("fill"), "#1BA1E2");
-  // The swimlane's own `none` is its stroke.
-  EXPECT_EQ(*card->style->find("stroke"), "none");
-  // Outside any swimlane: white for a fill, black for a text colour.
-  const Element* loose = cell(r.model, "loose");
-  ASSERT_TRUE(loose && loose->style);
-  EXPECT_EQ(*loose->style->find("fill"), "#ffffff");
-  EXPECT_EQ(*loose->style->find("fontColor"), "#000000");
-  // The swimlane fills its header alone, startSize deep, with a bold label (draw.io's stylesheet).
-  const Element* lane = cell(r.model, "lane");
-  ASSERT_TRUE(lane && lane->style);
-  EXPECT_EQ(*lane->style->find("size"), "1");
-  EXPECT_EQ(*lane->style->find("bodyFill"), "none");  // draw.io's unfilled body, said outright
-  EXPECT_EQ(*lane->style->find("fontStyle"), "1");
+TEST(Drawio, ReadsASwimlaneColourAsTheColourOfItsSwimlane)
+{
+    const std::string xml = drawio_page(
+        vertex("lane", "DONE",
+            "swimlane;startSize=1;fillColor=#1BA1E2;strokeColor=none;verticalAlign=bottom;", 0, 0,
+            180, 300)
+        + vertex("card", "Task 7",
+            "rounded=1;fillColor=swimlane;strokeColor=swimlane;fontColor=#FFFFFF;", 20, 20, 140, 80,
+            "lane")
+        + vertex("loose", "x", "fillColor=swimlane;fontColor=swimlane;", 300, 0, 80, 40));
+    ImportResult r = import_drawio(xml);
+    const Element* card = cell(r.model, "card");
+    ASSERT_TRUE(card && card->style);
+    EXPECT_EQ(*card->style->find("fill"), "#1BA1E2");
+    // The swimlane's own `none` is its stroke.
+    EXPECT_EQ(*card->style->find("stroke"), "none");
+    // Outside any swimlane: white for a fill, black for a text colour.
+    const Element* loose = cell(r.model, "loose");
+    ASSERT_TRUE(loose && loose->style);
+    EXPECT_EQ(*loose->style->find("fill"), "#ffffff");
+    EXPECT_EQ(*loose->style->find("fontColor"), "#000000");
+    // The swimlane fills its header alone, startSize deep, with a bold label (draw.io's
+    // stylesheet).
+    const Element* lane = cell(r.model, "lane");
+    ASSERT_TRUE(lane && lane->style);
+    EXPECT_EQ(*lane->style->find("size"), "1");
+    EXPECT_EQ(*lane->style->find("bodyFill"), "none"); // draw.io's unfilled body, said outright
+    EXPECT_EQ(*lane->style->find("fontStyle"), "1");
 }
 
-TEST(Drawio, KeepsASwimlanesBodyFillAndAFontFamily) {
-  const std::string xml = drawio_page(
-      vertex("a", "A", "swimlane;swimlaneFillColor=#eeeeee;fontStyle=2;fontFamily=Permanent Marker;", 0, 0, 180, 300) +
-      vertex("b", "B", "shape=swimlane;swimlaneFillColor=default;", 200, 0, 180, 300) +
-      vertex("c", "C", "swimlane;startSize=abc;", 400, 0, 180, 300));
-  ImportResult r = import_drawio(xml);
-  const Element* a = cell(r.model, "a");
-  ASSERT_TRUE(a && a->style);
-  EXPECT_EQ(*a->style->find("size"), "23");  // draw.io's stylesheet
-  EXPECT_EQ(*a->style->find("bodyFill"), "#eeeeee");
-  EXPECT_EQ(*a->style->find("fontStyle"), "2");
-  EXPECT_EQ(*a->style->find("fontFamily"), "Permanent Marker");
-  const Element* b = cell(r.model, "b");
-  ASSERT_TRUE(b && b->style);
-  EXPECT_EQ(*b->style->find("size"), "40");  // mxGraph's own default, without the named style
-  EXPECT_EQ(*b->style->find("bodyFill"), "#ffffff");
-  const Element* c = cell(r.model, "c");
-  ASSERT_TRUE(c && c->style);
-  EXPECT_EQ(*c->style->find("size"), "23");
+TEST(Drawio, KeepsASwimlanesBodyFillAndAFontFamily)
+{
+    const std::string xml = drawio_page(
+        vertex("a", "A",
+            "swimlane;swimlaneFillColor=#eeeeee;fontStyle=2;fontFamily=Permanent Marker;", 0, 0,
+            180, 300)
+        + vertex("b", "B", "shape=swimlane;swimlaneFillColor=default;", 200, 0, 180, 300)
+        + vertex("c", "C", "swimlane;startSize=abc;", 400, 0, 180, 300));
+    ImportResult r = import_drawio(xml);
+    const Element* a = cell(r.model, "a");
+    ASSERT_TRUE(a && a->style);
+    EXPECT_EQ(*a->style->find("size"), "23"); // draw.io's stylesheet
+    EXPECT_EQ(*a->style->find("bodyFill"), "#eeeeee");
+    EXPECT_EQ(*a->style->find("fontStyle"), "2");
+    EXPECT_EQ(*a->style->find("fontFamily"), "Permanent Marker");
+    const Element* b = cell(r.model, "b");
+    ASSERT_TRUE(b && b->style);
+    EXPECT_EQ(*b->style->find("size"), "40"); // mxGraph's own default, without the named style
+    EXPECT_EQ(*b->style->find("bodyFill"), "#ffffff");
+    const Element* c = cell(r.model, "c");
+    ASSERT_TRUE(c && c->style);
+    EXPECT_EQ(*c->style->find("size"), "23");
 }
 
-TEST(Drawio, LetsInlineCssWinOverTheElementItSitsOn) {
-  // A browser draws `<b style="font-weight: normal">` plain: inline CSS wins over <b>.
-  EXPECT_EQ(io::html_line_font_styles("<b style=\"font-weight: normal\">a</b><br><b>b</b>", 0), (std::vector<int>{0, 1}));
-  // An element's own underline is undone by its CSS; an outer one's is not, CSS draws it through.
-  EXPECT_EQ(io::html_line_font_styles("<u style=\"text-decoration: none\">a</u><br><u>b</u>", 0),
-            (std::vector<int>{0, 4}));
-  EXPECT_EQ(io::html_font_runs("<u>a<span style=\"text-decoration: none\">b</span></u>", 0),
-            (std::vector<io::FontRun>{{2, 4}}));
-  EXPECT_EQ(io::html_line_font_styles("<u>a<span style=\"text-decoration: none\">b</span></u><br>c", 0),
-            (std::vector<int>{4, 0}));
-  // A closed block lends its bits no further.
-  EXPECT_EQ(io::html_line_font_styles("<div style=\"font-weight: bold\">a</div><div>b <i>c</i></div>", 0),
-            (std::vector<int>{1, 0}));
-  // Inline CSS alone is read, with no <b> or <i> in the label.
-  const std::string xml = drawio_page(vertex(
-      "a", "A&lt;br&gt;&lt;span style=&quot;font-weight: bold&quot;&gt;x&lt;/span&gt;", "html=1;", 0, 0, 80, 40));
-  ImportResult r = import_drawio(xml);
-  const Element* a = cell(r.model, "a");
-  ASSERT_TRUE(a && a->style);
-  ASSERT_TRUE(a->style->find("lineFontStyles"));
-  EXPECT_EQ(*a->style->find("lineFontStyles"), "0,1");
-  // Nesting past what the reading follows gives up on the styles, not on the label.
-  std::string deep;
-  for (int i = 0; i < 300; ++i) deep += "<span>";
-  EXPECT_TRUE(io::html_line_font_styles("<b>x</b>" + deep + "y", 0).empty());
+TEST(Drawio, LetsInlineCssWinOverTheElementItSitsOn)
+{
+    // A browser draws `<b style="font-weight: normal">` plain: inline CSS wins over <b>.
+    EXPECT_EQ(io::html_line_font_styles("<b style=\"font-weight: normal\">a</b><br><b>b</b>", 0),
+        (std::vector<int> { 0, 1 }));
+    // An element's own underline is undone by its CSS; an outer one's is not, CSS draws it through.
+    EXPECT_EQ(io::html_line_font_styles("<u style=\"text-decoration: none\">a</u><br><u>b</u>", 0),
+        (std::vector<int> { 0, 4 }));
+    EXPECT_EQ(io::html_font_runs("<u>a<span style=\"text-decoration: none\">b</span></u>", 0),
+        (std::vector<io::FontRun> { { 2, 4 } }));
+    EXPECT_EQ(
+        io::html_line_font_styles("<u>a<span style=\"text-decoration: none\">b</span></u><br>c", 0),
+        (std::vector<int> { 4, 0 }));
+    // A closed block lends its bits no further.
+    EXPECT_EQ(io::html_line_font_styles(
+                  "<div style=\"font-weight: bold\">a</div><div>b <i>c</i></div>", 0),
+        (std::vector<int> { 1, 0 }));
+    // Inline CSS alone is read, with no <b> or <i> in the label.
+    const std::string xml = drawio_page(
+        vertex("a", "A&lt;br&gt;&lt;span style=&quot;font-weight: bold&quot;&gt;x&lt;/span&gt;",
+            "html=1;", 0, 0, 80, 40));
+    ImportResult r = import_drawio(xml);
+    const Element* a = cell(r.model, "a");
+    ASSERT_TRUE(a && a->style);
+    ASSERT_TRUE(a->style->find("lineFontStyles"));
+    EXPECT_EQ(*a->style->find("lineFontStyles"), "0,1");
+    // Nesting past what the reading follows gives up on the styles, not on the label.
+    std::string deep;
+    for (int i = 0; i < 300; ++i) {
+        deep += "<span>";
+    }
+    EXPECT_TRUE(io::html_line_font_styles("<b>x</b>" + deep + "y", 0).empty());
 }
 
-TEST(Drawio, TakesTheNearestSwimlanesColourAndSurvivesACycleOfParents) {
-  const std::string xml = drawio_page(
-      vertex("outer", "Board", "swimlane;fillColor=#f5f5f5;", 0, 0, 400, 400) +
-      vertex("col", "Col", "swimlane;fillColor=#006600;", 10, 30, 180, 300, "outer") +
-      vertex("card", "Card", "fillColor=swimlane;", 20, 20, 140, 80, "col") +
-      R"(<object label="%x%" placeholders="1" id="p"><mxCell style="html=1;" vertex="1" parent="q">)"
-      R"(<mxGeometry x="0" y="0" width="40" height="20" as="geometry"/></mxCell></object>)"
-      R"(<object label="Q" id="q"><mxCell style="html=1;" vertex="1" parent="p">)"
-      R"(<mxGeometry x="0" y="0" width="40" height="20" as="geometry"/></mxCell></object>)");
-  ImportResult r = import_drawio(xml);
-  const Element* card = cell(r.model, "card");
-  ASSERT_TRUE(card && card->style);
-  EXPECT_EQ(*card->style->find("fill"), "#006600");
-  // The search up the cycle stops where it started: nothing fills %x%.
-  ASSERT_TRUE(cell(r.model, "p"));
-  EXPECT_EQ(cell(r.model, "p")->name, "%x%");
+TEST(Drawio, TakesTheNearestSwimlanesColourAndSurvivesACycleOfParents)
+{
+    const std::string xml = drawio_page(
+        vertex("outer", "Board", "swimlane;fillColor=#f5f5f5;", 0, 0, 400, 400)
+        + vertex("col", "Col", "swimlane;fillColor=#006600;", 10, 30, 180, 300, "outer")
+        + vertex("card", "Card", "fillColor=swimlane;", 20, 20, 140, 80, "col")
+        + R"(<object label="%x%" placeholders="1" id="p"><mxCell style="html=1;" vertex="1" parent="q">)"
+          R"(<mxGeometry x="0" y="0" width="40" height="20" as="geometry"/></mxCell></object>)"
+          R"(<object label="Q" id="q"><mxCell style="html=1;" vertex="1" parent="p">)"
+          R"(<mxGeometry x="0" y="0" width="40" height="20" as="geometry"/></mxCell></object>)");
+    ImportResult r = import_drawio(xml);
+    const Element* card = cell(r.model, "card");
+    ASSERT_TRUE(card && card->style);
+    EXPECT_EQ(*card->style->find("fill"), "#006600");
+    // The search up the cycle stops where it started: nothing fills %x%.
+    ASSERT_TRUE(cell(r.model, "p"));
+    EXPECT_EQ(cell(r.model, "p")->name, "%x%");
 }
 
-TEST(Drawio, ExportsASwimlanesHeaderBodyAndFontFamilyAndReadsThemBack) {
-  auto doc = dsl::parse(R"(model {
+TEST(Drawio, ExportsASwimlanesHeaderBodyAndFontFamilyAndReadsThemBack)
+{
+    auto doc = dsl::parse(R"(model {
   lane = process "Lane"
 }
 view v {
@@ -877,24 +1021,27 @@ view v {
 }
 style lane { shape swimlane fill "#ff0000" size 50 bodyFill "#00ff00" fontFamily "Courier New" }
 )");
-  ASSERT_TRUE(doc.diagnostics.empty()) << doc.diagnostics.front().message;
-  auto v2 = dd::test::ok(resolve_view(doc.model, "v"));
-  auto g2 = dd::test::ok(layout(v2, create_measure()));
-  const std::string drawio = export_drawio(doc.model, {DrawioPage{"v", g2.nodes, g2.edges}});
-  EXPECT_NE(drawio.find("startSize=50;"), std::string::npos) << drawio;
-  EXPECT_NE(drawio.find("swimlaneFillColor=#00ff00;"), std::string::npos) << drawio;
-  EXPECT_NE(drawio.find("fontFamily=Courier New;"), std::string::npos) << drawio;
-  EXPECT_EQ(drawio.find(";size=50"), std::string::npos) << drawio;
-  ImportResult again = import_drawio(drawio);
-  const Element* lane = nullptr;
-  for (const auto& e : again.model.elements)
-    if (e.name == "Lane") lane = &e;
-  ASSERT_TRUE(lane && lane->style) << drawio;
-  EXPECT_EQ(*lane->style->find("size"), "50");
-  EXPECT_EQ(*lane->style->find("bodyFill"), "#00ff00");
-  EXPECT_EQ(*lane->style->find("fontFamily"), "Courier New");
-  // Without a bodyFill the body takes the fill, in draw.io too; a line's font goes with it.
-  auto plain = dsl::parse(R"(model {
+    ASSERT_TRUE(doc.diagnostics.empty()) << doc.diagnostics.front().message;
+    auto v2 = dd::test::ok(resolve_view(doc.model, "v"));
+    auto g2 = dd::test::ok(layout(v2, create_measure()));
+    const std::string drawio = export_drawio(doc.model, { DrawioPage { "v", g2.nodes, g2.edges } });
+    EXPECT_NE(drawio.find("startSize=50;"), std::string::npos) << drawio;
+    EXPECT_NE(drawio.find("swimlaneFillColor=#00ff00;"), std::string::npos) << drawio;
+    EXPECT_NE(drawio.find("fontFamily=Courier New;"), std::string::npos) << drawio;
+    EXPECT_EQ(drawio.find(";size=50"), std::string::npos) << drawio;
+    ImportResult again = import_drawio(drawio);
+    const Element* lane = nullptr;
+    for (const auto& e : again.model.elements) {
+        if (e.name == "Lane") {
+            lane = &e;
+        }
+    }
+    ASSERT_TRUE(lane && lane->style) << drawio;
+    EXPECT_EQ(*lane->style->find("size"), "50");
+    EXPECT_EQ(*lane->style->find("bodyFill"), "#00ff00");
+    EXPECT_EQ(*lane->style->find("fontFamily"), "Courier New");
+    // Without a bodyFill the body takes the fill, in draw.io too; a line's font goes with it.
+    auto plain = dsl::parse(R"(model {
   lane = process "Lane"
   other = process "Other"
   ab = lane -> other "x"
@@ -905,32 +1052,40 @@ view v {
 style lane { shape swimlane fill "#ff0000" size 50 }
 style ab { fontFamily "Courier New" }
 )");
-  ASSERT_TRUE(plain.diagnostics.empty()) << plain.diagnostics.front().message;
-  auto v3 = dd::test::ok(resolve_view(plain.model, "v"));
-  auto g3 = dd::test::ok(layout(v3, create_measure()));
-  const std::string out = export_drawio(plain.model, {DrawioPage{"v", g3.nodes, g3.edges}});
-  EXPECT_NE(out.find("swimlaneFillColor=#ff0000;"), std::string::npos) << out;
-  EXPECT_NE(out.find("edgeStyle"), std::string::npos) << out;
-  ImportResult back = import_drawio(out);
-  const Relationship* line = nullptr;
-  for (const auto& r : back.model.relationships) line = &r;
-  ASSERT_TRUE(line && line->style) << out;
-  ASSERT_TRUE(line->style->find("fontFamily")) << out;
-  EXPECT_EQ(*line->style->find("fontFamily"), "Courier New");
+    ASSERT_TRUE(plain.diagnostics.empty()) << plain.diagnostics.front().message;
+    auto v3 = dd::test::ok(resolve_view(plain.model, "v"));
+    auto g3 = dd::test::ok(layout(v3, create_measure()));
+    const std::string out = export_drawio(plain.model, { DrawioPage { "v", g3.nodes, g3.edges } });
+    EXPECT_NE(out.find("swimlaneFillColor=#ff0000;"), std::string::npos) << out;
+    EXPECT_NE(out.find("edgeStyle"), std::string::npos) << out;
+    ImportResult back = import_drawio(out);
+    const Relationship* line = nullptr;
+    for (const auto& r : back.model.relationships) {
+        line = &r;
+    }
+    ASSERT_TRUE(line && line->style) << out;
+    ASSERT_TRUE(line->style->find("fontFamily")) << out;
+    EXPECT_EQ(*line->style->find("fontFamily"), "Courier New");
 }
 
-TEST(Cost, StyledHtmlLabelsAreReadInLinearTime) {
-  // draw.io writes each line of a label as a <div>; with a <b> in it the label's styles are read.
-  auto html = [](int n) {
-    std::string h = "<b>x</b>";
-    for (int i = 0; i < n; ++i) h += "<div>a <span>b</span></div>";
-    return h;
-  };
-  const std::string s = html(2000), l = html(16000);
-  const double small = test::fastest_seconds([&] { EXPECT_FALSE(io::html_line_font_styles(s, 0).empty()); });
-  const double large = test::fastest_seconds([&] { EXPECT_FALSE(io::html_line_font_styles(l, 0).empty()); });
-  // Linear is 8x; an open-element stack that grows a line at a time was 30x and more.
-  EXPECT_LT(large, 14 * small + 0.002) << small << " s for 2000 lines, " << large << " s for 16000";
+TEST(Cost, StyledHtmlLabelsAreReadInLinearTime)
+{
+    // draw.io writes each line of a label as a <div>; with a <b> in it the label's styles are read.
+    auto html = [](int n) {
+        std::string h = "<b>x</b>";
+        for (int i = 0; i < n; ++i) {
+            h += "<div>a <span>b</span></div>";
+        }
+        return h;
+    };
+    const std::string s = html(2000), l = html(16000);
+    const double small
+        = test::fastest_seconds([&] { EXPECT_FALSE(io::html_line_font_styles(s, 0).empty()); });
+    const double large
+        = test::fastest_seconds([&] { EXPECT_FALSE(io::html_line_font_styles(l, 0).empty()); });
+    // Linear is 8x; an open-element stack that grows a line at a time was 30x and more.
+    EXPECT_LT(large, 14 * small + 0.002)
+        << small << " s for 2000 lines, " << large << " s for 16000";
 }
 
-}  // namespace drawio_import_test
+} // namespace drawio_import_test

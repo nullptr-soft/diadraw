@@ -21,375 +21,487 @@ namespace dd {
 
 namespace {
 
-constexpr double kBendCost = 40;
+    constexpr double kBendCost = 40;
 
-enum class Side { North, South, East, West };
+    enum class Side { North, South, East, West };
 
-Point port_of(const Box& b, Side side) {
-  switch (side) {
-    case Side::North: return {b.x + b.width / 2, b.y};
-    case Side::South: return {b.x + b.width / 2, b.y + b.height};
-    case Side::East: return {b.x + b.width, b.y + b.height / 2};
-    default: return {b.x, b.y + b.height / 2};
-  }
-}
-
-Point stub(Point p, Side side, double d = kRouteMargin) {
-  switch (side) {
-    case Side::North: return {p.x, p.y - d};
-    case Side::South: return {p.x, p.y + d};
-    case Side::East: return {p.x + d, p.y};
-    default: return {p.x - d, p.y};
-  }
-}
-
-inline bool crosses_box(Point a, Point b, const Box& box) {
-  double x0 = std::min(a.x, b.x), x1 = std::max(a.x, b.x);
-  double y0 = std::min(a.y, b.y), y1 = std::max(a.y, b.y);
-  return x1 > box.x + 0.5 && x0 < box.x + box.width - 0.5 && y1 > box.y + 0.5 &&
-         y0 < box.y + box.height - 0.5;
-}
-
-/// The binary heap of route.ts, reproduced exactly: ties pop in the same order as in TypeScript.
-template <class T>
-class MinHeap {
- public:
-  [[nodiscard]] std::size_t size() const { return items_.size(); }
-  void push(double key, T value) {
-    items_.push_back({key, value});
-    for (std::size_t i = items_.size() - 1; i > 0;) {
-      std::size_t parent = (i - 1) >> 1;
-      if (items_[parent].key <= items_[i].key) break;
-      std::swap(items_[parent], items_[i]);
-      i = parent;
-    }
-  }
-  T pop() {
-    T top = items_.front().value;
-    Item last = items_.back();
-    items_.pop_back();
-    if (!items_.empty()) {
-      items_[0] = last;
-      for (std::size_t i = 0;;) {
-        std::size_t l = 2 * i + 1, r = l + 1, m = i;
-        if (l < items_.size() && items_[l].key < items_[m].key) m = l;
-        if (r < items_.size() && items_[r].key < items_[m].key) m = r;
-        if (m == i) break;
-        std::swap(items_[m], items_[i]);
-        i = m;
-      }
-    }
-    return top;
-  }
-
- private:
-  struct Item {
-    double key;
-    T value;
-  };
-  std::vector<Item> items_;
-};
-
-/// The fewest bends a line between the ports `a` and `b` makes: simplify can fold a stub that
-/// turns back, so the sides force nothing, and only ports that share neither x nor y need one.
-int min_bends(Point a, Point b) { return std::fabs(a.x - b.x) < 0.01 || std::fabs(a.y - b.y) < 0.01 ? 0 : 1; }
-
-/// Sides of `a` that face `b`, best first.
-std::vector<Side> facing(const Box& a, const Box& b) {
-  double dx = b.x + b.width / 2 - (a.x + a.width / 2);
-  double dy = b.y + b.height / 2 - (a.y + a.height / 2);
-  Side horizontal = dx >= 0 ? Side::East : Side::West;
-  Side vertical = dy >= 0 ? Side::South : Side::North;
-  std::vector<Side> out = std::fabs(dx) >= std::fabs(dy) ? std::vector<Side>{horizontal, vertical}
-                                                         : std::vector<Side>{vertical, horizontal};
-  for (Side s : {Side::North, Side::South, Side::East, Side::West})
-    if (std::find(out.begin(), out.end(), s) == out.end()) out.push_back(s);
-  return out;
-}
-
-double path_cost(const std::vector<Point>& p) {
-  double sum = 0;
-  for (std::size_t i = 1; i < p.size(); ++i) sum += std::fabs(p[i].x - p[i - 1].x) + std::fabs(p[i].y - p[i - 1].y);
-  return sum + kBendCost * std::max(0.0, static_cast<double>(p.size()) - 2);
-}
-
-}  // namespace
-
-std::vector<Point> simplify(const std::vector<Point>& points) {
-  std::vector<Point> out;
-  for (const Point& p : points) {
-    const Point* a = out.size() >= 2 ? &out[out.size() - 2] : nullptr;
-    const Point* b = out.empty() ? nullptr : &out.back();
-    if (b && std::fabs(b->x - p.x) < 0.01 && std::fabs(b->y - p.y) < 0.01) continue;
-    if (a && b &&
-        ((std::fabs(a->x - b->x) < 0.01 && std::fabs(b->x - p.x) < 0.01) ||
-         (std::fabs(a->y - b->y) < 0.01 && std::fabs(b->y - p.y) < 0.01))) {
-      out.back() = p;
-    } else {
-      out.push_back(p);
-    }
-  }
-  return out;
-}
-
-namespace {
-
-/// Whether `p` lies strictly inside `b`, off its outline.
-bool strictly_inside(const Box& b, Point p) {
-  return p.x > b.x && p.x < b.x + b.width && p.y > b.y && p.y < b.y + b.height;
-}
-
-/// A box the search keeps `clearance` clear of, in place of the common margin.
-struct EndBlock {
-  Box box;
-  double clearance;
-};
-
-/// The block a search may not cross to keep `clearance` from `b`: one pixel short of the grid line
-/// it runs on, and the bare box for no clearance (crosses_box allows running along its outline).
-Box block_of(const Box& b, double clearance) { return clearance >= 1 ? b.inflated(clearance - 1) : b; }
-
-/// shortest_orthogonal, keeping `margin` clear of the obstacles and each of `ends` its own
-/// clearance.
-std::optional<std::vector<Point>> shortest_orthogonal_by(Point from, Point to, const std::vector<Box>& obstacles,
-                                                         double margin, std::span<const EndBlock> ends = {}) {
-  std::vector<Box> blocks;
-  blocks.reserve(obstacles.size() + ends.size());
-  for (const auto& o : obstacles) blocks.push_back(o.inflated(margin - 1));
-  for (const auto& e : ends) blocks.push_back(block_of(e.box, e.clearance));
-  // A goal inside an obstacle cannot be reached (the last step into it would cross it); without
-  // this the search walks the whole grid before it gives up. From the goal itself it is found at
-  // once, so that is kept.
-  auto holds_goal = [&](const Box& o) {
-    return to.x > o.x + 0.5 && to.x < o.x + o.width - 0.5 && to.y > o.y + 0.5 && to.y < o.y + o.height - 0.5;
-  };
-  if ((from.x != to.x || from.y != to.y) && std::any_of(blocks.begin(), blocks.end(), holds_goal)) return std::nullopt;
-  std::set<double> xs{from.x, to.x};
-  std::set<double> ys{from.y, to.y};
-  for (const auto& o : obstacles) {
-    Box b = o.inflated(margin);
-    xs.insert(b.x);
-    xs.insert(b.x + b.width);
-    ys.insert(b.y);
-    ys.insert(b.y + b.height);
-  }
-  for (const auto& e : ends) {
-    Box b = e.box.inflated(e.clearance);
-    xs.insert(b.x);
-    xs.insert(b.x + b.width);
-    ys.insert(b.y);
-    ys.insert(b.y + b.height);
-  }
-  std::vector<double> X(xs.begin(), xs.end());
-  std::vector<double> Y(ys.begin(), ys.end());
-  auto index_of = [](const std::vector<double>& v, double value) {
-    return static_cast<long>(std::lower_bound(v.begin(), v.end(), value) - v.begin());
-  };
-  auto is_free = [&](Point a, Point b) {
-    return std::none_of(blocks.begin(), blocks.end(), [&](const Box& o) { return crosses_box(a, b, o); });
-  };
-
-  // State: grid cell plus the direction we arrived in (0 = none, 1 = horizontal, 2 = vertical).
-  const long ny = static_cast<long>(Y.size());
-  auto key = [&](long i, long j, long d) { return (i * ny + j) * 3 + d; };
-  long start = key(index_of(X, from.x), index_of(Y, from.y), 0);
-  long goal_i = index_of(X, to.x), goal_j = index_of(Y, to.y);
-  std::unordered_map<long, double> dist{{start, 0}};
-  std::unordered_map<long, long> prev;
-  MinHeap<long> heap;
-  auto h = [&](long i, long j) { return std::fabs(X[i] - to.x) + std::fabs(Y[j] - to.y); };
-  heap.push(h(goal_i, goal_j), start);
-
-  static constexpr long kMoves[4][3] = {{1, 0, 1}, {-1, 0, 1}, {0, 1, 2}, {0, -1, 2}};
-  while (heap.size() > 0) {
-    long s = heap.pop();
-    long d = s % 3;
-    long cell = (s - d) / 3;
-    long j = cell % ny;
-    long i = (cell - j) / ny;
-    double cost = dist.at(s);
-    if (i == goal_i && j == goal_j) {
-      std::vector<Point> path;
-      for (long cur = s;;) {
-        long c = (cur - cur % 3) / 3;
-        long cj = c % ny;
-        path.push_back({X[(c - cj) / ny], Y[cj]});
-        auto it = prev.find(cur);
-        if (it == prev.end()) break;
-        cur = it->second;
-      }
-      std::reverse(path.begin(), path.end());
-      return simplify(path);
-    }
-    Point here{X[i], Y[j]};
-    for (const auto& move : kMoves) {
-      long ni = i + move[0], nj = j + move[1], dir = move[2];
-      if (ni < 0 || nj < 0 || ni >= static_cast<long>(X.size()) || nj >= ny) continue;
-      Point there{X[ni], Y[nj]};
-      if (!is_free(here, there)) continue;
-      double step = std::fabs(there.x - here.x) + std::fabs(there.y - here.y) +
-                    (d != 0 && d != dir ? kBendCost : 0);
-      long next = key(ni, nj, dir);
-      double nc = cost + step;
-      auto known = dist.find(next);
-      if (nc < (known == dist.end() ? kInf : known->second)) {
-        dist[next] = nc;
-        prev[next] = s;
-        heap.push(nc + h(ni, nj), next);
-      }
-    }
-  }
-  return std::nullopt;
-}
-
-}  // namespace
-
-std::optional<std::vector<Point>> shortest_orthogonal(Point from, Point to, const std::vector<Box>& obstacles) {
-  return shortest_orthogonal_by(from, to, obstacles, kRouteMargin);
-}
-
-std::vector<Point> route_edge(const Box& source, const Box& target, const std::vector<Box>& obstacles) {
-  return route_edge(source, target, obstacles, std::nullopt, std::nullopt);
-}
-
-namespace {
-
-/// route_edge; `keep_ends` false routes as if the line's own boxes were not in its way (a caller
-/// that has put them among the obstacles already).
-std::vector<Point> route_between(const Box& source, const Box& target, const std::vector<Box>& obstacles,
-                                 std::optional<PortSide> source_side, std::optional<PortSide> target_side,
-                                 bool keep_ends) {
-  auto to_side = [](PortSide p) {
-    return p == PortSide::North ? Side::North : p == PortSide::South ? Side::South : p == PortSide::East ? Side::East : Side::West;
-  };
-  std::optional<std::vector<Point>> best;
-  auto fs = facing(source, target);
-  auto ft = facing(target, source);
-  std::vector<Side> ss = source_side ? std::vector<Side>{to_side(*source_side)} : std::vector<Side>{fs[0], fs[1]};
-  std::vector<Side> ts = target_side ? std::vector<Side>{to_side(*target_side)} : std::vector<Side>{ft[0], ft[1]};
-  // A line held to a side (a port's) where shapes stand closer than the margin, so that a stub of
-  // its falls in another shape's margin, also tries narrower ones, each at a bend's cost, rather
-  // than going a long way round or straight through them. Any other line keeps the full margin.
-  const Box source_margin = source.inflated(kRouteMargin - 1), target_margin = target.inflated(kRouteMargin - 1);
-  auto boxed_in = [&] {
-    for (Side s : ss)
-      for (Side t : ts)
-        for (Point p : {stub(port_of(source, s), s), stub(port_of(target, t), t)}) {
-          // The other end boxes a stub in as much as any shape does, when the line keeps clear of
-          // it (at the cost of searching the narrower margins too).
-          if (keep_ends && (strictly_inside(source_margin, p) || strictly_inside(target_margin, p)))
-            return true;
-          for (const auto& o : obstacles)
-            if (strictly_inside(o.inflated(kRouteMargin - 1), p)) return true;
+    Point port_of(const Box& b, Side side)
+    {
+        switch (side) {
+        case Side::North:
+            return { b.x + b.width / 2, b.y };
+        case Side::South:
+            return { b.x + b.width / 2, b.y + b.height };
+        case Side::East:
+            return { b.x + b.width, b.y + b.height / 2 };
+        default:
+            return { b.x, b.y + b.height / 2 };
         }
-    return false;
-  };
-  const bool narrower = (source_side || target_side) && boxed_in();
-  double best_cost = kInf;
-  // The line's own ends are in its way too: without them it could run through the target to a
-  // port on its far side, or out of the source's back. Each end keeps the widest clearance up to
-  // the margin that leaves the other end's stub outside it; an end that holds the stub (the boxes
-  // overlap, or one holds the other) is no obstacle. Only a line with no way round its ends at
-  // all, through every pair of sides, is routed as if they were not there.
-  auto search = [&](bool keep_ends_clear, bool last_resort) {
-    double penalty = 0;
-    for (double margin : {kRouteMargin, kRouteMargin / 2, kRouteMargin / 4}) {
-      for (Side s : ss) {
-        for (Side t : ts) {
-          Point a = port_of(source, s);
-          Point b = port_of(target, t);
-          // No path beats its length and the bends its sides force; one that cannot beat the best
-          // is not searched.
-          if (std::fabs(a.x - b.x) + std::fabs(a.y - b.y) + kBendCost * min_bends(a, b) + penalty >= best_cost)
+    }
+
+    Point stub(Point p, Side side, double d = kRouteMargin)
+    {
+        switch (side) {
+        case Side::North:
+            return { p.x, p.y - d };
+        case Side::South:
+            return { p.x, p.y + d };
+        case Side::East:
+            return { p.x + d, p.y };
+        default:
+            return { p.x - d, p.y };
+        }
+    }
+
+    inline bool crosses_box(Point a, Point b, const Box& box)
+    {
+        double x0 = std::min(a.x, b.x), x1 = std::max(a.x, b.x);
+        double y0 = std::min(a.y, b.y), y1 = std::max(a.y, b.y);
+        return x1 > box.x + 0.5 && x0 < box.x + box.width - 0.5 && y1 > box.y + 0.5
+            && y0 < box.y + box.height - 0.5;
+    }
+
+    /// The binary heap of route.ts, reproduced exactly: ties pop in the same order as in
+    /// TypeScript.
+    template <class T> class MinHeap {
+    public:
+        [[nodiscard]] std::size_t size() const { return items_.size(); }
+        void push(double key, T value)
+        {
+            items_.push_back({ key, value });
+            for (std::size_t i = items_.size() - 1; i > 0;) {
+                std::size_t parent = (i - 1) >> 1;
+                if (items_[parent].key <= items_[i].key) {
+                    break;
+                }
+                std::swap(items_[parent], items_[i]);
+                i = parent;
+            }
+        }
+        T pop()
+        {
+            T top = items_.front().value;
+            Item last = items_.back();
+            items_.pop_back();
+            if (!items_.empty()) {
+                items_[0] = last;
+                for (std::size_t i = 0;;) {
+                    std::size_t l = 2 * i + 1, r = l + 1, m = i;
+                    if (l < items_.size() && items_[l].key < items_[m].key) {
+                        m = l;
+                    }
+                    if (r < items_.size() && items_[r].key < items_[m].key) {
+                        m = r;
+                    }
+                    if (m == i) {
+                        break;
+                    }
+                    std::swap(items_[m], items_[i]);
+                    i = m;
+                }
+            }
+            return top;
+        }
+
+    private:
+        struct Item {
+            double key;
+            T value;
+        };
+        std::vector<Item> items_;
+    };
+
+    /// The fewest bends a line between the ports `a` and `b` makes: simplify can fold a stub that
+    /// turns back, so the sides force nothing, and only ports that share neither x nor y need one.
+    int min_bends(Point a, Point b)
+    {
+        return std::fabs(a.x - b.x) < 0.01 || std::fabs(a.y - b.y) < 0.01 ? 0 : 1;
+    }
+
+    /// Sides of `a` that face `b`, best first.
+    std::vector<Side> facing(const Box& a, const Box& b)
+    {
+        double dx = b.x + b.width / 2 - (a.x + a.width / 2);
+        double dy = b.y + b.height / 2 - (a.y + a.height / 2);
+        Side horizontal = dx >= 0 ? Side::East : Side::West;
+        Side vertical = dy >= 0 ? Side::South : Side::North;
+        std::vector<Side> out = std::fabs(dx) >= std::fabs(dy)
+            ? std::vector<Side> { horizontal, vertical }
+            : std::vector<Side> { vertical, horizontal };
+        for (Side s : { Side::North, Side::South, Side::East, Side::West }) {
+            if (std::find(out.begin(), out.end(), s) == out.end()) {
+                out.push_back(s);
+            }
+        }
+        return out;
+    }
+
+    double path_cost(const std::vector<Point>& p)
+    {
+        double sum = 0;
+        for (std::size_t i = 1; i < p.size(); ++i) {
+            sum += std::fabs(p[i].x - p[i - 1].x) + std::fabs(p[i].y - p[i - 1].y);
+        }
+        return sum + kBendCost * std::max(0.0, static_cast<double>(p.size()) - 2);
+    }
+
+} // namespace
+
+std::vector<Point> simplify(const std::vector<Point>& points)
+{
+    std::vector<Point> out;
+    for (const Point& p : points) {
+        const Point* a = out.size() >= 2 ? &out[out.size() - 2] : nullptr;
+        const Point* b = out.empty() ? nullptr : &out.back();
+        if (b && std::fabs(b->x - p.x) < 0.01 && std::fabs(b->y - p.y) < 0.01) {
             continue;
-          const Point from = stub(a, s, margin), to = stub(b, t, margin);
-          std::array<EndBlock, 2> ends{};
-          std::size_t n = 0;
-          auto keep_clear = [&](const Box& end, Point other_stub) {
-            for (double c : {margin, margin / 2, margin / 4, 0.0})
-              if (!strictly_inside(block_of(end, c), other_stub)) {
-                ends[n++] = {end, c};
-                return;
-              }
-          };
-          if (keep_ends_clear) {
-            keep_clear(source, to);
-            keep_clear(target, from);
-            // A pair whose stub lies in the other end can only cross it: it is left to the search
-            // without the ends, so that it does not beat a pair that keeps both clear.
-            if (n < 2) continue;
-          }
-          auto middle = shortest_orthogonal_by(from, to, obstacles, margin, std::span(ends.data(), n));
-          if (!middle) continue;
-          std::vector<Point> joined{a};
-          joined.insert(joined.end(), middle->begin(), middle->end());
-          joined.push_back(b);
-          auto path = simplify(joined);
-          const double cost = path_cost(path) + penalty;
-          if (cost < best_cost) {
-            best_cost = cost;
-            best = std::move(path);
-          }
         }
-      }
-      // The search through the ends is a last resort: the full margin only.
-      if (!narrower || last_resort) break;
-      penalty += kBendCost;
+        if (a && b
+            && ((std::fabs(a->x - b->x) < 0.01 && std::fabs(b->x - p.x) < 0.01)
+                || (std::fabs(a->y - b->y) < 0.01 && std::fabs(b->y - p.y) < 0.01))) {
+            out.back() = p;
+        } else {
+            out.push_back(p);
+        }
     }
-  };
-  search(keep_ends, false);
-  if (!best && keep_ends) search(false, true);
-  if (best) return *best;
-  Point a = port_of(source, ss.front());
-  Point b = port_of(target, ts.front());
-  return simplify({a, {a.x, b.y}, b});
+    return out;
 }
 
-}  // namespace
+namespace {
 
-std::vector<Point> route_edge(const Box& source, const Box& target, const std::vector<Box>& obstacles,
-                              std::optional<PortSide> source_side, std::optional<PortSide> target_side) {
-  return route_between(source, target, obstacles, source_side, target_side, true);
+    /// Whether `p` lies strictly inside `b`, off its outline.
+    bool strictly_inside(const Box& b, Point p)
+    {
+        return p.x > b.x && p.x < b.x + b.width && p.y > b.y && p.y < b.y + b.height;
+    }
+
+    /// A box the search keeps `clearance` clear of, in place of the common margin.
+    struct EndBlock {
+        Box box;
+        double clearance;
+    };
+
+    /// The block a search may not cross to keep `clearance` from `b`: one pixel short of the grid
+    /// line it runs on, and the bare box for no clearance (crosses_box allows running along its
+    /// outline).
+    Box block_of(const Box& b, double clearance)
+    {
+        return clearance >= 1 ? b.inflated(clearance - 1) : b;
+    }
+
+    /// shortest_orthogonal, keeping `margin` clear of the obstacles and each of `ends` its own
+    /// clearance.
+    std::optional<std::vector<Point>> shortest_orthogonal_by(Point from, Point to,
+        const std::vector<Box>& obstacles, double margin, std::span<const EndBlock> ends = { })
+    {
+        std::vector<Box> blocks;
+        blocks.reserve(obstacles.size() + ends.size());
+        for (const auto& o : obstacles) {
+            blocks.push_back(o.inflated(margin - 1));
+        }
+        for (const auto& e : ends) {
+            blocks.push_back(block_of(e.box, e.clearance));
+        }
+        // A goal inside an obstacle cannot be reached (the last step into it would cross it);
+        // without this the search walks the whole grid before it gives up. From the goal itself it
+        // is found at once, so that is kept.
+        auto holds_goal = [&](const Box& o) {
+            return to.x > o.x + 0.5 && to.x < o.x + o.width - 0.5 && to.y > o.y + 0.5
+                && to.y < o.y + o.height - 0.5;
+        };
+        if ((from.x != to.x || from.y != to.y)
+            && std::any_of(blocks.begin(), blocks.end(), holds_goal)) {
+            return std::nullopt;
+        }
+        std::set<double> xs { from.x, to.x };
+        std::set<double> ys { from.y, to.y };
+        for (const auto& o : obstacles) {
+            Box b = o.inflated(margin);
+            xs.insert(b.x);
+            xs.insert(b.x + b.width);
+            ys.insert(b.y);
+            ys.insert(b.y + b.height);
+        }
+        for (const auto& e : ends) {
+            Box b = e.box.inflated(e.clearance);
+            xs.insert(b.x);
+            xs.insert(b.x + b.width);
+            ys.insert(b.y);
+            ys.insert(b.y + b.height);
+        }
+        std::vector<double> X(xs.begin(), xs.end());
+        std::vector<double> Y(ys.begin(), ys.end());
+        auto index_of = [](const std::vector<double>& v, double value) {
+            return static_cast<long>(std::lower_bound(v.begin(), v.end(), value) - v.begin());
+        };
+        auto is_free = [&](Point a, Point b) {
+            return std::none_of(
+                blocks.begin(), blocks.end(), [&](const Box& o) { return crosses_box(a, b, o); });
+        };
+
+        // State: grid cell plus the direction we arrived in (0 = none, 1 = horizontal, 2 =
+        // vertical).
+        const long ny = static_cast<long>(Y.size());
+        auto key = [&](long i, long j, long d) { return (i * ny + j) * 3 + d; };
+        long start = key(index_of(X, from.x), index_of(Y, from.y), 0);
+        long goal_i = index_of(X, to.x), goal_j = index_of(Y, to.y);
+        std::unordered_map<long, double> dist { { start, 0 } };
+        std::unordered_map<long, long> prev;
+        MinHeap<long> heap;
+        auto h = [&](long i, long j) { return std::fabs(X[i] - to.x) + std::fabs(Y[j] - to.y); };
+        heap.push(h(goal_i, goal_j), start);
+
+        static constexpr long kMoves[4][3]
+            = { { 1, 0, 1 }, { -1, 0, 1 }, { 0, 1, 2 }, { 0, -1, 2 } };
+        while (heap.size() > 0) {
+            long s = heap.pop();
+            long d = s % 3;
+            long cell = (s - d) / 3;
+            long j = cell % ny;
+            long i = (cell - j) / ny;
+            double cost = dist.at(s);
+            if (i == goal_i && j == goal_j) {
+                std::vector<Point> path;
+                for (long cur = s;;) {
+                    long c = (cur - cur % 3) / 3;
+                    long cj = c % ny;
+                    path.push_back({ X[(c - cj) / ny], Y[cj] });
+                    auto it = prev.find(cur);
+                    if (it == prev.end()) {
+                        break;
+                    }
+                    cur = it->second;
+                }
+                std::reverse(path.begin(), path.end());
+                return simplify(path);
+            }
+            Point here { X[i], Y[j] };
+            for (const auto& move : kMoves) {
+                long ni = i + move[0], nj = j + move[1], dir = move[2];
+                if (ni < 0 || nj < 0 || ni >= static_cast<long>(X.size()) || nj >= ny) {
+                    continue;
+                }
+                Point there { X[ni], Y[nj] };
+                if (!is_free(here, there)) {
+                    continue;
+                }
+                double step = std::fabs(there.x - here.x) + std::fabs(there.y - here.y)
+                    + (d != 0 && d != dir ? kBendCost : 0);
+                long next = key(ni, nj, dir);
+                double nc = cost + step;
+                auto known = dist.find(next);
+                if (nc < (known == dist.end() ? kInf : known->second)) {
+                    dist[next] = nc;
+                    prev[next] = s;
+                    heap.push(nc + h(ni, nj), next);
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+} // namespace
+
+std::optional<std::vector<Point>> shortest_orthogonal(
+    Point from, Point to, const std::vector<Box>& obstacles)
+{
+    return shortest_orthogonal_by(from, to, obstacles, kRouteMargin);
+}
+
+std::vector<Point> route_edge(
+    const Box& source, const Box& target, const std::vector<Box>& obstacles)
+{
+    return route_edge(source, target, obstacles, std::nullopt, std::nullopt);
+}
+
+namespace {
+
+    /// route_edge; `keep_ends` false routes as if the line's own boxes were not in its way (a
+    /// caller that has put them among the obstacles already).
+    std::vector<Point> route_between(const Box& source, const Box& target,
+        const std::vector<Box>& obstacles, std::optional<PortSide> source_side,
+        std::optional<PortSide> target_side, bool keep_ends)
+    {
+        auto to_side = [](PortSide p) {
+            return p == PortSide::North ? Side::North
+                : p == PortSide::South  ? Side::South
+                : p == PortSide::East   ? Side::East
+                                        : Side::West;
+        };
+        std::optional<std::vector<Point>> best;
+        auto fs = facing(source, target);
+        auto ft = facing(target, source);
+        std::vector<Side> ss = source_side ? std::vector<Side> { to_side(*source_side) }
+                                           : std::vector<Side> { fs[0], fs[1] };
+        std::vector<Side> ts = target_side ? std::vector<Side> { to_side(*target_side) }
+                                           : std::vector<Side> { ft[0], ft[1] };
+        // A line held to a side (a port's) where shapes stand closer than the margin, so that a
+        // stub of its falls in another shape's margin, also tries narrower ones, each at a bend's
+        // cost, rather than going a long way round or straight through them. Any other line keeps
+        // the full margin.
+        const Box source_margin = source.inflated(kRouteMargin - 1),
+                  target_margin = target.inflated(kRouteMargin - 1);
+        auto boxed_in = [&] {
+            for (Side s : ss) {
+                for (Side t : ts) {
+                    for (Point p : { stub(port_of(source, s), s), stub(port_of(target, t), t) }) {
+                        // The other end boxes a stub in as much as any shape does, when the line
+                        // keeps clear of it (at the cost of searching the narrower margins too).
+                        if (keep_ends
+                            && (strictly_inside(source_margin, p)
+                                || strictly_inside(target_margin, p))) {
+                            return true;
+                        }
+                        for (const auto& o : obstacles) {
+                            if (strictly_inside(o.inflated(kRouteMargin - 1), p)) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            return false;
+        };
+        const bool narrower = (source_side || target_side) && boxed_in();
+        double best_cost = kInf;
+        // The line's own ends are in its way too: without them it could run through the target to a
+        // port on its far side, or out of the source's back. Each end keeps the widest clearance up
+        // to the margin that leaves the other end's stub outside it; an end that holds the stub
+        // (the boxes overlap, or one holds the other) is no obstacle. Only a line with no way round
+        // its ends at all, through every pair of sides, is routed as if they were not there.
+        auto search = [&](bool keep_ends_clear, bool last_resort) {
+            double penalty = 0;
+            for (double margin : { kRouteMargin, kRouteMargin / 2, kRouteMargin / 4 }) {
+                for (Side s : ss) {
+                    for (Side t : ts) {
+                        Point a = port_of(source, s);
+                        Point b = port_of(target, t);
+                        // No path beats its length and the bends its sides force; one that cannot
+                        // beat the best is not searched.
+                        if (std::fabs(a.x - b.x) + std::fabs(a.y - b.y)
+                                + kBendCost * min_bends(a, b) + penalty
+                            >= best_cost) {
+                            continue;
+                        }
+                        const Point from = stub(a, s, margin), to = stub(b, t, margin);
+                        std::array<EndBlock, 2> ends { };
+                        std::size_t n = 0;
+                        auto keep_clear = [&](const Box& end, Point other_stub) {
+                            for (double c : { margin, margin / 2, margin / 4, 0.0 }) {
+                                if (!strictly_inside(block_of(end, c), other_stub)) {
+                                    ends[n++] = { end, c };
+                                    return;
+                                }
+                            }
+                        };
+                        if (keep_ends_clear) {
+                            keep_clear(source, to);
+                            keep_clear(target, from);
+                            // A pair whose stub lies in the other end can only cross it: it is left
+                            // to the search without the ends, so that it does not beat a pair that
+                            // keeps both clear.
+                            if (n < 2) {
+                                continue;
+                            }
+                        }
+                        auto middle = shortest_orthogonal_by(
+                            from, to, obstacles, margin, std::span(ends.data(), n));
+                        if (!middle) {
+                            continue;
+                        }
+                        std::vector<Point> joined { a };
+                        joined.insert(joined.end(), middle->begin(), middle->end());
+                        joined.push_back(b);
+                        auto path = simplify(joined);
+                        const double cost = path_cost(path) + penalty;
+                        if (cost < best_cost) {
+                            best_cost = cost;
+                            best = std::move(path);
+                        }
+                    }
+                }
+                // The search through the ends is a last resort: the full margin only.
+                if (!narrower || last_resort) {
+                    break;
+                }
+                penalty += kBendCost;
+            }
+        };
+        search(keep_ends, false);
+        if (!best && keep_ends) {
+            search(false, true);
+        }
+        if (best) {
+            return *best;
+        }
+        Point a = port_of(source, ss.front());
+        Point b = port_of(target, ts.front());
+        return simplify({ a, { a.x, b.y }, b });
+    }
+
+} // namespace
+
+std::vector<Point> route_edge(const Box& source, const Box& target,
+    const std::vector<Box>& obstacles, std::optional<PortSide> source_side,
+    std::optional<PortSide> target_side)
+{
+    return route_between(source, target, obstacles, source_side, target_side, true);
 }
 
 std::vector<Point> route_line(const LayoutEdge& e, const Box& source, const Box& target,
-                              const std::vector<Box>& obstacles, std::optional<PortSide> source_side,
-                              std::optional<PortSide> target_side) {
-  const bool source_limit = is_loop_port(e.source_port), target_limit = is_loop_port(e.target_port);
-  if (!source_limit && !target_limit) return route_edge(source, target, obstacles, source_side, target_side);
-  if (source_limit) source_side = loop_port_side(*e.source_port);
-  if (target_limit) target_side = loop_port_side(*e.target_port);
-  std::vector<Box> around = obstacles;
-  around.push_back(source);
-  around.push_back(target);
-  return route_between(source, target, around, source_side, target_side, false);
+    const std::vector<Box>& obstacles, std::optional<PortSide> source_side,
+    std::optional<PortSide> target_side)
+{
+    const bool source_limit = is_loop_port(e.source_port),
+               target_limit = is_loop_port(e.target_port);
+    if (!source_limit && !target_limit) {
+        return route_edge(source, target, obstacles, source_side, target_side);
+    }
+    if (source_limit) {
+        source_side = loop_port_side(*e.source_port);
+    }
+    if (target_limit) {
+        target_side = loop_port_side(*e.target_port);
+    }
+    std::vector<Box> around = obstacles;
+    around.push_back(source);
+    around.push_back(target);
+    return route_between(source, target, around, source_side, target_side, false);
 }
 
-Box label_on_route(const std::vector<Point>& points, Size size, const std::vector<Box>& obstacles) {
-  struct Segment {
-    Point a, b;
-    double len;
-  };
-  std::vector<Segment> segments;
-  for (std::size_t i = 1; i < points.size(); ++i)
-    segments.push_back({points[i - 1], points[i], std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)});
-  std::stable_sort(segments.begin(), segments.end(), [](const Segment& p, const Segment& q) { return q.len < p.len; });
-  auto box_for = [&](const Segment& s) {
-    return Box{(s.a.x + s.b.x) / 2 - size.width / 2, (s.a.y + s.b.y) / 2 - size.height / 2, size.width, size.height};
-  };
-  auto clear = [&](const Box& l) {
-    return std::none_of(obstacles.begin(), obstacles.end(), [&](const Box& o) { return l.overlaps(o); });
-  };
-  if (segments.empty()) {
-    double px = points.empty() ? 0 : points[0].x;
-    double py = points.empty() ? 0 : points[0].y;
-    return {px - size.width / 2, py - size.height / 2, size.width, size.height};
-  }
-  for (const auto& s : segments) {
-    Box b = box_for(s);
-    if (clear(b)) return b;
-  }
-  return box_for(segments.front());
+Box label_on_route(const std::vector<Point>& points, Size size, const std::vector<Box>& obstacles)
+{
+    struct Segment {
+        Point a, b;
+        double len;
+    };
+    std::vector<Segment> segments;
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        segments.push_back({ points[i - 1], points[i],
+            std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y) });
+    }
+    std::stable_sort(segments.begin(), segments.end(),
+        [](const Segment& p, const Segment& q) { return q.len < p.len; });
+    auto box_for = [&](const Segment& s) {
+        return Box { (s.a.x + s.b.x) / 2 - size.width / 2, (s.a.y + s.b.y) / 2 - size.height / 2,
+            size.width, size.height };
+    };
+    auto clear = [&](const Box& l) {
+        return std::none_of(
+            obstacles.begin(), obstacles.end(), [&](const Box& o) { return l.overlaps(o); });
+    };
+    if (segments.empty()) {
+        double px = points.empty() ? 0 : points[0].x;
+        double py = points.empty() ? 0 : points[0].y;
+        return { px - size.width / 2, py - size.height / 2, size.width, size.height };
+    }
+    for (const auto& s : segments) {
+        Box b = box_for(s);
+        if (clear(b)) {
+            return b;
+        }
+    }
+    return box_for(segments.front());
 }
 
-}  // namespace dd
+} // namespace dd

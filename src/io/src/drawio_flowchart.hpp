@@ -20,10 +20,10 @@ using drawio::Values;
 
 /// One vertex of a page, as far as these rules look at it: views into the importer's cell.
 struct Vertex {
-  const std::vector<std::string>& names;  // bare style names (`rhombus`, `ellipse`)
-  const Values& style;
-  std::string_view label = {};     // plain text, lines split by '\n'; read only for a terminal
-  int incoming = 0, outgoing = 0;  // flow lines attached to it, comment lines left out
+    const std::vector<std::string>& names; // bare style names (`rhombus`, `ellipse`)
+    const Values& style;
+    std::string_view label = { }; // plain text, lines split by '\n'; read only for a terminal
+    int incoming = 0, outgoing = 0; // flow lines attached to it, comment lines left out
 };
 
 /// Whether a vertex is a comment (draw.io's flowchart annotation), whose lines are not flows.
@@ -48,9 +48,9 @@ enum class Mark { none, loop_begin, loop_end, on_page, off_page };
 /// A flowchart kind: `kind` without the library's alias (`data`, `sort`), and whether it is the
 /// flowchart library's (`fc:data`) or a built-in kind (`start`, `decision`).
 struct Kind {
-  /// Always a view of a static table, so callers may keep it.
-  std::string_view kind;
-  bool library = false;
+    /// Always a view of a static table, so callers may keep it.
+    std::string_view kind;
+    bool library = false;
 };
 
 /// The kind a vertex draws, if it is a flowchart symbol. `flowchart_page` comes from
@@ -66,12 +66,12 @@ struct Kind {
 /// any other element (none between two comments), `transport` for a double arrowhead,
 /// `deferred` for a dashed flow with an arrowhead between two steps. A plain flow line has no
 /// kind. An `annotates` line runs from the comment: the importer turns one drawn the other way.
-[[nodiscard]] std::optional<std::string_view> line_kind(const Values& style, std::string_view source_kind,
-                                                        std::string_view target_kind);
+[[nodiscard]] std::optional<std::string_view> line_kind(
+    const Values& style, std::string_view source_kind, std::string_view target_kind);
 
 /// draw.io's style text for a line turned end for end: each source-end key (`startArrow`, `exitX`,
 /// …) and its target-end twin trade names, and the arrowheads draw.io draws by default are written
 /// out, so the turned line looks as drawn.
 [[nodiscard]] std::string reversed_line_style(std::string_view style);
 
-}  // namespace dd::io::drawio_flowchart
+} // namespace dd::io::drawio_flowchart

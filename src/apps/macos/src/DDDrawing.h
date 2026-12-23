@@ -11,4 +11,4 @@ namespace dd::mac {
 /// Draws `list` into `context`, whose user space is y-down with the list's page at the origin.
 void paint(CGContextRef context, const dd::draw::DisplayList& list);
 
-}  // namespace dd::mac
+} // namespace dd::mac

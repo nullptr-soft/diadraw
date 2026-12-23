@@ -6,4 +6,4 @@ namespace dd::cli {
 /// JSON-RPC message per line, until stdin closes.
 int run_mcp();
 
-}  // namespace dd::cli
+} // namespace dd::cli

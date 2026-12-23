@@ -33,10 +33,11 @@ bool is_flow(std::string_view t);
 /// The bpmn library kind (without its alias) for a BPMN element type: `userTask` → `usertask`,
 /// `intermediateCatchEvent` → `catch`. A sub-process triggered by an event is `eventsubprocess`.
 /// Nothing for a type that is not drawn as an element.
-std::optional<std::string_view> kind_for_type(std::string_view type, bool triggered_by_event = false);
+std::optional<std::string_view> kind_for_type(
+    std::string_view type, bool triggered_by_event = false);
 
 /// `standardLoopCharacteristics` and the like, as the `loop` fact's value: standard, parallel or
 /// sequential; nothing without loop characteristics.
 std::optional<std::string_view> loop_value(std::string_view loop_element, bool sequential);
 
-}  // namespace dd::io::bpmn
+} // namespace dd::io::bpmn

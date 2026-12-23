@@ -255,9 +255,10 @@ bindings/              Python (nanobind), Node.js (Node-API) and Rust (C ABI) bi
 - Format C++ and Objective-C++ with clang-format by the root `.clang-format`, at the version in
   `.clang-format-version` (`pipx install clang-format==$(cat .clang-format-version)`; another
   version formats some lines differently). `npm run format:cpp` formats the lines changed since
-  the merge base with `origin/main`, and `npm run lint:cpp` checks them, as CI does on a pull
-  request; `node tools/clang-format.mjs --all` formats every file. Files listed in
-  `.clang-format-ignore` (generated code compared byte for byte, `third_party/`) are left alone.
+  the merge base with `origin/main`, and `npm run lint:cpp` checks them;
+  `node tools/clang-format.mjs --all` formats every file, and CI checks every file with
+  `--all --check`. Files listed in `.clang-format-ignore` (generated code compared byte for
+  byte, `third_party/`) are left alone.
 - Never move an object in one argument of a call and read it in another
   (`map.set(e.id, std::move(e))`): GCC on x86-64 and MSVC evaluate arguments right to left, so
   the read sees a moved-from object. Take what you need first. `python3 tools/check-move-order.py`

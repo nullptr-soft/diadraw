@@ -8,9 +8,9 @@
 
 @interface DDAddPanel : NSView
 /// An entry was clicked: its value, for dd::host::Document::add.
-@property(nonatomic, copy) void (^onChoose)(NSString* value);
+@property (nonatomic, copy) void (^onChoose)(NSString* value);
 /// The panel's close button was clicked.
-@property(nonatomic, copy) void (^onClose)(void);
+@property (nonatomic, copy) void (^onClose)(void);
 /// Clears the search and puts the cursor in it, as the panel opens.
 - (void)focusSearch;
 @end

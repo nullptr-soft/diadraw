@@ -26,8 +26,11 @@ inline constexpr std::string_view kBodyIndent = "  ";
 /// Plans return no edits when the operation cannot be expressed as a local patch.
 using Plan = std::optional<std::vector<TextEdit>>;
 
-[[nodiscard]] DD_HIDDEN inline std::uint32_t u32(std::size_t n) { return static_cast<std::uint32_t>(n); }
-                                                 
+[[nodiscard]] DD_HIDDEN inline std::uint32_t u32(std::size_t n)
+{
+    return static_cast<std::uint32_t>(n);
+}
+
 [[nodiscard]] DD_HIDDEN std::size_t line_start(std::string_view src, std::size_t pos);
 
 [[nodiscard]] DD_HIDDEN std::size_t line_end(std::string_view src, std::size_t pos);
@@ -46,17 +49,17 @@ using Plan = std::optional<std::vector<TextEdit>>;
 
 /// Inserts a statement as the last item of a `{ … }` body. Multi-line bodies get a new line at
 /// the body's indentation; one-line bodies get the statement before the closing brace.
-[[nodiscard]] DD_HIDDEN TextEdit insert_into_body(std::string_view src, Span body,
-                                                  const std::string& statement);
+[[nodiscard]] DD_HIDDEN TextEdit insert_into_body(
+    std::string_view src, Span body, const std::string& statement);
 
 /// Where top-level model statements go: the first model block, created when there is none.
-[[nodiscard]] DD_HIDDEN TextEdit insert_top_level(std::string_view src, const ParseResult& parsed,
-                                                  const std::string& statement);
+[[nodiscard]] DD_HIDDEN TextEdit insert_top_level(
+    std::string_view src, const ParseResult& parsed, const std::string& statement);
 
 /// The `style` blocks that name one of these elements or relationships by id (not a kind in use,
 /// which the block styles instead), as RemoveElement and RemoveRelationship drop them.
-[[nodiscard]] DD_HIDDEN std::vector<Span> rules_naming(const ParseResult& parsed,
-                                                       const std::vector<std::string>& ids);
+[[nodiscard]] DD_HIDDEN std::vector<Span> rules_naming(
+    const ParseResult& parsed, const std::vector<std::string>& ids);
 
 /// Whether `op` ends a line on a line or puts an element on one, in a batch too.
 [[nodiscard]] DD_HIDDEN bool puts_on_a_line(const Operation& op);
@@ -66,32 +69,35 @@ using Plan = std::optional<std::vector<TextEdit>>;
 
 /// Why an element of `b` is not on the same element or line in `a`, which read `b`'s text back: the
 /// name its `on` is written by can read as another element there. Nothing when all are.
-[[nodiscard]] DD_HIDDEN std::optional<std::string> other_attachments(const Model& a, const Model& b);
+[[nodiscard]] DD_HIDDEN std::optional<std::string> other_attachments(
+    const Model& a, const Model& b);
 
 /// Why an element of `b` is not in the same groups in `a`, which read `b`'s text back: a group's
 /// printed name can read as another element in the scope it is written from. Nothing when all are.
-[[nodiscard]] DD_HIDDEN std::optional<std::string> other_memberships(const Model& a, const Model& b);
+[[nodiscard]] DD_HIDDEN std::optional<std::string> other_memberships(
+    const Model& a, const Model& b);
 
 /// A removal that takes lines on lines with it, in steps the patcher writes one at a time: each
 /// element on a removed line is taken off it, the lines on removed lines are removed, the lines
 /// on them first, then the removal itself. Nothing when the removal takes no line on a line.
-[[nodiscard]] DD_HIDDEN std::optional<std::vector<Operation>> cascade_steps(const Model& model,
-                                                                            const Operation& op);
+[[nodiscard]] DD_HIDDEN std::optional<std::vector<Operation>> cascade_steps(
+    const Model& model, const Operation& op);
 
 /// Edits that declare a new element: in its group, in its parent (opening a body), or in the model.
-[[nodiscard]] DD_HIDDEN Plan plan_add_element(std::string_view src, const ParseResult& parsed,
-                                              const Element& element);
+[[nodiscard]] DD_HIDDEN Plan plan_add_element(
+    std::string_view src, const ParseResult& parsed, const Element& element);
 
-[[nodiscard]] DD_HIDDEN Plan plan_remove_element(std::string_view src, const ParseResult& parsed,
-                                                 const ElementId& id);
+[[nodiscard]] DD_HIDDEN Plan plan_remove_element(
+    std::string_view src, const ParseResult& parsed, const ElementId& id);
 
 /// The line comment that runs up to `line_break`, the end of its line, or null (comments are
 /// the parse's, in source order).
-[[nodiscard]] DD_HIDDEN const Comment* comment_ending_line(const std::vector<Comment>& comments,
-                                                           std::size_t line_break);
+[[nodiscard]] DD_HIDDEN const Comment* comment_ending_line(
+    const std::vector<Comment>& comments, std::size_t line_break);
 
 /// Whether a clause span lies in one of `edits`' deletions or brace moves: the clause goes.
-[[nodiscard]] DD_HIDDEN bool removed_by(std::string_view src, const std::vector<TextEdit>& edits, Span s);
+[[nodiscard]] DD_HIDDEN bool removed_by(
+    std::string_view src, const std::vector<TextEdit>& edits, Span s);
 
 /// A deletion of one clause of a declaration and the blanks before it (or after it, when it
 /// starts a line). A clause alone on its line goes with its line; when a body's `{` follows it,
@@ -104,28 +110,28 @@ using Plan = std::optional<std::vector<TextEdit>>;
 /// before its text. A `{` that would move onto a line a comment ends stays on a line of its own,
 /// at `indent` (the declaration's).
 DD_HIDDEN void settle_edits(std::string_view src, const std::vector<Comment>& comments,
-                            std::string_view indent, std::vector<TextEdit>& edits);
+    std::string_view indent, std::vector<TextEdit>& edits);
 
 /// What a declaration's clauses say: the parts of an element or a relationship the clause edits
 /// below work on. Relationships have no shape or description.
 struct DD_HIDDEN ClauseValues {
-  std::vector<std::string> classifiers;
-  std::optional<std::string> shape;
-  std::optional<std::string> description;
-  std::optional<Style> style;
-  std::vector<std::string> tags;
-  Properties properties;
-  std::vector<Compartment> compartments;
-  /// The id of the element an element is attached to (or `\1` and a line's name), and how its
-  /// clause is written.
-  std::optional<std::string> on;
-  std::string on_text;
-  /// The whole `in a b` clause of an element or a relationship.
-  std::optional<std::string> in;
-  /// The facts, and where element values are written from (print_fact).
-  Facts facts;
-  const Model* model = nullptr;
-  std::string scope;
+    std::vector<std::string> classifiers;
+    std::optional<std::string> shape;
+    std::optional<std::string> description;
+    std::optional<Style> style;
+    std::vector<std::string> tags;
+    Properties properties;
+    std::vector<Compartment> compartments;
+    /// The id of the element an element is attached to (or `\1` and a line's name), and how its
+    /// clause is written.
+    std::optional<std::string> on;
+    std::string on_text;
+    /// The whole `in a b` clause of an element or a relationship.
+    std::optional<std::string> in;
+    /// The facts, and where element values are written from (print_fact).
+    Facts facts;
+    const Model* model = nullptr;
+    std::string scope;
 };
 
 [[nodiscard]] DD_HIDDEN ClauseValues clause_values(const Element& e, const Model& model);
@@ -138,56 +144,54 @@ struct DD_HIDDEN ClauseValues {
 /// in, a body) stays as it was. `indent` is the declaration line's, for a description that spans
 /// lines.
 DD_HIDDEN void clause_edits(std::string_view src, const std::vector<ClauseSource>& clauses,
-                            const ClauseValues& before, const ClauseValues& after,
-                            std::vector<TextEdit>& edits, std::string& appended, std::string_view indent,
-                            std::string* appended_members = nullptr);
+    const ClauseValues& before, const ClauseValues& after, std::vector<TextEdit>& edits,
+    std::string& appended, std::string_view indent, std::string* appended_members = nullptr);
 
 /// Edits that turn an element's declaration into `after`'s, clause by clause (see clause_edits).
-[[nodiscard]] DD_HIDDEN Plan plan_update_element(std::string_view src, const ParseResult& parsed,
-                                                 const Element& after);
+[[nodiscard]] DD_HIDDEN Plan plan_update_element(
+    std::string_view src, const ParseResult& parsed, const Element& after);
 
 /// Deletes a top-level statement with its lines, and one of the blank lines around it when it
 /// sat between two, so the statements around it keep one blank line apart.
 [[nodiscard]] DD_HIDDEN TextEdit statement_deletion(std::string_view src, Span span);
 
 [[nodiscard]] DD_HIDDEN Plan plan_add_style(std::string_view src, const ParseResult& parsed,
-                                            const StyleRule& rule, std::optional<std::size_t> index);
+    const StyleRule& rule, std::optional<std::size_t> index);
 
-[[nodiscard]] DD_HIDDEN Plan plan_update_style(std::string_view src, const ParseResult& parsed,
-                                               std::size_t index, const StyleRule& rule);
+[[nodiscard]] DD_HIDDEN Plan plan_update_style(
+    std::string_view src, const ParseResult& parsed, std::size_t index, const StyleRule& rule);
 
-[[nodiscard]] DD_HIDDEN Plan plan_set_theme(std::string_view src, const ParseResult& parsed,
-                                            const op::SetTheme& o);
+[[nodiscard]] DD_HIDDEN Plan plan_set_theme(
+    std::string_view src, const ParseResult& parsed, const op::SetTheme& o);
 
-[[nodiscard]] DD_HIDDEN Plan plan_set_notation(std::string_view src, const ParseResult& parsed,
-                                               const op::SetNotation& o);
+[[nodiscard]] DD_HIDDEN Plan plan_set_notation(
+    std::string_view src, const ParseResult& parsed, const op::SetNotation& o);
 
-[[nodiscard]] DD_HIDDEN std::optional<std::size_t> theme_index(const ParseResult& parsed,
-                                                               std::string_view name);
+[[nodiscard]] DD_HIDDEN std::optional<std::size_t> theme_index(
+    const ParseResult& parsed, std::string_view name);
 
 [[nodiscard]] DD_HIDDEN Plan plan_add_theme(std::string_view src, const ParseResult& parsed,
-                                            const ThemeDef& theme, std::optional<std::size_t> index);
+    const ThemeDef& theme, std::optional<std::size_t> index);
 
-[[nodiscard]] DD_HIDDEN Plan plan_update_theme(std::string_view src, const ParseResult& parsed,
-                                               const ThemeDef& after);
+[[nodiscard]] DD_HIDDEN Plan plan_update_theme(
+    std::string_view src, const ParseResult& parsed, const ThemeDef& after);
 
 /// The text of a hint that replaces `before`, written as `src[span]`. When both pin or route the
 /// same thing, the head is kept as written (`pin db` in a scoped view, a route by name or by its
 /// ends, which `route_ref` spans) and only the coordinates after it are new.
 [[nodiscard]] DD_HIDDEN std::string replacement_hint(std::string_view src, Span span,
-                                                     const LayoutHint& before, const LayoutHint& after,
-                                                     const Model& model,
-                                                     std::optional<Span> route_ref = std::nullopt);
+    const LayoutHint& before, const LayoutHint& after, const Model& model,
+    std::optional<Span> route_ref = std::nullopt);
 
 /// Edits that turn a relationship's declaration into `after`'s: the arrow and the label where
 /// they are written, the clauses as for elements (see clause_edits).
-[[nodiscard]] DD_HIDDEN Plan plan_update_relationship(std::string_view src, const ParseResult& parsed,
-                                                      const Relationship& after);
+[[nodiscard]] DD_HIDDEN Plan plan_update_relationship(
+    std::string_view src, const ParseResult& parsed, const Relationship& after);
 
 /// What became of the ends of the lines a `rewrite_routes` renames.
 enum class RouteEnds {
-  Kept,    ///< the same ends, in the same order: a route by its ends still names its line
-  Follow,  ///< the caller rewrites the ends where they are written, routes' included
+    Kept, ///< the same ends, in the same order: a route by its ends still names its line
+    Follow, ///< the caller rewrites the ends where they are written, routes' included
 };
 
 /// Appends an edit for every `route` or `connector` that names a relationship `renamed` gives a new
@@ -195,49 +199,62 @@ enum class RouteEnds {
 /// its ends while they still name the line; a route by a name that goes, its line's ends (when they
 /// are kept). False when a route cannot be rewritten here, so the caller prints the document.
 template <class Renames>
-[[nodiscard]] DD_HIDDEN bool rewrite_routes(const ParseResult& parsed, const Renames& renamed,
-                                            std::vector<TextEdit>& edits, RouteEnds ends) {
-  if (renamed.empty()) return true;
-  for (const auto& [view_id, vs] : parsed.source_map.views) {
-    const View* view = parsed.model.views.find(view_id);
-    if (!view) continue;
-    for (std::size_t i = 0; i < view->hints.size() && i < vs.hints.size(); ++i) {
-      const RelationshipId* line = hint_line(view->hints[i]);
-      if (!line) continue;
-      auto it = renamed.find(*line);
-      if (it == renamed.end() || it->second == *line) continue;
-      auto ref = vs.routes.find(i);
-      if (ref == vs.routes.end()) return false;
-      const Span& written = ref->second.ref;
-      const bool by_ends = ref->second.ends.has_value();
-      if (is_identifier(it->second)) {
-        if (!(by_ends && ends == RouteEnds::Follow)) edits.push_back({written.from, written.to, it->second});
-      } else if (!by_ends) {
-        const Relationship* named = parsed.model.relationships.find(*line);
-        if (ends != RouteEnds::Kept || !named) return false;
-        edits.push_back({written.from, written.to, route_ends(parsed.model, *named)});
-      }
+[[nodiscard]] DD_HIDDEN bool rewrite_routes(
+    const ParseResult& parsed, const Renames& renamed, std::vector<TextEdit>& edits, RouteEnds ends)
+{
+    if (renamed.empty()) {
+        return true;
     }
-  }
-  return true;
+    for (const auto& [view_id, vs] : parsed.source_map.views) {
+        const View* view = parsed.model.views.find(view_id);
+        if (!view) {
+            continue;
+        }
+        for (std::size_t i = 0; i < view->hints.size() && i < vs.hints.size(); ++i) {
+            const RelationshipId* line = hint_line(view->hints[i]);
+            if (!line) {
+                continue;
+            }
+            auto it = renamed.find(*line);
+            if (it == renamed.end() || it->second == *line) {
+                continue;
+            }
+            auto ref = vs.routes.find(i);
+            if (ref == vs.routes.end()) {
+                return false;
+            }
+            const Span& written = ref->second.ref;
+            const bool by_ends = ref->second.ends.has_value();
+            if (is_identifier(it->second)) {
+                if (!(by_ends && ends == RouteEnds::Follow)) {
+                    edits.push_back({ written.from, written.to, it->second });
+                }
+            } else if (!by_ends) {
+                const Relationship* named = parsed.model.relationships.find(*line);
+                if (ends != RouteEnds::Kept || !named) {
+                    return false;
+                }
+                edits.push_back({ written.from, written.to, route_ends(parsed.model, *named) });
+            }
+        }
+    }
+    return true;
 }
 
 /// Edits that give relationships new ids: the `name =` in front of each line (written, rewritten
 /// or deleted; a derived id that only renumbers needs none) and the `route` hints that name them.
-[[nodiscard]] DD_HIDDEN Plan plan_rename_relationships(const ParseResult& parsed,
-                                                       const op::RenameRelationships& o);
+[[nodiscard]] DD_HIDDEN Plan plan_rename_relationships(
+    const ParseResult& parsed, const op::RenameRelationships& o);
 
 /// What a dotted reference written in `scope` names, resolved as the lowering does: from the
 /// innermost scope outwards.
 [[nodiscard]] DD_HIDDEN std::optional<Endpoint> resolve_reference(const Model& model,
-                                                                  const std::vector<std::string>& path,
-                                                                  const std::vector<std::string>& scope);
+    const std::vector<std::string>& path, const std::vector<std::string>& scope);
 
 /// How a declaration in `scope` refers to `end`: the shortest tail of its dotted id
 /// that resolves to it from there, so `api` inside `shop { … }` and `shop.api` outside it.
-[[nodiscard]] DD_HIDDEN std::optional<std::string> reference_to(const Model& model,
-                                                                const std::vector<std::string>& scope,
-                                                                const Endpoint& end);
+[[nodiscard]] DD_HIDDEN std::optional<std::string> reference_to(
+    const Model& model, const std::vector<std::string>& scope, const Endpoint& end);
 
 /// Rewrites every route written by its ends (`route a -> b`) whose ends, or the `#n` that picks its
 /// line among others, change when the model's lines change (a `#n` reads as an error, but a step
@@ -247,20 +264,21 @@ template <class Renames>
 /// find the line are kept as written, short in a scoped view and in the order written; others are
 /// written by the line's name, or from its source as the view's scope reaches them. The routes of
 /// `removed` are the caller's. False when a route cannot be rewritten here.
-[[nodiscard]] DD_HIDDEN bool renumber_routes_by_ends(const ParseResult& parsed, const Relationship* changed,
-                                                     std::string_view removed, std::vector<TextEdit>& edits);
+[[nodiscard]] DD_HIDDEN bool renumber_routes_by_ends(const ParseResult& parsed,
+    const Relationship* changed, std::string_view removed, std::vector<TextEdit>& edits);
 
 /// Rewrites the ends that moved, where they are written, and the ids that change: a name in
 /// `name = a -> b` in place, and every `route` naming a renamed relationship. Ids derived from
 /// endpoints are not written anywhere but in routes; reading the text back derives them anew.
-[[nodiscard]] DD_HIDDEN Plan plan_reconnect(const ParseResult& parsed, const op::ReconnectRelationship& o);
+[[nodiscard]] DD_HIDDEN Plan plan_reconnect(
+    const ParseResult& parsed, const op::ReconnectRelationship& o);
 
 /// Edits that give an element a new id: its declaration's name, the part of every reference that
 /// names it or (in a descendant's dotted reference) its place, and every `route` naming a
 /// relationship whose derived id changes with it. Groups are written by their labels, so the
 /// group ids that change need no edit.
-[[nodiscard]] DD_HIDDEN Plan plan_change_element_id(std::string_view src, const ParseResult& parsed,
-                                                    const op::ChangeElementId& o);
+[[nodiscard]] DD_HIDDEN Plan plan_change_element_id(
+    std::string_view src, const ParseResult& parsed, const op::ChangeElementId& o);
 
 /// The start of the comment lines right above the line at `ls` (no blank line between): `//`
 /// lines, and `/* … */` blocks that begin on a line of their own; `ls` when there are none.
@@ -272,7 +290,7 @@ template <class Renames>
 /// written in the moved declaration, is written again as it resolves from where it now stands,
 /// and so is any other that the moved name would now hide; references that still resolve are kept
 /// as written. Routes follow the derived ids that change.
-[[nodiscard]] DD_HIDDEN Plan plan_move_element(std::string_view src, const ParseResult& parsed,
-                                               const op::MoveElement& o);
+[[nodiscard]] DD_HIDDEN Plan plan_move_element(
+    std::string_view src, const ParseResult& parsed, const op::MoveElement& o);
 
-}  // namespace dd::dsl::patching
+} // namespace dd::dsl::patching

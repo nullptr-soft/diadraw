@@ -37,24 +37,24 @@ std::string label_of(std::string_view name);
 const XmlNode* root_named(const XmlNode& document, std::string_view name);
 
 struct DiShape {
-  /// The element it draws.
-  std::string ref;
-  Box bounds;
+    /// The element it draws.
+    std::string ref;
+    Box bounds;
 };
 
 struct DiEdge {
-  /// The line it draws, when the format names it (DMN's requirements, CMMN's on parts).
-  std::string ref;
-  /// The shapes or elements it joins, when the format names them (CMMN).
-  std::string source, target;
-  std::vector<Point> points;
+    /// The line it draws, when the format names it (DMN's requirements, CMMN's on parts).
+    std::string ref;
+    /// The shapes or elements it joins, when the format names them (CMMN).
+    std::string source, target;
+    std::vector<Point> points;
 };
 
 /// One diagram of a file, its shapes and edges in document order.
 struct DiDiagram {
-  std::string name;
-  std::vector<DiShape> shapes;
-  std::vector<DiEdge> edges;
+    std::string name;
+    std::vector<DiShape> shapes;
+    std::vector<DiEdge> edges;
 };
 
 /// The `x`, `y`, `width` and `height` attributes of an element (`<dc:Bounds>`).
@@ -68,10 +68,11 @@ std::vector<Point> waypoints_of(const XmlNode& edge);
 
 /// Adds a fixed view for each diagram that draws an element the builder has: a `pin … at … size`
 /// for each shape and a `route` for each edge that `line_of` finds a line for whose ends the
-/// diagram draws, with its ends relative to the shapes it leaves and enters. A shape of an element neither added nor known
+/// diagram draws, with its ends relative to the shapes it leaves and enters. A shape of an element
+/// neither added nor known
 /// (`known` says whether the file declares it) is reported. Returns how many views were added.
 int add_fixed_views(ModelBuilder& b, const std::vector<DiDiagram>& diagrams,
-                    const std::function<std::optional<RelationshipId>(const DiEdge&)>& line_of,
-                    const std::function<bool(std::string_view)>& known);
+    const std::function<std::optional<RelationshipId>(const DiEdge&)>& line_of,
+    const std::function<bool(std::string_view)>& known);
 
-}  // namespace dd::io::omg
+} // namespace dd::io::omg

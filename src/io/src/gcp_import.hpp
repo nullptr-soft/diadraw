@@ -18,34 +18,38 @@ namespace dd::io {
 inline constexpr std::string_view kGcpLibrary = "gcp";
 
 namespace plantuml {
-struct Ctx;
-/// Makes the element `key`, imported from the icon macro `macro`, the gcp kind the macro names,
-/// when the diagram includes a Google Cloud set and the macro is one of its icons: the kind draws
-/// the icon, so the element's shape and icon properties go, and a classifier that only repeats
-/// the product's name goes too. Whether it did; anything else is left as it is.
-bool gcp_kind(Ctx& ctx, const std::string& key, std::string_view macro);
-}  // namespace plantuml
+    struct Ctx;
+    /// Makes the element `key`, imported from the icon macro `macro`, the gcp kind the macro names,
+    /// when the diagram includes a Google Cloud set and the macro is one of its icons: the kind
+    /// draws the icon, so the element's shape and icon properties go, and a classifier that only
+    /// repeats the product's name goes too. Whether it did; anything else is left as it is.
+    bool gcp_kind(Ctx& ctx, const std::string& key, std::string_view macro);
+} // namespace plantuml
 
 namespace structurizr {
-struct IrElement;
-/// The gcp kinds of a workspace's elements. `write` makes an element the gcp kind its Google
-/// Cloud theme tag names, and drops that tag (the kind says it). Left as it is: an instance
-/// (drawn as what it is an instance of), a person, a deployment node that says how many
-/// `instances` it has (a c4 kind's fact), and an element with no such tag. The library's alias is
-/// taken in `finish`, once every element has its id, so that a workspace's own `gcp` keeps it.
-class GcpKinds {
- public:
-  /// `b` outlives it.
-  explicit GcpKinds(ModelBuilder& b) : b_(b) {}
-  /// Whether it gave the element a gcp kind.
-  bool write(const IrElement& e, ElementInit& init);
-  void finish();
+    struct IrElement;
+    /// The gcp kinds of a workspace's elements. `write` makes an element the gcp kind its Google
+    /// Cloud theme tag names, and drops that tag (the kind says it). Left as it is: an instance
+    /// (drawn as what it is an instance of), a person, a deployment node that says how many
+    /// `instances` it has (a c4 kind's fact), and an element with no such tag. The library's alias
+    /// is taken in `finish`, once every element has its id, so that a workspace's own `gcp` keeps
+    /// it.
+    class GcpKinds {
+    public:
+        /// `b` outlives it.
+        explicit GcpKinds(ModelBuilder& b)
+            : b_(b)
+        {
+        }
+        /// Whether it gave the element a gcp kind.
+        bool write(const IrElement& e, ElementInit& init);
+        void finish();
 
- private:
-  ModelBuilder& b_;
-  /// The elements written as gcp kinds, by key.
-  std::vector<std::string> keys_;
-};
-}  // namespace structurizr
+    private:
+        ModelBuilder& b_;
+        /// The elements written as gcp kinds, by key.
+        std::vector<std::string> keys_;
+    };
+} // namespace structurizr
 
-}  // namespace dd::io
+} // namespace dd::io

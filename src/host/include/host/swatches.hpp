@@ -11,9 +11,9 @@ namespace dd::host {
 
 /// One preset colour.
 struct Swatch {
-  std::string color;  ///< `#rrggbb`, lower case
-  std::string name;   ///< `Light blue`: the swatch's tooltip and accessible label
-  bool operator==(const Swatch&) const = default;
+    std::string color; ///< `#rrggbb`, lower case
+    std::string name; ///< `Light blue`: the swatch's tooltip and accessible label
+    bool operator==(const Swatch&) const = default;
 };
 
 /// The swatches as a picker lays them out, row by row.
@@ -26,4 +26,4 @@ SwatchRows parse_swatches(std::string_view text);
 /// The built-in swatches, read once from the file compiled into the core.
 const SwatchRows& color_swatches();
 
-}  // namespace dd::host
+} // namespace dd::host

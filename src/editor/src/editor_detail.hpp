@@ -18,6 +18,7 @@ namespace dd::editor::detail {
 /// The views to write into the text before `id` can change, when `id` is drawn but not written:
 /// the implied `default` view of a document without views, or the view of a scenario no view
 /// draws. Writing a view into a document without any also writes `default`, so it stays drawn.
-[[nodiscard]] std::vector<Operation> write_out(const Model& declared, const Model& drawn, std::string_view id);
+[[nodiscard]] std::vector<Operation> write_out(
+    const Model& declared, const Model& drawn, std::string_view id);
 
-}  // namespace dd::editor::detail
+} // namespace dd::editor::detail

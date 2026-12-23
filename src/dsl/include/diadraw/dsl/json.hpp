@@ -21,4 +21,4 @@ Json highlight_json(std::string_view text);
 /// text in UTF-16 offsets, lines 0-based.
 Json fold_ranges_json(std::string_view text);
 
-}  // namespace dd::dsl
+} // namespace dd::dsl

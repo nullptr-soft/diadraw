@@ -13,8 +13,8 @@ namespace dd::io::drawio_labels {
 
 /// A code point of a label in its fontStyle bits.
 struct StyledChar {
-  std::string text;  // UTF-8
-  int bits;
+    std::string text; // UTF-8
+    int bits;
 };
 
 using StyledLine = std::vector<StyledChar>;
@@ -31,7 +31,8 @@ using StyledLine = std::vector<StyledChar>;
 /// in a row, none at either end), each code point with `base` and the bits of the font elements
 /// open around it (and of their inline CSS). Empty when they cannot be matched up with `expected`,
 /// what html_to_text gives.
-[[nodiscard]] std::vector<StyledLine> styled_lines(std::string_view html, int base, std::string_view expected);
+[[nodiscard]] std::vector<StyledLine> styled_lines(
+    std::string_view html, int base, std::string_view expected);
 
 /// The bits all of a line's visible text has, or `base` when it has none.
 [[nodiscard]] int line_bits(const StyledLine& line, int base);
@@ -43,4 +44,4 @@ using StyledLine = std::vector<StyledChar>;
 /// counting as one code point in the style of the run before it.
 [[nodiscard]] std::vector<FontRun> font_runs(const std::vector<StyledLine>& lines, int base);
 
-}  // namespace dd::io::drawio_labels
+} // namespace dd::io::drawio_labels

@@ -18,7 +18,8 @@ namespace dd::host {
 [[nodiscard]] std::filesystem::path settings_file();
 
 /// One setting from a settings file; nullopt when the file or the key is missing.
-[[nodiscard]] std::optional<std::string> read_setting(const std::filesystem::path& file, std::string_view key);
+[[nodiscard]] std::optional<std::string> read_setting(
+    const std::filesystem::path& file, std::string_view key);
 /// Sets one setting, keeping the others, and creates the file and its folder when needed. False
 /// when it cannot be written; the app keeps the value for this run.
 bool write_setting(const std::filesystem::path& file, std::string_view key, std::string_view value);
@@ -29,22 +30,22 @@ bool write_setting(const std::filesystem::path& file, std::string_view key, std:
 bool write_indent_size(int size, const std::filesystem::path& file = settings_file());
 
 /// The sizes every native app's Indent Size menu offers (the web app's too).
-inline constexpr int kIndentSizes[] = {2, 3, 4, 8};
+inline constexpr int kIndentSizes[] = { 2, 3, 4, 8 };
 
 /// One choice of Format Document's Wrap Properties menu: whether properties go on lines of their
 /// own (dsl::Wrap). The web app offers the same ones (src/apps/web/src/format-settings.ts).
 struct WrapChoice {
-  std::string_view key;    ///< what the settings file keeps (`format.wrap`)
-  std::string_view label;  ///< what the menu shows
-  dsl::Wrap wrap = dsl::Wrap::Never;
-  int max_width = dsl::kDefaultMaxWidth;
+    std::string_view key; ///< what the settings file keeps (`format.wrap`)
+    std::string_view label; ///< what the menu shows
+    dsl::Wrap wrap = dsl::Wrap::Never;
+    int max_width = dsl::kDefaultMaxWidth;
 };
 inline constexpr WrapChoice kWrapChoices[] = {
-    {"never", "Never", dsl::Wrap::Never, dsl::kDefaultMaxWidth},
-    {"80", "Longer Than 80", dsl::Wrap::Long, 80},
-    {"100", "Longer Than 100", dsl::Wrap::Long, 100},
-    {"120", "Longer Than 120", dsl::Wrap::Long, 120},
-    {"always", "Always", dsl::Wrap::Always, dsl::kDefaultMaxWidth},
+    { "never", "Never", dsl::Wrap::Never, dsl::kDefaultMaxWidth },
+    { "80", "Longer Than 80", dsl::Wrap::Long, 80 },
+    { "100", "Longer Than 100", dsl::Wrap::Long, 100 },
+    { "120", "Longer Than 120", dsl::Wrap::Long, 120 },
+    { "always", "Always", dsl::Wrap::Always, dsl::kDefaultMaxWidth },
 };
 
 /// The choice whose key is `key`, or nullptr.
@@ -64,8 +65,10 @@ bool write_check_notation(bool on, const std::filesystem::path& file = settings_
 [[nodiscard]] bool read_group(const std::filesystem::path& file = settings_file());
 bool write_group(bool group, const std::filesystem::path& file = settings_file());
 /// The options Format Document runs with.
-[[nodiscard]] inline dsl::FormatOptions format_options(int indent_size, const WrapChoice& wrap, bool group = false) {
-  return dsl::FormatOptions{indent_size, wrap.wrap, wrap.max_width, group};
+[[nodiscard]] inline dsl::FormatOptions format_options(
+    int indent_size, const WrapChoice& wrap, bool group = false)
+{
+    return dsl::FormatOptions { indent_size, wrap.wrap, wrap.max_width, group };
 }
 
-}  // namespace dd::host
+} // namespace dd::host

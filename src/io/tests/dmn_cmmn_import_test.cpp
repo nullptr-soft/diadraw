@@ -15,42 +15,53 @@ namespace dmn_cmmn_import_test {
 
 namespace {
 
-using namespace dd;
-using namespace dd::io;
+    using namespace dd;
+    using namespace dd::io;
 
-/// The imported model printed as text parses back without a diagnostic.
-void expect_clean(const ImportResult& r) {
-  SCOPED_TRACE(dsl::print(r.model));
-  test::parse_clean(dsl::print(r.model));
-}
-
-/// The constructs the import reported, in order.
-std::vector<std::string> constructs(const ImportResult& r) {
-  std::vector<std::string> out;
-  for (const auto& d : r.report.dropped) out.push_back(d.construct.value_or(""));
-  return out;
-}
-
-const Relationship* line(const Model& m, std::string_view from, std::string_view to) {
-  for (const Relationship& r : m.relationships)
-    if (r.source.element == from && r.target.element == to) return &r;
-  return nullptr;
-}
-
-template <class Hint>
-const Hint* hint_for(const View& v, std::string_view id) {
-  for (const auto& h : v.hints)
-    if (const Hint* hint = std::get_if<Hint>(&h)) {
-      if constexpr (std::is_same_v<Hint, PinAtHint>) {
-        if (hint->element == id) return hint;
-      } else if (hint->relationship == id) {
-        return hint;
-      }
+    /// The imported model printed as text parses back without a diagnostic.
+    void expect_clean(const ImportResult& r)
+    {
+        SCOPED_TRACE(dsl::print(r.model));
+        test::parse_clean(dsl::print(r.model));
     }
-  return nullptr;
-}
 
-constexpr const char* kDmn = R"(<?xml version="1.0" encoding="UTF-8"?>
+    /// The constructs the import reported, in order.
+    std::vector<std::string> constructs(const ImportResult& r)
+    {
+        std::vector<std::string> out;
+        for (const auto& d : r.report.dropped) {
+            out.push_back(d.construct.value_or(""));
+        }
+        return out;
+    }
+
+    const Relationship* line(const Model& m, std::string_view from, std::string_view to)
+    {
+        for (const Relationship& r : m.relationships) {
+            if (r.source.element == from && r.target.element == to) {
+                return &r;
+            }
+        }
+        return nullptr;
+    }
+
+    template <class Hint> const Hint* hint_for(const View& v, std::string_view id)
+    {
+        for (const auto& h : v.hints) {
+            if (const Hint* hint = std::get_if<Hint>(&h)) {
+                if constexpr (std::is_same_v<Hint, PinAtHint>) {
+                    if (hint->element == id) {
+                        return hint;
+                    }
+                } else if (hint->relationship == id) {
+                    return hint;
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    constexpr const char* kDmn = R"(<?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/"
     xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/" id="defs" name="Loans">
   <decision id="eligibility" name="Eligibility">
@@ -89,78 +100,89 @@ constexpr const char* kDmn = R"(<?xml version="1.0" encoding="UTF-8"?>
   </dmndi:DMNDiagram></dmndi:DMNDI>
 </definitions>)";
 
-}  // namespace
+} // namespace
 
-TEST(Dmn, ImportsTheRequirementsGraphAsTheLibrarysKinds) {
-  const ImportResult r = import_dmn(kDmn);
-  const Model& m = r.model;
-  ASSERT_TRUE(m.libraries);
-  ASSERT_EQ(m.libraries->size(), 1u);
-  EXPECT_EQ((*m.libraries)[0].name, "dmn");
-  const Element* elig = m.elements.find("eligibility");
-  ASSERT_TRUE(elig);
-  EXPECT_EQ(elig->kind, "dmn:decision");
-  EXPECT_EQ(elig->facts, (Facts{{"question", {"Is the applicant eligible?"}, FactValueKind::Text}}));
-  ASSERT_TRUE(m.elements.find("rules"));
-  EXPECT_EQ(m.elements.find("rules")->kind, "dmn:businessknowledgemodel");
-  EXPECT_EQ(m.elements.find("rules")->name, "Eligibility rules");
-  ASSERT_TRUE(m.elements.find("applicant") && m.elements.find("policy") && m.elements.find("note1"));
-  EXPECT_EQ(m.elements.find("applicant")->kind, "dmn:inputdata");
-  EXPECT_EQ(m.elements.find("applicant")->description, std::optional<std::string>("From the form"));
-  EXPECT_EQ(m.elements.find("policy")->kind, "dmn:knowledgesource");
-  EXPECT_EQ(m.elements.find("note1")->kind, "dmn:annotation");
-  EXPECT_EQ(m.elements.find("note1")->name, "Checked monthly");
-  EXPECT_FALSE(m.elements.find("tAmount"));
-  // A requirement runs from what is required to what requires it.
-  const Relationship* info = line(m, "risk", "eligibility");
-  ASSERT_TRUE(info);
-  EXPECT_EQ(info->kind, std::optional<std::string>("dmn:information"));
-  ASSERT_TRUE(line(m, "applicant", "eligibility"));
-  ASSERT_TRUE(line(m, "rules", "eligibility") && line(m, "policy", "eligibility") && line(m, "note1", "policy"));
-  EXPECT_EQ(line(m, "rules", "eligibility")->kind, std::optional<std::string>("dmn:knowledge"));
-  EXPECT_EQ(line(m, "policy", "eligibility")->kind, std::optional<std::string>("dmn:authority"));
-  EXPECT_EQ(line(m, "note1", "policy")->kind, std::optional<std::string>("dmn:association"));
-  // The service's decisions are `in` it, and the one it does not output says so. Its input is
-  // the requirement into its decisions.
-  ASSERT_TRUE(m.elements.find("svc") && m.elements.find("risk"));
-  const Element& svc = *m.elements.find("svc");
-  EXPECT_EQ(svc.kind, "dmn:decisionservice");
-  EXPECT_TRUE(svc.facts.empty());
-  EXPECT_EQ(elig->member_of, std::vector<ElementId>{"svc"});
-  EXPECT_EQ(m.elements.find("risk")->member_of, std::vector<ElementId>{"svc"});
-  EXPECT_EQ(m.elements.find("risk")->facts, (Facts{{"encapsulated", {"true"}, FactValueKind::Word}}));
-  EXPECT_FALSE(elig->parent);
-  // Decision logic is reported, each decision's once.
-  int logic = 0;
-  for (const auto& d : r.report.dropped) logic += d.construct && d.construct->starts_with("logic ");
-  EXPECT_EQ(logic, 2);
-  EXPECT_EQ(r.report.dropped.size(), 2u);
-  ASSERT_EQ(r.report.notes.size(), 1u);
-  EXPECT_NE(r.report.notes[0].find("divider"), std::string::npos);
-  expect_clean(r);
+TEST(Dmn, ImportsTheRequirementsGraphAsTheLibrarysKinds)
+{
+    const ImportResult r = import_dmn(kDmn);
+    const Model& m = r.model;
+    ASSERT_TRUE(m.libraries);
+    ASSERT_EQ(m.libraries->size(), 1u);
+    EXPECT_EQ((*m.libraries)[0].name, "dmn");
+    const Element* elig = m.elements.find("eligibility");
+    ASSERT_TRUE(elig);
+    EXPECT_EQ(elig->kind, "dmn:decision");
+    EXPECT_EQ(elig->facts,
+        (Facts { { "question", { "Is the applicant eligible?" }, FactValueKind::Text } }));
+    ASSERT_TRUE(m.elements.find("rules"));
+    EXPECT_EQ(m.elements.find("rules")->kind, "dmn:businessknowledgemodel");
+    EXPECT_EQ(m.elements.find("rules")->name, "Eligibility rules");
+    ASSERT_TRUE(
+        m.elements.find("applicant") && m.elements.find("policy") && m.elements.find("note1"));
+    EXPECT_EQ(m.elements.find("applicant")->kind, "dmn:inputdata");
+    EXPECT_EQ(
+        m.elements.find("applicant")->description, std::optional<std::string>("From the form"));
+    EXPECT_EQ(m.elements.find("policy")->kind, "dmn:knowledgesource");
+    EXPECT_EQ(m.elements.find("note1")->kind, "dmn:annotation");
+    EXPECT_EQ(m.elements.find("note1")->name, "Checked monthly");
+    EXPECT_FALSE(m.elements.find("tAmount"));
+    // A requirement runs from what is required to what requires it.
+    const Relationship* info = line(m, "risk", "eligibility");
+    ASSERT_TRUE(info);
+    EXPECT_EQ(info->kind, std::optional<std::string>("dmn:information"));
+    ASSERT_TRUE(line(m, "applicant", "eligibility"));
+    ASSERT_TRUE(line(m, "rules", "eligibility") && line(m, "policy", "eligibility")
+        && line(m, "note1", "policy"));
+    EXPECT_EQ(line(m, "rules", "eligibility")->kind, std::optional<std::string>("dmn:knowledge"));
+    EXPECT_EQ(line(m, "policy", "eligibility")->kind, std::optional<std::string>("dmn:authority"));
+    EXPECT_EQ(line(m, "note1", "policy")->kind, std::optional<std::string>("dmn:association"));
+    // The service's decisions are `in` it, and the one it does not output says so. Its input is
+    // the requirement into its decisions.
+    ASSERT_TRUE(m.elements.find("svc") && m.elements.find("risk"));
+    const Element& svc = *m.elements.find("svc");
+    EXPECT_EQ(svc.kind, "dmn:decisionservice");
+    EXPECT_TRUE(svc.facts.empty());
+    EXPECT_EQ(elig->member_of, std::vector<ElementId> { "svc" });
+    EXPECT_EQ(m.elements.find("risk")->member_of, std::vector<ElementId> { "svc" });
+    EXPECT_EQ(m.elements.find("risk")->facts,
+        (Facts { { "encapsulated", { "true" }, FactValueKind::Word } }));
+    EXPECT_FALSE(elig->parent);
+    // Decision logic is reported, each decision's once.
+    int logic = 0;
+    for (const auto& d : r.report.dropped) {
+        logic += d.construct && d.construct->starts_with("logic ");
+    }
+    EXPECT_EQ(logic, 2);
+    EXPECT_EQ(r.report.dropped.size(), 2u);
+    ASSERT_EQ(r.report.notes.size(), 1u);
+    EXPECT_NE(r.report.notes[0].find("divider"), std::string::npos);
+    expect_clean(r);
 }
 
-TEST(Dmn, EachDiagramIsAFixedView) {
-  const ImportResult r = import_dmn(kDmn);
-  ASSERT_EQ(r.model.views.size(), 1u);
-  ASSERT_TRUE(r.model.views.find("Main"));
-  const View& v = *r.model.views.find("Main");
-  EXPECT_EQ(v.layout.algorithm, "fixed");
-  const PinAtHint* pin = hint_for<PinAtHint>(v, "applicant");
-  ASSERT_TRUE(pin);
-  EXPECT_EQ(pin->x, 500);
-  EXPECT_EQ(pin->width, std::optional<double>(125));
-  const Relationship* kr = line(r.model, "rules", "eligibility");
-  ASSERT_TRUE(kr);
-  const RouteHint* route = hint_for<RouteHint>(v, kr->id);
-  ASSERT_TRUE(route);
-  EXPECT_EQ(route->points, (std::vector<Point>{{420, 63}}));
-  EXPECT_EQ(route->exit, std::optional<Point>(Point{0, 0.5}));
-  EXPECT_EQ(route->entry, std::optional<Point>(Point{1, 0.5}));
+TEST(Dmn, EachDiagramIsAFixedView)
+{
+    const ImportResult r = import_dmn(kDmn);
+    ASSERT_EQ(r.model.views.size(), 1u);
+    ASSERT_TRUE(r.model.views.find("Main"));
+    const View& v = *r.model.views.find("Main");
+    EXPECT_EQ(v.layout.algorithm, "fixed");
+    const PinAtHint* pin = hint_for<PinAtHint>(v, "applicant");
+    ASSERT_TRUE(pin);
+    EXPECT_EQ(pin->x, 500);
+    EXPECT_EQ(pin->width, std::optional<double>(125));
+    const Relationship* kr = line(r.model, "rules", "eligibility");
+    ASSERT_TRUE(kr);
+    const RouteHint* route = hint_for<RouteHint>(v, kr->id);
+    ASSERT_TRUE(route);
+    EXPECT_EQ(route->points, (std::vector<Point> { { 420, 63 } }));
+    EXPECT_EQ(route->exit, std::optional<Point>(Point { 0, 0.5 }));
+    EXPECT_EQ(route->entry, std::optional<Point>(Point { 1, 0.5 }));
 }
 
-TEST(Dmn, ReadsCamundasBoundsInADmn11File) {
-  const char* xml = R"(<definitions xmlns="http://www.omg.org/spec/DMN/20151101/dmn.xsd" xmlns:biodi="http://bpmn.io/schema/dmn/biodi/1.0" id="d" name="Dish">
+TEST(Dmn, ReadsCamundasBoundsInADmn11File)
+{
+    const char* xml
+        = R"(<definitions xmlns="http://www.omg.org/spec/DMN/20151101/dmn.xsd" xmlns:biodi="http://bpmn.io/schema/dmn/biodi/1.0" id="d" name="Dish">
   <decision id="dish" name="Dish">
     <extensionElements>
       <biodi:bounds x="150" y="80" width="180" height="80"/>
@@ -172,43 +194,49 @@ TEST(Dmn, ReadsCamundasBoundsInADmn11File) {
     <extensionElements><biodi:bounds x="180" y="200" width="125" height="45"/></extensionElements>
   </inputData>
 </definitions>)";
-  ASSERT_EQ(detect_format("x.xml", xml), std::optional<Format>(Format::Dmn));
-  const ImportResult r = import_dmn(xml);
-  EXPECT_TRUE(r.report.dropped.empty());
-  ASSERT_EQ(r.model.views.size(), 1u);
-  ASSERT_TRUE(r.model.views.find("Dish"));
-  const View& v = *r.model.views.find("Dish");
-  EXPECT_EQ(v.layout.algorithm, "fixed");
-  ASSERT_TRUE(hint_for<PinAtHint>(v, "dish") && hint_for<PinAtHint>(v, "season"));
-  EXPECT_EQ(hint_for<PinAtHint>(v, "season")->y, 200);
-  // The requirement has no id, so its edge is found by its two ends.
-  ASSERT_EQ(r.model.relationships.size(), 1u);
-  EXPECT_TRUE(hint_for<RouteHint>(v, r.model.relationships.begin()->id));
-  expect_clean(r);
+    ASSERT_EQ(detect_format("x.xml", xml), std::optional<Format>(Format::Dmn));
+    const ImportResult r = import_dmn(xml);
+    EXPECT_TRUE(r.report.dropped.empty());
+    ASSERT_EQ(r.model.views.size(), 1u);
+    ASSERT_TRUE(r.model.views.find("Dish"));
+    const View& v = *r.model.views.find("Dish");
+    EXPECT_EQ(v.layout.algorithm, "fixed");
+    ASSERT_TRUE(hint_for<PinAtHint>(v, "dish") && hint_for<PinAtHint>(v, "season"));
+    EXPECT_EQ(hint_for<PinAtHint>(v, "season")->y, 200);
+    // The requirement has no id, so its edge is found by its two ends.
+    ASSERT_EQ(r.model.relationships.size(), 1u);
+    EXPECT_TRUE(hint_for<RouteHint>(v, r.model.relationships.begin()->id));
+    expect_clean(r);
 }
 
-TEST(Dmn, LaysOutOneViewWithoutGeometry) {
-  const ImportResult dropped = import_dmn(kDmn, false);
-  ASSERT_EQ(dropped.model.views.size(), 1u);
-  EXPECT_EQ(dropped.model.views.begin()->layout.algorithm, "layered");
-  EXPECT_TRUE(dropped.report.notes.empty());
-  const ImportResult none = import_dmn(R"(<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"><decision id="a" name="A"/></definitions>)");
-  ASSERT_EQ(none.model.views.size(), 1u);
-  ASSERT_EQ(none.report.notes.size(), 1u);
+TEST(Dmn, LaysOutOneViewWithoutGeometry)
+{
+    const ImportResult dropped = import_dmn(kDmn, false);
+    ASSERT_EQ(dropped.model.views.size(), 1u);
+    EXPECT_EQ(dropped.model.views.begin()->layout.algorithm, "layered");
+    EXPECT_TRUE(dropped.report.notes.empty());
+    const ImportResult none = import_dmn(
+        R"(<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"><decision id="a" name="A"/></definitions>)");
+    ASSERT_EQ(none.model.views.size(), 1u);
+    ASSERT_EQ(none.report.notes.size(), 1u);
 }
 
-TEST(Dmn, ReportsWhatItCannotDraw) {
-  const ImportResult r = import_dmn(R"(<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/">
+TEST(Dmn, ReportsWhatItCannotDraw)
+{
+    const ImportResult r
+        = import_dmn(R"(<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/">
   <decision id="a" name="A"><informationRequirement id="ir"><requiredDecision href="#missing"/></informationRequirement></decision>
   <decision name="no id"/>
   <somethingElse id="x"/>
   <association id="as" associationDirection="One"><sourceRef href="#a"/><targetRef href="#a2"/></association>
 </definitions>)");
-  EXPECT_EQ(constructs(r), (std::vector<std::string>{"element decision", "element somethingElse",
-                                                  "requirement informationRequirement", "associationDirection",
-                                                  "requirement association"}));
-  // A service's input that no requirement brings, and a shape of an imported model's element.
-  const ImportResult service = import_dmn(R"(<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"
+    EXPECT_EQ(constructs(r),
+        (std::vector<std::string> { "element decision", "element somethingElse",
+            "requirement informationRequirement", "associationDirection",
+            "requirement association" }));
+    // A service's input that no requirement brings, and a shape of an imported model's element.
+    const ImportResult service
+        = import_dmn(R"(<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"
     xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/"
     xmlns:this="urn:loans" xmlns:other="urn:rates" namespace="urn:loans">
   <decision id="a" name="A"/>
@@ -219,32 +247,35 @@ TEST(Dmn, ReportsWhatItCannotDraw) {
     <dmndi:DMNShape dmnElementRef="other:a"><dc:Bounds x="300" y="0" width="180" height="80"/></dmndi:DMNShape>
   </dmndi:DMNDiagram></dmndi:DMNDI>
 </definitions>)");
-  EXPECT_EQ(constructs(service), (std::vector<std::string>{"decisionService input", "di shape of an imported model"}));
-  ASSERT_EQ(service.model.views.size(), 1u);
-  const PinAtHint* own = hint_for<PinAtHint>(*service.model.views.begin(), "a");
-  ASSERT_TRUE(own);
-  EXPECT_EQ(own->x, 0);
-  // A decision an output of one service and encapsulated in another is written as an output.
-  const ImportResult roles = import_dmn(R"(<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/">
+    EXPECT_EQ(constructs(service),
+        (std::vector<std::string> { "decisionService input", "di shape of an imported model" }));
+    ASSERT_EQ(service.model.views.size(), 1u);
+    const PinAtHint* own = hint_for<PinAtHint>(*service.model.views.begin(), "a");
+    ASSERT_TRUE(own);
+    EXPECT_EQ(own->x, 0);
+    // A decision an output of one service and encapsulated in another is written as an output.
+    const ImportResult roles
+        = import_dmn(R"(<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/">
   <decision id="x" name="X"/>
   <decision id="y" name="Y"/>
   <decisionService id="s1"><outputDecision href="#x"/><encapsulatedDecision href="#y"/></decisionService>
   <decisionService id="s2"><encapsulatedDecision href="#x"/><encapsulatedDecision href="#y"/></decisionService>
 </definitions>)");
-  EXPECT_EQ(constructs(roles), std::vector<std::string>{"decisionService roles"});
-  ASSERT_TRUE(roles.model.elements.find("x") && roles.model.elements.find("y"));
-  EXPECT_EQ(roles.model.elements.find("x")->member_of, (std::vector<ElementId>{"s1", "s2"}));
-  EXPECT_TRUE(roles.model.elements.find("x")->facts.empty());
-  EXPECT_EQ(roles.model.elements.find("y")->facts, (Facts{{"encapsulated", {"true"}, FactValueKind::Word}}));
-  expect_clean(roles);
-  const ImportResult other = import_dmn("<root/>");
-  ASSERT_EQ(other.report.dropped.size(), 1u);
-  EXPECT_EQ(other.report.dropped[0].construct, std::optional<std::string>("definitions"));
+    EXPECT_EQ(constructs(roles), std::vector<std::string> { "decisionService roles" });
+    ASSERT_TRUE(roles.model.elements.find("x") && roles.model.elements.find("y"));
+    EXPECT_EQ(roles.model.elements.find("x")->member_of, (std::vector<ElementId> { "s1", "s2" }));
+    EXPECT_TRUE(roles.model.elements.find("x")->facts.empty());
+    EXPECT_EQ(roles.model.elements.find("y")->facts,
+        (Facts { { "encapsulated", { "true" }, FactValueKind::Word } }));
+    expect_clean(roles);
+    const ImportResult other = import_dmn("<root/>");
+    ASSERT_EQ(other.report.dropped.size(), 1u);
+    EXPECT_EQ(other.report.dropped[0].construct, std::optional<std::string>("definitions"));
 }
 
 namespace {
 
-constexpr const char* kCmmn = R"(<?xml version="1.0" encoding="UTF-8"?>
+    constexpr const char* kCmmn = R"(<?xml version="1.0" encoding="UTF-8"?>
 <cmmn:definitions xmlns:cmmn="http://www.omg.org/spec/CMMN/20151109/MODEL" xmlns:cmmndi="http://www.omg.org/spec/CMMN/20151109/CMMNDI"
     xmlns:dc="http://www.omg.org/spec/CMMN/20151109/DC" xmlns:di="http://www.omg.org/spec/CMMN/20151109/DI" id="defs">
   <cmmn:case id="c" name="Claim">
@@ -297,73 +328,85 @@ constexpr const char* kCmmn = R"(<?xml version="1.0" encoding="UTF-8"?>
   </cmmndi:CMMNDiagram></cmmndi:CMMNDI>
 </cmmn:definitions>)";
 
-}  // namespace
+} // namespace
 
-TEST(Cmmn, ImportsThePlanAsTheLibrarysKindsAndFacts) {
-  const ImportResult r = import_cmmn(kCmmn);
-  const Model& m = r.model;
-  ASSERT_TRUE(r.report.dropped.empty()) << r.report.dropped[0].message;
-  for (const char* id : {"plan", "plan.pi_review", "plan.pi_pay", "plan.pi_stage", "plan.pi_stage.pi_score", "plan.pi_done",
-                         "plan.pi_timer", "plan.di_call", "plan.ec", "xc", "form", "note1"})
-    ASSERT_TRUE(m.elements.find(id)) << id;
-  ASSERT_TRUE(line(m, "plan.pi_review", "plan.di_call") && line(m, "form", "plan.ec") &&
-              line(m, "note1", "plan.pi_pay"));
-  const Element& plan = *m.elements.find("plan");
-  EXPECT_EQ(plan.kind, "cmmn:caseplan");
-  EXPECT_EQ(plan.name, "Claim handling");
-  EXPECT_EQ(plan.facts, (Facts{{"autocomplete", {"true"}, FactValueKind::Word}}));
-  // A plan item is its definition's kind, named by it, in its stage.
-  const Element& review = *m.elements.find("plan.pi_review");
-  EXPECT_EQ(review.kind, "cmmn:humantask");
-  EXPECT_EQ(review.name, "Review claim");
-  EXPECT_EQ(review.facts, (Facts{{"required", {"true"}, FactValueKind::Word}}));
-  const Element& pay = *m.elements.find("plan.pi_pay");
-  EXPECT_EQ(pay.facts, (Facts{{"repetition", {"true"}, FactValueKind::Word},
-                              {"manual", {"true"}, FactValueKind::Word},
-                              {"blocking", {"false"}, FactValueKind::Word}}));
-  EXPECT_EQ(m.elements.find("plan.pi_stage")->kind, "cmmn:stage");
-  EXPECT_EQ(m.elements.find("plan.pi_stage.pi_score")->kind, "cmmn:decisiontask");
-  EXPECT_EQ(m.elements.find("plan.pi_done")->kind, "cmmn:milestone");
-  EXPECT_EQ(m.elements.find("plan.pi_timer")->kind, "cmmn:timereventlistener");
-  // A human task's planning table offers a discretionary item, in the task's stage.
-  const Element& call = *m.elements.find("plan.di_call");
-  EXPECT_EQ(call.kind, "cmmn:processtask");
-  EXPECT_EQ(call.facts, (Facts{{"discretionary", {"true"}, FactValueKind::Word}}));
-  EXPECT_EQ(line(m, "plan.pi_review", "plan.di_call")->kind, std::optional<std::string>("cmmn:planning"));
-  // A criterion sits on its plan item; its sentry's on parts are lines to it.
-  const Element& ec = *m.elements.find("plan.ec");
-  EXPECT_EQ(ec.kind, "cmmn:entrycriterion");
-  EXPECT_EQ(ec.on, std::optional<ElementId>("plan.pi_pay"));
-  EXPECT_EQ(ec.facts, (Facts{{"condition", {"approved"}, FactValueKind::Text}}));
-  const Relationship* on = line(m, "plan.pi_review", "plan.ec");
-  ASSERT_TRUE(on);
-  EXPECT_EQ(on->kind, std::optional<std::string>("cmmn:onpart"));
-  EXPECT_EQ(on->facts, (Facts{{"event", {"complete"}, FactValueKind::Word}}));
-  EXPECT_EQ(line(m, "form", "plan.ec")->facts, (Facts{{"event", {"addchild"}, FactValueKind::Word}}));
-  // The case plan model's own exit criterion.
-  EXPECT_EQ(m.elements.find("xc")->on, std::optional<ElementId>("plan"));
-  ASSERT_TRUE(line(m, "plan.pi_timer", "xc"));
-  EXPECT_EQ(m.elements.find("form")->kind, "cmmn:casefileitem");
-  EXPECT_EQ(m.elements.find("note1")->kind, "cmmn:annotation");
-  EXPECT_EQ(line(m, "note1", "plan.pi_pay")->kind, std::optional<std::string>("cmmn:association"));
-  expect_clean(r);
+TEST(Cmmn, ImportsThePlanAsTheLibrarysKindsAndFacts)
+{
+    const ImportResult r = import_cmmn(kCmmn);
+    const Model& m = r.model;
+    ASSERT_TRUE(r.report.dropped.empty()) << r.report.dropped[0].message;
+    for (const char* id :
+        { "plan", "plan.pi_review", "plan.pi_pay", "plan.pi_stage", "plan.pi_stage.pi_score",
+            "plan.pi_done", "plan.pi_timer", "plan.di_call", "plan.ec", "xc", "form", "note1" }) {
+        ASSERT_TRUE(m.elements.find(id)) << id;
+    }
+    ASSERT_TRUE(line(m, "plan.pi_review", "plan.di_call") && line(m, "form", "plan.ec")
+        && line(m, "note1", "plan.pi_pay"));
+    const Element& plan = *m.elements.find("plan");
+    EXPECT_EQ(plan.kind, "cmmn:caseplan");
+    EXPECT_EQ(plan.name, "Claim handling");
+    EXPECT_EQ(plan.facts, (Facts { { "autocomplete", { "true" }, FactValueKind::Word } }));
+    // A plan item is its definition's kind, named by it, in its stage.
+    const Element& review = *m.elements.find("plan.pi_review");
+    EXPECT_EQ(review.kind, "cmmn:humantask");
+    EXPECT_EQ(review.name, "Review claim");
+    EXPECT_EQ(review.facts, (Facts { { "required", { "true" }, FactValueKind::Word } }));
+    const Element& pay = *m.elements.find("plan.pi_pay");
+    EXPECT_EQ(pay.facts,
+        (Facts { { "repetition", { "true" }, FactValueKind::Word },
+            { "manual", { "true" }, FactValueKind::Word },
+            { "blocking", { "false" }, FactValueKind::Word } }));
+    EXPECT_EQ(m.elements.find("plan.pi_stage")->kind, "cmmn:stage");
+    EXPECT_EQ(m.elements.find("plan.pi_stage.pi_score")->kind, "cmmn:decisiontask");
+    EXPECT_EQ(m.elements.find("plan.pi_done")->kind, "cmmn:milestone");
+    EXPECT_EQ(m.elements.find("plan.pi_timer")->kind, "cmmn:timereventlistener");
+    // A human task's planning table offers a discretionary item, in the task's stage.
+    const Element& call = *m.elements.find("plan.di_call");
+    EXPECT_EQ(call.kind, "cmmn:processtask");
+    EXPECT_EQ(call.facts, (Facts { { "discretionary", { "true" }, FactValueKind::Word } }));
+    EXPECT_EQ(line(m, "plan.pi_review", "plan.di_call")->kind,
+        std::optional<std::string>("cmmn:planning"));
+    // A criterion sits on its plan item; its sentry's on parts are lines to it.
+    const Element& ec = *m.elements.find("plan.ec");
+    EXPECT_EQ(ec.kind, "cmmn:entrycriterion");
+    EXPECT_EQ(ec.on, std::optional<ElementId>("plan.pi_pay"));
+    EXPECT_EQ(ec.facts, (Facts { { "condition", { "approved" }, FactValueKind::Text } }));
+    const Relationship* on = line(m, "plan.pi_review", "plan.ec");
+    ASSERT_TRUE(on);
+    EXPECT_EQ(on->kind, std::optional<std::string>("cmmn:onpart"));
+    EXPECT_EQ(on->facts, (Facts { { "event", { "complete" }, FactValueKind::Word } }));
+    EXPECT_EQ(line(m, "form", "plan.ec")->facts,
+        (Facts { { "event", { "addchild" }, FactValueKind::Word } }));
+    // The case plan model's own exit criterion.
+    EXPECT_EQ(m.elements.find("xc")->on, std::optional<ElementId>("plan"));
+    ASSERT_TRUE(line(m, "plan.pi_timer", "xc"));
+    EXPECT_EQ(m.elements.find("form")->kind, "cmmn:casefileitem");
+    EXPECT_EQ(m.elements.find("note1")->kind, "cmmn:annotation");
+    EXPECT_EQ(
+        line(m, "note1", "plan.pi_pay")->kind, std::optional<std::string>("cmmn:association"));
+    expect_clean(r);
 }
 
-TEST(Cmmn, EachDiagramIsAFixedView) {
-  const ImportResult r = import_cmmn(kCmmn);
-  ASSERT_EQ(r.model.views.size(), 1u);
-  ASSERT_TRUE(r.model.views.find("Claim"));
-  const View& v = *r.model.views.find("Claim");
-  EXPECT_EQ(v.layout.algorithm, "fixed");
-  ASSERT_TRUE(hint_for<PinAtHint>(v, "plan.ec"));
-  int routes = 0;
-  for (const auto& h : v.hints) routes += std::holds_alternative<RouteHint>(h);
-  // The on part's edge by its id, the planning edge by its two ends.
-  EXPECT_EQ(routes, 2);
+TEST(Cmmn, EachDiagramIsAFixedView)
+{
+    const ImportResult r = import_cmmn(kCmmn);
+    ASSERT_EQ(r.model.views.size(), 1u);
+    ASSERT_TRUE(r.model.views.find("Claim"));
+    const View& v = *r.model.views.find("Claim");
+    EXPECT_EQ(v.layout.algorithm, "fixed");
+    ASSERT_TRUE(hint_for<PinAtHint>(v, "plan.ec"));
+    int routes = 0;
+    for (const auto& h : v.hints) {
+        routes += std::holds_alternative<RouteHint>(h);
+    }
+    // The on part's edge by its id, the planning edge by its two ends.
+    EXPECT_EQ(routes, 2);
 }
 
-TEST(Cmmn, ReportsWhatItCannotImport) {
-  const ImportResult r = import_cmmn(R"(<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL">
+TEST(Cmmn, ReportsWhatItCannotImport)
+{
+    const ImportResult r
+        = import_cmmn(R"(<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL">
   <case id="c"><casePlanModel id="p">
     <planItem id="a" definitionRef="nowhere"/>
     <planItem id="b" definitionRef="t"><entryCriterion id="e" sentryRef="missing"/></planItem>
@@ -374,18 +417,22 @@ TEST(Cmmn, ReportsWhatItCannotImport) {
   <process id="proc"/>
   <somethingElse id="x"/>
 </definitions>)");
-  EXPECT_EQ(constructs(r), (std::vector<std::string>{"plan item definitionRef", "standardEvent", "sentryRef",
-                                                     "element somethingElse"}));
-  // An unnamed criterion is written without a name.
-  EXPECT_NE(dsl::print(r.model).find("e2 = cmmn:entrycriterion on p prop"), std::string::npos) << dsl::print(r.model);
-  EXPECT_EQ(import_cmmn("<root/>").report.dropped.size(), 1u);
+    EXPECT_EQ(constructs(r),
+        (std::vector<std::string> {
+            "plan item definitionRef", "standardEvent", "sentryRef", "element somethingElse" }));
+    // An unnamed criterion is written without a name.
+    EXPECT_NE(dsl::print(r.model).find("e2 = cmmn:entrycriterion on p prop"), std::string::npos)
+        << dsl::print(r.model);
+    EXPECT_EQ(import_cmmn("<root/>").report.dropped.size(), 1u);
 }
 
-TEST(Cmmn, LaysOutEachStageDefinitionOnce) {
-  // A stage that holds a plan item of itself, and a stage two plan items use: each is laid out
-  // in its first plan item, and the later use is reported, so the import ends and draws each
-  // line once.
-  const ImportResult r = import_cmmn(R"(<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL">
+TEST(Cmmn, LaysOutEachStageDefinitionOnce)
+{
+    // A stage that holds a plan item of itself, and a stage two plan items use: each is laid out
+    // in its first plan item, and the later use is reported, so the import ends and draws each
+    // line once.
+    const ImportResult r
+        = import_cmmn(R"(<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL">
   <case id="c"><casePlanModel id="p">
     <planItem id="p1" definitionRef="s"/>
     <planItem id="p2" definitionRef="s"/>
@@ -398,15 +445,19 @@ TEST(Cmmn, LaysOutEachStageDefinitionOnce) {
     </stage>
   </casePlanModel></case>
 </definitions>)");
-  EXPECT_EQ(constructs(r), (std::vector<std::string>{"plan item definition reused", "plan item definition reused"}));
-  EXPECT_TRUE(r.model.elements.find("p.p1.t1"));
-  EXPECT_TRUE(r.model.elements.find("p.p2"));
-  EXPECT_EQ(r.model.relationships.size(), 1u);
-  expect_clean(r);
+    EXPECT_EQ(constructs(r),
+        (std::vector<std::string> {
+            "plan item definition reused", "plan item definition reused" }));
+    EXPECT_TRUE(r.model.elements.find("p.p1.t1"));
+    EXPECT_TRUE(r.model.elements.find("p.p2"));
+    EXPECT_EQ(r.model.relationships.size(), 1u);
+    expect_clean(r);
 }
 
-TEST(Cmmn, AnOnPartCanListenToAnExitCriterion) {
-  const ImportResult r = import_cmmn(R"(<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL">
+TEST(Cmmn, AnOnPartCanListenToAnExitCriterion)
+{
+    const ImportResult r
+        = import_cmmn(R"(<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL">
   <case id="c"><casePlanModel id="p">
     <planItem id="a" definitionRef="t"><entryCriterion id="go" sentryRef="s"/></planItem>
     <planItem id="b" definitionRef="t"><exitCriterion id="halt"/></planItem>
@@ -415,42 +466,49 @@ TEST(Cmmn, AnOnPartCanListenToAnExitCriterion) {
   </casePlanModel></case>
   <association id="as" sourceRef="a" targetRef="b" associationDirection="One"/>
 </definitions>)");
-  EXPECT_TRUE(line(r.model, "p.halt", "p.go"));
-  EXPECT_EQ(constructs(r), std::vector<std::string>{"associationDirection"});
-  // An unnamed criterion is written without a name, as its kind hides it.
-  EXPECT_NE(dsl::print(r.model).find("halt = cmmn:exitcriterion on b"), std::string::npos) << dsl::print(r.model);
-  expect_clean(r);
+    EXPECT_TRUE(line(r.model, "p.halt", "p.go"));
+    EXPECT_EQ(constructs(r), std::vector<std::string> { "associationDirection" });
+    // An unnamed criterion is written without a name, as its kind hides it.
+    EXPECT_NE(dsl::print(r.model).find("halt = cmmn:exitcriterion on b"), std::string::npos)
+        << dsl::print(r.model);
+    expect_clean(r);
 }
 
-TEST(DmnCmmn, AreDetectedByNameAndContent) {
-  EXPECT_EQ(detect_format("a.dmn11", ""), std::optional<Format>(Format::Dmn));
-  EXPECT_EQ(detect_format("a.cmmn11.xml", ""), std::optional<Format>(Format::Cmmn));
-  // By the root's namespace, whatever other standards the file names.
-  EXPECT_EQ(detect_format("case.xml", R"(<?xml version="1.0"?>
+TEST(DmnCmmn, AreDetectedByNameAndContent)
+{
+    EXPECT_EQ(detect_format("a.dmn11", ""), std::optional<Format>(Format::Dmn));
+    EXPECT_EQ(detect_format("a.cmmn11.xml", ""), std::optional<Format>(Format::Cmmn));
+    // By the root's namespace, whatever other standards the file names.
+    EXPECT_EQ(detect_format("case.xml", R"(<?xml version="1.0"?>
 <!-- a case -->
 <definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL">
   <import importType="http://www.omg.org/spec/DMN/20151101/dmn.xsd" location="d.dmn"/>
   <import importType="http://www.omg.org/spec/BPMN/20100524/MODEL" location="p.bpmn"/>
 </definitions>)"),
-            std::optional<Format>(Format::Cmmn));
-  EXPECT_EQ(detect_format("d.xml", R"(<definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/">
+        std::optional<Format>(Format::Cmmn));
+    EXPECT_EQ(
+        detect_format("d.xml", R"(<definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/">
   <import importType="http://www.omg.org/spec/BPMN/20100524/MODEL"/></definitions>)"),
-            std::optional<Format>(Format::Dmn));
-  EXPECT_EQ(detect_format("d.xml", R"(<definitions xmlns="https://www.omg.org/spec/DMN/2023/MODEL/"/>)"), std::nullopt);
-  // The root's own namespace, not another the root binds a prefix to.
-  EXPECT_EQ(detect_format("p.xml", R"(<bpmn:definitions xmlns:dmn="https://www.omg.org/spec/DMN/20191111/MODEL/"
+        std::optional<Format>(Format::Dmn));
+    EXPECT_EQ(detect_format(
+                  "d.xml", R"(<definitions xmlns="https://www.omg.org/spec/DMN/2023/MODEL/"/>)"),
+        std::nullopt);
+    // The root's own namespace, not another the root binds a prefix to.
+    EXPECT_EQ(detect_format("p.xml",
+                  R"(<bpmn:definitions xmlns:dmn="https://www.omg.org/spec/DMN/20191111/MODEL/"
     xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"><bpmn:process id="p"/></bpmn:definitions>)"),
-            std::optional<Format>(Format::Bpmn));
-  EXPECT_EQ(detect_format("c.xml", R"(<c:definitions xmlns:c='http://www.omg.org/spec/CMMN/20151109/MODEL'/>)"),
-            std::optional<Format>(Format::Cmmn));
-  EXPECT_EQ(detect_format("a.dmn", ""), std::optional<Format>(Format::Dmn));
-  EXPECT_EQ(detect_format("a.DMN13.xml", ""), std::optional<Format>(Format::Dmn));
-  EXPECT_EQ(detect_format("a.cmmn", ""), std::optional<Format>(Format::Cmmn));
-  EXPECT_EQ(detect_format("a.xml", kDmn), std::optional<Format>(Format::Dmn));
-  EXPECT_EQ(detect_format("a.xml", kCmmn), std::optional<Format>(Format::Cmmn));
-  const auto r = import_diagram(kCmmn, Format::Cmmn);
-  ASSERT_TRUE(r);
-  EXPECT_EQ(r->model.views.size(), 1u);
+        std::optional<Format>(Format::Bpmn));
+    EXPECT_EQ(detect_format("c.xml",
+                  R"(<c:definitions xmlns:c='http://www.omg.org/spec/CMMN/20151109/MODEL'/>)"),
+        std::optional<Format>(Format::Cmmn));
+    EXPECT_EQ(detect_format("a.dmn", ""), std::optional<Format>(Format::Dmn));
+    EXPECT_EQ(detect_format("a.DMN13.xml", ""), std::optional<Format>(Format::Dmn));
+    EXPECT_EQ(detect_format("a.cmmn", ""), std::optional<Format>(Format::Cmmn));
+    EXPECT_EQ(detect_format("a.xml", kDmn), std::optional<Format>(Format::Dmn));
+    EXPECT_EQ(detect_format("a.xml", kCmmn), std::optional<Format>(Format::Cmmn));
+    const auto r = import_diagram(kCmmn, Format::Cmmn);
+    ASSERT_TRUE(r);
+    EXPECT_EQ(r->model.views.size(), 1u);
 }
 
-}  // namespace dmn_cmmn_import_test
+} // namespace dmn_cmmn_import_test

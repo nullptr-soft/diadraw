@@ -21,9 +21,10 @@ namespace dd::dsl {
 /// The notation check's warnings for `parsed` (the text it was parsed from is `source`), sorted by
 /// position, placed in `source`. An element, a line and an element drawn as another library's
 /// shape each get one warning, which names every view it is off in.
-[[nodiscard]] std::vector<Diagnostic> notation_warnings(const ParseResult& parsed, std::string_view source);
+[[nodiscard]] std::vector<Diagnostic> notation_warnings(
+    const ParseResult& parsed, std::string_view source);
 
 /// Adds notation_warnings to `parsed.diagnostics`, keeping them sorted by position.
 void add_notation_warnings(ParseResult& parsed, std::string_view source);
 
-}  // namespace dd::dsl
+} // namespace dd::dsl

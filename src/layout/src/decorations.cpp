@@ -19,154 +19,217 @@ namespace dd {
 
 namespace {
 
-constexpr double kDecorationGap = 24;
-constexpr double kBoxPadding = 20;
-// A line round a shape at the edge of a container or a framing box must keep off its outline.
-static_assert(kRouteMargin < kContainerPadding && kRouteMargin < kBoxPadding);
-constexpr double kBoxHeader = 20;
+    constexpr double kDecorationGap = 24;
+    constexpr double kBoxPadding = 20;
+    // A line round a shape at the edge of a container or a framing box must keep off its outline.
+    static_assert(kRouteMargin < kContainerPadding && kRouteMargin < kBoxPadding);
+    constexpr double kBoxHeader = 20;
 
-/// A legend's size without a renderer, which alone knows what it lists.
-constexpr Size kLegendEstimate{160, 120};
+    /// A legend's size without a renderer, which alone knows what it lists.
+    constexpr Size kLegendEstimate { 160, 120 };
 
-/// Size without a renderer: each line in Inter at the default theme's size, 16 px a line.
-Size estimate(const Decoration& d) {
-  static const double size = default_theme().font_size;
-  const TextLines text = text_lines(d.text ? std::string_view(*d.text) : std::string_view(), Face::Inter);
-  return {std::max(40.0, std::ceil(text.widest_ems * size) + 24), static_cast<double>(text.count) * 16 + 16};
+    /// Size without a renderer: each line in Inter at the default theme's size, 16 px a line.
+    Size estimate(const Decoration& d)
+    {
+        static const double size = default_theme().font_size;
+        const TextLines text
+            = text_lines(d.text ? std::string_view(*d.text) : std::string_view(), Face::Inter);
+        return { std::max(40.0, std::ceil(text.widest_ems * size) + 24),
+            static_cast<double>(text.count) * 16 + 16 };
+    }
+
+} // namespace
+
+void place_decorations(Geometry& g, const ResolvedView& view, const Measure& measure)
+{
+    g.decorations.clear();
+    const auto& decorations = view.view.decorations;
+    if (decorations.empty()) {
+        return;
+    }
+    auto size_of = [&](const Decoration& d) {
+        Size s = d.kind != DecorationKind::Legend
+            ? (measure.decoration ? measure.decoration(d) : estimate(d))
+            : measure.legend ? measure.legend(d, view)
+                             : kLegendEstimate;
+        if (d.width) {
+            s.width = *d.width;
+        }
+        if (d.height) {
+            s.height = *d.height;
+        }
+        return s;
+    };
+    // Placed notes and text must not cover nodes, edge labels or each other; boxes may (that is
+    // their job).
+    std::vector<Box> taken;
+    for (const auto& id : g.nodes.keys()) {
+        if (id.rfind("group:", 0) != 0) {
+            taken.push_back(*g.nodes.find(id));
+        }
+    }
+    for (const auto& e : g.edges) {
+        if (e.label) {
+            taken.push_back(*e.label);
+        }
+    }
+    auto clear = [&](const Box& b, const Box* except) {
+        for (const auto& t : taken) {
+            if (!(except && t == *except) && b.overlaps(t)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    auto anchored = [&](const Decoration& d) {
+        return d.kind == DecorationKind::Box || d.at
+            || (d.placement && d.reference && g.nodes.find(*d.reference));
+    };
+
+    // First everything with a place of its own: boxes, positioned items and attached ones.
+    for (std::size_t i = 0; i < decorations.size(); ++i) {
+        const Decoration& d = decorations[i];
+        if (!anchored(d)) {
+            continue;
+        }
+        DecorationGeometry out;
+        out.index = i;
+        if (d.kind == DecorationKind::Box) {
+            if (!d.around.empty()) {
+                double x0 = kInf, y0 = kInf, x1 = -kInf, y1 = -kInf;
+                for (const auto& id : d.around) {
+                    const Box* b = g.nodes.find(id);
+                    if (!b) {
+                        continue;
+                    }
+                    x0 = std::min(x0, b->x);
+                    y0 = std::min(y0, b->y);
+                    x1 = std::max(x1, b->x + b->width);
+                    y1 = std::max(y1, b->y + b->height);
+                }
+                if (x0 == kInf) {
+                    continue; // nothing it frames is in the view
+                }
+                double header = d.text && !d.text->empty() ? kBoxHeader : 0;
+                out.box = { x0 - kBoxPadding, y0 - kBoxPadding - header, x1 - x0 + 2 * kBoxPadding,
+                    y1 - y0 + 2 * kBoxPadding + header };
+            } else if (d.at && d.width && d.height) {
+                out.box = { d.at->x, d.at->y, *d.width, *d.height };
+            } else {
+                continue;
+            }
+            g.decorations.push_back(std::move(out));
+            continue;
+        }
+        Size size = size_of(d);
+        if (d.at) {
+            out.box = { d.at->x, d.at->y, size.width, size.height };
+        } else {
+            const Box r = *g.nodes.find(*d.reference);
+            Box b { 0, 0, size.width, size.height };
+            switch (*d.placement) {
+            case Placement::Below:
+                b.x = r.x + r.width / 2 - size.width / 2;
+                b.y = r.y + r.height + kDecorationGap;
+                break;
+            case Placement::Above:
+                b.x = r.x + r.width / 2 - size.width / 2;
+                b.y = r.y - kDecorationGap - size.height;
+                break;
+            case Placement::RightOf:
+                b.x = r.x + r.width + kDecorationGap;
+                b.y = r.y + r.height / 2 - size.height / 2;
+                break;
+            case Placement::LeftOf:
+                b.x = r.x - kDecorationGap - size.width;
+                b.y = r.y + r.height / 2 - size.height / 2;
+                break;
+            }
+            // Step outwards, away from the element, until nothing is covered.
+            for (int step = 0; step < 100 && !clear(b, &r); ++step) {
+                switch (*d.placement) {
+                case Placement::Below:
+                    b.y += 8;
+                    break;
+                case Placement::Above:
+                    b.y -= 8;
+                    break;
+                case Placement::RightOf:
+                    b.x += 8;
+                    break;
+                case Placement::LeftOf:
+                    b.x -= 8;
+                    break;
+                }
+            }
+            out.box = b;
+            if (d.kind == DecorationKind::Note) {
+                Point from = b.center(), to = r.center();
+                out.connector = { b.boundary_point(to), r.boundary_point(from) };
+            }
+        }
+        taken.push_back(out.box);
+        g.decorations.push_back(std::move(out));
+    }
+
+    // Then the rest, around the extent of everything so far: text above, notes and legends in a
+    // column on the right.
+    double min_x = kInf, min_y = kInf, max_x = -kInf;
+    auto extend = [&](const Box& b) {
+        min_x = std::min(min_x, b.x);
+        min_y = std::min(min_y, b.y);
+        max_x = std::max(max_x, b.x + b.width);
+    };
+    for (const auto& b : g.nodes) {
+        extend(b);
+    }
+    for (const auto& e : g.edges) {
+        if (e.label) {
+            extend(*e.label);
+        }
+    }
+    for (const auto& d : g.decorations) {
+        extend(d.box);
+    }
+    if (g.sequence) {
+        min_x = std::min(min_x, g.sequence->left);
+        max_x = std::max(max_x, g.sequence->right);
+    }
+    if (min_x == kInf) {
+        min_x = min_y = max_x = 0;
+    }
+    double text_height = 0;
+    for (const auto& d : decorations) {
+        if (d.kind == DecorationKind::Text && !anchored(d)) {
+            text_height += size_of(d).height + 8;
+        }
+    }
+    double text_y = min_y - kDecorationGap - text_height + 8;
+    double note_y = min_y;
+    for (std::size_t i = 0; i < decorations.size(); ++i) {
+        const Decoration& d = decorations[i];
+        if (anchored(d)) {
+            continue;
+        }
+        Size size = size_of(d);
+        DecorationGeometry out;
+        out.index = i;
+        if (d.kind == DecorationKind::Text) {
+            out.box = { min_x, text_y, size.width, size.height };
+            text_y += size.height + 8;
+        } else {
+            Box b { max_x + kDecorationGap * 2, note_y, size.width, size.height };
+            while (!clear(b, nullptr)) {
+                b.y += 8;
+            }
+            out.box = b;
+            note_y = b.y + size.height + 12;
+        }
+        taken.push_back(out.box);
+        g.decorations.push_back(std::move(out));
+    }
+    std::stable_sort(g.decorations.begin(), g.decorations.end(),
+        [](const auto& a, const auto& b) { return a.index < b.index; });
 }
 
-}  // namespace
-
-void place_decorations(Geometry& g, const ResolvedView& view, const Measure& measure) {
-  g.decorations.clear();
-  const auto& decorations = view.view.decorations;
-  if (decorations.empty()) return;
-  auto size_of = [&](const Decoration& d) {
-    Size s = d.kind != DecorationKind::Legend ? (measure.decoration ? measure.decoration(d) : estimate(d))
-             : measure.legend                 ? measure.legend(d, view)
-                                              : kLegendEstimate;
-    if (d.width) s.width = *d.width;
-    if (d.height) s.height = *d.height;
-    return s;
-  };
-  // Placed notes and text must not cover nodes, edge labels or each other; boxes may (that is
-  // their job).
-  std::vector<Box> taken;
-  for (const auto& id : g.nodes.keys())
-    if (id.rfind("group:", 0) != 0) taken.push_back(*g.nodes.find(id));
-  for (const auto& e : g.edges)
-    if (e.label) taken.push_back(*e.label);
-  auto clear = [&](const Box& b, const Box* except) {
-    for (const auto& t : taken)
-      if (!(except && t == *except) && b.overlaps(t)) return false;
-    return true;
-  };
-  auto anchored = [&](const Decoration& d) {
-    return d.kind == DecorationKind::Box || d.at || (d.placement && d.reference && g.nodes.find(*d.reference));
-  };
-
-  // First everything with a place of its own: boxes, positioned items and attached ones.
-  for (std::size_t i = 0; i < decorations.size(); ++i) {
-    const Decoration& d = decorations[i];
-    if (!anchored(d)) continue;
-    DecorationGeometry out;
-    out.index = i;
-    if (d.kind == DecorationKind::Box) {
-      if (!d.around.empty()) {
-        double x0 = kInf, y0 = kInf, x1 = -kInf, y1 = -kInf;
-        for (const auto& id : d.around) {
-          const Box* b = g.nodes.find(id);
-          if (!b) continue;
-          x0 = std::min(x0, b->x);
-          y0 = std::min(y0, b->y);
-          x1 = std::max(x1, b->x + b->width);
-          y1 = std::max(y1, b->y + b->height);
-        }
-        if (x0 == kInf) continue;  // nothing it frames is in the view
-        double header = d.text && !d.text->empty() ? kBoxHeader : 0;
-        out.box = {x0 - kBoxPadding, y0 - kBoxPadding - header, x1 - x0 + 2 * kBoxPadding,
-                   y1 - y0 + 2 * kBoxPadding + header};
-      } else if (d.at && d.width && d.height) {
-        out.box = {d.at->x, d.at->y, *d.width, *d.height};
-      } else {
-        continue;
-      }
-      g.decorations.push_back(std::move(out));
-      continue;
-    }
-    Size size = size_of(d);
-    if (d.at) {
-      out.box = {d.at->x, d.at->y, size.width, size.height};
-    } else {
-      const Box r = *g.nodes.find(*d.reference);
-      Box b{0, 0, size.width, size.height};
-      switch (*d.placement) {
-        case Placement::Below: b.x = r.x + r.width / 2 - size.width / 2; b.y = r.y + r.height + kDecorationGap; break;
-        case Placement::Above: b.x = r.x + r.width / 2 - size.width / 2; b.y = r.y - kDecorationGap - size.height; break;
-        case Placement::RightOf: b.x = r.x + r.width + kDecorationGap; b.y = r.y + r.height / 2 - size.height / 2; break;
-        case Placement::LeftOf: b.x = r.x - kDecorationGap - size.width; b.y = r.y + r.height / 2 - size.height / 2; break;
-      }
-      // Step outwards, away from the element, until nothing is covered.
-      for (int step = 0; step < 100 && !clear(b, &r); ++step) {
-        switch (*d.placement) {
-          case Placement::Below: b.y += 8; break;
-          case Placement::Above: b.y -= 8; break;
-          case Placement::RightOf: b.x += 8; break;
-          case Placement::LeftOf: b.x -= 8; break;
-        }
-      }
-      out.box = b;
-      if (d.kind == DecorationKind::Note) {
-        Point from = b.center(), to = r.center();
-        out.connector = {b.boundary_point(to), r.boundary_point(from)};
-      }
-    }
-    taken.push_back(out.box);
-    g.decorations.push_back(std::move(out));
-  }
-
-  // Then the rest, around the extent of everything so far: text above, notes and legends in a
-  // column on the right.
-  double min_x = kInf, min_y = kInf, max_x = -kInf;
-  auto extend = [&](const Box& b) {
-    min_x = std::min(min_x, b.x);
-    min_y = std::min(min_y, b.y);
-    max_x = std::max(max_x, b.x + b.width);
-  };
-  for (const auto& b : g.nodes) extend(b);
-  for (const auto& e : g.edges)
-    if (e.label) extend(*e.label);
-  for (const auto& d : g.decorations) extend(d.box);
-  if (g.sequence) {
-    min_x = std::min(min_x, g.sequence->left);
-    max_x = std::max(max_x, g.sequence->right);
-  }
-  if (min_x == kInf) min_x = min_y = max_x = 0;
-  double text_height = 0;
-  for (const auto& d : decorations)
-    if (d.kind == DecorationKind::Text && !anchored(d)) text_height += size_of(d).height + 8;
-  double text_y = min_y - kDecorationGap - text_height + 8;
-  double note_y = min_y;
-  for (std::size_t i = 0; i < decorations.size(); ++i) {
-    const Decoration& d = decorations[i];
-    if (anchored(d)) continue;
-    Size size = size_of(d);
-    DecorationGeometry out;
-    out.index = i;
-    if (d.kind == DecorationKind::Text) {
-      out.box = {min_x, text_y, size.width, size.height};
-      text_y += size.height + 8;
-    } else {
-      Box b{max_x + kDecorationGap * 2, note_y, size.width, size.height};
-      while (!clear(b, nullptr)) b.y += 8;
-      out.box = b;
-      note_y = b.y + size.height + 12;
-    }
-    taken.push_back(out.box);
-    g.decorations.push_back(std::move(out));
-  }
-  std::stable_sort(g.decorations.begin(), g.decorations.end(),
-                   [](const auto& a, const auto& b) { return a.index < b.index; });
-}
-
-}  // namespace dd
+} // namespace dd

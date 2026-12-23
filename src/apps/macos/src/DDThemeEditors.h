@@ -6,8 +6,8 @@
 // - DDStyleBlocks: the Style blocks field (`selector: k=v;…` per line) as a list of blocks, each
 //   a selector picker and, when opened, the visual style editor (DDStyleEditor); a declared theme's
 //   Rules field too.
-// - DDThemeKeys: a declared theme's keys (`key=value` per line), a colour button per colour key and a
-//   text field for the font keys. Keys without a control are kept.
+// - DDThemeKeys: a declared theme's keys (`key=value` per line), a colour button per colour key
+//   and a text field for the font keys. Keys without a control are kept.
 //
 // The list editors have the same small interface: `text`, `showText:keepTyping:`, `editing` and
 // `onChange`.
@@ -19,15 +19,15 @@
 @interface DDColorField : NSView
 - (instancetype)initCompact:(BOOL)compact;
 /// `#rrggbb`, another value the button cannot show (kept as text), or empty for the default.
-@property(nonatomic, copy) NSString* value;
-@property(nonatomic, copy) void (^onChange)(void);
+@property (nonatomic, copy) NSString* value;
+@property (nonatomic, copy) void (^onChange)(void);
 - (void)endColorEditing;
 @end
 
 @protocol DDTextEditor <NSObject>
-@property(nonatomic, copy) void (^onChange)(void);
-@property(nonatomic, readonly) NSString* text;
-@property(nonatomic, readonly) BOOL editing;
+@property (nonatomic, copy) void (^onChange)(void);
+@property (nonatomic, readonly) NSString* text;
+@property (nonatomic, readonly) BOOL editing;
 - (void)showText:(NSString*)text keepTyping:(BOOL)keepTyping;
 @end
 

@@ -16,9 +16,9 @@ namespace dd::io::plantuml {
 
 /// A function call's start: `name(`, or `$name (` and `%name(`.
 struct CallStart {
-  std::size_t index = 0;     ///< where the name starts (at its `$` or `%`)
-  std::size_t name_end = 0;  ///< just past the name
-  std::size_t end = 0;       ///< just past the `(`
+    std::size_t index = 0; ///< where the name starts (at its `$` or `%`)
+    std::size_t name_end = 0; ///< just past the name
+    std::size_t end = 0; ///< just past the `(`
 };
 
 /// The first call that starts at or after `from`:
@@ -27,8 +27,8 @@ struct CallStart {
 
 /// A whole line that is one call: its name and the text between the first `(` and the last `)`.
 struct WholeCall {
-  std::string_view name;
-  std::string_view args;
+    std::string_view name;
+    std::string_view args;
 };
 
 /// `/^\s*([$]?\w+)\s*\(([\s\S]*)\)\s*$/`.
@@ -43,17 +43,17 @@ struct WholeCall {
 /// each tested on a whole line. A line with a byte from 0x80 up, a CR or an LF goes to the
 /// pattern itself; other lines are read by hand.
 enum class Detector {
-  C4Call,
-  Activity,
-  Legacy,
-  SequenceOnly,
-  State,
-  Class,
-  Object,
-  Usecase,
-  Deployment,
-  Component,
-  Sequence,  // the last one: scan.cpp checks that it has a pattern for each
+    C4Call,
+    Activity,
+    Legacy,
+    SequenceOnly,
+    State,
+    Class,
+    Object,
+    Usecase,
+    Deployment,
+    Component,
+    Sequence, // the last one: scan.cpp checks that it has a pattern for each
 };
 
 /// The pattern a detector stands for. For the tests, which compare detects() with it.
@@ -62,4 +62,4 @@ enum class Detector {
 /// Whether `line` matches the detector's pattern (dd::js::Regex::test).
 [[nodiscard]] bool detects(Detector d, std::string_view line);
 
-}  // namespace dd::io::plantuml
+} // namespace dd::io::plantuml

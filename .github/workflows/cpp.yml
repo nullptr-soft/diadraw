@@ -30,16 +30,13 @@ concurrency:
 
 jobs:
   format:
-    # The C++ lines a pull request changes, by .clang-format at the pinned clang-format version.
-    name: clang-format (changed lines)
-    if: github.event_name == 'pull_request'
+    # Every C++ source, by .clang-format at the pinned clang-format version.
+    name: clang-format
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - run: pipx install "clang-format==$(cat .clang-format-version)"
-      - run: node tools/clang-format.mjs --check --base "origin/${{ github.base_ref }}"
+      - run: node tools/clang-format.mjs --all --check
 
   linux:
     name: Linux (core, CLI, gtkmm app)

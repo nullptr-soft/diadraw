@@ -27,10 +27,10 @@ namespace dd::host::detail {
 /// A built-in library whose kinds Add offers, under its group's name. A new `use` of it is
 /// library::new_library_use's.
 struct AddLibrary {
-  std::string_view name;
-  std::string_view group;
+    std::string_view name;
+    std::string_view group;
 };
 
 [[nodiscard]] const AddLibrary* add_library(std::string_view name);
 
-}  // namespace dd::host::detail
+} // namespace dd::host::detail

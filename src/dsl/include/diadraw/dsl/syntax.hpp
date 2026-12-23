@@ -22,143 +22,153 @@
 namespace dd::dsl {
 
 enum class NodeType : std::uint8_t {
-  // Leaves
-  Identifier,
-  String,
-  Number,
-  Keyword,  ///< A contextual keyword; its text says which.
-  Punct,    ///< `{ } = . , * # -> --> <-> ->>`
-  Error,    ///< Skipped or missing input (Lezer's ⚠ node).
-  // Structure
-  Document,
-  UseDecl,
-  ModelBlock,
-  ModelBody,
-  ElementDecl,
-  Relationship,
-  Arrow,
-  Group,
-  Port,
-  PortSide,
-  Classifier,
-  Shape,
-  Tag,
-  Description,
-  StyleProp,
-  Prop,
-  Name,
-  ElementKind,
-  Label,
-  QualifiedName,
-  ViewBlock,
-  ViewBody,
-  Include,
-  Exclude,
-  Wildcard,
-  LayoutStmt,
-  Algorithm,
-  DirectionOption,
-  Direction,
-  SpacingOption,
-  Pin,
-  Size,
-  Coord,
-  Route,
-  Exit,
-  Entry,
-  Placement,
-  Align,
-  Axis,
-  Order,
-  Scenario,  ///< `login = scenario "Log in" { … }` in the model
-  SeqBody,
-  Message,
-  MessageArrow,
-  Activate,
-  Deactivate,
-  SeqNote,
-  NoteOver,
-  NoteSide,
-  Divider,
-  Delay,
-  Ref,
-  Autonumber,
-  Frame,
-  Else,
-  FrameKind,
-  // Styles and themes
-  ThemeDecl,      ///< `theme dark` (or `theme alias:name`), top level or in a view
-  StyleBlock,     ///< `style selector { … }`
-  StyleSelector,  ///< `*`, a kind, `relationship`, each with an optional `tag "…"`
-  StyleBody,
-  StyleDecl,      ///< `key value`
-  ThemeDef,       ///< `theme name extends base { … }`
-  ThemeBase,      ///< `extends base`
-  ThemeBody,
-  ThemeNode,      ///< `node kind { … }` in a theme, the old spelling of a `style` rule (an error)
-  // View decorations
-  ViewNote,
-  ViewText,
-  ViewBox,
-  Around,
-  // Size and rotation
-  Resize,  ///< `size a 160, 80` in a view
-  Rotate,  ///< `rotate a 30` in a view
-  // Added later, at the end so the other values keep their numbers
-  RouteIndex,    ///< `#2` after `route a -> b`: no longer a line, read so that the error can say so
-  ViewSelector,  ///< `container tag "x"` or `tag "x"` in `include`/`exclude`: elements by kind and tag
-  KindDef,       ///< `kind state = process { shape rounded … }`: a kind the document declares
-  KindBase,      ///< `= process`: the kind a declared kind is a kind of
-  KindBody,      ///< its `shape` and style keys
-  Member,        ///< `attribute "id: UUID"`: a line of the compartment its word names
-  Compartment,   ///< `compartment literal` in a kind's body: a compartment its elements draw
-  Multiplicity,  ///< `multiplicity "1" "*"` on a line: the old spelling of its ends (an error)
-  On,            ///< `on ship`: the element this one is attached to
-  End,           ///< `source "order" multiplicity "1" composite`: what a line says about one end
-  EndFact,       ///< `multiplicity "1"`, `navigable`, `not navigable`, `composite`, `shared`, `owned`, `qualifier "k"`
-  In,            ///< `in finance europe`: the groups an element or a line belongs to
-  Gate,                ///< `[` or `]` as a message's end: the scenario's frame
-  Destroy,             ///< `destroy session`: a lifeline ends
-  Coregion,            ///< `coregion over web { … }`
-  Continuation,        ///< `continuation "Logged in" over user web`
-  Invariant,           ///< `invariant "{balance >= 0}" over web`: a state invariant
-  TimeConstraint,      ///< `time "{t..t+3}" at sent`
-  DurationConstraint,  ///< `duration "{0..13}" from sent to got`
-  GeneralOrder,        ///< `sent before got`
-  Connector,           ///< `connector "A" a -> b` in a view: the line drawn as connectors labelled A
-  Fact,                ///< `trigger timer`, `condition "ok"`: a fact the item's kind declares, and its value
-  NotationDecl,        ///< `notation er:chen` in a view: how the view draws a library's kinds
-  ViewLegend,          ///< `legend [name] [anchor] [{ look }]` in a view: a key to what it draws
+    // Leaves
+    Identifier,
+    String,
+    Number,
+    Keyword, ///< A contextual keyword; its text says which.
+    Punct, ///< `{ } = . , * # -> --> <-> ->>`
+    Error, ///< Skipped or missing input (Lezer's ⚠ node).
+    // Structure
+    Document,
+    UseDecl,
+    ModelBlock,
+    ModelBody,
+    ElementDecl,
+    Relationship,
+    Arrow,
+    Group,
+    Port,
+    PortSide,
+    Classifier,
+    Shape,
+    Tag,
+    Description,
+    StyleProp,
+    Prop,
+    Name,
+    ElementKind,
+    Label,
+    QualifiedName,
+    ViewBlock,
+    ViewBody,
+    Include,
+    Exclude,
+    Wildcard,
+    LayoutStmt,
+    Algorithm,
+    DirectionOption,
+    Direction,
+    SpacingOption,
+    Pin,
+    Size,
+    Coord,
+    Route,
+    Exit,
+    Entry,
+    Placement,
+    Align,
+    Axis,
+    Order,
+    Scenario, ///< `login = scenario "Log in" { … }` in the model
+    SeqBody,
+    Message,
+    MessageArrow,
+    Activate,
+    Deactivate,
+    SeqNote,
+    NoteOver,
+    NoteSide,
+    Divider,
+    Delay,
+    Ref,
+    Autonumber,
+    Frame,
+    Else,
+    FrameKind,
+    // Styles and themes
+    ThemeDecl, ///< `theme dark` (or `theme alias:name`), top level or in a view
+    StyleBlock, ///< `style selector { … }`
+    StyleSelector, ///< `*`, a kind, `relationship`, each with an optional `tag "…"`
+    StyleBody,
+    StyleDecl, ///< `key value`
+    ThemeDef, ///< `theme name extends base { … }`
+    ThemeBase, ///< `extends base`
+    ThemeBody,
+    ThemeNode, ///< `node kind { … }` in a theme, the old spelling of a `style` rule (an error)
+    // View decorations
+    ViewNote,
+    ViewText,
+    ViewBox,
+    Around,
+    // Size and rotation
+    Resize, ///< `size a 160, 80` in a view
+    Rotate, ///< `rotate a 30` in a view
+    // Added later, at the end so the other values keep their numbers
+    RouteIndex, ///< `#2` after `route a -> b`: no longer a line, read so that the error can say so
+    /// `container tag "x"` or `tag "x"` in `include`/`exclude`: elements by kind and tag
+    ViewSelector,
+    KindDef, ///< `kind state = process { shape rounded … }`: a kind the document declares
+    KindBase, ///< `= process`: the kind a declared kind is a kind of
+    KindBody, ///< its `shape` and style keys
+    Member, ///< `attribute "id: UUID"`: a line of the compartment its word names
+    Compartment, ///< `compartment literal` in a kind's body: a compartment its elements draw
+    Multiplicity, ///< `multiplicity "1" "*"` on a line: the old spelling of its ends (an error)
+    On, ///< `on ship`: the element this one is attached to
+    End, ///< `source "order" multiplicity "1" composite`: what a line says about one end
+    /// `multiplicity "1"`, `navigable`, `not navigable`, `composite`, `shared`, `owned`,
+    /// `qualifier "k"`
+    EndFact,
+    In, ///< `in finance europe`: the groups an element or a line belongs to
+    Gate, ///< `[` or `]` as a message's end: the scenario's frame
+    Destroy, ///< `destroy session`: a lifeline ends
+    Coregion, ///< `coregion over web { … }`
+    Continuation, ///< `continuation "Logged in" over user web`
+    Invariant, ///< `invariant "{balance >= 0}" over web`: a state invariant
+    TimeConstraint, ///< `time "{t..t+3}" at sent`
+    DurationConstraint, ///< `duration "{0..13}" from sent to got`
+    GeneralOrder, ///< `sent before got`
+    Connector, ///< `connector "A" a -> b` in a view: the line drawn as connectors labelled A
+    Fact, ///< `trigger timer`, `condition "ok"`: a fact the item's kind declares, and its value
+    NotationDecl, ///< `notation er:chen` in a view: how the view draws a library's kinds
+    ViewLegend, ///< `legend [name] [anchor] [{ look }]` in a view: a key to what it draws
 };
 
 /// The grammar's name for a node type, e.g. "ElementDecl".
 std::string_view node_name(NodeType type);
 
 struct Node {
-  NodeType type = NodeType::Error;
-  std::uint32_t from = 0;
-  std::uint32_t to = 0;
-  std::vector<Node> children;
+    NodeType type = NodeType::Error;
+    std::uint32_t from = 0;
+    std::uint32_t to = 0;
+    std::vector<Node> children;
 
-  /// First direct child of the type, or nullptr (Lezer's `getChild`).
-  [[nodiscard]] const Node* child(NodeType t) const;
-  /// All direct children of the type (Lezer's `getChildren`).
-  [[nodiscard]] std::vector<const Node*> all(NodeType t) const;
-  [[nodiscard]] const Node* first_child() const { return children.empty() ? nullptr : &children.front(); }
-  [[nodiscard]] const Node* last_child() const { return children.empty() ? nullptr : &children.back(); }
+    /// First direct child of the type, or nullptr (Lezer's `getChild`).
+    [[nodiscard]] const Node* child(NodeType t) const;
+    /// All direct children of the type (Lezer's `getChildren`).
+    [[nodiscard]] std::vector<const Node*> all(NodeType t) const;
+    [[nodiscard]] const Node* first_child() const
+    {
+        return children.empty() ? nullptr : &children.front();
+    }
+    [[nodiscard]] const Node* last_child() const
+    {
+        return children.empty() ? nullptr : &children.back();
+    }
 };
 
 struct Comment {
-  std::uint32_t from = 0;
-  std::uint32_t to = 0;
-  bool block = false;
+    std::uint32_t from = 0;
+    std::uint32_t to = 0;
+    bool block = false;
 };
 
 struct Tree {
-  Node root;
-  std::vector<Comment> comments;
-  /// Where a block string that is never closed opens. It runs to the end, so there is one at most.
-  std::optional<std::uint32_t> unclosed_block_string;
+    Node root;
+    std::vector<Comment> comments;
+    /// Where a block string that is never closed opens. It runs to the end, so there is one at
+    /// most.
+    std::optional<std::uint32_t> unclosed_block_string;
 };
 
 /// Parses DiaDraw source. Never fails: problems become `Error` nodes in the tree.
@@ -166,24 +176,24 @@ Tree parse_syntax(std::string_view source);
 
 /// One token as the lexer reads it, before parsing.
 struct Lexeme {
-  enum class Kind : std::uint8_t {
-    Identifier,
-    String,  ///< a closed string, one-line or block
-    Number,
-    Punct,    ///< `{ } = . , * # -> --> <-> ->>`
-    Invalid,  ///< a character that is no token, or a string that is not closed
-  };
-  Kind kind = Kind::Invalid;
-  std::uint32_t from = 0;
-  std::uint32_t to = 0;
+    enum class Kind : std::uint8_t {
+        Identifier,
+        String, ///< a closed string, one-line or block
+        Number,
+        Punct, ///< `{ } = . , * # -> --> <-> ->>`
+        Invalid, ///< a character that is no token, or a string that is not closed
+    };
+    Kind kind = Kind::Invalid;
+    std::uint32_t from = 0;
+    std::uint32_t to = 0;
 };
 
 /// The source's tokens and comments, each in source order, exactly as parse_syntax reads them.
 struct Lexed {
-  std::vector<Lexeme> tokens;
-  std::vector<Comment> comments;
-  /// As in Tree.
-  std::optional<std::uint32_t> unclosed_block_string;
+    std::vector<Lexeme> tokens;
+    std::vector<Comment> comments;
+    /// As in Tree.
+    std::optional<std::uint32_t> unclosed_block_string;
 };
 Lexed lex_source(std::string_view source);
 
@@ -196,10 +206,14 @@ inline constexpr std::string_view kBlockQuote = R"(""")";
 [[nodiscard]] std::size_t block_string_close(std::string_view text, std::size_t from);
 
 /// Calls `f(node)` for every node, parents first; returning false skips a node's children.
-template <class F>
-void walk(const Node& node, F&& f) {
-  if (!f(node)) return;
-  for (const auto& c : node.children) walk(c, f);
+template <class F> void walk(const Node& node, F&& f)
+{
+    if (!f(node)) {
+        return;
+    }
+    for (const auto& c : node.children) {
+        walk(c, f);
+    }
 }
 
-}  // namespace dd::dsl
+} // namespace dd::dsl

@@ -12,12 +12,13 @@ namespace dd::host {
 
 /// One credited component.
 struct Credit {
-  std::string name;               ///< `miniz`
-  std::string version;            ///< `3.0.2`, or how the version is chosen (`system`)
-  std::string license;            ///< `MIT`: an SPDX expression where there is one
-  std::string url;                ///< its home page
-  std::vector<std::string> apps;  ///< the apps that ship it: `gtk`, `macos`, `winui`, `web`, `desktop`
-  bool operator==(const Credit&) const = default;
+    std::string name; ///< `miniz`
+    std::string version; ///< `3.0.2`, or how the version is chosen (`system`)
+    std::string license; ///< `MIT`: an SPDX expression where there is one
+    std::string url; ///< its home page
+    std::vector<std::string>
+        apps; ///< the apps that ship it: `gtk`, `macos`, `winui`, `web`, `desktop`
+    bool operator==(const Credit&) const = default;
 };
 
 /// Reads credits in the file's format: name, version, licence, address and the apps (separated by
@@ -31,4 +32,4 @@ struct Credit {
 /// `miniz 3.0.2 (MIT)`: a credit as one line of text.
 [[nodiscard]] std::string credit_label(const Credit& credit);
 
-}  // namespace dd::host
+} // namespace dd::host

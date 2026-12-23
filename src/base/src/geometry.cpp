@@ -12,47 +12,56 @@ namespace dd {
 
 namespace {
 
-/// Where the line from the centre of the unturned `b` towards `toward` leaves it.
-Point boundary_point_upright(const Box& b, Point toward) {
-  constexpr double inf = std::numeric_limits<double>::infinity();
-  const Point c = b.center();
-  const double dx = toward.x - c.x;
-  const double dy = toward.y - c.y;
-  if (dx == 0 && dy == 0) return c;
-  const double sx = dx == 0 ? inf : b.width / 2 / std::fabs(dx);
-  const double sy = dy == 0 ? inf : b.height / 2 / std::fabs(dy);
-  const double s = std::min(sx, sy);
-  return {c.x + dx * s, c.y + dy * s};
+    /// Where the line from the centre of the unturned `b` towards `toward` leaves it.
+    Point boundary_point_upright(const Box& b, Point toward)
+    {
+        constexpr double inf = std::numeric_limits<double>::infinity();
+        const Point c = b.center();
+        const double dx = toward.x - c.x;
+        const double dy = toward.y - c.y;
+        if (dx == 0 && dy == 0) {
+            return c;
+        }
+        const double sx = dx == 0 ? inf : b.width / 2 / std::fabs(dx);
+        const double sy = dy == 0 ? inf : b.height / 2 / std::fabs(dy);
+        const double s = std::min(sx, sy);
+        return { c.x + dx * s, c.y + dy * s };
+    }
+
+} // namespace
+
+Point Point::turned(Point about, double degrees) const
+{
+    const double r = degrees * std::numbers::pi / 180;
+    const double c = std::cos(r), s = std::sin(r);
+    const double dx = x - about.x, dy = y - about.y;
+    return { about.x + dx * c - dy * s, about.y + dx * s + dy * c };
 }
 
-}  // namespace
-
-Point Point::turned(Point about, double degrees) const {
-  const double r = degrees * std::numbers::pi / 180;
-  const double c = std::cos(r), s = std::sin(r);
-  const double dx = x - about.x, dy = y - about.y;
-  return {about.x + dx * c - dy * s, about.y + dx * s + dy * c};
+double Point::distance_to_segment(Point a, Point b) const
+{
+    const double dx = b.x - a.x, dy = b.y - a.y;
+    const double len = dx * dx + dy * dy;
+    const double t = len == 0 ? 0 : std::clamp(((x - a.x) * dx + (y - a.y) * dy) / len, 0.0, 1.0);
+    return std::hypot(x - (a.x + t * dx), y - (a.y + t * dy));
 }
 
-double Point::distance_to_segment(Point a, Point b) const {
-  const double dx = b.x - a.x, dy = b.y - a.y;
-  const double len = dx * dx + dy * dy;
-  const double t = len == 0 ? 0 : std::clamp(((x - a.x) * dx + (y - a.y) * dy) / len, 0.0, 1.0);
-  return std::hypot(x - (a.x + t * dx), y - (a.y + t * dy));
+Box Box::turned_bounds(double degrees) const
+{
+    const double r = degrees * std::numbers::pi / 180;
+    const double c = std::fabs(std::cos(r)), s = std::fabs(std::sin(r));
+    const double w = width * c + height * s, h = width * s + height * c;
+    const Point m = center();
+    return { m.x - w / 2, m.y - h / 2, w, h };
 }
 
-Box Box::turned_bounds(double degrees) const {
-  const double r = degrees * std::numbers::pi / 180;
-  const double c = std::fabs(std::cos(r)), s = std::fabs(std::sin(r));
-  const double w = width * c + height * s, h = width * s + height * c;
-  const Point m = center();
-  return {m.x - w / 2, m.y - h / 2, w, h};
+Point Box::boundary_point(Point toward, double degrees) const
+{
+    if (degrees == 0) {
+        return boundary_point_upright(*this, toward);
+    }
+    const Point c = center();
+    return boundary_point_upright(*this, toward.rotated(c, -degrees)).rotated(c, degrees);
 }
 
-Point Box::boundary_point(Point toward, double degrees) const {
-  if (degrees == 0) return boundary_point_upright(*this, toward);
-  const Point c = center();
-  return boundary_point_upright(*this, toward.rotated(c, -degrees)).rotated(c, degrees);
-}
-
-}  // namespace dd
+} // namespace dd

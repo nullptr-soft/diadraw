@@ -39,46 +39,61 @@ using ViewId = std::string;
 
 /// Ordered `key → value` pairs, as a JavaScript `Record<string, string>` keeps them.
 class StringMap {
- public:
-  StringMap() = default;
-  StringMap(std::initializer_list<std::pair<std::string, std::string>> items) {
-    for (const auto& [k, v] : items) set(k, v);
-  }
-
-  [[nodiscard]] const std::string* find(std::string_view key) const {
-    for (const auto& [k, v] : items_)
-      if (k == key) return &v;
-    return nullptr;
-  }
-  void set(std::string key, std::string value) {
-    for (auto& [k, v] : items_)
-      if (k == key) {
-        v = std::move(value);
-        return;
-      }
-    items_.emplace_back(std::move(key), std::move(value));
-  }
-  /// Removes `key`; whether it was there.
-  bool erase(std::string_view key) {
-    return std::erase_if(items_, [&](const auto& item) { return item.first == key; }) > 0;
-  }
-  [[nodiscard]] bool empty() const { return items_.empty(); }
-  [[nodiscard]] std::size_t size() const { return items_.size(); }
-  [[nodiscard]] auto begin() const { return items_.begin(); }
-  [[nodiscard]] auto end() const { return items_.end(); }
-
-  /// Same pairs in any order.
-  friend bool operator==(const StringMap& a, const StringMap& b) {
-    if (a.size() != b.size()) return false;
-    for (const auto& [k, v] : a.items_) {
-      const std::string* o = b.find(k);
-      if (!o || *o != v) return false;
+public:
+    StringMap() = default;
+    StringMap(std::initializer_list<std::pair<std::string, std::string>> items)
+    {
+        for (const auto& [k, v] : items) {
+            set(k, v);
+        }
     }
-    return true;
-  }
 
- private:
-  std::vector<std::pair<std::string, std::string>> items_;
+    [[nodiscard]] const std::string* find(std::string_view key) const
+    {
+        for (const auto& [k, v] : items_) {
+            if (k == key) {
+                return &v;
+            }
+        }
+        return nullptr;
+    }
+    void set(std::string key, std::string value)
+    {
+        for (auto& [k, v] : items_) {
+            if (k == key) {
+                v = std::move(value);
+                return;
+            }
+        }
+        items_.emplace_back(std::move(key), std::move(value));
+    }
+    /// Removes `key`; whether it was there.
+    bool erase(std::string_view key)
+    {
+        return std::erase_if(items_, [&](const auto& item) { return item.first == key; }) > 0;
+    }
+    [[nodiscard]] bool empty() const { return items_.empty(); }
+    [[nodiscard]] std::size_t size() const { return items_.size(); }
+    [[nodiscard]] auto begin() const { return items_.begin(); }
+    [[nodiscard]] auto end() const { return items_.end(); }
+
+    /// Same pairs in any order.
+    friend bool operator==(const StringMap& a, const StringMap& b)
+    {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (const auto& [k, v] : a.items_) {
+            const std::string* o = b.find(k);
+            if (!o || *o != v) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+private:
+    std::vector<std::pair<std::string, std::string>> items_;
 };
 
 /// Free-form properties attached to model items.
@@ -90,10 +105,10 @@ using Style = StringMap;
 /// `literal "RED"`), free text that DiaDraw draws and does not read. The element's kind declares
 /// which compartments it draws and in what order (see KindDef and a library kind's manifest).
 struct Compartment {
-  /// The word that adds a line to it, which names it: `attribute`, `method`, `literal`, `slot`.
-  std::string name;
-  std::vector<std::string> lines;
-  bool operator==(const Compartment&) const = default;
+    /// The word that adds a line to it, which names it: `attribute`, `method`, `literal`, `slot`.
+    std::string name;
+    std::vector<std::string> lines;
+    bool operator==(const Compartment&) const = default;
 };
 
 /// The style keys DiaDraw reads on elements. Other keys are kept, so draw.io styles pass through.
@@ -119,7 +134,7 @@ struct Compartment {
 /// `drawn` is "table" or "row" when the kind's elements are drawn on that base shape: those take
 /// no compartment lines at all, whatever the kind declares.
 [[nodiscard]] std::string no_compartment_message(std::string_view kind, std::string_view word,
-                                                 const std::vector<std::string>& names, std::string_view drawn = {});
+    const std::vector<std::string>& names, std::string_view drawn = { });
 
 /// How a fact's values are written: a word (`trigger timer`, `interrupting false`), a quoted text
 /// (`condition "approved"`) or a reference to an element (`initiator buyer`).
@@ -130,10 +145,10 @@ enum class FactValueKind { Word, Text, Element };
 /// when its kind allows it: `participant buyer participant seller` is the fact `participant` with
 /// the values `buyer` and `seller`. Element references hold the element's full id.
 struct Fact {
-  std::string name;
-  std::vector<std::string> values;
-  FactValueKind value_kind = FactValueKind::Word;
-  bool operator==(const Fact&) const = default;
+    std::string name;
+    std::vector<std::string> values;
+    FactValueKind value_kind = FactValueKind::Word;
+    bool operator==(const Fact&) const = default;
 };
 
 /// The facts of an element or a relationship, each name once, in the order first written.
@@ -150,33 +165,34 @@ using Facts = std::vector<Fact>;
 
 /// What values a fact a library kind declares takes (its manifest's `facts`).
 enum class FactType {
-  Values,    ///< one of a closed list of words: `"values": ["none", "timer"]`
-  Bool,      ///< `true` or `false`
-  Text,      ///< a quoted text
-  Element,   ///< one element
-  Elements,  ///< one or more elements, the clause written once for each
+    Values, ///< one of a closed list of words: `"values": ["none", "timer"]`
+    Bool, ///< `true` or `false`
+    Text, ///< a quoted text
+    Element, ///< one element
+    Elements, ///< one or more elements, the clause written once for each
 };
 
 /// A fact a library kind declares: its name, the values it takes and the value it has when an
 /// element or a line does not state it.
 struct FactSpec {
-  std::string name;
-  FactType type = FactType::Values;
-  /// The words a `Values` fact takes, in the manifest's order.
-  std::vector<std::string> values;
-  /// The value it has when not written: one of `values`, `true` or `false`, or a text.
-  std::optional<std::string> default_value;
-  std::string description;
-  bool operator==(const FactSpec&) const = default;
+    std::string name;
+    FactType type = FactType::Values;
+    /// The words a `Values` fact takes, in the manifest's order.
+    std::vector<std::string> values;
+    /// The value it has when not written: one of `values`, `true` or `false`, or a text.
+    std::optional<std::string> default_value;
+    std::string description;
+    bool operator==(const FactSpec&) const = default;
 };
 
 /// The fact spec called `name`, or nullptr.
-[[nodiscard]] const FactSpec* find_fact_spec(std::span<const FactSpec> specs, std::string_view name);
+[[nodiscard]] const FactSpec* find_fact_spec(
+    std::span<const FactSpec> specs, std::string_view name);
 
 /// The value of the fact `name`: its last written value (lowering leaves a single-valued fact
 /// the one that counts), else the spec's default, else nullopt.
-[[nodiscard]] std::optional<std::string> fact_value(const Facts& facts, std::span<const FactSpec> specs,
-                                                    std::string_view name);
+[[nodiscard]] std::optional<std::string> fact_value(
+    const Facts& facts, std::span<const FactSpec> specs, std::string_view name);
 
 /// `values`, `bool`, `text`, `element` or `elements`, as a manifest writes the type.
 [[nodiscard]] std::string_view fact_type_name(FactType type);
@@ -187,54 +203,55 @@ struct FactSpec {
 struct InstanceLook;
 /// An InstanceLook, shared by the copies of a view's element, equal when what it holds is.
 struct InstanceOf {
-  std::shared_ptr<const InstanceLook> look;
-  bool operator==(const InstanceOf& other) const;
+    std::shared_ptr<const InstanceLook> look;
+    bool operator==(const InstanceOf& other) const;
 };
 
 struct Element {
-  ElementId id;
-  /// Open-ended: `person`, `system`, `container`, `process`, `task`, … or a plugin's own kind.
-  std::string kind;
-  /// Display name; the DSL defaults it to the id.
-  std::string name;
-  std::optional<ElementId> parent;
-  std::optional<GroupId> group;
-  /// Short classifying lines beside the name: what the element is (`entity`) or is built with
-  /// (`Postgres`), in the order written. The kind's notation draws them: `«entity, Java»` above a
-  /// class's name, `[Container: React]` under a container's.
-  std::vector<std::string> classifiers;
-  std::optional<std::string> description;
-  std::optional<std::string> shape;
-  std::vector<std::string> tags;
-  /// The lines of its compartments, each compartment once, in the order each was first written;
-  /// a compartment has at least one line. The kind's order is the drawing's, not this one.
-  std::vector<Compartment> compartments;
-  /// The element whose edge this one sits on (`on ship`): a BPMN boundary event's activity.
-  std::optional<ElementId> on;
-  /// The groups this element belongs to without being owned by them (`in finance europe`), in
-  /// the order written: an activity partition, an interruptible region. Each is an element.
-  std::vector<ElementId> member_of;
-  /// The relationship this one is attached to instead (`on enrol`): a UML association class's
-  /// association. Never set with `on`.
-  std::optional<RelationshipId> on_relationship{};
-  /// The facts its kind declares that it states (`trigger timer`), in the order written.
-  Facts facts;
-  Properties properties;
-  std::optional<Style> style;
-  /// Set only in a resolved view, on an element of a kind the document declares: that kind, then
-  /// the declared kinds it is a kind of. `kind` then holds the kind they come down to (built in
-  /// or a library's), which says how the element is drawn. Never stored in a model.
-  std::vector<std::string> declared_kinds;
-  /// Set only in a resolved view, on a c4 instance drawn as the element its `of` names
-  /// (views_c4.cpp): the cascade styles it as that element, then its own blocks over it.
-  InstanceOf instance;
+    ElementId id;
+    /// Open-ended: `person`, `system`, `container`, `process`, `task`, … or a plugin's own kind.
+    std::string kind;
+    /// Display name; the DSL defaults it to the id.
+    std::string name;
+    std::optional<ElementId> parent;
+    std::optional<GroupId> group;
+    /// Short classifying lines beside the name: what the element is (`entity`) or is built with
+    /// (`Postgres`), in the order written. The kind's notation draws them: `«entity, Java»` above a
+    /// class's name, `[Container: React]` under a container's.
+    std::vector<std::string> classifiers;
+    std::optional<std::string> description;
+    std::optional<std::string> shape;
+    std::vector<std::string> tags;
+    /// The lines of its compartments, each compartment once, in the order each was first written;
+    /// a compartment has at least one line. The kind's order is the drawing's, not this one.
+    std::vector<Compartment> compartments;
+    /// The element whose edge this one sits on (`on ship`): a BPMN boundary event's activity.
+    std::optional<ElementId> on;
+    /// The groups this element belongs to without being owned by them (`in finance europe`), in
+    /// the order written: an activity partition, an interruptible region. Each is an element.
+    std::vector<ElementId> member_of;
+    /// The relationship this one is attached to instead (`on enrol`): a UML association class's
+    /// association. Never set with `on`.
+    std::optional<RelationshipId> on_relationship { };
+    /// The facts its kind declares that it states (`trigger timer`), in the order written.
+    Facts facts;
+    Properties properties;
+    std::optional<Style> style;
+    /// Set only in a resolved view, on an element of a kind the document declares: that kind, then
+    /// the declared kinds it is a kind of. `kind` then holds the kind they come down to (built in
+    /// or a library's), which says how the element is drawn. Never stored in a model.
+    std::vector<std::string> declared_kinds;
+    /// Set only in a resolved view, on a c4 instance drawn as the element its `of` names
+    /// (views_c4.cpp): the cascade styles it as that element, then its own blocks over it.
+    InstanceOf instance;
 
-  /// The kind the element was declared with: the first declared kind, else `kind`.
-  [[nodiscard]] const std::string& written_kind() const {
-    return declared_kinds.empty() ? kind : declared_kinds.front();
-  }
+    /// The kind the element was declared with: the first declared kind, else `kind`.
+    [[nodiscard]] const std::string& written_kind() const
+    {
+        return declared_kinds.empty() ? kind : declared_kinds.front();
+    }
 
-  bool operator==(const Element&) const = default;
+    bool operator==(const Element&) const = default;
 };
 
 /// A c4 instance drawn as another element: its style is that element's (`of`, shared by its
@@ -242,19 +259,19 @@ struct Element {
 /// `declared` (the look of the kinds declared on it) first. `written` holds what the cascade reads
 /// of the instance: its id, kind, declared kinds and tags.
 struct InstanceLook {
-  Element written;
-  std::shared_ptr<const Element> of;
-  Style declared;
-  bool operator==(const InstanceLook& other) const;
+    Element written;
+    std::shared_ptr<const Element> of;
+    Style declared;
+    bool operator==(const InstanceLook& other) const;
 };
 
 /// A relationship's end: an element, which may be a port (a child of kind `port`, drawn on its
 /// owner's edge), or another relationship (a note anchored on a line). A relationship end has
 /// its id in `relationship` and an empty `element`.
 struct Endpoint {
-  ElementId element;
-  std::optional<RelationshipId> relationship{};
-  bool operator==(const Endpoint&) const = default;
+    ElementId element;
+    std::optional<RelationshipId> relationship { };
+    bool operator==(const Endpoint&) const = default;
 };
 
 /// How an end's element is part of the one at the other end: a UML association end's
@@ -267,24 +284,26 @@ enum class LineEnd { None, Source, Target };
 /// What a relationship says about one of its ends (`source "order" multiplicity "1" composite`):
 /// the facts UML gives an association end. Each is unsaid by default.
 struct RelationshipEnd {
-  /// The role the end's element plays (`source "order"`), drawn beside the end.
-  std::optional<std::string> role;
-  /// How many there are at the end (`multiplicity "1..*"`), drawn beside it.
-  std::optional<std::string> multiplicity;
-  /// `navigable` (true) draws an open arrowhead at the end, `not navigable` (false) a cross.
-  std::optional<bool> navigable;
-  /// `composite` or `shared`, on the whole's end, where the diamond is drawn.
-  Aggregation aggregation = Aggregation::None;
-  /// `owned`: the ownership dot at the end.
-  bool owned = false;
-  /// `qualifier "id: UUID"`, in the order written: the box drawn against the end's element.
-  std::vector<std::string> qualifiers;
+    /// The role the end's element plays (`source "order"`), drawn beside the end.
+    std::optional<std::string> role;
+    /// How many there are at the end (`multiplicity "1..*"`), drawn beside it.
+    std::optional<std::string> multiplicity;
+    /// `navigable` (true) draws an open arrowhead at the end, `not navigable` (false) a cross.
+    std::optional<bool> navigable;
+    /// `composite` or `shared`, on the whole's end, where the diamond is drawn.
+    Aggregation aggregation = Aggregation::None;
+    /// `owned`: the ownership dot at the end.
+    bool owned = false;
+    /// `qualifier "id: UUID"`, in the order written: the box drawn against the end's element.
+    std::vector<std::string> qualifiers;
 
-  /// Whether the end says nothing.
-  [[nodiscard]] bool empty() const {
-    return !role && !multiplicity && !navigable && aggregation == Aggregation::None && !owned && qualifiers.empty();
-  }
-  bool operator==(const RelationshipEnd&) const = default;
+    /// Whether the end says nothing.
+    [[nodiscard]] bool empty() const
+    {
+        return !role && !multiplicity && !navigable && aggregation == Aggregation::None && !owned
+            && qualifiers.empty();
+    }
+    bool operator==(const RelationshipEnd&) const = default;
 };
 
 /// An end's facts over a preset's: each fact the end says wins, the others come from `preset`
@@ -292,73 +311,82 @@ struct RelationshipEnd {
 RelationshipEnd end_over_preset(const RelationshipEnd& preset, const RelationshipEnd& end);
 
 struct Relationship {
-  RelationshipId id;
-  Endpoint source;
-  Endpoint target;
-  std::optional<std::string> label;
-  /// As an element's: drawn `[HTTPS]` under the label.
-  std::vector<std::string> classifiers;
-  /// What kind of relationship it is: `async` (`->>`), a declared kind (`-[inherits]->`) or a
-  /// library's (`-[uml:inherits]->`). The kind brings its notation (see relationship_kind_style).
-  std::optional<std::string> kind;
-  bool bidirectional = false;
-  std::vector<std::string> tags;
-  /// What the line says about each end (`source "order" multiplicity "1" composite`, `target …`).
-  RelationshipEnd source_end;
-  RelationshipEnd target_end;
-  /// The groups this line belongs to (`in byMedium`): a generalization set. Each is an element.
-  std::vector<ElementId> member_of;
-  /// The facts its kind declares that it states (`condition "approved"`), in the order written.
-  Facts facts;
-  Properties properties;
-  std::optional<Style> style;
-  /// Set on relationships a view lifted from hidden descendants, and on the numbered lines it
-  /// draws from a scenario's messages; never stored in a model.
-  bool implied = false;
+    RelationshipId id;
+    Endpoint source;
+    Endpoint target;
+    std::optional<std::string> label;
+    /// As an element's: drawn `[HTTPS]` under the label.
+    std::vector<std::string> classifiers;
+    /// What kind of relationship it is: `async` (`->>`), a declared kind (`-[inherits]->`) or a
+    /// library's (`-[uml:inherits]->`). The kind brings its notation (see relationship_kind_style).
+    std::optional<std::string> kind;
+    bool bidirectional = false;
+    std::vector<std::string> tags;
+    /// What the line says about each end (`source "order" multiplicity "1" composite`, `target …`).
+    RelationshipEnd source_end;
+    RelationshipEnd target_end;
+    /// The groups this line belongs to (`in byMedium`): a generalization set. Each is an element.
+    std::vector<ElementId> member_of;
+    /// The facts its kind declares that it states (`condition "approved"`), in the order written.
+    Facts facts;
+    Properties properties;
+    std::optional<Style> style;
+    /// Set on relationships a view lifted from hidden descendants, and on the numbered lines it
+    /// draws from a scenario's messages; never stored in a model.
+    bool implied = false;
 
-  bool operator==(const Relationship&) const = default;
+    bool operator==(const Relationship&) const = default;
 };
 
 /// A named boundary around elements that is not itself part of the model's hierarchy.
 struct Group {
-  GroupId id;
-  std::string name;
-  std::optional<GroupId> parent;
-  bool operator==(const Group&) const = default;
+    GroupId id;
+    std::string name;
+    std::optional<GroupId> parent;
+    bool operator==(const Group&) const = default;
 };
 
 enum class Direction { Right, Left, Down, Up };
 /// Each Direction as the language and the JSON forms spell it, in the enum's order.
-inline constexpr std::array<std::string_view, 4> kDirectionNames{"right", "left", "down", "up"};
-[[nodiscard]] constexpr std::string_view direction_name(Direction d) {
-  return kDirectionNames[static_cast<std::size_t>(d)];
+inline constexpr std::array<std::string_view, 4> kDirectionNames { "right", "left", "down", "up" };
+[[nodiscard]] constexpr std::string_view direction_name(Direction d)
+{
+    return kDirectionNames[static_cast<std::size_t>(d)];
 }
 /// The direction a word names; nothing for another word.
-[[nodiscard]] constexpr std::optional<Direction> direction_named(std::string_view word) {
-  for (std::size_t i = 0; i < kDirectionNames.size(); ++i)
-    if (kDirectionNames[i] == word) return static_cast<Direction>(i);
-  return std::nullopt;
+[[nodiscard]] constexpr std::optional<Direction> direction_named(std::string_view word)
+{
+    for (std::size_t i = 0; i < kDirectionNames.size(); ++i) {
+        if (kDirectionNames[i] == word) {
+            return static_cast<Direction>(i);
+        }
+    }
+    return std::nullopt;
 }
 
 /// Layout algorithms with an engine of their own, in the order docs and completion list them.
 /// Any other name runs `layered`; the DSL warns about it.
-inline constexpr std::string_view kLayoutAlgorithms[] = {"layered", "tree",  "grid",    "radial",
-                                                         "force",   "fixed", "sequence"};
+inline constexpr std::string_view kLayoutAlgorithms[]
+    = { "layered", "tree", "grid", "radial", "force", "fixed", "sequence" };
 
 /// Whether `name` is one of `kLayoutAlgorithms`.
-inline bool is_layout_algorithm(std::string_view name) {
-  for (std::string_view a : kLayoutAlgorithms)
-    if (a == name) return true;
-  return false;
+inline bool is_layout_algorithm(std::string_view name)
+{
+    for (std::string_view a : kLayoutAlgorithms) {
+        if (a == name) {
+            return true;
+        }
+    }
+    return false;
 }
 
 struct LayoutOptions {
-  /// Layout algorithm: one of `kLayoutAlgorithms`.
-  std::string algorithm = "layered";
-  Direction direction = Direction::Down;
-  /// Minimum spacing between nodes, in px.
-  std::optional<double> spacing;
-  bool operator==(const LayoutOptions&) const = default;
+    /// Layout algorithm: one of `kLayoutAlgorithms`.
+    std::string algorithm = "layered";
+    Direction direction = Direction::Down;
+    /// Minimum spacing between nodes, in px.
+    std::optional<double> spacing;
+    bool operator==(const LayoutOptions&) const = default;
 };
 
 // ── Layout hints ──────────────────────────────────────────────────────────────────────────────
@@ -368,57 +396,57 @@ enum class Axis { Horizontal, Vertical };
 
 /// `pin a below b`
 struct PinHint {
-  ElementId element;
-  Placement placement = Placement::Below;
-  ElementId reference;
-  bool operator==(const PinHint&) const = default;
+    ElementId element;
+    Placement placement = Placement::Below;
+    ElementId reference;
+    bool operator==(const PinHint&) const = default;
 };
 
 /// `pin a at x, y [size w, h]`
 struct PinAtHint {
-  ElementId element;
-  double x = 0;
-  double y = 0;
-  std::optional<double> width;
-  std::optional<double> height;
-  bool operator==(const PinAtHint&) const = default;
+    ElementId element;
+    double x = 0;
+    double y = 0;
+    std::optional<double> width;
+    std::optional<double> height;
+    bool operator==(const PinAtHint&) const = default;
 };
 
 /// A fixed route for a relationship: bend points, and where it leaves and enters (0..1 of the box).
 struct RouteHint {
-  RelationshipId relationship;
-  std::vector<Point> points;
-  std::optional<Point> exit;
-  std::optional<Point> entry;
-  bool operator==(const RouteHint&) const = default;
+    RelationshipId relationship;
+    std::vector<Point> points;
+    std::optional<Point> exit;
+    std::optional<Point> entry;
+    bool operator==(const RouteHint&) const = default;
 };
 
 struct AlignHint {
-  std::vector<ElementId> elements;
-  Axis axis = Axis::Horizontal;
-  bool operator==(const AlignHint&) const = default;
+    std::vector<ElementId> elements;
+    Axis axis = Axis::Horizontal;
+    bool operator==(const AlignHint&) const = default;
 };
 
 struct OrderHint {
-  std::vector<ElementId> elements;
-  bool operator==(const OrderHint&) const = default;
+    std::vector<ElementId> elements;
+    bool operator==(const OrderHint&) const = default;
 };
 
 /// `size a 160, 80`: the element's box in this view. Every layout honours it: auto layouts arrange
 /// the view around it, and in a fixed view it is the size of a `pin … at` without one.
 struct SizeHint {
-  ElementId element;
-  double width = 0;
-  double height = 0;
-  bool operator==(const SizeHint&) const = default;
+    ElementId element;
+    double width = 0;
+    double height = 0;
+    bool operator==(const SizeHint&) const = default;
 };
 
 /// `rotate a 30`: the element is drawn turned by this many degrees, clockwise, about its centre.
 /// Auto layouts make room for the turned shape; lines meet its turned outline.
 struct RotateHint {
-  ElementId element;
-  double degrees = 0;
-  bool operator==(const RotateHint&) const = default;
+    ElementId element;
+    double degrees = 0;
+    bool operator==(const RotateHint&) const = default;
 };
 
 /// `connector "A" a -> b`: the view draws the line as connectors labelled `A` rather than as one
@@ -426,196 +454,229 @@ struct RotateHint {
 /// from a second circle into the target. With one end left out of the view, an off-page connector
 /// at the end the view shows. The model keeps the line as it is.
 struct ConnectorHint {
-  RelationshipId relationship;
-  std::string label;
-  bool operator==(const ConnectorHint&) const = default;
+    RelationshipId relationship;
+    std::string label;
+    bool operator==(const ConnectorHint&) const = default;
 };
 
 /// `layout of api direction right`: the container's children flow this way, rather than the way
 /// the level the container sits in flows. Only the `layered` layout reads it.
 struct DirectionHint {
-  ElementId element;
-  Direction direction = Direction::Down;
-  bool operator==(const DirectionHint&) const = default;
+    ElementId element;
+    Direction direction = Direction::Down;
+    bool operator==(const DirectionHint&) const = default;
 };
 
-using LayoutHint = std::variant<PinHint, PinAtHint, RouteHint, AlignHint, OrderHint, SizeHint, RotateHint,
-                                ConnectorHint, DirectionHint>;
+using LayoutHint = std::variant<PinHint, PinAtHint, RouteHint, AlignHint, OrderHint, SizeHint,
+    RotateHint, ConnectorHint, DirectionHint>;
 
 /// The line a hint names: a route's or a connector's; null for the hints that name elements.
-[[nodiscard]] inline const RelationshipId* hint_line(const LayoutHint& hint) {
-  if (const auto* r = std::get_if<RouteHint>(&hint)) return &r->relationship;
-  if (const auto* c = std::get_if<ConnectorHint>(&hint)) return &c->relationship;
-  return nullptr;
+[[nodiscard]] inline const RelationshipId* hint_line(const LayoutHint& hint)
+{
+    if (const auto* r = std::get_if<RouteHint>(&hint)) {
+        return &r->relationship;
+    }
+    if (const auto* c = std::get_if<ConnectorHint>(&hint)) {
+        return &c->relationship;
+    }
+    return nullptr;
 }
-[[nodiscard]] inline RelationshipId* hint_line(LayoutHint& hint) {
-  if (auto* r = std::get_if<RouteHint>(&hint)) return &r->relationship;
-  if (auto* c = std::get_if<ConnectorHint>(&hint)) return &c->relationship;
-  return nullptr;
+[[nodiscard]] inline RelationshipId* hint_line(LayoutHint& hint)
+{
+    if (auto* r = std::get_if<RouteHint>(&hint)) {
+        return &r->relationship;
+    }
+    if (auto* c = std::get_if<ConnectorHint>(&hint)) {
+        return &c->relationship;
+    }
+    return nullptr;
 }
 
 // ── Scenarios ─────────────────────────────────────────────────────────────────────────────────
 
 enum class MessageStyle { Sync, Async, Reply };
 /// Each MessageStyle as the JSON forms spell it, in the enum's order.
-inline constexpr std::array<std::string_view, 3> kMessageStyleNames{"sync", "async", "reply"};
+inline constexpr std::array<std::string_view, 3> kMessageStyleNames { "sync", "async", "reply" };
 static_assert(kMessageStyleNames.size() == static_cast<std::size_t>(MessageStyle::Reply) + 1);
 /// UML's interaction operators, in the order of the spec's table: `alt`, `opt`, `loop`, `par`,
 /// `critical`, `break`, `group` (DiaDraw's frame with no operator), then `seq`, `strict`, `neg`,
 /// `assert`, `ignore` and `consider`.
-enum class FrameKind { Alt, Opt, Loop, Par, Critical, Break, Group, Seq, Strict, Neg, Assert, Ignore, Consider };
+enum class FrameKind {
+    Alt,
+    Opt,
+    Loop,
+    Par,
+    Critical,
+    Break,
+    Group,
+    Seq,
+    Strict,
+    Neg,
+    Assert,
+    Ignore,
+    Consider
+};
 /// Each FrameKind's operator as the language writes it, in the enum's order.
-inline constexpr std::array<std::string_view, 13> kFrameKindNames{
-    "alt", "opt", "loop", "par", "critical", "break", "group", "seq", "strict", "neg", "assert", "ignore", "consider"};
+inline constexpr std::array<std::string_view, 13> kFrameKindNames { "alt", "opt", "loop", "par",
+    "critical", "break", "group", "seq", "strict", "neg", "assert", "ignore", "consider" };
 static_assert(kFrameKindNames.size() == static_cast<std::size_t>(FrameKind::Consider) + 1);
-[[nodiscard]] constexpr std::string_view frame_kind_name(FrameKind k) {
-  return kFrameKindNames[static_cast<std::size_t>(k)];
+[[nodiscard]] constexpr std::string_view frame_kind_name(FrameKind k)
+{
+    return kFrameKindNames[static_cast<std::size_t>(k)];
 }
 /// Whether `word` is a frame's operator.
-[[nodiscard]] constexpr bool is_frame_kind_name(std::string_view word) {
-  for (auto name : kFrameKindNames)
-    if (name == word) return true;
-  return false;
+[[nodiscard]] constexpr bool is_frame_kind_name(std::string_view word)
+{
+    for (auto name : kFrameKindNames) {
+        if (name == word) {
+            return true;
+        }
+    }
+    return false;
 }
 enum class NotePosition { Over, Left, Right };
 
 /// Where a message starts or ends, when not on a participant's lifeline.
 enum class MessageEnd {
-  Lifeline,  ///< the participant `from` or `to` names
-  Lost,      ///< `web -> lost "ping"`: it never arrives (drawn to a dot)
-  Found,     ///< `found -> web "tick"`: its sender is unknown (drawn from a dot)
-  Gate,      ///< `[ -> web "call"`, `web -> ] "reply"`: from or to outside the scenario
+    Lifeline, ///< the participant `from` or `to` names
+    Lost, ///< `web -> lost "ping"`: it never arrives (drawn to a dot)
+    Found, ///< `found -> web "tick"`: its sender is unknown (drawn from a dot)
+    Gate, ///< `[ -> web "call"`, `web -> ] "reply"`: from or to outside the scenario
 };
 /// Each MessageEnd as the JSON forms spell it, in the enum's order.
-inline constexpr std::array<std::string_view, 4> kMessageEndNames{"lifeline", "lost", "found", "gate"};
+inline constexpr std::array<std::string_view, 4> kMessageEndNames { "lifeline", "lost", "found",
+    "gate" };
 static_assert(kMessageEndNames.size() == static_cast<std::size_t>(MessageEnd::Gate) + 1);
 
 struct SequenceMessage {
-  /// The participants it goes between; empty for an end that is not a lifeline (`from_end`).
-  ElementId from;
-  ElementId to;
-  std::optional<std::string> label = std::nullopt;
-  MessageStyle style = MessageStyle::Sync;
-  MessageEnd from_end = MessageEnd::Lifeline;
-  MessageEnd to_end = MessageEnd::Lifeline;
-  /// `web -> new session "open"`: the message creates its target, whose lifeline starts there.
-  bool create = false;
-  /// `sent = user -> web "Log in"`: a name for the message, unique in its scenario, that time and
-  /// duration constraints and general orderings name.
-  std::optional<std::string> name = std::nullopt;
-  bool operator==(const SequenceMessage&) const = default;
+    /// The participants it goes between; empty for an end that is not a lifeline (`from_end`).
+    ElementId from;
+    ElementId to;
+    std::optional<std::string> label = std::nullopt;
+    MessageStyle style = MessageStyle::Sync;
+    MessageEnd from_end = MessageEnd::Lifeline;
+    MessageEnd to_end = MessageEnd::Lifeline;
+    /// `web -> new session "open"`: the message creates its target, whose lifeline starts there.
+    bool create = false;
+    /// `sent = user -> web "Log in"`: a name for the message, unique in its scenario, that time and
+    /// duration constraints and general orderings name.
+    std::optional<std::string> name = std::nullopt;
+    bool operator==(const SequenceMessage&) const = default;
 };
 
 /// `destroy session`: the participant's lifeline ends here, with a cross.
 struct SequenceDestroy {
-  ElementId element;
-  bool operator==(const SequenceDestroy&) const = default;
+    ElementId element;
+    bool operator==(const SequenceDestroy&) const = default;
 };
 
 /// `continuation "Logged in" over user web`: a label that ties this point to another fragment.
 struct SequenceContinuation {
-  std::vector<ElementId> over;
-  std::string label;
-  bool operator==(const SequenceContinuation&) const = default;
+    std::vector<ElementId> over;
+    std::string label;
+    bool operator==(const SequenceContinuation&) const = default;
 };
 
 /// `invariant "{balance >= 0}" over web`: a state invariant on one lifeline.
 struct SequenceInvariant {
-  ElementId element;
-  std::string text;
-  bool operator==(const SequenceInvariant&) const = default;
+    ElementId element;
+    std::string text;
+    bool operator==(const SequenceInvariant&) const = default;
 };
 
 /// `time "{t..t+3}" at sent`: a time constraint on when a named message is sent.
 struct SequenceTime {
-  std::string text;
-  std::string message;
-  bool operator==(const SequenceTime&) const = default;
+    std::string text;
+    std::string message;
+    bool operator==(const SequenceTime&) const = default;
 };
 
 /// `duration "{0..13}" from sent to got`: a duration constraint between two named messages.
 struct SequenceDuration {
-  std::string text;
-  std::string from;
-  std::string to;
-  bool operator==(const SequenceDuration&) const = default;
+    std::string text;
+    std::string from;
+    std::string to;
+    bool operator==(const SequenceDuration&) const = default;
 };
 
 /// `sent before got`: a general ordering, one named message before another.
 struct SequenceOrder {
-  std::string before;
-  std::string after;
-  bool operator==(const SequenceOrder&) const = default;
+    std::string before;
+    std::string after;
+    bool operator==(const SequenceOrder&) const = default;
 };
 
 /// `activate x` (activate = true) or `deactivate x`.
 struct SequenceActivation {
-  bool activate = true;
-  ElementId element;
-  bool operator==(const SequenceActivation&) const = default;
+    bool activate = true;
+    ElementId element;
+    bool operator==(const SequenceActivation&) const = default;
 };
 
 struct SequenceNote {
-  NotePosition position = NotePosition::Over;
-  std::vector<ElementId> over;
-  std::string text;
-  bool operator==(const SequenceNote&) const = default;
+    NotePosition position = NotePosition::Over;
+    std::vector<ElementId> over;
+    std::string text;
+    bool operator==(const SequenceNote&) const = default;
 };
 
 struct SequenceDivider {
-  std::optional<std::string> label;
-  bool operator==(const SequenceDivider&) const = default;
+    std::optional<std::string> label;
+    bool operator==(const SequenceDivider&) const = default;
 };
 
 struct SequenceDelay {
-  std::optional<std::string> label;
-  bool operator==(const SequenceDelay&) const = default;
+    std::optional<std::string> label;
+    bool operator==(const SequenceDelay&) const = default;
 };
 
 struct SequenceRef {
-  std::vector<ElementId> over;
-  std::string label;
-  bool operator==(const SequenceRef&) const = default;
+    std::vector<ElementId> over;
+    std::string label;
+    bool operator==(const SequenceRef&) const = default;
 };
 
 struct SequenceItem;
 
 struct FrameSection {
-  std::optional<std::string> label;
-  std::vector<SequenceItem> items;
-  bool operator==(const FrameSection&) const;
+    std::optional<std::string> label;
+    std::vector<SequenceItem> items;
+    bool operator==(const FrameSection&) const;
 };
 
 struct SequenceFrame {
-  FrameKind frame = FrameKind::Group;
-  std::vector<FrameSection> sections;
-  bool operator==(const SequenceFrame&) const = default;
+    FrameKind frame = FrameKind::Group;
+    std::vector<FrameSection> sections;
+    bool operator==(const SequenceFrame&) const = default;
 };
 
 /// `coregion over web { … }`: steps on one lifeline that may happen in any order.
 struct SequenceCoregion {
-  ElementId element;
-  std::vector<SequenceItem> items;
-  bool operator==(const SequenceCoregion&) const;
+    ElementId element;
+    std::vector<SequenceItem> items;
+    bool operator==(const SequenceCoregion&) const;
 };
 
 /// One step of a scenario, in order from top to bottom.
 struct SequenceItem
-    : std::variant<SequenceMessage, SequenceActivation, SequenceNote, SequenceDivider, SequenceDelay, SequenceRef,
-                   SequenceFrame, SequenceDestroy, SequenceCoregion, SequenceContinuation, SequenceInvariant,
-                   SequenceTime, SequenceDuration, SequenceOrder> {
-  using variant::variant;
-  bool operator==(const SequenceItem& o) const {
-    return static_cast<const variant&>(*this) == static_cast<const variant&>(o);
-  }
+    : std::variant<SequenceMessage, SequenceActivation, SequenceNote, SequenceDivider,
+          SequenceDelay, SequenceRef, SequenceFrame, SequenceDestroy, SequenceCoregion,
+          SequenceContinuation, SequenceInvariant, SequenceTime, SequenceDuration, SequenceOrder> {
+    using variant::variant;
+    bool operator==(const SequenceItem& o) const
+    {
+        return static_cast<const variant&>(*this) == static_cast<const variant&>(o);
+    }
 };
 
-inline bool FrameSection::operator==(const FrameSection& o) const {
-  return label == o.label && items == o.items;
+inline bool FrameSection::operator==(const FrameSection& o) const
+{
+    return label == o.label && items == o.items;
 }
 
-inline bool SequenceCoregion::operator==(const SequenceCoregion& o) const {
-  return element == o.element && items == o.items;
+inline bool SequenceCoregion::operator==(const SequenceCoregion& o) const
+{
+    return element == o.element && items == o.items;
 }
 
 /// `login = scenario "Log in" { … }` in the model: the steps of one interaction, from top to
@@ -623,10 +684,10 @@ inline bool SequenceCoregion::operator==(const SequenceCoregion& o) const {
 /// between boxes), and one no view draws gets a view of its own (with_default_view). Its id is in
 /// the elements' namespace: no element may have it.
 struct Scenario {
-  ElementId id;
-  std::string name;
-  std::vector<SequenceItem> steps;
-  bool operator==(const Scenario&) const = default;
+    ElementId id;
+    std::string name;
+    std::vector<SequenceItem> steps;
+    bool operator==(const Scenario&) const = default;
 };
 
 // ── Decorations ───────────────────────────────────────────────────────────────────────────────
@@ -634,14 +695,19 @@ struct Scenario {
 enum class DecorationKind { Note, Text, Box, Legend };
 
 /// The word that writes a decoration of this kind: `note`, `text`, `box`, `legend`.
-[[nodiscard]] constexpr std::string_view decoration_word(DecorationKind kind) {
-  switch (kind) {
-    case DecorationKind::Note: return "note";
-    case DecorationKind::Text: return "text";
-    case DecorationKind::Box: return "box";
-    case DecorationKind::Legend: return "legend";
-  }
-  return "note";
+[[nodiscard]] constexpr std::string_view decoration_word(DecorationKind kind)
+{
+    switch (kind) {
+    case DecorationKind::Note:
+        return "note";
+    case DecorationKind::Text:
+        return "text";
+    case DecorationKind::Box:
+        return "box";
+    case DecorationKind::Legend:
+        return "legend";
+    }
+    return "note";
 }
 
 /// A view-level item that is not part of the model: a sticky note, a free text label, a box or a
@@ -652,22 +718,22 @@ enum class DecorationKind { Note, Text, Box, Legend };
 /// Every member defaulted, so `{kind, name, text}` names only what it sets without a
 /// missing-initializer warning.
 struct Decoration {
-  DecorationKind kind = DecorationKind::Note;
-  /// `note memo "…"`: an optional name, unique in the view, so edits and hosts can address it.
-  std::optional<std::string> name{};
-  std::optional<std::string> text{};
-  /// `below|above|left of|right of <reference>`: placed beside an element of the view.
-  std::optional<Placement> placement{};
-  std::optional<ElementId> reference{};
-  /// `box around a b …`: drawn around the boxes of these elements.
-  std::vector<ElementId> around{};
-  /// `at x, y [size w, h]`: an absolute position (and size), in diagram coordinates.
-  std::optional<Point> at{};
-  std::optional<double> width{};
-  std::optional<double> height{};
-  std::optional<Style> style{};
+    DecorationKind kind = DecorationKind::Note;
+    /// `note memo "…"`: an optional name, unique in the view, so edits and hosts can address it.
+    std::optional<std::string> name { };
+    std::optional<std::string> text { };
+    /// `below|above|left of|right of <reference>`: placed beside an element of the view.
+    std::optional<Placement> placement { };
+    std::optional<ElementId> reference { };
+    /// `box around a b …`: drawn around the boxes of these elements.
+    std::vector<ElementId> around { };
+    /// `at x, y [size w, h]`: an absolute position (and size), in diagram coordinates.
+    std::optional<Point> at { };
+    std::optional<double> width { };
+    std::optional<double> height { };
+    std::optional<Style> style { };
 
-  bool operator==(const Decoration&) const = default;
+    bool operator==(const Decoration&) const = default;
 };
 
 // ── Views and the model ───────────────────────────────────────────────────────────────────────
@@ -679,9 +745,9 @@ using Selector = std::string;
 
 /// A selector that picks elements by kind, tag or both, as style blocks do.
 struct KindSelector {
-  std::optional<std::string> kind;
-  std::optional<std::string> tag;
-  bool operator==(const KindSelector&) const = default;
+    std::optional<std::string> kind;
+    std::optional<std::string> tag;
+    bool operator==(const KindSelector&) const = default;
 };
 /// The selector string for a kind selector (`kind:container tag:legacy`).
 Selector make_selector(const KindSelector& selector);
@@ -690,42 +756,43 @@ std::optional<KindSelector> parse_kind_selector(std::string_view selector);
 /// Whether `e` has the selector's kind and tag (each when it is given). A kind picks the elements
 /// of every kind built on it: `lineage` is the element's (kind_lineage), and empty stands for its
 /// written kind alone.
-bool matches(const KindSelector& selector, const Element& e, std::span<const std::string> lineage = {});
+bool matches(
+    const KindSelector& selector, const Element& e, std::span<const std::string> lineage = { });
 
 struct View {
-  ViewId id;
-  /// Diagram type, e.g. `flowchart` or `component`.
-  std::optional<std::string> type;
-  /// Element whose children the view shows; none for a view of the whole model.
-  std::optional<ElementId> scope;
-  std::vector<Selector> include{"*"};
-  std::vector<Selector> exclude;
-  LayoutOptions layout;
-  std::vector<LayoutHint> hints;
-  /// `view … of login`: the scenario the view draws, as a sequence diagram or on the boxes. It
-  /// shows the elements `include` picks, or, with `include` empty, every element its steps name;
-  /// `order` hints set the order of the lifelines.
-  std::optional<ElementId> scenario;
-  /// Number the messages of a scenario's view.
-  std::optional<bool> autonumber;
-  /// `theme dark` in the view: overrides the document's theme for this view.
-  std::optional<std::string> theme;
-  /// `notation er:chen`: draws the kinds of that notation's library the way the notation says
-  /// (`alias:name`, a notation the library declares); absent for the library's own drawing.
-  std::optional<std::string> notation;
-  /// Notes, free text and boxes drawn on this view only, in source order.
-  std::vector<Decoration> decorations;
+    ViewId id;
+    /// Diagram type, e.g. `flowchart` or `component`.
+    std::optional<std::string> type;
+    /// Element whose children the view shows; none for a view of the whole model.
+    std::optional<ElementId> scope;
+    std::vector<Selector> include { "*" };
+    std::vector<Selector> exclude;
+    LayoutOptions layout;
+    std::vector<LayoutHint> hints;
+    /// `view … of login`: the scenario the view draws, as a sequence diagram or on the boxes. It
+    /// shows the elements `include` picks, or, with `include` empty, every element its steps name;
+    /// `order` hints set the order of the lifelines.
+    std::optional<ElementId> scenario;
+    /// Number the messages of a scenario's view.
+    std::optional<bool> autonumber;
+    /// `theme dark` in the view: overrides the document's theme for this view.
+    std::optional<std::string> theme;
+    /// `notation er:chen`: draws the kinds of that notation's library the way the notation says
+    /// (`alias:name`, a notation the library declares); absent for the library's own drawing.
+    std::optional<std::string> notation;
+    /// Notes, free text and boxes drawn on this view only, in source order.
+    std::vector<Decoration> decorations;
 
-  bool operator==(const View&) const = default;
+    bool operator==(const View&) const = default;
 };
 
 /// `use "aws-icons@^1" as aws`: a shape library the document uses.
 struct LibraryUse {
-  std::string name;
-  /// A semver range, `*` when the spec has none.
-  std::string range = "*";
-  std::string alias;
-  bool operator==(const LibraryUse&) const = default;
+    std::string name;
+    /// A semver range, `*` when the spec has none.
+    std::string range = "*";
+    std::string alias;
+    bool operator==(const LibraryUse&) const = default;
 };
 
 /// `alias:id` as its library names it, whatever alias the document gives the library: `uml:class`
@@ -736,10 +803,13 @@ std::string library_named(const std::optional<std::vector<LibraryUse>>& uses, st
 
 /// The id after `library:` in a library's name (`lambda` for `aws:lambda` and `aws`), or empty
 /// when the name is not that library's. The result views `named`, so `named` must outlive it.
-[[nodiscard]] inline std::string_view library_local(std::string_view named, std::string_view library) {
-  return named.size() > library.size() && named.starts_with(library) && named[library.size()] == ':'
-             ? named.substr(library.size() + 1)
-             : std::string_view();
+[[nodiscard]] inline std::string_view library_local(
+    std::string_view named, std::string_view library)
+{
+    return named.size() > library.size() && named.starts_with(library)
+            && named[library.size()] == ':'
+        ? named.substr(library.size() + 1)
+        : std::string_view();
 }
 
 /// What a `style` block applies to.
@@ -748,67 +818,68 @@ enum class StyleTarget { Elements, Relationships };
 /// A `style` block: a look shared by every element of a kind, every item with a tag, or every
 /// relationship, or the look of one element. Inline `style "…"` on an item overrides it.
 struct StyleRule {
-  StyleTarget target = StyleTarget::Elements;
-  /// For elements: an element kind (`style container { … }`), an element's id (`style shop.db
-  /// { … }`), which picks that element as `include` does, or a line's name (`style pay { … }`),
-  /// which picks that relationship; none for `*`. For relationships: a relationship kind
-  /// (`style relationship uml:inherits { … }`), or none for every relationship.
-  std::optional<std::string> kind;
-  /// Only items with this tag (`style tag "external" { … }`).
-  std::optional<std::string> tag;
-  /// Same keys as inline `style "…"`.
-  Style style;
+    StyleTarget target = StyleTarget::Elements;
+    /// For elements: an element kind (`style container { … }`), an element's id (`style shop.db
+    /// { … }`), which picks that element as `include` does, or a line's name (`style pay { … }`),
+    /// which picks that relationship; none for `*`. For relationships: a relationship kind
+    /// (`style relationship uml:inherits { … }`), or none for every relationship.
+    std::optional<std::string> kind;
+    /// Only items with this tag (`style tag "external" { … }`).
+    std::optional<std::string> tag;
+    /// Same keys as inline `style "…"`.
+    Style style;
 
-  bool operator==(const StyleRule&) const = default;
+    bool operator==(const StyleRule&) const = default;
 };
 
 /// Whether the rule's `kind` may be an element's id or a line's name, which follow renames: a
 /// rule for elements that names something. `style relationship <kind>` names a kind only.
-[[nodiscard]] inline bool names_by_id(const StyleRule& rule) {
-  return rule.target == StyleTarget::Elements && rule.kind.has_value();
+[[nodiscard]] inline bool names_by_id(const StyleRule& rule)
+{
+    return rule.target == StyleTarget::Elements && rule.kind.has_value();
 }
 
 /// `theme brand extends dark { … }`: a named set of colours a document declares (or a library
 /// ships), drawn by picking it with `theme brand`.
 struct ThemeDef {
-  std::string name;
-  /// The theme it starts from: a built-in, another declared theme or `alias:name`; `default`
-  /// when absent.
-  std::optional<std::string> base;
-  /// Theme-wide keys: `background`, `fontFamily`, `boundary`, … (see
-  /// docs/dsl/styles-and-themes.md).
-  Style values;
-  /// Its style rules, in order (`style person { fill … }`, `style relationship { stroke … }`):
-  /// the lowest layer of a drawing's look. A rule names `*`, a kind, `relationship` with or
-  /// without a kind, a tag, or a kind and a tag, never an element's id, and sets no `shape`.
-  std::vector<StyleRule> rules;
+    std::string name;
+    /// The theme it starts from: a built-in, another declared theme or `alias:name`; `default`
+    /// when absent.
+    std::optional<std::string> base;
+    /// Theme-wide keys: `background`, `fontFamily`, `boundary`, … (see
+    /// docs/dsl/styles-and-themes.md).
+    Style values;
+    /// Its style rules, in order (`style person { fill … }`, `style relationship { stroke … }`):
+    /// the lowest layer of a drawing's look. A rule names `*`, a kind, `relationship` with or
+    /// without a kind, a tag, or a kind and a tag, never an element's id, and sets no `shape`.
+    std::vector<StyleRule> rules;
 
-  bool operator==(const ThemeDef&) const = default;
+    bool operator==(const ThemeDef&) const = default;
 };
 
 /// `kind state = process { shape rounded }`: an element kind a document declares. Its elements
 /// are drawn as its base is, with its shape and style over the base's. `kind weak = relationship
 /// { dashed true }` declares a relationship kind, and so does a kind of one (`kind ping = async`).
 struct KindDef {
-  std::string name;
-  /// The kind it is a kind of: built in, a library's (`alias:kind`), another declared kind, or
-  /// `relationship` for a relationship kind of its own.
-  std::optional<std::string> base;
-  /// What its elements draw as when they set no `shape`: a base shape or `alias:shape`.
-  std::optional<std::string> shape;
-  /// Its look: style keys, drawn over the theme and under the document's style blocks.
-  Style style;
-  /// The compartments its elements draw, in order (`compartment risk`), after its base's.
-  std::vector<std::string> compartments{};
+    std::string name;
+    /// The kind it is a kind of: built in, a library's (`alias:kind`), another declared kind, or
+    /// `relationship` for a relationship kind of its own.
+    std::optional<std::string> base;
+    /// What its elements draw as when they set no `shape`: a base shape or `alias:shape`.
+    std::optional<std::string> shape;
+    /// Its look: style keys, drawn over the theme and under the document's style blocks.
+    Style style;
+    /// The compartments its elements draw, in order (`compartment risk`), after its base's.
+    std::vector<std::string> compartments { };
 
-  bool operator==(const KindDef&) const = default;
+    bool operator==(const KindDef&) const = default;
 };
 
 /// The element the lines in a category set (an element of the base shape `category`) have in
 /// common: their target (a specialization's supertype) or their source (a union's subtype).
 struct SharedEnd {
-  ElementId element;
-  bool target = true;  ///< whether it is the lines' target
+    ElementId element;
+    bool target = true; ///< whether it is the lines' target
 };
 /// The end most of `lines` share, a target before a source when as many share each, the first
 /// written before a later one; nothing for no lines. Lines that do not end on it are drawn on
@@ -817,7 +888,8 @@ struct SharedEnd {
 /// The element every one of `lines` ends on (an exclusive arc's), the first line's source before
 /// its target; nothing for no lines or when they have none in common.
 [[nodiscard]] const ElementId* common_end(const std::vector<const Relationship*>& lines);
-/// Whether `r` is one of the lines in the set or arc `group`: it is `in` it, and does not end on it.
+/// Whether `r` is one of the lines in the set or arc `group`: it is `in` it, and does not end on
+/// it.
 [[nodiscard]] bool line_in(const Relationship& r, std::string_view group);
 
 /// `[A-Za-z_][A-Za-z0-9_]*`: one name, as an element's or a view's is written.
@@ -832,17 +904,20 @@ bool is_clause_keyword(std::string_view name);
 const KindDef* find_kind(const std::vector<KindDef>& kinds, std::string_view name);
 /// The look of an element's declared kinds (Element::declared_kinds): each kind's style over its
 /// base's.
-[[nodiscard]] Style declared_kind_style(const std::vector<KindDef>& kinds, std::span<const std::string> declared);
+[[nodiscard]] Style declared_kind_style(
+    const std::vector<KindDef>& kinds, std::span<const std::string> declared);
 
 /// The lines of the element's compartment `name`, or nullptr when it has none.
-[[nodiscard]] const std::vector<std::string>* compartment_lines(const Element& element, std::string_view name);
+[[nodiscard]] const std::vector<std::string>* compartment_lines(
+    const Element& element, std::string_view name);
 /// Adds a line to the element's compartment `name`, which comes last if it is new.
 void add_compartment_line(Element& element, std::string_view name, std::string line);
 /// Sets the lines of the element's compartment `name`, keeping its place; no lines removes it.
 void set_compartment_lines(Element& element, std::string_view name, std::vector<std::string> lines);
 /// The compartments the declared kind `kind` and the declared kinds it is built on add, the
 /// furthest base's first, each once. Empty for a kind the document does not declare.
-[[nodiscard]] std::vector<std::string> declared_compartments(const std::vector<KindDef>& kinds, std::string_view kind);
+[[nodiscard]] std::vector<std::string> declared_compartments(
+    const std::vector<KindDef>& kinds, std::string_view kind);
 
 /// An element as its declared kind draws it: `declared_kinds` lists the kind and the declared
 /// kinds it comes from, `kind` becomes the built-in or library kind at the end of that chain (if
@@ -861,26 +936,37 @@ void order_compartments(Element& element, const std::vector<std::string>& order)
 /// `bpmn:user_task`, which names the kind it draws. Nothing for a kind built on none, or one the
 /// libraries do not have. A function alone converts to one that knows no closed kinds.
 struct KindBaseResolver {
-  using Base = std::function<std::optional<std::string>(const std::string&)>;
-  using Closed = std::function<bool(const std::string&)>;
+    using Base = std::function<std::optional<std::string>(const std::string&)>;
+    using Closed = std::function<bool(const std::string&)>;
 
-  KindBaseResolver() = default;
-  template <class F>
-    requires(!std::same_as<std::remove_cvref_t<F>, KindBaseResolver> && std::is_constructible_v<Base, F>)
-  KindBaseResolver(F&& base_in)  // NOLINT(google-explicit-constructor): a function is a resolver
-      : base(std::forward<F>(base_in)) {}
-  KindBaseResolver(Base base_in, Closed closed_in) : base(std::move(base_in)), closed(std::move(closed_in)) {}
+    KindBaseResolver() = default;
+    template <class F>
+        requires(!std::same_as<std::remove_cvref_t<F>, KindBaseResolver>
+            && std::is_constructible_v<Base, F>)
+    KindBaseResolver(F&& base_in) // NOLINT(google-explicit-constructor): a function is a resolver
+        : base(std::forward<F>(base_in))
+    {
+    }
+    KindBaseResolver(Base base_in, Closed closed_in)
+        : base(std::move(base_in))
+        , closed(std::move(closed_in))
+    {
+    }
 
-  [[nodiscard]] std::optional<std::string> operator()(const std::string& kind) const {
-    return base ? base(kind) : std::nullopt;
-  }
-  [[nodiscard]] explicit operator bool() const { return static_cast<bool>(base) || static_cast<bool>(closed); }
-  /// Whether the library kind `kind` is closed (its manifest's `closed`): its children are its
-  /// definition, which a view shows only when it is the view's scope or names them.
-  [[nodiscard]] bool is_closed(const std::string& kind) const { return closed && closed(kind); }
+    [[nodiscard]] std::optional<std::string> operator()(const std::string& kind) const
+    {
+        return base ? base(kind) : std::nullopt;
+    }
+    [[nodiscard]] explicit operator bool() const
+    {
+        return static_cast<bool>(base) || static_cast<bool>(closed);
+    }
+    /// Whether the library kind `kind` is closed (its manifest's `closed`): its children are its
+    /// definition, which a view shows only when it is the view's scope or names them.
+    [[nodiscard]] bool is_closed(const std::string& kind) const { return closed && closed(kind); }
 
-  Base base;
-  Closed closed;
+    Base base;
+    Closed closed;
 };
 
 /// `kind` and every kind it is built on, nearest first: `store`, `container` for `kind store =
@@ -889,7 +975,7 @@ struct KindBaseResolver {
 /// is left out. A selector word that names a kind picks the items of every kind whose lineage
 /// holds it. Stops at a repeat, so a cycle of bases ends.
 std::vector<std::string> kind_lineage(const std::vector<KindDef>& kinds, std::string_view kind,
-                                      const KindBaseResolver& library = {});
+    const KindBaseResolver& library = { });
 
 /// The base a relationship kind of its own declares: `kind weak = relationship { … }`.
 inline constexpr std::string_view kRelationshipBase = "relationship";
@@ -917,8 +1003,8 @@ using RelationshipKindResolver = std::function<std::optional<Style>(const std::s
 
 /// A library's relationship kinds by `alias:name`: the ends the kind presets, source then target
 /// (`uml:composes` is `uml:associates` with a composite source).
-using RelationshipEndsResolver =
-    std::function<std::optional<std::pair<RelationshipEnd, RelationshipEnd>>(const std::string&)>;
+using RelationshipEndsResolver
+    = std::function<std::optional<std::pair<RelationshipEnd, RelationshipEnd>>(const std::string&)>;
 
 /// Sets the arrowheads the ends' facts draw on `look`, the look a relationship's kind gives it,
 /// before its style rules apply over it: a diamond for an aggregation (filled when composite),
@@ -932,90 +1018,91 @@ void put_end_arrows(Style& look, const RelationshipEnd& source, const Relationsh
 
 /// The ends a kind presets, through the declared kinds to a library's kind; none when it presets
 /// none. The same for every line of the kind, so a caller drawing many lines can keep it.
-std::optional<std::pair<RelationshipEnd, RelationshipEnd>> kind_ends(const std::vector<KindDef>& kinds,
-                                                                     std::string_view kind,
-                                                                     const RelationshipEndsResolver& library);
+std::optional<std::pair<RelationshipEnd, RelationshipEnd>> kind_ends(
+    const std::vector<KindDef>& kinds, std::string_view kind,
+    const RelationshipEndsResolver& library);
 /// What a library's relationship kind draws from what a line says, besides its style: the
 /// arrowhead each end's multiplicity draws (`"1..*"` → `ERoneToMany`, crow's foot), in place of
 /// the multiplicity as text, and the look a fact gives the line when it holds (`identifying` draws
 /// it solid).
 struct LineNotation {
-  /// The arrowhead each end's multiplicity draws (`endArrows`), at both ends.
-  StringMap end_arrows;
-  /// The same at the source end only, over `end_arrows` (`sourceArrows`): IDEF1X's parent end.
-  StringMap source_arrows;
-  /// Text written in place of an end's multiplicity (`{ "text": "P" }` in `endArrows`, or in
-  /// `sourceArrows` for the source end): IDEF1X's P and Z, Chen's N. Empty writes nothing.
-  StringMap end_texts;
-  StringMap source_texts;
-  /// Multiplicities whose arrowhead is drawn hollow (`{ "arrow": "diamond", "fill": false }`).
-  std::vector<std::string> hollow_ends;
-  std::vector<std::string> hollow_sources;
-  std::vector<std::pair<std::string, Style>> fact_styles;
-  /// The end that counts the relationship an entity takes part in (`participationEnd`,
-  /// er:participates' relationship end): Chen's notation writes its multiplicity as a (min,max)
-  /// pair, and a double line draws its lower bound of 1 or more.
-  LineEnd participation_end = LineEnd::None;
-  /// Draws the participation end as Chen does (`participation: true` in a drawing): a double
-  /// line for `1..*`, nothing for `0..*`, and any other multiplicity as a (min,max) pair.
-  bool participation = false;
-  /// A fact a line's target is drawn as stating when the line's fact holds (`targetFacts`,
-  /// `identifying` → `weak`): what a line says about the element it reaches.
-  std::vector<std::pair<std::string, std::string>> target_facts;
-  /// The line drawn as a node between its ends (`node` in a drawing: Chen's diamond), joined to
-  /// each end by a line that keeps that end; the node is an element of this library kind
-  /// (`alias:kind`), labelled with the line's label and stating its facts.
-  std::optional<std::string> node;
-  /// The source drawn inside the target, and the line not drawn (`nest: true`: Barker's subtypes).
-  bool nest = false;
-  bool operator==(const LineNotation&) const = default;
+    /// The arrowhead each end's multiplicity draws (`endArrows`), at both ends.
+    StringMap end_arrows;
+    /// The same at the source end only, over `end_arrows` (`sourceArrows`): IDEF1X's parent end.
+    StringMap source_arrows;
+    /// Text written in place of an end's multiplicity (`{ "text": "P" }` in `endArrows`, or in
+    /// `sourceArrows` for the source end): IDEF1X's P and Z, Chen's N. Empty writes nothing.
+    StringMap end_texts;
+    StringMap source_texts;
+    /// Multiplicities whose arrowhead is drawn hollow (`{ "arrow": "diamond", "fill": false }`).
+    std::vector<std::string> hollow_ends;
+    std::vector<std::string> hollow_sources;
+    std::vector<std::pair<std::string, Style>> fact_styles;
+    /// The end that counts the relationship an entity takes part in (`participationEnd`,
+    /// er:participates' relationship end): Chen's notation writes its multiplicity as a (min,max)
+    /// pair, and a double line draws its lower bound of 1 or more.
+    LineEnd participation_end = LineEnd::None;
+    /// Draws the participation end as Chen does (`participation: true` in a drawing): a double
+    /// line for `1..*`, nothing for `0..*`, and any other multiplicity as a (min,max) pair.
+    bool participation = false;
+    /// A fact a line's target is drawn as stating when the line's fact holds (`targetFacts`,
+    /// `identifying` → `weak`): what a line says about the element it reaches.
+    std::vector<std::pair<std::string, std::string>> target_facts;
+    /// The line drawn as a node between its ends (`node` in a drawing: Chen's diamond), joined to
+    /// each end by a line that keeps that end; the node is an element of this library kind
+    /// (`alias:kind`), labelled with the line's label and stating its facts.
+    std::optional<std::string> node;
+    /// The source drawn inside the target, and the line not drawn (`nest: true`: Barker's
+    /// subtypes).
+    bool nest = false;
+    bool operator==(const LineNotation&) const = default;
 };
 using LineNotationResolver = std::function<std::optional<LineNotation>(const std::string&)>;
 /// The notation a kind draws, through the declared kinds to a library's kind, as kind_ends; none
 /// when it draws none. The same for every line of the kind.
-[[nodiscard]] std::optional<LineNotation> kind_line_notation(const std::vector<KindDef>& kinds, std::string_view kind,
-                                                             const LineNotationResolver& library);
+[[nodiscard]] std::optional<LineNotation> kind_line_notation(
+    const std::vector<KindDef>& kinds, std::string_view kind, const LineNotationResolver& library);
 
 /// A line kind the canvas draws between elements of given kinds (a relationship kind's `connects`
 /// in its library's manifest): `er:participates` from an `er:entity` to an `er:relationship`,
 /// `fc:annotates` from an `fc:comment` to anything. Each kind is `alias:kind`, or a built-in kind
 /// (`port`) as it is; an empty side takes any element.
 struct LineConnection {
-  std::string kind;
-  std::vector<std::string> source;
-  std::vector<std::string> target;
-  bool operator==(const LineConnection&) const = default;
+    std::string kind;
+    std::vector<std::string> source;
+    std::vector<std::string> target;
+    bool operator==(const LineConnection&) const = default;
 };
 
 /// The ends a relationship says, over those its kind presets (through the declared kinds to a
 /// library's kind): what the line means at each end, source then target.
-std::pair<RelationshipEnd, RelationshipEnd> effective_ends(const std::vector<KindDef>& kinds, const Relationship& r,
-                                                           const RelationshipEndsResolver& library = {});
+std::pair<RelationshipEnd, RelationshipEnd> effective_ends(const std::vector<KindDef>& kinds,
+    const Relationship& r, const RelationshipEndsResolver& library = { });
 
 /// The look a relationship's kind gives it, under its style blocks: async's dash, a library
 /// kind's notation, then each declared kind's style over its base's. Empty without a kind.
-Style relationship_kind_style(const std::vector<KindDef>& kinds, const std::optional<std::string>& kind,
-                              const RelationshipKindResolver& library = {});
+Style relationship_kind_style(const std::vector<KindDef>& kinds,
+    const std::optional<std::string>& kind, const RelationshipKindResolver& library = { });
 
 struct Model {
-  OrderedMap<Element> elements;
-  OrderedMap<Relationship> relationships;
-  OrderedMap<Group> groups;
-  OrderedMap<View> views;
-  /// Scenarios in declaration order.
-  OrderedMap<Scenario> scenarios;
-  /// Libraries in `use` order; absent when the document uses none.
-  std::optional<std::vector<LibraryUse>> libraries;
-  /// `theme dark`: the built-in theme every view is drawn with; the default theme when absent.
-  std::optional<std::string> theme;
-  /// `style` blocks in document order.
-  std::vector<StyleRule> styles;
-  /// Themes the document declares, in order.
-  std::vector<ThemeDef> themes;
-  /// Element kinds the document declares, in order.
-  std::vector<KindDef> kinds;
+    OrderedMap<Element> elements;
+    OrderedMap<Relationship> relationships;
+    OrderedMap<Group> groups;
+    OrderedMap<View> views;
+    /// Scenarios in declaration order.
+    OrderedMap<Scenario> scenarios;
+    /// Libraries in `use` order; absent when the document uses none.
+    std::optional<std::vector<LibraryUse>> libraries;
+    /// `theme dark`: the built-in theme every view is drawn with; the default theme when absent.
+    std::optional<std::string> theme;
+    /// `style` blocks in document order.
+    std::vector<StyleRule> styles;
+    /// Themes the document declares, in order.
+    std::vector<ThemeDef> themes;
+    /// Element kinds the document declares, in order.
+    std::vector<KindDef> kinds;
 
-  bool operator==(const Model&) const = default;
+    bool operator==(const Model&) const = default;
 };
 
 /// Whether the document uses the c4 library, so that its instances need looking at.
@@ -1040,12 +1127,12 @@ enum class NameUse { Step, Reference, LaterGroup };
 /// The shortest name that `id` is written by from a scope with these prefixes: the one a reference
 /// there resolves back to `id`, and not a word `use` reads otherwise. The full id when no shorter
 /// name does, which an element there may take (`resolve_in_scope` tells).
-[[nodiscard]] std::string name_in_scope(const Model& model, const std::vector<std::string_view>& prefixes,
-                                        const ElementId& id, NameUse use);
+[[nodiscard]] std::string name_in_scope(const Model& model,
+    const std::vector<std::string_view>& prefixes, const ElementId& id, NameUse use);
 /// The element `written` reads as from a scope with these prefixes, as a reference resolves:
 /// innermost prefix first, first match wins. Nothing when no element has that name.
-[[nodiscard]] std::optional<ElementId> resolve_in_scope(const Model& model, const std::vector<std::string_view>& prefixes,
-                                                        std::string_view written);
+[[nodiscard]] std::optional<ElementId> resolve_in_scope(
+    const Model& model, const std::vector<std::string_view>& prefixes, std::string_view written);
 /// Moves the first group whose full id `ends_a_group_list` (a top-level group, which can only be
 /// written so) to the front, keeping the others' order: where the text writes it, so a model keeps
 /// the order its text reads back with. A nested group written like one elsewhere is written by a
@@ -1055,8 +1142,8 @@ void put_clause_word_first(std::vector<ElementId>& groups);
 // ── Helpers ───────────────────────────────────────────────────────────────────────────────────
 
 struct LibrarySpec {
-  std::string name;
-  std::string range;
+    std::string name;
+    std::string range;
 };
 
 /// `aws-icons@^1` → name and range; `@scope/name@1.2` keeps the scope.
@@ -1066,8 +1153,8 @@ std::string default_library_alias(std::string_view name);
 /// The alias `model` gives library `name` in its first `use` of it; none when it uses none.
 [[nodiscard]] std::optional<std::string> library_alias(const Model& model, std::string_view name);
 /// The same for a list of `use`s (a resolved view's).
-[[nodiscard]] std::optional<std::string> library_alias(const std::optional<std::vector<LibraryUse>>& uses,
-                                                       std::string_view name);
+[[nodiscard]] std::optional<std::string> library_alias(
+    const std::optional<std::vector<LibraryUse>>& uses, std::string_view name);
 /// `name@range`, or just `name` for `*`.
 std::string library_spec(const LibraryUse& use);
 /// A key that changes exactly when the `use` lines do (`spec as alias`, one per line): what a host
@@ -1077,13 +1164,18 @@ std::string library_uses_key(const std::optional<std::vector<LibraryUse>>& uses)
 /// The element that `on line`, written in the block where element `id` is declared, names
 /// instead of the line `line`: a name resolves from the innermost block outwards, and an
 /// element's name wins over a line's. Nothing when the name reaches the line.
-inline std::optional<ElementId> element_named_instead(const Model& model, std::string_view id, std::string_view line) {
-  for (auto dot = id.rfind('.'); dot != std::string_view::npos && dot > 0; dot = id.rfind('.', dot - 1)) {
-    std::string candidate(id.substr(0, dot));
-    candidate.append(".").append(line);
-    if (model.elements.contains(candidate)) return candidate;
-  }
-  return std::nullopt;
+inline std::optional<ElementId> element_named_instead(
+    const Model& model, std::string_view id, std::string_view line)
+{
+    for (auto dot = id.rfind('.'); dot != std::string_view::npos && dot > 0;
+        dot = id.rfind('.', dot - 1)) {
+        std::string candidate(id.substr(0, dot));
+        candidate.append(".").append(line);
+        if (model.elements.contains(candidate)) {
+            return candidate;
+        }
+    }
+    return std::nullopt;
 }
 
 /// Ids of the element and all its descendants, parents first.
@@ -1093,63 +1185,77 @@ std::vector<ElementId> descendants_of(const Model& model, std::string_view id);
 std::vector<ElementId> removed_with(const Model& model, std::string_view id);
 /// The relationships that end on one of `ids` (`note -[uml:annotates]-> enrol`), and those that
 /// end on them in turn, in the model's order: what removing those relationships takes with it.
-std::vector<RelationshipId> lines_on(const Model& model, const std::set<std::string, std::less<>>& ids);
+std::vector<RelationshipId> lines_on(
+    const Model& model, const std::set<std::string, std::less<>>& ids);
 /// Whether the relationship `id` ends, directly or through the lines it ends on, on `target`:
 /// a line cannot end on itself, or on a line that ends on it.
 bool ends_on(const Model& model, std::string_view id, std::string_view target);
 /// The id of a line that ends on a line `picked(id)` picks, or of an element on one: what names
 /// it. Nothing when nothing does.
 template <class Picks>
-  requires std::predicate<const Picks&, std::string_view>
-std::optional<std::string> named_by(const Model& model, const Picks& picked) {
-  for (const auto& r : model.relationships)
-    if ((r.source.relationship && picked(*r.source.relationship)) || (r.target.relationship && picked(*r.target.relationship)))
-      return r.id;
-  for (const auto& e : model.elements)
-    if (e.on_relationship && picked(*e.on_relationship)) return e.id;
-  return std::nullopt;
+    requires std::predicate<const Picks&, std::string_view>
+std::optional<std::string> named_by(const Model& model, const Picks& picked)
+{
+    for (const auto& r : model.relationships) {
+        if ((r.source.relationship && picked(*r.source.relationship))
+            || (r.target.relationship && picked(*r.target.relationship))) {
+            return r.id;
+        }
+    }
+    for (const auto& e : model.elements) {
+        if (e.on_relationship && picked(*e.on_relationship)) {
+            return e.id;
+        }
+    }
+    return std::nullopt;
 }
 /// The same for one line.
-inline std::optional<std::string> named_by(const Model& model, std::string_view id) {
-  return named_by(model, [id](std::string_view line) { return line == id; });
+inline std::optional<std::string> named_by(const Model& model, std::string_view id)
+{
+    return named_by(model, [id](std::string_view line) { return line == id; });
 }
 
 /// The lines `picked(id)` picks, in the model's order, each after the picked lines it ends on, so
 /// that adding them back in this order finds each end. A ring, which no operation makes, comes
 /// last as it is.
 template <class Picks>
-  requires std::predicate<const Picks&, std::string_view>
-std::vector<const Relationship*> ends_first(const Model& model, const Picks& picked) {
-  std::vector<const Relationship*> waiting;
-  bool on_lines = false;
-  for (const auto& r : model.relationships)
-    if (picked(r.id)) {
-      waiting.push_back(&r);
-      on_lines = on_lines || r.source.relationship || r.target.relationship;
+    requires std::predicate<const Picks&, std::string_view>
+std::vector<const Relationship*> ends_first(const Model& model, const Picks& picked)
+{
+    std::vector<const Relationship*> waiting;
+    bool on_lines = false;
+    for (const auto& r : model.relationships) {
+        if (picked(r.id)) {
+            waiting.push_back(&r);
+            on_lines = on_lines || r.source.relationship || r.target.relationship;
+        }
     }
-  if (!on_lines) return waiting;  // most models: the model's order already
-  std::vector<const Relationship*> out;
-  std::set<std::string_view> placed;
-  while (!waiting.empty()) {
-    std::vector<const Relationship*> later;
-    for (const Relationship* r : waiting) {
-      auto pending = [&](const Endpoint& e) {
-        return e.relationship && picked(*e.relationship) && !placed.contains(*e.relationship);
-      };
-      if (pending(r->source) || pending(r->target)) {
-        later.push_back(r);
-        continue;
-      }
-      out.push_back(r);
-      placed.insert(r->id);
+    if (!on_lines) {
+        return waiting; // most models: the model's order already
     }
-    if (later.size() == waiting.size()) {
-      out.insert(out.end(), later.begin(), later.end());
-      break;
+    std::vector<const Relationship*> out;
+    std::set<std::string_view> placed;
+    while (!waiting.empty()) {
+        std::vector<const Relationship*> later;
+        for (const Relationship* r : waiting) {
+            auto pending = [&](const Endpoint& e) {
+                return e.relationship && picked(*e.relationship)
+                    && !placed.contains(*e.relationship);
+            };
+            if (pending(r->source) || pending(r->target)) {
+                later.push_back(r);
+                continue;
+            }
+            out.push_back(r);
+            placed.insert(r->id);
+        }
+        if (later.size() == waiting.size()) {
+            out.insert(out.end(), later.begin(), later.end());
+            break;
+        }
+        waiting = std::move(later);
     }
-    waiting = std::move(later);
-  }
-  return out;
+    return out;
 }
 /// Whether `id` is `ancestor` or, by its dotted path, inside it (`shop.web` is inside `shop`).
 bool is_within(std::string_view id, std::string_view ancestor);
@@ -1158,15 +1264,15 @@ bool is_within(std::string_view id, std::string_view ancestor);
 bool is_inside(const Model& model, std::string_view inner, std::string_view outer);
 /// The new id of the element `id` and of each of its descendants when `id` becomes `to`: the
 /// renamed part of a dotted id is swapped, an id that does not start with the element's stays.
-std::map<ElementId, ElementId, std::less<>> renamed_ids(const Model& model, std::string_view id,
-                                                        std::string_view to);
+std::map<ElementId, ElementId, std::less<>> renamed_ids(
+    const Model& model, std::string_view id, std::string_view to);
 
 /// The element with its defaults filled in (name = id).
-Element make_element(ElementId id, std::string kind, std::optional<std::string> name = {},
-                     std::optional<ElementId> parent = {});
-Relationship make_relationship(RelationshipId id, Endpoint source, Endpoint target,
-                               std::optional<std::string> label = {});
-View make_view(ViewId id, std::optional<ElementId> scope = {});
+Element make_element(ElementId id, std::string kind, std::optional<std::string> name = { },
+    std::optional<ElementId> parent = { });
+Relationship make_relationship(
+    RelationshipId id, Endpoint source, Endpoint target, std::optional<std::string> label = { });
+View make_view(ViewId id, std::optional<ElementId> scope = { });
 
 /// The property the draw.io importer gives every element and line it writes.
 inline constexpr std::string_view kDrawioIdProperty = "drawio.id";
@@ -1178,27 +1284,28 @@ bool keeps_inline_look(const Properties& properties);
 /// Whether a style rule applies to an element or a relationship. A rule for a kind applies to the
 /// items of every kind built on it: `lineage` is the item's kind_lineage, and empty stands for
 /// its written kind alone.
-bool style_applies(const StyleRule& rule, const Element& element, std::span<const std::string> lineage = {});
+bool style_applies(
+    const StyleRule& rule, const Element& element, std::span<const std::string> lineage = { });
 bool style_applies(const StyleRule& rule, const Relationship& relationship,
-                   std::span<const std::string> lineage = {});
+    std::span<const std::string> lineage = { });
 /// The style an item gets from the rules: `*` rules first, then kind rules, then tag rules, then
 /// rules that name the element (later rules win within each step; of two kind rules, the one
 /// for the nearer kind in `lineage` wins). Inline styles are not included. Empty when no rule
 /// applies.
 Style rule_style(const std::vector<StyleRule>& rules, const Element& element,
-                 std::span<const std::string> lineage = {});
+    std::span<const std::string> lineage = { });
 /// The rules' style drawn over `base` (an element's declared kind's look, say).
 Style rule_style(const std::vector<StyleRule>& rules, const Element& element, Style base,
-                 std::span<const std::string> lineage = {});
+    std::span<const std::string> lineage = { });
 /// The style a relationship gets from its kind's notation (relationship_kind_style) and the rules:
 /// `style relationship` blocks, then the notation, then kind and tag blocks.
-Style rule_style(const std::vector<StyleRule>& rules, const Relationship& relationship, const Style& kind,
-                 std::span<const std::string> lineage = {});
+Style rule_style(const std::vector<StyleRule>& rules, const Relationship& relationship,
+    const Style& kind, std::span<const std::string> lineage = { });
 /// The `shape` the rules give an element that has none of its own (`style container { shape
 /// cylinder }`), set on it; a rule's shape wins over its kind's. Call it before
 /// apply_declared_kind, which matches rules by the kind as written.
 void apply_rule_shape(const std::vector<StyleRule>& rules, Element& element,
-                      std::span<const std::string> lineage = {});
+    std::span<const std::string> lineage = { });
 
 /// The rules by the name in their selector, so that matching an item visits only the rules that
 /// can apply to it (`*` and `relationship` blocks, the blocks of its own tags, and those of its
@@ -1210,42 +1317,47 @@ void apply_rule_shape(const std::vector<StyleRule>& rules, Element& element,
 /// lineage from `kinds` and `library` once, the first time an item of it is matched, so it is
 /// not safe to match through one index from two threads. It holds a reference to `kinds` too.
 class RuleIndex {
- public:
-  /// The kinds an index without declared kinds refers to.
-  static const std::vector<KindDef>& no_kinds();
-  explicit RuleIndex(const std::vector<StyleRule>& rules, const std::vector<KindDef>& kinds = no_kinds(),
-                     KindBaseResolver library = {});
-  explicit RuleIndex(std::vector<StyleRule>&&, const std::vector<KindDef>& = no_kinds(),
-                     KindBaseResolver = {}) = delete;  // it would dangle
-  explicit RuleIndex(const std::vector<StyleRule>&, std::vector<KindDef>&&, KindBaseResolver = {}) = delete;
-  [[nodiscard]] const std::vector<StyleRule>& rules() const { return *rules_; }
-  [[nodiscard]] const std::vector<KindDef>& kinds() const { return *kinds_; }
-  /// The indices of the rules that may apply to an item whose kind has `lineage` and that is
-  /// named `id` with `tags`, ascending, so the rules apply in document order.
-  void candidates(std::span<const std::string> lineage, std::string_view id, std::span<const std::string> tags,
-                  std::vector<std::size_t>& out) const;
-  /// The indices of the rules whose selector is the word `name` (a kind, or an item's id), or none.
-  [[nodiscard]] const std::vector<std::size_t>* named(std::string_view name) const;
-  /// `kind`'s lineage (kind_lineage), worked out once; empty for no kind.
-  [[nodiscard]] const std::vector<std::string>& lineage(std::string_view kind) const;
+public:
+    /// The kinds an index without declared kinds refers to.
+    static const std::vector<KindDef>& no_kinds();
+    explicit RuleIndex(const std::vector<StyleRule>& rules,
+        const std::vector<KindDef>& kinds = no_kinds(), KindBaseResolver library = { });
+    explicit RuleIndex(std::vector<StyleRule>&&, const std::vector<KindDef>& = no_kinds(),
+        KindBaseResolver = { }) = delete; // it would dangle
+    explicit RuleIndex(
+        const std::vector<StyleRule>&, std::vector<KindDef>&&, KindBaseResolver = { }) = delete;
+    [[nodiscard]] const std::vector<StyleRule>& rules() const { return *rules_; }
+    [[nodiscard]] const std::vector<KindDef>& kinds() const { return *kinds_; }
+    /// The indices of the rules that may apply to an item whose kind has `lineage` and that is
+    /// named `id` with `tags`, ascending, so the rules apply in document order.
+    void candidates(std::span<const std::string> lineage, std::string_view id,
+        std::span<const std::string> tags, std::vector<std::size_t>& out) const;
+    /// The indices of the rules whose selector is the word `name` (a kind, or an item's id), or
+    /// none.
+    [[nodiscard]] const std::vector<std::size_t>* named(std::string_view name) const;
+    /// `kind`'s lineage (kind_lineage), worked out once; empty for no kind.
+    [[nodiscard]] const std::vector<std::string>& lineage(std::string_view kind) const;
 
- private:
-  const std::vector<StyleRule>* rules_;
-  const std::vector<KindDef>* kinds_;
-  KindBaseResolver library_;
-  std::vector<std::size_t> unnamed_;  // `*` and `relationship` blocks, with no tag
-  std::unordered_map<std::string, std::vector<std::size_t>, StringHash, std::equal_to<>> tagged_;  // by tag
-  std::unordered_map<std::string, std::vector<std::size_t>, StringHash, std::equal_to<>> named_;
-  mutable std::unordered_map<std::string, std::vector<std::string>, StringHash, std::equal_to<>> lineages_;
+private:
+    const std::vector<StyleRule>* rules_;
+    const std::vector<KindDef>* kinds_;
+    KindBaseResolver library_;
+    std::vector<std::size_t> unnamed_; // `*` and `relationship` blocks, with no tag
+    std::unordered_map<std::string, std::vector<std::size_t>, StringHash, std::equal_to<>>
+        tagged_; // by tag
+    std::unordered_map<std::string, std::vector<std::size_t>, StringHash, std::equal_to<>> named_;
+    mutable std::unordered_map<std::string, std::vector<std::string>, StringHash, std::equal_to<>>
+        lineages_;
 };
 /// As the functions above, visiting only the rules the index says may apply; same results, except
 /// that only these style an element drawn as a c4 instance (`instance`) as its InstanceLook says.
 /// Its declared kinds' look is part of that, in every index (a theme's too).
 /// With `between`, its tag and kind-and-tag rules (a theme's predefined styles) come after the
 /// rules' kind step and before their tag step; its rules that name an item are not applied.
-Style rule_style(const RuleIndex& rules, const Element& element, Style base, const RuleIndex* between = nullptr);
+Style rule_style(
+    const RuleIndex& rules, const Element& element, Style base, const RuleIndex* between = nullptr);
 Style rule_style(const RuleIndex& rules, const Relationship& relationship, const Style& kind,
-                 const RuleIndex* between = nullptr);
+    const RuleIndex* between = nullptr);
 /// `from` leaves out the blocks under that level of the cascade (1: the `*` blocks).
 void apply_rule_shape(const RuleIndex& rules, Element& element, int from = 0);
 
@@ -1257,31 +1369,37 @@ void apply_rule_shape(const RuleIndex& rules, Element& element, int from = 0);
 /// two steps are merged once for each kind and tag list, so a view's items cost a lookup each.
 /// Not for use from two threads at once.
 class ImportedLooks {
- public:
-  /// `rules` and `kinds` are the document's, and outlive this; `library` gives library kinds'
-  /// bases, as for RuleIndex.
-  ImportedLooks(const std::vector<StyleRule>& rules, const std::vector<KindDef>& kinds, KindBaseResolver library = {});
-  // A temporary would dangle.
-  ImportedLooks(std::vector<StyleRule>&&, const std::vector<KindDef>&, KindBaseResolver = {}) = delete;
-  ImportedLooks(const std::vector<StyleRule>&, std::vector<KindDef>&&, KindBaseResolver = {}) = delete;
+public:
+    /// `rules` and `kinds` are the document's, and outlive this; `library` gives library kinds'
+    /// bases, as for RuleIndex.
+    ImportedLooks(const std::vector<StyleRule>& rules, const std::vector<KindDef>& kinds,
+        KindBaseResolver library = { });
+    // A temporary would dangle.
+    ImportedLooks(std::vector<StyleRule>&&, const std::vector<KindDef>&, KindBaseResolver = { })
+        = delete;
+    ImportedLooks(const std::vector<StyleRule>&, std::vector<KindDef>&&, KindBaseResolver = { })
+        = delete;
 
-  /// The item's style: `own` when no block applies, else the blocks with `own` over them.
-  [[nodiscard]] std::optional<Style> look(const Element& element, std::optional<Style> own);
-  [[nodiscard]] std::optional<Style> look(const Relationship& relationship, std::optional<Style> own);
+    /// The item's style: `own` when no block applies, else the blocks with `own` over them.
+    [[nodiscard]] std::optional<Style> look(const Element& element, std::optional<Style> own);
+    [[nodiscard]] std::optional<Style> look(
+        const Relationship& relationship, std::optional<Style> own);
 
- private:
-  template <class Item>
-  std::optional<Style> fold(const Item& item, std::string_view kind, std::optional<Style> own);
+private:
+    template <class Item>
+    std::optional<Style> fold(const Item& item, std::string_view kind, std::optional<Style> own);
 
-  using Cache = std::map<std::string, std::map<std::vector<std::string>, std::optional<Style>, std::less<>>,
-                         std::less<>>;  // by written kind, then tag list
-  RuleIndex index_;
-  std::array<Cache, 2> cache_;  // elements, lines
+    using Cache = std::map<std::string,
+        std::map<std::vector<std::string>, std::optional<Style>, std::less<>>,
+        std::less<>>; // by written kind, then tag list
+    RuleIndex index_;
+    std::array<Cache, 2> cache_; // elements, lines
 };
 
-/// Whether some element or relationship is written with kind `name`, or the document declares it. A style
-/// block that names an element only follows the element's renames while this is false: otherwise
-/// the block styles that kind too, and renaming the element must not take it away from the kind.
+/// Whether some element or relationship is written with kind `name`, or the document declares it. A
+/// style block that names an element only follows the element's renames while this is false:
+/// otherwise the block styles that kind too, and renaming the element must not take it away from
+/// the kind.
 bool kind_in_use(const Model& model, std::string_view name);
 /// Every name kind_in_use is true for, for callers that ask about many names.
 using NameSet = std::unordered_set<std::string, StringHash, std::equal_to<>>;
@@ -1289,17 +1407,16 @@ NameSet kinds_in_use(const Model& model);
 
 /// The thirteen kinds every document has, in the order of the reference's table (svg's
 /// kind_shapes gives each its shape).
-inline constexpr std::string_view kBuiltinKinds[] = {"person",  "system",   "container", "component",
-                                                     "database", "queue",   "process",   "decision",
-                                                     "start",   "end",      "note",      "group",
-                                                     "port"};
+inline constexpr std::string_view kBuiltinKinds[] = { "person", "system", "container", "component",
+    "database", "queue", "process", "decision", "start", "end", "note", "group", "port" };
 /// The built-in kind of a connection point: a child drawn on its owner's edge, where lines to it
 /// end (`http = port` in `api`, and `client -> api.http`).
 inline constexpr std::string_view kPortKind = "port";
 
 /// Whether an element of `kind` is a port: its lineage (kind_lineage) holds `port`, so a declared
 /// kind or a library's kind built on it is one too.
-bool is_port_kind(const std::vector<KindDef>& kinds, std::string_view kind, const KindBaseResolver& library = {});
+bool is_port_kind(const std::vector<KindDef>& kinds, std::string_view kind,
+    const KindBaseResolver& library = { });
 
 /// Whether `name` is a kind's name, which no element, line or scenario may take, at any level
 /// of nesting: a built-in kind, `relationship`, `async`, `tag`, a kind the document declares, the
@@ -1310,15 +1427,17 @@ bool is_kind_name(const Model& model, std::string_view name);
 bool is_kind_name(const Model& model, std::string_view name, const NameSet& in_use);
 
 /// The part of a dotted id after its last dot: `database` for `shop.database`.
-[[nodiscard]] inline std::string_view last_name(std::string_view id) {
-  auto dot = id.rfind('.');
-  return dot == std::string_view::npos ? id : id.substr(dot + 1);
+[[nodiscard]] inline std::string_view last_name(std::string_view id)
+{
+    auto dot = id.rfind('.');
+    return dot == std::string_view::npos ? id : id.substr(dot + 1);
 }
 
 /// A kind's name without its library's alias: `node` for `c4:node`, `container` for `container`.
-[[nodiscard]] inline std::string_view kind_name(std::string_view kind) {
-  auto colon = kind.find(':');
-  return colon == std::string_view::npos ? kind : kind.substr(colon + 1);
+[[nodiscard]] inline std::string_view kind_name(std::string_view kind)
+{
+    auto colon = kind.find(':');
+    return colon == std::string_view::npos ? kind : kind.substr(colon + 1);
 }
 
-}  // namespace dd
+} // namespace dd

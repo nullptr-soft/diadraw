@@ -20,7 +20,7 @@ std::optional<std::string> base64_decode(std::string_view text);
 /// The most bytes one decompression may produce (64 MiB), unless the caller passes a smaller
 /// limit. Deflate expands up to about 1032 times, so without a cap a file of a few hundred KB
 /// could make an import allocate gigabytes.
-inline constexpr std::size_t kMaxInflatedSize = std::size_t{64} << 20;
+inline constexpr std::size_t kMaxInflatedSize = std::size_t { 64 } << 20;
 
 /// Raw deflate (RFC 1951). An error on malformed input, on a stream that decompresses to nothing,
 /// or when the output would pass `limit` bytes (decompression stops there, so memory stays
@@ -56,4 +56,4 @@ std::string safe_decode_uri(std::string_view text);
 /// `new TextDecoder('latin1').decode(bytes)`, which browsers implement as windows-1252.
 std::string decode_windows1252(std::string_view bytes);
 
-}  // namespace dd::io
+} // namespace dd::io

@@ -22,6 +22,7 @@ inline constexpr const char* kCopyright = "Copyright © 2026 Andriy Mykulyak";
 inline constexpr const char* kLicenseUrl = "https://github.com/mykulyak/diadraw/blob/main/LICENSE";
 
 /// Every credit, with what each one is used for (docs/credits.md, the website's Credits page).
-inline constexpr const char* kCreditsUrl = "https://github.com/mykulyak/diadraw/blob/main/docs/credits.md";
+inline constexpr const char* kCreditsUrl
+    = "https://github.com/mykulyak/diadraw/blob/main/docs/credits.md";
 
-}  // namespace dd::host
+} // namespace dd::host
