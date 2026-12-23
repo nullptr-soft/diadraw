@@ -30,5 +30,6 @@ await build({ ...common, entryPoints: ['src/server.ts'], outfile: 'dist/server.c
 
 const wasm = join(dirname(createRequire(import.meta.url).resolve('@diadraw/wasm')), 'core');
 mkdirSync('dist/core', { recursive: true });
-for (const file of ['diadraw.mjs', 'diadraw.wasm'])
+for (const file of ['diadraw.mjs', 'diadraw.wasm']) {
   copyFileSync(join(wasm, file), join('dist/core', file));
+}

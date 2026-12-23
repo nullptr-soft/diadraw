@@ -26,16 +26,21 @@ let base = 'origin/main';
 const only = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
-  if (a === '--check') check = true;
-  else if (a === '--all') all = true;
-  else if (a === '--base' && i + 1 < args.length) base = args[++i];
-  else if (a === '-h' || a === '--help') {
+  if (a === '--check') {
+    check = true;
+  } else if (a === '--all') {
+    all = true;
+  } else if (a === '--base' && i + 1 < args.length) {
+    base = args[++i];
+  } else if (a === '-h' || a === '--help') {
     console.log(usage);
     process.exit(0);
   } else if (a.startsWith('-')) {
     console.error(usage);
     process.exit(2);
-  } else only.push(a.replaceAll('\\', '/'));
+  } else {
+    only.push(a.replaceAll('\\', '/'));
+  }
 }
 
 const extensions = /\.(c|cc|cpp|cxx|h|hh|hpp|mm)$/;
@@ -106,7 +111,9 @@ if (version !== pinned) {
 /** [path, ["first:last", ...] or null for the whole file] */
 let jobs = [];
 for (const file of only) {
-  if (!formatted(file)) console.warn(`${file}: not a C++ source, or in .clang-format-ignore`);
+  if (!formatted(file)) {
+    console.warn(`${file}: not a C++ source, or in .clang-format-ignore`);
+  }
 }
 if (all) {
   const files = only.length ? only : lines(git('ls-files', '--', ...patterns));
@@ -124,12 +131,17 @@ if (all) {
       .map(([, from, to]) => [to, from]),
   );
   for (const file of only) {
-    if (formatted(file) && !changed.has(file))
+    if (formatted(file) && !changed.has(file)) {
       console.warn(`${file}: no lines changed since ${base}`);
+    }
   }
   for (const file of changed) {
-    if (!existsSync(file) || !formatted(file)) continue;
-    if (only.length && !only.includes(file)) continue;
+    if (!existsSync(file) || !formatted(file)) {
+      continue;
+    }
+    if (only.length && !only.includes(file)) {
+      continue;
+    }
     // A renamed file is formatted by its lines that differ from the old file's; a new one, whole.
     const old = renamedFrom.get(file);
     const atBase = run('git', ['cat-file', '-e', `${mergeBase}:${file}`]).status === 0;
@@ -144,18 +156,27 @@ if (all) {
     for (const m of diff.matchAll(/^@@ [^+]*\+(\d+)(?:,(\d+))? @@/gm)) {
       const start = Number(m[1]);
       const count = m[2] === undefined ? 1 : Number(m[2]);
-      if (count > 0) ranges.push(`${start}:${start + count - 1}`);
+      if (count > 0) {
+        ranges.push(`${start}:${start + count - 1}`);
+      }
     }
-    if (ranges.length) jobs.push([file, ranges]);
+    if (ranges.length) {
+      jobs.push([file, ranges]);
+    }
   }
 }
 
 // Whole files go to clang-format in batches; a file with line ranges goes on its own.
 const batches = [];
 const whole = jobs.filter(([, ranges]) => !ranges).map(([file]) => file);
-for (let i = 0; i < whole.length; i += 64) batches.push([whole.slice(i, i + 64), []]);
-for (const [file, ranges] of jobs)
-  if (ranges) batches.push([[file], ranges.map((r) => `--lines=${r}`)]);
+for (let i = 0; i < whole.length; i += 64) {
+  batches.push([whole.slice(i, i + 64), []]);
+}
+for (const [file, ranges] of jobs) {
+  if (ranges) {
+    batches.push([[file], ranges.map((r) => `--lines=${r}`)]);
+  }
+}
 
 const unformatted = new Set();
 let errors = 0;
@@ -169,12 +190,16 @@ for (const [files, lineArgs] of batches) {
     errors++;
   }
   const violation = /^(.+?):\d+:\d+: warning: code should be clang-formatted/gm;
-  if (check)
-    for (const [, file] of r.stderr.matchAll(violation))
+  if (check) {
+    for (const [, file] of r.stderr.matchAll(violation)) {
       unformatted.add(file.replaceAll('\\', '/'));
+    }
+  }
 }
 const failed = unformatted.size;
-for (const file of [...unformatted].sort()) console.error(`not formatted: ${file}`);
+for (const file of [...unformatted].sort()) {
+  console.error(`not formatted: ${file}`);
+}
 if (errors) {
   console.error('clang-format failed');
   process.exit(2);

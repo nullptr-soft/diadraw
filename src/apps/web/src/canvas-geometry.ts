@@ -23,7 +23,9 @@ export function center(b: Box): Point {
 
 /** `p` turned `degrees` clockwise (y down) about `about`. */
 export function rotatePoint(p: Point, about: Point, degrees: number): Point {
-  if (degrees === 0) return p;
+  if (degrees === 0) {
+    return p;
+  }
   const r = (degrees * Math.PI) / 180;
   const c = Math.cos(r);
   const s = Math.sin(r);
@@ -34,7 +36,9 @@ export function rotatePoint(p: Point, about: Point, degrees: number): Point {
 
 /** The axis-aligned box around `b` turned `degrees` about its centre. */
 export function rotatedBounds(b: Box, degrees: number): Box {
-  if (degrees === 0) return b;
+  if (degrees === 0) {
+    return b;
+  }
   const r = (degrees * Math.PI) / 180;
   const c = Math.abs(Math.cos(r));
   const s = Math.abs(Math.sin(r));
@@ -67,17 +71,23 @@ export function portAt(
   let best: { id: string; distance: number } | undefined;
   for (const id of Object.keys(ports)) {
     const b = nodes[id];
-    if (!b) continue;
+    if (!b) {
+      continue;
+    }
     const grown = {
       x: b.x - reach,
       y: b.y - reach,
       width: b.width + 2 * reach,
       height: b.height + 2 * reach,
     };
-    if (!insideTurned(grown, rotation(id), p)) continue;
+    if (!insideTurned(grown, rotation(id), p)) {
+      continue;
+    }
     const c = center(b);
     const distance = Math.hypot(p.x - c.x, p.y - c.y);
-    if (!best || distance < best.distance) best = { id, distance };
+    if (!best || distance < best.distance) {
+      best = { id, distance };
+    }
   }
   return best?.id;
 }
@@ -131,21 +141,32 @@ export function reparentTarget(
     id in view.ports ||
     id in view.rowTables ||
     view.attached.includes(id)
-  )
+  ) {
     return undefined;
+  }
   const now = view.parents[id];
   const prefix = `${id}.`;
   const insideIt = (c: string) => c === id || c.startsWith(prefix);
   let best: { id: string; area: number } | undefined;
   for (const c of view.holders) {
-    if (insideIt(c)) continue;
+    if (insideIt(c)) {
+      continue;
+    }
     const b = view.nodes[c];
-    if (!b || !insideTurned(b, rotation(c), p)) continue;
+    if (!b || !insideTurned(b, rotation(c), p)) {
+      continue;
+    }
     const area = b.width * b.height;
-    if (!best || area < best.area) best = { id: c, area };
+    if (!best || area < best.area) {
+      best = { id: c, area };
+    }
   }
-  if (best) return best.id === now ? undefined : best.id;
-  if (now === undefined || !view.nodes[now]) return undefined;
+  if (best) {
+    return best.id === now ? undefined : best.id;
+  }
+  if (now === undefined || !view.nodes[now]) {
+    return undefined;
+  }
   const out = view.scope ?? '';
   return out === now ? undefined : out;
 }
@@ -249,14 +270,22 @@ export function resizedBox(
  */
 export function turned(b: Box, degrees: number, start: Point, at: Point): number | undefined {
   const c = center(b);
-  if (at.x === c.x && at.y === c.y) return undefined;
+  if (at.x === c.x && at.y === c.y) {
+    return undefined;
+  }
   const angle = (p: Point) => (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI;
   let d = (degrees + angle(at) - angle(start)) % 360;
-  if (d > 180) d -= 360;
-  if (d <= -180) d += 360;
+  if (d > 180) {
+    d -= 360;
+  }
+  if (d <= -180) {
+    d += 360;
+  }
   const snapped = Math.round(d / SNAP_STEP) * SNAP_STEP;
   d = Math.abs(d - snapped) <= SNAP_WITHIN ? snapped : Math.round(d);
-  if (d <= -180) d += 360;
+  if (d <= -180) {
+    d += 360;
+  }
   return d === 0 ? 0 : d; // no -0
 }
 
@@ -288,7 +317,9 @@ const MIN_DOT_GAP = 5;
  * major dots show, or none.
  */
 export function gridDots(step: number, unitsPerPixel: number): { minor: number; major: number } {
-  if (!(step > 0) || !Number.isFinite(step) || !(unitsPerPixel > 0)) return { minor: 0, major: 0 };
+  if (!(step > 0) || !Number.isFinite(step) || !(unitsPerPixel > 0)) {
+    return { minor: 0, major: 0 };
+  }
   const shows = (every: number) => (every / unitsPerPixel >= MIN_DOT_GAP ? every : 0);
   return { minor: shows(step), major: shows(step * MAJOR) };
 }
@@ -306,9 +337,15 @@ function passing(content: number, down: boolean) {
   let nested = 0;
   return {
     pass(l: StepLine): boolean {
-      if (l.depth < content) return false;
-      if (l.depth === content && l.kind === 'open') nested += down ? 1 : -1;
-      if (l.depth === content && l.kind === 'close') nested += down ? -1 : 1;
+      if (l.depth < content) {
+        return false;
+      }
+      if (l.depth === content && l.kind === 'open') {
+        nested += down ? 1 : -1;
+      }
+      if (l.depth === content && l.kind === 'close') {
+        nested += down ? -1 : 1;
+      }
       return nested >= 0;
     },
     outside: () => nested === 0,
@@ -332,18 +369,30 @@ function blockEnd(lines: readonly StepLine[], line: number): number | undefined 
 export function canMoveStepLine(lines: readonly StepLine[], line: number, gap: number): boolean {
   const n = lines.length;
   const moved = lines[line];
-  if (!moved || gap < 0 || gap > n) return false;
+  if (!moved || gap < 0 || gap > n) {
+    return false;
+  }
   if (moved.kind === 'step' || moved.kind === 'open') {
     const end = blockEnd(lines, line);
     return end !== undefined && (gap < line || gap > end + 1);
   }
-  if (gap === line || gap === line + 1) return false;
+  if (gap === line || gap === line + 1) {
+    return false;
+  }
   const down = gap > line;
   const p = passing(contentDepth(moved, down), down);
   if (down) {
-    for (let i = line + 1; i < gap; i++) if (!p.pass(lines[i]!)) return false;
+    for (let i = line + 1; i < gap; i++) {
+      if (!p.pass(lines[i]!)) {
+        return false;
+      }
+    }
   } else {
-    for (let i = line - 1; i >= gap; i--) if (!p.pass(lines[i]!)) return false;
+    for (let i = line - 1; i >= gap; i--) {
+      if (!p.pass(lines[i]!)) {
+        return false;
+      }
+    }
   }
   return p.outside();
 }
@@ -353,16 +402,26 @@ export function movableStepGaps(lines: readonly StepLine[], line: number): boole
   const n = lines.length;
   const ok = new Array<boolean>(n + 1).fill(false);
   const moved = lines[line];
-  if (!moved) return ok;
+  if (!moved) {
+    return ok;
+  }
   if (moved.kind === 'step' || moved.kind === 'open') {
     const end = blockEnd(lines, line);
-    if (end !== undefined) for (let g = 0; g <= n; g++) ok[g] = g < line || g > end + 1;
+    if (end !== undefined) {
+      for (let g = 0; g <= n; g++) {
+        ok[g] = g < line || g > end + 1;
+      }
+    }
     return ok;
   }
   const below = passing(contentDepth(moved, true), true);
-  for (let i = line + 1; i < n && below.pass(lines[i]!); i++) ok[i + 1] = below.outside();
+  for (let i = line + 1; i < n && below.pass(lines[i]!); i++) {
+    ok[i + 1] = below.outside();
+  }
   const above = passing(contentDepth(moved, false), false);
-  for (let i = line - 1; i >= 0 && above.pass(lines[i]!); i--) ok[i] = above.outside();
+  for (let i = line - 1; i >= 0 && above.pass(lines[i]!); i--) {
+    ok[i] = above.outside();
+  }
   return ok;
 }
 
@@ -377,9 +436,13 @@ export function stepAt(seq: SequenceSteps, p: Point, reach: number): number | un
       width: b.width + 2 * reach,
       height: b.height + 2 * reach,
     };
-    if (h.line >= seq.lines.length || !inside(grown, p)) continue;
+    if (h.line >= seq.lines.length || !inside(grown, p)) {
+      continue;
+    }
     const area = b.width * b.height;
-    if (!best || area < best.area) best = { line: h.line, area };
+    if (!best || area < best.area) {
+      best = { line: h.line, area };
+    }
   }
   return best?.line;
 }
@@ -396,8 +459,12 @@ export function lifelineAt(
     const distance = Math.abs(p.x - l.x);
     const head = heads[id];
     const onLine = distance <= reach && p.y >= l.top - reach && p.y <= l.bottom + reach;
-    if (!onLine && !(head && inside(head, p))) continue;
-    if (!best || distance < best.distance) best = { id, distance };
+    if (!onLine && !(head && inside(head, p))) {
+      continue;
+    }
+    if (!best || distance < best.distance) {
+      best = { id, distance };
+    }
   }
   return best?.id;
 }
@@ -406,7 +473,9 @@ export function lifelineAt(
 export function nearestGap(seq: SequenceSteps, y: number): number | undefined {
   let best: number | undefined;
   seq.gaps.forEach((g, i) => {
-    if (best === undefined || Math.abs(g - y) < Math.abs(seq.gaps[best]! - y)) best = i;
+    if (best === undefined || Math.abs(g - y) < Math.abs(seq.gaps[best]! - y)) {
+      best = i;
+    }
   });
   return best;
 }
@@ -422,12 +491,18 @@ export function moveGap(
   y: number,
 ): number | undefined {
   const l = seq.lines[line];
-  if (!l) return undefined;
+  if (!l) {
+    return undefined;
+  }
   const after = l.kind === 'open' ? l.end + 1 : line + 1;
   let best: number | undefined;
   seq.gaps.forEach((g, i) => {
-    if (i !== line && i !== after && !movable[i]) return;
-    if (best === undefined || Math.abs(g - y) < Math.abs(seq.gaps[best]! - y)) best = i;
+    if (i !== line && i !== after && !movable[i]) {
+      return;
+    }
+    if (best === undefined || Math.abs(g - y) < Math.abs(seq.gaps[best]! - y)) {
+      best = i;
+    }
   });
   return best === line || best === after ? undefined : best;
 }

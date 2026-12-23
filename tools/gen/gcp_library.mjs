@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as prettier from 'prettier';
+import { formatCode } from '../lib/format.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const out = join(root, 'assets/builtin/gcp');
@@ -57,11 +57,14 @@ function cleanIcon(text, name) {
         .map((d) => d.trim())
         .filter(Boolean)
         .map((d) => d.split(':').map((x) => x.trim()));
-      if (props.length !== 1 || props[0][0] !== 'fill')
+      if (props.length !== 1 || props[0][0] !== 'fill') {
         fail(`a style other than one fill: ${decls.trim()}`);
+      }
       for (const sel of selectors.split(',')) {
         const m = /^\.([\w-]+)$/.exec(sel.trim());
-        if (!m) fail(`a selector other than a class: ${sel.trim()}`);
+        if (!m) {
+          fail(`a selector other than a class: ${sel.trim()}`);
+        }
         classes.set(m[1], props[0][1]);
       }
     }
@@ -72,12 +75,16 @@ function cleanIcon(text, name) {
     .replace(/<metadata[\s\S]*?<\/metadata>/g, '')
     .replace(/<defs>\s*<style[^>]*>[\s\S]*?<\/style>\s*<\/defs>/g, '')
     .replace(/ class="([\w-]+)"/g, (_, c) => {
-      if (!classes.has(c)) fail(`no fill for class ${c}`);
+      if (!classes.has(c)) {
+        fail(`no fill for class ${c}`);
+      }
       return ` fill="${classes.get(c)}"`;
     })
     .replace(/<svg[^>]*>/, (open) => {
       const box = /viewBox="([^"]+)"/.exec(open);
-      if (!box) fail('no viewBox');
+      if (!box) {
+        fail('no viewBox');
+      }
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box[1]}">`;
     })
     .replace(/ (id|data-name)="[^"]*"/g, '')
@@ -94,8 +101,9 @@ function cleanIcon(text, name) {
     .replace(/<\/?g>/g, '')
     .replace(/>\s+</g, '><')
     .trim();
-  if (/<(style|image|text|use|g|defs)\b|class=|url\(|clip-path=|mask=|href=/.test(svg))
+  if (/<(style|image|text|use|g|defs)\b|class=|url\(|clip-path=|mask=|href=/.test(svg)) {
     fail('something DiaDraw cannot draw as is');
+  }
   return svg + '\n';
 }
 
@@ -106,8 +114,14 @@ async function main() {
   const icons = new Map();
   const clean = (part, file) => icons.set(part, cleanIcon(readFileSync(file, 'utf8'), file));
   const categories = new Map(catalog.categories.map((c) => [c.id, c]));
-  for (const c of catalog.categories) clean(`icon_${c.id}`, join(category, c.icon));
-  for (const p of catalog.products) if (p.icon) clean(`product_${p.id}`, join(core, p.icon));
+  for (const c of catalog.categories) {
+    clean(`icon_${c.id}`, join(category, c.icon));
+  }
+  for (const p of catalog.products) {
+    if (p.icon) {
+      clean(`product_${p.id}`, join(core, p.icon));
+    }
+  }
   rmSync(join(out, 'icons'), { recursive: true, force: true });
   mkdirSync(join(out, 'icons'), { recursive: true });
   const parts = {};
@@ -120,12 +134,16 @@ async function main() {
   const drawing = (part) => ({ width: 512, height: 512, layers: [{ part }] });
   const kinds = {};
   const add = (id, kind) => {
-    if (kinds[id]) throw new Error(`two kinds named ${id}`);
+    if (kinds[id]) {
+      throw new Error(`two kinds named ${id}`);
+    }
     kinds[id] = kind;
   };
   for (const p of catalog.products) {
     const c = categories.get(p.category);
-    if (!c) throw new Error(`${p.id}: no category ${p.category}`);
+    if (!c) {
+      throw new Error(`${p.id}: no category ${p.category}`);
+    }
     add(p.id, {
       kind: p.kind,
       label: p.label,
@@ -225,13 +243,9 @@ async function main() {
       'plantuml-local': { GCPCommon: '*', 'gcp-icons': '*' },
     },
   };
-  // Written as Prettier formats it, so `npm run lint` passes on a freshly generated manifest.
+  // Written as Biome formats it, so `npm run check` passes on a freshly generated manifest.
   const manifestPath = join(out, 'diadraw-library.json');
-  const prettierOptions = (await prettier.resolveConfig(manifestPath)) ?? {};
-  writeFileSync(
-    manifestPath,
-    await prettier.format(JSON.stringify(manifest), { ...prettierOptions, parser: 'json' }),
-  );
+  writeFileSync(manifestPath, formatCode(manifestPath, JSON.stringify(manifest)));
   console.log(
     `gcp: ${catalog.products.length} products, ${boundaries.length} boundaries, ${Object.keys(parts).length} icons`,
   );
@@ -240,5 +254,7 @@ async function main() {
 try {
   await main();
 } finally {
-  for (const t of temps) rmSync(t, { recursive: true, force: true });
+  for (const t of temps) {
+    rmSync(t, { recursive: true, force: true });
+  }
 }

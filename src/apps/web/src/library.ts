@@ -70,14 +70,18 @@ export class DiagramLibrary {
 
   /** Opens (and on first use creates) the database. Rejects where IndexedDB is unavailable. */
   static async open(factory: IDBFactory = globalThis.indexedDB): Promise<DiagramLibrary> {
-    if (!factory) throw new Error('IndexedDB is not available');
+    if (!factory) {
+      throw new Error('IndexedDB is not available');
+    }
     const open = factory.open(DB_NAME, DB_VERSION);
     open.onupgradeneeded = () => {
       const db = open.result;
       if (!db.objectStoreNames.contains(DIAGRAMS)) {
         db.createObjectStore(DIAGRAMS, { keyPath: 'id' }).createIndex('updated', 'updated');
       }
-      if (!db.objectStoreNames.contains(SESSION)) db.createObjectStore(SESSION);
+      if (!db.objectStoreNames.contains(SESSION)) {
+        db.createObjectStore(SESSION);
+      }
     };
     const db = await request(open);
     // Another tab upgrading the database: step aside rather than block it.
@@ -146,7 +150,9 @@ export class DiagramLibrary {
   async rename(id: string, name: string, now = Date.now()): Promise<StoredDiagram | undefined> {
     let found = false;
     const result = await this.#update(id, (old) => {
-      if (!old) return undefined;
+      if (!old) {
+        return undefined;
+      }
       found = true;
       return { ...old, name: cleanName(name), updated: now };
     });
@@ -169,7 +175,9 @@ export class DiagramLibrary {
     const get = store.get(id) as IDBRequest<StoredDiagram | undefined>;
     get.onsuccess = () => {
       next = change(get.result ?? undefined);
-      if (next) store.put(next);
+      if (next) {
+        store.put(next);
+      }
     };
     await done(tx);
     return next!;
@@ -191,10 +199,16 @@ export class DiagramLibrary {
 /** "just now", "5 min ago", "today 14:05", or a date. */
 export function describeTime(time: number, now = Date.now()): string {
   const seconds = Math.round((now - time) / 1000);
-  if (seconds < 60) return 'just now';
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  if (seconds < 60) {
+    return 'just now';
+  }
+  if (seconds < 3600) {
+    return `${Math.floor(seconds / 60)} min ago`;
+  }
   const date = new Date(time);
   const hm = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  if (new Date(now).toDateString() === date.toDateString()) return `today ${hm}`;
+  if (new Date(now).toDateString() === date.toDateString()) {
+    return `today ${hm}`;
+  }
   return `${date.toLocaleDateString()} ${hm}`;
 }

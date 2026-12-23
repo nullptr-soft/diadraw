@@ -42,8 +42,11 @@ const language = StreamLanguage.define<State>({
   token(stream, state) {
     if (state.inBlockString) {
       // Up to the closing `"""`, skipping escapes, or the rest of the line.
-      if (stream.match(/^(?:[^"\\]|\\.|\\$|"(?!""))*"""/)) state.inBlockString = false;
-      else stream.skipToEnd();
+      if (stream.match(/^(?:[^"\\]|\\.|\\$|"(?!""))*"""/)) {
+        state.inBlockString = false;
+      } else {
+        stream.skipToEnd();
+      }
       return 'string';
     }
     if (state.inComment) {
@@ -55,7 +58,9 @@ const language = StreamLanguage.define<State>({
       }
       return 'comment';
     }
-    if (stream.eatSpace()) return null;
+    if (stream.eatSpace()) {
+      return null;
+    }
     if (stream.match('//')) {
       stream.skipToEnd();
       return 'comment';
@@ -68,10 +73,16 @@ const language = StreamLanguage.define<State>({
       state.inBlockString = true;
       return 'string';
     }
-    if (stream.match(/^"(?:[^"\\\n]|\\.)*"?/)) return 'string';
-    if (stream.match(/^-?\d+(?:\.\d+)?/)) return 'number';
+    if (stream.match(/^"(?:[^"\\\n]|\\.)*"?/)) {
+      return 'string';
+    }
+    if (stream.match(/^-?\d+(?:\.\d+)?/)) {
+      return 'number';
+    }
     // `#2` in `route a -> b #2`: an error (a line among others is named), read so it can say so.
-    if (stream.match(/^#\d+/)) return 'number';
+    if (stream.match(/^#\d+/)) {
+      return 'number';
+    }
     // `-[uml:inherits]->`: the arrow's ends are operators, the kind between them a type.
     if (stream.match(/^<?-\[/)) {
       state.inArrowKind = true;
@@ -79,10 +90,16 @@ const language = StreamLanguage.define<State>({
     }
     if (state.inArrowKind) {
       state.inArrowKind = false;
-      if (stream.match(/^[A-Za-z_]\w*(?:[.:][A-Za-z_]\w*)*/)) return 'typeName';
+      if (stream.match(/^[A-Za-z_]\w*(?:[.:][A-Za-z_]\w*)*/)) {
+        return 'typeName';
+      }
     }
-    if (stream.match(/^(?:\]->|-->|->>|<->|->)/)) return 'operator';
-    if (stream.match(/^[{}]/)) return 'bracket';
+    if (stream.match(/^(?:\]->|-->|->>|<->|->)/)) {
+      return 'operator';
+    }
+    if (stream.match(/^[{}]/)) {
+      return 'bracket';
+    }
     if (stream.match('=')) {
       state.expectKind = true;
       return 'operator';
@@ -92,16 +109,21 @@ const language = StreamLanguage.define<State>({
       if (state.expectKind) {
         state.expectKind = false;
         // In `name = a.b -> c` the word after `=` is an endpoint, not a kind.
-        if (stream.match(/^(?:\.[A-Za-z_]\w*)*\s*(?:-->|<->|->|<?-\[)/, false))
+        if (stream.match(/^(?:\.[A-Za-z_]\w*)*\s*(?:-->|<->|->|<?-\[)/, false)) {
           return 'variableName';
+        }
         // A library's kind, `alias:kind`, is one name (`alias.kind` too, the old spelling that
         // the core reports).
         stream.match(/^[.:][A-Za-z_]\w*/);
         return 'typeName';
       }
       // A library's name, `alias:name`: a kind, a shape, a theme or a notation.
-      if (stream.match(/^:[A-Za-z_]\w*/)) return 'typeName';
-      if (stream.match(/^\s*=(?!=)/, false)) return 'definition';
+      if (stream.match(/^:[A-Za-z_]\w*/)) {
+        return 'typeName';
+      }
+      if (stream.match(/^\s*=(?!=)/, false)) {
+        return 'definition';
+      }
       return KEYWORDS.has(word[0]) ? 'keyword' : 'variableName';
     }
     stream.next();
@@ -140,12 +162,14 @@ export function diadraw(
 ): LanguageSupport {
   const lint = linter(
     (view) =>
-      diagnostics(view.state.doc.toString()).map((d): LintDiagnostic => ({
-        from: Math.min(d.from, view.state.doc.length),
-        to: Math.min(Math.max(d.to, d.from), view.state.doc.length),
-        severity: d.severity,
-        message: d.message,
-      })),
+      diagnostics(view.state.doc.toString()).map(
+        (d): LintDiagnostic => ({
+          from: Math.min(d.from, view.state.doc.length),
+          to: Math.min(Math.max(d.to, d.from), view.state.doc.length),
+          severity: d.severity,
+          message: d.message,
+        }),
+      ),
     { delay: 200 },
   );
   return new LanguageSupport(language, [lint, folding(folds)]);

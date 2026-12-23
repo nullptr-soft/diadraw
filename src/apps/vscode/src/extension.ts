@@ -51,8 +51,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     vscode.commands.registerCommand('diadraw.openPreview', async () => {
       const editor = vscode.window.activeTextEditor;
-      if (editor?.document.languageId === 'diadraw')
+      if (editor?.document.languageId === 'diadraw') {
         Preview.show(editor.document, context, await diadraw());
+      }
     }),
     vscode.commands.registerCommand('diadraw.exportSvg', exportSvg),
   );
@@ -64,14 +65,18 @@ export async function deactivate(): Promise<void> {
 
 async function exportSvg(): Promise<void> {
   const doc = vscode.window.activeTextEditor?.document;
-  if (doc?.languageId !== 'diadraw') return;
+  if (doc?.languageId !== 'diadraw') {
+    return;
+  }
   const dd = await diadraw();
   const { views } = renderOnce(dd, doc.getText(), fileOf(doc));
   const view =
     views.length > 1
       ? await vscode.window.showQuickPick([...views], { placeHolder: 'View to export' })
       : views[0];
-  if (view === undefined) return;
+  if (view === undefined) {
+    return;
+  }
   const outcome = renderOnce(dd, doc.getText(), fileOf(doc), view);
   if (outcome.svg === undefined) {
     void vscode.window.showErrorMessage(`DiaDraw: ${outcome.error ?? 'nothing to export'}`);
@@ -81,7 +86,9 @@ async function exportSvg(): Promise<void> {
     defaultUri: doc.uri.with({ path: doc.uri.path.replace(/\.draw$/, `.${view}.svg`) }),
     filters: { SVG: ['svg'] },
   });
-  if (target) await vscode.workspace.fs.writeFile(target, Buffer.from(outcome.svg, 'utf8'));
+  if (target) {
+    await vscode.workspace.fs.writeFile(target, Buffer.from(outcome.svg, 'utf8'));
+  }
 }
 
 /**
@@ -91,6 +98,7 @@ async function exportSvg(): Promise<void> {
  */
 class Preview {
   static readonly #open = new Map<string, Preview>();
+
   #view: string | undefined;
   #timer: NodeJS.Timeout | undefined;
 
@@ -120,7 +128,9 @@ class Preview {
     session.on('change', () => preview.render());
     session.on('libraries', () => preview.render());
     const changes = vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.document.uri.toString() === key) preview.schedule();
+      if (e.document.uri.toString() === key) {
+        preview.schedule();
+      }
     });
     panel.webview.onDidReceiveMessage((m: { type: string; view: string }) => {
       if (m.type === 'view') {

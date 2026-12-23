@@ -13,6 +13,8 @@ export const FIRST_RUN_EXAMPLE = 'flow-03';
 export function welcome(source: string): string {
   const lines = source.split('\n');
   let first = 0;
-  while (first < lines.length && lines[first]!.trimStart().startsWith('//')) first++;
+  while (first < lines.length && lines[first]!.trimStart().startsWith('//')) {
+    first++;
+  }
   return WELCOME + lines.slice(first).join('\n');
 }

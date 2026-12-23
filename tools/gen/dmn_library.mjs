@@ -10,12 +10,14 @@
 // once, by `in`: a decision says whether it is one of its service's outputs or `encapsulated`,
 // and the service's inputs are what the requirements into its decisions bring.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import * as prettier from 'prettier';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatCode } from '../lib/format.mjs';
 
 const root = fileURLToPath(new URL('../../assets/builtin/dmn/', import.meta.url));
-for (const dir of ['parts', 'fragments']) rmSync(join(root, dir), { recursive: true, force: true });
+for (const dir of ['parts', 'fragments']) {
+  rmSync(join(root, dir), { recursive: true, force: true });
+}
 mkdirSync(join(root, 'parts'), { recursive: true });
 mkdirSync(join(root, 'fragments'), { recursive: true });
 
@@ -216,11 +218,7 @@ const manifest = {
     },
   },
 };
-// Written as Prettier formats it, so `npm run lint` passes on a freshly generated manifest.
+// Written as Biome formats it, so `npm run check` passes on a freshly generated manifest.
 const manifestPath = join(root, 'diadraw-library.json');
-const prettierOptions = (await prettier.resolveConfig(manifestPath)) ?? {};
-writeFileSync(
-  manifestPath,
-  await prettier.format(JSON.stringify(manifest), { ...prettierOptions, parser: 'json' }),
-);
+writeFileSync(manifestPath, formatCode(manifestPath, JSON.stringify(manifest)));
 console.log(`${Object.keys(kinds).length} kinds, ${Object.keys(parts).length} parts`);

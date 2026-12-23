@@ -142,7 +142,9 @@ export class Confluence {
     const hash = hashOf(rendered.svg);
     const comment = `${COMMENT_PREFIX} from ${rendered.file} (view ${rendered.view}), sha256:${hash}`;
     const existing = await this.attachment(pageId, rendered.fileName);
-    if (existing?.comment.endsWith(`sha256:${hash}`)) return 'unchanged';
+    if (existing?.comment.endsWith(`sha256:${hash}`)) {
+      return 'unchanged';
+    }
     const form = new FormData();
     form.append('file', new Blob([rendered.svg], { type: 'image/svg+xml' }), rendered.fileName);
     form.append('comment', comment);
@@ -172,7 +174,9 @@ export class Confluence {
     };
     const body = page.body.storage.value;
     const missing = fileNames.filter((name) => !body.includes(`ri:filename="${escapeXml(name)}"`));
-    if (!missing.length) return [];
+    if (!missing.length) {
+      return [];
+    }
     const images = missing
       .map(
         (name) => `<p><ac:image><ri:attachment ri:filename="${escapeXml(name)}" /></ac:image></p>`,

@@ -31,9 +31,13 @@ export function parseMeta(meta: string | null | undefined): BlockMeta {
   let render = false;
   let source = false;
   for (const word of (meta ?? '').trim().split(/\s+/)) {
-    if (word.startsWith('view=')) view = word.slice('view='.length).replace(/^(["'])(.*)\1$/, '$2');
-    else if (word === 'render') render = true;
-    else if (word === 'source' || word === 'norender') source = true;
+    if (word.startsWith('view=')) {
+      view = word.slice('view='.length).replace(/^(["'])(.*)\1$/, '$2');
+    } else if (word === 'render') {
+      render = true;
+    } else if (word === 'source' || word === 'norender') {
+      source = true;
+    }
   }
   return { view, render, source };
 }
@@ -53,7 +57,7 @@ export function renderBlock(
   text: string,
   options: BlockOptions & { readonly idPrefix?: string } = {},
 ): BlockResult {
-  let parsed;
+  let parsed: ReturnType<DiaDraw['parse']>;
   try {
     parsed = dd.parse(text);
   } catch (error) {
@@ -79,7 +83,7 @@ export function renderBlock(
       diagnostics,
     };
   }
-  let svg;
+  let svg: string;
   try {
     svg = dd.renderSvg(model, view);
   } catch (error) {

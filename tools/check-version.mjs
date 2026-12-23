@@ -58,7 +58,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       stale++;
       continue;
     }
-    if (match[1] === version) continue;
+    if (match[1] === version) {
+      continue;
+    }
     if (write) {
       const at = match.index + match[0].lastIndexOf(match[1]);
       writeFileSync(

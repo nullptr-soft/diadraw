@@ -10,12 +10,14 @@
 // and case file items that trigger them are lines to them (`-[cmmn:onpart]->`, with the
 // standard `event`).
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import * as prettier from 'prettier';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatCode } from '../lib/format.mjs';
 
 const root = fileURLToPath(new URL('../../assets/builtin/cmmn/', import.meta.url));
-for (const dir of ['parts', 'fragments']) rmSync(join(root, dir), { recursive: true, force: true });
+for (const dir of ['parts', 'fragments']) {
+  rmSync(join(root, dir), { recursive: true, force: true });
+}
 mkdirSync(join(root, 'parts'), { recursive: true });
 mkdirSync(join(root, 'fragments'), { recursive: true });
 
@@ -53,7 +55,9 @@ const ICONS = {
   // A decision task: a table with a header row, as BPMN's business rule task.
   decision: `<rect x="6" y="7" width="16" height="12" fill="${PAPER}" stroke="${INK}" stroke-width="1.1"/><rect x="6" y="7" width="16" height="3.2" fill="${INK}"/><path d="M6 14.5 H22 M10.5 10.2 V19" stroke="${INK}" stroke-width="1"/>`,
 };
-for (const [id, body] of Object.entries(ICONS)) part(`icon_${id}`, 100, 80, body);
+for (const [id, body] of Object.entries(ICONS)) {
+  part(`icon_${id}`, 100, 80, body);
+}
 
 // Decorators along the bottom edge, centred on the origin and placed by the drawing's row.
 const decorator = (id, w, h, body) => part(id, w, h, body);
@@ -65,9 +69,13 @@ const DECORATORS = {
   // Repeats: a hash.
   repetition: `<path d="M-2 -5.5 L-3 5.5 M2.5 -5.5 L1.5 5.5 M-5 -2 H5 M-5.5 2 H4.5" stroke="${INK}" stroke-width="1.2" stroke-linecap="round"/>`,
 };
-for (const [id, body] of Object.entries(DECORATORS)) decorator(id, 100, 80, body);
+for (const [id, body] of Object.entries(DECORATORS)) {
+  decorator(id, 100, 80, body);
+}
 // A milestone is never started by hand, so it has no manual decorator.
-for (const id of ['required', 'repetition']) decorator(`${id}_milestone`, 100, 40, DECORATORS[id]);
+for (const id of ['required', 'repetition']) {
+  decorator(`${id}_milestone`, 100, 40, DECORATORS[id]);
+}
 
 // ------------------------------------------------------------------ other plan items
 
@@ -459,11 +467,7 @@ const manifest = {
     },
   },
 };
-// Written as Prettier formats it, so `npm run lint` passes on a freshly generated manifest.
+// Written as Biome formats it, so `npm run check` passes on a freshly generated manifest.
 const manifestPath = join(root, 'diadraw-library.json');
-const prettierOptions = (await prettier.resolveConfig(manifestPath)) ?? {};
-writeFileSync(
-  manifestPath,
-  await prettier.format(JSON.stringify(manifest), { ...prettierOptions, parser: 'json' }),
-);
+writeFileSync(manifestPath, formatCode(manifestPath, JSON.stringify(manifest)));
 console.log(`${Object.keys(kinds).length} kinds, ${Object.keys(parts).length} parts`);

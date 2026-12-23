@@ -23,7 +23,9 @@ const typeOf = (attrs) => /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1] ?? '
 export function inlineScriptHashes(html) {
   const hashes = new Set();
   for (const [, attrs, body] of html.matchAll(SCRIPT)) {
-    if (/\bsrc\s*=/i.test(attrs) || !RUNS.test(typeOf(attrs))) continue;
+    if (/\bsrc\s*=/i.test(attrs) || !RUNS.test(typeOf(attrs))) {
+      continue;
+    }
     hashes.add(`'sha256-${createHash('sha256').update(body, 'utf8').digest('base64')}'`);
   }
   return [...hashes];
@@ -47,7 +49,9 @@ export function contentSecurityPolicy(scriptHashes) {
 /** `html` with the policy as the first element of its <head>, before any script. */
 export function withPolicy(html) {
   const head = /<head\b[^>]*>/i.exec(html);
-  if (!head) return html;
+  if (!head) {
+    return html;
+  }
   const policy = contentSecurityPolicy(inlineScriptHashes(html)).replace(/"/g, '&quot;');
   const at = head.index + head[0].length;
   return `${html.slice(0, at)}<meta http-equiv="Content-Security-Policy" content="${policy}">${html.slice(at)}`;
@@ -56,8 +60,11 @@ export function withPolicy(html) {
 function* htmlFiles(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) yield* htmlFiles(path);
-    else if (entry.name.endsWith('.html')) yield path;
+    if (entry.isDirectory()) {
+      yield* htmlFiles(path);
+    } else if (entry.name.endsWith('.html')) {
+      yield path;
+    }
   }
 }
 

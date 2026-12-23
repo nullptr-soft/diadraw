@@ -23,7 +23,11 @@ export function feedbackUrl(kind: FeedbackKind, source: FeedbackSource): string 
   const params = new URLSearchParams({
     template: kind === 'bug' ? 'bug_report.yml' : 'feedback.yml',
   });
-  for (const [key, value] of Object.entries(source)) if (value) params.set(key, value);
+  for (const [key, value] of Object.entries(source)) {
+    if (value) {
+      params.set(key, value);
+    }
+  }
   return `${FEEDBACK_URL}?${params.toString().replaceAll('+', '%20')}`;
 }
 

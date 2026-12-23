@@ -63,7 +63,9 @@ export class StoragePanel extends LightElement {
 
   set locations(locations: StorageLocation[]) {
     this.shownLocations = locations;
-    if (!locations.some((l) => l.id === this.current)) this.current = locations[0]?.id ?? 'browser';
+    if (!locations.some((l) => l.id === this.current)) {
+      this.current = locations[0]?.id ?? 'browser';
+    }
   }
 
   get locations(): StorageLocation[] {
@@ -83,11 +85,17 @@ export class StoragePanel extends LightElement {
     await this.updateComplete;
     const input = this.#name.value!;
     input.value = suggestedName;
-    if (location && this.shownLocations.some((l) => l.id === location)) this.current = location;
+    if (location && this.shownLocations.some((l) => l.id === location)) {
+      this.current = location;
+    }
     const dialog = this.#dialog.value!;
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+      dialog.showModal();
+    }
     await this.refresh();
-    if (message) this.error = message;
+    if (message) {
+      this.error = message;
+    }
     await this.updateComplete;
     if (!input.closest('form')!.hidden) {
       input.focus();
@@ -114,20 +122,28 @@ export class StoragePanel extends LightElement {
     this.#loading = false;
     // The account's state is read in render: show it as it is now.
     this.requestUpdate();
-    if (!location || (account && !account.signedIn)) return;
+    if (!location || (account && !account.signedIn)) {
+      return;
+    }
     this.#loading = true;
     let items: StoredFile[];
     try {
       items = await location.list();
     } catch (error) {
-      if (generation !== this.#generation) return;
+      if (generation !== this.#generation) {
+        return;
+      }
       this.#loading = false;
       this.error = errorMessage(error);
       // A sign-in that ran out shows the Sign in button again.
-      if (account && !account.signedIn) void this.refresh();
+      if (account && !account.signedIn) {
+        void this.refresh();
+      }
       return;
     }
-    if (generation !== this.#generation) return;
+    if (generation !== this.#generation) {
+      return;
+    }
     this.#loading = false;
     this.items = items;
   }
@@ -258,11 +274,15 @@ export class StoragePanel extends LightElement {
   }
 
   #tabKey(e: KeyboardEvent): void {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') {
+      return;
+    }
     const ids = this.shownLocations.map((l) => l.id);
     const step = e.key === 'ArrowRight' ? 1 : -1;
     const next = ids[(ids.indexOf(this.current) + step + ids.length) % ids.length];
-    if (!next) return;
+    if (!next) {
+      return;
+    }
     void this.select(next);
     void this.updateComplete.then(() =>
       this.querySelector<HTMLElement>(`[data-location="${next}"]`)?.focus(),
@@ -273,7 +293,9 @@ export class StoragePanel extends LightElement {
     e.preventDefault();
     const name = this.#name.value!.value.trim();
     const location = this.#location;
-    if (!name || !location) return;
+    if (!name || !location) {
+      return;
+    }
     // Ask the location, not the list on screen, which may be older than another tab's save.
     let files: StoredFile[];
     try {
@@ -285,7 +307,9 @@ export class StoragePanel extends LightElement {
     const editing = this.editing?.location === location.id ? this.editing.id : undefined;
     const existing = sameName(files, name);
     // Saving the diagram being edited under its own name is just a save.
-    if (existing && existing.id !== editing && !this.#confirmReplace(location, existing)) return;
+    if (existing && existing.id !== editing && !this.#confirmReplace(location, existing)) {
+      return;
+    }
     this.#emit('dd-storage-save', {
       location: location.id,
       name,
@@ -307,7 +331,9 @@ export class StoragePanel extends LightElement {
 
   async #signIn(): Promise<void> {
     const account = this.#location?.cloud?.account;
-    if (!account) return;
+    if (!account) {
+      return;
+    }
     try {
       await account.signIn();
     } catch (error) {
@@ -319,7 +345,9 @@ export class StoragePanel extends LightElement {
   }
 
   async #remove(location: StorageLocation, id: string, name: string): Promise<void> {
-    if (!confirm(`Delete “${name}”? ${location.removeHint}`)) return;
+    if (!confirm(`Delete “${name}”? ${location.removeHint}`)) {
+      return;
+    }
     try {
       await location.remove(id);
       this.#emit('dd-storage-removed', { location: location.id, id });
@@ -331,7 +359,9 @@ export class StoragePanel extends LightElement {
 
   /** The rename field takes the focus with its text selected, once it is shown. */
   protected override updated(changed: PropertyValues<this>): void {
-    if (!changed.has('renaming' as keyof StoragePanel) || this.renaming === undefined) return;
+    if (!changed.has('renaming' as keyof StoragePanel) || this.renaming === undefined) {
+      return;
+    }
     const input = this.querySelector<HTMLInputElement>('.library-rename');
     input?.focus();
     input?.select();
@@ -357,7 +387,9 @@ export class StoragePanel extends LightElement {
     name: string,
     typed: string | undefined,
   ): Promise<void> {
-    if (this.renaming !== id) return;
+    if (this.renaming !== id) {
+      return;
+    }
     this.renaming = undefined;
     const next = typed?.trim();
     try {
@@ -372,8 +404,9 @@ export class StoragePanel extends LightElement {
           this.#emit('dd-storage-removed', { location: location.id, id: taken.id });
         }
         const renamed = await location.rename(id, next);
-        if (renamed)
+        if (renamed) {
           this.#emit('dd-storage-renamed', { location: location.id, id, name: renamed.name });
+        }
       }
       await this.refresh();
     } catch (error) {

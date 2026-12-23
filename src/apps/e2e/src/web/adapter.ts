@@ -208,7 +208,9 @@ class InProcessSession implements Session {
         ).diadrawRunScript(s),
       script,
     );
-    if (this.#errors.length) throw new Error(`the page threw: ${this.#errors.join('; ')}`);
+    if (this.#errors.length) {
+      throw new Error(`the page threw: ${this.#errors.join('; ')}`);
+    }
     return log;
   }
 
@@ -256,9 +258,13 @@ class WebSession implements Session {
 
   async #answer(dialog: Dialog): Promise<void> {
     this.#dialogs++;
-    if (dialog.type() !== 'prompt') return dialog.accept();
+    if (dialog.type() !== 'prompt') {
+      return dialog.accept();
+    }
     const answer = this.#answers.shift();
-    if (answer === undefined) return dialog.dismiss();
+    if (answer === undefined) {
+      return dialog.dismiss();
+    }
     return dialog.accept(answer ?? dialog.defaultValue());
   }
 
@@ -271,7 +277,9 @@ class WebSession implements Session {
       w.ddFlashed = '';
       new MutationObserver(() => {
         const text = document.getElementById('status')?.textContent?.trim() ?? '';
-        if (text && text !== shown) w.ddFlashed = text;
+        if (text && text !== shown) {
+          w.ddFlashed = text;
+        }
         shown = text;
       }).observe(document, { subtree: true, childList: true, characterData: true });
     });
@@ -295,9 +303,13 @@ class WebSession implements Session {
    * for 2.5 s and the diagnostics above the canvas, so the session keeps the message (#message).
    */
   async status(): Promise<string> {
-    if (this.#message) return this.#message;
+    if (this.#message) {
+      return this.#message;
+    }
     const diagnostics = this.#page.locator('dd-app p.error[role="alert"]');
-    if ((await diagnostics.count()) === 0) return '';
+    if ((await diagnostics.count()) === 0) {
+      return '';
+    }
     return ((await diagnostics.first().textContent()) ?? '').replace(/\s+/g, ' ').trim();
   }
 
@@ -326,9 +338,14 @@ class WebSession implements Session {
     const flashed = await this.#page.evaluate(
       () => (window as unknown as { ddFlashed: string }).ddFlashed,
     );
-    if (flashed) this.#message = flashed;
-    else if ((await this.text()) !== before) this.#message = '';
-    if (this.#errors.length) throw new Error(`the page threw: ${this.#errors.join('; ')}`);
+    if (flashed) {
+      this.#message = flashed;
+    } else if ((await this.text()) !== before) {
+      this.#message = '';
+    }
+    if (this.#errors.length) {
+      throw new Error(`the page threw: ${this.#errors.join('; ')}`);
+    }
     return typeof result === 'boolean' ? { ok: result } : result;
   }
 
@@ -340,7 +357,9 @@ class WebSession implements Session {
           requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 150))),
         ),
     );
-    if (this.#slowMo) await this.#page.waitForTimeout(this.#slowMo);
+    if (this.#slowMo) {
+      await this.#page.waitForTimeout(this.#slowMo);
+    }
   }
 
   async #perform(step: Step): Promise<boolean | StepResult> {
@@ -349,31 +368,45 @@ class WebSession implements Session {
     const number = (i: number) => Number(w[i]);
     switch (commandOf(step)) {
       case 'view': {
-        if (w.length < 2) return false;
+        if (w.length < 2) {
+          return false;
+        }
         // With one view the picker is off: there is nothing to choose.
         const shown = await page.locator(byId('views')).getAttribute('data-value');
         return shown === w[1] || this.#choose(byId('views'), w[1]!);
       }
       case 'select': {
-        if (w.length < 2) return false;
+        if (w.length < 2) {
+          return false;
+        }
         const at = (await this.#center(w[1]!)) ?? (await this.#labelPoint(w[1]!));
-        if (!at) return false;
+        if (!at) {
+          return false;
+        }
         await page.mouse.click(at.x, at.y);
         return true;
       }
       case 'add-select': {
-        if (w.length < 2) return false;
+        if (w.length < 2) {
+          return false;
+        }
         const at = (await this.#center(w[1]!)) ?? (await this.#labelPoint(w[1]!));
-        if (!at) return false;
+        if (!at) {
+          return false;
+        }
         await page.keyboard.down(MOD);
         await page.mouse.click(at.x, at.y);
         await page.keyboard.up(MOD);
         return true;
       }
       case 'resize': {
-        if (w.length < 4 || !(await this.#clickItem(w[1]!))) return false;
+        if (w.length < 4 || !(await this.#clickItem(w[1]!))) {
+          return false;
+        }
         const corner = await this.#handle(byId('corner.2'));
-        if (!corner) return false;
+        if (!corner) {
+          return false;
+        }
         const scale = await this.#scale();
         await this.#drag(corner, {
           x: corner.x + number(2) * scale,
@@ -382,16 +415,24 @@ class WebSession implements Session {
         return true;
       }
       case 'fit': {
-        if (w.length < 2 || !(await this.#clickItem(w[1]!))) return false;
+        if (w.length < 2 || !(await this.#clickItem(w[1]!))) {
+          return false;
+        }
         const corner = await this.#handle(byId('corner.0'));
-        if (!corner) return false;
+        if (!corner) {
+          return false;
+        }
         await page.mouse.dblclick(corner.x, corner.y);
         return true;
       }
       case 'drag': {
-        if (w.length < 4) return false;
+        if (w.length < 4) {
+          return false;
+        }
         const from = await this.#center(w[1]!);
-        if (!from) return false;
+        if (!from) {
+          return false;
+        }
         const scale = await this.#scale();
         // A fifth word (`option`) holds Alt, which places the element by its neighbours.
         await this.#drag(
@@ -402,33 +443,49 @@ class WebSession implements Session {
         return true;
       }
       case 'connect': {
-        if (w.length < 3 || !(await this.#clickItem(w[1]!))) return false;
+        if (w.length < 3 || !(await this.#clickItem(w[1]!))) {
+          return false;
+        }
         const handle = await this.#handle(byId('connect-handle'));
         const to = await this.#center(w[2]!);
-        if (!handle || !to) return false;
+        if (!handle || !to) {
+          return false;
+        }
         await this.#drag(handle, to);
         return true;
       }
       case 'reconnect': {
-        if (w.length < 4 || (w[2] !== 'source' && w[2] !== 'target')) return false;
+        if (w.length < 4 || (w[2] !== 'source' && w[2] !== 'target')) {
+          return false;
+        }
         const line = await this.#labelPoint(w[1]!);
-        if (!line) return false;
+        if (!line) {
+          return false;
+        }
         await page.mouse.click(line.x, line.y);
         const end = await this.#handle(byId(`${w[2]}-end`));
         const to = await this.#center(w[3]!);
-        if (!end || !to) return false;
+        if (!end || !to) {
+          return false;
+        }
         await this.#drag(end, to);
         return true;
       }
       case 'rename':
       case 'relabel': {
-        if (w.length < 2) return false;
+        if (w.length < 2) {
+          return false;
+        }
         const node = commandOf(step) === 'rename';
         const at = node ? await this.#center(w[1]!) : await this.#labelPoint(w[1]!);
-        if (!at) return false;
+        if (!at) {
+          return false;
+        }
         await page.mouse.dblclick(at.x, at.y);
         const editor = page.locator('dd-canvas .inline-edit');
-        if (!(await this.#appears(editor))) return false;
+        if (!(await this.#appears(editor))) {
+          return false;
+        }
         await page.keyboard.press(`${MOD}+A`);
         await this.#typeOrClear(restOf(step, 2));
         // A name may span lines, so Enter starts a new one and Ctrl/⌘+Enter commits it; a
@@ -437,7 +494,9 @@ class WebSession implements Session {
         return true;
       }
       case 'band': {
-        if (w.length < 5) return false;
+        if (w.length < 5) {
+          return false;
+        }
         const a = await this.#toScreen(number(1), number(2));
         const b = await this.#toScreen(number(3), number(4));
         await this.#drag(a, b, w.length > 5 ? ['Shift'] : []);
@@ -452,7 +511,9 @@ class WebSession implements Session {
         await page.keyboard.press('Delete');
         return true;
       case 'delete':
-        if (w.length < 2 || !(await this.#clickItem(w[1]!))) return false;
+        if (w.length < 2 || !(await this.#clickItem(w[1]!))) {
+          return false;
+        }
         await this.#focusCanvas();
         await page.keyboard.press('Delete');
         return true;
@@ -481,14 +542,20 @@ class WebSession implements Session {
         // The properties panel's swatch of a predefined style.
         return w.length > 1 && this.#changesText(() => this.#click(byId(`look.${w[1]!}`)));
       case 'add-port': {
-        if (w.length < 2 || !(await this.#clickItem(w[1]!))) return false;
+        if (w.length < 2 || !(await this.#clickItem(w[1]!))) {
+          return false;
+        }
         return this.#changesText(() => this.#click(byId('action.add-port')));
       }
       case 'connectors':
       case 'draw-line': {
-        if (w.length < 2) return false;
+        if (w.length < 2) {
+          return false;
+        }
         const at = await this.#labelPoint(w[1]!);
-        if (!at) return false;
+        if (!at) {
+          return false;
+        }
         await page.mouse.click(at.x, at.y);
         // Draw as Connectors asks for the label (suggesting a free one); none draws a line.
         this.#answers.push(
@@ -497,18 +564,24 @@ class WebSession implements Session {
         return this.#changesText(() => this.#click(byId('action.draw-connectors')));
       }
       case 'open-inside':
-        if (w.length < 2 || !(await this.#clickItem(w[1]!))) return false;
+        if (w.length < 2 || !(await this.#clickItem(w[1]!))) {
+          return false;
+        }
         return this.#click(byId('action.open-inside'), true);
       case 'new-view':
       case 'rename-view':
-        if (w.length < 2) return false;
+        if (w.length < 2) {
+          return false;
+        }
         this.#answers.push(w[1]!);
         return this.#choose(
           byId('view-actions'),
           commandOf(step) === 'new-view' ? 'new' : 'rename',
         );
       case 'new-sequence-diagram':
-        if (w.length < 2) return false;
+        if (w.length < 2) {
+          return false;
+        }
         this.#answers.push(w[1]!);
         return this.#choose(byId('view-actions'), 'scenario');
       case 'remove-view':
@@ -517,11 +590,16 @@ class WebSession implements Session {
         return this.#click(byId('action.clear-canvas'), true);
       case 'rename-at':
       case 'rename-selected': {
-        if (w.length < 2) return false;
+        if (w.length < 2) {
+          return false;
+        }
         // Rename Element (F2): in the text on the name at the cursor, on the canvas on the one
         // selected element. It asks for the new name, or says why it cannot.
-        if (commandOf(step) === 'rename-selected') await this.#focusCanvas();
-        else await page.locator(byId('text-pane')).focus();
+        if (commandOf(step) === 'rename-selected') {
+          await this.#focusCanvas();
+        } else {
+          await page.locator(byId('text-pane')).focus();
+        }
         this.#answers.push(restOf(step, 1));
         const before = this.#dialogs;
         await page.keyboard.press('F2');
@@ -537,9 +615,13 @@ class WebSession implements Session {
       case 'wrap':
         return w.length > 1 && this.#choose(byId('wrap-properties'), w[1]!);
       case 'group-statements': {
-        if (w.length < 2 || (w[1] !== 'true' && w[1] !== 'false')) return false;
+        if (w.length < 2 || (w[1] !== 'true' && w[1] !== 'false')) {
+          return false;
+        }
         const box = await this.#reveal(byId('group-statements'));
-        if (!box) return false;
+        if (!box) {
+          return false;
+        }
         await box.setChecked(w[1] === 'true');
         return true;
       }
@@ -556,33 +638,47 @@ class WebSession implements Session {
       }
       case 'click-step': {
         const at = await this.#sequencePoint('step', number(1));
-        if (!at) return false;
+        if (!at) {
+          return false;
+        }
         await page.mouse.click(at.x, at.y);
         return true;
       }
       case 'drag-step': {
         const from = await this.#sequencePoint('step', number(1));
         const gap = await this.#sequencePoint('lifeline', number(2), '');
-        if (!from || !gap) return false;
+        if (!from || !gap) {
+          return false;
+        }
         await this.#drag(from, { x: from.x, y: gap.y });
         return true;
       }
       case 'draw-message': {
-        if (w.length < 4) return false;
+        if (w.length < 4) {
+          return false;
+        }
         const from = await this.#sequencePoint('lifeline', number(3), w[1]!);
         const to = await this.#sequencePoint('lifeline', number(3), w[2]!);
-        if (!from || !to) return false;
+        if (!from || !to) {
+          return false;
+        }
         await this.#drag(from, to);
         return true;
       }
       case 'message-end': {
-        if (w.length < 4 || (w[2] !== 'source' && w[2] !== 'target')) return false;
+        if (w.length < 4 || (w[2] !== 'source' && w[2] !== 'target')) {
+          return false;
+        }
         const message = await this.#sequencePoint('step', number(1));
-        if (!message) return false;
+        if (!message) {
+          return false;
+        }
         await page.mouse.click(message.x, message.y);
         const end = await this.#sequencePoint(w[2], 0);
         const to = await this.#sequencePoint('lifeline', 0, w[3]!);
-        if (!end || !to) return false;
+        if (!end || !to) {
+          return false;
+        }
         await this.#drag(end, { x: to.x, y: end.y });
         return true;
       }
@@ -592,14 +688,20 @@ class WebSession implements Session {
         return w.length > 1 && this.#choose(byId('steps-add'), restOf(step, 1), true);
       case 'select-step': {
         const row = await this.#stepRow(number(1));
-        if (!row) return false;
+        if (!row) {
+          return false;
+        }
         await row.click();
         return true;
       }
       case 'edit-step': {
-        if (w.length < 3) return false;
+        if (w.length < 3) {
+          return false;
+        }
         const row = await this.#stepRow(number(1));
-        if (!row) return false;
+        if (!row) {
+          return false;
+        }
         await row.click();
         await page.keyboard.press(`${MOD}+A`);
         await this.#typeOrClear(restOf(step, 2));
@@ -625,7 +727,9 @@ class WebSession implements Session {
       case 'redo':
         return this.#click(byId('action.redo'), true);
       case 'type': {
-        if (w.length < 2) return false;
+        if (w.length < 2) {
+          return false;
+        }
         // Types a line at the end of the text.
         await page.locator(byId('text-pane')).click();
         await page.keyboard.press(`${MOD}+End`);
@@ -634,12 +738,18 @@ class WebSession implements Session {
         return true;
       }
       case 'caret': {
-        if (w.length < 3) return false;
+        if (w.length < 3) {
+          return false;
+        }
         // Puts the cursor on line w[1], column w[2] (both from 1) with the keyboard.
         await page.locator(byId('text-pane')).click();
         await page.keyboard.press(`${MOD}+Home`);
-        for (let i = 1; i < number(1); i++) await page.keyboard.press('ArrowDown');
-        for (let i = 1; i < number(2); i++) await page.keyboard.press('ArrowRight');
+        for (let i = 1; i < number(1); i++) {
+          await page.keyboard.press('ArrowDown');
+        }
+        for (let i = 1; i < number(2); i++) {
+          await page.keyboard.press('ArrowRight');
+        }
         return true;
       }
       default:
@@ -662,7 +772,9 @@ class WebSession implements Session {
   /** The middle of a visible control or handle, if it shows. */
   async #handle(selector: string): Promise<Point | undefined> {
     const handle = this.#page.locator(selector).first();
-    if (!(await this.#appears(handle))) return undefined;
+    if (!(await this.#appears(handle))) {
+      return undefined;
+    }
     const box = await handle.boundingBox();
     return box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : undefined;
   }
@@ -673,8 +785,12 @@ class WebSession implements Session {
    */
   async #reveal(selector: string): Promise<Locator | undefined> {
     const control = this.#page.locator(selector).first();
-    if ((await control.count()) === 0) return undefined;
-    if (await control.isVisible()) return control;
+    if ((await control.count()) === 0) {
+      return undefined;
+    }
+    if (await control.isVisible()) {
+      return control;
+    }
     // A field in a folded section of the properties: open the section, as a person would.
     const folded = await control.evaluate((e) => {
       let opened = false;
@@ -688,13 +804,17 @@ class WebSession implements Session {
       }
       return opened;
     });
-    if (folded && (await control.isVisible())) return control;
+    if (folded && (await control.isVisible())) {
+      return control;
+    }
     const menu = await control.evaluate((e) =>
       e.closest('[data-menu-for]')?.getAttribute('data-menu-for'),
     );
     if (menu) {
       const opener = await this.#reveal(`[data-menu="${menu}"]`);
-      if (opener && (await opener.isEnabled())) await opener.click();
+      if (opener && (await opener.isEnabled())) {
+        await opener.click();
+      }
     }
     return (await control.isVisible()) ? control : undefined;
   }
@@ -702,8 +822,9 @@ class WebSession implements Session {
   /** Closes a menu left open by a command that did not run. */
   async #closeMenus(): Promise<void> {
     // Escape closes the innermost menu: once per open menu, a submenu and the menu it is in.
-    for (let i = 0; i < 4 && (await this.#page.locator('.menu.open').count()); i++)
+    for (let i = 0; i < 4 && (await this.#page.locator('.menu.open').count()); i++) {
       await this.#page.keyboard.press('Escape');
+    }
   }
 
   /**
@@ -713,7 +834,9 @@ class WebSession implements Session {
    */
   async #click(selector: string, idle = false): Promise<boolean> {
     const control = await this.#reveal(selector);
-    if (!control) return false;
+    if (!control) {
+      return false;
+    }
     if (!(await control.isEnabled())) {
       await this.#closeMenus();
       return idle;
@@ -728,8 +851,12 @@ class WebSession implements Session {
    */
   async #choose(selector: string, choice: string, byLabel = false, idle = false): Promise<boolean> {
     const select = await this.#reveal(selector);
-    if (!select) return false;
-    if (!(await select.isEnabled())) return idle;
+    if (!select) {
+      return false;
+    }
+    if (!(await select.isEnabled())) {
+      return idle;
+    }
     // A picker that is a button opens a menu of choices: the items with its `data-choice` action.
     if ((await select.evaluate((e) => e.tagName)) !== 'SELECT') {
       const menu = await select.getAttribute('data-menu');
@@ -743,9 +870,15 @@ class WebSession implements Session {
         })),
       );
       const at = all.findIndex((o) => (byLabel ? o.label === choice : o.value === choice));
-      if (at < 0) return false;
-      if (all[at]!.disabled) return idle;
-      if ((await select.getAttribute('aria-expanded')) !== 'true') await select.click();
+      if (at < 0) {
+        return false;
+      }
+      if (all[at]!.disabled) {
+        return idle;
+      }
+      if ((await select.getAttribute('aria-expanded')) !== 'true') {
+        await select.click();
+      }
       await items.nth(at).click();
       return true;
     }
@@ -757,8 +890,12 @@ class WebSession implements Session {
       })),
     );
     const option = options.find((o) => (byLabel ? o.label === choice : o.value === choice));
-    if (!option) return false;
-    if (option.disabled) return idle;
+    if (!option) {
+      return false;
+    }
+    if (option.disabled) {
+      return idle;
+    }
     await select.selectOption(option.value);
     return true;
   }
@@ -769,7 +906,9 @@ class WebSession implements Session {
    */
   async #center(id: string): Promise<Point | undefined> {
     const item = this.#page.locator(`dd-canvas ${byId(`item.${id}`)}.dd-node`).first();
-    if ((await item.count()) === 0) return undefined;
+    if ((await item.count()) === 0) {
+      return undefined;
+    }
     await item.scrollIntoViewIfNeeded();
     // A container's middle may be under one of its children: a person clicks the point nearest
     // the middle where the element itself shows.
@@ -779,11 +918,15 @@ class WebSession implements Session {
       const root = g.getRootNode() as ShadowRoot;
       const own = (x: number, y: number) => root.elementFromPoint(x, y)?.closest('.dd-node') === g;
       const candidates: { x: number; y: number; d: number }[] = [];
-      for (let x = box.left + 2; x < box.right - 1; x += 4)
-        for (let y = box.top + 2; y < box.bottom - 1; y += 4)
+      for (let x = box.left + 2; x < box.right - 1; x += 4) {
+        for (let y = box.top + 2; y < box.bottom - 1; y += 4) {
           candidates.push({ x, y, d: Math.hypot(x - middle.x, y - middle.y) });
+        }
+      }
       candidates.sort((a, b) => a.d - b.d);
-      if (own(middle.x, middle.y)) return middle;
+      if (own(middle.x, middle.y)) {
+        return middle;
+      }
       const found = candidates.find((c) => own(c.x, c.y));
       return found ? { x: found.x, y: found.y } : middle;
     });
@@ -792,7 +935,9 @@ class WebSession implements Session {
   /** Where a line's label sits, or its middle when it has none. */
   async #labelPoint(id: string): Promise<Point | undefined> {
     const item = this.#page.locator(`dd-canvas ${byId(`item.${id}`)}.dd-edge`).first();
-    if ((await item.count()) === 0) return undefined;
+    if ((await item.count()) === 0) {
+      return undefined;
+    }
     await item.scrollIntoViewIfNeeded();
     return item.evaluate((g) => {
       const label = g.querySelector('rect');
@@ -802,7 +947,9 @@ class WebSession implements Session {
       }
       const path = g.querySelector('path') as SVGPathElement | null;
       const ctm = path?.getScreenCTM();
-      if (!path || !ctm) return undefined;
+      if (!path || !ctm) {
+        return undefined;
+      }
       const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(ctm);
       return { x: p.x, y: p.y };
     });
@@ -823,13 +970,20 @@ class WebSession implements Session {
       .evaluate(
         (canvas, [what, n, element]) => {
           type At = { x: number; y: number } | undefined;
+
           const c = canvas as unknown as {
             stepPoint(line: number): At;
+
             lifelinePoint(element: string, gap: number): At;
+
             messageEnd(end: string): At;
           };
-          if (what === 'step') return c.stepPoint(n as number) ?? null;
-          if (what === 'lifeline') return c.lifelinePoint(element as string, n as number) ?? null;
+          if (what === 'step') {
+            return c.stepPoint(n as number) ?? null;
+          }
+          if (what === 'lifeline') {
+            return c.lifelinePoint(element as string, n as number) ?? null;
+          }
           return c.messageEnd(what as string) ?? null;
         },
         [what, n, element] as const,
@@ -840,7 +994,9 @@ class WebSession implements Session {
   /** Selects an element by clicking it. */
   async #clickItem(id: string): Promise<boolean> {
     const at = await this.#center(id);
-    if (!at) return false;
+    if (!at) {
+      return false;
+    }
     await this.#page.mouse.click(at.x, at.y);
     return true;
   }
@@ -886,19 +1042,27 @@ class WebSession implements Session {
   /** Presses at `from`, moves to `to` in five steps and lets go, holding `keys` throughout. */
   async #drag(from: Point, to: Point, keys: string[] = []): Promise<void> {
     const { mouse, keyboard } = this.#page;
-    for (const key of keys) await keyboard.down(key);
+    for (const key of keys) {
+      await keyboard.down(key);
+    }
     await mouse.move(from.x, from.y);
     await mouse.down();
-    for (let i = 1; i <= 5; i++)
+    for (let i = 1; i <= 5; i++) {
       await mouse.move(from.x + ((to.x - from.x) * i) / 5, from.y + ((to.y - from.y) * i) / 5);
+    }
     await mouse.up();
-    for (const key of keys.reverse()) await keyboard.up(key);
+    for (const key of keys.reverse()) {
+      await keyboard.up(key);
+    }
   }
 
   /** Types `text` into the focused field, over what is selected there; nothing deletes it. */
   async #typeOrClear(text: string): Promise<void> {
-    if (text) await this.#page.keyboard.type(text);
-    else await this.#page.keyboard.press('Delete');
+    if (text) {
+      await this.#page.keyboard.type(text);
+    } else {
+      await this.#page.keyboard.press('Delete');
+    }
   }
 
   /** Gives the canvas the keyboard, as a click on it would. */
@@ -916,18 +1080,27 @@ class WebSession implements Session {
   /** Runs `act`; whether it ran and changed the text. */
   async #changesText(act: () => Promise<boolean>): Promise<boolean> {
     const before = await this.text();
-    if (!(await act())) return false;
+    if (!(await act())) {
+      return false;
+    }
     await this.#settle();
     return (await this.text()) !== before;
   }
 
   /** Shows the grid with that step (choosing a size shows it), or hides it for 0. */
   async #grid(step: number): Promise<boolean> {
-    if (step > 0) return this.#choose(byId('grid-size'), String(step));
+    if (step > 0) {
+      return this.#choose(byId('grid-size'), String(step));
+    }
     const toggle = await this.#reveal(byId('action.grid'));
-    if (!toggle) return false;
-    if ((await toggle.getAttribute('aria-checked')) === 'true') await toggle.click();
-    else await this.#closeMenus();
+    if (!toggle) {
+      return false;
+    }
+    if ((await toggle.getAttribute('aria-checked')) === 'true') {
+      await toggle.click();
+    } else {
+      await this.#closeMenus();
+    }
     return true;
   }
 
@@ -946,7 +1119,9 @@ class WebSession implements Session {
     const choice = page.locator(byId(`add.${kind}`));
     for (const name of tried) {
       const gallery = await this.#reveal(`[data-gallery="${name}"]`);
-      if (!gallery) continue;
+      if (!gallery) {
+        continue;
+      }
       await gallery.click();
       if (await this.#appears(choice, 500)) {
         await choice.first().click();
@@ -967,18 +1142,24 @@ class WebSession implements Session {
   async #field(name: string): Promise<Locator | undefined> {
     for (const panel of ['element', 'relationship', 'style']) {
       const field = this.#page.locator(byId(`${panel}.${name}`)).first();
-      if ((await field.count()) && (await field.isVisible())) return field;
+      if ((await field.count()) && (await field.isVisible())) {
+        return field;
+      }
     }
     // A field in a folded section of a panel that shows: open the section.
     for (const panel of ['element', 'relationship', 'style']) {
       const selector = byId(`${panel}.${name}`);
       const field = this.#page.locator(selector).first();
-      if (!(await field.count())) continue;
+      if (!(await field.count())) {
+        continue;
+      }
       const shown = await field.evaluate((e) => {
         const section = e.closest('details');
         return !!section && section.checkVisibility();
       });
-      if (shown) return this.#reveal(selector);
+      if (shown) {
+        return this.#reveal(selector);
+      }
     }
     return undefined;
   }
@@ -1000,16 +1181,22 @@ class WebSession implements Session {
       return commit && this.#choose(`dd-inspector [data-fact="${name.slice(5)}"]`, value);
     }
     const field = await this.#field(name);
-    if (!field) return false;
+    if (!field) {
+      return false;
+    }
     const tag = await field.evaluate((e) => e.tagName.toLowerCase());
     if (tag === 'input' || tag === 'textarea') {
       await field.click();
       await page.keyboard.press(`${MOD}+A`);
       await this.#typeOrClear(value);
-      if (commit) await page.keyboard.press(tag === 'input' ? 'Enter' : 'Tab');
+      if (commit) {
+        await page.keyboard.press(tag === 'input' ? 'Enter' : 'Tab');
+      }
       return true;
     }
-    if (!commit) return false;
+    if (!commit) {
+      return false;
+    }
     switch (tag) {
       case 'select':
         return this.#chooseIn(field, value);
@@ -1034,7 +1221,9 @@ class WebSession implements Session {
       [...(s as HTMLSelectElement).options].map((o) => ({ value: o.value, label: o.label })),
     );
     const option = options.find((o) => o.value === value) ?? options.find((o) => o.label === value);
-    if (!option) return false;
+    if (!option) {
+      return false;
+    }
     await select.selectOption(option.value);
     return true;
   }
@@ -1092,10 +1281,16 @@ class WebSession implements Session {
     for (const [key, v] of wanted) {
       const count = await rows().count();
       let at = -1;
-      for (let i = 0; i < count; i++) if ((await keyOf(i)) === key) at = i;
+      for (let i = 0; i < count; i++) {
+        if ((await keyOf(i)) === key) {
+          at = i;
+        }
+      }
       if (at >= 0) {
         const cell = rows().nth(at).locator('.dd-prop-value');
-        if ((await cell.inputValue()) === v) continue;
+        if ((await cell.inputValue()) === v) {
+          continue;
+        }
         await cell.click();
         await page.keyboard.press(`${MOD}+A`);
         await this.#typeOrClear(v!);
@@ -1103,11 +1298,15 @@ class WebSession implements Session {
         await field.locator('.dd-add').click();
         await page.keyboard.type(key!);
         await page.keyboard.press('Tab');
-        if (v) await page.keyboard.type(v);
+        if (v) {
+          await page.keyboard.type(v);
+        }
       }
       typed = true;
     }
-    if (typed) await page.keyboard.press('Enter');
+    if (typed) {
+      await page.keyboard.press('Enter');
+    }
     return true;
   }
 
@@ -1118,7 +1317,9 @@ class WebSession implements Session {
       await clear.click();
       await this.#settle();
     }
-    if (!value) return true;
+    if (!value) {
+      return true;
+    }
     await editor.locator('.dd-other').click();
     await this.#page.keyboard.press(`${MOD}+A`);
     await this.#page.keyboard.type(value);
@@ -1137,10 +1338,14 @@ class WebSession implements Session {
       return true;
     }
     const control = editor.locator(`[data-key="${key}"]`).first();
-    if ((await control.count()) === 0 || !(await control.isVisible())) return false;
+    if ((await control.count()) === 0 || !(await control.isVisible())) {
+      return false;
+    }
     const tag = await control.evaluate((e) => e.tagName.toLowerCase());
     const type = await control.getAttribute('type');
-    if (tag === 'dd-color') return this.#setColor(control, value);
+    if (tag === 'dd-color') {
+      return this.#setColor(control, value);
+    }
     if (tag === 'select') {
       if (!value) {
         const first = await control.evaluate(
@@ -1153,7 +1358,9 @@ class WebSession implements Session {
     }
     if (tag === 'input' && type === 'checkbox') {
       const want = value === '1';
-      if ((await control.isChecked()) !== want) await control.click();
+      if ((await control.isChecked()) !== want) {
+        await control.click();
+      }
       return true;
     }
     if (tag === 'input') {
@@ -1186,7 +1393,9 @@ class WebSession implements Session {
   async #setColor(control: Locator, value: string): Promise<boolean> {
     if (!value) {
       const clear = control.locator('.dd-clear');
-      if (await clear.isVisible()) await clear.click();
+      if (await clear.isVisible()) {
+        await clear.click();
+      }
       return true;
     }
     await control.locator('.dd-well').click();
@@ -1218,8 +1427,9 @@ class WebSession implements Session {
       await this.#settle();
       if (keys) {
         const block = field.locator('.dd-block').last();
-        if ((await block.locator('dd-style-editor').count()) === 0)
+        if ((await block.locator('dd-style-editor').count()) === 0) {
           await block.locator('.dd-toggle').click();
+        }
         await this.#setStyle(block.locator('dd-style-editor'), keys);
         await this.#settle();
       }
@@ -1247,7 +1457,9 @@ class WebSession implements Session {
       const tag = await control.evaluate((e) => e.tagName.toLowerCase());
       if (tag === 'dd-color') {
         const has = await control.evaluate((e) => (e as unknown as { value: string }).value);
-        if (has !== want) await this.#setColor(control, want);
+        if (has !== want) {
+          await this.#setColor(control, want);
+        }
       } else if ((await control.inputValue()) !== want) {
         await control.click();
         await page.keyboard.press(`${MOD}+A`);
@@ -1329,11 +1541,15 @@ class WebSession implements Session {
       return [...root.querySelectorAll('.cm-foldGutter .cm-gutterElement span[title]')].flatMap(
         (marker) => {
           // CodeMirror keeps a hidden marker to size the gutter.
-          if (!marker.checkVisibility({ visibilityProperty: true })) return [];
+          if (!marker.checkVisibility({ visibilityProperty: true })) {
+            return [];
+          }
           const box = marker.getBoundingClientRect();
           const middle = box.y + box.height / 2;
           const row = numbers.find((n) => middle >= n.box.top && middle < n.box.bottom);
-          if (!row) return [];
+          if (!row) {
+            return [];
+          }
           return [
             {
               line: row.line,
@@ -1349,7 +1565,9 @@ class WebSession implements Session {
 
   async #fold(line: number): Promise<boolean> {
     const marker = (await this.#folds()).find((m) => m.line === line);
-    if (!marker) return false;
+    if (!marker) {
+      return false;
+    }
     await this.#page.mouse.click(marker.x, marker.y);
     return true;
   }
@@ -1357,9 +1575,13 @@ class WebSession implements Session {
   /** The steps panel's row `n` (from 1). */
   async #stepRow(n: number): Promise<Locator | undefined> {
     const panel = await this.#reveal(byId('steps'));
-    if (!panel) return undefined;
+    if (!panel) {
+      return undefined;
+    }
     const rows = panel.locator('[role="treeitem"] input');
-    if (!(n >= 1 && n <= (await rows.count()))) return undefined;
+    if (!(n >= 1 && n <= (await rows.count()))) {
+      return undefined;
+    }
     return rows.nth(n - 1);
   }
 

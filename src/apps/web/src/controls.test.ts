@@ -9,10 +9,14 @@ async function make<T extends HTMLElement & { value: string; updateComplete: Pro
   attributes: Record<string, string> = {},
 ): Promise<{ el: T; changes: string[] }> {
   const el = document.createElement(tag) as T;
-  for (const [k, v] of Object.entries(attributes)) el.setAttribute(k, v);
+  for (const [k, v] of Object.entries(attributes)) {
+    el.setAttribute(k, v);
+  }
   const changes: string[] = [];
   el.addEventListener('change', (e) => {
-    if (e.target === el) changes.push(el.value);
+    if (e.target === el) {
+      changes.push(el.value);
+    }
   });
   document.body.append(el);
   el.value = value;
@@ -24,7 +28,9 @@ async function make<T extends HTMLElement & { value: string; updateComplete: Pro
 function type(input: HTMLInputElement, text: string, leave = true): void {
   input.value = text;
   input.dispatchEvent(new Event('input', { bubbles: true }));
-  if (leave) input.dispatchEvent(new Event('change', { bubbles: true }));
+  if (leave) {
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
 }
 
 const key = (target: Element, k: string) =>
@@ -33,8 +39,9 @@ const key = (target: Element, k: string) =>
 afterEach(() => document.body.replaceChildren());
 
 // happy-dom has no popovers: closing one does nothing here.
-for (const name of ['showPopover', 'hidePopover', 'togglePopover'] as const)
+for (const name of ['showPopover', 'hidePopover', 'togglePopover'] as const) {
   (HTMLElement.prototype as unknown as Record<string, () => void>)[name] ??= () => {};
+}
 
 describe('<dd-color>', () => {
   it('shows the colour, and clears it to the default', async () => {
@@ -69,7 +76,9 @@ describe('<dd-color>', () => {
     await el.updateComplete;
     expect(hex.value).toBe('#00ff00');
     const square = el.querySelector<HTMLElement>('.dd-sv')!;
-    for (let k = 0; k < 50; k++) key(square, 'ArrowDown');
+    for (let k = 0; k < 50; k++) {
+      key(square, 'ArrowDown');
+    }
     await el.updateComplete;
     expect(square.getAttribute('aria-valuetext')).toBe('Saturation 100%, brightness 50%');
     expect(changes).toEqual([]);

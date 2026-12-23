@@ -149,7 +149,6 @@ export class DiaDrawApp extends LightElement {
   declare private history: { readonly undo: boolean; readonly redo: boolean };
   /** Presentation mode: the canvas alone, full screen, fitted to it. */
   declare private presenting: boolean;
-
   dd: DiaDraw | undefined;
   #session: Session | undefined;
   /** The Id problem the inspector last asked about, for the model, element and Id it was for. */
@@ -205,7 +204,9 @@ export class DiaDrawApp extends LightElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (this.#text) return;
+    if (this.#text) {
+      return;
+    }
     this.classList.add('app');
     // The panes are wired to at once: render the shell now rather than on the next microtask.
     this.performUpdate();
@@ -248,7 +249,9 @@ export class DiaDrawApp extends LightElement {
     this.#text.folds = (text) => dd.foldRanges(text);
     this.#text.completion = () => {
       const session = this.#session;
-      if (!session) return undefined;
+      if (!session) {
+        return undefined;
+      }
       return {
         typed: (inserted, caret) => session.completionTyped(inserted, caret),
         invoke: (caret) => session.completionInvoke(caret),
@@ -265,12 +268,18 @@ export class DiaDrawApp extends LightElement {
     await this.#files.openStorage();
     // A share link wins; otherwise pick up where the last visit left off.
     const draft = shared === undefined ? await this.#files.readDraft() : undefined;
-    if (shared !== undefined) this.#load(shared);
-    else if (draft) await this.#files.restore(draft);
-    else this.#load(FALLBACK);
+    if (shared !== undefined) {
+      this.#load(shared);
+    } else if (draft) {
+      await this.#files.restore(draft);
+    } else {
+      this.#load(FALLBACK);
+    }
     window.addEventListener('hashchange', async () => {
       const text = await decodeSource(location.hash.slice(1));
-      if (text !== undefined) this.#load(text);
+      if (text !== undefined) {
+        this.#load(text);
+      }
     });
   }
 
@@ -304,19 +313,28 @@ export class DiaDrawApp extends LightElement {
       'zoom-fit': () => this.#canvas.zoomToFit(),
       import: (value) => {
         // With a value, imports at once, keeping or dropping the draw.io properties.
-        if (value === 'keep' || value === 'drop') void this.#import(value);
-        else this.querySelector<ImportDialog>('dd-import')!.show();
+        if (value === 'keep' || value === 'drop') {
+          void this.#import(value);
+        } else {
+          this.querySelector<ImportDialog>('dd-import')!.show();
+        }
       },
       // Choosing a format saves the diagram in it.
       export: (value) => {
-        if (value === 'svg' || value === 'png') void this.#export(value);
-        else if (value === 'drawio' || value === 'bpmn') this.#exportPages(value);
+        if (value === 'svg' || value === 'png') {
+          void this.#export(value);
+        } else if (value === 'drawio' || value === 'bpmn') {
+          this.#exportPages(value);
+        }
       },
       example: (value) => this.#openExample(value),
       view: (value) => this.#showView(value),
       'view-action': (value) => {
-        if (value === 'new' || value === 'rename' || value === 'remove') this.#viewAction(value);
-        else if (value === 'scenario') this.#newScenario();
+        if (value === 'new' || value === 'rename' || value === 'remove') {
+          this.#viewAction(value);
+        } else if (value === 'scenario') {
+          this.#newScenario();
+        }
       },
       'grid-size': (value) => this.#pickGridSize(value),
       present: () => this.#present(!this.presenting),
@@ -340,7 +358,9 @@ export class DiaDrawApp extends LightElement {
       help: () => this.querySelector<HelpDialog>('dd-help')!.show(),
       'help-page': (value) => {
         const url = helpPageUrl(value);
-        if (url) window.open(url, '_blank', 'noopener');
+        if (url) {
+          window.open(url, '_blank', 'noopener');
+        }
       },
     };
     this.addEventListener('dd-insert', (e) =>
@@ -350,23 +370,29 @@ export class DiaDrawApp extends LightElement {
       this.#addElement((e as CustomEvent<AddDetail>).detail.kind);
     });
     // Every command the table (commands.ts) gives the web app needs its action here.
-    for (const id of commandsWithout('web', (id) => id in actions))
+    for (const id of commandsWithout('web', (id) => id in actions)) {
       reportError(new Error(`The menus' command ${id} has no action`));
+    }
     wireMenus(this);
     // The menu bar's, the toolbar's, the zoom control's and the presentation bar's commands; the
     // panels' own buttons have none of these names.
-    for (const bar of this.querySelectorAll('header, .toolbar, .canvas-stage'))
+    for (const bar of this.querySelectorAll('header, .toolbar, .canvas-stage')) {
       bar.addEventListener('click', (e) => {
         const button = (e.target as Element).closest<HTMLButtonElement>('[data-action]');
         const action = button?.dataset.action;
-        if (action && !button.disabled) void actions[action]?.(button.dataset.value ?? '');
+        if (action && !button.disabled) {
+          void actions[action]?.(button.dataset.value ?? '');
+        }
       });
+    }
     this.#setGrid(readGrid());
     this.#setGuides(readGuides());
 
     this.#text.addEventListener('dd-check-notation', (e) => {
       this.#session?.setCheckNotation((e as CustomEvent<{ on: boolean }>).detail.on);
-      if (this.#session) this.#adopt(this.#session.state());
+      if (this.#session) {
+        this.#adopt(this.#session.state());
+      }
       this.#text.relint();
     });
 
@@ -382,7 +408,9 @@ export class DiaDrawApp extends LightElement {
     canvas.labelOf = (id) => this.#model?.relationships[id]?.label ?? '';
     canvas.guideIndex = (boxes) => this.dd?.createGuideIndex(boxes);
     canvas.previewDrop = (id, box, freeform) => {
-      if (!this.#session || this.#viewId === undefined) return undefined;
+      if (!this.#session || this.#viewId === undefined) {
+        return undefined;
+      }
       try {
         return this.#session.dropHint(this.#viewId, id, box, freeform);
       } catch {
@@ -409,7 +437,9 @@ export class DiaDrawApp extends LightElement {
     this.#inspector.checkElement = (element, typed) => {
       const model = this.#model;
       const before = model?.elements[element.id];
-      if (!this.#session || !model || !before) return {};
+      if (!this.#session || !model || !before) {
+        return {};
+      }
       const problems: Record<string, string> = {};
       const own = localId(before);
       const id = typed.id.trim();
@@ -427,13 +457,16 @@ export class DiaDrawApp extends LightElement {
             };
             this.#idCheck = check;
           }
-          if (check.problem !== undefined) problems.id = check.problem;
+          if (check.problem !== undefined) {
+            problems.id = check.problem;
+          }
         }
       } catch (error) {
         // An element the core cannot read back is refused on commit, with the reason. (A
         // compartment's name the language refuses is one of the problems, as in the native apps.)
-        if (error instanceof Error && element.compartments?.length)
+        if (error instanceof Error && element.compartments?.length) {
           problems.compartments = error.message;
+        }
       }
       // As #updateElement: shared styles count only when that field was edited.
       if (typed.sharedStyles !== sharedStyles(model, before)) {
@@ -467,14 +500,18 @@ export class DiaDrawApp extends LightElement {
       const was = this.#model?.elements[element.id];
       const id = this.#renameElement(element.id, rename);
       const now = id === undefined ? undefined : this.#model?.elements[id];
-      if (!was || !now) return;
+      if (!was || !now) {
+        return;
+      }
       // A name left as it was shown follows the id when the text writes none.
       const name = element.name === was.name ? now.name : element.name;
       this.#updateElement({ ...element, id: now.id, name }, typed);
     });
     this.#stylePanel.addEventListener('dd-rename-view', (e) => {
       const { to } = (e as CustomEvent<{ to: string }>).detail;
-      if (to.trim() && to.trim() !== this.#viewId) this.#viewAction('rename', to);
+      if (to.trim() && to.trim() !== this.#viewId) {
+        this.#viewAction('rename', to);
+      }
     });
     this.addEventListener('dd-import-choose', (e) => {
       const { drawioProperties } = (e as CustomEvent<{ drawioProperties: 'keep' | 'drop' }>).detail;
@@ -482,11 +519,15 @@ export class DiaDrawApp extends LightElement {
     });
     this.#stylePanel.addEventListener('dd-document-update', (e) => {
       const model = this.#model;
-      if (!model) return;
+      if (!model) {
+        return;
+      }
       const { fields } = (e as CustomEvent<{ fields: DocumentFields }>).detail;
       try {
         const op = documentOperation(model, this.#viewId, fields);
-        if (op) this.#apply(op);
+        if (op) {
+          this.#apply(op);
+        }
       } catch (error) {
         this.#flash((error as Error).message);
       }
@@ -494,7 +535,9 @@ export class DiaDrawApp extends LightElement {
     // A predefined style's swatch: the selection gets its tag, or loses it when it has it.
     this.#inspector.addEventListener('dd-style-tag', (e) => {
       const { tag } = (e as CustomEvent<{ tag: string }>).detail;
-      if (this.#viewId === undefined) return;
+      if (this.#viewId === undefined) {
+        return;
+      }
       const viewId = this.#viewId;
       const selection = this.#canvas.selection;
       this.#change(() => this.#session!.setStyleTag(viewId, selection, tag));
@@ -514,8 +557,9 @@ export class DiaDrawApp extends LightElement {
         if (
           JSON.stringify(relationship.style ?? {}) !==
           JSON.stringify(withOwnLook(model, before).style ?? {})
-        )
+        ) {
           look = wantedLook(undefined, relationship.style);
+        }
         // A line with no name, and none typed, gets the name a route would give it (from its
         // label, else its ends). A name typed is checked as typed.
         if (look && Object.keys(look).length > 0 && !name?.trim()) {
@@ -532,7 +576,9 @@ export class DiaDrawApp extends LightElement {
       const clearing = look !== undefined && Object.keys(look).length === 0;
       if (clearing && model) {
         const own = ownStyleOperation(model, relationship.id, {});
-        if (own) this.#apply(own);
+        if (own) {
+          this.#apply(own);
+        }
       }
       let id: string | undefined;
       this.#change(() => {
@@ -542,7 +588,9 @@ export class DiaDrawApp extends LightElement {
       if (look && !clearing && id !== undefined && now?.relationships[id]) {
         try {
           const own = ownStyleOperation(now, id, look);
-          if (own) this.#apply(own);
+          if (own) {
+            this.#apply(own);
+          }
         } catch (error) {
           this.#flash((error as Error).message);
         }
@@ -570,7 +618,9 @@ export class DiaDrawApp extends LightElement {
           )?.id;
         });
         // The element stays selected under its new id (`edge.web` for `shop.web` moved into `edge`).
-        if (after !== undefined) this.#canvas.selection = { elements: [after], relationships: [] };
+        if (after !== undefined) {
+          this.#canvas.selection = { elements: [after], relationships: [] };
+        }
         this.#inspect();
       },
     );
@@ -581,7 +631,9 @@ export class DiaDrawApp extends LightElement {
         joined = true;
       });
       // The interface it joined stays, selected.
-      if (joined) this.#canvas.selection = { elements: [onto], relationships: [] };
+      if (joined) {
+        this.#canvas.selection = { elements: [onto], relationships: [] };
+      }
       this.#inspect();
     });
     on<{ ids: string[]; offset: Point }>('dd-move', ({ ids, offset }) =>
@@ -611,7 +663,9 @@ export class DiaDrawApp extends LightElement {
           after = this.#session!.reconnect(id, end, element)?.id;
         });
         // The line stays selected under its new id (a derived id follows its endpoints).
-        if (after !== undefined) this.#canvas.selection = { elements: [], relationships: [after] };
+        if (after !== undefined) {
+          this.#canvas.selection = { elements: [], relationships: [after] };
+        }
         this.#inspect();
       },
     );
@@ -656,10 +710,14 @@ export class DiaDrawApp extends LightElement {
     });
     on<{ gesture: StepGesture }>('dd-step', ({ gesture }) => {
       const scenario = this.#scenario();
-      if (!this.#session || scenario === undefined) return;
+      if (!this.#session || scenario === undefined) {
+        return;
+      }
       this.#change(() => {
         const result = this.#session!.editStepsOnCanvas(scenario, gesture);
-        if (result.update === undefined) return;
+        if (result.update === undefined) {
+          return;
+        }
         this.#steps.selected = result.row;
         this.#canvas.selectedStep = result.row;
       });
@@ -680,8 +738,9 @@ export class DiaDrawApp extends LightElement {
             : e.key === 'ArrowLeft' || e.key === 'PageUp'
               ? -1
               : 0;
-        if (e.key === 'Escape') this.#present(false);
-        else if (step && !(e.target as Element).closest?.('input, textarea')) {
+        if (e.key === 'Escape') {
+          this.#present(false);
+        } else if (step && !(e.target as Element).closest?.('input, textarea')) {
           e.preventDefault();
           this.#stepView(step);
         }
@@ -700,7 +759,9 @@ export class DiaDrawApp extends LightElement {
         this.#palette.open();
         return;
       }
-      if (!(e.metaKey || e.ctrlKey)) return;
+      if (!(e.metaKey || e.ctrlKey)) {
+        return;
+      }
       if (e.altKey && e.code === 'KeyP' && !e.getModifierState('AltGraph')) {
         // ⌥⌘P / Ctrl+Alt+P starts or ends presentation mode.
         e.preventDefault();
@@ -778,14 +839,17 @@ export class DiaDrawApp extends LightElement {
    */
   #clearCanvas(): void {
     const action = clearAction(this.#text.text, this.#files.file?.saved);
-    if (action === 'nothing') return;
+    if (action === 'nothing') {
+      return;
+    }
     if (
       action === 'ask' &&
       !confirm(
         'Clear the canvas? Everything in this diagram is removed, including changes that are not saved. Undo brings it back.',
       )
-    )
+    ) {
       return;
+    }
     this.#canvas.selection = { elements: [], relationships: [] };
     this.#text.replace(EMPTY_DIAGRAM, 'input.clear');
     this.#inspect();
@@ -795,7 +859,9 @@ export class DiaDrawApp extends LightElement {
   #sync(text: string): void {
     // After a canvas change the session is already at this text; after typing it is not, and
     // setting it reports the change.
-    if (this.#session && text !== this.#synced) this.#session.setSource(text);
+    if (this.#session && text !== this.#synced) {
+      this.#session.setSource(text);
+    }
   }
 
   /** The session changed: take its state, and bring the editor along when a gesture made it. */
@@ -813,7 +879,9 @@ export class DiaDrawApp extends LightElement {
     }
     this.#adopt(change.state);
     const before = this.#text.text;
-    if (!update || update.source === before) return;
+    if (!update || update.source === before) {
+      return;
+    }
     // The editor follows the session as one transaction (it then reports the text we have).
     // A minimal change lights up the lines it wrote (a whole reformatted file would light up all).
     this.#text.applyEdits(
@@ -821,7 +889,9 @@ export class DiaDrawApp extends LightElement {
       undefined,
       update.minimal && update.edits.length > 0,
     );
-    if (!update.minimal) this.#flash('Reformatted the file to apply that change');
+    if (!update.minimal) {
+      this.#flash('Reformatted the file to apply that change');
+    }
   }
 
   #adopt(state: SessionState): void {
@@ -842,8 +912,9 @@ export class DiaDrawApp extends LightElement {
     if (
       elements.length !== this.selection.elements ||
       relationships.length !== this.selection.relationships
-    )
+    ) {
       this.selection = { elements: elements.length, relationships: relationships.length };
+    }
     const model = this.#model;
     const [line] = relationships;
     const relationship =
@@ -869,7 +940,7 @@ export class DiaDrawApp extends LightElement {
       this.#inspector.body =
         element !== undefined &&
         ((this.#session?.takesBodyFill(element.id) ?? false) ||
-          inspected?.style?.['bodyFill'] !== undefined);
+          inspected?.style?.bodyFill !== undefined);
       this.#inspector.element = inspected;
     }
     const selected = elements.length + relationships.length;
@@ -917,7 +988,9 @@ export class DiaDrawApp extends LightElement {
   /** A steps panel edit, as one undo step: the error to show, or undefined when it applied. */
   #editSteps(edit: StepEdit, row: number | undefined, text: string): string | undefined {
     const scenario = this.#scenario();
-    if (!this.#session || scenario === undefined) return 'This view draws no scenario';
+    if (!this.#session || scenario === undefined) {
+      return 'This view draws no scenario';
+    }
     try {
       const result = this.#session.editSteps(scenario, edit, row, text);
       this.#steps.selected = result.row;
@@ -952,7 +1025,9 @@ export class DiaDrawApp extends LightElement {
   #updateElement(typedElement: ModelElement, typedStyles: string): void {
     const model = this.#model;
     const before = model?.elements[typedElement.id];
-    if (!model || !before) return;
+    if (!model || !before) {
+      return;
+    }
     // Outside a draw.io import the Shape and Style fields are the element's own style block,
     // written after the rest, and only when one of them was edited.
     let element = typedElement;
@@ -962,8 +1037,9 @@ export class DiaDrawApp extends LightElement {
       if (
         element.shape !== shown.shape ||
         JSON.stringify(element.style ?? {}) !== JSON.stringify(shown.style ?? {})
-      )
+      ) {
         look = wantedLook(element.shape, element.style);
+      }
       const { shape: _shape, style: _style, ...rest } = element;
       element = {
         ...rest,
@@ -978,17 +1054,22 @@ export class DiaDrawApp extends LightElement {
         element = this.#session.markElementFacts(element);
       } catch (error) {
         // An element the core cannot read back: apply refuses it below, with the reason.
-        if (!(error instanceof DiaDrawError)) throw error;
+        if (!(error instanceof DiaDrawError)) {
+          throw error;
+        }
       }
     }
     const operations: Operation[] = [];
-    if (JSON.stringify(element) !== JSON.stringify(before))
+    if (JSON.stringify(element) !== JSON.stringify(before)) {
       operations.push({ type: 'updateElement', element });
+    }
     // Shared styles only when that field was edited, so a kind or tag change alone never touches them.
     if (typedStyles !== sharedStyles(model, before)) {
       try {
         const op = sharedStylesOperation(model, element, typedStyles);
-        if (op) operations.push(op);
+        if (op) {
+          operations.push(op);
+        }
       } catch (error) {
         this.#flash((error as Error).message);
         return;
@@ -999,19 +1080,26 @@ export class DiaDrawApp extends LightElement {
     try {
       // The element's own edit leaves the blocks as they are, so its block's index holds; after
       // a Shared styles edit it is computed against the blocks that edit left, below.
-      if (look && !sharedEdited) own = ownStyleOperation(model, element.id, look);
+      if (look && !sharedEdited) {
+        own = ownStyleOperation(model, element.id, look);
+      }
     } catch (error) {
       this.#flash((error as Error).message);
       return;
     }
-    if (own) operations.push(own);
-    if (operations.length > 0)
+    if (own) {
+      operations.push(own);
+    }
+    if (operations.length > 0) {
       this.#apply(operations.length === 1 ? operations[0]! : { type: 'batch', operations });
+    }
     const now = this.#model;
-    if (look && sharedEdited && now && now.elements[element.id]) {
+    if (look && sharedEdited && now?.elements[element.id]) {
       try {
         const after = ownStyleOperation(now, element.id, look);
-        if (after) this.#apply(after);
+        if (after) {
+          this.#apply(after);
+        }
       } catch (error) {
         this.#flash((error as Error).message);
       }
@@ -1021,7 +1109,9 @@ export class DiaDrawApp extends LightElement {
   /** Runs a session change; the editor follows through the session's `change` event. */
   /** Sizes elements (by default the selected ones) to fit their content in the current view. */
   #fit(ids: readonly string[] = this.#canvas.selection.elements): void {
-    if (!this.#session || this.#viewId === undefined || ids.length === 0) return;
+    if (!this.#session || this.#viewId === undefined || ids.length === 0) {
+      return;
+    }
     this.#change(() => this.#session!.fit(this.#viewId!, [...ids]));
   }
 
@@ -1048,7 +1138,9 @@ export class DiaDrawApp extends LightElement {
       "Label of the line's connectors, such as A (empty draws it as a line again):",
       session.connectorLabel(view, line) ?? session.freeConnectorLabel(view),
     );
-    if (label === null) return;
+    if (label === null) {
+      return;
+    }
     this.#change(() =>
       label.trim() === ''
         ? session.drawAsLine(view, line)
@@ -1060,8 +1152,11 @@ export class DiaDrawApp extends LightElement {
     try {
       run();
     } catch (error) {
-      if (error instanceof DiaDrawError) this.#flash(error.message);
-      else throw error;
+      if (error instanceof DiaDrawError) {
+        this.#flash(error.message);
+      } else {
+        throw error;
+      }
     }
   }
 
@@ -1082,7 +1177,9 @@ export class DiaDrawApp extends LightElement {
     this.#change(() => {
       created = this.#session!.create(kind, parent === undefined ? {} : { parent }).id;
     });
-    if (created) this.#canvas.selection = { elements: [created], relationships: [] };
+    if (created) {
+      this.#canvas.selection = { elements: [created], relationships: [] };
+    }
     this.#inspect();
   }
 
@@ -1098,7 +1195,9 @@ export class DiaDrawApp extends LightElement {
     this.#change(() => {
       created = this.#session!.create('port', { parent: owner }).id;
     });
-    if (created) this.#canvas.selection = { elements: [created], relationships: [] };
+    if (created) {
+      this.#canvas.selection = { elements: [created], relationships: [] };
+    }
     this.#inspect();
   }
 
@@ -1117,7 +1216,9 @@ export class DiaDrawApp extends LightElement {
     this.#change(() => {
       created = this.#session!.addInterface(owner, provided).id;
     });
-    if (created) this.#canvas.selection = { elements: [created], relationships: [] };
+    if (created) {
+      this.#canvas.selection = { elements: [created], relationships: [] };
+    }
     this.#inspect();
   }
 
@@ -1146,7 +1247,9 @@ export class DiaDrawApp extends LightElement {
   #addLibraryKind(value: string): void {
     const [name = '', id = ''] = value.split(':');
     const info = this.#addLibraries.get(name);
-    if (!info || !this.#session) return;
+    if (!info || !this.#session) {
+      return;
+    }
     let alias = this.#model?.libraries?.find((u) => u.name === name)?.alias;
     if (!alias) {
       const free = this.#session.newLibraryAlias(name);
@@ -1154,14 +1257,17 @@ export class DiaDrawApp extends LightElement {
         type: 'useLibrary',
         use: { name, range: `^${info.version.split('.')[0]}`, alias: free },
       });
-      if (!this.#model?.libraries?.some((u) => u.alias === free)) return; // refused
+      if (!this.#model?.libraries?.some((u) => u.alias === free)) {
+        return; // refused
+      }
       alias = free;
       // Two steps here (the WASM session has no create operation to batch with the use line):
       // the use goes away again when the element is refused.
       const before = Object.keys(this.#model?.elements ?? {}).length;
       this.#addElement(`${alias}:${id}`);
-      if (Object.keys(this.#model?.elements ?? {}).length === before)
+      if (Object.keys(this.#model?.elements ?? {}).length === before) {
         this.#apply({ type: 'unuseLibrary', alias: free });
+      }
       return;
     }
     this.#addElement(`${alias}:${id}`);
@@ -1175,19 +1281,24 @@ export class DiaDrawApp extends LightElement {
     const session = this.#session;
     const { elements } = this.#canvas.selection;
     const element = elements.length === 1 ? elements[0] : undefined;
-    if (!session) return;
+    if (!session) {
+      return;
+    }
     if (element === undefined) {
       this.#flash('Select one element to open what it holds');
       return;
     }
     const { view, exists } = insideView(this.#model, element);
     let opened = exists;
-    if (!exists)
+    if (!exists) {
       this.#change(() => {
         session.addView(view, element);
         opened = true;
       });
-    if (opened) this.#viewId = view;
+    }
+    if (opened) {
+      this.#viewId = view;
+    }
     this.#render();
   }
 
@@ -1228,33 +1339,45 @@ export class DiaDrawApp extends LightElement {
       `Rename ${id} to (letters, digits and _):`,
       id.slice(id.lastIndexOf('.') + 1),
     );
-    if (to !== null) this.#renameElement(id, to);
+    if (to !== null) {
+      this.#renameElement(id, to);
+    }
   }
 
   /** New, Rename or Remove View: asks for a name where one is needed, then edits the text. */
   #viewAction(action: 'new' | 'rename' | 'remove', given?: string): void {
     const session = this.#session;
     const current = this.#viewId;
-    if (!session || current === undefined) return;
+    if (!session || current === undefined) {
+      return;
+    }
     let name: string | null = given ?? null;
     if (action !== 'remove' && name === null) {
       name = prompt(
         action === 'new' ? 'New view name (letters, digits and _):' : 'Rename the view to:',
         action === 'new' ? session.freshViewId() : current,
       );
-      if (name === null) return;
+      if (name === null) {
+        return;
+      }
     }
     let applied = false;
     this.#change(() => {
       const scope = this.#model?.views[current]?.scope;
-      if (action === 'new') session.addView(name!, scope);
-      else if (action === 'rename') session.renameView(current, name!);
-      else session.removeView(current);
+      if (action === 'new') {
+        session.addView(name!, scope);
+      } else if (action === 'rename') {
+        session.renameView(current, name!);
+      } else {
+        session.removeView(current);
+      }
       applied = true;
     });
     // Show the new or renamed view (the core trims the name); after a removal #render moves to
     // the first view left.
-    if (applied && name !== null) this.#viewId = name.trim();
+    if (applied && name !== null) {
+      this.#viewId = name.trim();
+    }
     this.#render();
   }
 
@@ -1264,24 +1387,34 @@ export class DiaDrawApp extends LightElement {
    */
   #newScenario(given?: string): void {
     const session = this.#session;
-    if (!session) return;
+    if (!session) {
+      return;
+    }
     const name =
       given ?? prompt('Scenario name (letters, digits and _):', session.freshScenarioId());
-    if (name === null) return;
+    if (name === null) {
+      return;
+    }
     let applied = false;
     this.#change(() => {
       session.addScenario(name, this.#viewId);
       applied = true;
     });
-    if (applied) this.#viewId = name.trim();
+    if (applied) {
+      this.#viewId = name.trim();
+    }
     this.#render();
   }
 
   /** The source map of the current text, parsed once per text. */
   #sourceMap(): SourceMap | undefined {
-    if (!this.dd) return undefined;
+    if (!this.dd) {
+      return undefined;
+    }
     const text = this.#text.text;
-    if (this.#mapped?.text !== text) this.#mapped = { text, map: this.dd.parse(text).sourceMap };
+    if (this.#mapped?.text !== text) {
+      this.#mapped = { text, map: this.dd.parse(text).sourceMap };
+    }
     return this.#mapped.map;
   }
 
@@ -1295,7 +1428,9 @@ export class DiaDrawApp extends LightElement {
     view?: string | undefined;
   } {
     const map = this.#sourceMap();
-    if (!map) return {};
+    if (!map) {
+      return {};
+    }
     const holds = (s: { from: number; to: number }) => s.from <= offset && offset <= s.to;
     const innermost = <T extends { decl: { from: number; to: number } }>(
       entries: [string, T][],
@@ -1304,9 +1439,13 @@ export class DiaDrawApp extends LightElement {
         .filter(([, e]) => holds(e.decl))
         .sort(([, a], [, b]) => a.decl.to - a.decl.from - (b.decl.to - b.decl.from))[0]?.[0];
     const line = innermost(Object.entries(map.relationships));
-    if (line !== undefined) return { line };
+    if (line !== undefined) {
+      return { line };
+    }
     const element = innermost(Object.entries(map.elements));
-    if (element !== undefined) return { element };
+    if (element !== undefined) {
+      return { element };
+    }
     return { view: innermost(Object.entries(map.views)) };
   }
 
@@ -1317,18 +1456,31 @@ export class DiaDrawApp extends LightElement {
   #elementNamedAt(offset: number): string | undefined {
     const map = this.#sourceMap();
     const model = this.#model;
-    if (!map || !model) return undefined;
-    for (const [id, e] of Object.entries(map.elements))
-      if (e.name.from <= offset && offset <= e.name.to) return id;
+    if (!map || !model) {
+      return undefined;
+    }
+    for (const [id, e] of Object.entries(map.elements)) {
+      if (e.name.from <= offset && offset <= e.name.to) {
+        return id;
+      }
+    }
     const text = this.#text.text;
     const word = /[\w.-]/;
     let from = offset;
     let to = offset;
-    while (from > 0 && word.test(text[from - 1]!)) from--;
-    while (to < text.length && word.test(text[to]!)) to++;
+    while (from > 0 && word.test(text[from - 1]!)) {
+      from--;
+    }
+    while (to < text.length && word.test(text[to]!)) {
+      to++;
+    }
     const name = text.slice(from, to).replace(/^\.+|\.+$/g, '');
-    if (!name) return undefined;
-    if (model.elements[name]) return name;
+    if (!name) {
+      return undefined;
+    }
+    if (model.elements[name]) {
+      return name;
+    }
     const ends = Object.keys(model.elements).filter((id) => id.endsWith(`.${name}`));
     return ends.length === 1 ? ends[0] : undefined;
   }
@@ -1339,7 +1491,9 @@ export class DiaDrawApp extends LightElement {
    */
   #reveal(selection: Selection): void {
     const map = this.#sourceMap();
-    if (!map) return;
+    if (!map) {
+      return;
+    }
     const decorations =
       this.#viewId === undefined ? undefined : map.views[this.#viewId]?.decorations;
     this.#text.link([
@@ -1373,10 +1527,14 @@ export class DiaDrawApp extends LightElement {
     // Only a group: its head (`group "Backend"`), up to its body's brace.
     const only = selection.groups?.length === 1 && !selection.elements.length;
     const group = only ? map.groups[selection.groups![0]!] : undefined;
-    if (!group) return;
+    if (!group) {
+      return;
+    }
     const text = this.#text.text;
     let to = group.body.from;
-    while (to > group.decl.from && /[ \t]/.test(text[to - 1]!)) to--;
+    while (to > group.decl.from && /[ \t]/.test(text[to - 1]!)) {
+      to--;
+    }
     this.#text.select(group.decl.from, to);
   }
 
@@ -1388,8 +1546,11 @@ export class DiaDrawApp extends LightElement {
     const { line, element, view } = this.#declaredAt(offset);
     const id = line ?? element;
     if (id === undefined) {
-      if (view !== undefined && this.#views.includes(view)) this.#showView(view);
-      else this.#flash('Nothing on the canvas is declared there');
+      if (view !== undefined && this.#views.includes(view)) {
+        this.#showView(view);
+      } else {
+        this.#flash('Nothing on the canvas is declared there');
+      }
       return;
     }
     const drawn = this.#rendered;
@@ -1409,11 +1570,17 @@ export class DiaDrawApp extends LightElement {
 
   #render(): void {
     const session = this.#session;
-    if (!session) return;
+    if (!session) {
+      return;
+    }
     const views = this.#views;
-    if (this.#viewId === undefined || !views.includes(this.#viewId)) this.#viewId = views[0];
+    if (this.#viewId === undefined || !views.includes(this.#viewId)) {
+      this.#viewId = views[0];
+    }
     // With one view, the picker has nothing to choose between and Remove is off: a document keeps one.
-    if (views !== this.views) this.views = views;
+    if (views !== this.views) {
+      this.views = views;
+    }
     // The picker shows the view drawn once its options are there (`updated`).
     this.requestUpdate();
     let layoutError: string | undefined;
@@ -1465,7 +1632,9 @@ export class DiaDrawApp extends LightElement {
   /** What the last import could not carry over, until dismissed. */
   #reportTemplate() {
     const r = this.report;
-    if (!r || (r.dropped.length === 0 && r.notes.length === 0)) return nothing;
+    if (!r || (r.dropped.length === 0 && r.notes.length === 0)) {
+      return nothing;
+    }
     return html`<details class="report">
       <summary>
         Imported ${r.file}: ${r.dropped.length} item${r.dropped.length === 1 ? '' : 's'} not carried
@@ -1489,17 +1658,17 @@ export class DiaDrawApp extends LightElement {
     const one = this.selection.elements === 1 && this.selection.relationships === 0;
     const line = this.selection.relationships === 1 && this.selection.elements === 0;
     return html`${menuBar({
-        version: this.version,
-        fileLabel: this.fileLabel,
-        fileTitle: this.fileTitle,
-        status: this.status,
-        selection: this.selection,
-        grid: this.grid,
-        guides: this.guides,
-        zoom: this.zoom,
-        panes: this.panes,
-        views: this.views.length,
-      })}
+      version: this.version,
+      fileLabel: this.fileLabel,
+      fileTitle: this.fileTitle,
+      status: this.status,
+      selection: this.selection,
+      grid: this.grid,
+      guides: this.guides,
+      zoom: this.zoom,
+      panes: this.panes,
+      views: this.views.length,
+    })}
       <section class="panes">
         <dd-text></dd-text>
         <div
@@ -1680,7 +1849,9 @@ export class DiaDrawApp extends LightElement {
 
   /** Shows another view, fitted to the canvas. */
   #showView(id: string): void {
-    if (id === this.#viewId) return;
+    if (id === this.#viewId) {
+      return;
+    }
     this.#viewId = id;
     this.#fitPending = true;
     this.#render();
@@ -1689,7 +1860,9 @@ export class DiaDrawApp extends LightElement {
   /** Shows the view `step` places after the current one (before it when negative), wrapping. */
   #stepView(step: number): void {
     const views = this.#views;
-    if (views.length < 2 || !step) return;
+    if (views.length < 2 || !step) {
+      return;
+    }
     const at = Math.max(0, views.indexOf(this.#viewId ?? ''));
     this.#showView(views[(at + step + views.length) % views.length]!);
   }
@@ -1699,7 +1872,9 @@ export class DiaDrawApp extends LightElement {
    * allows it, the drawing fitted to the screen. Leaving full screen (Escape) ends it too.
    */
   #present(on: boolean): void {
-    if (on === this.presenting) return;
+    if (on === this.presenting) {
+      return;
+    }
     this.presenting = on;
     this.classList.toggle('presenting', on);
     const fit = () => this.#canvas.zoomToFit(on ? Infinity : 1);
@@ -1753,7 +1928,9 @@ export class DiaDrawApp extends LightElement {
   /** Imports a file; `drawioProperties` `drop` leaves out the `drawio.*` properties but `drawio.id`. */
   async #import(drawioProperties: 'keep' | 'drop'): Promise<void> {
     const dd = this.dd;
-    if (!dd) return;
+    if (!dd) {
+      return;
+    }
     const opened = await openFile([
       '.mmd',
       '.mermaid',
@@ -1770,7 +1947,9 @@ export class DiaDrawApp extends LightElement {
       '.dmn',
       '.cmmn',
     ]);
-    if (!opened) return;
+    if (!opened) {
+      return;
+    }
     // draw.io's stencils import as icon boxes: the web app does not ship the drawio-* sets.
     const binary = /\.(png|svg|vsdx)$/i.test(opened.name);
     try {
@@ -1785,8 +1964,11 @@ export class DiaDrawApp extends LightElement {
       history.replaceState(null, '', location.pathname);
       this.#load(source);
     } catch (error) {
-      if (error instanceof DiaDrawError) this.#flash(error.message);
-      else throw error;
+      if (error instanceof DiaDrawError) {
+        this.#flash(error.message);
+      } else {
+        throw error;
+      }
     }
   }
 
@@ -1825,7 +2007,9 @@ export class DiaDrawApp extends LightElement {
     this.querySelector<HTMLElement>(`[data-splitter="${pane}"]`)!.hidden = !shown;
     this.panes = { ...this.panes, [pane]: shown };
     // Focus left in a hidden pane would take the keys with it: hand it to the canvas.
-    if (!shown && panel.contains(document.activeElement)) this.#canvas.focus();
+    if (!shown && panel.contains(document.activeElement)) {
+      this.#canvas.focus();
+    }
   }
 
   /** Shows the zoom on the View tab, and which way it can still go. */
@@ -1836,7 +2020,9 @@ export class DiaDrawApp extends LightElement {
   /** Opens an example as a new, untitled document. */
   #openExample(name: string): void {
     const example = examples.find((x) => x.name === name);
-    if (!example) return;
+    if (!example) {
+      return;
+    }
     this.#files.file = undefined;
     this.#viewId = undefined;
     history.replaceState(null, '', location.pathname);
@@ -1853,7 +2039,9 @@ export class DiaDrawApp extends LightElement {
     }
     const dd = this.dd;
     const session = this.#session;
-    if (!dd || !session || this.#viewId === undefined) return;
+    if (!dd || !session || this.#viewId === undefined) {
+      return;
+    }
     let model = this.#model;
     let alias = model?.libraries?.find((u) => u.name === library.name)?.alias;
     if (!alias) {
@@ -1871,7 +2059,9 @@ export class DiaDrawApp extends LightElement {
       const fragment = dd
         .palette(current!)
         .items.find((i) => i.type === 'fragment' && i.alias === alias && i.id === item.id);
-      if (!fragment || !current) return;
+      if (!fragment || !current) {
+        return;
+      }
       const text = dd.expandFragment(current, alias, item.id, values);
       const before = this.#text.text;
       const body = dd.parse(before).sourceMap.model;
@@ -1883,7 +2073,9 @@ export class DiaDrawApp extends LightElement {
       if (body) {
         const at = before.lastIndexOf('}', body.to);
         after = `${before.slice(0, at).replace(/\s*$/, '\n')}${indented}\n${before.slice(at)}`;
-      } else after = `${before.replace(/\s*$/, '\n\n')}model {\n${indented}\n}\n`;
+      } else {
+        after = `${before.replace(/\s*$/, '\n\n')}model {\n${indented}\n}\n`;
+      }
       this.#text.applyEdits([{ from: 0, to: before.length, insert: after }]);
       return;
     }
@@ -1899,7 +2091,9 @@ export class DiaDrawApp extends LightElement {
         ...(scope !== undefined && { parent: scope }),
       }).id;
     });
-    if (created) this.#canvas.selection = { elements: [created], relationships: [] };
+    if (created) {
+      this.#canvas.selection = { elements: [created], relationships: [] };
+    }
     this.#inspect();
   }
 
@@ -1908,7 +2102,9 @@ export class DiaDrawApp extends LightElement {
     const dd = this.dd;
     const session = this.#session;
     const model = this.#model;
-    if (!dd || !session || !model) return;
+    if (!dd || !session || !model) {
+      return;
+    }
     const pages: ExportPage[] = [];
     for (const id of this.#views) {
       try {
@@ -1955,7 +2151,9 @@ export class DiaDrawApp extends LightElement {
   }
 
   async #export(format: 'svg' | 'png'): Promise<void> {
-    if (!this.#session || this.#viewId === undefined) return;
+    if (!this.#session || this.#viewId === undefined) {
+      return;
+    }
     const svg = this.#session.exportSvg(this.#viewId);
     const blob =
       format === 'svg' ? new Blob([svg], { type: 'image/svg+xml' }) : await svgToPng(svg);

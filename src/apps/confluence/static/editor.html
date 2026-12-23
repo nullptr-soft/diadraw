@@ -11,12 +11,12 @@
       <strong class="brand">DiaDraw</strong>
       <label
         >View
-        <select id="view"></select
-      ></label>
+        <select id="view"></select></label
+      >
       <label
         >Theme
-        <select id="theme"></select
-      ></label>
+        <select id="theme"></select></label
+      >
       <button type="button" id="import">Import…</button>
       <span class="spacer"></span>
       <button type="button" id="cancel">Cancel</button>
@@ -41,20 +41,21 @@
         </p>
         <label
           >Format
-          <select id="import-format"></select
-        ></label>
+          <select id="import-format"></select></label
+        >
         <label
           >File
           <input
             type="file"
             id="import-file"
             accept=".mmd,.mermaid,.puml,.plantuml,.pu,.iuml,.dsl,.drawio,.xml,.bpmn,.dmn,.cmmn,.txt"
-        /></label>
+          /></label
+        >
         <textarea id="import-source" spellcheck="false" aria-label="Diagram to import"></textarea>
         <p id="import-notes" class="error" aria-live="polite"></p>
         <menu>
-          <button value="cancel">Cancel</button>
-          <button id="import-apply" class="primary">Import</button>
+          <button type="submit" value="cancel">Cancel</button>
+          <button type="submit" id="import-apply" class="primary">Import</button>
         </menu>
       </form>
     </dialog>

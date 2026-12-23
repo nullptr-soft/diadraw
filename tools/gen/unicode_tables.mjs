@@ -10,7 +10,9 @@ const ranges = (re) => {
   for (let cp = 0; cp <= 0x110000; cp++) {
     const inside =
       cp < 0x110000 && !(cp >= 0xd800 && cp <= 0xdfff) && re.test(String.fromCodePoint(cp));
-    if (inside && start < 0) start = cp;
+    if (inside && start < 0) {
+      start = cp;
+    }
     if (!inside && start >= 0) {
       out.push([start, cp - 1]);
       start = -1;
@@ -22,12 +24,18 @@ const ranges = (re) => {
 const mapping = (f) => {
   const out = [];
   for (let cp = 0; cp < 0x110000; cp++) {
-    if (cp >= 0xd800 && cp <= 0xdfff) continue;
+    if (cp >= 0xd800 && cp <= 0xdfff) {
+      continue;
+    }
     const s = String.fromCodePoint(cp);
     const t = f(s);
-    if (t === s) continue;
+    if (t === s) {
+      continue;
+    }
     const cps = [...t];
-    if (cps.length === 1) out.push([cp, cps[0].codePointAt(0)]);
+    if (cps.length === 1) {
+      out.push([cp, cps[0].codePointAt(0)]);
+    }
   }
   return out;
 };

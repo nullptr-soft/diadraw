@@ -60,11 +60,16 @@ const npmLicense = (name, license) => {
   return rule ? npmLicenses[rule] : license || 'see package';
 };
 for (const c of components) {
-  for (const key of ['name', 'version', 'license', 'url', 'use', 'apps'])
-    if (!c[key]?.length) throw new Error(`tools/credits/components.json: ${c.name} has no ${key}`);
+  for (const key of ['name', 'version', 'license', 'url', 'use', 'apps']) {
+    if (!c[key]?.length) {
+      throw new Error(`tools/credits/components.json: ${c.name} has no ${key}`);
+    }
+  }
   c.apps = order(expand(c.apps));
   const unknown = expand(c.apps).filter((a) => !(a in APPS));
-  if (unknown.length) throw new Error(`${c.name}: unknown apps ${unknown.join(', ')}`);
+  if (unknown.length) {
+    throw new Error(`${c.name}: unknown apps ${unknown.join(', ')}`);
+  }
 }
 
 /**
@@ -76,10 +81,14 @@ function closure(packages, from) {
   const seen = new Set();
   /** Node's lookup: node_modules/<name> in `dir`, then in each folder above it. */
   const resolve = (name, dir) => {
-    for (let at = dir; ;) {
+    for (let at = dir; ; ) {
       const key = `${at ? `${at}/` : ''}node_modules/${name}`;
-      if (packages[key]) return key;
-      if (!at) return undefined;
+      if (packages[key]) {
+        return key;
+      }
+      if (!at) {
+        return undefined;
+      }
       const up = at.lastIndexOf('/node_modules/');
       at = up >= 0 ? at.slice(0, up) : '';
     }
@@ -90,7 +99,9 @@ function closure(packages, from) {
       key = entry.resolved;
       entry = packages[key];
     }
-    if (!entry || seen.has(key)) return;
+    if (!entry || seen.has(key)) {
+      return;
+    }
     seen.add(key);
     const own = key === from || !key.includes('node_modules/');
     if (!own) {
@@ -103,7 +114,9 @@ function closure(packages, from) {
     }
     for (const dep of Object.keys({ ...entry.dependencies, ...entry.optionalDependencies })) {
       const next = resolve(dep, key);
-      if (next) visit(next);
+      if (next) {
+        visit(next);
+      }
     }
   };
   visit(from);
@@ -114,18 +127,23 @@ const npm = new Map();
 const addNpm = (pkg, apps) => {
   const id = `${pkg.name}@${pkg.version}`;
   const known = npm.get(id);
-  if (known) known.apps = order([...new Set([...known.apps, ...apps])]);
-  else
+  if (known) {
+    known.apps = order([...new Set([...known.apps, ...apps])]);
+  } else {
     npm.set(id, {
       ...pkg,
       license: npmLicense(pkg.name, pkg.license),
       url: `https://www.npmjs.com/package/${pkg.name}`,
       apps,
     });
+  }
 };
 const lock = JSON.parse(read('package-lock.json')).packages;
-for (const [workspace, apps] of Object.entries(WORKSPACES))
-  for (const pkg of closure(lock, workspace)) addNpm(pkg, apps);
+for (const [workspace, apps] of Object.entries(WORKSPACES)) {
+  for (const pkg of closure(lock, workspace)) {
+    addNpm(pkg, apps);
+  }
+}
 // The website ships a static build, not its build tools: its direct dependencies are credited.
 const siteLock = JSON.parse(read('site/package-lock.json')).packages;
 for (const name of Object.keys(siteLock[''].dependencies ?? {})) {
@@ -140,7 +158,9 @@ const all = [...components, ...npmPackages].sort(byName);
 // ── src/host/data/credits.tsv ───────────────────────────────────────────────────────────────────
 
 const field = (value) => {
-  if (/[\t\n\r]/.test(value)) throw new Error(`credits: a tab or line break in "${value}"`);
+  if (/[\t\n\r]/.test(value)) {
+    throw new Error(`credits: a tab or line break in "${value}"`);
+  }
   return value;
 };
 const tsv = [
@@ -227,7 +247,9 @@ for (const [path, text] of Object.entries(outputs)) {
   } catch {
     // not written yet
   }
-  if (current === text) continue;
+  if (current === text) {
+    continue;
+  }
   if (check) {
     console.error(`${path} is out of date: run node tools/gen/credits.mjs`);
     stale++;
@@ -236,4 +258,6 @@ for (const [path, text] of Object.entries(outputs)) {
     console.log(`credits: wrote ${path}`);
   }
 }
-if (stale) process.exit(1);
+if (stale) {
+  process.exit(1);
+}

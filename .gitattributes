@@ -1,4 +1,4 @@
-# LF everywhere, Windows included: Prettier checks for LF, and the scripts run under sh.
+# LF everywhere, Windows included: Biome and Prettier check for LF, and the scripts run under sh.
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf

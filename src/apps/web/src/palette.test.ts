@@ -142,8 +142,9 @@ describe('matchesQuery', () => {
   };
 
   it('matches the label, the kind, the library, the category or a keyword, in any case', () => {
-    for (const q of ['term', 'FLOWCHART:', 'flowchart', 'basic', 'stop', '  Terminal  ', ''])
+    for (const q of ['term', 'FLOWCHART:', 'flowchart', 'basic', 'stop', '  Terminal  ', '']) {
       expect(matchesQuery(entry, q)).toBe(true);
+    }
     expect(matchesQuery(entry, 'decision')).toBe(false);
   });
 });

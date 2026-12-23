@@ -20,15 +20,19 @@ export interface StepResult {
 /** An app opened on one document. */
 export interface Session {
   run(step: Step): Promise<StepResult>;
+
   /**
    * Runs the whole script inside the app, with the interpreter the native apps use, and returns
    * its log; only an in-process session has it, and the runner then uses it instead of `run`.
    */
   runScript?(script: string): Promise<string>;
+
   /** The document's text as the text pane shows it. */
   text(): Promise<string>;
+
   /** The last message the status bar showed, or an empty string. */
   status(): Promise<string>;
+
   close(): Promise<void>;
 }
 
@@ -39,6 +43,7 @@ export interface Adapter {
   readonly commands: ReadonlySet<string>;
   /** Starts the app on a document, as a fresh user would (no settings, no drafts). */
   open(document: string, scenario: string): Promise<Session>;
+
   /** Stops whatever `open` started that sessions share (a browser, a server). */
   close(): Promise<void>;
 }

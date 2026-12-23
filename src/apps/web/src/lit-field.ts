@@ -57,7 +57,9 @@ export abstract class LitFieldControl extends LightElement {
 
   /** Sets the text as the person changed it and tells the panel. */
   protected commit(text: string): void {
-    if (text === this.text) return;
+    if (text === this.text) {
+      return;
+    }
     this.text = text;
     this.dispatchEvent(new Event('change', { bubbles: true }));
   }
@@ -87,6 +89,8 @@ export abstract class LitFieldControl extends LightElement {
 
   /** Keeps the inner controls' `input` and `change` events inside (bind on a wrapper). */
   protected quiet(e: Event): void {
-    if (e.target !== this) e.stopPropagation();
+    if (e.target !== this) {
+      e.stopPropagation();
+    }
   }
 }

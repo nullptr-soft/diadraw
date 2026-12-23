@@ -34,14 +34,19 @@ interface StoredHandle extends FileHandle {
 export interface StorageHost {
   /** The editor's text. */
   text(): string;
+
   /** Whether a document is loaded, so that there is a working copy to keep. */
   loaded(): boolean;
+
   /** Loads `text` as the document: a fresh editor history, layouts and selection. */
   load(text: string): void;
+
   /** Loads `text` opened from a file or a storage location: also the first view, no share link. */
   open(text: string): void;
+
   /** A short message on the toolbar. */
   flash(text: string): void;
+
   /** The file, or where it is stored, changed. */
   fileChanged(): void;
 }
@@ -94,7 +99,9 @@ export class AppStorage {
 
   async open(): Promise<void> {
     const opened = await openFile(['.draw']);
-    if (!opened) return;
+    if (!opened) {
+      return;
+    }
     this.#file = {
       name: opened.name,
       saved: opened.text,
@@ -132,7 +139,9 @@ export class AppStorage {
         ...(handle && { handle }),
       };
       this.#watchFile();
-      if (handle) this.#host.flash(`Saved ${handle.name}`);
+      if (handle) {
+        this.#host.flash(`Saved ${handle.name}`);
+      }
     }
     this.#host.fileChanged();
   }
@@ -142,18 +151,25 @@ export class AppStorage {
     this.#stopWatching?.();
     this.#stopWatching = undefined;
     const handle = this.#file?.handle;
-    if (!handle?.watch) return;
+    if (!handle?.watch) {
+      return;
+    }
     const current = () => this.#file?.handle === handle;
     void handle
       .watch((text) => {
         const file = this.#file;
-        if (!file || !current() || this.#host.text() !== file.saved || text === file.saved) return;
+        if (!file || !current() || this.#host.text() !== file.saved || text === file.saved) {
+          return;
+        }
         this.#file = { ...file, saved: text };
         this.#host.load(text);
       })
       .then((stop) => {
-        if (current()) this.#stopWatching = stop;
-        else stop();
+        if (current()) {
+          this.#stopWatching = stop;
+        } else {
+          stop();
+        }
       });
   }
 
@@ -212,16 +228,20 @@ export class AppStorage {
       panel.addEventListener(type, (e) => {
         const detail = (e as CustomEvent<T>).detail;
         const location = this.#locationOf(detail.location);
-        if (!location) return;
+        if (!location) {
+          return;
+        }
         void Promise.resolve(handler(detail, location)).catch(async (error: unknown) => {
           if (error instanceof SignInRequired) {
             await panel.refresh();
             return;
           }
           const message = error instanceof Error ? error.message : String(error);
-          if (panel.isOpen)
+          if (panel.isOpen) {
             await panel.show(plainName(this.#file?.name ?? 'Untitled'), location.id, message);
-          else this.#host.flash(`${location.label}: ${message}`);
+          } else {
+            this.#host.flash(`${location.label}: ${message}`);
+          }
         });
       });
     on<{ location: LocationId; name: string; replace?: string }>(
@@ -258,7 +278,9 @@ export class AppStorage {
       ({ id, name }, location) => {
         const file = this.#file;
         const stored = this.#stored;
-        if (!file || stored?.location !== location.id || stored.id !== id) return;
+        if (!file || stored?.location !== location.id || stored.id !== id) {
+          return;
+        }
         this.#file = {
           ...file,
           name: editorFileName(name),
@@ -270,7 +292,9 @@ export class AppStorage {
     on<{ location: LocationId; id: string }>('dd-storage-removed', ({ id }, location) => {
       const file = this.#file;
       const stored = this.#stored;
-      if (!file || stored?.location !== location.id || stored.id !== id) return;
+      if (!file || stored?.location !== location.id || stored.id !== id) {
+        return;
+      }
       // The text stays in the editor, unsaved: saving again asks where.
       this.#file = { name: file.name, saved: '' };
       this.#host.fileChanged();
@@ -278,7 +302,9 @@ export class AppStorage {
     });
     // Write the working copy right away when the tab is hidden, closed or reloaded.
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') this.writeDraft();
+      if (document.visibilityState === 'hidden') {
+        this.writeDraft();
+      }
     });
   }
 
@@ -317,11 +343,15 @@ export class AppStorage {
     }
     this.#file = file;
     this.#host.load(draft.text);
-    if (file || draft.text !== FALLBACK) this.#host.flash('Restored your last diagram');
+    if (file || draft.text !== FALLBACK) {
+      this.#host.flash('Restored your last diagram');
+    }
   }
 
   scheduleDraft(): void {
-    if (!this.#library) return;
+    if (!this.#library) {
+      return;
+    }
     clearTimeout(this.#draftTimer);
     this.#draftTimer = setTimeout(() => this.writeDraft(), 400);
   }
@@ -329,7 +359,9 @@ export class AppStorage {
   writeDraft(): void {
     clearTimeout(this.#draftTimer);
     const library = this.#library;
-    if (!library || !this.#host.loaded()) return;
+    if (!library || !this.#host.loaded()) {
+      return;
+    }
     const file = this.#file;
     const stored = this.#stored;
     const draft: Draft = {

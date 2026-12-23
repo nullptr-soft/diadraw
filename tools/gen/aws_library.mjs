@@ -21,7 +21,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as prettier from 'prettier';
+import { formatCode } from '../lib/format.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const out = join(root, 'assets/builtin/aws');
@@ -48,7 +48,9 @@ function sets(path) {
   }
   const find = (prefix) => {
     const hit = readdirSync(dir).find((f) => f.startsWith(prefix));
-    if (!hit) throw new Error(`${path}: no ${prefix}* folder`);
+    if (!hit) {
+      throw new Error(`${path}: no ${prefix}* folder`);
+    }
     return join(dir, hit);
   };
   return {
@@ -82,7 +84,9 @@ function cleanIcon(text, name) {
     .replace(/<title>[\s\S]*?<\/title>/g, '')
     .replace(/<svg[^>]*>/, (open) => {
       const box = /viewBox="([^"]+)"/.exec(open);
-      if (!box) fail('no viewBox');
+      if (!box) {
+        fail('no viewBox');
+      }
       viewBox = box[1]
         .trim()
         .split(/[\s,]+/)
@@ -108,12 +112,16 @@ function cleanIcon(text, name) {
         Number(a.height) === viewBox[3] &&
         !a.transform;
       // One that clips is kept: the sanitiser gives its id the icon's own prefix.
-      if (!whole) return all;
+      if (!whole) {
+        return all;
+      }
       unclipped.push(id);
       return '';
     },
   );
-  for (const id of unclipped) svg = svg.replaceAll(` clip-path="url(#${id})"`, '');
+  for (const id of unclipped) {
+    svg = svg.replaceAll(` clip-path="url(#${id})"`, '');
+  }
   svg = svg.replace(/ (id|data-name|version|xmlns:xlink)="[^"]*"/g, '');
   // Numbers in geometry and transforms only: colours and ids are left as they are.
   svg = svg.replace(
@@ -121,13 +129,14 @@ function cleanIcon(text, name) {
     (_, k, v) => ` ${k}="${round(v)}"`,
   );
   // Groups that carry nothing once their ids are gone; nested ones go innermost first.
-  for (let before = ''; before !== svg;) {
+  for (let before = ''; before !== svg; ) {
     before = svg;
     svg = svg.replace(/<g>((?:(?!<g[\s>])[\s\S])*?)<\/g>/, '$1');
   }
   svg = svg.replace(/>\s+</g, '><').replace(/\s+/g, ' ').trim();
-  if (/<(style|image|text|use|mask)\b|class=|url\((?!#)|href=/.test(svg))
+  if (/<(style|image|text|use|mask)\b|class=|url\((?!#)|href=/.test(svg)) {
     fail('something DiaDraw cannot draw as is');
+  }
   return { svg: svg + '\n', width: viewBox[2], height: viewBox[3] };
 }
 
@@ -136,7 +145,9 @@ async function main() {
   // Every icon is cleaned before any is written, so a bad package leaves the old icons as they were.
   const icons = new Map();
   const clean = (part, file) => {
-    if (!existsSync(file)) throw new Error(`no icon ${file}`);
+    if (!existsSync(file)) {
+      throw new Error(`no icon ${file}`);
+    }
     const icon = cleanIcon(readFileSync(file, 'utf8'), file);
     icons.set(part, icon);
     return icon;
@@ -146,17 +157,24 @@ async function main() {
 
   const kinds = {};
   const add = (id, kind) => {
-    if (kinds[id]) throw new Error(`two kinds named ${id}`);
+    if (kinds[id]) {
+      throw new Error(`two kinds named ${id}`);
+    }
     kinds[id] = kind;
   };
   const categoryIcons = {};
-  for (const c of catalog.categories)
-    if (c.icon) categoryIcons[c.id] = clean(`category_${c.id}`, join(dirs.categories, c.icon));
+  for (const c of catalog.categories) {
+    if (c.icon) {
+      categoryIcons[c.id] = clean(`category_${c.id}`, join(dirs.categories, c.icon));
+    }
+  }
 
   const services = new Map();
   for (const s of catalog.services) {
     const c = categories.get(s.category);
-    if (!c) throw new Error(`${s.id}: no category ${s.category}`);
+    if (!c) {
+      throw new Error(`${s.id}: no category ${s.category}`);
+    }
     const icon = clean(`service_${s.id}`, join(dirs.services, s.icon));
     const stroke = catalog.serviceGroups[s.id];
     services.set(s.id, s);
@@ -177,20 +195,33 @@ async function main() {
   }
   for (const r of catalog.resources) {
     const s = r.service ? services.get(r.service) : undefined;
-    if (r.service && !s) throw new Error(`${r.id}: no service ${r.service}`);
+    if (r.service && !s) {
+      throw new Error(`${r.id}: no service ${r.service}`);
+    }
     // A resource's id starts with its service's (IoT Core's are iot…), and no other service's id
     // that starts the resource's is longer: iotgreengrasscomponent is Greengrass's, not IoT Core's.
     if (s) {
       const own = r.service === 'iotcore' ? 'iot' : r.service;
-      if (!r.id.startsWith(own)) throw new Error(`${r.id}: does not start with ${own}`);
+      if (!r.id.startsWith(own)) {
+        throw new Error(`${r.id}: does not start with ${own}`);
+      }
       // S3's Glacier storage classes are S3's, as AWS files them, though S3 Glacier is a service too.
       const s3Class = r.service === 's3' && r.id.startsWith('s3glacier');
-      for (const other of services.keys())
-        if (!s3Class && other.length > own.length && other !== r.service && r.id.startsWith(other))
+      for (const other of services.keys()) {
+        if (
+          !s3Class &&
+          other.length > own.length &&
+          other !== r.service &&
+          r.id.startsWith(other)
+        ) {
           throw new Error(`${r.id}: linked to ${r.service}, but its id starts with ${other}`);
+        }
+      }
     }
     const c = categories.get(r.category);
-    if (!c) throw new Error(`${r.id}: no category ${r.category}`);
+    if (!c) {
+      throw new Error(`${r.id}: no category ${r.category}`);
+    }
     const icon = clean(`resource_${r.id}`, join(dirs.resources, r.icon));
     add(r.id, {
       kind: r.kind,
@@ -209,10 +240,16 @@ async function main() {
   const shapes = {};
   for (const sh of catalog.shapes) {
     const c = categories.get(sh.category);
-    if (!c) throw new Error(`${sh.id}: no category ${sh.category}`);
-    if (kinds[sh.id] || shapes[sh.id]) throw new Error(`a shape and a kind named ${sh.id}`);
+    if (!c) {
+      throw new Error(`${sh.id}: no category ${sh.category}`);
+    }
+    if (kinds[sh.id] || shapes[sh.id]) {
+      throw new Error(`a shape and a kind named ${sh.id}`);
+    }
     const file = join(dirs.resources, sh.icon);
-    if (!existsSync(file)) throw new Error(`no icon ${file}`);
+    if (!existsSync(file)) {
+      throw new Error(`no icon ${file}`);
+    }
     const { svg, width, height } = cleanIcon(readFileSync(file, 'utf8'), file);
     icons.set(`shape_${sh.id}`, { svg, width, height });
     shapes[sh.id] = {
@@ -276,25 +313,40 @@ async function main() {
   // category, each followed by its resources, then the category's resources of no service (AWS's
   // general icons), and the generic service last.
   const ordered = {};
-  for (const g of catalog.groups) ordered[g.id] = kinds[g.id];
+  for (const g of catalog.groups) {
+    ordered[g.id] = kinds[g.id];
+  }
   const serviceCategories = [...new Set(catalog.services.map((s) => s.category))];
   for (const c of serviceCategories) {
     for (const s of catalog.services.filter((x) => x.category === c)) {
       ordered[s.id] = kinds[s.id];
-      for (const r of catalog.resources) if (r.service === s.id) ordered[r.id] = kinds[r.id];
+      for (const r of catalog.resources) {
+        if (r.service === s.id) {
+          ordered[r.id] = kinds[r.id];
+        }
+      }
     }
-    for (const r of catalog.resources)
-      if (!r.service && r.category === c) ordered[r.id] = kinds[r.id];
+    for (const r of catalog.resources) {
+      if (!r.service && r.category === c) {
+        ordered[r.id] = kinds[r.id];
+      }
+    }
   }
-  for (const r of catalog.resources) if (!r.service && !ordered[r.id]) ordered[r.id] = kinds[r.id];
+  for (const r of catalog.resources) {
+    if (!r.service && !ordered[r.id]) {
+      ordered[r.id] = kinds[r.id];
+    }
+  }
   ordered.service = kinds.service;
-  if (Object.keys(ordered).length !== Object.keys(kinds).length)
+  if (Object.keys(ordered).length !== Object.keys(kinds).length) {
     throw new Error('a kind that Add would not list');
+  }
   const runs = Object.values(ordered).filter(
     (k, i, all) => i === 0 || all[i - 1].category !== k.category,
   );
-  if (runs.length !== new Set(runs.map((k) => k.category)).size)
+  if (runs.length !== new Set(runs.map((k) => k.category)).size) {
     throw new Error('a category that the kinds come in twice');
+  }
 
   const manifest = {
     name: 'aws',
@@ -335,13 +387,9 @@ async function main() {
       },
     },
   };
-  // Written as Prettier formats it, so `npm run lint` passes on a freshly generated manifest.
+  // Written as Biome formats it, so `npm run check` passes on a freshly generated manifest.
   const manifestPath = join(out, 'diadraw-library.json');
-  const prettierOptions = (await prettier.resolveConfig(manifestPath)) ?? {};
-  writeFileSync(
-    manifestPath,
-    await prettier.format(JSON.stringify(manifest), { ...prettierOptions, parser: 'json' }),
-  );
+  writeFileSync(manifestPath, formatCode(manifestPath, JSON.stringify(manifest)));
   console.log(
     `aws: ${catalog.services.length} services, ${catalog.resources.length} resources, ${catalog.shapes.length} shapes, ${catalog.groups.length} groups, ${icons.size} icons`,
   );
@@ -350,5 +398,7 @@ async function main() {
 try {
   await main();
 } finally {
-  for (const t of temps) rmSync(t, { recursive: true, force: true });
+  for (const t of temps) {
+    rmSync(t, { recursive: true, force: true });
+  }
 }

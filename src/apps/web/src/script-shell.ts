@@ -60,8 +60,12 @@ function flush(): void {
     const pending = [...document.querySelectorAll('*')].filter(
       (e) => (e as Partial<ReactiveElement>).isUpdatePending === true,
     ) as unknown as { performUpdate(): void }[];
-    if (pending.length === 0) return;
-    for (const e of pending) e.performUpdate();
+    if (pending.length === 0) {
+      return;
+    }
+    for (const e of pending) {
+      e.performUpdate();
+    }
   }
 }
 
@@ -75,8 +79,9 @@ function unfold(control: Element | null | undefined): void {
     let d = control?.closest<HTMLDetailsElement>('details:not([open])');
     d;
     d = d.parentElement?.closest<HTMLDetailsElement>('details:not([open])')
-  )
+  ) {
     d.open = true;
+  }
 }
 
 /** Lets the app draw what the last step changed: it renders 60 ms after an edit. */
@@ -142,15 +147,20 @@ class WebScriptShell implements ScriptShell {
   #reveal(item: Element): void {
     const scroll = (item as Element & { scrollIntoViewIfNeeded?: (center: boolean) => void })
       .scrollIntoViewIfNeeded;
-    if (scroll) scroll.call(item, true);
-    else item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (scroll) {
+      scroll.call(item, true);
+    } else {
+      item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   }
 
   // ── Where things are on the canvas ──
 
   centerOf(element: string): ScriptPoint | null {
     const item = this.#canvasRoot.querySelector(`${byId(itemId(element))}.dd-node`);
-    if (!item) return null;
+    if (!item) {
+      return null;
+    }
     this.#reveal(item);
     const box = item.getBoundingClientRect();
     const mid = middle(box);
@@ -158,11 +168,15 @@ class WebScriptShell implements ScriptShell {
     // the middle where the element itself shows.
     const own = (x: number, y: number) =>
       this.#canvasRoot.elementFromPoint(x, y)?.closest('.dd-node') === item;
-    if (own(mid.x, mid.y)) return mid;
+    if (own(mid.x, mid.y)) {
+      return mid;
+    }
     const candidates: (ScriptPoint & { d: number })[] = [];
-    for (let x = box.left + 2; x < box.right - 1; x += 4)
-      for (let y = box.top + 2; y < box.bottom - 1; y += 4)
+    for (let x = box.left + 2; x < box.right - 1; x += 4) {
+      for (let y = box.top + 2; y < box.bottom - 1; y += 4) {
         candidates.push({ x, y, d: Math.hypot(x - mid.x, y - mid.y) });
+      }
+    }
     candidates.sort((a, b) => a.d - b.d);
     const found = candidates.find((c) => own(c.x, c.y));
     return found ? { x: found.x, y: found.y } : mid;
@@ -170,13 +184,19 @@ class WebScriptShell implements ScriptShell {
 
   labelPoint(relationship: string): ScriptPoint | null {
     const item = this.#canvasRoot.querySelector(`${byId(itemId(relationship))}.dd-edge`);
-    if (!item) return null;
+    if (!item) {
+      return null;
+    }
     this.#reveal(item);
     const label = item.querySelector('rect');
-    if (label) return middle(label.getBoundingClientRect());
+    if (label) {
+      return middle(label.getBoundingClientRect());
+    }
     const path = item.querySelector<SVGPathElement>('path');
     const ctm = path?.getScreenCTM();
-    if (!path || !ctm) return null;
+    if (!path || !ctm) {
+      return null;
+    }
     const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(ctm);
     return { x: p.x, y: p.y };
   }
@@ -208,7 +228,9 @@ class WebScriptShell implements ScriptShell {
     const corners: ScriptPoint[] = [];
     for (let i = 0; ; i++) {
       const corner = this.#handle(cornerId(String(i)));
-      if (!corner) return corners;
+      if (!corner) {
+        return corners;
+      }
       corners.push(corner);
     }
   }
@@ -216,7 +238,9 @@ class WebScriptShell implements ScriptShell {
   /** A point beyond what the canvas shows is taken to its nearest edge, where a mouse stays. */
   toView(x: number, y: number): ScriptPoint {
     const ctm = this.#svg.getScreenCTM();
-    if (!ctm) return { x: 0, y: 0 };
+    if (!ctm) {
+      return { x: 0, y: 0 };
+    }
     const p = { x: ctm.a * x + ctm.c * y + ctm.e, y: ctm.b * x + ctm.d * y + ctm.f };
     const drawing = this.#svg.getBoundingClientRect();
     const canvas = this.#canvas.getBoundingClientRect();
@@ -305,8 +329,11 @@ class WebScriptShell implements ScriptShell {
    * drawing. The browser reports a double-click's second press as a `dblclick` after the clicks.
    */
   press(at: ScriptPoint, clicks: number, modifiers: ScriptModifiers): void {
-    if (clicks === 2) this.#pointer('dblclick', at, modifiers, this.#at(at), 2);
-    else this.#pointer('pointerdown', at, modifiers, this.#at(at));
+    if (clicks === 2) {
+      this.#pointer('dblclick', at, modifiers, this.#at(at), 2);
+    } else {
+      this.#pointer('pointerdown', at, modifiers, this.#at(at));
+    }
   }
 
   dragTo(at: ScriptPoint, modifiers: ScriptModifiers): void {
@@ -322,7 +349,9 @@ class WebScriptShell implements ScriptShell {
     const field = this.#canvasRoot.querySelector<HTMLInputElement | HTMLTextAreaElement>(
       '.inline-edit',
     );
-    if (!field) return false;
+    if (!field) {
+      return false;
+    }
     field.value = text;
     field.dispatchEvent(new Event('input', { bubbles: true }));
     this.#key(field, 'Enter', { ctrl: field instanceof HTMLTextAreaElement });
@@ -366,7 +395,9 @@ class WebScriptShell implements ScriptShell {
       return;
     }
     const toggle = this.#control(actionId('grid'));
-    if (toggle?.getAttribute('aria-checked') === 'true') this.#click(toggle);
+    if (toggle?.getAttribute('aria-checked') === 'true') {
+      this.#click(toggle);
+    }
   }
 
   /** The canvas's own setting for this page, not the person's saved choice (as in the native apps). */
@@ -378,7 +409,9 @@ class WebScriptShell implements ScriptShell {
 
   /** Clicks a control; false when it is missing or off. */
   #click(control: HTMLElement | undefined): boolean {
-    if (!control || (control as HTMLButtonElement).disabled) return false;
+    if (!control || (control as HTMLButtonElement).disabled) {
+      return false;
+    }
     control.click();
     flush();
     return true;
@@ -386,9 +419,13 @@ class WebScriptShell implements ScriptShell {
 
   /** Picks a pop-up's entry by value (or by label); false when it has none such, or it is off. */
   #choose(select: HTMLSelectElement | undefined, choice: string, byLabel = false): boolean {
-    if (!select || select.disabled) return false;
+    if (!select || select.disabled) {
+      return false;
+    }
     const option = [...select.options].find((o) => (byLabel ? o.label : o.value) === choice);
-    if (!option || option.disabled) return false;
+    if (!option || option.disabled) {
+      return false;
+    }
     select.value = option.value;
     select.dispatchEvent(new Event('change', { bubbles: true }));
     flush();
@@ -397,7 +434,9 @@ class WebScriptShell implements ScriptShell {
 
   /** A menu picker's choices: the items of its menu (`data-menu`) with its `data-choice` action. */
   #choices(picker: HTMLElement | undefined): HTMLButtonElement[] {
-    if (!picker) return [];
+    if (!picker) {
+      return [];
+    }
     const { menu, choice } = picker.dataset;
     return [
       ...document.querySelectorAll<HTMLButtonElement>(
@@ -408,14 +447,18 @@ class WebScriptShell implements ScriptShell {
 
   /** Chooses a menu picker's item by its value; false when it has none such, or it is off. */
   #pick(picker: HTMLElement | undefined, value: string): boolean {
-    if (!picker || (picker as HTMLButtonElement).disabled) return false;
+    if (!picker || (picker as HTMLButtonElement).disabled) {
+      return false;
+    }
     return this.#click(this.#choices(picker).find((b) => b.dataset.value === value));
   }
 
   /** Clicks an element on the canvas, which selects it. */
   #clickItem(id: string): boolean {
     const at = this.centerOf(id);
-    if (!at) return false;
+    if (!at) {
+      return false;
+    }
     const none = { shift: false, snap: false, toggle: false };
     this.press(at, 1, none);
     this.release(at, none);
@@ -454,13 +497,17 @@ class WebScriptShell implements ScriptShell {
   }
 
   addPort(element: string): boolean {
-    if (!this.#clickItem(element)) return false;
+    if (!this.#clickItem(element)) {
+      return false;
+    }
     const before = this.text();
     return this.#click(this.#control(actionId('add-port'))) && this.text() !== before;
   }
 
   addInterface(element: string, provided: boolean): boolean {
-    if (!this.#clickItem(element)) return false;
+    if (!this.#clickItem(element)) {
+      return false;
+    }
     const before = this.text();
     const action = provided ? 'add-provided-interface' : 'add-required-interface';
     return this.#click(this.#control(actionId(action))) && this.text() !== before;
@@ -468,7 +515,9 @@ class WebScriptShell implements ScriptShell {
 
   switchInterfaceLine(relationship: string): boolean {
     const at = this.labelPoint(relationship);
-    if (!at) return false;
+    if (!at) {
+      return false;
+    }
     this.#clickAt(at);
     const before = this.text();
     return this.#click(this.#control(actionId('switch-interface'))) && this.text() !== before;
@@ -477,7 +526,9 @@ class WebScriptShell implements ScriptShell {
   /** What Draw as Connectors… suggests: its prompt is opened and dismissed. */
   suggestedConnectorLabel(relationship: string): string {
     const at = this.labelPoint(relationship);
-    if (!at) return '';
+    if (!at) {
+      return '';
+    }
     this.#clickAt(at);
     // No answer queued: the prompt is dismissed once it said what it suggests.
     this.answers.length = 0;
@@ -489,7 +540,9 @@ class WebScriptShell implements ScriptShell {
   /** Draw as Connectors… with `label`, or Draw as Line (the prompt answered with nothing). */
   setConnector(relationship: string, label: string | null): void {
     const at = this.labelPoint(relationship);
-    if (!at) return;
+    if (!at) {
+      return;
+    }
     this.#clickAt(at);
     this.answers.push(label ?? '');
     this.#click(this.#control(actionId('draw-connectors')));
@@ -503,7 +556,9 @@ class WebScriptShell implements ScriptShell {
   }
 
   openInside(element: string): void {
-    if (this.#clickItem(element)) this.#click(this.#control(actionId('open-inside')));
+    if (this.#clickItem(element)) {
+      this.#click(this.#control(actionId('open-inside')));
+    }
   }
 
   newView(name: string): void {
@@ -554,7 +609,9 @@ class WebScriptShell implements ScriptShell {
 
   renameElement(element: string, name: string): void {
     const target = element === 'selected' ? this.#canvas : this.#editor?.contentDOM;
-    if (!target) return;
+    if (!target) {
+      return;
+    }
     this.answers.push(name);
     target.focus();
     this.#key(target, 'F2');
@@ -575,7 +632,9 @@ class WebScriptShell implements ScriptShell {
 
   setGroup(group: boolean): void {
     const box = this.#control<HTMLInputElement>(GROUP_STATEMENTS_ID);
-    if (!box || box.checked === group) return;
+    if (!box || box.checked === group) {
+      return;
+    }
     box.checked = group;
     box.dispatchEvent(new Event('change', { bubbles: true }));
     flush();
@@ -586,7 +645,9 @@ class WebScriptShell implements ScriptShell {
   /** Types a line at the end of the text, and a new line. */
   typeLine(line: string): boolean {
     const view = this.#editor;
-    if (!view) return false;
+    if (!view) {
+      return false;
+    }
     const before = this.text();
     const end = view.state.doc.length;
     view.focus();
@@ -602,7 +663,9 @@ class WebScriptShell implements ScriptShell {
   /** Types at the caret one key at a time, each its own transaction, as a person types. */
   typeKeys(text: string): boolean {
     const view = this.#editor;
-    if (!view) return false;
+    if (!view) {
+      return false;
+    }
     view.focus();
     for (const key of text) {
       const at = view.state.selection.main.head;
@@ -630,7 +693,9 @@ class WebScriptShell implements ScriptShell {
     };
     const init = keys[key];
     const view = this.#editor;
-    if (!init || !view) return false;
+    if (!init || !view) {
+      return false;
+    }
     view.focus();
     view.contentDOM.dispatchEvent(
       new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }),
@@ -641,7 +706,9 @@ class WebScriptShell implements ScriptShell {
 
   completions() {
     const view = this.#editor;
-    if (!view || completionStatus(view.state) !== 'active') return null;
+    if (!view || completionStatus(view.state) !== 'active') {
+      return null;
+    }
     return {
       labels: currentCompletions(view.state).map((c) => c.label),
       selected: selectedCompletionIndex(view.state) ?? 0,
@@ -650,7 +717,9 @@ class WebScriptShell implements ScriptShell {
 
   placeCaret(line: number, column: number): void {
     const view = this.#editor;
-    if (!view) return;
+    if (!view) {
+      return;
+    }
     const doc = view.state.doc;
     const at = doc.line(Math.min(line, doc.lines));
     view.focus();
@@ -667,11 +736,15 @@ class WebScriptShell implements ScriptShell {
     return [...root.querySelectorAll('.cm-foldGutter .cm-gutterElement span[title]')].flatMap(
       (marker) => {
         // CodeMirror keeps a hidden marker to size the gutter.
-        if (!shows(marker)) return [];
+        if (!shows(marker)) {
+          return [];
+        }
         const box = marker.getBoundingClientRect();
         const y = box.y + box.height / 2;
         const row = numbers.find((n) => y >= n.box.top && y < n.box.bottom);
-        if (!row) return [];
+        if (!row) {
+          return [];
+        }
         return [
           {
             line: row.line - 1,
@@ -690,7 +763,9 @@ class WebScriptShell implements ScriptShell {
 
   toggleFold(line: number): boolean {
     const found = this.#markers().find((m) => m.line === line);
-    if (!found) return false;
+    if (!found) {
+      return false;
+    }
     found.marker.dispatchEvent(
       new MouseEvent('click', {
         bubbles: true,
@@ -732,7 +807,9 @@ class WebScriptShell implements ScriptShell {
   #commit(field: HTMLElement, value: string): boolean {
     // A pop-up takes only what it offers.
     if (field instanceof HTMLSelectElement) {
-      if (![...field.options].some((o) => o.value === value)) return false;
+      if (![...field.options].some((o) => o.value === value)) {
+        return false;
+      }
     }
     (field as HTMLInputElement).value = value;
     field.dispatchEvent(new Event('change', { bubbles: true }));
@@ -750,8 +827,11 @@ class WebScriptShell implements ScriptShell {
     }
     if (field.startsWith('style.')) {
       const editor = this.#inspectorField('style') as
-        (HTMLElement & { setKey(key: string, value: string): boolean }) | undefined;
-      if (!editor) return false;
+        | (HTMLElement & { setKey(key: string, value: string): boolean })
+        | undefined;
+      if (!editor) {
+        return false;
+      }
       const done = editor.setKey(field.slice(6), value);
       flush();
       return done;
@@ -763,8 +843,9 @@ class WebScriptShell implements ScriptShell {
   /** Types into a line or a box without leaving it: the panel checks it as it changes. */
   typeInspectorField(field: string, value: string): boolean {
     const control = this.#inspectorField(field);
-    if (!(control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement))
+    if (!(control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement)) {
       return false;
+    }
     control.focus();
     control.value = value;
     control.dispatchEvent(new Event('input', { bubbles: true }));
@@ -784,14 +865,18 @@ class WebScriptShell implements ScriptShell {
   /** Clicks the properties panel's swatch of a predefined style. */
   clickSwatch(tag: string): boolean {
     const swatch = this.#control(lookId(tag));
-    if (!(swatch instanceof HTMLButtonElement) || !shows(swatch)) return false;
+    if (!(swatch instanceof HTMLButtonElement) || !shows(swatch)) {
+      return false;
+    }
     swatch.click();
     flush();
     return true;
   }
 
   setStyleField(field: string, value: string): boolean {
-    if (!shows(this.#control(STYLES_ID))) return false;
+    if (!shows(this.#control(STYLES_ID))) {
+      return false;
+    }
     const control = this.#field('style', field);
     return control !== undefined && this.#commit(control, value);
   }
@@ -831,7 +916,9 @@ class WebScriptShell implements ScriptShell {
 
   typeStep(row: number, text: string): boolean {
     const input = this.#stepItems[row]?.querySelector('input');
-    if (!input) return false;
+    if (!input) {
+      return false;
+    }
     input.focus();
     input.value = text;
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -883,7 +970,9 @@ class WebScriptShell implements ScriptShell {
    * for 2.5 s, and the diagnostics above the canvas.
    */
   status(): string {
-    if (this.message) return this.message;
+    if (this.message) {
+      return this.message;
+    }
     const diagnostics = document.querySelector('dd-app p.error[role="alert"]');
     return (diagnostics?.textContent ?? '').replace(/\s+/g, ' ').trim();
   }
@@ -904,7 +993,9 @@ export async function runScript(dd: DiaDraw, script: string): Promise<string> {
     shell.prompts++;
     shell.suggested = suggested ?? '';
     const answer = shell.answers.shift();
-    if (answer === undefined) return null;
+    if (answer === undefined) {
+      return null;
+    }
     return answer ?? suggested ?? '';
   };
   window.confirm = () => true;
@@ -914,7 +1005,9 @@ export async function runScript(dd: DiaDraw, script: string): Promise<string> {
   let shown = '';
   const status = new MutationObserver(() => {
     const text = document.getElementById(STATUS_ID)?.textContent?.trim() ?? '';
-    if (text && text !== shown) flashed = text;
+    if (text && text !== shown) {
+      flashed = text;
+    }
     shown = text;
   });
   status.observe(document.body, { subtree: true, childList: true, characterData: true });
@@ -945,12 +1038,19 @@ export async function runScript(dd: DiaDraw, script: string): Promise<string> {
       run.step(line);
       await settle();
       // The text's completion list opens a moment after typing stops, as CodeMirror waits for it.
-      if (command === 'keys' || command === 'text-key') await settle();
+      if (command === 'keys' || command === 'text-key') {
+        await settle();
+      }
       // A change clears the message, as the native apps show the diagnostics again after one; a
       // message the step showed replaces it.
-      if (flashed) shell.message = flashed;
-      else if (shell.text() !== before) shell.message = '';
-      if (errors.length) throw new Error(`the page threw at "${line}": ${errors.join('; ')}`);
+      if (flashed) {
+        shell.message = flashed;
+      } else if (shell.text() !== before) {
+        shell.message = '';
+      }
+      if (errors.length) {
+        throw new Error(`the page threw at "${line}": ${errors.join('; ')}`);
+      }
     }
     return run.finish();
   } catch (error) {

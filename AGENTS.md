@@ -51,6 +51,13 @@ clang-format (`pipx install clang-format==$(cat .clang-format-version)`). It for
 lines changed since `origin/main`, so a pull request does not reformat code it does not touch;
 `npm run lint:cpp` checks them, as CI does.
 
+## Formatting TypeScript, JavaScript and the web files
+
+Before committing a change to JavaScript, TypeScript, JSON, CSS or HTML, run `npm run format`.
+Biome formats and lints them ([biome.json](biome.json)), and `tools/spacing.mjs` keeps blank
+lines consistent; Prettier still formats Markdown and YAML. `npm run check` checks all of it, as
+CI does. The README's Development section lists the rules.
+
 ## Building and testing
 
 Run these checks from the repository root in the cloud environment (CMake, Ninja, a C++20
@@ -58,7 +65,7 @@ compiler, and Node 22):
 
 ```bash
 cmake --workflow --preset core     # core, CLI, and tests with ASan/UBSan, no native app
-npm ci && npm run lint && npm run typecheck && npm test
+npm ci && npm run check && npm run typecheck && npm test
 ```
 
 The C++ build fetches pinned dependencies (miniz, lunasvg, and googletest) from `github.com`

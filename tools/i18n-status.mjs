@@ -17,7 +17,9 @@ const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8'
 
 if (process.argv.includes('--write')) {
   const head = git('rev-parse', 'HEAD');
-  for (const entry of Object.values(manifest.files)) entry.syncedAt = head;
+  for (const entry of Object.values(manifest.files)) {
+    entry.syncedAt = head;
+  }
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   console.log(`Every translation marked as synced with ${head.slice(0, 10)}.`);
   process.exit(0);
@@ -34,9 +36,13 @@ for (const [file, { source, syncedAt }] of Object.entries(manifest.files)) {
     behind++;
     continue;
   }
-  if (!log) continue;
+  if (!log) {
+    continue;
+  }
   behind++;
   console.log(`${file} is behind ${[source].flat().join(' and ')}:`);
-  for (const line of log.split('\n')) console.log(`  ${line}`);
+  for (const line of log.split('\n')) {
+    console.log(`  ${line}`);
+  }
 }
 console.log(behind ? `${behind} file(s) to bring up to date.` : 'Every translation is up to date.');

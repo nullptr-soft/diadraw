@@ -43,9 +43,13 @@ export function parseCredits(source: string): Credit[] {
   for (const raw of source.split('\n')) {
     const line = raw.replace(/\r$/, '');
     const trimmed = trimAscii(line);
-    if (!trimmed || trimmed.startsWith('//')) continue;
+    if (!trimmed || trimmed.startsWith('//')) {
+      continue;
+    }
     const fields = line.split('\t').map(trimAscii);
-    if (fields.length < 5 || !fields[0]) continue;
+    if (fields.length < 5 || !fields[0]) {
+      continue;
+    }
     const [name, version, license, url, apps] = fields as [string, string, string, string, string];
     credits.push({ name, version, license, url, apps: apps.split(' ').filter(Boolean) });
   }

@@ -27,9 +27,13 @@ import type { CompletionItem, CompletionList, CompletionState } from '@diadraw/w
  */
 export interface CompletionDriver {
   typed(inserted: string, caret: number): CompletionState;
+
   invoke(caret: number): CompletionState;
+
   caret(caret: number): CompletionState;
+
   close(): void;
+
   /** The open list's items, read only when CodeMirror draws them. */
   list(): CompletionList;
 }
@@ -73,10 +77,7 @@ function option(item: CompletionItem): Completion {
       : item.insert,
     ...(item.detail ? { detail: item.detail } : {}),
   };
-  MATCHES.set(
-    c,
-    item.matched.flatMap(([from, to]) => [from, to]),
-  );
+  MATCHES.set(c, item.matched.flat());
   return c;
 }
 
@@ -85,14 +86,18 @@ const PAIRS = new Set(['""', '()', '[]', '{}']);
 
 /** What one transaction typed: its text when it inserted at one place, '' for a deletion. */
 function typed(tr: Transaction): string | undefined {
-  if (!tr.isUserEvent('input.type') && !tr.isUserEvent('delete')) return undefined;
+  if (!tr.isUserEvent('input.type') && !tr.isUserEvent('delete')) {
+    return undefined;
+  }
   let inserted: string | undefined;
   let places = 0;
   tr.changes.iterChanges((_fromA, _toA, _fromB, _toB, text) => {
     places++;
     inserted = text.toString();
   });
-  if (places !== 1 || inserted === undefined) return undefined;
+  if (places !== 1 || inserted === undefined) {
+    return undefined;
+  }
   // `"` typed as `""`, the caret between: the person typed the `"`.
   return PAIRS.has(inserted) ? inserted[0] : inserted;
 }
@@ -103,11 +108,19 @@ export function completion(driver: () => CompletionDriver | undefined): Extensio
 
   const source = (context: CompletionContext): CompletionResult | null => {
     const d = driver();
-    if (!d) return null;
-    if (context.explicit) state = d.invoke(context.pos);
-    if (!state.open) return null;
+    if (!d) {
+      return null;
+    }
+    if (context.explicit) {
+      state = d.invoke(context.pos);
+    }
+    if (!state.open) {
+      return null;
+    }
     const list = d.list();
-    if (!list.open) return null;
+    if (!list.open) {
+      return null;
+    }
     return {
       from: list.from,
       to: list.to,
@@ -121,12 +134,16 @@ export function completion(driver: () => CompletionDriver | undefined): Extensio
   // typing (which CodeMirror answers once, after a pause) opens and closes the list alike.
   const follow = EditorView.updateListener.of((u) => {
     const d = driver();
-    if (!d) return;
+    if (!d) {
+      return;
+    }
     // The session has the update's last text: a change before the last one is not typing it can
     // follow, and closes the list.
     let last = -1;
     u.transactions.forEach((tr, i) => {
-      if (tr.docChanged) last = i;
+      if (tr.docChanged) {
+        last = i;
+      }
     });
     u.transactions.forEach((tr, i) => {
       if (tr.docChanged) {
@@ -148,7 +165,9 @@ export function completion(driver: () => CompletionDriver | undefined): Extensio
       const view = u.view;
       queueMicrotask(() => {
         // Typing may have opened it again meanwhile.
-        if (!state.open && completionStatus(view.state) !== null) closeCompletion(view);
+        if (!state.open && completionStatus(view.state) !== null) {
+          closeCompletion(view);
+        }
       });
     }
   });

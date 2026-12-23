@@ -28,8 +28,9 @@ export interface StaticServer {
 
 /** Serves `root` on 127.0.0.1; `/` is index.html. */
 export async function serve(root: string): Promise<StaticServer> {
-  if (!existsSync(join(root, 'index.html')))
+  if (!existsSync(join(root, 'index.html'))) {
     throw new Error(`${root} has no index.html: build the web app first (npm run build)`);
+  }
   const server: Server = createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url ?? '/', 'http://x').pathname);
     const file = normalize(join(root, path === '/' ? 'index.html' : path));

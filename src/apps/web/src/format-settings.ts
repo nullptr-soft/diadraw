@@ -29,7 +29,9 @@ export const WRAP_CHOICES = [
   wrap: FormatWrap;
   maxWidth: number;
 }[];
+
 export type WrapChoice = (typeof WRAP_CHOICES)[number];
+
 export const DEFAULT_WRAP: WrapChoice = WRAP_CHOICES[0];
 
 /** Storage that may be missing or throw (private windows, blocked site data). */
@@ -106,15 +108,20 @@ export function changeBetween(
   before: string,
   after: string,
 ): { from: number; to: number; insert: string } | undefined {
-  if (before === after) return undefined;
+  if (before === after) {
+    return undefined;
+  }
   let start = 0;
   const max = Math.min(before.length, after.length);
-  while (start < max && before.charCodeAt(start) === after.charCodeAt(start)) start++;
+  while (start < max && before.charCodeAt(start) === after.charCodeAt(start)) {
+    start++;
+  }
   let end = 0;
   while (
     end < max - start &&
     before.charCodeAt(before.length - 1 - end) === after.charCodeAt(after.length - 1 - end)
-  )
+  ) {
     end++;
+  }
   return { from: start, to: before.length - end, insert: after.slice(start, after.length - end) };
 }

@@ -40,7 +40,9 @@ export class PropertiesControl extends LitFieldControl {
    */
   override set value(value: string) {
     super.value = value;
-    if (!typingIn(this) && value !== this.#text()) this.rows = rowsOf(value);
+    if (!typingIn(this) && value !== this.#text()) {
+      this.rows = rowsOf(value);
+    }
   }
 
   override connectedCallback(): void {
@@ -108,7 +110,9 @@ export class PropertiesControl extends LitFieldControl {
 
   #changed(e: Event): void {
     e.stopPropagation();
-    if (!this.reverting) this.#write();
+    if (!this.reverting) {
+      this.#write();
+    }
   }
 
   #keydown(e: KeyboardEvent): void {

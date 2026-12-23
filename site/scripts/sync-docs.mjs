@@ -61,7 +61,9 @@ const anchor = (heading) =>
 /** Each heading's anchor in the DSL reference's chapters → the chapter that has it. */
 const dslAnchors = new Map();
 for (const source of pages.keys()) {
-  if (!source.startsWith('docs/dsl/') || source.endsWith('/README.md')) continue;
+  if (!source.startsWith('docs/dsl/') || source.endsWith('/README.md')) {
+    continue;
+  }
   const text = readFileSync(join(root, source), 'utf8');
   for (const [, level, heading] of text.matchAll(/^(#+) (.+)$/gm)) {
     // A chapter's title is the page itself, so a link to it goes to the top of the page.
@@ -81,12 +83,18 @@ function pageLink(fromSlug, toSlug, hash) {
 
 function rewriteLinks(text, source, slug) {
   return text.replace(/\]\(([^)\s]+)\)/g, (whole, target) => {
-    if (/^[a-z]+:/i.test(target) || target.startsWith('#')) return whole;
+    if (/^[a-z]+:/i.test(target) || target.startsWith('#')) {
+      return whole;
+    }
     let [path, hash = ''] = target.split(/(?=#)/);
     let resolved = posix.normalize(posix.join(posix.dirname(source), path));
-    if (resolved === 'docs/dsl.md') ({ source: resolved, hash } = splitDsl(hash));
+    if (resolved === 'docs/dsl.md') {
+      ({ source: resolved, hash } = splitDsl(hash));
+    }
     const page = pages.get(resolved);
-    if (page) return `](${pageLink(slug, page, hash)})`;
+    if (page) {
+      return `](${pageLink(slug, page, hash)})`;
+    }
     return `](${blob}${resolved}${hash})`;
   });
 }
@@ -126,7 +134,9 @@ function write(out, slug, title, body, extra = {}) {
 function markdownPage(out, source, canonical, slug, extra) {
   const text = readFileSync(join(root, source), 'utf8');
   const match = /^# (.+)\n/m.exec(text);
-  if (!match) throw new Error(`${source}: no top-level heading`);
+  if (!match) {
+    throw new Error(`${source}: no top-level heading`);
+  }
   const body = text.slice(match.index + match[0].length);
   // Translations use the English tree's relative links, including links to shared repo files.
   write(out, slug, match[1].trim(), tagFences(rewriteLinks(body, canonical, slug)), {
@@ -175,13 +185,17 @@ for (const [locale, { introduction, title, description }] of Object.entries(loca
     const bookOut = join(out, book);
     mkdirSync(bookOut, { recursive: true });
     for (const file of readdirSync(bookOut, { withFileTypes: true })) {
-      if (file.isFile() && file.name.endsWith('.md')) rmSync(join(bookOut, file.name));
+      if (file.isFile() && file.name.endsWith('.md')) {
+        rmSync(join(bookOut, file.name));
+      }
     }
   }
   // The reference's single page, from before it was split into chapters.
   rmSync(join(out, 'reference/dsl.md'), { force: true });
   for (const [canonical, slug] of pages) {
-    if (canonical.endsWith('.grammar')) continue;
+    if (canonical.endsWith('.grammar')) {
+      continue;
+    }
     const translated = locale ? canonical.replace('docs/', `docs/i18n/${locale}/`) : canonical;
     // A page not translated yet falls back to English, so a new chapter never breaks the build.
     const source = existsSync(join(root, translated)) ? translated : canonical;

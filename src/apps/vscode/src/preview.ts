@@ -1,6 +1,6 @@
 /** HTML for the preview webview. Pure, so it can be tested without VS Code. */
 
-const escape = (text: string): string =>
+const escapeHtml = (text: string): string =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export interface PreviewState {
@@ -15,7 +15,7 @@ export function previewHtml(state: PreviewState, nonce: string, cspSource: strin
   const options = state.views
     .map(
       (v) =>
-        `<option value="${escape(v)}"${v === state.view ? ' selected' : ''}>view ${escape(v)}</option>`,
+        `<option value="${escapeHtml(v)}"${v === state.view ? ' selected' : ''}>view ${escapeHtml(v)}</option>`,
     )
     .join('');
   return `<!doctype html>
@@ -34,7 +34,7 @@ export function previewHtml(state: PreviewState, nonce: string, cspSource: strin
 </head>
 <body>
 <header>${state.views.length > 1 ? `<select id="view">${options}</select>` : ''}</header>
-${state.error ? `<p class="error">${escape(state.error)}</p>` : ''}
+${state.error ? `<p class="error">${escapeHtml(state.error)}</p>` : ''}
 <div class="diagram">${state.svg ?? ''}</div>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();

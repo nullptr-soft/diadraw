@@ -41,5 +41,7 @@ for (const file of readdirSync(sources)
     rendered += 1;
   }
 }
-if (failed) process.exit(1);
+if (failed) {
+  process.exit(1);
+}
 console.log(`render-tutorial: ${rendered} views into public/tutorial/`);

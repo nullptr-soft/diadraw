@@ -28,7 +28,9 @@ export function missingCommands(adapter: Adapter, scenario: Scenario): string[] 
   const missing = new Set<string>();
   for (const step of parseScript(scenario.script)) {
     const command = commandOf(step);
-    if (!adapter.commands.has(command)) missing.add(command);
+    if (!adapter.commands.has(command)) {
+      missing.add(command);
+    }
   }
   return [...missing];
 }

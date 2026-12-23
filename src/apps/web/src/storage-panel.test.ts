@@ -43,8 +43,9 @@ async function panel(files: StoredFile[]) {
     'dd-storage-save',
     'dd-storage-renamed',
     'dd-storage-removed',
-  ])
+  ]) {
     el.addEventListener(type, (e) => events.push([type, (e as CustomEvent).detail]));
+  }
   document.body.append(el);
   el.locations = [browserLocation(files)];
   await el.show('Untitled');

@@ -243,10 +243,12 @@ describe('moving a node between containers', () => {
     expect(reparentTarget(view, 'shop.web', { x: 515, y: 170 }, upright)).toBe('edge');
     expect(reparentTarget(view, 'loose', { x: 560, y: 110 }, upright)).toBe('edge');
   });
+
   it('goes out of its container onto empty canvas, and stays inside it', () => {
     expect(reparentTarget(view, 'shop.web', { x: 85, y: 390 }, upright)).toBe('');
     expect(reparentTarget(view, 'shop.web', { x: 105, y: 150 }, upright)).toBeUndefined();
   });
+
   it('never moves into itself, nor a port, nor in a sequence view', () => {
     expect(reparentTarget(view, 'shop', { x: 85, y: 90 }, upright)).toBeUndefined();
     expect(reparentTarget(view, 'shop.door', { x: 500, y: 100 }, upright)).toBeUndefined();

@@ -18,7 +18,9 @@ export interface MacroConfig {
 
 /** Reads a macro configuration from whatever Confluence handed over (absent, partial, old). */
 export function readConfig(raw: unknown): MacroConfig {
-  if (!raw || typeof raw !== 'object') return { source: '' };
+  if (!raw || typeof raw !== 'object') {
+    return { source: '' };
+  }
   const { source, view } = raw as Record<string, unknown>;
   return {
     source: typeof source === 'string' ? source : '',
@@ -86,7 +88,11 @@ export function viewIds(model: Model): string[] {
 /** The themes a document can pick: the built-in ones, then the ones it declares. */
 export function themeNames(model: Model): string[] {
   const names = [...BUILT_IN_THEMES];
-  for (const theme of model.themes ?? []) if (!names.includes(theme.name)) names.push(theme.name);
+  for (const theme of model.themes ?? []) {
+    if (!names.includes(theme.name)) {
+      names.push(theme.name);
+    }
+  }
   return names;
 }
 

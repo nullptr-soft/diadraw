@@ -19,11 +19,21 @@ async function panel(texts: string[]) {
   const show = () => (el.rows = texts.map((t, i) => row(t, i, texts.length)));
   el.editor = (edit, at, text) => {
     edits.push([edit, at, text]);
-    if (text.includes('bad')) return 'That is not a step';
-    if (edit === 'replace') texts[at!] = text;
-    if (edit === 'insert') texts.splice(at === undefined ? texts.length : at + 1, 0, text);
-    if (edit === 'remove') texts.splice(at!, 1);
-    if (edit === 'moveDown') [texts[at! + 1], texts[at!]] = [texts[at!]!, texts[at! + 1]!];
+    if (text.includes('bad')) {
+      return 'That is not a step';
+    }
+    if (edit === 'replace') {
+      texts[at!] = text;
+    }
+    if (edit === 'insert') {
+      texts.splice(at === undefined ? texts.length : at + 1, 0, text);
+    }
+    if (edit === 'remove') {
+      texts.splice(at!, 1);
+    }
+    if (edit === 'moveDown') {
+      [texts[at! + 1], texts[at!]] = [texts[at!]!, texts[at! + 1]!];
+    }
     show();
     return undefined;
   };

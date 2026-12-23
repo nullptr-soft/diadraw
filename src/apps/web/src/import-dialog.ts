@@ -103,7 +103,9 @@ export class ImportDialog extends LightElement {
   show(): void {
     this.keep = readKeepDrawio();
     const dialog = this.#dialog.value;
-    if (dialog && !dialog.open) dialog.showModal();
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
   }
 
   #choose(): void {

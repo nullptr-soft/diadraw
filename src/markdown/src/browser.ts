@@ -39,12 +39,16 @@ export async function renderDiagrams(options: RenderDiagramsOptions = {}): Promi
   const blocks = new Set<HTMLElement>();
   for (const element of root.querySelectorAll<HTMLElement>(selector)) {
     const pre = element.closest('pre') ?? element;
-    if (pre.hasAttribute('data-diadraw')) continue;
+    if (pre.hasAttribute('data-diadraw')) {
+      continue;
+    }
     // Claimed before the core loads, so a second call while this one waits skips the block.
     pre.setAttribute('data-diadraw', '');
     blocks.add(pre);
   }
-  if (!blocks.size) return 0;
+  if (!blocks.size) {
+    return 0;
+  }
 
   const dd = await (options.diadraw ?? loadDiaDraw());
   let count = 0;

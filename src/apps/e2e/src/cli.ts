@@ -80,9 +80,15 @@ try {
           ? result.error!.split('\n')[0]
           : `${result.seconds}s`;
     console.log(`${result.outcome.padEnd(12)} ${scenario.name.padEnd(24)} ${note}`);
-    if (result.log) writeFileSync(join(out, `${scenario.name}.log`), result.log);
-    if (result.diff) writeFileSync(join(out, `${scenario.name}.diff`), result.diff);
-    if (result.error) writeFileSync(join(out, `${scenario.name}.error`), result.error);
+    if (result.log) {
+      writeFileSync(join(out, `${scenario.name}.log`), result.log);
+    }
+    if (result.diff) {
+      writeFileSync(join(out, `${scenario.name}.diff`), result.diff);
+    }
+    if (result.error) {
+      writeFileSync(join(out, `${scenario.name}.error`), result.error);
+    }
   }
 } finally {
   await adapter.close();

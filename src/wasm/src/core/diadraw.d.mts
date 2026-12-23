@@ -4,10 +4,15 @@
 
 export interface RawSession {
   source(): string;
+
   setSource(source: string): void;
+
   state(): string;
+
   render(viewId: string): string;
+
   apply(operationJson: string): string;
+
   drop(
     viewId: string,
     id: string,
@@ -17,6 +22,7 @@ export interface RawSession {
     height: number,
     freeform: boolean,
   ): string;
+
   /** `parent`: `''` for the top level. */
   reparent(
     viewId: string,
@@ -28,6 +34,7 @@ export interface RawSession {
     height: number,
     freeform: boolean,
   ): string;
+
   dropHint(
     viewId: string,
     id: string,
@@ -37,75 +44,132 @@ export interface RawSession {
     height: number,
     freeform: boolean,
   ): string;
+
   resize(viewId: string, id: string, x: number, y: number, width: number, height: number): string;
+
   /** `idsJson`: `["id", …]`. */
   fit(viewId: string, idsJson: string): string;
+
   rotate(viewId: string, id: string, degrees: number): string;
+
   drawAsConnectors(viewId: string, id: string, label: string): string;
+
   drawAsLine(viewId: string, id: string): string;
+
   connectorLabel(viewId: string, id: string): string;
+
   freeConnectorLabel(viewId: string): string;
+
   /** `idsJson`: `["id", …]`. */
   move(viewId: string, idsJson: string, dx: number, dy: number): string;
+
   moveDecoration(viewId: string, index: number, x: number, y: number): string;
+
   /** `pointsJson`: `[{ "x": …, "y": … }, …]`. */
   reroute(viewId: string, id: string, pointsJson: string): string;
+
   exportSvg(viewId: string): string;
+
   exportPage(viewId: string): string;
+
   connect(source: string, target: string, label: string): string;
+
   reconnect(id: string, end: string, element: string): string;
+
   create(kind: string, parent: string, name: string, shape: string): string;
+
   addInterface(owner: string, provided: boolean): string;
+
   isInterfaceLine(id: string): boolean;
+
   joinInterfaces(viewId: string, dropped: string, onto: string): string;
+
   switchInterfaceLine(id: string): string;
+
   remove(selectionJson: string, viewId: string): string;
+
   /** `selectionJson` as for `remove`: `[{ "tag", "fill", "stroke", "text", "on" }, …]`. */
   styleSwatches(viewId: string, selectionJson: string): string;
+
   setStyleTag(viewId: string, selectionJson: string, tag: string): string;
+
   updateRelationship(relationshipJson: string, name: string): string;
+
   renameElement(id: string, to: string): string;
+
   elementProblems(elementJson: string, localId: string): string;
+
   relationshipProblems(relationshipJson: string, name: string): string;
+
   elementFactsHint(id: string): string;
+
   relationshipFactsHint(id: string): string;
+
   elementFactPickers(id: string): string;
+
   markElementFacts(elementJson: string): string;
+
   elementAt(offset: number): string;
+
   completionTyped(inserted: string, caret: number): string;
+
   completionInvoke(caret: number): string;
+
   completionCaret(caret: number): string;
+
   completionClose(): void;
+
   completionList(): string;
+
   freshViewId(): string;
+
   lineName(id: string): string;
+
   isPort(id: string): boolean;
+
   takesBodyFill(id: string): boolean;
+
   newLibraryAlias(name: string): string;
+
   rowParent(view: string, kind: string, selected: string): string;
+
   addView(id: string, scope: string): string;
+
   freshScenarioId(): string;
+
   addScenario(id: string, view: string): string;
+
   removeView(id: string): string;
+
   renameView(id: string, to: string): string;
+
   scenarioSteps(id: string): string;
+
   editSteps(id: string, edit: string, row: number, text: string): string;
+
   editStepsOnCanvas(id: string, gestureJson: string): string;
+
   refreshLibraries(): void;
+
   setCheckNotation(on: boolean): void;
+
   delete(): void;
 }
 
 export interface RawLanguageServer {
   send(messageJson: string): string;
+
   exitCode(): number;
+
   delete(): void;
 }
 
 /** Alignment guides for a drag (bindings.cpp's GuideIndex). */
 export interface RawGuideIndex {
   snap(x: number, y: number, width: number, height: number, tolerance: number): string;
+
   shift(x: number, y: number, width: number, height: number, tolerance: number): string;
+
   guides(
     x: number,
     y: number,
@@ -114,30 +178,42 @@ export interface RawGuideIndex {
     vertical: boolean,
     horizontal: boolean,
   ): string;
+
   delete(): void;
 }
 
 export interface RawScript {
   step(line: string): void;
+
   finish(): string;
+
   delete(): void;
 }
 
 /** What `setFileSystem` reads libraries on disk through. */
 export interface RawFileSystem {
   read(path: string): Uint8Array | string | undefined;
+
   list(dir: string): readonly string[] | undefined;
+
   join(dir: string, name: string): string;
+
   parent(path: string): string;
+
   env(name: string): string | undefined;
 }
 
 export interface RawModule {
   version(): string;
+
   parse(source: string): string;
+
   print(modelJson: string): string;
+
   updateSource(source: string, operationJson: string): string;
+
   renderView(modelJson: string, viewId: string): string;
+
   importDiagram(
     data: string | Uint8Array,
     fileName: string,
@@ -147,9 +223,13 @@ export interface RawModule {
       | ((path: string, from: string | undefined) => { path: string; text: string }[] | undefined)
       | undefined,
   ): string;
+
   loadDrawioIndex(indexJson: string): string;
+
   readStencilSets(text: string, file: string): string;
+
   highlight(text: string): string;
+
   formatSource(
     text: string,
     indentSize: number,
@@ -157,15 +237,25 @@ export interface RawModule {
     maxWidth: number,
     group: boolean,
   ): string;
+
   exportDrawio(modelJson: string, pagesJson: string): string;
+
   exportBpmn(modelJson: string, pagesJson: string): string;
+
   bpmnFixedPages(modelJson: string): string;
+
   foldRanges(text: string): string;
+
   addLibrary(bundleJson: string): string;
+
   libraryList(): string;
+
   libraryPalette(modelJson: string): string;
+
   expandFragment(modelJson: string, alias: string, id: string, valuesJson: string): string;
+
   buildLibrary(manifestJson: string, read: (path: string) => string | undefined): string;
+
   setFileSystem(fs: RawFileSystem | undefined, drawioDir: string): void;
   Session: new (
     source: string,
@@ -177,9 +267,13 @@ export interface RawModule {
     fallbackDir: string,
   ) => RawLanguageServer;
   /** A gesture script's run against a shell (`ScriptShell` in src/index.ts), from script.cpp. */
-  Script: new (shell: object) => RawScript;
+  Script: new (
+    shell: object,
+  ) => RawScript;
   /** Built from the boxes a drag can line up with: `[x, y, width, height, …]` as JSON. */
-  GuideIndex: new (boxesJson: string) => RawGuideIndex;
+  GuideIndex: new (
+    boxesJson: string,
+  ) => RawGuideIndex;
 }
 
 export interface ModuleOptions {
@@ -190,4 +284,5 @@ export interface ModuleOptions {
 }
 
 declare function createDiaDraw(options?: ModuleOptions): Promise<RawModule>;
+
 export default createDiaDraw;

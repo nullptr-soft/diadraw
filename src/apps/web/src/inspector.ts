@@ -258,12 +258,14 @@ export class ElementInspector extends LightElement {
    * as typed. Keys are field names (`id`, `kind`, `sharedStyles`, …).
    */
   checkElement:
-    ((element: Element, typed: { id: string; sharedStyles: string }) => FieldProblems) | undefined;
+    | ((element: Element, typed: { id: string; sharedStyles: string }) => FieldProblems)
+    | undefined;
   /** Whether a name typed in the `on` field is a named line's rather than an element's. */
   isLine: ((name: string) => boolean) | undefined;
   /** The same for the shown relationship, with its `name` as typed. */
   checkRelationship:
-    ((relationship: Relationship, name: string | undefined) => FieldProblems) | undefined;
+    | ((relationship: Relationship, name: string | undefined) => FieldProblems)
+    | undefined;
   /**
    * Set when the item is set: the fields show its values then, except one being typed in. Other
    * updates (problems, choices) leave the fields as they are, so a refused edit keeps its text.
@@ -290,7 +292,9 @@ export class ElementInspector extends LightElement {
     this.addEventListener('change', (e) => this.#changed(e));
     this.addEventListener('input', (e) => {
       const area = e.target as HTMLElement;
-      if (area instanceof HTMLTextAreaElement) grow(area);
+      if (area instanceof HTMLTextAreaElement) {
+        grow(area);
+      }
       this.#check();
     });
     this.addEventListener('keydown', (e) => this.#keydown(e));
@@ -298,7 +302,9 @@ export class ElementInspector extends LightElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (this.hasUpdated) return;
+    if (this.hasUpdated) {
+      return;
+    }
     this.classList.add('inspector');
     this.setAttribute('role', 'complementary');
     this.setAttribute('aria-label', 'Properties');
@@ -331,7 +337,9 @@ export class ElementInspector extends LightElement {
   #shown(same: boolean): void {
     this.hidden = !this.shownElement && !this.shownRelationship;
     this.#refill = true;
-    if (!same) this.#replaceAll = true;
+    if (!same) {
+      this.#replaceAll = true;
+    }
     // The same item again: its fields show its values unless typed in, as a new one's do.
     this.requestUpdate();
   }
@@ -380,7 +388,9 @@ export class ElementInspector extends LightElement {
    * an element, pressed for the one the item has.
    */
   #swatches() {
-    if (!this.swatches.length || (!this.shownElement && !this.shownRelationship)) return nothing;
+    if (!this.swatches.length || (!this.shownElement && !this.shownRelationship)) {
+      return nothing;
+    }
     return html`<div class="dd-style-swatches" role="group" aria-label="Styles">
       ${this.swatches.map(
         (s) =>
@@ -569,7 +579,9 @@ export class ElementInspector extends LightElement {
    */
   #value(panel: Panel, key: string, value: string): string {
     const input = this.#input(panel, key);
-    if (!input || this.#replaceAll) return value;
+    if (!input || this.#replaceAll) {
+      return value;
+    }
     return !this.#refill || typingIn(input) ? input.value : value;
   }
 
@@ -589,7 +601,9 @@ export class ElementInspector extends LightElement {
   protected override updated(): void {
     this.#refill = false;
     this.#replaceAll = false;
-    for (const area of this.querySelectorAll<HTMLTextAreaElement>('textarea.grow')) grow(area);
+    for (const area of this.querySelectorAll<HTMLTextAreaElement>('textarea.grow')) {
+      grow(area);
+    }
     const editor = this.querySelector<StyleEditor>('[data-panel="element"] dd-style-editor');
     editor?.showPortKeys(this.port);
     editor?.showBodyKeys(this.body);
@@ -600,11 +614,15 @@ export class ElementInspector extends LightElement {
   /** Sets each fact picker to what the Facts field says (the list always has it), or to none. */
   #syncPickers(): void {
     const facts = this.#input('element', 'facts');
-    if (!facts) return;
+    if (!facts) {
+      return;
+    }
     for (const select of this.querySelectorAll<HTMLSelectElement>('select[data-fact]')) {
-      const value = factValue(facts.value, select.dataset['fact']!);
+      const value = factValue(facts.value, select.dataset.fact!);
       select.value = value;
-      if (select.value !== value) select.selectedIndex = -1;
+      if (select.value !== value) {
+        select.selectedIndex = -1;
+      }
     }
   }
 
@@ -617,7 +635,9 @@ export class ElementInspector extends LightElement {
     let problems: FieldProblems = {};
     let facts: string;
     if (this.shownElement) {
-      if (!this.#input('element', 'id')) return;
+      if (!this.#input('element', 'id')) {
+        return;
+      }
       const typed = this.#typed('element', FIELDS) as unknown as ElementFields;
       facts = typed.facts;
       problems =
@@ -626,7 +646,9 @@ export class ElementInspector extends LightElement {
           sharedStyles: this.#input('element', 'sharedStyles')!.value,
         }) ?? {};
     } else if (this.shownRelationship) {
-      if (!this.#input('relationship', 'label')) return;
+      if (!this.#input('relationship', 'label')) {
+        return;
+      }
       const typed = this.#typed(
         'relationship',
         RELATIONSHIP_FIELDS,
@@ -639,14 +661,20 @@ export class ElementInspector extends LightElement {
     }
     // A line without a value is left out of the item, so only the field can tell.
     const line = factsProblem(facts);
-    if (line !== undefined) problems = { ...problems, facts: line };
-    if (JSON.stringify(problems) !== JSON.stringify(this.problems)) this.problems = problems;
+    if (line !== undefined) {
+      problems = { ...problems, facts: line };
+    }
+    if (JSON.stringify(problems) !== JSON.stringify(this.problems)) {
+      this.problems = problems;
+    }
   }
 
   #changed(e: Event): void {
-    if (this.#reverting) return;
+    if (this.#reverting) {
+      return;
+    }
     const target = e.target as HTMLElement;
-    const fact = target.dataset['fact'];
+    const fact = target.dataset.fact;
     if (fact !== undefined && target instanceof HTMLSelectElement) {
       // A picked element sets that fact's line in the Facts field, and commits it.
       const facts = this.#input('element', 'facts')!;
@@ -654,14 +682,18 @@ export class ElementInspector extends LightElement {
       grow(facts as HTMLTextAreaElement);
       this.#commit();
     }
-    if (target.dataset.field) this.#commit();
+    if (target.dataset.field) {
+      this.#commit();
+    }
     // A refused commit keeps the typed text: it stays marked.
     this.#check();
   }
 
   #keydown(e: KeyboardEvent): void {
     const field = e.target as Input;
-    if (!field.dataset?.field) return;
+    if (!field.dataset?.field) {
+      return;
+    }
     if (e.key === 'Escape') {
       this.#reverting = true;
       field.blur();
@@ -689,8 +721,9 @@ export class ElementInspector extends LightElement {
         JSON.stringify(updated) === JSON.stringify(element) &&
         sharedStyles === this.sharedStyles &&
         rename === undefined
-      )
+      ) {
         return;
+      }
       this.dispatchEvent(
         new CustomEvent('dd-update', {
           detail: { element: updated, sharedStyles, rename },
@@ -700,15 +733,18 @@ export class ElementInspector extends LightElement {
       return;
     }
     const relationship = this.shownRelationship;
-    if (!relationship) return;
+    if (!relationship) {
+      return;
+    }
     const typed = this.#typed('relationship', RELATIONSHIP_FIELDS) as unknown as RelationshipFields;
     const updated = applyRelationshipFields(relationship, typed);
     const was = relationshipFieldsOf(relationship).name || undefined;
     if (
       JSON.stringify(updated.relationship) === JSON.stringify(relationship) &&
       updated.name === was
-    )
+    ) {
       return;
+    }
     this.dispatchEvent(
       new CustomEvent('dd-update-relationship', { detail: updated, bubbles: true }),
     );
@@ -717,7 +753,9 @@ export class ElementInspector extends LightElement {
 
 /** Fits a text area to its text, up to a limit (CSS `field-sizing` where the browser has it). */
 function grow(area: HTMLTextAreaElement): void {
-  if (CSS.supports?.('field-sizing', 'content')) return;
+  if (CSS.supports?.('field-sizing', 'content')) {
+    return;
+  }
   area.style.height = 'auto';
   area.style.height = `${Math.min(area.scrollHeight + 2, 180)}px`;
 }

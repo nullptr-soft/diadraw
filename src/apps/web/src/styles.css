@@ -46,12 +46,7 @@
   --accent: #2563eb;
   --accent-hover: #1d4ed8;
   --on-accent: #ffffff;
-  font-family:
-    Inter,
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    sans-serif;
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
   color: var(--fg);
   background: var(--bg);
 }
@@ -464,6 +459,7 @@ dd-app.presenting dd-text,
 dd-app.presenting .splitter,
 dd-app.presenting .properties,
 dd-app.presenting .zoom-control {
+  /* biome-ignore lint/complexity/noImportantStyles: presenting hides these whatever their own display. */
   display: none !important;
 }
 
@@ -665,7 +661,9 @@ dd-text {
 /* While a splitter drags: its cursor everywhere, and no text selected on the way. */
 html.dd-resizing,
 html.dd-resizing * {
+  /* biome-ignore lint/complexity/noImportantStyles: the drag's cursor wins over every control's own. */
   cursor: col-resize !important;
+  /* biome-ignore lint/complexity/noImportantStyles: no text selected anywhere while a splitter drags. */
   user-select: none !important;
 }
 

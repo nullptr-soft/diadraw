@@ -78,8 +78,9 @@ describe('@diadraw/wasm', () => {
     expect(ours.source).toBe('model {\n  a = process "Ünïcödé 😀"\n  b = process "Bé"\n}\n');
     expect(ours.minimal).toBe(true);
     let patched = source;
-    for (const e of [...ours.edits].sort((x, y) => y.from - x.from))
+    for (const e of [...ours.edits].sort((x, y) => y.from - x.from)) {
       patched = patched.slice(0, e.from) + e.insert + patched.slice(e.to);
+    }
     expect(patched).toBe(ours.source);
   });
 
@@ -251,7 +252,7 @@ describe('Session', () => {
     expect(s.state().model.elements['edge.web']?.parent).toBe('edge');
     const out = s.reparent('v', 'edge.web', undefined, box);
     expect(out?.id).toBe('web');
-    expect(s.state().model.elements['web']?.parent).toBeUndefined();
+    expect(s.state().model.elements.web?.parent).toBeUndefined();
     expect(() => s.reparent('v', 'web', 'web', box)).toThrow(DiaDrawError);
     s.dispose();
   });
@@ -439,7 +440,9 @@ describe('Session', () => {
     let text = before;
     const check = (update: SourceUpdate | undefined) => {
       const edits = [...(update?.edits ?? [])].sort((x, y) => y.from - x.from);
-      for (const e of edits) text = text.slice(0, e.from) + e.insert + text.slice(e.to);
+      for (const e of edits) {
+        text = text.slice(0, e.from) + e.insert + text.slice(e.to);
+      }
       expect(text).toBe(s.source);
     };
     check(s.renameView('one', 'first'));
@@ -474,7 +477,9 @@ describe('completion', () => {
     expect(s.completionTyped('c', at + 1)).toEqual({ open: true, from: at, to: at + 1 });
     const list = s.completionList();
     expect(list.open).toBe(true);
-    if (!list.open) return;
+    if (!list.open) {
+      return;
+    }
     // A snippet comes expanded, with the first field to select after it is written.
     const containers = list.items.find((i) => i.label === 'c4:containers');
     expect(containers?.insert).toMatch(/^app = system "Application" \{\n {4}web = /);

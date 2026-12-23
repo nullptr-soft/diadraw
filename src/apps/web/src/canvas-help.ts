@@ -35,19 +35,29 @@ export function parseCanvasHelp(source: string, keys: HelpKeys): HelpSection[] {
   const sections: { title: string; entries: HelpEntry[] }[] = [];
   for (const raw of source.split('\n')) {
     const line = trimAscii(raw);
-    if (!line || line.startsWith('//')) continue;
+    if (!line || line.startsWith('//')) {
+      continue;
+    }
     if (line.startsWith('#')) {
       const title = trimAscii(line.slice(1));
-      if (title) sections.push({ title, entries: [] });
+      if (title) {
+        sections.push({ title, entries: [] });
+      }
       continue;
     }
     const fields = line.split('\t').map(trimAscii);
     const section = sections[sections.length - 1];
-    if (!section || fields.length !== 4 || !fields[0]) continue;
+    if (!section || fields.length !== 4 || !fields[0]) {
+      continue;
+    }
     let from = column;
-    while (from > 1 && fields[from] === '=') from--;
+    while (from > 1 && fields[from] === '=') {
+      from--;
+    }
     const key = fields[from]!;
-    if (!key || key === '-' || key === '=') continue;
+    if (!key || key === '-' || key === '=') {
+      continue;
+    }
     section.entries.push({ keys: key, action: fields[0] });
   }
   return sections.filter((s) => s.entries.length > 0);

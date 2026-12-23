@@ -27,11 +27,16 @@ export interface StorageLocation {
   /** The account, for the clouds; the browser needs none. */
   readonly cloud?: CloudDrive;
   list(): Promise<StoredFile[]>;
+
   read(id: string): Promise<{ file: StoredFile; text: string } | undefined>;
+
   create(name: string, text: string): Promise<StoredFile>;
+
   /** Replaces a diagram's text; `name` brings back one deleted meanwhile, where that is possible. */
   save(id: string, text: string, name: string): Promise<StoredFile>;
+
   rename(id: string, name: string): Promise<StoredFile | undefined>;
+
   remove(id: string): Promise<void>;
 }
 

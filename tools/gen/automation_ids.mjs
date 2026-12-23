@@ -9,7 +9,7 @@
 //   node tools/gen/automation_ids.mjs --check   fail when either is out of date (npm run lint runs it)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import * as prettier from 'prettier';
+import { formatCode } from '../lib/format.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path) => readFileSync(root + path, 'utf8');
@@ -18,9 +18,11 @@ const check = process.argv.includes('--check');
 const { controls, prefixes } = JSON.parse(read('tools/automation/ids.json'));
 
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
-for (const id of Object.keys(controls))
-  if (!ID.test(id))
+for (const id of Object.keys(controls)) {
+  if (!ID.test(id)) {
     throw new Error(`tools/automation/ids.json: ${id} is not lower-case words joined by -`);
+  }
+}
 // A prefix also names a C++ function and a TypeScript one (`element`, `elementId`): one word,
 // not a C++ keyword, and not a macro of the shells' platform headers (Windows' `small`, `near`,
 // `far`, `min` and `max`, Objective-C's `nil`).
@@ -30,11 +32,13 @@ const KEYWORDS = new Set(
     ' ',
   ),
 );
-for (const id of Object.keys(prefixes))
-  if (!PREFIX.test(id) || KEYWORDS.has(id))
+for (const id of Object.keys(prefixes)) {
+  if (!PREFIX.test(id) || KEYWORDS.has(id)) {
     throw new Error(
       `tools/automation/ids.json: the prefix ${id} must be one lower-case word, not a C++ keyword or a platform macro`,
     );
+  }
+}
 
 /** `text-pane` → `TextPane`. */
 const pascal = (id) => id.replace(/(^|-)([a-z0-9])/g, (_, __, c) => c.toUpperCase());
@@ -69,7 +73,8 @@ ${Object.entries(prefixes)
 }  // namespace dd::host::automation_id
 `;
 
-const ts = await prettier.format(
+const ts = formatCode(
+  root + 'src/apps/web/src/automation-ids.ts',
   `// The automation ids every app gives its controls, so the end-to-end tests find a control by the
 // same id on every platform (docs/decisions/end-to-end-tests-drive-every-app-as-a-person-does.md).
 // The web app sets them as the elements' \`id\`, which the desktop app's webview also shows to the
@@ -90,10 +95,6 @@ ${Object.entries(prefixes)
   )
   .join('\n')}
 `,
-  {
-    ...(await prettier.resolveConfig(root + 'src/apps/web/src/automation-ids.ts')),
-    parser: 'typescript',
-  },
 );
 
 const outputs = {
@@ -109,7 +110,9 @@ for (const [path, text] of Object.entries(outputs)) {
   } catch {
     // not written yet
   }
-  if (current === text) continue;
+  if (current === text) {
+    continue;
+  }
   if (check) {
     console.error(`${path} is out of date: run node tools/gen/automation_ids.mjs`);
     stale++;
@@ -118,4 +121,6 @@ for (const [path, text] of Object.entries(outputs)) {
     console.log(`automation ids: wrote ${path}`);
   }
 }
-if (stale) process.exit(1);
+if (stale) {
+  process.exit(1);
+}

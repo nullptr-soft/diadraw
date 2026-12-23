@@ -39,13 +39,17 @@ export class HelpDialog extends LightElement {
   /** Opens the dialog. */
   show(): void {
     const dialog = this.#dialog.value;
-    if (dialog && !dialog.open) dialog.showModal();
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
   }
 }
 
 /** A click on a dialog's backdrop (the dialog itself, not its content) closes it. */
 export function closeOnBackdrop(e: Event): void {
-  if (e.target === e.currentTarget) (e.currentTarget as HTMLDialogElement).close();
+  if (e.target === e.currentTarget) {
+    (e.currentTarget as HTMLDialogElement).close();
+  }
 }
 
 customElements.define('dd-help', HelpDialog);

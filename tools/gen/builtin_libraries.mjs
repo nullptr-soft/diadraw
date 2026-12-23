@@ -30,21 +30,29 @@ for (const name of readdirSync(sources).sort()) {
       return undefined;
     }
     const rel = relative(dir, file);
-    if (rel.startsWith('..') || rel.startsWith(sep)) return undefined; // stay inside the library
+    if (rel.startsWith('..') || rel.startsWith(sep)) {
+      return undefined; // stay inside the library
+    }
     return readFileSync(file, 'utf8');
   });
   for (const i of built.issues) {
     console.error(`${name}: ${i.severity}: ${i.path ? `${i.path}: ` : ''}${i.message}`);
-    if (i.severity === 'error') failed = true;
+    if (i.severity === 'error') {
+      failed = true;
+    }
   }
-  if (!built.text) continue;
+  if (!built.text) {
+    continue;
+  }
   if (built.license.status !== 'allowed') {
     console.error(`${name}: not built in: ${built.license.reason}`);
     continue;
   }
   bundles.push({ name: JSON.parse(built.text).name, text: built.text });
 }
-if (failed) process.exit(1);
+if (failed) {
+  process.exit(1);
+}
 
 const bytes = writeBuiltinLibraries(join(root, 'src/library/src'), bundles);
 console.log(

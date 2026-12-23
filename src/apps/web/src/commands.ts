@@ -58,8 +58,12 @@ const validKey = (key: string): boolean =>
 
 /** Whether `shortcut` is `-` (none) or modifiers and one key joined by `+`. */
 function validShortcut(shortcut: string): boolean {
-  if (shortcut === '-') return true;
-  if (!shortcut) return false;
+  if (shortcut === '-') {
+    return true;
+  }
+  if (!shortcut) {
+    return false;
+  }
   const parts = shortcut.split('+');
   const key = parts.pop()!;
   return parts.every((m) => MODIFIERS.includes(m)) && validKey(key);
@@ -71,7 +75,9 @@ function validShortcut(shortcut: string): boolean {
  */
 function parseShortcut(field: string): { all: string; mac: string; windows: string } | undefined {
   const [first, ...rest] = field.split(' | ').map(trimAscii);
-  if (first === undefined || !validShortcut(first)) return undefined;
+  if (first === undefined || !validShortcut(first)) {
+    return undefined;
+  }
   const out = { all: first === '-' ? '' : first, mac: '', windows: '' };
   for (const part of rest) {
     const space = part.indexOf(' ');
@@ -83,23 +89,30 @@ function parseShortcut(field: string): { all: string; mac: string; windows: stri
       out[app] ||
       !validShortcut(keys) ||
       (keys === '-' && !out.all)
-    )
+    ) {
       return undefined;
+    }
     out[app] = keys;
   }
   return out;
 }
 
 function parseApps(field: string): App[] | undefined {
-  if (field === 'all') return [...APPS];
+  if (field === 'all') {
+    return [...APPS];
+  }
   const apps = field.split(',').map(trimAscii);
-  if (!apps.every((a) => (APPS as readonly string[]).includes(a))) return undefined;
+  if (!apps.every((a) => (APPS as readonly string[]).includes(a))) {
+    return undefined;
+  }
   return APPS.filter((a) => apps.includes(a));
 }
 
 function parseLine(line: string): Command | undefined {
   const fields = line.split('\t').map(trimAscii);
-  if (fields.length !== 7) return undefined;
+  if (fields.length !== 7) {
+    return undefined;
+  }
   const [id, kindName, label, shortcutField, whenName, appsField, tip] = fields as [
     string,
     string,
@@ -113,7 +126,9 @@ function parseLine(line: string): Command | undefined {
   const when = WHENS.find((w) => w === whenName);
   const apps = parseApps(appsField);
   const shortcut = parseShortcut(shortcutField);
-  if (!id || !label || !kind || !when || !apps || !shortcut) return undefined;
+  if (!id || !label || !kind || !when || !apps || !shortcut) {
+    return undefined;
+  }
   return {
     id,
     kind,
@@ -138,20 +153,28 @@ export function parseCommands(source: string): CommandMenu[] {
   const ids = new Set<string>();
   for (const raw of source.split('\n')) {
     const line = trimAscii(raw);
-    if (!line || line.startsWith('//')) continue;
+    if (!line || line.startsWith('//')) {
+      continue;
+    }
     if (line.startsWith('#')) {
       const title = trimAscii(line.slice(1));
-      if (title) menus.push({ title, groups: [[]] });
+      if (title) {
+        menus.push({ title, groups: [[]] });
+      }
       continue;
     }
     const menu = menus[menus.length - 1];
-    if (!menu) continue;
+    if (!menu) {
+      continue;
+    }
     if (line === '---') {
       menu.groups.push([]);
       continue;
     }
     const command = parseLine(line);
-    if (!command || ids.has(command.id)) continue;
+    if (!command || ids.has(command.id)) {
+      continue;
+    }
     ids.add(command.id);
     menu.groups[menu.groups.length - 1]!.push(command);
   }
@@ -222,7 +245,9 @@ export function commandEnabled(when: CommandWhen, state: CommandState): boolean 
 /** `command`'s shortcut as a Mac (`⇧⌘Z`, from the Mac's shortcut when there is one) or a PC (`Ctrl+Shift+Z`) shows it; empty for none. */
 export function shortcutText(command: Command, style: 'mac' | 'pc'): string {
   const shortcut = style === 'mac' && command.macShortcut ? command.macShortcut : command.shortcut;
-  if (!shortcut || shortcut === '-') return '';
+  if (!shortcut || shortcut === '-') {
+    return '';
+  }
   const parts = shortcut.split('+');
   const key = parts.pop()!;
   const has = (m: string) => parts.includes(m);

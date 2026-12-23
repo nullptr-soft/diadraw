@@ -48,6 +48,7 @@ export interface RemarkDiadrawOptions {
 /** The part of a VFile the plugin reports to. */
 interface File {
   message(reason: string, place?: unknown): unknown;
+
   fail(reason: string, place?: unknown): never;
 }
 
@@ -60,9 +61,13 @@ export default function remarkDiadraw(options: RemarkDiadrawOptions = {}) {
     const walk = (parent: Parent) => {
       parent.children.forEach((child, index) => {
         if (child.type === 'code') {
-          if (!child.lang || !languages.includes(child.lang)) return;
+          if (!child.lang || !languages.includes(child.lang)) {
+            return;
+          }
           const meta = parseMeta(child.meta);
-          if (meta.source || (marked && !meta.render)) return;
+          if (meta.source || (marked && !meta.render)) {
+            return;
+          }
           found.push({ parent, index, node: child });
         } else if ('children' in child) {
           walk(child);
@@ -70,7 +75,9 @@ export default function remarkDiadraw(options: RemarkDiadrawOptions = {}) {
       });
     };
     walk(tree);
-    if (!found.length) return;
+    if (!found.length) {
+      return;
+    }
 
     const dd = await (options.diadraw ?? loadDiaDraw());
     found.forEach(({ parent, index, node }, n) => {
@@ -81,7 +88,9 @@ export default function remarkDiadraw(options: RemarkDiadrawOptions = {}) {
       });
       if (!result.ok) {
         const reason = lineMessage(result.message, node);
-        if ((options.onError ?? 'fail') === 'fail') file.fail(reason, node);
+        if ((options.onError ?? 'fail') === 'fail') {
+          file.fail(reason, node);
+        }
         file.message(reason, node);
         return;
       }

@@ -110,7 +110,9 @@ try {
   }
 } finally {
   rmSync(work, { recursive: true, force: true });
-  if (redirect) rmSync(out, { recursive: true, force: true });
+  if (redirect) {
+    rmSync(out, { recursive: true, force: true });
+  }
 }
 
 /** owner/repo of a GitHub remote, over HTTPS or SSH, or null for another host. */

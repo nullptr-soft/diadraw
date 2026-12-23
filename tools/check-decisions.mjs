@@ -12,12 +12,22 @@ const linked = [...readme.matchAll(/\]\(([^)#]+\.md)\)/g)]
 const problems = [];
 const seen = new Set();
 for (const l of linked) {
-  if (seen.has(l)) problems.push(`${l} is listed twice`);
+  if (seen.has(l)) {
+    problems.push(`${l} is listed twice`);
+  }
   seen.add(l);
-  if (!existsSync(join(dir, l))) problems.push(`${l} is listed but does not exist`);
+  if (!existsSync(join(dir, l))) {
+    problems.push(`${l} is listed but does not exist`);
+  }
 }
-for (const f of readdirSync(dir))
-  if (f.endsWith('.md') && f !== 'README.md' && !seen.has(f))
+for (const f of readdirSync(dir)) {
+  if (f.endsWith('.md') && f !== 'README.md' && !seen.has(f)) {
     problems.push(`${f} is not listed in docs/decisions/README.md`);
-for (const p of problems) console.error(`docs/decisions: ${p}`);
-if (problems.length) process.exit(1);
+  }
+}
+for (const p of problems) {
+  console.error(`docs/decisions: ${p}`);
+}
+if (problems.length) {
+  process.exit(1);
+}

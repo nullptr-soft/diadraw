@@ -22,14 +22,22 @@ export class StringPool {
   /** The C++ initializer of a dd::PoolStr for `text` (`{offset, size}`), adding it once. */
   str(text) {
     const size = Buffer.byteLength(text);
-    if (size > 255) this.fail(`${text}: longer than 255 bytes`);
-    if (/[^ -~]/.test(text)) this.fail(`${text}: not printable ASCII`);
+    if (size > 255) {
+      this.fail(`${text}: longer than 255 bytes`);
+    }
+    if (/[^ -~]/.test(text)) {
+      this.fail(`${text}: not printable ASCII`);
+    }
     if (!this.at.has(text)) {
       const used = Buffer.byteLength(this.chunks.at(-1));
-      if (used + size > kStringPoolChunk || used === kStringPoolChunk) this.chunks.push('');
+      if (used + size > kStringPoolChunk || used === kStringPoolChunk) {
+        this.chunks.push('');
+      }
       const offset =
         (this.chunks.length - 1) * kStringPoolChunk + Buffer.byteLength(this.chunks.at(-1));
-      if (offset + size >= 1 << 24) this.fail('the string pool is over 16 MB');
+      if (offset + size >= 1 << 24) {
+        this.fail('the string pool is over 16 MB');
+      }
       this.at.set(text, offset);
       this.chunks[this.chunks.length - 1] += text;
     }

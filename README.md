@@ -189,7 +189,11 @@ npm install
 ```
 
 ```bash
-npm run lint      # ESLint + Prettier check, and the version check below
+npm run check     # lint, formatting and the repository checks, as CI runs them
+```
+
+```bash
+npm run lint      # Biome's lint rules and the repository checks (the version check below)
 ```
 
 ```bash
@@ -209,8 +213,35 @@ npm run dev:web   # web app on http://localhost:5173
 ```
 
 ```bash
-npm run format    # Prettier --write
+npm run format    # format with Biome (adding missing braces) and the blank-line rules; Markdown and YAML with Prettier
 ```
+
+`npm run lint:fix` applies Biome's safe lint fixes and `npm run format:check` checks the
+formatting without changing files.
+
+[Biome](biome.json) lints and formats the JavaScript, TypeScript, JSON, CSS and HTML: the
+workspace packages, the website's scripts and the tools. It skips build output, lockfiles, the
+test corpus and generated files. Use two spaces, LF line endings, single quotes in JavaScript,
+semicolons and trailing commas, at a line width of 100. Always put braces around the bodies of
+`if`, `else`, `for`, `while` and `do`, even for one statement. Biome's recommended rules apply,
+allowing TypeScript non-null assertions, string concatenation and CSS selectors of descending
+specificity; type-only imports use `import type`. Warnings fail the check, and import order is
+left to the author. Prettier still formats the Markdown, MDX and YAML, which Biome does not.
+
+`npm run format` also runs [tools/spacing.mjs](tools/spacing.mjs), which uses the TypeScript
+parser to keep blank lines consistent:
+
+- Keep consecutive imports together and consecutive export clauses together, with exactly one
+  blank line between the groups and around each group where it meets other code. This includes
+  re-exports and default export assignments; declarations such as `export class` and
+  `export function` follow the usual declaration rules.
+- Leave exactly one blank line between runtime code and type declarations (`declare global`,
+  other `declare` statements, interfaces and type aliases), in either order.
+- In classes, group consecutive static fields and consecutive instance fields separately. Give
+  each method its own block, including constructors, accessors and class callbacks. Leave exactly
+  one blank line between blocks and none just inside the class braces.
+- Leave exactly one blank line between adjacent test cases and setup or teardown hooks in
+  `*.test.*` and `*.spec.*` files, including inside suites.
 
 Turborepo runs tasks in dependency order and caches them; packages build to `dist/` and
 dependents consume the built output.

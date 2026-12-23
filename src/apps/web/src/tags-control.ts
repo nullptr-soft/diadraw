@@ -14,7 +14,6 @@ export class TagsControl extends LitFieldControl {
 
   /** What the field suggests: the tags (or classifiers) the document uses. */
   declare suggestions: readonly string[];
-
   readonly #list = `dd-tag-list-${++lists}`;
   readonly #input = createRef<HTMLInputElement>();
 
@@ -23,7 +22,9 @@ export class TagsControl extends LitFieldControl {
     this.suggestions = [];
     // A click beside the chips goes to the field.
     this.addEventListener('click', (e) => {
-      if (e.target === this) this.#input.value?.focus();
+      if (e.target === this) {
+        this.#input.value?.focus();
+      }
     });
   }
 
@@ -64,7 +65,9 @@ export class TagsControl extends LitFieldControl {
   #add(input: HTMLInputElement): void {
     const typed = splitTags(input.value);
     input.value = '';
-    if (typed.length) this.commit(joinTags(splitTags(`${this.text},${typed.join(',')}`)));
+    if (typed.length) {
+      this.commit(joinTags(splitTags(`${this.text},${typed.join(',')}`)));
+    }
   }
 
   #keydown(e: KeyboardEvent): void {
@@ -86,8 +89,11 @@ export class TagsControl extends LitFieldControl {
   #picked(e: InputEvent): void {
     e.stopPropagation();
     const input = e.target as HTMLInputElement;
-    if (e.inputType === undefined || e.inputType === 'insertReplacementText')
-      if (this.suggestions.includes(input.value)) this.#add(input);
+    if (e.inputType === undefined || e.inputType === 'insertReplacementText') {
+      if (this.suggestions.includes(input.value)) {
+        this.#add(input);
+      }
+    }
   }
 
   #changed(e: Event): void {

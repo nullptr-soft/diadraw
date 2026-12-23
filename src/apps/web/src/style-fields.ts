@@ -41,7 +41,9 @@ export function printSelector(rule: StyleRule): string {
     rule.target === 'relationships'
       ? `relationship${rule.kind !== undefined ? ` ${rule.kind}` : ''}`
       : (rule.kind ?? (rule.tag ? '' : '*'));
-  if (rule.tag !== undefined) out += `${out ? ' ' : ''}tag ${quote(rule.tag)}`;
+  if (rule.tag !== undefined) {
+    out += `${out ? ' ' : ''}tag ${quote(rule.tag)}`;
+  }
   return out;
 }
 
@@ -66,15 +68,21 @@ function parseSelector(text: string): StyleRule {
     rest = rest.slice(1).trim();
   } else if (!word('tag')) {
     const end = rest.search(/[ \t]|$/);
-    if (end === 0) throw bad;
+    if (end === 0) {
+      throw bad;
+    }
     kind = rest.slice(0, end);
     rest = rest.slice(end).trim();
   }
   if (rest) {
-    if (!word('tag')) throw bad;
+    if (!word('tag')) {
+      throw bad;
+    }
     rest = rest.slice(3).trim();
     tag = rest.length >= 2 && rest.startsWith('"') && rest.endsWith('"') ? unquote(rest) : rest;
-    if (!tag) throw bad;
+    if (!tag) {
+      throw bad;
+    }
   }
   return {
     target,
@@ -96,11 +104,13 @@ const wordName = (s: string): boolean => s.split('.').every(isName) || qualified
 /** Why the core would refuse to add a block: a kind, a shape or a key that is not a name. */
 function ruleProblem(rule: StyleRule): string | undefined {
   // A kind, a library's kind (`alias:kind`) or an element's id (names joined by dots).
-  if (rule.kind !== undefined && (!wordName(rule.kind) || rule.kind === 'tag'))
+  if (rule.kind !== undefined && (!wordName(rule.kind) || rule.kind === 'tag')) {
     return `Kind "${rule.kind}" of a style block is not a name`;
-  const shape = rule.style['shape'];
-  if (shape !== undefined && !qualifiedName(shape))
+  }
+  const shape = rule.style.shape;
+  if (shape !== undefined && !qualifiedName(shape)) {
     return `Shape "${shape}" of a style block is not a name`;
+  }
   const key = Object.keys(rule.style).find((k) => !isName(k));
   return key === undefined ? undefined : `Key "${key}" of a style block is not a name`;
 }
@@ -112,13 +122,20 @@ function colonOf(line: string): number {
   let quoted = false;
   let colon = -1;
   for (let i = 0; i < line.length; i++) {
-    if (line[i] === '\\' && quoted) i++;
-    else if (line[i] === '"') quoted = !quoted;
-    else if (!quoted && line[i] === '=') return colon;
-    else if (!quoted && line[i] === ':') colon = i;
+    if (line[i] === '\\' && quoted) {
+      i++;
+    } else if (line[i] === '"') {
+      quoted = !quoted;
+    } else if (!quoted && line[i] === '=') {
+      return colon;
+    } else if (!quoted && line[i] === ':') {
+      colon = i;
+    }
   }
   // No keys: a colon between two words is a library's (`uml:class`), not the selector's end.
-  if (colon > 0 && /\w/.test(line[colon - 1] ?? '') && /\w/.test(line[colon + 1] ?? '')) return -1;
+  if (colon > 0 && /\w/.test(line[colon - 1] ?? '') && /\w/.test(line[colon + 1] ?? '')) {
+    return -1;
+  }
   return colon;
 }
 
@@ -134,12 +151,15 @@ export function parseStyleLines(text: string): StyleRule[] {
   const out: StyleRule[] = [];
   text.split('\n').forEach((raw, i) => {
     const line = raw.trim();
-    if (!line) return;
+    if (!line) {
+      return;
+    }
     const colon = colonOf(line);
-    if (colon < 0)
+    if (colon < 0) {
       throw new Error(
         `Line ${i + 1}: write a selector, a colon and the keys: container: fill=#438dd5`,
       );
+    }
     let rule: StyleRule;
     try {
       rule = parseSelector(line.slice(0, colon));
@@ -149,7 +169,9 @@ export function parseStyleLines(text: string): StyleRule[] {
     const parsed = { ...rule, style: parseStyleText(line.slice(colon + 1).trim()) };
     // As adding the block would refuse it (the core's style_rule_problem), so the line is named.
     const problem = ruleProblem(parsed);
-    if (problem) throw new Error(`Line ${i + 1}: ${problem}`);
+    if (problem) {
+      throw new Error(`Line ${i + 1}: ${problem}`);
+    }
     out.push(parsed);
   });
   return out;
@@ -158,8 +180,16 @@ export function parseStyleLines(text: string): StyleRule[] {
 /** `after` with the keys `before` has first, in `before`'s order. */
 function ordered(before: Style, after: Style): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const k of Object.keys(before)) if (k in after) out[k] = after[k]!;
-  for (const [k, v] of Object.entries(after)) if (!(k in before)) out[k] = v;
+  for (const k of Object.keys(before)) {
+    if (k in after) {
+      out[k] = after[k]!;
+    }
+  }
+  for (const [k, v] of Object.entries(after)) {
+    if (!(k in before)) {
+      out[k] = v;
+    }
+  }
   return out;
 }
 
@@ -180,19 +210,23 @@ export function styleOperation(
   const m = wanted.length;
   const sel = (r: StyleRule) => printSelector(r);
   const lcs = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let a = n - 1; a >= 0; a--)
-    for (let b = m - 1; b >= 0; b--)
+  for (let a = n - 1; a >= 0; a--) {
+    for (let b = m - 1; b >= 0; b--) {
       lcs[a]![b] =
         sel(rules[shown[a]!]!) === sel(wanted[b]!)
           ? lcs[a + 1]![b + 1]! + 1
           : Math.max(lcs[a + 1]![b]!, lcs[a]![b + 1]!);
+    }
+  }
   const match: (number | undefined)[] = new Array(n).fill(undefined);
   let a = 0;
   let b = 0;
   let gapA = 0;
   let gapB = 0;
   const pairGap = (toA: number, toB: number) => {
-    for (; gapA < toA && gapB < toB; gapA++, gapB++) match[gapA] = gapB;
+    for (; gapA < toA && gapB < toB; gapA++, gapB++) {
+      match[gapA] = gapB;
+    }
   };
   while (a < n && b < m) {
     if (sel(rules[shown[a]!]!) === sel(wanted[b]!)) {
@@ -200,13 +234,18 @@ export function styleOperation(
       match[a] = b;
       gapA = ++a;
       gapB = ++b;
-    } else if (lcs[a + 1]![b]! >= lcs[a]![b + 1]!) a++;
-    else b++;
+    } else if (lcs[a + 1]![b]! >= lcs[a]![b + 1]!) {
+      a++;
+    } else {
+      b++;
+    }
   }
   pairGap(n, m);
   const placed = new Array<boolean>(m).fill(false);
   match.forEach((w, i) => {
-    if (w === undefined) return;
+    if (w === undefined) {
+      return;
+    }
     placed[w] = true;
     wanted[w] = { ...wanted[w]!, style: ordered(rules[shown[i]!]!.style, wanted[w]!.style) };
   });
@@ -214,7 +253,11 @@ export function styleOperation(
   const slots: { old?: number; rule: StyleRule }[] = [];
   let next = 0;
   const flush = (upto: number) => {
-    for (; next < upto; next++) if (!placed[next]) slots.push({ rule: wanted[next]! });
+    for (; next < upto; next++) {
+      if (!placed[next]) {
+        slots.push({ rule: wanted[next]! });
+      }
+    }
   };
   let at = 0;
   rules.forEach((rule, i) => {
@@ -225,14 +268,21 @@ export function styleOperation(
         slots.push({ old: i, rule: wanted[w]! });
         next = Math.max(next, w + 1);
       }
-      if (++at === n) flush(m);
-    } else slots.push({ old: i, rule });
+      if (++at === n) {
+        flush(m);
+      }
+    } else {
+      slots.push({ old: i, rule });
+    }
   });
   flush(m);
 
   const ops: Operation[] = [];
-  for (let i = n - 1; i >= 0; i--)
-    if (match[i] === undefined) ops.push({ type: 'removeStyleRule', index: shown[i]! });
+  for (let i = n - 1; i >= 0; i--) {
+    if (match[i] === undefined) {
+      ops.push({ type: 'removeStyleRule', index: shown[i]! });
+    }
+  }
   slots.forEach((slot, p) => {
     if (slot.old === undefined) {
       ops.push({ type: 'addStyleRule', rule: slot.rule, index: p });
@@ -241,7 +291,9 @@ export function styleOperation(
     const was = rules[slot.old]!;
     const same =
       sel(was) === sel(slot.rule) && printStyleText(was.style) === printStyleText(slot.rule.style);
-    if (!same) ops.push({ type: 'updateStyleRule', index: p, rule: slot.rule });
+    if (!same) {
+      ops.push({ type: 'updateStyleRule', index: p, rule: slot.rule });
+    }
   });
   return ops.length ? one(ops) : undefined;
 }
@@ -276,7 +328,9 @@ function kindInUse(model: Model, name: string): boolean {
  * (`style shop.db { … }`), whose keys the Shape and Style fields edit; as host/styles.cpp.
  */
 export function ownStyle(model: Model, id: string): number | undefined {
-  if (kindInUse(model, id)) return undefined;
+  if (kindInUse(model, id)) {
+    return undefined;
+  }
   const i = (model.styles ?? []).findIndex(
     (r) => r.kind === id && r.tag === undefined && r.target === 'elements',
   );
@@ -285,16 +339,22 @@ export function ownStyle(model: Model, id: string): number | undefined {
 
 /** The item as the inspector shows it: its own block's `shape` and other keys as its own. */
 export function withOwnLook<T extends Element | Relationship>(model: Model, item: T): T {
-  if (keepsInlineLook(item)) return item;
+  if (keepsInlineLook(item)) {
+    return item;
+  }
   const own = ownStyle(model, item.id);
   const style: Record<string, string> = { ...(own === undefined ? {} : model.styles![own]!.style) };
-  const shape = style['shape'];
-  delete style['shape'];
+  const shape = style.shape;
+  delete style.shape;
   const out: Record<string, unknown> = { ...item };
-  delete out['shape'];
-  delete out['style'];
-  if (shape !== undefined && 'kind' in item && !('source' in item)) out['shape'] = shape;
-  if (Object.keys(style).length > 0) out['style'] = style;
+  delete out.shape;
+  delete out.style;
+  if (shape !== undefined && 'kind' in item && !('source' in item)) {
+    out.shape = shape;
+  }
+  if (Object.keys(style).length > 0) {
+    out.style = style;
+  }
   return out as T;
 }
 
@@ -309,17 +369,23 @@ export function wantedLook(shape: string | undefined, style: Style | undefined):
  */
 export function ownStyleOperation(model: Model, id: string, wanted: Style): Operation | undefined {
   const own = ownStyle(model, id);
-  if (Object.keys(wanted).length === 0)
+  if (Object.keys(wanted).length === 0) {
     return own === undefined ? undefined : { type: 'removeStyleRule', index: own };
-  if (kindInUse(model, id))
+  }
+  if (kindInUse(model, id)) {
     throw new Error(
       `"${id}" is also a kind: a style block of that name styles every ${id}, so it cannot have a look of its own`,
     );
+  }
   const rule: StyleRule = { target: 'elements', kind: id, style: wanted };
-  if (own === undefined) return { type: 'addStyleRule', rule };
+  if (own === undefined) {
+    return { type: 'addStyleRule', rule };
+  }
   const was = model.styles![own]!.style;
   const style = ordered(was, wanted);
-  if (printStyleText(style) === printStyleText(was)) return undefined;
+  if (printStyleText(style) === printStyleText(was)) {
+    return undefined;
+  }
   return { type: 'updateStyleRule', index: own, rule: { ...rule, style } };
 }
 
@@ -343,11 +409,13 @@ export function sharedStylesOperation(
   typed: string,
 ): Operation | undefined {
   const wanted = parseStyleLines(typed);
-  for (const rule of wanted)
-    if (!styleApplies(rule, element))
+  for (const rule of wanted) {
+    if (!styleApplies(rule, element)) {
       throw new Error(
         `style ${printSelector(rule)} does not apply to ${element.id}; edit it with nothing selected`,
       );
+    }
+  }
   return styleOperation(model.styles ?? [], stylesFor(model, element), wanted);
 }
 
@@ -375,7 +443,11 @@ const THEME_META = new Set(['name', 'extends', 'rules']);
 /** A theme's own keys (`background`, `fontFamily`, …), without its name, base and rules. */
 function themeValues(theme: ThemeDef): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(theme)) if (!THEME_META.has(k)) out[k] = String(v);
+  for (const [k, v] of Object.entries(theme)) {
+    if (!THEME_META.has(k)) {
+      out[k] = String(v);
+    }
+  }
   return out;
 }
 
@@ -413,8 +485,12 @@ export function documentFields(model: Model, view: string | undefined): Document
 }
 
 function knownTheme(model: Model, name: string): boolean {
-  if ((BUILT_IN_THEMES as readonly string[]).includes(name)) return true;
-  if ((model.themes ?? []).some((t) => t.name === name)) return true;
+  if ((BUILT_IN_THEMES as readonly string[]).includes(name)) {
+    return true;
+  }
+  if ((model.themes ?? []).some((t) => t.name === name)) {
+    return true;
+  }
   const colon = name.indexOf(':');
   return colon > 0 && (model.libraries ?? []).some((u) => u.alias === name.slice(0, colon));
 }
@@ -433,7 +509,9 @@ export function documentOperation(
   const declaring: string[] = [];
   const pick = (target: string | undefined, typedName: string, was: string) => {
     const name = typedName.trim();
-    if (name === was) return;
+    if (name === was) {
+      return;
+    }
     if (name && !knownTheme(model, name) && !declaring.includes(name)) {
       const base = target !== undefined ? viewTheme(model, target) : model.theme;
       ops.push({
@@ -457,15 +535,19 @@ export function documentOperation(
     [typed.viewTheme, now.viewTheme],
   ] as const) {
     const name = typedName.trim();
-    if (name !== was && name && !/^[A-Za-z_]\w*(?::[A-Za-z_]\w*)?$/.test(name))
+    if (name !== was && name && !/^[A-Za-z_]\w*(?::[A-Za-z_]\w*)?$/.test(name)) {
       throw new Error("A theme is a word, or a library's alias:name, such as acme:corporate");
+    }
   }
   pick(undefined, typed.theme, now.theme);
-  if (view !== undefined && model.views[view]) pick(view, typed.viewTheme, now.viewTheme);
+  if (view !== undefined && model.views[view]) {
+    pick(view, typed.viewTheme, now.viewTheme);
+  }
   const notation = typed.viewNotation.trim();
   if (view !== undefined && model.views[view] && notation !== now.viewNotation) {
-    if (notation && !/^[A-Za-z_]\w*:[A-Za-z_]\w*$/.test(notation))
+    if (notation && !/^[A-Za-z_]\w*:[A-Za-z_]\w*$/.test(notation)) {
       throw new Error("A notation is a library's: write alias:name, such as er:chen");
+    }
     ops.push({ type: 'setNotation', view, ...(notation && { notation }) });
   }
 
@@ -476,7 +558,9 @@ export function documentOperation(
       styles.map((_, i) => i),
       parseStyleLines(typed.styles),
     );
-    if (op) ops.push(op);
+    if (op) {
+      ops.push(op);
+    }
   }
 
   const declared = typed.declared
@@ -491,10 +575,14 @@ export function documentOperation(
     const values: Record<string, string> = {};
     for (const raw of typed.themeKeys.split('\n')) {
       const line = raw.trim();
-      if (!line) continue;
+      if (!line) {
+        continue;
+      }
       const eq = line.indexOf('=');
       const key = (eq < 0 ? line : line.slice(0, eq)).trim();
-      if (key) values[key] = eq < 0 ? '' : line.slice(eq + 1).trim();
+      if (key) {
+        values[key] = eq < 0 ? '' : line.slice(eq + 1).trim();
+      }
     }
     let rules = declared.rules ?? [];
     if (typed.themeRules !== now.themeRules) {
@@ -510,7 +598,9 @@ export function documentOperation(
         const at = (declared.rules ?? []).findIndex(
           (r, i) => !used.has(i) && printSelector(r) === printSelector(rule),
         );
-        if (at < 0) return rule;
+        if (at < 0) {
+          return rule;
+        }
         used.add(at);
         return { ...rule, style: ordered(declared.rules![at]!.style, rule.style) };
       });
@@ -522,8 +612,9 @@ export function documentOperation(
       ...ordered(themeValues(declared), values),
       ...(rules.length > 0 && { rules }),
     };
-    if (JSON.stringify(theme) !== JSON.stringify(declared))
+    if (JSON.stringify(theme) !== JSON.stringify(declared)) {
       ops.push({ type: 'updateTheme', theme });
+    }
   }
   return ops.length ? one(ops) : undefined;
 }

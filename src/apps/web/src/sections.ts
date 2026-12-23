@@ -22,7 +22,9 @@ function store(): Store {
 export function readSections(from: Store = store()): Record<string, boolean> {
   try {
     const value: unknown = JSON.parse(from?.getItem(KEY) ?? '{}');
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return {};
+    }
     return Object.fromEntries(
       Object.entries(value).filter((e): e is [string, boolean] => typeof e[1] === 'boolean'),
     );
@@ -61,7 +63,9 @@ export function section(
     .open=${sectionOpen(id, byDefault)}
     @toggle=${(e: Event) => {
       const open = (e.currentTarget as HTMLDetailsElement).open;
-      if (open !== sectionOpen(id, byDefault)) writeSection(id, open);
+      if (open !== sectionOpen(id, byDefault)) {
+        writeSection(id, open);
+      }
     }}
   >
     <summary>${title}</summary>

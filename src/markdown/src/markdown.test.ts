@@ -62,11 +62,15 @@ describe('renderBlock', () => {
 
   it('prefixes ids and the references to them', () => {
     const result = renderBlock(dd, shop, { idPrefix: 'p-' });
-    if (!result.ok) throw new Error(result.message);
+    if (!result.ok) {
+      throw new Error(result.message);
+    }
     const ids = [...result.svg.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
     expect(ids.length).toBeGreaterThan(0);
     expect(ids.every((id) => id?.startsWith('p-'))).toBe(true);
-    for (const [, ref] of result.svg.matchAll(/url\(#([^)]+)\)/g)) expect(ids).toContain(ref);
+    for (const [, ref] of result.svg.matchAll(/url\(#([^)]+)\)/g)) {
+      expect(ids).toContain(ref);
+    }
   });
 
   it('reports errors and unknown views', () => {

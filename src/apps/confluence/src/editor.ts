@@ -115,7 +115,9 @@ function replaceText(source: string): void {
 function connectText(dd: DiaDraw, session: Session): void {
   let synced = '';
   const sync = (source: string) => {
-    if (source === synced) return;
+    if (source === synced) {
+      return;
+    }
     synced = source;
     session.setSource(source);
   };
@@ -218,15 +220,22 @@ async function main(): Promise<void> {
   });
   importFile.addEventListener('change', async () => {
     const file = importFile.files?.[0];
-    if (!file) return;
+    if (!file) {
+      return;
+    }
     importSource.value = await file.text();
     const guess = IMPORT_FORMATS.find((f) =>
       file.name.toLowerCase().endsWith(f.fileName.slice(f.fileName.lastIndexOf('.'))),
     );
-    if (guess) importFormat.value = guess.id;
-    else if (/\.(plantuml|pu|iuml)$/i.test(file.name)) importFormat.value = 'plantuml';
-    else if (/\.(mermaid)$/i.test(file.name)) importFormat.value = 'mermaid';
-    else if (/\.(xml)$/i.test(file.name)) importFormat.value = 'drawio';
+    if (guess) {
+      importFormat.value = guess.id;
+    } else if (/\.(plantuml|pu|iuml)$/i.test(file.name)) {
+      importFormat.value = 'plantuml';
+    } else if (/\.(mermaid)$/i.test(file.name)) {
+      importFormat.value = 'mermaid';
+    } else if (/\.(xml)$/i.test(file.name)) {
+      importFormat.value = 'drawio';
+    }
     importFile.value = '';
   });
   importApply.addEventListener('click', (event) => {

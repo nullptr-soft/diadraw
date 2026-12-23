@@ -30,17 +30,22 @@ const from = process.argv.includes('--from')
   : undefined;
 
 async function read(path) {
-  if (from) return readFileSync(join(from, path));
+  if (from) {
+    return readFileSync(join(from, path));
+  }
   const url = `https://raw.githubusercontent.com/jgraph/drawio/${DRAWIO.commit}/${path}`;
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  if (!res.ok) {
+    throw new Error(`${url}: HTTP ${res.status}`);
+  }
   return Buffer.from(await res.arrayBuffer());
 }
 
 const stencils = await read('src/main/webapp/js/stencils.min.js');
 const sha = createHash('sha256').update(stencils).digest('hex');
-if (sha !== DRAWIO.sha256)
+if (sha !== DRAWIO.sha256) {
   throw new Error(`stencils.min.js is ${sha}, expected the pinned ${DRAWIO.sha256}`);
+}
 const restriction = (await read('src/main/webapp/stencils/LICENSE')).toString('utf8').trim();
 
 const { loadDiaDraw } = await import(join(repo, 'src/wasm/dist/index.js'));
@@ -58,10 +63,14 @@ const infos = [];
 const styles = {};
 const names = new Set();
 for (const set of [...sets].sort((a, b) => a.file.localeCompare(b.file))) {
-  if (set.shapes.length === 0) continue;
+  if (set.shapes.length === 0) {
+    continue;
+  }
   const short = set.name.replace(/^mxgraph\./, '');
   let name = `drawio-${short.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
-  for (let n = 2; names.has(name); n++) name = `drawio-${short.replace(/[^a-z0-9]+/g, '-')}-${n}`;
+  for (let n = 2; names.has(name); n++) {
+    name = `drawio-${short.replace(/[^a-z0-9]+/g, '-')}-${n}`;
+  }
   names.add(name);
   const vendor = VENDOR.test(short);
   const bundle = {
@@ -108,7 +117,11 @@ for (const set of [...sets].sort((a, b) => a.file.localeCompare(b.file))) {
     bytes: gz.length,
     vendor,
   });
-  for (const s of set.shapes) if (!(s.style in styles)) styles[s.style] = [i, s.id];
+  for (const s of set.shapes) {
+    if (!(s.style in styles)) {
+      styles[s.style] = [i, s.id];
+    }
+  }
 }
 const index = {
   drawio: DRAWIO,
@@ -125,4 +138,6 @@ const total = infos.reduce((n, s) => n + s.bytes, 0);
 console.log(
   `${infos.length} sets, ${infos.reduce((n, s) => n + s.shapes, 0)} shapes, ${(total / 1024 / 1024).toFixed(2)} MB of sets; index ${(readFileSync(join(out, 'index.json.gz')).length / 1024).toFixed(0)} KB`,
 );
-if (!existsSync(join(root, 'NOTICE'))) console.warn('assets/NOTICE is missing');
+if (!existsSync(join(root, 'NOTICE'))) {
+  console.warn('assets/NOTICE is missing');
+}
