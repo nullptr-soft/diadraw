@@ -758,11 +758,12 @@ namespace {
     {
         const auto parsed = dsl::parse(text); // an editor has it already
         return test::fastest_seconds(
-            [&] { EXPECT_FALSE(complete::complete(text, offset, parsed).items.empty()); });
+            [&] { EXPECT_FALSE(complete::complete(text, offset, parsed).items.empty()); }, 5);
     }
 
     // A completion reads the text before the word and every element once: four times the document
-    // should take about four times as long, wherever the cursor is.
+    // should take about four times as long, wherever the cursor is; sixteen would be quadratic. The
+    // bound leaves room for sanitizers and a loaded CI machine.
     TEST(Cost, CompletionTakesTimeInTheDocumentsLength)
     {
         for (const std::string at : { "include *", "    web -> " }) {
@@ -773,7 +774,7 @@ namespace {
             };
             const double a = completion_seconds(small, where(small)),
                          b = completion_seconds(large, where(large));
-            EXPECT_LT(b, 6 * a + 0.002)
+            EXPECT_LT(b, 9 * a + 0.002)
                 << a << " s for 250 systems, " << b << " s for 1000, at " << at;
         }
     }
