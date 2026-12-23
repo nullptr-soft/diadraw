@@ -68,6 +68,9 @@ add_custom_target(diadraw_winui_projection DEPENDS "${GENERATED}/winrt/base.h")
 add_executable(diadraw_winui WIN32
   src/main.cpp
   src/window.cpp
+  src/window_toolbar.cpp
+  src/window_files.cpp
+  src/window_script.cpp
   src/canvas_view.cpp
   src/steps_panel.cpp
   src/add_panel.cpp

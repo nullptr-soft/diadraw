@@ -14,7 +14,9 @@ export function galleryOrder<T extends Placed>(items: readonly T[]): T[] {
   const kinds = items.filter((i) => i.type === 'kind');
   const kindCategories = [...new Set(kinds.map((i) => i.category))];
   const others = items.filter((i) => i.type !== 'kind');
-  if (!kinds.length || others.some((i) => !kindCategories.includes(i.category))) return [...items];
+  if (!kinds.length || others.some((i) => !kindCategories.includes(i.category))) {
+    return [...items];
+  }
   return kindCategories.flatMap((c) => [
     ...kinds.filter((i) => i.category === c),
     ...others.filter((i) => i.category === c),

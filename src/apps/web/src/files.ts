@@ -7,6 +7,7 @@
 export interface FileHandle {
   readonly name: string;
   save(text: string): Promise<void>;
+
   /** Calls `onChange` with the new text when the file changes on disk; returns a stop function. */
   watch?(onChange: (text: string) => void): Promise<() => void>;
 }
@@ -27,12 +28,19 @@ export const isTauri = (): boolean =>
 interface FsFileHandle {
   readonly name: string;
   getFile(): Promise<File>;
-  createWritable(): Promise<{ write(data: string): Promise<void>; close(): Promise<void> }>;
+
+  createWritable(): Promise<{
+    write(data: string): Promise<void>;
+
+    close(): Promise<void>;
+  }>;
 }
 interface FsWindow {
   showOpenFilePicker?(options: unknown): Promise<FsFileHandle[]>;
+
   showSaveFilePicker?(options: unknown): Promise<FsFileHandle>;
 }
+
 const fsWindow = (): FsWindow => window as unknown as FsWindow;
 
 const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
@@ -71,7 +79,9 @@ export async function openFile(extensions: readonly string[]): Promise<OpenedFil
       multiple: false,
       filters: [{ name: 'Diagrams', extensions: extensions.map((e) => e.replace(/^\./, '')) }],
     });
-    if (typeof path !== 'string') return undefined;
+    if (typeof path !== 'string') {
+      return undefined;
+    }
     const bytes = await fs.readFile(path);
     return {
       name: baseName(path),
@@ -86,7 +96,9 @@ export async function openFile(extensions: readonly string[]): Promise<OpenedFil
       const [h] = await picker({
         types: [{ description: 'Diagrams', accept: { 'text/plain': [...extensions] } }],
       });
-      if (!h) return undefined;
+      if (!h) {
+        return undefined;
+      }
       const file = await h.getFile();
       const bytes = new Uint8Array(await file.arrayBuffer());
       return {
@@ -106,7 +118,9 @@ export async function openFile(extensions: readonly string[]): Promise<OpenedFil
     });
     input.onchange = async () => {
       const file = input.files?.[0];
-      if (!file) return resolve(undefined);
+      if (!file) {
+        return resolve(undefined);
+      }
       const bytes = new Uint8Array(await file.arrayBuffer());
       resolve({ name: file.name, text: new TextDecoder().decode(bytes), bytes });
     };
@@ -125,7 +139,9 @@ export async function saveFileAs(
       defaultPath: suggestedName,
       filters: [{ name: 'DiaDraw', extensions: ['draw'] }],
     });
-    if (!path) return undefined;
+    if (!path) {
+      return undefined;
+    }
     const handle = await tauriHandle(path);
     await handle.save(text);
     return handle;

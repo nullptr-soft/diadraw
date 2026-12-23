@@ -10,6 +10,7 @@ describe('diagram library', () => {
     factory = new IDBFactory();
     library = await DiagramLibrary.open(factory);
   });
+
   afterEach(() => library.close());
 
   it('starts empty', async () => {

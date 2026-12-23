@@ -11,7 +11,23 @@ import {
   rotatedBounds,
   snap,
   turned,
+  writtenPoints,
 } from './canvas-geometry';
+
+describe('writtenPoints', () => {
+  it('edits a line drawn aside from others on the bends it was routed through', () => {
+    const points = [
+      { x: 0, y: 99 },
+      { x: 200, y: 99 },
+    ];
+    const routed = [
+      { x: 0, y: 100 },
+      { x: 200, y: 100 },
+    ];
+    expect(writtenPoints({ points, routed })).toBe(routed);
+    expect(writtenPoints({ points })).toBe(points);
+  });
+});
 
 // The same cases as the shared C++ canvas's tests (src/canvas/tests/canvas_test.cpp), so the web
 // canvas writes what the native shells write. One difference: the web grid is dots, not lines
@@ -227,10 +243,12 @@ describe('moving a node between containers', () => {
     expect(reparentTarget(view, 'shop.web', { x: 515, y: 170 }, upright)).toBe('edge');
     expect(reparentTarget(view, 'loose', { x: 560, y: 110 }, upright)).toBe('edge');
   });
+
   it('goes out of its container onto empty canvas, and stays inside it', () => {
     expect(reparentTarget(view, 'shop.web', { x: 85, y: 390 }, upright)).toBe('');
     expect(reparentTarget(view, 'shop.web', { x: 105, y: 150 }, upright)).toBeUndefined();
   });
+
   it('never moves into itself, nor a port, nor in a sequence view', () => {
     expect(reparentTarget(view, 'shop', { x: 85, y: 90 }, upright)).toBeUndefined();
     expect(reparentTarget(view, 'shop.door', { x: 500, y: 100 }, upright)).toBeUndefined();

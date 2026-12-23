@@ -1,0 +1,10 @@
+model {
+  shop = component "Shop" {
+    api = port "API"
+  }
+  web = component "Web"
+}
+
+view main {
+  include *
+}

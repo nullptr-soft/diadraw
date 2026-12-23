@@ -25,7 +25,9 @@ export function lineMarks(
     const to = Math.max(from, Math.min(r.to, doc.length));
     for (let line = doc.lineAt(from); ; line = doc.line(line.number + 1)) {
       starts.add(line.from);
-      if (line.to >= to || line.number === doc.lines) break;
+      if (line.to >= to || line.number === doc.lines) {
+        break;
+      }
     }
   }
   const mark = Decoration.line({ class: cls });
@@ -40,7 +42,11 @@ const field = (effect: typeof setLinked, cls: string) =>
     create: () => Decoration.none,
     update(marks, tr) {
       let next = marks.map(tr.changes);
-      for (const e of tr.effects) if (e.is(effect)) next = lineMarks(tr.state, e.value, cls);
+      for (const e of tr.effects) {
+        if (e.is(effect)) {
+          next = lineMarks(tr.state, e.value, cls);
+        }
+      }
       return next;
     },
     provide: (f) => EditorView.decorations.from(f),

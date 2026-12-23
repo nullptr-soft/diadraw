@@ -11,11 +11,14 @@ namespace libraries_test {
 
 namespace {
 
-TEST(Libraries, DrawioSetsAreNotFoundWithoutAnExplicitCopy) {
-  if (const char* dir = std::getenv("DIADRAW_DRAWIO"); dir && *dir) GTEST_SKIP() << "$DIADRAW_DRAWIO is set";
-  EXPECT_EQ(dd::host::drawio_index(), nullptr);
-}
+    TEST(Libraries, DrawioSetsAreNotFoundWithoutAnExplicitCopy)
+    {
+        if (const char* dir = std::getenv("DIADRAW_DRAWIO"); dir && *dir) {
+            GTEST_SKIP() << "$DIADRAW_DRAWIO is set";
+        }
+        EXPECT_EQ(dd::host::drawio_index(), nullptr);
+    }
 
-}  // namespace
+} // namespace
 
-}  // namespace libraries_test
+} // namespace libraries_test

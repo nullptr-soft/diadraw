@@ -19,26 +19,33 @@ inline constexpr std::string_view kC4Environment = "c4:environment";
 /// What kinds come down to in the c4 library (`c4:instance` for `alias:instance`, or a kind
 /// declared on it), each kind worked out once. The model outlives it.
 class C4KindRoots {
- public:
-  explicit C4KindRoots(const Model& model) : model_(model) {}
+public:
+    explicit C4KindRoots(const Model& model)
+        : model_(model)
+    {
+    }
 
-  /// Whether `kind` comes down to the c4 library's `root` (kC4Instance, kC4Environment). `kind`
-  /// must be a string the model holds (an element's `kind`): the cache keeps a view of it.
-  [[nodiscard]] bool is(std::string_view kind, std::string_view root) {
-    auto it = roots_.find(kind);
-    if (it == roots_.end())
-      it = roots_.emplace(kind, library_named(model_.libraries, kind_root(model_.kinds, kind))).first;
-    return it->second == root;
-  }
+    /// Whether `kind` comes down to the c4 library's `root` (kC4Instance, kC4Environment). `kind`
+    /// must be a string the model holds (an element's `kind`): the cache keeps a view of it.
+    [[nodiscard]] bool is(std::string_view kind, std::string_view root)
+    {
+        auto it = roots_.find(kind);
+        if (it == roots_.end()) {
+            it = roots_
+                     .emplace(kind, library_named(model_.libraries, kind_root(model_.kinds, kind)))
+                     .first;
+        }
+        return it->second == root;
+    }
 
- private:
-  const Model& model_;
-  std::unordered_map<std::string_view, std::string> roots_;  // keys view the model's kinds
+private:
+    const Model& model_;
+    std::unordered_map<std::string_view, std::string> roots_; // keys view the model's kinds
 };
 
 /// The elements a view's instances are of, by id, each as the view draws it.
-using InstanceTargets =
-    std::unordered_map<std::string, std::shared_ptr<const Element>, StringHash, std::equal_to<>>;
+using InstanceTargets
+    = std::unordered_map<std::string, std::shared_ptr<const Element>, StringHash, std::equal_to<>>;
 
 /// A `c4:instance` (or a kind declared on it) drawn as what its `of` names: that element's kind
 /// and declared kinds, and its name (when it has none but its id's last part), classifiers,
@@ -49,7 +56,7 @@ using InstanceTargets =
 /// given, holds the blocks that give a shape. Returns whether it is drawn as another: an
 /// instance whose `of` names no element, or another instance, is left as it is.
 /// `targets` keeps the elements instances are of, as drawn, for the view's other instances.
-[[nodiscard]] bool draw_as_its_instance(const Model& model, const RuleIndex* rules, InstanceTargets& targets,
-                                        Element& element);
+[[nodiscard]] bool draw_as_its_instance(
+    const Model& model, const RuleIndex* rules, InstanceTargets& targets, Element& element);
 
-}  // namespace dd
+} // namespace dd

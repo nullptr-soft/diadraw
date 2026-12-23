@@ -17,13 +17,13 @@ style tag "external" { fill "#999999" dashed true }
 style relationship tag "legacy" { dashed true }
 ```
 
-Die [DSL-Referenz](../dsl.md#stile-und-designs) nennt alle Selektoren und Schlüssel. Dieses Kapitel erklärt, wie du sie auf der Zeichenfläche bearbeitest: Du musst das Diagramm dafür nicht verlassen, und jede Änderung landet weiterhin im Text.
+Die [DSL-Referenz](../dsl/styles-and-themes.md) nennt alle Selektoren und Schlüssel. Dieses Kapitel erklärt, wie du sie auf der Zeichenfläche bearbeitest: Du musst das Diagramm dafür nicht verlassen, und jede Änderung landet weiterhin im Text.
 
 ## Wann verwende ich was?
 
 - Verwende einen **Stilblock**, wenn das Aussehen an eine Art oder ein Tag gebunden ist: „Alle Datenbanken sind orange“, „Alles mit dem Tag `external` ist grau und gestrichelt“. Neue Elemente dieser Art oder mit diesem Tag übernehmen den Stil automatisch.
 - Verwende das Feld **Style** des Elements für das eine Element, das anders aussehen soll.
-- Verwende ein **Design** für das gesamte Diagramm: Hintergrund, Linienfarbe, Schrift und Standardfarben jeder Art. Wähle ein eingebautes Design (`default`, `dark`, `mono` für den Druck, `ocean`, `blueprint` und weitere, siehe [DSL-Referenz](../dsl.md)) oder erstelle ein eigenes.
+- Verwende ein **Design** für das gesamte Diagramm: Hintergrund, Linienfarbe, Schrift und Standardfarben jeder Art. Wähle ein eingebautes Design (`default`, `dark`, `mono` für den Druck, `ocean`, `blueprint` und weitere, siehe [DSL-Referenz](../dsl/README.md)) oder erstelle ein eigenes.
 
 Treffen mehrere Vorgaben zu, gewinnt die spezifischere: zuerst das Design, dann `*`-Blöcke, Art-Blöcke, Tag-Blöcke, Blöcke für Art und Tag zusammen und zuletzt der eigene Stil des Elements.
 
@@ -72,7 +72,7 @@ theme night
 Wird die Ansicht mit einem im Dokument deklarierten Design gezeichnet, zeigt der Bereich den zugehörigen Abschnitt **Theme night** mit drei weiteren Feldern:
 
 - **Extends**: das Design, von dem es ausgeht. Leer bedeutet `default`.
-- **Theme keys**: ein `key=value` pro Zeile: `background`, `fontFamily`, `fontSize`, `boundary` sowie die übrigen in der [DSL-Referenz](../dsl.md#eigene-designs) aufgeführten Schlüssel.
+- **Theme keys**: ein `key=value` pro Zeile: `background`, `fontFamily`, `fontSize`, `boundary` sowie die übrigen in der [DSL-Referenz](../dsl/styles-and-themes.md#eigene-designs) aufgeführten Schlüssel.
 - **Rules**: die `style`-Regeln des Designs, als Liste wie die Stilblöcke oben: ein Selektor (`*`, eine Art, ein Tag, `relationship`, eine Beziehungsart) und seine Schlüssel im Stileditor. Eine Regel eines Designs nennt Arten und Tags, kein Element und keine Linie, und setzt keine Form. Bei einer Person färbt `fontColor` den Namen nur, wenn `shape` sie als gefüllten Kasten zeichnet. Eine Beschriftung außerhalb ihrer Form (die eines Strichmännchens, eines Akteurs oder unter einem Symbol) steht auf der Zeichenfläche in der Farbe `labelText`.
 
 Eingebaute Designs und Bibliotheksdesigns lassen sich nicht direkt bearbeiten. Erstelle ein eigenes Design, das sie erweitert.

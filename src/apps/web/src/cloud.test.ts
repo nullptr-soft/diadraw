@@ -33,7 +33,9 @@ function fakeFetch(routes: Array<[string, string, (call: Call) => Response]>) {
     };
     calls.push(call);
     const route = routes.find(([m, prefix]) => m === call.method && call.url.startsWith(prefix));
-    if (!route) return new Response('{"error":{"message":"no route"}}', { status: 500 });
+    if (!route) {
+      return new Response('{"error":{"message":"no route"}}', { status: 500 });
+    }
     return route[2](call);
   }) as typeof fetch;
   return { fetcher, calls };
@@ -44,12 +46,15 @@ const json = (value: unknown, status = 200) =>
 
 class MemoryStorage {
   map = new Map<string, string>();
+
   getItem(k: string) {
     return this.map.get(k) ?? null;
   }
+
   setItem(k: string, v: string) {
     this.map.set(k, v);
   }
+
   removeItem(k: string) {
     this.map.delete(k);
   }

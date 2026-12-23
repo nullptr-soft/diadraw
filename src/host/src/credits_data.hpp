@@ -7,4 +7,4 @@
 
 namespace dd::host::detail {
 extern const std::string_view credits_text;
-}  // namespace dd::host::detail
+} // namespace dd::host::detail

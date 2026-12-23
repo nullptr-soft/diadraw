@@ -14,36 +14,36 @@
 namespace dd::gtk {
 
 class AddPanel : public Gtk::Box {
- public:
-  AddPanel();
+public:
+    AddPanel();
 
-  /// An entry was clicked: its value, for dd::host::Document::add.
-  std::function<void(const std::string&)> chosen;
-  /// The panel's close button was clicked.
-  std::function<void()> closed;
+    /// An entry was clicked: its value, for dd::host::Document::add.
+    std::function<void(const std::string&)> chosen;
+    /// The panel's close button was clicked.
+    std::function<void()> closed;
 
-  /// Clears the search and puts the cursor in it, as the panel opens.
-  void focus_search();
+    /// Clears the search and puts the cursor in it, as the panel opens.
+    void focus_search();
 
- private:
-  /// Shows the entries the search finds, and the headings of the sections that have one.
-  void filter();
+private:
+    /// Shows the entries the search finds, and the headings of the sections that have one.
+    void filter();
 
-  struct Entry {
-    std::size_t choice;  ///< index into dd::host::add_choices()
-    Gtk::FlowBoxChild* child;
-  };
-  struct Section {
-    Gtk::Label* heading;
-    Gtk::FlowBox* grid;
-    std::vector<Entry> entries;
-  };
+    struct Entry {
+        std::size_t choice; ///< index into dd::host::add_choices()
+        Gtk::FlowBoxChild* child;
+    };
+    struct Section {
+        Gtk::Label* heading;
+        Gtk::FlowBox* grid;
+        std::vector<Entry> entries;
+    };
 
-  Gtk::SearchEntry search_;
-  Gtk::ScrolledWindow scroll_;
-  Gtk::Box list_{Gtk::Orientation::VERTICAL, 4};
-  Gtk::Label empty_;
-  std::vector<Section> sections_;
+    Gtk::SearchEntry search_;
+    Gtk::ScrolledWindow scroll_;
+    Gtk::Box list_ { Gtk::Orientation::VERTICAL, 4 };
+    Gtk::Label empty_;
+    std::vector<Section> sections_;
 };
 
-}  // namespace dd::gtk
+} // namespace dd::gtk

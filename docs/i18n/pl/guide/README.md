@@ -1,6 +1,6 @@
 # Podręcznik użytkownika DiaDraw
 
-Ten podręcznik jest dla osób, które rysują diagramy w DiaDraw — w edytorze tekstu, na płótnie lub na oba sposoby. Wyjaśnia, do czego służą poszczególne funkcje i kiedy ich używać. Dokładny opis składni znajdziesz w [dokumentacji DSL](../dsl.md); podręcznik odsyła do niej zamiast go powtarzać.
+Ten podręcznik jest dla osób, które rysują diagramy w DiaDraw — w edytorze tekstu, na płótnie lub na oba sposoby. Wyjaśnia, do czego służą poszczególne funkcje i kiedy ich używać. Dokładny opis składni znajdziesz w [dokumentacji DSL](../dsl/README.md); podręcznik odsyła do niej zamiast go powtarzać.
 
 ## Rozdziały
 

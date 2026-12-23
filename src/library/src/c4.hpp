@@ -22,4 +22,4 @@ bool c4_deployable(const Model& model, const KindBaseResolver& bases, const Elem
 /// instance's `of`, as its warning says. Another fact offers any element.
 bool c4_offers_deployed_only(const Model& model, const Element& owner, std::string_view fact);
 
-}  // namespace dd::library
+} // namespace dd::library

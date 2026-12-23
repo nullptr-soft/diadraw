@@ -27,11 +27,16 @@ export interface StorageLocation {
   /** The account, for the clouds; the browser needs none. */
   readonly cloud?: CloudDrive;
   list(): Promise<StoredFile[]>;
+
   read(id: string): Promise<{ file: StoredFile; text: string } | undefined>;
+
   create(name: string, text: string): Promise<StoredFile>;
+
   /** Replaces a diagram's text; `name` brings back one deleted meanwhile, where that is possible. */
   save(id: string, text: string, name: string): Promise<StoredFile>;
+
   rename(id: string, name: string): Promise<StoredFile | undefined>;
+
   remove(id: string): Promise<void>;
 }
 
@@ -93,3 +98,16 @@ export const editorFileName = (name: string): string =>
 
 /** A stored diagram's name without `.draw`, for the name field. */
 export const plainName = (name: string): string => name.replace(/\.draw$/i, '');
+
+/**
+ * The diagram in `files` that goes by `name` (with or without `.draw`, in any case: the clouds
+ * do not tell names apart by case either), other than `except`.
+ */
+export const sameName = (
+  files: readonly StoredFile[],
+  name: string,
+  except?: string,
+): StoredFile | undefined => {
+  const key = plainName(name.trim()).toLocaleLowerCase();
+  return files.find((f) => f.id !== except && plainName(f.name).toLocaleLowerCase() === key);
+};

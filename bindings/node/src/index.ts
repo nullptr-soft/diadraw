@@ -36,12 +36,19 @@ export type {
 
 interface Addon {
   version(): string;
+
   parse(source: string): string;
+
   print(modelJson: string): string;
+
   format(source: string): string;
+
   highlight(text: string): string;
+
   updateSource(source: string, operationJson: string): string;
+
   check(source: string, file: string): string;
+
   exportDocument(
     input: string,
     isModel: boolean,
@@ -51,6 +58,7 @@ interface Addon {
     scale: number,
     background: string,
   ): [output: string | Buffer, warnings: string[]];
+
   importDiagram(
     data: string | Uint8Array,
     fileName: string,
@@ -170,7 +178,9 @@ function exportDocument(
   );
   // What `diadraw render` prints as warnings: unresolved libraries, kinds, shapes and themes they
   // do not have, and layout hints it could not honour.
-  for (const message of warnings) process.emitWarning(message, 'DiaDrawWarning');
+  for (const message of warnings) {
+    process.emitWarning(message, 'DiaDrawWarning');
+  }
   return output;
 }
 
@@ -213,8 +223,9 @@ export function importDiagram(
   options?: ImportOptions,
 ): ImportResult {
   const properties: unknown = options?.drawioProperties;
-  if (properties !== undefined && properties !== 'keep' && properties !== 'drop')
+  if (properties !== undefined && properties !== 'keep' && properties !== 'drop') {
     throw new TypeError("drawioProperties is 'keep' or 'drop'");
+  }
   return JSON.parse(
     addon.importDiagram(
       data,

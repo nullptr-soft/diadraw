@@ -20,11 +20,10 @@
 
 @interface DDStepsPanel : NSView
 /// Makes an edit; returns why it was refused, or nothing when it applied.
-@property(nonatomic, copy) std::optional<std::string> (^onEdit)(dd::editor::StepEdit edit,
-                                                                 std::optional<std::size_t> row,
-                                                                 const std::string& text);
+@property (nonatomic, copy) std::optional<std::string> (^onEdit)
+    (dd::editor::StepEdit edit, std::optional<std::size_t> row, const std::string& text);
 /// The person picked a row (the canvas outlines its step).
-@property(nonatomic, copy) void (^onChoose)(std::optional<std::size_t> row);
+@property (nonatomic, copy) void (^onChoose)(std::optional<std::size_t> row);
 /// Shows a scenario's rows and Add menu; nothing hides the panel (a view of elements).
 - (void)showSteps:(const std::optional<std::vector<dd::editor::StepRow>>&)rows
         templates:(const std::vector<dd::editor::StepTemplate>&)templates;

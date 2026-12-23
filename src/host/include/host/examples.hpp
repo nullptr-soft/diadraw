@@ -11,8 +11,9 @@
 namespace dd::host {
 
 struct Example {
-  std::string_view name;    ///< the file name without `.draw`, e.g. "uml-01-class-library"; the menu label
-  std::string_view source;  ///< the document's text
+    std::string_view
+        name; ///< the file name without `.draw`, e.g. "uml-01-class-library"; the menu label
+    std::string_view source; ///< the document's text
 };
 
 /// Every example, sorted by name.
@@ -21,4 +22,4 @@ struct Example {
 /// The example called `name`, or nothing.
 [[nodiscard]] const Example* find_example(std::string_view name);
 
-}  // namespace dd::host
+} // namespace dd::host

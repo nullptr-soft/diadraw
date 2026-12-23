@@ -87,7 +87,7 @@ relationship, as in C4).
 ## Text layer (`dd::dsl`)
 
 A hand-written, error-tolerant parser (the grammar is specified in
-[`diadraw.grammar`](diadraw.grammar), see [dsl.md](dsl.md)) builds a lossless syntax tree that
+[`diadraw.grammar`](diadraw.grammar), see [DSL reference](dsl/README.md)) builds a lossless syntax tree that
 keeps comments and whitespace. `parse` lowers it into operations on the model and keeps a source
 map (spans of every element, relationship, view and hint). Canvas operations are turned back into
 minimal text patches using that map, so a user's formatting is never rewritten. `print` writes
@@ -108,8 +108,10 @@ nodes; the renderer supplies a `Measure` that matches its theme.
 [src/README.md](../src/README.md)); `fixed` views place nodes where `pin … at` puts them, and
 `sequence` views lay out lifelines and messages. A **constraint pass** then applies hints the
 engine could not (`pin … at`, `align`, pins across layers), pushes overlapped nodes aside, refits
-containers and reroutes the touched edges with the orthogonal router. Given the **previous
-layout**, the engine keeps the diagram steady across edits.
+containers and reroutes the touched edges with the orthogonal router. Lines whose straight runs
+share a track are then drawn side by side, 4 px apart (`separate_parallel_lines`, every layout but
+`sequence` and `tree`; see [the decision](decisions/lines-on-one-track-are-drawn-side-by-side.md)).
+Given the **previous layout**, the engine keeps the diagram steady across edits.
 
 The engine replaced ELK, which the earlier TypeScript implementation used; the comparison is in
 [src/layout/bench/c4-vs-elk.md](../src/layout/bench/c4-vs-elk.md), and older layout benchmarks in
@@ -146,8 +148,10 @@ gesture. Hosts drive their panes from those events, so the text and the canvas f
 whichever one the person used.
 
 The web canvas (`src/apps/web/src/canvas.ts`, and `dd::canvas::Canvas` in the native apps) draws
-the rendered scene with an overlay for selection, drag ghosts and the connect handle. Selecting an element moves the text cursor to
-its declaration.
+the rendered scene with an overlay for selection, drag ghosts, alignment guides and the connect
+handle. A dragged box snaps to the other boxes' edges and centres (`dd::canvas::GuideIndex`, which
+the web canvas reaches through the WebAssembly module). Selecting an element moves the text cursor
+to its declaration.
 
 ## JavaScript hosts (`@diadraw/wasm`)
 
@@ -193,6 +197,9 @@ lsp` frames it over stdio, and the VS Code extension runs it inside the WebAssem
   both panes. Also a view picker, the corpus as examples, import, the shape palette, share links
   (the document in the URL hash) and SVG, PNG, draw.io and BPMN export.
 - `src/apps/macos`, `src/apps/gtk`, `src/apps/winui`: native apps on the C++ core (see `src/README.md`).
+- Every app's menu commands are described once, in `src/host/data/commands.txt` (label, shortcuts,
+  when enabled, which apps have it), and the apps draw their menus from it (see
+  [the decision](decisions/menus-and-commands-are-described-once.md)).
 - `src/apps/desktop`: Tauri 2 wrapper of the web UI with native open/save dialogs and a file watcher
   (the web app reloads the file when it changes on disk and has no unsaved edits).
 - The native `diadraw` binary (`src/apps/cli/src`): `render file.draw [-o out.svg|png|pdf] [--view NAME]`,

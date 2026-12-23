@@ -70,7 +70,9 @@ export class AboutDialog extends LightElement {
     this.version = version;
     this.app = app;
     const dialog = this.#dialog.value;
-    if (dialog && !dialog.open) dialog.showModal();
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
   }
 }
 

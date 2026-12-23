@@ -2,7 +2,7 @@ import type { Model } from '@diadraw/wasm';
 
 /**
  * The libraries whose kinds the Add panel adds as the native apps' Add panel does
- * (`kAddLibraries` in src/host/src/document.cpp): into the selected table when drawn as a row, and
+ * (`kAddLibraries` in src/host/src/add_choices.cpp): into the selected table when drawn as a row, and
  * under the alias the core gives a new `use` of the library (`Session.newLibraryAlias`).
  */
 export const ADD_LIBRARIES: readonly string[] = ['flowchart', 'uml', 'er', 'c4', 'gcp', 'aws'];
@@ -38,7 +38,9 @@ export function iconSvg(view: {
   readonly nodes: Readonly<Record<string, { x: number; y: number; width: number; height: number }>>;
 }): string | undefined {
   const box = view.nodes[ICON_ELEMENT];
-  if (!box) return undefined;
+  if (!box) {
+    return undefined;
+  }
   const room = 2;
   const content = view.content.replace(/<rect class="dd-background"[^>]*\/>/, '');
   return `<svg class="palette-icon" viewBox="${box.x - room} ${box.y - room} ${box.width + 2 * room} ${box.height + 2 * room}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${content}</svg>`;
@@ -56,15 +58,25 @@ export function insideView(
 ): { view: string; exists: boolean } {
   const views = Object.values(model?.views ?? {});
   const existing = views.find((v) => v.scope === element);
-  if (existing) return { view: existing.id, exists: true };
+  if (existing) {
+    return { view: existing.id, exists: true };
+  }
   // Views the document draws without writing them are taken too: `default`, and a scenario's
   // (named after it) when no view draws it.
   const taken = new Set(views.map((v) => v.id));
-  if (taken.size === 0) taken.add('default');
+  if (taken.size === 0) {
+    taken.add('default');
+  }
   const drawn = new Set(views.map((v) => v.scenario));
-  for (const s of model?.scenarios ?? []) if (!drawn.has(s.id)) taken.add(lastName(s.id));
+  for (const s of model?.scenarios ?? []) {
+    if (!drawn.has(s.id)) {
+      taken.add(lastName(s.id));
+    }
+  }
   const base = lastName(element);
   let view = base;
-  for (let n = 2; taken.has(view); n++) view = `${base}${n}`;
+  for (let n = 2; taken.has(view); n++) {
+    view = `${base}${n}`;
+  }
   return { view, exists: false };
 }

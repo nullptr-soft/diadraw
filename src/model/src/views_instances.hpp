@@ -18,4 +18,4 @@ namespace dd {
 /// the first in model order. A view of a scenario draws its steps, not these.
 void add_instance_lines(const Model& model, const ViewMembers& members, ResolvedView& out);
 
-}  // namespace dd
+} // namespace dd

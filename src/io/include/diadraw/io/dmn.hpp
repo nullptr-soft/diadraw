@@ -17,4 +17,4 @@ namespace dd::io {
 /// drawn, and is reported.
 ImportResult import_dmn(std::string_view xml, bool keep_geometry = true);
 
-}  // namespace dd::io
+} // namespace dd::io

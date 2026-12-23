@@ -94,7 +94,9 @@ export function attachSplitter(
   };
 
   handle.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0) {
+      return;
+    }
     e.preventDefault(); // no text selection while dragging
     const startX = e.clientX;
     const start = pane.getBoundingClientRect().width;
@@ -118,7 +120,9 @@ export function attachSplitter(
   handle.addEventListener('keydown', (e) => {
     const r = range();
     const width = keyed(pane.getBoundingClientRect().width, e.key, e.shiftKey, side, r);
-    if (width === undefined) return;
+    if (width === undefined) {
+      return;
+    }
     e.preventDefault();
     show(width, r);
   });

@@ -37,9 +37,13 @@ class ReleaseError extends Error {}
 /** Runs git in the checkout and returns its trimmed stdout, or null on failure when `allowFail`. */
 function git(args, { allowFail = false } = {}) {
   const result = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
-  if (result.error) throw new ReleaseError(`could not run git: ${result.error.message}`);
+  if (result.error) {
+    throw new ReleaseError(`could not run git: ${result.error.message}`);
+  }
   if (result.status !== 0) {
-    if (allowFail) return null;
+    if (allowFail) {
+      return null;
+    }
     throw new ReleaseError(`git ${args[0]} failed\n${result.stderr.trim()}`);
   }
   return result.stdout.trim();
@@ -48,16 +52,21 @@ function git(args, { allowFail = false } = {}) {
 /** The checks before tagging, on the files' contents; returns the problems found. */
 export function releaseProblems({ publicVersion, localVersion, metainfo, tagExists }) {
   const problems = [];
-  if (!/^\d+\.\d+\.\d+$/.test(publicVersion))
+  if (!/^\d+\.\d+\.\d+$/.test(publicVersion)) {
     problems.push(`the public VERSION holds "${publicVersion}", not MAJOR.MINOR.PATCH`);
-  if (localVersion !== publicVersion)
+  }
+  if (localVersion !== publicVersion) {
     problems.push(
       `the public branch is at version ${publicVersion} but this checkout at ${localVersion}: ` +
         'merge the sync pull request that brings the version bump first',
     );
-  if (!metainfo.includes(`<release version="${publicVersion}"`))
+  }
+  if (!metainfo.includes(`<release version="${publicVersion}"`)) {
     problems.push(`${METAINFO} lists no release ${publicVersion}; bump with npm run version:bump`);
-  if (tagExists) problems.push(`the public repository already has the tag v${publicVersion}`);
+  }
+  if (tagExists) {
+    problems.push(`the public repository already has the tag v${publicVersion}`);
+  }
   return problems;
 }
 
@@ -90,7 +99,9 @@ function main(argv) {
     metainfo: git(['show', `${commit}:${METAINFO}`]),
     tagExists: git(['ls-remote', '--tags', url, `refs/tags/${tag}`]) !== '',
   });
-  if (problems.length) throw new ReleaseError(problems.join('\n'));
+  if (problems.length) {
+    throw new ReleaseError(problems.join('\n'));
+  }
 
   const subject = git(['log', '-1', '--format=%s', commit]);
   console.log(`${tag} at ${commit.slice(0, 10)} "${subject}" on ${url} ${values.branch}`);
@@ -106,7 +117,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     main(process.argv.slice(2));
   } catch (error) {
-    if (!(error instanceof ReleaseError) && !(error instanceof TypeError)) throw error;
+    if (!(error instanceof ReleaseError) && !(error instanceof TypeError)) {
+      throw error;
+    }
     console.error(`release-tag: ${error.message}`);
     process.exit(1);
   }

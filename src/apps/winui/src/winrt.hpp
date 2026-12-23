@@ -2,6 +2,8 @@
 
 #pragma once
 
+// windows.h goes first, and the include order below is kept as written.
+// clang-format off
 #include <windows.h>
 #include <unknwn.h>
 #include <restrictederrorinfo.h>
@@ -41,10 +43,11 @@
 #include <winrt/Microsoft.Graphics.Canvas.UI.Xaml.h>
 
 #include <string>
+// clang-format on
 
 namespace dd::winui {
 
 inline winrt::hstring wide(const std::string& s) { return winrt::to_hstring(s); }
 inline std::string narrow(winrt::hstring const& s) { return winrt::to_string(s); }
 
-}  // namespace dd::winui
+} // namespace dd::winui

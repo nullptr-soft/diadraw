@@ -19,4 +19,4 @@ namespace dd {
 /// (add_c4_type) is written as well.
 [[nodiscard]] bool add_kind_label(Element& element, const KindArt* kind);
 
-}  // namespace dd
+} // namespace dd

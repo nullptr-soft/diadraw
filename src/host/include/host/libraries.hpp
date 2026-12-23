@@ -1,9 +1,9 @@
 #pragma once
 
-// Libraries on disk for native hosts (the CLI, the language server, the desktop apps), a port of packages/library/src/node.ts and the `lib`
-// commands of packages/cli/src/lib.ts. Rendering and importing only read the cache, the lockfile,
-// the built-in libraries and, when a copy is pointed at, the draw.io stencil sets; nothing here uses
-// the network.
+// Libraries on disk for native hosts (the CLI, the language server, the desktop apps), a port of
+// packages/library/src/node.ts and the `lib` commands of packages/cli/src/lib.ts. Rendering and
+// importing only read the cache, the lockfile, the built-in libraries and, when a copy is pointed
+// at, the draw.io stencil sets; nothing here uses the network.
 
 #include <optional>
 #include <string>
@@ -45,10 +45,10 @@ library::Resolution resolve_for_file(const std::vector<LibraryUse>& uses, const 
 
 /// `diadraw lib <command>`; returns the exit code.
 struct LibOptions {
-  std::optional<std::string> output, name, range, drawio, set;
+    std::optional<std::string> output, name, range, drawio, set;
 };
 int run_lib(const std::vector<std::string>& args, const LibOptions& options);
 
 extern const char* const kLibHelp;
 
-}  // namespace dd::host
+} // namespace dd::host

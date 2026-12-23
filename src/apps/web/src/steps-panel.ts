@@ -48,7 +48,9 @@ export class StepsPanel extends LightElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (this.hasUpdated) return;
+    if (this.hasUpdated) {
+      return;
+    }
     this.classList.add('inspector', 'steps-panel');
     this.setAttribute('role', 'region');
     this.setAttribute('aria-label', 'Scenario steps');
@@ -58,11 +60,14 @@ export class StepsPanel extends LightElement {
   set rows(rows: readonly StepRow[] | undefined) {
     this.hidden = rows === undefined;
     const next = rows ?? [];
-    if (JSON.stringify(next) === JSON.stringify(this.shownRows)) return;
+    if (JSON.stringify(next) === JSON.stringify(this.shownRows)) {
+      return;
+    }
     this.shownRows = next;
     this.error = undefined;
-    if (this.shownSelected !== undefined && this.shownSelected >= next.length)
+    if (this.shownSelected !== undefined && this.shownSelected >= next.length) {
       this.shownSelected = next.length ? next.length - 1 : undefined;
+    }
   }
 
   get rows(): readonly StepRow[] {
@@ -71,8 +76,9 @@ export class StepsPanel extends LightElement {
 
   /** The Add menu's choices. */
   set templates(templates: readonly StepTemplate[]) {
-    if (JSON.stringify(templates) !== JSON.stringify(this.shownTemplates))
+    if (JSON.stringify(templates) !== JSON.stringify(this.shownTemplates)) {
       this.shownTemplates = templates;
+    }
   }
 
   /** The selected row's index. */
@@ -183,16 +189,22 @@ export class StepsPanel extends LightElement {
     const add = e.target as HTMLSelectElement;
     const template = this.shownTemplates[Number(add.value)];
     add.value = '';
-    if (template) this.#edit('insert', this.shownSelected, template.text);
+    if (template) {
+      this.#edit('insert', this.shownSelected, template.text);
+    }
   }
 
   #editSelected(edit: StepEdit): void {
-    if (this.shownSelected !== undefined) this.#edit(edit, this.shownSelected, '');
+    if (this.shownSelected !== undefined) {
+      this.#edit(edit, this.shownSelected, '');
+    }
   }
 
   #commitRow(input: HTMLInputElement, i: number): void {
     const row = this.shownRows[i];
-    if (!row || input.value === row.text) return;
+    if (!row || input.value === row.text) {
+      return;
+    }
     this.#edit('replace', i, input.value);
   }
 
@@ -214,11 +226,14 @@ export class StepsPanel extends LightElement {
         ? undefined
         : { message: error, row: edit === 'replace' ? row : undefined };
     // An edit that changes nothing (spacing only) leaves the rows as they were: show them so.
-    if (error === undefined)
+    if (error === undefined) {
       this.querySelectorAll<HTMLInputElement>('.steps-list input').forEach((input, i) => {
         const shown = this.shownRows[i];
-        if (shown && input.value !== shown.text) input.value = shown.text;
+        if (shown && input.value !== shown.text) {
+          input.value = shown.text;
+        }
       });
+    }
     return error;
   }
 }

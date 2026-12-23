@@ -62,24 +62,40 @@ const kGroup = 2;
 const kCapitals = 4;
 const kShared = 8;
 function target(where, entry) {
-  if (typeof entry === 'string') entry = { kind: entry };
+  if (typeof entry === 'string') {
+    entry = { kind: entry };
+  }
   const { kind, builtin, shape = '', category, label = '', stroke = '', dashed } = entry;
-  if (shape && !shapes[shape]) fail(`${where}: no aws shape ${shape}`);
-  if ((stroke || dashed !== undefined) && builtin !== 'group')
+  if (shape && !shapes[shape]) {
+    fail(`${where}: no aws shape ${shape}`);
+  }
+  if ((stroke || dashed !== undefined) && builtin !== 'group') {
     fail(`${where}: only a group has a stroke`);
-  if (stroke && !/^#[0-9A-F]{6}$/.test(stroke)) fail(`${where}: ${stroke} is no #RRGGBB colour`);
-  if (dashed !== undefined && (dashed !== false || !stroke))
+  }
+  if (stroke && !/^#[0-9A-F]{6}$/.test(stroke)) {
+    fail(`${where}: ${stroke} is no #RRGGBB colour`);
+  }
+  if (dashed !== undefined && (dashed !== false || !stroke)) {
     fail(`${where}: dashed is only false, with a stroke`);
+  }
   if (category !== undefined) {
-    if (kind || builtin) fail(`${where}: a category is aws:service's`);
-    if (!categories.has(category)) fail(`${where}: no category ${category}`);
+    if (kind || builtin) {
+      fail(`${where}: a category is aws:service's`);
+    }
+    if (!categories.has(category)) {
+      fail(`${where}: no category ${category}`);
+    }
     return ['service', 0, shape, category === 'other' ? '' : category, label, label, ''];
   }
   if (builtin !== undefined) {
-    if (!builtins.has(builtin)) fail(`${where}: no built-in kind ${builtin} here`);
+    if (!builtins.has(builtin)) {
+      fail(`${where}: no built-in kind ${builtin} here`);
+    }
     return [builtin, kBuiltin, shape, '', '', label, stroke, dashed === false];
   }
-  if (!kinds[kind] || kind === 'service') fail(`${where}: no aws kind ${kind}`);
+  if (!kinds[kind] || kind === 'service') {
+    fail(`${where}: no aws kind ${kind}`);
+  }
   return [kind, kinds[kind].kind === 'group' ? kGroup : 0, shape, '', kinds[kind].label, label, ''];
 }
 
@@ -97,9 +113,13 @@ const macros = new Set();
 function walk(dir) {
   for (const f of readdirSync(dir).sort()) {
     const path = join(dir, f);
-    if (statSync(path).isDirectory()) walk(path);
-    else if (f.endsWith('.puml') && !support.has(f.slice(0, -5)))
-      for (const [, name] of readFileSync(path, 'utf8').matchAll(macro)) macros.add(name);
+    if (statSync(path).isDirectory()) {
+      walk(path);
+    } else if (f.endsWith('.puml') && !support.has(f.slice(0, -5))) {
+      for (const [, name] of readFileSync(path, 'utf8').matchAll(macro)) {
+        macros.add(name);
+      }
+    }
   }
 }
 const stdlib = arg('plantuml');
@@ -108,11 +128,16 @@ walk(join(stdlib, 'awslib14'));
 walk(join(arg('aws-icons'), 'dist'));
 const plantuml = new Map();
 for (const name of macros) {
-  if (!(name in names.plantuml)) fail(`${name}: not in aws_import_names.json`);
+  if (!(name in names.plantuml)) {
+    fail(`${name}: not in aws_import_names.json`);
+  }
   plantuml.set(name, target(name, names.plantuml[name]));
 }
-for (const name of Object.keys(names.plantuml))
-  if (!macros.has(name)) fail(`${name}: no set defines it`);
+for (const name of Object.keys(names.plantuml)) {
+  if (!macros.has(name)) {
+    fail(`${name}: no set defines it`);
+  }
+}
 
 // The older `aws` set: an icon file `Compute/AWSLambda/AWSLambda.puml` defines `AWSLAMBDA(alias)`
 // (`Messaging/AmazonPinpoint` defines `MESSAGING_AMAZONPINPOINT` too), with a label and the
@@ -128,70 +153,98 @@ function walkOlder(dir, rel) {
       walkOlder(path, rel ? `${rel}/${f}` : f);
       continue;
     }
-    if (!f.endsWith('.puml') || f === 'common.puml' || f.endsWith('-sprite.puml')) continue;
+    if (!f.endsWith('.puml') || f === 'common.puml' || f.endsWith('-sprite.puml')) {
+      continue;
+    }
     const large = f.endsWith('_LARGE.puml');
-    if (f.slice(0, large ? -11 : -5) !== rel.split('/').at(-1))
+    if (f.slice(0, large ? -11 : -5) !== rel.split('/').at(-1)) {
       fail(`aws/${rel}/${f}: not named after its folder`);
+    }
     for (const [, name] of readFileSync(path, 'utf8').matchAll(capital)) {
       if (large) {
-        if (!name.endsWith('_LARGE')) fail(`aws/${rel}/${f}: ${name} does not end in _LARGE`);
+        if (!name.endsWith('_LARGE')) {
+          fail(`aws/${rel}/${f}: ${name} does not end in _LARGE`);
+        }
       } else if (name.endsWith('_LARGE')) {
         fail(`aws/${rel}/${f}: ${name} ends in _LARGE`);
       }
       files.add(rel);
-      if (!older.has(name)) older.set(name, new Set());
+      if (!older.has(name)) {
+        older.set(name, new Set());
+      }
       older.get(name).add(rel);
     }
   }
 }
 walkOlder(join(stdlib, 'aws'), '');
-for (const file of files)
-  if (!(file in names.plantumlAws)) fail(`aws/${file}: not in aws_import_names.json`);
-for (const file of Object.keys(names.plantumlAws))
-  if (!files.has(file)) fail(`aws/${file}: no such icon file`);
+for (const file of files) {
+  if (!(file in names.plantumlAws)) {
+    fail(`aws/${file}: not in aws_import_names.json`);
+  }
+}
+for (const file of Object.keys(names.plantumlAws)) {
+  if (!files.has(file)) {
+    fail(`aws/${file}: no such icon file`);
+  }
+}
 const shared = names.plantumlAwsShared;
 // A macro two files define for different things: what it is by the file the diagram includes,
 // as `MACRO@folder`; plantumlAwsShared's file when it includes neither (for `X_LARGE` too, by `X`).
 const alternatives = new Map();
 for (const [name, where] of older) {
-  if (plantuml.has(name)) fail(`${name}: in both the aws set and another`);
+  if (plantuml.has(name)) {
+    fail(`${name}: in both the aws set and another`);
+  }
   const targets = new Map(
     [...where].map((file) => [JSON.stringify(names.plantumlAws[file]), file]),
   );
   let file = [...where][0];
   if (targets.size > 1) {
     file = shared[name.replace(/_LARGE$/, '')];
-    if (!where.has(file))
+    if (!where.has(file)) {
       fail(`${name}: ${[...where].join(', ')} define it; plantumlAwsShared names none`);
+    }
     for (const f of where) {
       const alt = target(`aws/${f}`, names.plantumlAws[f]);
       alt[1] |= kCapitals;
       alternatives.set(`${name}@${f}`, alt);
     }
-  } else if (name.replace(/_LARGE$/, '') in shared)
+  } else if (name.replace(/_LARGE$/, '') in shared) {
     fail(`${name}: plantumlAwsShared names it, but its files agree`);
+  }
   const t = target(`aws/${file}`, names.plantumlAws[file]);
   t[1] |= kCapitals | (targets.size > 1 ? kShared : 0);
   plantuml.set(name, t);
 }
-for (const name of Object.keys(shared))
-  if (!older.has(name)) fail(`${name}: no file of the aws set defines it`);
+for (const name of Object.keys(shared)) {
+  if (!older.has(name)) {
+    fail(`${name}: no file of the aws set defines it`);
+  }
+}
 
 // Structurizr: the themes' tags, `Amazon Web Services - X`, by X.
 const themes = arg('structurizr');
 const tags = new Set();
 for (const dir of readdirSync(themes).sort()) {
-  if (!dir.startsWith('amazon-web-services-')) continue;
-  for (const e of JSON.parse(readFileSync(join(themes, dir, 'theme.json'), 'utf8')).elements)
+  if (!dir.startsWith('amazon-web-services-')) {
+    continue;
+  }
+  for (const e of JSON.parse(readFileSync(join(themes, dir, 'theme.json'), 'utf8')).elements) {
     tags.add(e.tag.replace(/^Amazon Web Services - /, ''));
+  }
 }
 const structurizr = new Map();
 for (const tag of tags) {
-  if (!(tag in names.structurizr)) fail(`${tag}: not in aws_import_names.json`);
+  if (!(tag in names.structurizr)) {
+    fail(`${tag}: not in aws_import_names.json`);
+  }
   structurizr.set(tag, target(tag, names.structurizr[tag]));
 }
-for (const tag of Object.keys(names.structurizr))
-  if (!tags.has(tag)) fail(`${tag}: no theme has it`);
+for (const tag of Object.keys(names.structurizr)) {
+  if (!tags.has(tag)) {
+    fail(`${tag}: no theme has it`);
+  }
+}
 
 // Sorted by name in bytes, as the importers look them up, with every string in one pool
 // (string_pool.mjs).

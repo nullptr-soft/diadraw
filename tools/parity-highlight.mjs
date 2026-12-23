@@ -53,20 +53,27 @@ function reference(text) {
   const re = /\r\n?|\n/g;
   const lines = [];
   let last = 0;
-  for (let m; (m = re.exec(text)); last = m.index + m[0].length)
+  for (const m of text.matchAll(re)) {
     lines.push([last, text.slice(last, m.index)]);
+    last = m.index + m[0].length;
+  }
   lines.push([last, text.slice(last)]);
   for (const [start, line] of lines) {
     const stream = new StringStream(line, 4, 2);
     while (!stream.eol()) {
       const tag = parser.token(stream, state);
-      if (stream.pos === stream.start) throw new Error('tokenizer did not advance');
+      if (stream.pos === stream.start) {
+        throw new Error('tokenizer did not advance');
+      }
       if (tag) {
         const from = start + stream.start;
         const to = start + stream.pos;
         const prev = out[out.length - 1];
-        if (prev && prev[2] === tag && prev[1] === from) prev[1] = to;
-        else out.push([from, to, tag]);
+        if (prev && prev[2] === tag && prev[1] === from) {
+          prev[1] = to;
+        } else {
+          out.push([from, to, tag]);
+        }
       }
       stream.start = stream.pos;
     }
@@ -77,8 +84,11 @@ function reference(text) {
 function* walk(path) {
   for (const name of readdirSync(path).sort()) {
     const p = join(path, name);
-    if (statSync(p).isDirectory()) yield* walk(p);
-    else yield p;
+    if (statSync(p).isDirectory()) {
+      yield* walk(p);
+    } else {
+      yield p;
+    }
   }
 }
 
@@ -92,10 +102,14 @@ const texts = [
   ['edge: unicode', 'ñame = präfix "ü" 𝒳 = z'],
 ];
 for (const path of walk(join(root, 'corpus'))) {
-  if (texts.length >= limit) break;
+  if (texts.length >= limit) {
+    break;
+  }
   const raw = readFileSync(path);
   texts.push([path, raw.toString('utf8')]);
-  if (path.endsWith('.draw') || /\.md$/i.test(path)) continue;
+  if (path.endsWith('.draw') || /\.md$/i.test(path)) {
+    continue;
+  }
   try {
     const input = /\.(png|svg|vsdx)$/i.test(path) ? new Uint8Array(raw) : raw.toString('utf8');
     texts.push([`${path} (as DSL)`, dd.print(dd.importDiagram(input, path).model)]);
@@ -122,5 +136,7 @@ for (const [name, text] of texts) {
   }
 }
 console.log(`${texts.length} texts, ${tokens} tokens, ${failures.length} failures`);
-for (const f of failures.slice(0, 20)) console.log('  ' + f);
+for (const f of failures.slice(0, 20)) {
+  console.log('  ' + f);
+}
 process.exit(failures.length ? 1 : 0);

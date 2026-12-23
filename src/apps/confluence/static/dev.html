@@ -7,7 +7,7 @@
       body {
         margin: 0;
         font:
-          14px/1.4 system-ui,
+          14px / 1.4 system-ui,
           sans-serif;
         display: grid;
         grid-template-rows: auto 560px auto 1fr;
@@ -33,15 +33,18 @@
   </head>
   <body>
     <h1>Macro editor (what Confluence opens from Edit)</h1>
-    <iframe id="editor" src="editor/index.html"></iframe>
+    <iframe id="editor" title="Macro editor" src="editor/index.html"></iframe>
     <h1>Macro in a page (reloads on Save)</h1>
-    <div id="page"><iframe id="macro" src="macro/index.html"></iframe></div>
+    <div id="page"><iframe id="macro" title="Macro" src="macro/index.html"></iframe></div>
     <script>
       const reload = (id) => document.getElementById(id).contentWindow.location.reload();
       addEventListener('message', (event) => {
-        if (event.data === 'diadraw-dev-saved') reload('macro');
-        if (event.data === 'diadraw-dev-saved' || event.data === 'diadraw-dev-closed')
+        if (event.data === 'diadraw-dev-saved') {
+          reload('macro');
+        }
+        if (event.data === 'diadraw-dev-saved' || event.data === 'diadraw-dev-closed') {
           reload('editor');
+        }
       });
     </script>
   </body>

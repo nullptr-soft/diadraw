@@ -202,7 +202,9 @@ describe('end facts', () => {
   });
 
   it('offers the unsaid value first', () => {
-    for (const choices of Object.values(END_CHOICES)) expect(choices[0].value).toBe('');
+    for (const choices of Object.values(END_CHOICES)) {
+      expect(choices[0].value).toBe('');
+    }
   });
 });
 

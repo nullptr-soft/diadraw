@@ -26,15 +26,11 @@ import { DiaDrawError } from '@diadraw/wasm';
 import { insertion } from './library-insert';
 import { html, nothing } from 'lit';
 import type { PropertyDeclarations } from 'lit';
-import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import {
   actionId,
-  GRID_SIZE_ID,
-  tabId,
   VIEW_ACTIONS_ID,
   CANVAS_ID,
   INSPECTOR_ID,
-  STATUS_ID,
   STEPS_ID,
   STYLES_ID,
   VIEWS_ID,
@@ -51,12 +47,10 @@ import type { DiagramCanvas } from './canvas';
 import './canvas';
 import { clearAction, EMPTY_DIAGRAM } from './clear-canvas';
 import { examples } from './examples';
-import type { FileHandle } from './files';
-import { download, isTauri, openFile, saveFileAs, svgToPng } from './files';
+import { download, isTauri, openFile, svgToPng } from './files';
 import type { FeedbackKind } from './feedback';
 import { describeSystem, feedbackUrl } from './feedback';
-import type { HelpPageId } from './help-pages';
-import { helpPage, helpPageUrl } from './help-pages';
+import { helpPageUrl } from './help-pages';
 import type { FieldChoices } from './field-editors';
 import { fieldChoices, selectorChoices } from './field-editors';
 import type { ElementInspector } from './inspector';
@@ -77,120 +71,21 @@ import {
   withOwnLook,
 } from './style-fields';
 import { isName } from './relationship-fields';
-import type { Draft } from './library';
-import { DiagramLibrary } from './library';
-import { browserClouds, SignInRequired } from './cloud';
-import type { LocationId, StorageLocation } from './storage';
-import { browserLocation, cloudLocation, editorFileName, plainName } from './storage';
-import type { StoragePanel } from './storage-panel';
+import type { StorageHost } from './app-storage';
+import { AppStorage, FALLBACK } from './app-storage';
 import './storage-panel';
 import type { AddDetail, InsertDetail, ShapePalette } from './palette';
 import './palette';
 import { ADD_LIBRARIES, insideView } from './add-menu';
 import { decodeSource, encodeSource } from './share';
 import { attachSplitter } from './splitter';
-import { icon, wireMenus } from './menus';
+import { wireMenus } from './menus';
+import { commandsWithout } from './commands';
+import { i, item, menuBar, presentationBar, radio } from './menu-bar';
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, zoomLabel } from './zoom';
-import { GRID_SIZES, readGrid, shownStep, writeGrid } from './grid-settings';
+import { readGrid, readGuides, shownStep, writeGrid, writeGuides } from './grid-settings';
 import type { TextPane } from './text-pane';
 import './text-pane';
-import { FIRST_RUN_EXAMPLE, welcome } from './first-run';
-
-const FALLBACK = welcome(
-  examples.find((e) => e.name.startsWith(FIRST_RUN_EXAMPLE))?.source ?? 'model {\n}\n',
-);
-
-/** An icon's `<svg>`, from menus.ts. */
-const i = (name: string) => unsafeHTML(icon(name));
-
-/** A menu bar's button, opening the menu `name`. */
-const menuButton = (name: string, label: string) =>
-  html`<button
-    type="button"
-    data-menu=${name}
-    id=${tabId(name)}
-    aria-haspopup="menu"
-    aria-expanded="false"
-  >
-    ${label}
-  </button>`;
-
-interface ItemOptions {
-  /** The automation id's key (`action.<id>`), for the one control a command has an id on. */
-  readonly id?: string;
-  readonly value?: string;
-  /** The shortcut shown at the right. */
-  readonly key?: string;
-  readonly title?: string;
-  readonly disabled?: boolean;
-  readonly icon?: string;
-  /** A command that removes something, in the error colour. */
-  readonly danger?: boolean;
-}
-
-/** A menu's command: `data-action` and its `data-value`, run by the app's actions. */
-const item = (action: string, label: string, o: ItemOptions = {}) =>
-  html`<button
-    type="button"
-    role="menuitem"
-    class=${o.danger ? 'danger' : ''}
-    data-action=${action}
-    data-value=${o.value ?? nothing}
-    id=${o.id ? actionId(o.id) : nothing}
-    title=${o.title ?? nothing}
-    ?disabled=${o.disabled ?? false}
-  >
-    <span class="check">${o.icon ? i(o.icon) : nothing}</span
-    ><span class="text">${label}</span>${o.key ? html`<kbd class="key">${o.key}</kbd>` : nothing}
-  </button>`;
-
-/** A menu's on-off command, ticked while on. */
-const check = (action: string, label: string, on: boolean, key: string) =>
-  html`<button
-    type="button"
-    role="menuitemcheckbox"
-    data-action=${action}
-    id=${actionId(action)}
-    aria-checked=${String(on)}
-  >
-    <span class="check">${on ? i('check') : nothing}</span><span class="text">${label}</span
-    ><kbd class="key">${key}</kbd>
-  </button>`;
-
-/** One of a menu's choices (a view, a grid size), ticked when it is the current one. */
-const radio = (action: string, value: string, label: string, on: boolean) =>
-  html`<button
-    type="button"
-    role="menuitemradio"
-    data-action=${action}
-    data-value=${value}
-    aria-checked=${String(on)}
-  >
-    <span class="check">${on ? i('check') : nothing}</span><span class="text">${label}</span>
-  </button>`;
-
-/** A menu's item that opens the submenu `name` beside it. */
-const submenuItem = (name: string, label: string) =>
-  html`<button
-    type="button"
-    role="menuitem"
-    data-menu=${name}
-    aria-haspopup="menu"
-    aria-expanded="false"
-  >
-    <span class="check"></span><span class="text">${label}</span><span class="key">›</span>
-  </button>`;
-
-/** A Help menu item that opens one of Help's pages on the website in a new tab. */
-const helpItem = (id: HelpPageId) => {
-  const page = helpPage(id);
-  return item('help-page', page.label, {
-    id: `help-${id}`,
-    value: id,
-    title: `${page.about} (opens the DiaDraw website)`,
-    icon: id,
-  });
-};
 
 /** Whether a key pressed on `target` types text: in a field, the text pane or a canvas label. */
 const isTyping = (target: EventTarget | undefined): boolean =>
@@ -198,10 +93,6 @@ const isTyping = (target: EventTarget | undefined): boolean =>
   !!target.closest(
     'input, textarea, select, [contenteditable=""], [contenteditable="true"], dd-text',
   );
-
-/** The grid sizes offered, with `size` among them when it is another (one stored before). */
-const gridSizes = (size: number): number[] =>
-  (GRID_SIZES as readonly number[]).includes(size) ? [...GRID_SIZES] : [...GRID_SIZES, size];
 
 /**
  * `<dd-app>`: the editor shell. It owns the core session; the text pane owns the text. Typing
@@ -217,6 +108,7 @@ export class DiaDrawApp extends LightElement {
     selection: { state: true },
     views: { state: true },
     grid: { state: true },
+    guides: { state: true },
     zoom: { state: true },
     messages: { state: true },
     report: { state: true },
@@ -238,6 +130,8 @@ export class DiaDrawApp extends LightElement {
   /** The document's views, for the View group. */
   declare private views: readonly string[];
   declare private grid: { readonly show: boolean; readonly size: number };
+  /** View › Snap to guides (see `guides` on the canvas). */
+  declare private guides: boolean;
   declare private zoom: number;
   /** What the text's errors and the layout say above the canvas. */
   declare private messages: {
@@ -255,7 +149,6 @@ export class DiaDrawApp extends LightElement {
   declare private history: { readonly undo: boolean; readonly redo: boolean };
   /** Presentation mode: the canvas alone, full screen, fitted to it. */
   declare private presenting: boolean;
-
   dd: DiaDraw | undefined;
   #session: Session | undefined;
   /** The Id problem the inspector last asked about, for the model, element and Id it was for. */
@@ -277,8 +170,6 @@ export class DiaDrawApp extends LightElement {
   #synced: string | undefined;
   #viewId: string | undefined;
   #rendered: RenderedView | undefined;
-  #file: OpenDocument | undefined;
-  #stopWatching: (() => void) | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #statusTimer: ReturnType<typeof setTimeout> | undefined;
   #text!: TextPane;
@@ -287,12 +178,8 @@ export class DiaDrawApp extends LightElement {
   #inspector!: ElementInspector;
   #stylePanel!: StylePanel;
   #steps!: StepsPanel;
-  /** Diagrams in the browser's IndexedDB; undefined where IndexedDB is unavailable. */
-  #library: DiagramLibrary | undefined;
-  /** This browser (when IndexedDB works), Google Drive and OneDrive. */
-  #locations: StorageLocation[] = [];
-  #storagePanel!: StoragePanel;
-  #draftTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The document's file, the storage locations and the working copy. */
+  #files!: AppStorage;
   /** The next view drawn is fitted to the canvas (`#render`): a diagram opened, a view chosen. */
   #fitPending = false;
 
@@ -305,6 +192,7 @@ export class DiaDrawApp extends LightElement {
     this.selection = { elements: 0, relationships: 0 };
     this.views = [];
     this.grid = readGrid();
+    this.guides = readGuides();
     this.zoom = 1;
     this.messages = { errors: [], layoutError: undefined, ignoredHints: 0 };
     this.report = undefined;
@@ -316,7 +204,9 @@ export class DiaDrawApp extends LightElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (this.#text) return;
+    if (this.#text) {
+      return;
+    }
     this.classList.add('app');
     // The panes are wired to at once: render the shell now rather than on the next microtask.
     this.performUpdate();
@@ -327,7 +217,7 @@ export class DiaDrawApp extends LightElement {
     this.#stylePanel = this.querySelector('dd-style-panel')!;
     this.#steps = this.querySelector('dd-steps')!;
     this.#steps.editor = (edit, row, text) => this.#editSteps(edit, row, text);
-    this.#storagePanel = this.querySelector('dd-storage')!;
+    this.#files = new AppStorage(this.#storageHost(), this.querySelector('dd-storage')!);
     attachSplitter(
       this.querySelector('[data-splitter="text"]')!,
       this.#text,
@@ -359,7 +249,9 @@ export class DiaDrawApp extends LightElement {
     this.#text.folds = (text) => dd.foldRanges(text);
     this.#text.completion = () => {
       const session = this.#session;
-      if (!session) return undefined;
+      if (!session) {
+        return undefined;
+      }
       return {
         typed: (inserted, caret) => session.completionTyped(inserted, caret),
         invoke: (caret) => session.completionInvoke(caret),
@@ -373,16 +265,21 @@ export class DiaDrawApp extends LightElement {
       return this.#diagnostics;
     };
     const shared = await decodeSource(location.hash.slice(1));
-    await this.#openStorage();
+    await this.#files.openStorage();
     // A share link wins; otherwise pick up where the last visit left off.
-    const draft =
-      shared === undefined ? await this.#library?.readDraft().catch(() => undefined) : undefined;
-    if (shared !== undefined) this.#load(shared);
-    else if (draft) await this.#restore(draft);
-    else this.#load(FALLBACK);
+    const draft = shared === undefined ? await this.#files.readDraft() : undefined;
+    if (shared !== undefined) {
+      this.#load(shared);
+    } else if (draft) {
+      await this.#files.restore(draft);
+    } else {
+      this.#load(FALLBACK);
+    }
     window.addEventListener('hashchange', async () => {
       const text = await decodeSource(location.hash.slice(1));
-      if (text !== undefined) this.#load(text);
+      if (text !== undefined) {
+        this.#load(text);
+      }
     });
   }
 
@@ -390,17 +287,20 @@ export class DiaDrawApp extends LightElement {
 
   #wire(): void {
     const actions: Record<string, (value: string) => void | Promise<void>> = {
-      open: () => this.#open(),
-      save: () => this.#save(),
-      storage: () => this.#showStorage(),
+      open: () => this.#files.open(),
+      save: () => this.#files.save(),
+      cloud: () => this.#files.showStorage(),
       fit: () => this.#fit(),
-      connectors: () => this.#askConnectors(),
+      'draw-connectors': () => this.#askConnectors(),
       undo: () => this.#text.undo(),
       redo: () => this.#text.redo(),
-      clear: () => this.#clearCanvas(),
+      'clear-canvas': () => this.#clearCanvas(),
       share: () => this.#share(),
       'open-inside': () => this.#openInside(),
       'add-port': () => this.#addPort(),
+      'add-provided-interface': () => this.#addInterface(true),
+      'add-required-interface': () => this.#addInterface(false),
+      'switch-interface': () => this.#switchInterface(),
       'zoom-in': () => {
         this.#canvas.zoom *= ZOOM_STEP;
       },
@@ -413,18 +313,28 @@ export class DiaDrawApp extends LightElement {
       'zoom-fit': () => this.#canvas.zoomToFit(),
       import: (value) => {
         // With a value, imports at once, keeping or dropping the draw.io properties.
-        if (value === 'keep' || value === 'drop') void this.#import(value);
-        else this.querySelector<ImportDialog>('dd-import')!.show();
+        if (value === 'keep' || value === 'drop') {
+          void this.#import(value);
+        } else {
+          this.querySelector<ImportDialog>('dd-import')!.show();
+        }
       },
       // Choosing a format saves the diagram in it.
       export: (value) => {
-        if (value === 'svg' || value === 'png') void this.#export(value);
-        else if (value === 'drawio' || value === 'bpmn') this.#exportPages(value);
+        if (value === 'svg' || value === 'png') {
+          void this.#export(value);
+        } else if (value === 'drawio' || value === 'bpmn') {
+          this.#exportPages(value);
+        }
       },
       example: (value) => this.#openExample(value),
       view: (value) => this.#showView(value),
       'view-action': (value) => {
-        if (value === 'new' || value === 'rename' || value === 'remove') this.#viewAction(value);
+        if (value === 'new' || value === 'rename' || value === 'remove') {
+          this.#viewAction(value);
+        } else if (value === 'scenario') {
+          this.#newScenario();
+        }
       },
       'grid-size': (value) => this.#pickGridSize(value),
       present: () => this.#present(!this.presenting),
@@ -437,8 +347,9 @@ export class DiaDrawApp extends LightElement {
         const grid = readGrid();
         this.#setGrid({ ...grid, show: !grid.show });
       },
+      guides: () => this.#setGuides(!readGuides()),
       'report-bug': () => this.#openFeedback('bug'),
-      feedback: () => this.#openFeedback('feedback'),
+      'send-feedback': () => this.#openFeedback('feedback'),
       about: () =>
         this.querySelector<AboutDialog>('dd-about')!.show(
           this.dd?.version ?? '',
@@ -447,7 +358,9 @@ export class DiaDrawApp extends LightElement {
       help: () => this.querySelector<HelpDialog>('dd-help')!.show(),
       'help-page': (value) => {
         const url = helpPageUrl(value);
-        if (url) window.open(url, '_blank', 'noopener');
+        if (url) {
+          window.open(url, '_blank', 'noopener');
+        }
       },
     };
     this.addEventListener('dd-insert', (e) =>
@@ -456,17 +369,32 @@ export class DiaDrawApp extends LightElement {
     this.addEventListener('dd-add', (e) => {
       this.#addElement((e as CustomEvent<AddDetail>).detail.kind);
     });
-    this.#wireStorage();
+    // Every command the table (commands.ts) gives the web app needs its action here.
+    for (const id of commandsWithout('web', (id) => id in actions)) {
+      reportError(new Error(`The menus' command ${id} has no action`));
+    }
     wireMenus(this);
     // The menu bar's, the toolbar's, the zoom control's and the presentation bar's commands; the
     // panels' own buttons have none of these names.
-    for (const bar of this.querySelectorAll('header, .toolbar, .canvas-stage'))
+    for (const bar of this.querySelectorAll('header, .toolbar, .canvas-stage')) {
       bar.addEventListener('click', (e) => {
         const button = (e.target as Element).closest<HTMLButtonElement>('[data-action]');
         const action = button?.dataset.action;
-        if (action && !button.disabled) void actions[action]?.(button.dataset.value ?? '');
+        if (action && !button.disabled) {
+          void actions[action]?.(button.dataset.value ?? '');
+        }
       });
+    }
     this.#setGrid(readGrid());
+    this.#setGuides(readGuides());
+
+    this.#text.addEventListener('dd-check-notation', (e) => {
+      this.#session?.setCheckNotation((e as CustomEvent<{ on: boolean }>).detail.on);
+      if (this.#session) {
+        this.#adopt(this.#session.state());
+      }
+      this.#text.relint();
+    });
 
     this.#text.addEventListener('dd-change', (e) => {
       this.#sync((e as CustomEvent<{ text: string }>).detail.text);
@@ -478,8 +406,11 @@ export class DiaDrawApp extends LightElement {
     const canvas = this.#canvas;
     canvas.nameOf = (id) => this.#model?.elements[id]?.name ?? id;
     canvas.labelOf = (id) => this.#model?.relationships[id]?.label ?? '';
+    canvas.guideIndex = (boxes) => this.dd?.createGuideIndex(boxes);
     canvas.previewDrop = (id, box, freeform) => {
-      if (!this.#session || this.#viewId === undefined) return undefined;
+      if (!this.#session || this.#viewId === undefined) {
+        return undefined;
+      }
       try {
         return this.#session.dropHint(this.#viewId, id, box, freeform);
       } catch {
@@ -506,7 +437,9 @@ export class DiaDrawApp extends LightElement {
     this.#inspector.checkElement = (element, typed) => {
       const model = this.#model;
       const before = model?.elements[element.id];
-      if (!this.#session || !model || !before) return {};
+      if (!this.#session || !model || !before) {
+        return {};
+      }
       const problems: Record<string, string> = {};
       const own = localId(before);
       const id = typed.id.trim();
@@ -524,13 +457,16 @@ export class DiaDrawApp extends LightElement {
             };
             this.#idCheck = check;
           }
-          if (check.problem !== undefined) problems.id = check.problem;
+          if (check.problem !== undefined) {
+            problems.id = check.problem;
+          }
         }
       } catch (error) {
         // An element the core cannot read back is refused on commit, with the reason. (A
         // compartment's name the language refuses is one of the problems, as in the native apps.)
-        if (error instanceof Error && element.compartments?.length)
+        if (error instanceof Error && element.compartments?.length) {
           problems.compartments = error.message;
+        }
       }
       // As #updateElement: shared styles count only when that field was edited.
       if (typed.sharedStyles !== sharedStyles(model, before)) {
@@ -564,14 +500,18 @@ export class DiaDrawApp extends LightElement {
       const was = this.#model?.elements[element.id];
       const id = this.#renameElement(element.id, rename);
       const now = id === undefined ? undefined : this.#model?.elements[id];
-      if (!was || !now) return;
+      if (!was || !now) {
+        return;
+      }
       // A name left as it was shown follows the id when the text writes none.
       const name = element.name === was.name ? now.name : element.name;
       this.#updateElement({ ...element, id: now.id, name }, typed);
     });
     this.#stylePanel.addEventListener('dd-rename-view', (e) => {
       const { to } = (e as CustomEvent<{ to: string }>).detail;
-      if (to.trim() && to.trim() !== this.#viewId) this.#viewAction('rename', to);
+      if (to.trim() && to.trim() !== this.#viewId) {
+        this.#viewAction('rename', to);
+      }
     });
     this.addEventListener('dd-import-choose', (e) => {
       const { drawioProperties } = (e as CustomEvent<{ drawioProperties: 'keep' | 'drop' }>).detail;
@@ -579,11 +519,15 @@ export class DiaDrawApp extends LightElement {
     });
     this.#stylePanel.addEventListener('dd-document-update', (e) => {
       const model = this.#model;
-      if (!model) return;
+      if (!model) {
+        return;
+      }
       const { fields } = (e as CustomEvent<{ fields: DocumentFields }>).detail;
       try {
         const op = documentOperation(model, this.#viewId, fields);
-        if (op) this.#apply(op);
+        if (op) {
+          this.#apply(op);
+        }
       } catch (error) {
         this.#flash((error as Error).message);
       }
@@ -591,7 +535,9 @@ export class DiaDrawApp extends LightElement {
     // A predefined style's swatch: the selection gets its tag, or loses it when it has it.
     this.#inspector.addEventListener('dd-style-tag', (e) => {
       const { tag } = (e as CustomEvent<{ tag: string }>).detail;
-      if (this.#viewId === undefined) return;
+      if (this.#viewId === undefined) {
+        return;
+      }
       const viewId = this.#viewId;
       const selection = this.#canvas.selection;
       this.#change(() => this.#session!.setStyleTag(viewId, selection, tag));
@@ -611,8 +557,9 @@ export class DiaDrawApp extends LightElement {
         if (
           JSON.stringify(relationship.style ?? {}) !==
           JSON.stringify(withOwnLook(model, before).style ?? {})
-        )
+        ) {
           look = wantedLook(undefined, relationship.style);
+        }
         // A line with no name, and none typed, gets the name a route would give it (from its
         // label, else its ends). A name typed is checked as typed.
         if (look && Object.keys(look).length > 0 && !name?.trim()) {
@@ -629,7 +576,9 @@ export class DiaDrawApp extends LightElement {
       const clearing = look !== undefined && Object.keys(look).length === 0;
       if (clearing && model) {
         const own = ownStyleOperation(model, relationship.id, {});
-        if (own) this.#apply(own);
+        if (own) {
+          this.#apply(own);
+        }
       }
       let id: string | undefined;
       this.#change(() => {
@@ -639,7 +588,9 @@ export class DiaDrawApp extends LightElement {
       if (look && !clearing && id !== undefined && now?.relationships[id]) {
         try {
           const own = ownStyleOperation(now, id, look);
-          if (own) this.#apply(own);
+          if (own) {
+            this.#apply(own);
+          }
         } catch (error) {
           this.#flash((error as Error).message);
         }
@@ -667,10 +618,24 @@ export class DiaDrawApp extends LightElement {
           )?.id;
         });
         // The element stays selected under its new id (`edge.web` for `shop.web` moved into `edge`).
-        if (after !== undefined) this.#canvas.selection = { elements: [after], relationships: [] };
+        if (after !== undefined) {
+          this.#canvas.selection = { elements: [after], relationships: [] };
+        }
         this.#inspect();
       },
     );
+    on<{ dropped: string; onto: string }>('dd-join', ({ dropped, onto }) => {
+      let joined = false;
+      this.#change(() => {
+        this.#session!.joinInterfaces(this.#viewId!, dropped, onto);
+        joined = true;
+      });
+      // The interface it joined stays, selected.
+      if (joined) {
+        this.#canvas.selection = { elements: [onto], relationships: [] };
+      }
+      this.#inspect();
+    });
     on<{ ids: string[]; offset: Point }>('dd-move', ({ ids, offset }) =>
       this.#change(() => this.#session!.move(this.#viewId!, ids, offset)),
     );
@@ -698,7 +663,9 @@ export class DiaDrawApp extends LightElement {
           after = this.#session!.reconnect(id, end, element)?.id;
         });
         // The line stays selected under its new id (a derived id follows its endpoints).
-        if (after !== undefined) this.#canvas.selection = { elements: [], relationships: [after] };
+        if (after !== undefined) {
+          this.#canvas.selection = { elements: [], relationships: [after] };
+        }
         this.#inspect();
       },
     );
@@ -743,10 +710,14 @@ export class DiaDrawApp extends LightElement {
     });
     on<{ gesture: StepGesture }>('dd-step', ({ gesture }) => {
       const scenario = this.#scenario();
-      if (!this.#session || scenario === undefined) return;
+      if (!this.#session || scenario === undefined) {
+        return;
+      }
       this.#change(() => {
         const result = this.#session!.editStepsOnCanvas(scenario, gesture);
-        if (result.update === undefined) return;
+        if (result.update === undefined) {
+          return;
+        }
         this.#steps.selected = result.row;
         this.#canvas.selectedStep = result.row;
       });
@@ -767,8 +738,9 @@ export class DiaDrawApp extends LightElement {
             : e.key === 'ArrowLeft' || e.key === 'PageUp'
               ? -1
               : 0;
-        if (e.key === 'Escape') this.#present(false);
-        else if (step && !(e.target as Element).closest?.('input, textarea')) {
+        if (e.key === 'Escape') {
+          this.#present(false);
+        } else if (step && !(e.target as Element).closest?.('input, textarea')) {
           e.preventDefault();
           this.#stepView(step);
         }
@@ -787,7 +759,9 @@ export class DiaDrawApp extends LightElement {
         this.#palette.open();
         return;
       }
-      if (!(e.metaKey || e.ctrlKey)) return;
+      if (!(e.metaKey || e.ctrlKey)) {
+        return;
+      }
       if (e.altKey && e.code === 'KeyP' && !e.getModifierState('AltGraph')) {
         // ⌥⌘P / Ctrl+Alt+P starts or ends presentation mode.
         e.preventDefault();
@@ -832,10 +806,10 @@ export class DiaDrawApp extends LightElement {
       }
       if (e.key.toLowerCase() === 's') {
         e.preventDefault();
-        void this.#save(e.shiftKey);
+        void this.#files.save(e.shiftKey);
       } else if (e.key.toLowerCase() === 'o') {
         e.preventDefault();
-        void this.#open();
+        void this.#files.open();
       }
     });
   }
@@ -847,6 +821,7 @@ export class DiaDrawApp extends LightElement {
     this.#session?.dispose();
     const session = this.dd!.createSession(text);
     this.#session = session;
+    session.setCheckNotation(this.#text.checkNotation);
     // The session reports every change, whoever made it: typing, an undo, or a canvas gesture.
     session.on('change', (change) => this.#changed(change));
     session.on('libraries', () => this.#render());
@@ -863,15 +838,18 @@ export class DiaDrawApp extends LightElement {
    * history. With unsaved changes it asks first.
    */
   #clearCanvas(): void {
-    const action = clearAction(this.#text.text, this.#file?.saved);
-    if (action === 'nothing') return;
+    const action = clearAction(this.#text.text, this.#files.file?.saved);
+    if (action === 'nothing') {
+      return;
+    }
     if (
       action === 'ask' &&
       !confirm(
         'Clear the canvas? Everything in this diagram is removed, including changes that are not saved. Undo brings it back.',
       )
-    )
+    ) {
       return;
+    }
     this.#canvas.selection = { elements: [], relationships: [] };
     this.#text.replace(EMPTY_DIAGRAM, 'input.clear');
     this.#inspect();
@@ -881,7 +859,9 @@ export class DiaDrawApp extends LightElement {
   #sync(text: string): void {
     // After a canvas change the session is already at this text; after typing it is not, and
     // setting it reports the change.
-    if (this.#session && text !== this.#synced) this.#session.setSource(text);
+    if (this.#session && text !== this.#synced) {
+      this.#session.setSource(text);
+    }
   }
 
   /** The session changed: take its state, and bring the editor along when a gesture made it. */
@@ -899,7 +879,9 @@ export class DiaDrawApp extends LightElement {
     }
     this.#adopt(change.state);
     const before = this.#text.text;
-    if (!update || update.source === before) return;
+    if (!update || update.source === before) {
+      return;
+    }
     // The editor follows the session as one transaction (it then reports the text we have).
     // A minimal change lights up the lines it wrote (a whole reformatted file would light up all).
     this.#text.applyEdits(
@@ -907,7 +889,9 @@ export class DiaDrawApp extends LightElement {
       undefined,
       update.minimal && update.edits.length > 0,
     );
-    if (!update.minimal) this.#flash('Reformatted the file to apply that change');
+    if (!update.minimal) {
+      this.#flash('Reformatted the file to apply that change');
+    }
   }
 
   #adopt(state: SessionState): void {
@@ -928,8 +912,9 @@ export class DiaDrawApp extends LightElement {
     if (
       elements.length !== this.selection.elements ||
       relationships.length !== this.selection.relationships
-    )
+    ) {
       this.selection = { elements: elements.length, relationships: relationships.length };
+    }
     const model = this.#model;
     const [line] = relationships;
     const relationship =
@@ -955,7 +940,7 @@ export class DiaDrawApp extends LightElement {
       this.#inspector.body =
         element !== undefined &&
         ((this.#session?.takesBodyFill(element.id) ?? false) ||
-          inspected?.style?.['bodyFill'] !== undefined);
+          inspected?.style?.bodyFill !== undefined);
       this.#inspector.element = inspected;
     }
     const selected = elements.length + relationships.length;
@@ -1003,7 +988,9 @@ export class DiaDrawApp extends LightElement {
   /** A steps panel edit, as one undo step: the error to show, or undefined when it applied. */
   #editSteps(edit: StepEdit, row: number | undefined, text: string): string | undefined {
     const scenario = this.#scenario();
-    if (!this.#session || scenario === undefined) return 'This view draws no scenario';
+    if (!this.#session || scenario === undefined) {
+      return 'This view draws no scenario';
+    }
     try {
       const result = this.#session.editSteps(scenario, edit, row, text);
       this.#steps.selected = result.row;
@@ -1038,7 +1025,9 @@ export class DiaDrawApp extends LightElement {
   #updateElement(typedElement: ModelElement, typedStyles: string): void {
     const model = this.#model;
     const before = model?.elements[typedElement.id];
-    if (!model || !before) return;
+    if (!model || !before) {
+      return;
+    }
     // Outside a draw.io import the Shape and Style fields are the element's own style block,
     // written after the rest, and only when one of them was edited.
     let element = typedElement;
@@ -1048,8 +1037,9 @@ export class DiaDrawApp extends LightElement {
       if (
         element.shape !== shown.shape ||
         JSON.stringify(element.style ?? {}) !== JSON.stringify(shown.style ?? {})
-      )
+      ) {
         look = wantedLook(element.shape, element.style);
+      }
       const { shape: _shape, style: _style, ...rest } = element;
       element = {
         ...rest,
@@ -1064,17 +1054,22 @@ export class DiaDrawApp extends LightElement {
         element = this.#session.markElementFacts(element);
       } catch (error) {
         // An element the core cannot read back: apply refuses it below, with the reason.
-        if (!(error instanceof DiaDrawError)) throw error;
+        if (!(error instanceof DiaDrawError)) {
+          throw error;
+        }
       }
     }
     const operations: Operation[] = [];
-    if (JSON.stringify(element) !== JSON.stringify(before))
+    if (JSON.stringify(element) !== JSON.stringify(before)) {
       operations.push({ type: 'updateElement', element });
+    }
     // Shared styles only when that field was edited, so a kind or tag change alone never touches them.
     if (typedStyles !== sharedStyles(model, before)) {
       try {
         const op = sharedStylesOperation(model, element, typedStyles);
-        if (op) operations.push(op);
+        if (op) {
+          operations.push(op);
+        }
       } catch (error) {
         this.#flash((error as Error).message);
         return;
@@ -1085,19 +1080,26 @@ export class DiaDrawApp extends LightElement {
     try {
       // The element's own edit leaves the blocks as they are, so its block's index holds; after
       // a Shared styles edit it is computed against the blocks that edit left, below.
-      if (look && !sharedEdited) own = ownStyleOperation(model, element.id, look);
+      if (look && !sharedEdited) {
+        own = ownStyleOperation(model, element.id, look);
+      }
     } catch (error) {
       this.#flash((error as Error).message);
       return;
     }
-    if (own) operations.push(own);
-    if (operations.length > 0)
+    if (own) {
+      operations.push(own);
+    }
+    if (operations.length > 0) {
       this.#apply(operations.length === 1 ? operations[0]! : { type: 'batch', operations });
+    }
     const now = this.#model;
-    if (look && sharedEdited && now && now.elements[element.id]) {
+    if (look && sharedEdited && now?.elements[element.id]) {
       try {
         const after = ownStyleOperation(now, element.id, look);
-        if (after) this.#apply(after);
+        if (after) {
+          this.#apply(after);
+        }
       } catch (error) {
         this.#flash((error as Error).message);
       }
@@ -1107,7 +1109,9 @@ export class DiaDrawApp extends LightElement {
   /** Runs a session change; the editor follows through the session's `change` event. */
   /** Sizes elements (by default the selected ones) to fit their content in the current view. */
   #fit(ids: readonly string[] = this.#canvas.selection.elements): void {
-    if (!this.#session || this.#viewId === undefined || ids.length === 0) return;
+    if (!this.#session || this.#viewId === undefined || ids.length === 0) {
+      return;
+    }
     this.#change(() => this.#session!.fit(this.#viewId!, [...ids]));
   }
 
@@ -1134,7 +1138,9 @@ export class DiaDrawApp extends LightElement {
       "Label of the line's connectors, such as A (empty draws it as a line again):",
       session.connectorLabel(view, line) ?? session.freeConnectorLabel(view),
     );
-    if (label === null) return;
+    if (label === null) {
+      return;
+    }
     this.#change(() =>
       label.trim() === ''
         ? session.drawAsLine(view, line)
@@ -1146,8 +1152,11 @@ export class DiaDrawApp extends LightElement {
     try {
       run();
     } catch (error) {
-      if (error instanceof DiaDrawError) this.#flash(error.message);
-      else throw error;
+      if (error instanceof DiaDrawError) {
+        this.#flash(error.message);
+      } else {
+        throw error;
+      }
     }
   }
 
@@ -1168,7 +1177,9 @@ export class DiaDrawApp extends LightElement {
     this.#change(() => {
       created = this.#session!.create(kind, parent === undefined ? {} : { parent }).id;
     });
-    if (created) this.#canvas.selection = { elements: [created], relationships: [] };
+    if (created) {
+      this.#canvas.selection = { elements: [created], relationships: [] };
+    }
     this.#inspect();
   }
 
@@ -1184,8 +1195,49 @@ export class DiaDrawApp extends LightElement {
     this.#change(() => {
       created = this.#session!.create('port', { parent: owner }).id;
     });
-    if (created) this.#canvas.selection = { elements: [created], relationships: [] };
+    if (created) {
+      this.#canvas.selection = { elements: [created], relationships: [] };
+    }
     this.#inspect();
+  }
+
+  /**
+   * Add Provided Interface or Add Required Interface: a ball or a socket beside the one selected
+   * element or port, with its line; the interface is selected in its place.
+   */
+  #addInterface(provided: boolean): void {
+    const { elements } = this.#canvas.selection;
+    const owner = elements.length === 1 ? elements[0] : undefined;
+    if (owner === undefined) {
+      this.#flash('Select one element or port to add an interface to it');
+      return;
+    }
+    let created: string | undefined;
+    this.#change(() => {
+      created = this.#session!.addInterface(owner, provided).id;
+    });
+    if (created) {
+      this.#canvas.selection = { elements: [created], relationships: [] };
+    }
+    this.#inspect();
+  }
+
+  /** Provided ⇄ Required: switches the one selected line between providing and requiring. */
+  #switchInterface(): void {
+    const { elements, relationships } = this.#canvas.selection;
+    const [line] = relationships;
+    const session = this.#session;
+    if (
+      !session ||
+      line === undefined ||
+      relationships.length !== 1 ||
+      elements.length !== 0 ||
+      !session.isInterfaceLine(line)
+    ) {
+      this.#flash('Select one line that provides or requires an interface to switch it');
+      return;
+    }
+    this.#change(() => session.switchInterfaceLine(line));
   }
 
   /**
@@ -1195,7 +1247,9 @@ export class DiaDrawApp extends LightElement {
   #addLibraryKind(value: string): void {
     const [name = '', id = ''] = value.split(':');
     const info = this.#addLibraries.get(name);
-    if (!info || !this.#session) return;
+    if (!info || !this.#session) {
+      return;
+    }
     let alias = this.#model?.libraries?.find((u) => u.name === name)?.alias;
     if (!alias) {
       const free = this.#session.newLibraryAlias(name);
@@ -1203,14 +1257,17 @@ export class DiaDrawApp extends LightElement {
         type: 'useLibrary',
         use: { name, range: `^${info.version.split('.')[0]}`, alias: free },
       });
-      if (!this.#model?.libraries?.some((u) => u.alias === free)) return; // refused
+      if (!this.#model?.libraries?.some((u) => u.alias === free)) {
+        return; // refused
+      }
       alias = free;
       // Two steps here (the WASM session has no create operation to batch with the use line):
       // the use goes away again when the element is refused.
       const before = Object.keys(this.#model?.elements ?? {}).length;
       this.#addElement(`${alias}:${id}`);
-      if (Object.keys(this.#model?.elements ?? {}).length === before)
+      if (Object.keys(this.#model?.elements ?? {}).length === before) {
         this.#apply({ type: 'unuseLibrary', alias: free });
+      }
       return;
     }
     this.#addElement(`${alias}:${id}`);
@@ -1224,19 +1281,24 @@ export class DiaDrawApp extends LightElement {
     const session = this.#session;
     const { elements } = this.#canvas.selection;
     const element = elements.length === 1 ? elements[0] : undefined;
-    if (!session) return;
+    if (!session) {
+      return;
+    }
     if (element === undefined) {
       this.#flash('Select one element to open what it holds');
       return;
     }
     const { view, exists } = insideView(this.#model, element);
     let opened = exists;
-    if (!exists)
+    if (!exists) {
       this.#change(() => {
         session.addView(view, element);
         opened = true;
       });
-    if (opened) this.#viewId = view;
+    }
+    if (opened) {
+      this.#viewId = view;
+    }
     this.#render();
   }
 
@@ -1277,41 +1339,82 @@ export class DiaDrawApp extends LightElement {
       `Rename ${id} to (letters, digits and _):`,
       id.slice(id.lastIndexOf('.') + 1),
     );
-    if (to !== null) this.#renameElement(id, to);
+    if (to !== null) {
+      this.#renameElement(id, to);
+    }
   }
 
   /** New, Rename or Remove View: asks for a name where one is needed, then edits the text. */
   #viewAction(action: 'new' | 'rename' | 'remove', given?: string): void {
     const session = this.#session;
     const current = this.#viewId;
-    if (!session || current === undefined) return;
+    if (!session || current === undefined) {
+      return;
+    }
     let name: string | null = given ?? null;
     if (action !== 'remove' && name === null) {
       name = prompt(
         action === 'new' ? 'New view name (letters, digits and _):' : 'Rename the view to:',
         action === 'new' ? session.freshViewId() : current,
       );
-      if (name === null) return;
+      if (name === null) {
+        return;
+      }
     }
     let applied = false;
     this.#change(() => {
       const scope = this.#model?.views[current]?.scope;
-      if (action === 'new') session.addView(name!, scope);
-      else if (action === 'rename') session.renameView(current, name!);
-      else session.removeView(current);
+      if (action === 'new') {
+        session.addView(name!, scope);
+      } else if (action === 'rename') {
+        session.renameView(current, name!);
+      } else {
+        session.removeView(current);
+      }
       applied = true;
     });
     // Show the new or renamed view (the core trims the name); after a removal #render moves to
     // the first view left.
-    if (applied && name !== null) this.#viewId = name.trim();
+    if (applied && name !== null) {
+      this.#viewId = name.trim();
+    }
+    this.#render();
+  }
+
+  /**
+   * New Sequence Diagram: asks for the scenario's name, adds it with a first message between two
+   * elements of the current view, and shows the view that draws it.
+   */
+  #newScenario(given?: string): void {
+    const session = this.#session;
+    if (!session) {
+      return;
+    }
+    const name =
+      given ?? prompt('Scenario name (letters, digits and _):', session.freshScenarioId());
+    if (name === null) {
+      return;
+    }
+    let applied = false;
+    this.#change(() => {
+      session.addScenario(name, this.#viewId);
+      applied = true;
+    });
+    if (applied) {
+      this.#viewId = name.trim();
+    }
     this.#render();
   }
 
   /** The source map of the current text, parsed once per text. */
   #sourceMap(): SourceMap | undefined {
-    if (!this.dd) return undefined;
+    if (!this.dd) {
+      return undefined;
+    }
     const text = this.#text.text;
-    if (this.#mapped?.text !== text) this.#mapped = { text, map: this.dd.parse(text).sourceMap };
+    if (this.#mapped?.text !== text) {
+      this.#mapped = { text, map: this.dd.parse(text).sourceMap };
+    }
     return this.#mapped.map;
   }
 
@@ -1325,7 +1428,9 @@ export class DiaDrawApp extends LightElement {
     view?: string | undefined;
   } {
     const map = this.#sourceMap();
-    if (!map) return {};
+    if (!map) {
+      return {};
+    }
     const holds = (s: { from: number; to: number }) => s.from <= offset && offset <= s.to;
     const innermost = <T extends { decl: { from: number; to: number } }>(
       entries: [string, T][],
@@ -1334,9 +1439,13 @@ export class DiaDrawApp extends LightElement {
         .filter(([, e]) => holds(e.decl))
         .sort(([, a], [, b]) => a.decl.to - a.decl.from - (b.decl.to - b.decl.from))[0]?.[0];
     const line = innermost(Object.entries(map.relationships));
-    if (line !== undefined) return { line };
+    if (line !== undefined) {
+      return { line };
+    }
     const element = innermost(Object.entries(map.elements));
-    if (element !== undefined) return { element };
+    if (element !== undefined) {
+      return { element };
+    }
     return { view: innermost(Object.entries(map.views)) };
   }
 
@@ -1347,18 +1456,31 @@ export class DiaDrawApp extends LightElement {
   #elementNamedAt(offset: number): string | undefined {
     const map = this.#sourceMap();
     const model = this.#model;
-    if (!map || !model) return undefined;
-    for (const [id, e] of Object.entries(map.elements))
-      if (e.name.from <= offset && offset <= e.name.to) return id;
+    if (!map || !model) {
+      return undefined;
+    }
+    for (const [id, e] of Object.entries(map.elements)) {
+      if (e.name.from <= offset && offset <= e.name.to) {
+        return id;
+      }
+    }
     const text = this.#text.text;
     const word = /[\w.-]/;
     let from = offset;
     let to = offset;
-    while (from > 0 && word.test(text[from - 1]!)) from--;
-    while (to < text.length && word.test(text[to]!)) to++;
+    while (from > 0 && word.test(text[from - 1]!)) {
+      from--;
+    }
+    while (to < text.length && word.test(text[to]!)) {
+      to++;
+    }
     const name = text.slice(from, to).replace(/^\.+|\.+$/g, '');
-    if (!name) return undefined;
-    if (model.elements[name]) return name;
+    if (!name) {
+      return undefined;
+    }
+    if (model.elements[name]) {
+      return name;
+    }
     const ends = Object.keys(model.elements).filter((id) => id.endsWith(`.${name}`));
     return ends.length === 1 ? ends[0] : undefined;
   }
@@ -1369,7 +1491,9 @@ export class DiaDrawApp extends LightElement {
    */
   #reveal(selection: Selection): void {
     const map = this.#sourceMap();
-    if (!map) return;
+    if (!map) {
+      return;
+    }
     const decorations =
       this.#viewId === undefined ? undefined : map.views[this.#viewId]?.decorations;
     this.#text.link([
@@ -1403,10 +1527,14 @@ export class DiaDrawApp extends LightElement {
     // Only a group: its head (`group "Backend"`), up to its body's brace.
     const only = selection.groups?.length === 1 && !selection.elements.length;
     const group = only ? map.groups[selection.groups![0]!] : undefined;
-    if (!group) return;
+    if (!group) {
+      return;
+    }
     const text = this.#text.text;
     let to = group.body.from;
-    while (to > group.decl.from && /[ \t]/.test(text[to - 1]!)) to--;
+    while (to > group.decl.from && /[ \t]/.test(text[to - 1]!)) {
+      to--;
+    }
     this.#text.select(group.decl.from, to);
   }
 
@@ -1418,8 +1546,11 @@ export class DiaDrawApp extends LightElement {
     const { line, element, view } = this.#declaredAt(offset);
     const id = line ?? element;
     if (id === undefined) {
-      if (view !== undefined && this.#views.includes(view)) this.#showView(view);
-      else this.#flash('Nothing on the canvas is declared there');
+      if (view !== undefined && this.#views.includes(view)) {
+        this.#showView(view);
+      } else {
+        this.#flash('Nothing on the canvas is declared there');
+      }
       return;
     }
     const drawn = this.#rendered;
@@ -1439,11 +1570,17 @@ export class DiaDrawApp extends LightElement {
 
   #render(): void {
     const session = this.#session;
-    if (!session) return;
+    if (!session) {
+      return;
+    }
     const views = this.#views;
-    if (this.#viewId === undefined || !views.includes(this.#viewId)) this.#viewId = views[0];
+    if (this.#viewId === undefined || !views.includes(this.#viewId)) {
+      this.#viewId = views[0];
+    }
     // With one view, the picker has nothing to choose between and Remove is off: a document keeps one.
-    if (views !== this.views) this.views = views;
+    if (views !== this.views) {
+      this.views = views;
+    }
     // The picker shows the view drawn once its options are there (`updated`).
     this.requestUpdate();
     let layoutError: string | undefined;
@@ -1495,7 +1632,9 @@ export class DiaDrawApp extends LightElement {
   /** What the last import could not carry over, until dismissed. */
   #reportTemplate() {
     const r = this.report;
-    if (!r || (r.dropped.length === 0 && r.notes.length === 0)) return nothing;
+    if (!r || (r.dropped.length === 0 && r.notes.length === 0)) {
+      return nothing;
+    }
     return html`<details class="report">
       <summary>
         Imported ${r.file}: ${r.dropped.length} item${r.dropped.length === 1 ? '' : 's'} not carried
@@ -1518,188 +1657,18 @@ export class DiaDrawApp extends LightElement {
     const view = this.#viewId;
     const one = this.selection.elements === 1 && this.selection.relationships === 0;
     const line = this.selection.relationships === 1 && this.selection.elements === 0;
-    return html`<header class="menubar">
-        <h1>DiaDraw<small class="app-version" title="DiaDraw version">${this.version}</small></h1>
-        <nav class="menus" aria-label="Menu">
-          ${menuButton('file', 'File')} ${menuButton('edit', 'Edit')} ${menuButton('view', 'View')}
-          ${menuButton('help', 'Help')}
-        </nav>
-        <span class="file-name" title=${this.fileTitle}>${this.fileLabel}</span>
-        <span class="status" role="status" id=${STATUS_ID}>${this.status}</span>
-        <span class="quick">
-          <button
-            type="button"
-            class="tool icon-only"
-            data-action="text-pane"
-            aria-pressed=${String(this.panes.text)}
-            title="Show or hide the source (⌘B)"
-            aria-label="Source pane"
-          >
-            ${i('source-pane')}
-          </button>
-          <button
-            type="button"
-            class="tool icon-only"
-            data-action="properties-panel"
-            aria-pressed=${String(this.panes.properties)}
-            title="Show or hide the properties (⌥⌘B)"
-            aria-label="Properties panel"
-          >
-            ${i('properties-pane')}
-          </button>
-          <button
-            type="button"
-            class="tool"
-            data-action="present"
-            id=${actionId('present')}
-            title="Present the diagram full screen; the arrows step through the views (⌥⌘P)"
-          >
-            ${i('present')}<span class="label">Present</span>
-          </button>
-          <button
-            type="button"
-            class="tool"
-            data-action="share"
-            id=${actionId('share')}
-            title="Copy a link that opens this diagram"
-          >
-            ${i('share')}<span class="label">Share link</span>
-          </button>
-          <button
-            type="button"
-            class="tool primary"
-            data-menu="export"
-            data-align="end"
-            aria-haspopup="menu"
-            aria-expanded="false"
-            title="Save the view as SVG or PNG, or every view as draw.io or BPMN"
-          >
-            ${i('export')}<span class="label">Export</span>
-          </button>
-        </span>
-        <div class="menu" role="menu" data-menu-for="file" aria-label="File" hidden>
-          ${item('open', 'Open…', { id: 'open', key: '⌘O' })}
-          ${item('save', 'Save', { id: 'save', key: '⌘S' })}
-          ${item('storage', 'Storage…', {
-            id: 'storage',
-            title: 'Open or save diagrams in this browser, Google Drive or OneDrive',
-          })}
-          <hr />
-          ${item('import', 'Import…', {
-            id: 'import',
-            title: 'Import Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN',
-          })}
-          <hr />
-          ${submenuItem('export', 'Export')}
-        </div>
-        <div class="menu" role="menu" data-menu-for="export" aria-label="Export" hidden>
-          ${item('export', 'SVG', { value: 'svg', title: 'Export the view as SVG' })}
-          ${item('export', 'PNG', { value: 'png', title: 'Export the view as PNG' })}
-          ${item('export', 'draw.io', {
-            value: 'drawio',
-            title: 'Export all views as a draw.io file',
-          })}
-          ${item('export', 'BPMN', { value: 'bpmn', title: 'Export all views as BPMN 2.0' })}
-        </div>
-        <div class="menu" role="menu" data-menu-for="edit" aria-label="Edit" hidden>
-          ${item('undo', 'Undo', { id: 'undo', key: '⌘Z' })}
-          ${item('redo', 'Redo', { id: 'redo', key: '⇧⌘Z' })}
-          <hr />
-          ${item('add-shape', 'Add shape…', { key: '⇧A', icon: 'plus' })}
-          <hr />
-          ${item('fit', 'Fit to content', {
-            id: 'fit',
-            key: '⌥⌘=',
-            title: 'Size the selected elements to fit their content',
-            disabled: this.selection.elements === 0,
-          })}
-          ${item('connectors', 'Connectors…', {
-            id: 'connectors',
-            title: 'Draw the selected line as a pair of labelled connectors, or as a line again',
-            disabled: !line,
-          })}
-          ${item('open-inside', 'Open inside', {
-            id: 'open-inside',
-            title: 'Open the view that shows what the selected element holds',
-            disabled: !one,
-          })}
-          ${item('add-port', 'Add port', {
-            id: 'add-port',
-            title: 'Add a port to the selected element, drawn on its edge',
-            disabled: !one,
-          })}
-          <hr />
-          ${item('clear', 'Clear canvas', {
-            id: 'clear',
-            title: 'Start again from an empty diagram (Undo brings it back)',
-          })}
-        </div>
-        <div class="menu" role="menu" data-menu-for="view" aria-label="View" hidden>
-          ${check('text-pane', 'Source', this.panes.text, '⌘B')}
-          ${check('properties-panel', 'Properties', this.panes.properties, '⌥⌘B')}
-          <hr />
-          ${check('grid', 'Grid', this.grid.show, "⌘'")}
-          <button
-            type="button"
-            role="menuitem"
-            id=${GRID_SIZE_ID}
-            data-menu="grid-sizes"
-            data-choice="grid-size"
-            data-value=${String(this.grid.size)}
-            aria-haspopup="menu"
-            aria-expanded="false"
-            title="Grid size (choosing one shows the grid)"
-          >
-            <span class="check"></span><span class="text">Grid size</span
-            ><span class="key">${this.grid.size} ›</span>
-          </button>
-          <hr />
-          ${item('zoom-in', 'Zoom in', { key: '⌘+', disabled: this.zoom >= MAX_ZOOM })}
-          ${item('zoom-out', 'Zoom out', { key: '⌘−', disabled: this.zoom <= MIN_ZOOM })}
-          ${item('zoom-actual', 'Actual size', { key: '⌘0' })}
-          ${item('zoom-fit', 'Fit view', { key: '⇧⌘H' })}
-          <hr />
-          ${item('present', 'Presentation mode', { key: '⌥⌘P', icon: 'present' })}
-        </div>
-        <div class="menu" role="menu" data-menu-for="grid-sizes" aria-label="Grid size" hidden>
-          ${gridSizes(this.grid.size).map((n) =>
-            radio('grid-size', String(n), String(n), n === this.grid.size),
-          )}
-        </div>
-        <div class="menu" role="menu" data-menu-for="help" aria-label="Help" hidden>
-          ${helpItem('concepts')} ${helpItem('tutorial')} ${submenuItem('examples', 'Examples')}
-          <hr />
-          ${helpItem('language')} ${helpItem('guide')} ${helpItem('libraries')}
-          ${item('help', 'Mouse and keyboard', {
-            id: 'help',
-            title: 'What the canvas does with the mouse and the keyboard',
-          })}
-          <hr />
-          ${item('report-bug', 'Report a bug', {
-            id: 'report-bug',
-            title: 'Report a bug (opens a form on GitHub)',
-          })}
-          ${item('feedback', 'Give feedback', {
-            id: 'feedback',
-            title: 'Send an idea, a wish or anything that could be easier (opens a form on GitHub)',
-          })}
-          <hr />
-          ${item('about', 'About DiaDraw', {
-            id: 'about',
-            title: 'Version, licence and the open-source software DiaDraw uses',
-          })}
-        </div>
-        <div
-          class="menu examples-menu"
-          role="menu"
-          data-role="examples"
-          data-menu-for="examples"
-          aria-label="Examples"
-          hidden
-        >
-          ${examples.map((e) => item('example', e.name, { value: e.name }))}
-        </div>
-      </header>
+    return html`${menuBar({
+      version: this.version,
+      fileLabel: this.fileLabel,
+      fileTitle: this.fileTitle,
+      status: this.status,
+      selection: this.selection,
+      grid: this.grid,
+      guides: this.guides,
+      zoom: this.zoom,
+      panes: this.panes,
+      views: this.views.length,
+    })}
       <section class="panes">
         <dd-text></dd-text>
         <div
@@ -1757,7 +1726,7 @@ export class DiaDrawApp extends LightElement {
                   <button
                     type="button"
                     class="tool"
-                    data-action="connectors"
+                    data-action="draw-connectors"
                     title="Draw the selected line as a pair of labelled connectors, or as a line again"
                     ?hidden=${!line}
                   >
@@ -1790,7 +1759,7 @@ export class DiaDrawApp extends LightElement {
                     aria-haspopup="menu"
                     aria-expanded="false"
                     aria-label="View actions"
-                    title="Add, rename or remove views"
+                    title="Add, rename or remove views, or add a sequence diagram"
                   >
                     ${i('chevron')}
                   </button>
@@ -1799,6 +1768,7 @@ export class DiaDrawApp extends LightElement {
                   ${this.views.map((v) => radio('view', v, v, v === view))}
                   <hr />
                   ${item('view-action', 'New view…', { value: 'new', icon: 'plus' })}
+                  ${item('view-action', 'New sequence diagram…', { value: 'scenario' })}
                   ${item('view-action', 'Rename view…', { value: 'rename' })}
                   ${item('view-action', 'Remove view', {
                     value: 'remove',
@@ -1851,7 +1821,7 @@ export class DiaDrawApp extends LightElement {
                     Fit view
                   </button>
                 </div>
-                ${this.presenting ? this.#presentationBar() : nothing}
+                ${this.presenting ? presentationBar(this.views, this.#viewId) : nothing}
               </div>
             </div>
             <div
@@ -1879,7 +1849,9 @@ export class DiaDrawApp extends LightElement {
 
   /** Shows another view, fitted to the canvas. */
   #showView(id: string): void {
-    if (id === this.#viewId) return;
+    if (id === this.#viewId) {
+      return;
+    }
     this.#viewId = id;
     this.#fitPending = true;
     this.#render();
@@ -1888,7 +1860,9 @@ export class DiaDrawApp extends LightElement {
   /** Shows the view `step` places after the current one (before it when negative), wrapping. */
   #stepView(step: number): void {
     const views = this.#views;
-    if (views.length < 2 || !step) return;
+    if (views.length < 2 || !step) {
+      return;
+    }
     const at = Math.max(0, views.indexOf(this.#viewId ?? ''));
     this.#showView(views[(at + step + views.length) % views.length]!);
   }
@@ -1898,7 +1872,9 @@ export class DiaDrawApp extends LightElement {
    * allows it, the drawing fitted to the screen. Leaving full screen (Escape) ends it too.
    */
   #present(on: boolean): void {
-    if (on === this.presenting) return;
+    if (on === this.presenting) {
+      return;
+    }
     this.presenting = on;
     this.classList.toggle('presenting', on);
     const fit = () => this.#canvas.zoomToFit(on ? Infinity : 1);
@@ -1923,46 +1899,6 @@ export class DiaDrawApp extends LightElement {
     void this.updateComplete.then(() => requestAnimationFrame(fit));
   }
 
-  /** Presentation mode's bar: the view, steps through the views, and the way out. */
-  #presentationBar() {
-    const views = this.views;
-    const at = views.indexOf(this.#viewId ?? '');
-    return html`<div class="presentation-bar" role="toolbar" aria-label="Presentation">
-      ${
-        views.length > 1
-          ? html`<button
-              type="button"
-              data-action="present-step"
-              data-value="-1"
-              title="Previous view (←)"
-              aria-label="Previous view"
-            >
-              ${i('chevron-left')}
-            </button>`
-          : nothing
-      }
-      <span class="presentation-view"
-        >${this.#viewId ?? ''}${views.length > 1 ? html` <small>${at + 1} / ${views.length}</small>` : nothing}</span
-      >
-      ${
-        views.length > 1
-          ? html`<button
-              type="button"
-              data-action="present-step"
-              data-value="1"
-              title="Next view (→)"
-              aria-label="Next view"
-            >
-              ${i('chevron-right')}
-            </button>`
-          : nothing
-      }
-      <button type="button" data-action="present" title="End the presentation (Esc)">
-        ${i('close')}<span>Exit</span>
-      </button>
-    </div>`;
-  }
-
   /** Choosing a size is asking for the grid. */
   #pickGridSize(value: string): void {
     this.#setGrid({ show: true, size: Number(value) });
@@ -1972,17 +1908,15 @@ export class DiaDrawApp extends LightElement {
 
   #updateTitle(): void {
     this.history = this.#text.history;
-    const file = this.#file;
+    const file = this.#files.file;
     const dirty = file !== undefined && this.#text.text !== file.saved;
-    const stored = this.#stored;
-    const where = stored && this.#locationOf(stored.location);
-    const place = where ? (where.id === 'browser' ? 'this browser' : where.label) : '';
+    const place = this.#files.place;
     this.fileLabel = file
       ? ` · ${file.name}${place ? ` (in ${place})` : ''}${dirty ? ' •' : ''}`
       : '';
     this.fileTitle = place ? `Saved in ${place}; ⌘S saves it there` : '';
     // Every change of text or file ends here: keep the working copy for the next visit.
-    this.#scheduleDraft();
+    this.#files.scheduleDraft();
   }
 
   #flash(text: string): void {
@@ -1991,25 +1925,12 @@ export class DiaDrawApp extends LightElement {
     this.#statusTimer = setTimeout(() => (this.status = ''), 2500);
   }
 
-  async #open(): Promise<void> {
-    const opened = await openFile(['.draw']);
-    if (!opened) return;
-    this.#file = {
-      name: opened.name,
-      saved: opened.text,
-      ...(opened.handle && { handle: opened.handle }),
-    };
-    this.#watchFile();
-    history.replaceState(null, '', location.pathname);
-    this.#viewId = undefined;
-    this.report = undefined;
-    this.#load(opened.text);
-  }
-
   /** Imports a file; `drawioProperties` `drop` leaves out the `drawio.*` properties but `drawio.id`. */
   async #import(drawioProperties: 'keep' | 'drop'): Promise<void> {
     const dd = this.dd;
-    if (!dd) return;
+    if (!dd) {
+      return;
+    }
     const opened = await openFile([
       '.mmd',
       '.mermaid',
@@ -2026,7 +1947,9 @@ export class DiaDrawApp extends LightElement {
       '.dmn',
       '.cmmn',
     ]);
-    if (!opened) return;
+    if (!opened) {
+      return;
+    }
     // draw.io's stencils import as icon boxes: the web app does not ship the drawio-* sets.
     const binary = /\.(png|svg|vsdx)$/i.test(opened.name);
     try {
@@ -2035,15 +1958,17 @@ export class DiaDrawApp extends LightElement {
         opened.name,
         { drawioProperties },
       );
-      this.#file = { name: opened.name.replace(/\.[^.]+$/, '.draw'), saved: '' };
-      this.#watchFile();
+      this.#files.file = { name: opened.name.replace(/\.[^.]+$/, '.draw'), saved: '' };
       this.report = { ...report, file: opened.name };
       this.#viewId = undefined;
       history.replaceState(null, '', location.pathname);
       this.#load(source);
     } catch (error) {
-      if (error instanceof DiaDrawError) this.#flash(error.message);
-      else throw error;
+      if (error instanceof DiaDrawError) {
+        this.#flash(error.message);
+      } else {
+        throw error;
+      }
     }
   }
 
@@ -2055,6 +1980,13 @@ export class DiaDrawApp extends LightElement {
       os: describeSystem(navigator.userAgent),
     });
     window.open(url, '_blank', 'noopener');
+  }
+
+  /** Turns alignment guides on or off, remembers the choice and updates the View menu. */
+  #setGuides(on: boolean): void {
+    writeGuides(on);
+    this.#canvas.guides = on;
+    this.guides = on;
   }
 
   /** Shows or hides the grid, remembers the choice and updates the toolbar. */
@@ -2075,7 +2007,9 @@ export class DiaDrawApp extends LightElement {
     this.querySelector<HTMLElement>(`[data-splitter="${pane}"]`)!.hidden = !shown;
     this.panes = { ...this.panes, [pane]: shown };
     // Focus left in a hidden pane would take the keys with it: hand it to the canvas.
-    if (!shown && panel.contains(document.activeElement)) this.#canvas.focus();
+    if (!shown && panel.contains(document.activeElement)) {
+      this.#canvas.focus();
+    }
   }
 
   /** Shows the zoom on the View tab, and which way it can still go. */
@@ -2086,9 +2020,10 @@ export class DiaDrawApp extends LightElement {
   /** Opens an example as a new, untitled document. */
   #openExample(name: string): void {
     const example = examples.find((x) => x.name === name);
-    if (!example) return;
-    this.#file = undefined;
-    this.#watchFile();
+    if (!example) {
+      return;
+    }
+    this.#files.file = undefined;
     this.#viewId = undefined;
     history.replaceState(null, '', location.pathname);
     this.#load(example.source);
@@ -2104,7 +2039,9 @@ export class DiaDrawApp extends LightElement {
     }
     const dd = this.dd;
     const session = this.#session;
-    if (!dd || !session || this.#viewId === undefined) return;
+    if (!dd || !session || this.#viewId === undefined) {
+      return;
+    }
     let model = this.#model;
     let alias = model?.libraries?.find((u) => u.name === library.name)?.alias;
     if (!alias) {
@@ -2122,7 +2059,9 @@ export class DiaDrawApp extends LightElement {
       const fragment = dd
         .palette(current!)
         .items.find((i) => i.type === 'fragment' && i.alias === alias && i.id === item.id);
-      if (!fragment || !current) return;
+      if (!fragment || !current) {
+        return;
+      }
       const text = dd.expandFragment(current, alias, item.id, values);
       const before = this.#text.text;
       const body = dd.parse(before).sourceMap.model;
@@ -2134,7 +2073,9 @@ export class DiaDrawApp extends LightElement {
       if (body) {
         const at = before.lastIndexOf('}', body.to);
         after = `${before.slice(0, at).replace(/\s*$/, '\n')}${indented}\n${before.slice(at)}`;
-      } else after = `${before.replace(/\s*$/, '\n\n')}model {\n${indented}\n}\n`;
+      } else {
+        after = `${before.replace(/\s*$/, '\n\n')}model {\n${indented}\n}\n`;
+      }
       this.#text.applyEdits([{ from: 0, to: before.length, insert: after }]);
       return;
     }
@@ -2150,7 +2091,9 @@ export class DiaDrawApp extends LightElement {
         ...(scope !== undefined && { parent: scope }),
       }).id;
     });
-    if (created) this.#canvas.selection = { elements: [created], relationships: [] };
+    if (created) {
+      this.#canvas.selection = { elements: [created], relationships: [] };
+    }
     this.#inspect();
   }
 
@@ -2159,7 +2102,9 @@ export class DiaDrawApp extends LightElement {
     const dd = this.dd;
     const session = this.#session;
     const model = this.#model;
-    if (!dd || !session || !model) return;
+    if (!dd || !session || !model) {
+      return;
+    }
     const pages: ExportPage[] = [];
     for (const id of this.#views) {
       try {
@@ -2169,250 +2114,30 @@ export class DiaDrawApp extends LightElement {
       }
     }
     const xml = format === 'drawio' ? dd.exportDrawio(model, pages) : dd.exportBpmn(model, pages);
-    const name = `${(this.#file?.name ?? 'diagram.draw').replace(/\.draw$/, '')}.${format}`;
+    const name = `${(this.#files.file?.name ?? 'diagram.draw').replace(/\.draw$/, '')}.${format}`;
     download(new Blob([xml], { type: 'application/xml' }), name);
-  }
-
-  /** In the desktop app, reloads the file when it changes on disk and there are no unsaved edits. */
-  #watchFile(): void {
-    this.#stopWatching?.();
-    this.#stopWatching = undefined;
-    const handle = this.#file?.handle;
-    if (!handle?.watch) return;
-    const current = () => this.#file?.handle === handle;
-    void handle
-      .watch((text) => {
-        const file = this.#file;
-        if (!file || !current() || this.#text.text !== file.saved || text === file.saved) return;
-        this.#file = { ...file, saved: text };
-        this.#load(text);
-      })
-      .then((stop) => {
-        if (current()) this.#stopWatching = stop;
-        else stop();
-      });
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    this.#stopWatching?.();
+    this.#files.stop();
   }
 
-  async #save(as = false): Promise<void> {
-    const text = this.#text.text;
-    const file = this.#file;
-    if (file?.handle && !as) {
-      try {
-        await file.handle.save(text);
-      } catch (error) {
-        const stored = (file.handle as StoredHandle).stored;
-        // A cloud save after the sign-in ran out: sign in from the dialog (popups need a click).
-        if (error instanceof SignInRequired && stored) {
-          await this.#showStorage(stored.location, `${error.message}, then press ⌘S again.`);
-        } else {
-          this.#flash(
-            `Could not save ${file.name}: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-        return;
-      }
-      this.#file = { ...file, saved: text };
-      this.#flash(`Saved ${file.name}`);
-    } else {
-      const handle = await saveFileAs(text, file?.name ?? 'diagram.draw');
-      this.#file = {
-        name: handle?.name ?? file?.name ?? 'diagram.draw',
-        saved: text,
-        ...(handle && { handle }),
-      };
-      this.#watchFile();
-      if (handle) this.#flash(`Saved ${handle.name}`);
-    }
-    this.#updateTitle();
-  }
-
-  // ── Diagrams in this browser, Google Drive and OneDrive ──
-
-  /** Opens the browser's diagram library (left out where IndexedDB is unavailable) and the clouds. */
-  async #openStorage(): Promise<void> {
-    try {
-      this.#library = await DiagramLibrary.open();
-    } catch {
-      this.#library = undefined;
-    }
-    const clouds = browserClouds();
-    this.#locations = [
-      ...(this.#library ? [browserLocation(this.#library)] : []),
-      cloudLocation(clouds.gdrive),
-      cloudLocation(clouds.onedrive),
-    ];
-    this.#storagePanel.locations = this.#locations;
-  }
-
-  #locationOf(id: LocationId): StorageLocation | undefined {
-    return this.#locations.find((l) => l.id === id);
-  }
-
-  /** Where the document is stored, when it was opened from or saved to a storage location. */
-  get #stored(): { location: LocationId; id: string } | undefined {
-    return (this.#file?.handle as StoredHandle | undefined)?.stored;
-  }
-
-  /** A file handle whose saves go to diagram `id` in `location`. */
-  #storedHandle(location: StorageLocation, id: string, name: string): StoredHandle {
+  /** What the document's storage asks of the app. */
+  #storageHost(): StorageHost {
     return {
-      name: editorFileName(name),
-      stored: { location: location.id, id },
-      save: async (text) => {
-        await location.save(id, text, plainName(name));
+      text: () => this.#text.text,
+      loaded: () => this.#session !== undefined,
+      load: (text) => this.#load(text),
+      open: (text) => {
+        history.replaceState(null, '', location.pathname);
+        this.#viewId = undefined;
+        this.report = undefined;
+        this.#load(text);
       },
+      flash: (text) => this.#flash(text),
+      fileChanged: () => this.#updateTitle(),
     };
-  }
-
-  /** Makes a stored diagram the document being edited. */
-  #setStored(location: StorageLocation, id: string, name: string, saved: string): void {
-    this.#file = {
-      name: editorFileName(name),
-      handle: this.#storedHandle(location, id, name),
-      saved,
-    };
-    this.#watchFile();
-  }
-
-  #wireStorage(): void {
-    const panel = this.#storagePanel;
-    const on = <T extends { location: LocationId }>(
-      type: string,
-      handler: (detail: T, location: StorageLocation) => void | Promise<void>,
-    ) =>
-      panel.addEventListener(type, (e) => {
-        const detail = (e as CustomEvent<T>).detail;
-        const location = this.#locationOf(detail.location);
-        if (!location) return;
-        void Promise.resolve(handler(detail, location)).catch(async (error: unknown) => {
-          if (error instanceof SignInRequired) {
-            await panel.refresh();
-            return;
-          }
-          const message = error instanceof Error ? error.message : String(error);
-          if (panel.isOpen)
-            await panel.show(plainName(this.#file?.name ?? 'Untitled'), location.id, message);
-          else this.#flash(`${location.label}: ${message}`);
-        });
-      });
-    on<{ location: LocationId; name: string }>('dd-storage-save', async ({ name }, location) => {
-      const text = this.#text.text;
-      const saved = await location.create(name, text);
-      this.#setStored(location, saved.id, saved.name, text);
-      this.#updateTitle();
-      panel.close();
-      this.#flash(
-        `Saved ${plainName(saved.name)} in ${location.id === 'browser' ? 'this browser' : location.label}`,
-      );
-    });
-    on<{ location: LocationId; id: string }>('dd-storage-open', async ({ id }, location) => {
-      const diagram = await location.read(id);
-      if (!diagram) {
-        this.#flash(
-          `That diagram is no longer in ${location.id === 'browser' ? 'this browser' : location.label}`,
-        );
-        await panel.refresh();
-        return;
-      }
-      this.#setStored(location, id, diagram.file.name, diagram.text);
-      history.replaceState(null, '', window.location.pathname);
-      this.#viewId = undefined;
-      this.report = undefined;
-      panel.close();
-      this.#load(diagram.text);
-    });
-    on<{ location: LocationId; id: string; name: string }>(
-      'dd-storage-renamed',
-      ({ id, name }, location) => {
-        const file = this.#file;
-        const stored = this.#stored;
-        if (!file || stored?.location !== location.id || stored.id !== id) return;
-        this.#file = {
-          ...file,
-          name: editorFileName(name),
-          handle: this.#storedHandle(location, id, name),
-        };
-        this.#updateTitle();
-      },
-    );
-    on<{ location: LocationId; id: string }>('dd-storage-removed', ({ id }, location) => {
-      const file = this.#file;
-      const stored = this.#stored;
-      if (!file || stored?.location !== location.id || stored.id !== id) return;
-      // The text stays in the editor, unsaved: saving again asks where.
-      this.#file = { name: file.name, saved: '' };
-      this.#updateTitle();
-      this.#flash(`Deleted ${file.name}`);
-    });
-    // Write the working copy right away when the tab is hidden, closed or reloaded.
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') this.#writeDraft();
-    });
-  }
-
-  async #showStorage(location?: LocationId, message?: string): Promise<void> {
-    const panel = this.#storagePanel;
-    panel.editing = this.#stored;
-    await panel.show(
-      plainName(this.#file?.name ?? 'Untitled'),
-      location ?? this.#stored?.location,
-      message,
-    );
-  }
-
-  /** Picks up the working copy saved by the last visit. */
-  async #restore(draft: Draft): Promise<void> {
-    let file: OpenDocument | undefined;
-    const where: LocationId | undefined =
-      draft.location ?? (draft.libraryId !== undefined ? 'browser' : undefined);
-    const id = draft.fileId ?? draft.libraryId;
-    const location = where && this.#locationOf(where);
-    if (location && id !== undefined && draft.name !== undefined) {
-      // Saves go back to where the diagram came from. Its text there is not read again (a cloud
-      // needs a sign-in for that); the working copy remembers what was last saved.
-      file = {
-        name: draft.name,
-        handle: this.#storedHandle(location, id, draft.name),
-        saved: draft.saved ?? '',
-      };
-      // A browser diagram deleted meanwhile (in another tab) is no longer where it was.
-      if (where === 'browser' && !(await this.#library?.get(id).catch(() => undefined))) {
-        file = { name: draft.name, saved: '' };
-      }
-    } else if (draft.name !== undefined) {
-      // A file from disk: its handle does not survive a reload, so saving asks where again.
-      file = { name: draft.name, saved: draft.saved ?? '' };
-    }
-    this.#file = file;
-    this.#load(draft.text);
-    if (file || draft.text !== FALLBACK) this.#flash('Restored your last diagram');
-  }
-
-  #scheduleDraft(): void {
-    if (!this.#library) return;
-    clearTimeout(this.#draftTimer);
-    this.#draftTimer = setTimeout(() => this.#writeDraft(), 400);
-  }
-
-  #writeDraft(): void {
-    clearTimeout(this.#draftTimer);
-    const library = this.#library;
-    if (!library || !this.#session) return;
-    const file = this.#file;
-    const stored = this.#stored;
-    const draft: Draft = {
-      text: this.#text.text,
-      ...(file && { name: file.name, saved: file.saved }),
-      ...(stored && { location: stored.location, fileId: stored.id }),
-    };
-    library.writeDraft(draft).catch(() => {
-      // Out of quota or storage cleared: the working copy is a convenience, editing goes on.
-    });
   }
 
   async #share(): Promise<void> {
@@ -2426,24 +2151,14 @@ export class DiaDrawApp extends LightElement {
   }
 
   async #export(format: 'svg' | 'png'): Promise<void> {
-    if (!this.#session || this.#viewId === undefined) return;
+    if (!this.#session || this.#viewId === undefined) {
+      return;
+    }
     const svg = this.#session.exportSvg(this.#viewId);
     const blob =
       format === 'svg' ? new Blob([svg], { type: 'image/svg+xml' }) : await svgToPng(svg);
     download(blob, `${this.#viewId}.${format}`);
   }
-}
-
-/** The file being edited: its name, where saves go, and its text as last opened or saved. */
-interface OpenDocument {
-  name: string;
-  handle?: FileHandle;
-  saved: string;
-}
-
-/** A file handle for a diagram in this browser, Google Drive or OneDrive. */
-interface StoredHandle extends FileHandle {
-  readonly stored: { readonly location: LocationId; readonly id: string };
 }
 
 customElements.define('dd-app', DiaDrawApp);

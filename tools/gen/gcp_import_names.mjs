@@ -43,12 +43,18 @@ const categories = new Set([...catalog.categories.map((c) => c.id), 'other']);
 // What a file is: [product id, category, label]; a product has no category.
 function target(set, file) {
   const entry = names[set][file];
-  if (entry === undefined) fail(`${set}/${file}: not in gcp_import_names.json`);
+  if (entry === undefined) {
+    fail(`${set}/${file}: not in gcp_import_names.json`);
+  }
   if (typeof entry === 'string') {
-    if (!products.has(entry)) fail(`${set}/${file}: no gcp kind ${entry}`);
+    if (!products.has(entry)) {
+      fail(`${set}/${file}: no gcp kind ${entry}`);
+    }
     return [entry, '', products.get(entry)];
   }
-  if (!categories.has(entry.category)) fail(`${set}/${file}: no category ${entry.category}`);
+  if (!categories.has(entry.category)) {
+    fail(`${set}/${file}: no category ${entry.category}`);
+  }
   // A category icon is gcp:product with that category and no name; a retired product has one.
   return ['', entry.category, entry.label ?? ''];
 }
@@ -57,7 +63,9 @@ function target(set, file) {
 const plantuml = new Map();
 function addMacro(name, t, where) {
   const had = plantuml.get(name);
-  if (had && had.join() !== t.join()) fail(`${name} (${where}) is ${had} and ${t}`);
+  if (had && had.join() !== t.join()) {
+    fail(`${name} (${where}) is ${had} and ${t}`);
+  }
   plantuml.set(name, t);
 }
 const stdlib = arg('plantuml');
@@ -66,29 +74,43 @@ const support = new Set(['GCPCommon', 'GCPC4Integration', 'GCPRaw', 'GCPSimplifi
 // gcp2026: one folder of files.
 for (const f of readdirSync(join(stdlib, 'gcp2026')).sort()) {
   const file = f.replace(/\.puml$/, '');
-  if (file === f || support.has(file)) continue;
+  if (file === f || support.has(file)) {
+    continue;
+  }
   const t = target('gcp2026', file);
-  for (const [, name] of readFileSync(join(stdlib, 'gcp2026', f), 'utf8').matchAll(macro))
+  for (const [, name] of readFileSync(join(stdlib, 'gcp2026', f), 'utf8').matchAll(macro)) {
     addMacro(name, t, `gcp2026/${f}`);
+  }
 }
 // gcp1: a folder per category.
 const gcp1 = new Map(); // file → target, for the Structurizr themes
 for (const dir of readdirSync(join(stdlib, 'gcp1')).sort()) {
-  if (dir.startsWith('_') || !statSync(join(stdlib, 'gcp1', dir)).isDirectory()) continue;
+  if (dir.startsWith('_') || !statSync(join(stdlib, 'gcp1', dir)).isDirectory()) {
+    continue;
+  }
   for (const f of readdirSync(join(stdlib, 'gcp1', dir)).sort()) {
     const file = f.replace(/\.puml$/, '');
-    if (file === f || support.has(file)) continue;
+    if (file === f || support.has(file)) {
+      continue;
+    }
     const t = target('gcp1', file);
     gcp1.set(file, t);
-    for (const [, name] of readFileSync(join(stdlib, 'gcp1', dir, f), 'utf8').matchAll(macro))
+    for (const [, name] of readFileSync(join(stdlib, 'gcp1', dir, f), 'utf8').matchAll(macro)) {
       addMacro(name, t, `gcp1/${dir}/${f}`);
+    }
   }
 }
 // An entry for a file the sets no longer have is a mistake too.
-for (const file of Object.keys(names.gcp1)) if (!gcp1.has(file)) fail(`gcp1/${file}: no such file`);
-for (const file of Object.keys(names.gcp2026))
-  if (!readdirSync(join(stdlib, 'gcp2026')).includes(`${file}.puml`))
+for (const file of Object.keys(names.gcp1)) {
+  if (!gcp1.has(file)) {
+    fail(`gcp1/${file}: no such file`);
+  }
+}
+for (const file of Object.keys(names.gcp2026)) {
+  if (!readdirSync(join(stdlib, 'gcp2026')).includes(`${file}.puml`)) {
     fail(`gcp2026/${file}: no such file`);
+  }
+}
 
 // Structurizr: the two Google Cloud themes tag the same products, `Google Cloud Platform - X`
 // and `Google Cloud - X`; the first's icon is gcp1's file for X.
@@ -100,13 +122,17 @@ const platform = JSON.parse(
 for (const e of platform.elements) {
   const name = e.tag.replace(/^Google Cloud Platform - /, '');
   const file = e.icon.replace(/\.png$/, '').replaceAll('-', '_');
-  if (!gcp1.has(file)) fail(`${e.tag}: no gcp1 file ${file}`);
+  if (!gcp1.has(file)) {
+    fail(`${e.tag}: no gcp1 file ${file}`);
+  }
   structurizr.set(name, gcp1.get(file));
 }
 const cloud = JSON.parse(readFileSync(join(themes, 'google-cloud-v1.5/theme.json'), 'utf8'));
 for (const e of cloud.elements) {
   const name = e.tag.replace(/^Google Cloud - /, '');
-  if (!structurizr.has(name)) fail(`${e.tag}: not in the Google Cloud Platform theme`);
+  if (!structurizr.has(name)) {
+    fail(`${e.tag}: not in the Google Cloud Platform theme`);
+  }
 }
 
 // Sorted by name in bytes, as the importers look them up, with every string in one pool

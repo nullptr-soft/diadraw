@@ -8,6 +8,9 @@ package-lock.json
 corpus
 *.grammar
 
+# clang-format's style, kept as written (clang-format --dump-config's layout).
+.clang-format
+
 # The C++ tree (its own style, generated tables, build output) and the core as WebAssembly.
 src/*
 !src/apps/
@@ -23,7 +26,7 @@ bindings/*
 
 # The website's generated pages (site/scripts/sync-docs.mjs, render-tutorial.mjs) and Astro's types.
 site/.astro/
-site/src/content/docs/reference/dsl.md
+site/src/content/docs/reference/dsl/
 site/src/content/docs/reference/grammar.md
 site/src/content/docs/reference/libraries.md
 site/src/content/docs/reference/guide/

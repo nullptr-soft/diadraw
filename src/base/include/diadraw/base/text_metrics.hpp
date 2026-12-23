@@ -15,13 +15,19 @@ namespace dd {
 enum class Face : std::uint8_t { Inter, InterSemiBold, Helvetica, HelveticaBold };
 
 /// The face of plain or bold text in Inter or in draw.io's Helvetica.
-[[nodiscard]] constexpr Face face_of(bool bold, bool drawio = false) {
-  if (drawio) return bold ? Face::HelveticaBold : Face::Helvetica;
-  return bold ? Face::InterSemiBold : Face::Inter;
+[[nodiscard]] constexpr Face face_of(bool bold, bool drawio = false)
+{
+    if (drawio) {
+        return bold ? Face::HelveticaBold : Face::Helvetica;
+    }
+    return bold ? Face::InterSemiBold : Face::Inter;
 }
 
 /// Whether `face` is a bold one.
-[[nodiscard]] constexpr bool is_bold(Face face) { return face == Face::InterSemiBold || face == Face::HelveticaBold; }
+[[nodiscard]] constexpr bool is_bold(Face face)
+{
+    return face == Face::InterSemiBold || face == Face::HelveticaBold;
+}
 
 /// A code point's advance width in `face`, in ems. Kerning is left out, so a measured line is at
 /// most a few per cent wider than the drawn one, never narrower; italics run as wide as upright.
@@ -36,8 +42,8 @@ enum class Face : std::uint8_t { Inter, InterSemiBold, Helvetica, HelveticaBold 
 /// The lines of a text broken at '\n': the widest one's width in `face`, in ems, and how many
 /// there are (an empty text is one empty line).
 struct TextLines {
-  double widest_ems = 0;
-  std::size_t count = 0;
+    double widest_ems = 0;
+    std::size_t count = 0;
 };
 [[nodiscard]] TextLines text_lines(std::string_view text, Face face);
 
@@ -46,4 +52,4 @@ struct TextLines {
 /// faces with these widths.
 [[nodiscard]] int helvetica_win_ansi_width(unsigned char byte, bool bold);
 
-}  // namespace dd
+} // namespace dd

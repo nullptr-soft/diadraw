@@ -54,7 +54,6 @@ export class ColorControl extends LitFieldControl {
 
   /** The colour the custom picker shows, while it is open; undefined while the swatches show. */
   declare protected custom: Hsv | undefined;
-
   /**
    * The colour drawn while this one is unset (the theme's, a style block's): shown in the well,
    * with the dashed outline that marks it as inherited. Empty when not known.
@@ -123,8 +122,8 @@ export class ColorControl extends LitFieldControl {
   /** The preset swatches, with Custom… and Inherited under them. */
   #swatches(color: string | undefined) {
     return html`${COLOR_SWATCHES.map(
-        (row) =>
-          html`<div class="dd-swatch-row" role="presentation">
+      (row) =>
+        html`<div class="dd-swatch-row" role="presentation">
             ${row.map(
               (s) =>
                 html`<button
@@ -138,7 +137,7 @@ export class ColorControl extends LitFieldControl {
                 ></button>`,
             )}
           </div>`,
-      )}
+    )}
       <div class="dd-swatch-actions">
         <button type="button" class="dd-custom" @click=${this.#custom}>Custom…</button
         ><button
@@ -196,7 +195,9 @@ export class ColorControl extends LitFieldControl {
           .value=${live(this.shown('.dd-hex', hex))}
           @change=${this.#typedHex}
           @keydown=${(e: KeyboardEvent) => {
-            if (e.key !== 'Enter') return;
+            if (e.key !== 'Enter') {
+              return;
+            }
             e.preventDefault();
             this.#typedHex(e);
             this.#use();
@@ -238,20 +239,27 @@ export class ColorControl extends LitFieldControl {
 
   /** Use (or Enter in the hex field): writes the custom colour and closes the pop-up. */
   #use(): void {
-    if (this.custom) this.#pick(hsvToHex(this.custom));
+    if (this.custom) {
+      this.#pick(hsvToHex(this.custom));
+    }
   }
 
   /** A hex colour typed in the custom picker; anything else shows the picker's colour again. */
   #typedHex(e: Event): void {
     const color = normalizedColor((e.target as HTMLInputElement).value.replace(/^(?!#)/, '#'));
-    if (color) this.custom = hexToHsv(color);
-    else this.requestUpdate();
+    if (color) {
+      this.custom = hexToHsv(color);
+    } else {
+      this.requestUpdate();
+    }
   }
 
   /** Sets saturation and brightness from a point in the square, in the window's pixels. */
   #pointAt(x: number, y: number): void {
     const box = this.#square.value!.getBoundingClientRect();
-    if (!this.custom || box.width <= 0 || box.height <= 0) return;
+    if (!this.custom || box.width <= 0 || box.height <= 0) {
+      return;
+    }
     const clamp = (n: number) => Math.max(0, Math.min(1, n));
     this.custom = {
       h: this.custom.h,
@@ -261,15 +269,18 @@ export class ColorControl extends LitFieldControl {
   }
 
   #pressSquare(e: PointerEvent): void {
-    if (e.button !== 0) return;
+    if (e.button !== 0) {
+      return;
+    }
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     (e.currentTarget as HTMLElement).focus();
     this.#pointAt(e.clientX, e.clientY);
   }
 
   #dragSquare(e: PointerEvent): void {
-    if ((e.currentTarget as HTMLElement).hasPointerCapture?.(e.pointerId))
+    if ((e.currentTarget as HTMLElement).hasPointerCapture?.(e.pointerId)) {
       this.#pointAt(e.clientX, e.clientY);
+    }
   }
 
   /** Arrow keys in the square: left and right for saturation, up and down for brightness. */
@@ -278,7 +289,9 @@ export class ColorControl extends LitFieldControl {
       e.key
     ];
     if (!step || !this.custom) {
-      if (e.key === 'Enter') this.#use();
+      if (e.key === 'Enter') {
+        this.#use();
+      }
       return;
     }
     e.preventDefault();
@@ -326,7 +339,9 @@ export class ColorControl extends LitFieldControl {
       e.key
     ];
     const from = (e.target as HTMLElement).closest<HTMLElement>('.dd-swatch');
-    if (!step || !from) return;
+    if (!step || !from) {
+      return;
+    }
     e.preventDefault();
     const rows = [...this.#popup.value!.querySelectorAll('.dd-swatch-row')].map((r) => [
       ...r.querySelectorAll<HTMLElement>('.dd-swatch'),
@@ -355,8 +370,11 @@ function groupedOptions(
   const groups: { group: string; choices: (typeof choices)[number][] }[] = [];
   for (const c of choices) {
     const last = groups.at(-1);
-    if (last && last.group === c.group) last.choices.push(c);
-    else groups.push({ group: c.group, choices: [c] });
+    if (last && last.group === c.group) {
+      last.choices.push(c);
+    } else {
+      groups.push({ group: c.group, choices: [c] });
+    }
   }
   const options = (cs: readonly (typeof choices)[number][]) =>
     cs.map(
@@ -431,7 +449,9 @@ export class StyleEditor extends LitFieldControl {
       this.commit(withOtherStyle(this.text, this.#target, value));
       return true;
     }
-    if (!styleKeys(this.#target).some((k) => k.key === key)) return false;
+    if (!styleKeys(this.#target).some((k) => k.key === key)) {
+      return false;
+    }
     this.#set(key, value);
     return true;
   }
@@ -564,10 +584,14 @@ export class StyleEditor extends LitFieldControl {
 
   #changed(e: Event): void {
     e.stopPropagation();
-    if (this.reverting) return;
+    if (this.reverting) {
+      return;
+    }
     const control = e.target as HTMLElement;
     const key = control.dataset.key;
-    if (key === undefined) return;
+    if (key === undefined) {
+      return;
+    }
     if (key === '') {
       this.commit(withOtherStyle(this.text, this.#target, (control as HTMLInputElement).value));
     } else if (control instanceof HTMLInputElement && control.type === 'checkbox') {
@@ -585,15 +609,23 @@ export class StyleEditor extends LitFieldControl {
    */
   #fromHint = (e: Event): void => {
     const input = e.target as HTMLInputElement;
-    if (input.value !== '' || !input.placeholder) return;
-    if (e instanceof KeyboardEvent && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    if (input.value !== '' || !input.placeholder) {
+      return;
+    }
+    if (e instanceof KeyboardEvent && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') {
+      return;
+    }
     // A click to type in the field leaves it empty; only the spin buttons, at its right end, step.
-    if (e instanceof PointerEvent && e.offsetX < input.clientWidth - SPIN_BUTTONS) return;
+    if (e instanceof PointerEvent && e.offsetX < input.clientWidth - SPIN_BUTTONS) {
+      return;
+    }
     input.value = input.placeholder;
   };
 
   #keydown(e: KeyboardEvent): void {
-    if (e.key !== 'Escape' || !(e.target instanceof HTMLInputElement)) return;
+    if (e.key !== 'Escape' || !(e.target instanceof HTMLInputElement)) {
+      return;
+    }
     e.stopPropagation();
     this.revert(e.target);
   }
@@ -647,7 +679,9 @@ export class StyleBlocksControl extends LitFieldControl {
    */
   override set value(value: string) {
     super.value = value;
-    if (typingIn(this) || value === this.#text()) return;
+    if (typingIn(this) || value === this.#text()) {
+      return;
+    }
     const rows = blockRows(value);
     this.blocks = rows.map((r, i) => ({ ...r, open: this.blocks[i]?.open ?? false }));
   }
@@ -717,11 +751,13 @@ export class StyleBlocksControl extends LitFieldControl {
   /** The field's text as the blocks say it. */
   #text(): string {
     return blockText(
-      this.blocks.map((b): BlockRow => ({
-        selector: b.selector,
-        style: b.style,
-        ...(b.fresh && { fresh: true }),
-      })),
+      this.blocks.map(
+        (b): BlockRow => ({
+          selector: b.selector,
+          style: b.style,
+          ...(b.fresh && { fresh: true }),
+        }),
+      ),
     );
   }
 
@@ -729,21 +765,29 @@ export class StyleBlocksControl extends LitFieldControl {
     const text = this.#text();
     // A block once written is no longer fresh: emptying its keys leaves it, as one read from the
     // text (dd::host::write_blocks).
-    for (const b of this.blocks) if (blockWritten(b)) b.fresh = false;
+    for (const b of this.blocks) {
+      if (blockWritten(b)) {
+        b.fresh = false;
+      }
+    }
     this.commit(text);
   }
 
   #selector(e: Event, block: Block): void {
     e.stopPropagation();
     const selector = (e.target as HTMLInputElement).value.trim();
-    if (selector === block.selector) return;
+    if (selector === block.selector) {
+      return;
+    }
     block.selector = selector;
     this.requestUpdate();
     this.#write();
   }
 
   #style(e: Event, block: Block): void {
-    if (e.target !== e.currentTarget) return;
+    if (e.target !== e.currentTarget) {
+      return;
+    }
     e.stopPropagation();
     block.style = (e.target as StyleEditor).value;
     this.requestUpdate();
@@ -813,7 +857,7 @@ export class ThemeKeysControl extends LitFieldControl {
 
   protected override render() {
     const rows = propertyRows(this.text);
-    const valueOf = (k: string) => rows.find(([key]) => key === k)?.[1] ?? '';
+    const valueFor = (k: string) => rows.find(([key]) => key === k)?.[1] ?? '';
     return html`<div
       class="dd-style-grid"
       @input=${this.quiet}
@@ -823,35 +867,41 @@ export class ThemeKeysControl extends LitFieldControl {
       ${THEME_KEYS.map(
         (k) =>
           html`<span class="dd-key" title="In the text: ${k}">${THEME_KEY_LABELS[k] ?? k}</span>${
-              isColorKey(k)
-                ? html`<dd-color
+            isColorKey(k)
+              ? html`<dd-color
                     data-key=${k}
                     aria-label=${THEME_KEY_LABELS[k] ?? k}
-                    .value=${valueOf(k)}
+                    .value=${valueFor(k)}
                   ></dd-color>`
-                : html`<input
+              : html`<input
                     data-key=${k}
                     aria-label=${THEME_KEY_LABELS[k] ?? k}
                     placeholder="Inherited"
                     spellcheck="false"
-                    .value=${live(this.shown(`[data-key="${k}"]`, valueOf(k)))}
+                    .value=${live(this.shown(`[data-key="${k}"]`, valueFor(k)))}
                   />`
-            }`,
+          }`,
       )}
     </div>`;
   }
 
   #changed(e: Event): void {
     e.stopPropagation();
-    if (this.reverting) return;
+    if (this.reverting) {
+      return;
+    }
     const control = e.target as HTMLElement & { value: string };
     const key = control.dataset.key;
-    if (!key) return;
+    if (!key) {
+      return;
+    }
     const rows = propertyRows(this.text) as [string, string][];
     const value = control.value.trim();
     const at = rows.findIndex(([k]) => k === key);
     if (!value) {
-      if (at >= 0) rows.splice(at, 1);
+      if (at >= 0) {
+        rows.splice(at, 1);
+      }
     } else if (at >= 0) {
       rows[at] = [key, value];
     } else {
@@ -861,7 +911,9 @@ export class ThemeKeysControl extends LitFieldControl {
   }
 
   #keydown(e: KeyboardEvent): void {
-    if (!(e.target instanceof HTMLInputElement)) return;
+    if (!(e.target instanceof HTMLInputElement)) {
+      return;
+    }
     if (e.key === 'Enter') {
       e.preventDefault();
       e.stopPropagation();

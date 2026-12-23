@@ -8,9 +8,14 @@
 
 @interface DDDocument : NSDocument
 /// The text a new document starts with (set before the window is made, e.g. by Import).
-@property(nonatomic, copy) NSString* initialText;
+@property (nonatomic, copy) NSString* initialText;
 /// A report to show once the window is up (what an import could not carry over).
-@property(nonatomic, copy) NSString* importReport;
+@property (nonatomic, copy) NSString* importReport;
+@end
+
+/// What main.mm calls, implemented in DDDocument+Files.mm and DDDocument+Scripts.mm: a method of
+/// the class's own @interface would have to be implemented in DDDocument.mm.
+@interface DDDocument (Public)
 /// File › Cloud Storage…: Google Drive and OneDrive in a sheet.
 - (IBAction)showCloudStorage:(id)sender;
 /// Runs a test script against the canvas (see DIADRAW_SCRIPT in main.mm); returns a log.

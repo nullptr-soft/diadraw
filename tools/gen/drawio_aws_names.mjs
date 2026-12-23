@@ -30,12 +30,17 @@ const services = new Set(catalog.services.map((s) => s.id));
 function target(set, name) {
   const entry = names[set][name];
   if (typeof entry === 'string') {
-    if (!manifest.kinds[entry]) fail(`${set}.${name}: no aws kind ${entry}`);
+    if (!manifest.kinds[entry]) {
+      fail(`${set}.${name}: no aws kind ${entry}`);
+    }
     return [entry, '', false];
   }
-  if (!entry || !manifest.shapes[entry.shape]) fail(`${set}.${name}: no aws shape ${entry?.shape}`);
-  if (entry.builtin ? !builtins.has(entry.kind) : !manifest.kinds[entry.kind])
+  if (!entry || !manifest.shapes[entry.shape]) {
+    fail(`${set}.${name}: no aws shape ${entry?.shape}`);
+  }
+  if (entry.builtin ? !builtins.has(entry.kind) : !manifest.kinds[entry.kind]) {
     fail(`${set}.${name}: no kind ${entry.kind}`);
+  }
   return [entry.kind, entry.shape, Boolean(entry.builtin)];
 }
 
@@ -57,18 +62,26 @@ for (const name of Object.keys(names.aws4).sort(byte)) {
   const [kind, shape] = target('aws4', name);
   const into = shape ? shapes : kinds;
   const key = shape || kind;
-  if (!into.has(key)) into.set(key, []);
+  if (!into.has(key)) {
+    into.set(key, []);
+  }
   into.get(key).push(name);
 }
 const pick = (key, list) => {
-  if (list.length === 1) return list[0];
+  if (list.length === 1) {
+    return list[0];
+  }
   const chosen = names.write[key];
-  if (!chosen || !list.includes(chosen)) fail(`${key}: ${list.join(', ')}; pick one in "write"`);
+  if (!chosen || !list.includes(chosen)) {
+    fail(`${key}: ${list.join(', ')}; pick one in "write"`);
+  }
   return chosen;
 };
-for (const key of Object.keys(names.write))
-  if (!(kinds.get(key) ?? shapes.get(key) ?? []).includes(names.write[key]))
+for (const key of Object.keys(names.write)) {
+  if (!(kinds.get(key) ?? shapes.get(key) ?? []).includes(names.write[key])) {
     fail(`write.${key}: ${names.write[key]} is not its name`);
+  }
+}
 const writes = [...kinds.keys()]
   .sort(byte)
   .map((kind) => `    {${str(kind)}, ${str(pick(kind, kinds.get(kind)))}, ${services.has(kind)}},`);

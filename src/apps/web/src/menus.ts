@@ -97,7 +97,9 @@ export function libraryOrder(names: Iterable<string>): string[] {
 /** How a library's button names it: `UML`, `Flowchart`, or a capitalised last path part. */
 export function libraryLabel(name: string): string {
   const known = LIBRARY_LABELS[name];
-  if (known) return known;
+  if (known) {
+    return known;
+  }
   const base = name.slice(name.lastIndexOf('/') + 1);
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
@@ -138,8 +140,9 @@ export function closeMenu(): void {
 function place(menu: HTMLElement, anchor: DOMRect, aside: boolean, end: boolean): void {
   const height = menu.offsetHeight;
   let top = aside ? anchor.top - 4 : anchor.bottom + 4;
-  if (top + height > window.innerHeight - 8)
+  if (top + height > window.innerHeight - 8) {
     top = Math.max(8, (aside ? anchor.bottom + 4 : anchor.top - 4) - height);
+  }
   const left = aside ? anchor.right + 2 : end ? anchor.right - menu.offsetWidth : anchor.left;
   menu.style.top = `${Math.round(top)}px`;
   menu.style.left = `${Math.round(menuLeft(left, menu.offsetWidth, window.innerWidth))}px`;
@@ -166,8 +169,11 @@ export function showMenu(menu: HTMLElement, anchor: HTMLElement): void {
 /** Opens `menu`, or closes it (with its submenus) when it is open. */
 function toggleMenu(menu: HTMLElement, anchor: HTMLElement): void {
   const at = openMenus.findIndex((m) => m.menu === menu);
-  if (at >= 0) closeFrom(at);
-  else showMenu(menu, anchor);
+  if (at >= 0) {
+    closeFrom(at);
+  } else {
+    showMenu(menu, anchor);
+  }
 }
 
 let pageWired = false;
@@ -179,34 +185,52 @@ export function wireMenus(root: HTMLElement): void {
     const opener = target.closest<HTMLElement>('[data-menu]');
     if (opener && !(opener as HTMLButtonElement).disabled) {
       const menu = root.querySelector<HTMLElement>(`[data-menu-for="${opener.dataset.menu}"]`);
-      if (menu) toggleMenu(menu, opener);
+      if (menu) {
+        toggleMenu(menu, opener);
+      }
       return;
     }
     // An action chosen from a menu closes it.
-    if (openMenus.length && target.closest('[data-action], [data-add], [data-ref]')) closeMenu();
+    if (openMenus.length && target.closest('[data-action], [data-add], [data-ref]')) {
+      closeMenu();
+    }
   });
   // Moving across the menu bar with a menu open opens the menu pointed at, as desktop menus do.
   root.addEventListener('pointerover', (e) => {
     const opener = (e.target as Element).closest<HTMLElement>('.menus > [data-menu]');
     const root0 = openMenus[0];
-    if (!opener || !root0 || root0.anchor === opener) return;
-    if (!root0.anchor.closest('.menus')) return;
+    if (!opener || !root0 || root0.anchor === opener) {
+      return;
+    }
+    if (!root0.anchor.closest('.menus')) {
+      return;
+    }
     const menu = root.querySelector<HTMLElement>(`[data-menu-for="${opener.dataset.menu}"]`);
-    if (menu) showMenu(menu, opener);
+    if (menu) {
+      showMenu(menu, opener);
+    }
   });
   // The page-wide listeners serve every root's menus: added once.
-  if (pageWired) return;
+  if (pageWired) {
+    return;
+  }
   pageWired = true;
   document.addEventListener('pointerdown', (e) => {
-    if (!openMenus.length) return;
+    if (!openMenus.length) {
+      return;
+    }
     const target = e.target as Node;
-    if (openMenus.some((m) => m.menu.contains(target) || m.anchor.contains(target))) return;
+    if (openMenus.some((m) => m.menu.contains(target) || m.anchor.contains(target))) {
+      return;
+    }
     closeMenu();
   });
   document.addEventListener('keydown', (e) => {
     // Escape closes the innermost menu, and puts the focus back on what opened it.
     const last = openMenus.at(-1);
-    if (e.key !== 'Escape' || !last) return;
+    if (e.key !== 'Escape' || !last) {
+      return;
+    }
     closeFrom(openMenus.length - 1);
     last.anchor.focus();
   });

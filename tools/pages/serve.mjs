@@ -58,7 +58,9 @@ createServer((req, res) => {
     file = join(file, 'index.html');
   }
   const found = existsSync(file);
-  if (!found) file = join(dir, '404.html');
+  if (!found) {
+    file = join(dir, '404.html');
+  }
   res.writeHead(found ? 200 : 404, {
     'content-type': types[extname(file)] ?? 'application/octet-stream',
   });

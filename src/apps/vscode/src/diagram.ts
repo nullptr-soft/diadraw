@@ -12,7 +12,9 @@ export function renderState(session: Session, view: string | undefined): Preview
     const error = errors.map((d) => `line ${d.line}:${d.column}: ${d.message}`).join('\n');
     return { views, view: chosen, error };
   }
-  if (chosen === undefined) return { views, view: chosen, error: 'No view to show' };
+  if (chosen === undefined) {
+    return { views, view: chosen, error: 'No view to show' };
+  }
   try {
     return { views, view: chosen, svg: session.exportSvg(chosen) };
   } catch (e) {

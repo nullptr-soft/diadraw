@@ -1,6 +1,6 @@
 # Zakończenia i style linii
 
-Strzałka relacji (`->`, `->>`, `<->`) określa jej podstawowy wygląd: linię ciągłą lub kreskowaną z wypełnionym grotem. Jeśli diagram korzysta z określonej notacji, np. UML, diagramu związków encji lub diagramu przepływu danych, zarówno zakończenia, jak i sama linia mają znaczenie. Rodzaj relacji wnosi swoją notację (`book -[uml:inherits]-> item`, zob. [Rodzaje relacji](../dsl.md#rodzaje-relacji)); w pozostałych przypadkach dobierz je stylem relacji — dla pojedynczej linii albo dla wszystkich linii danego rodzaju lub z danym tagiem.
+Strzałka relacji (`->`, `->>`, `<->`) określa jej podstawowy wygląd: linię ciągłą lub kreskowaną z wypełnionym grotem. Jeśli diagram korzysta z określonej notacji, np. UML, diagramu związków encji lub diagramu przepływu danych, zarówno zakończenia, jak i sama linia mają znaczenie. Rodzaj relacji wnosi swoją notację (`book -[uml:inherits]-> item`, zob. [Rodzaje relacji](../dsl/styles-and-themes.md#rodzaje-relacji)); w pozostałych przypadkach dobierz je stylem relacji — dla pojedynczej linii albo dla wszystkich linii danego rodzaju lub z danym tagiem.
 
 ## Wybór w aplikacji
 

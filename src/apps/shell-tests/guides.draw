@@ -1,0 +1,13 @@
+model {
+  a = process "A"
+  b = process "B"
+  c = process "C"
+}
+
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0 size 100, 50
+  pin b at 300, 0 size 100, 50
+  pin c at 0, 200 size 100, 50
+}

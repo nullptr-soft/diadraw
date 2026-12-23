@@ -14,13 +14,13 @@
 
 @interface DDStylePanel : NSView
 /// Called with the fields as edited when one of them changes.
-@property(nonatomic, copy) void (^onCommit)(const dd::host::DocumentFields& fields);
+@property (nonatomic, copy) void (^onCommit)(const dd::host::DocumentFields& fields);
 /// What the theme pickers, the style blocks' and the theme rules' selector pickers offer.
 - (void)setChoices:(const dd::host::FieldChoices&)choices;
 /// Shows the fields; nothing hides the panel. A field being typed in keeps its text.
 - (void)showFields:(const std::optional<dd::host::DocumentFields>&)fields;
-/// For scripted tests: sets the field `key` (theme, view-theme, view-notation, styles, extends, theme-keys,
-/// theme-rules) to the whole text `value` and commits it. False when the field is hidden or the
-/// key unknown.
+/// For scripted tests: sets the field `key` (theme, view-theme, view-notation, styles, extends,
+/// theme-keys, theme-rules) to the whole text `value` and commits it. False when the field is
+/// hidden or the key unknown.
 - (BOOL)setField:(NSString*)key to:(NSString*)value;
 @end

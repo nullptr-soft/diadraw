@@ -48,11 +48,15 @@ const onPath = (name) =>
     .split(delimiter)
     .some((dir) => dir && existsSync(join(dir, windows ? `${name}.exe` : name)));
 const find = (name, windowsDirs) => {
-  if (onPath(name)) return;
+  if (onPath(name)) {
+    return;
+  }
   const dir = windows
     ? windowsDirs.find((d) => d && existsSync(join(d, `${name}.exe`)))
     : undefined;
-  if (dir) return prepend(dir);
+  if (dir) {
+    return prepend(dir);
+  }
   console.error(`@diadraw/wasm: ${name} not found; install it and open a new terminal.`);
   process.exit(1);
 };

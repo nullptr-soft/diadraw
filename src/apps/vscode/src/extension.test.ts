@@ -12,10 +12,12 @@ describe('extension manifest', () => {
   const manifest = json('package.json');
 
   it('points at files that exist', () => {
-    for (const g of manifest.contributes.grammars)
+    for (const g of manifest.contributes.grammars) {
       expect(existsSync(new URL(g.path, root))).toBe(true);
-    for (const l of manifest.contributes.languages)
+    }
+    for (const l of manifest.contributes.languages) {
       expect(existsSync(new URL(l.configuration, root))).toBe(true);
+    }
   });
 
   it('has a grammar whose patterns compile and highlight keywords', () => {
@@ -24,15 +26,19 @@ describe('extension manifest', () => {
     const walk = (node: unknown) => {
       if (node && typeof node === 'object') {
         for (const [k, v] of Object.entries(node)) {
-          if ((k === 'match' || k === 'begin' || k === 'end') && typeof v === 'string')
+          if ((k === 'match' || k === 'begin' || k === 'end') && typeof v === 'string') {
             patterns.push(v);
-          else walk(v);
+          } else {
+            walk(v);
+          }
         }
       }
     };
     walk(grammar);
     expect(patterns.length).toBeGreaterThan(5);
-    for (const p of patterns) expect(() => new RegExp(p)).not.toThrow();
+    for (const p of patterns) {
+      expect(() => new RegExp(p)).not.toThrow();
+    }
     const keyword = new RegExp(grammar.repository.keywords.patterns[1].match);
     expect(keyword.test('pin a below b')).toBe(true);
     const decl = new RegExp(grammar.repository.declaration.match).exec('  db = container "Orders"');
@@ -67,7 +73,9 @@ describe('MessageReader', () => {
     const frame = (body: string) =>
       `Content-Length: ${Buffer.byteLength(body)}\r\nContent-Type: x\r\n\r\n${body}`;
     const stream = Buffer.from(frame('{"a":"😀"}') + frame('{"b":1}'), 'utf8');
-    for (let i = 0; i < stream.length; i += 3) reader.push(stream.subarray(i, i + 3));
+    for (let i = 0; i < stream.length; i += 3) {
+      reader.push(stream.subarray(i, i + 3));
+    }
     expect(got).toEqual(['{"a":"😀"}', '{"b":1}']);
   });
 });

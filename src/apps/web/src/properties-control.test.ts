@@ -22,7 +22,9 @@ const rows = (el: PropertiesControl) =>
 function type(input: HTMLInputElement, text: string, leave = true): void {
   input.value = text;
   input.dispatchEvent(new Event('input', { bubbles: true }));
-  if (leave) input.dispatchEvent(new Event('change', { bubbles: true }));
+  if (leave) {
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
 }
 
 const key = (target: Element, k: string) =>

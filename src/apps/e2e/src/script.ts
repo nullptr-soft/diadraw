@@ -2,7 +2,7 @@
  * The shared gesture scripts (src/apps/shell-tests): one command per line, words split on white
  * space, blank lines and lines starting with `#` skipped, as the apps' in-process interpreter
  * reads them (`run_script` in src/canvas/src/script.cpp; the macOS and WinUI apps still have their
- * own, `runScript:` in DDDocument.mm and `run_script` in the WinUI window).
+ * own, `runScript:` in DDDocument+Scripts.mm and `run_script` in the WinUI window).
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,7 +20,9 @@ export function parseScript(text: string): Step[] {
   const steps: Step[] = [];
   for (const line of text.split('\n')) {
     const words = line.split(/\s+/).filter((w) => w !== '');
-    if (words.length === 0 || words[0]!.startsWith('#')) continue;
+    if (words.length === 0 || words[0]!.startsWith('#')) {
+      continue;
+    }
     steps.push({ line, words });
   }
   return steps;
@@ -56,7 +58,9 @@ export function loadScenarios(dir: string, only: readonly string[] = []): Scenar
     .map((f) => f.slice(0, -'.script'.length))
     .sort();
   const unknown = only.filter((n) => !names.includes(n));
-  if (unknown.length) throw new Error(`no such scenario: ${unknown.join(', ')}`);
+  if (unknown.length) {
+    throw new Error(`no such scenario: ${unknown.join(', ')}`);
+  }
   return names
     .filter((n) => only.length === 0 || only.includes(n))
     .map((name) => {

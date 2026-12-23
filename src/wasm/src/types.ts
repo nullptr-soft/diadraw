@@ -12,17 +12,12 @@ export type ViewId = string;
 export type Properties = Readonly<Record<string, string>>;
 
 /**
- * Visual style, as `key: value` pairs. Known keys (see docs/dsl.md): `fill`, `stroke`,
+ * Visual style, as `key: value` pairs. Known keys (see docs/dsl/freeform.md): `fill`, `stroke`,
  * `strokeWidth`, `dashed`, `rounded`, `opacity`, `fontColor`, `fontSize`, `bold`, `italic`,
  * `align`, `verticalAlign` for elements; `stroke`, `strokeWidth`, `dashed`, `startArrow`,
  * `endArrow`, `edgeStyle`, `fontColor`, `fontSize` for relationships. Unknown keys are kept.
  */
 export type Style = Readonly<Record<string, string>>;
-
-export interface Point2 {
-  readonly x: number;
-  readonly y: number;
-}
 
 /**
  * Element kinds are open-ended so diagram-type plugins can add their own. These are the kinds the
@@ -192,11 +187,11 @@ export type LayoutHint =
       /** A fixed route for a relationship: bend points, and where it leaves and enters. */
       readonly kind: 'route';
       readonly relationship: RelationshipId;
-      readonly points: readonly Point2[];
+      readonly points: readonly Point[];
       /** Exit point on the source, relative to its box (0..1 each way). */
-      readonly exit?: Point2;
+      readonly exit?: Point;
       /** Entry point on the target, relative to its box. */
-      readonly entry?: Point2;
+      readonly entry?: Point;
     }
   | {
       readonly kind: 'align';
@@ -302,7 +297,7 @@ export interface Decoration {
   /** A box around these elements. */
   readonly around?: readonly ElementId[];
   /** Absolute position (and size). */
-  readonly at?: Point2;
+  readonly at?: Point;
   readonly width?: number;
   readonly height?: number;
   readonly style?: Style;
@@ -589,8 +584,39 @@ export interface Size {
 
 export interface Box extends Point, Size {}
 
+/**
+ * An alignment guide (dd::canvas::Guide), in diagram units: with `vertical`, the line x = `at`
+ * from y = `from` to `to`; otherwise y = `at` from x = `from` to `to`. `marks` are where the boxes
+ * it lines up meet it: both ends of an edge on it, or the middle of a box whose centre is on it.
+ */
+export interface Guide {
+  readonly vertical: boolean;
+  readonly at: number;
+  readonly from: number;
+  readonly to: number;
+  readonly marks: readonly Point[];
+}
+
+/** How a dragged box lines up: the shift on each axis it snaps on, and the guides it then shares. */
+export interface GuideSnap {
+  readonly dx?: number;
+  readonly dy?: number;
+  readonly guides: readonly Guide[];
+}
+
 export interface EdgeRoute {
   /** Start point, bend points and end point, in absolute coordinates. */
   readonly points: readonly Point[];
   readonly label?: Box;
+  /**
+   * The first and the last segments are stubs the layout adds (a `perpendicular` line's), not
+   * segments through bend points: editing the line's bends leaves them out.
+   */
+  readonly stubs?: boolean;
+  /**
+   * The points as the line was routed, when it was then drawn aside from lines on its track;
+   * missing when `points` are as routed. Bend points are edited on these, so a drag writes the
+   * bends the line was given, not where it is drawn.
+   */
+  readonly routed?: readonly Point[];
 }

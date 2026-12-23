@@ -9,6 +9,8 @@ import type {
   Box,
   EdgeRoute,
   Element,
+  Guide,
+  GuideSnap,
   LayoutHint,
   Model,
   Operation,
@@ -191,6 +193,8 @@ export interface RenderedView {
   readonly attached: readonly string[];
   /** The containers a node can be dropped into: parents of a drawn child other than a port, an adornment or a row. */
   readonly holders: readonly string[];
+  /** The interfaces drawn as a ball, a socket or both: one dropped on another joins them. */
+  readonly joinable: readonly string[];
   /** Each element drawn as a row of a table, with the table. */
   readonly rowTables: Readonly<Record<string, string>>;
   /**
@@ -309,7 +313,14 @@ export interface ExportPage {
   readonly view: string;
   readonly nodes: Readonly<Record<string, Box>>;
   readonly edges: Readonly<
-    Record<string, { readonly points: readonly { x: number; y: number }[] }>
+    Record<
+      string,
+      {
+        readonly points: readonly { x: number; y: number }[];
+        /** A `perpendicular` line's stubs (EdgeRoute.stubs), which draw.io gets as waypoints. */
+        readonly stubs?: boolean;
+      }
+    >
   >;
   /** The lanes the layout placed (RenderedView.lanes): their orientation in the file. */
   readonly lanes?: Readonly<Record<string, boolean>>;
@@ -433,6 +444,11 @@ export interface DrawnDecoration {
   readonly movable: boolean;
   /** What a screen reader calls it: its text, else its name, else what it is (`Legend`). */
   readonly name: string;
+  /**
+   * The elements it is placed by, so it moves when they do: the one it is placed beside, or those
+   * a box is drawn `around`. Empty for one placed `at` a point.
+   */
+  readonly follows: readonly string[];
 }
 
 /** A `group "…" { }` block a view draws as a box. */
@@ -512,11 +528,16 @@ export interface Session {
   ): Unsubscribe;
   readonly source: string;
   setSource(source: string): void;
+
   state(): SessionState;
+
   render(viewId: string): RenderedView;
+
   apply(operation: Operation): SourceUpdate;
+
   /** Turns a dropped node into a hint (alignment, a pin, or `pin … at` when `freeform`). */
   drop(viewId: string, id: string, box: Box, freeform?: boolean): SourceUpdate | undefined;
+
   /**
    * A node dropped into another container (`parent`), or out of its own (no `parent`: to the top
    * level), as one change. It is pinned at `box` too (`pin … at`), as a plain drop is; not when
@@ -531,33 +552,42 @@ export interface Session {
     box: Box,
     freeform?: boolean,
   ): { id: string; update: SourceUpdate } | undefined;
+
   /** The hint a drop would write, without writing it: for a preview while dragging. */
   dropHint(viewId: string, id: string, box: Box, freeform?: boolean): LayoutHint | undefined;
+
   /**
    * A node resized on the canvas. In a `layout fixed` view: `pin id at X, Y size W, H`, rewritten
    * where the pin stands; in other views `size id W, H`, which the layout keeps. Undefined when
    * nothing changes.
    */
   resize(viewId: string, id: string, box: Box): SourceUpdate | undefined;
+
   /**
    * Sizes elements to fit their content: removes their `size` hints and the sizes of their pins
    * (in a fixed view a container's pin goes, so it wraps its children). Undefined when nothing
    * changes.
    */
   fit(viewId: string, ids: string[]): SourceUpdate | undefined;
+
   /** A node turned `degrees` clockwise on the canvas: `rotate id D` (0 removes it). */
   rotate(viewId: string, id: string, degrees: number): SourceUpdate | undefined;
+
   /**
    * Draws a line as a pair of connectors labelled `label` (`connector "A" a -> b`), replacing its
    * routes; throws on an empty label or in a sequence view. Undefined when nothing changes.
    */
   drawAsConnectors(viewId: string, id: string, label: string): SourceUpdate | undefined;
+
   /** Draws a line drawn as connectors as a line again. Undefined when nothing changes. */
   drawAsLine(viewId: string, id: string): SourceUpdate | undefined;
+
   /** The label of the line's connectors in the view; undefined when it is drawn as a line. */
   connectorLabel(viewId: string, id: string): string | undefined;
+
   /** A label no connector in the view has yet: A, B, … then A1, … */
   freeConnectorLabel(viewId: string): string;
+
   /**
    * Several elements dragged together by `offset`, as one change: boxes get `pin … at` where they
    * land, whatever the layout (in a fixed view an unpinned container whose drawn children all move
@@ -566,25 +596,31 @@ export interface Session {
    * not finite.
    */
   move(viewId: string, ids: readonly string[], offset: Point): SourceUpdate | undefined;
+
   /**
    * A note, text, box or legend of the view (its index) dragged so its top-left corner is at
    * `at`: `at X, Y` (whole numbers) in place of the element it was placed by; its size stays.
    * Undefined when it stays where it is, or is a box drawn `around` elements.
    */
   moveDecoration(viewId: string, index: number, at: Point): SourceUpdate | undefined;
+
   /**
    * A relationship's bend points dragged in a `layout fixed` view: `route name via …` or `route a -> b via …`, keeping its
    * `from` and `to`. No points and no `from`/`to` remove the route.
    */
   reroute(viewId: string, id: string, points: readonly Point[]): SourceUpdate | undefined;
+
   /** A standalone SVG document of a view. */
   exportSvg(viewId: string): string;
+
   /**
    * A view as a page of a draw.io or BPMN export, in its libraries' own drawing when its notation
    * draws other elements and lines than the model's. Render the canvas's view again afterwards.
    */
   exportPage(viewId: string): ExportPage;
+
   connect(source: string, target: string, label?: string): SourceUpdate;
+
   /**
    * Moves one end of a relationship onto another element. `id` is the relationship's id
    * afterwards: a named one keeps its id, one derived from its endpoints (`a->b`) follows them.
@@ -595,19 +631,45 @@ export interface Session {
     end: 'source' | 'target',
     element: string,
   ): { id: string; update: SourceUpdate } | undefined;
+
   create(
     kind: string,
     options?: { parent?: string; name?: string; shape?: string },
   ): { id: string; update: SourceUpdate };
+
+  /**
+   * Add Provided Interface (`provided`) or Add Required Interface: a new `uml:interface` beside
+   * `owner` (a port's beside the port's owner) and a `uml:provides` or `uml:requires` line from
+   * `owner` to it, with `use "uml@^1"` when the document uses no uml library yet. `id` is the
+   * interface's.
+   */
+  addInterface(owner: string, provided: boolean): { id: string; update: SourceUpdate };
+
+  /**
+   * A ball or a socket dropped on another in view `viewId`: the `uml:provides` and
+   * `uml:requires` lines of `dropped` move to `onto`, and `dropped` goes when that takes nothing
+   * else with it (see the core's Session::join_interfaces).
+   */
+  joinInterfaces(viewId: string, dropped: string, onto: string): SourceUpdate;
+
+  /** Whether a line provides or requires an interface, so switchInterfaceLine takes it. */
+  isInterfaceLine(id: string): boolean;
+
+  /** Provided ⇄ Required: a `uml:provides` line becomes `uml:requires`, or back. */
+  switchInterfaceLine(id: string): SourceUpdate;
+
   /** Deletes a selection; its decorations are view `viewId`'s. */
   remove(selection: Selection, viewId?: string): SourceUpdate | undefined;
+
   /** The predefined styles the view's theme offers, with `on` for `selection`. */
   styleSwatches(viewId: string, selection: Selection): StyleSwatch[];
+
   /**
    * A swatch clicked: gives the selection the predefined style `tag` (taking the others off), or
    * takes it off when every selected item has it. One change for the whole selection.
    */
   setStyleTag(viewId: string, selection: Selection, tag: string): SourceUpdate | undefined;
+
   /**
    * An inspector's edit of a relationship: `relationship`'s label, classifiers, arrow, tags, style
    * and properties (its id says which one), with `name` as its explicit id (`name = a -> b`), or
@@ -619,6 +681,7 @@ export interface Session {
     relationship: Relationship,
     name?: string,
   ): { id: string; update: SourceUpdate | undefined };
+
   /**
    * Renames an element: `to` replaces the last part of its id (`shop.web` with `store` becomes
    * `shop.store`), and its descendants, every reference to them and the ids derived from them
@@ -628,6 +691,7 @@ export interface Session {
    * is not a name, is taken, or would change what another reference in the text names.
    */
   renameElement(id: string, to: string): { id: string; update: SourceUpdate | undefined };
+
   /**
    * What an inspector's edit of an element would refuse, field by field, without changing
    * anything, so the inspector can mark those fields while they are typed in: `element` with the
@@ -635,20 +699,25 @@ export interface Session {
    * field (`id`, `kind`, `shape`, `style` or `facts`) maps to why; `{}` when the edit applies.
    */
   elementProblems(element: Element, localId: string): FieldProblems;
+
   /** The same for a relationship (`name`, `style` and `facts`), with `name` as `updateRelationship` takes it. */
   relationshipProblems(relationship: Relationship, name?: string): FieldProblems;
+
   /**
    * What the facts of element `id`'s kind take, for an inspector's Facts field: `trigger: none,
    * message or timer; note: a text in quotes`; empty when the kind declares none.
    */
   elementFactsHint(id: string): string;
+
   /** The same for relationship `id`: its kind's facts, or a plain line's library's. */
   relationshipFactsHint(id: string): string;
+
   /**
    * A picker for each fact of element `id`'s kind that names an element (a c4 instance's `of`),
    * with the elements it offers; empty when the kind declares none.
    */
   elementFactPickers(id: string): FactPicker[];
+
   /**
    * `element`, an inspector's edit of an element: when its facts differ from the element's now,
    * each fact its kind declares as naming elements is marked `valueKind: 'element'` when every
@@ -657,11 +726,13 @@ export interface Session {
    * cannot read.
    */
   markElementFacts(element: Element): Element;
+
   /**
    * The element whose name is written at `offset` (UTF-16, as the text editor counts), in its
    * declaration or in a reference to it (`shop` or `web` in `shop.web`); undefined elsewhere.
    */
   elementAt(offset: number): string | undefined;
+
   /**
    * The text pane's completion list, through the controller the native apps use, so it opens,
    * filters and closes alike everywhere. Offsets are UTF-16 in the session's text: set the
@@ -669,29 +740,38 @@ export interface Session {
    * deletion) and the caret is at `caret` after it.
    */
   completionTyped(inserted: string, caret: number): CompletionState;
+
   /** Ctrl+Space (⌥Esc on macOS): the list at `caret` whatever was typed. */
   completionInvoke(caret: number): CompletionState;
+
   /** The caret moved with no typing: the list closes when it left the word. */
   completionCaret(caret: number): CompletionState;
+
   /** Esc, an accepted item, or the editor losing the focus. */
   completionClose(): void;
+
   /** The list's items, read when the editor draws them. */
   completionList(): CompletionList;
+
   /** A free id for a new view: `view1`, `view2`, … */
   freshViewId(): string;
+
   /**
    * The name a line without one gets when it is given a style, as a route gives it one: from its
    * label, else its ends (`a_b`), not taken yet. Empty for no such line. For a line with no
    * name only: a named line's own name counts as taken.
    */
   lineName(id: string): string;
+
   /** Whether an element is a port: its kind is `port`, or built on it here or in a library. */
   isPort(id: string): boolean;
+
   /**
    * Whether an element is drawn with a body apart from its header or tab, which `bodyFill` colours:
    * a frame, a swimlane, a UML container that holds others.
    */
   takesBodyFill(id: string): boolean;
+
   /**
    * The alias a new `use` of library `name` gets, as the native apps' Add and the unknown-kind hint
    * give it: its preferred alias (`fc` for `flowchart`, else its default), or `fc2`, `fc3`… when a
@@ -699,27 +779,43 @@ export interface Session {
    * last name.
    */
   newLibraryAlias(name: string): string;
+
   /**
    * Where Add puts a new element of `kind` (drawn as a row, `er:attribute`) in view `view` while
    * `selected` is the one element selected: into `selected` when the view draws it as a table (an
    * entity), beside it (in its parent) when it is a row; undefined for the view's scope.
    */
   rowParent(view: string, kind: string, selected?: string): string | undefined;
+
   /**
    * Adds `view id { include * }` (`of scope` when given) after the other views. A text without
    * views has its implied `view default` written out first, so it stays. Throws when `id` is not
    * a name or is taken.
    */
   addView(id: string, scope?: string): SourceUpdate;
+
+  /** A free id for a new scenario: `scenario1`, `scenario2`, … */
+  freshScenarioId(): string;
+
+  /**
+   * New Sequence Diagram: adds `id = scenario { … }` at the end of the model block, its first
+   * message between two elements that view `view` draws, so its lifelines show at once. The
+   * document draws it in a view named `id`. Throws when `id` is not a name or is taken.
+   */
+  addScenario(id: string, view?: string): SourceUpdate;
+
   /** Removes a view; throws for the document's only view. */
   removeView(id: string): SourceUpdate;
+
   /** Gives a view a new id where it stands; undefined when the id stays. */
   renameView(id: string, to: string): SourceUpdate | undefined;
+
   /**
    * The steps panel of scenario `id`: its rows, top to bottom, and the Add menu's templates. Both
    * are empty for an id that names no scenario.
    */
   scenarioSteps(id: string): { rows: StepRow[]; templates: StepTemplate[] };
+
   /**
    * A steps panel's edit of row `row` (undefined for none) of scenario `id`. `insert` adds `text`
    * below the row (at the end without one); `replace` sets the row's text; `remove` takes it out
@@ -733,6 +829,7 @@ export interface Session {
     row: number | undefined,
     text?: string,
   ): { row: number | undefined; update: SourceUpdate | undefined };
+
   /**
    * A sequence view canvas's edit of scenario `id`, as `editSteps` returns it. Throws with why
    * when the line cannot go there or the scenario would not read back.
@@ -741,8 +838,17 @@ export interface Session {
     id: string,
     gesture: StepGesture,
   ): { row: number | undefined; update: SourceUpdate | undefined };
+
   /** Draws library shapes again, after `addLibrary` made more libraries available. */
   refreshLibraries(): void;
+
+  /**
+   * The Check Notation setting, off by default: whether the diagnostics warn about elements,
+   * lines and shapes that are not of the notation their view is drawn in. `state()` has them at
+   * once; no `change` event is sent.
+   */
+  setCheckNotation(on: boolean): void;
+
   dispose(): void;
 }
 
@@ -768,6 +874,7 @@ export interface LanguageServerEvents {
  */
 export interface LanguageServer {
   send(message: JsonRpcMessage | string): void;
+
   on<K extends keyof LanguageServerEvents>(
     type: K,
     listener: (event: LanguageServerEvents[K]) => void,
@@ -784,23 +891,51 @@ export interface LanguageServer {
 export interface HostFileSystem {
   /** A file's bytes, or undefined when it cannot be read. */
   read(path: string): Uint8Array | undefined;
+
   /** Names in a directory; empty or undefined when it is not one. */
   list(dir: string): readonly string[] | undefined;
+
   join(dir: string, name: string): string;
+
   /** The directory holding `path`; `path` itself at the root. */
   parent(path: string): string;
+
   env(name: string): string | undefined;
+}
+
+/**
+ * What a drag can line up with (alignment guides), built from the boxes of everything else drawn
+ * as the drag starts: the canvas asks it where the dragged box snaps at each move. Call
+ * `dispose()` when the drag ends.
+ */
+export interface GuideIndex {
+  /** Where `box` snaps within `tolerance` diagram units, and the guides it then shares. */
+  snap(box: Box, tolerance: number): GuideSnap;
+
+  /** `snap` without its guides, for a drop moved again before they are drawn (see `guides`). */
+  shift(box: Box, tolerance: number): Omit<GuideSnap, 'guides'>;
+
+  /**
+   * The guides `box` shares with the targets where it lands: across x when `vertical`, across y
+   * when `horizontal` (for a drop moved again after `snap`, onto the grid on its other axis).
+   */
+  guides(box: Box, vertical: boolean, horizontal: boolean): readonly Guide[];
+
+  dispose(): void;
 }
 
 export interface DiaDraw {
   readonly version: string;
   parse(source: string): ParseResult;
+
   print(model: Model): string;
+
   /**
    * Syntax colouring: `[from, to, tag]` runs in UTF-16 offsets, with CodeMirror's tag names
    * (`keyword`, `typeName`, `string`, …); text between runs is plain.
    */
   highlight(text: string): readonly HighlightToken[];
+
   /**
    * Format Document: the text reindented with `indentSize` spaces per level (1 to 8, default 2)
    * and respaced, keeping every token and comment. With `wrap` 'never' (the default) the line
@@ -819,24 +954,34 @@ export interface DiaDraw {
       readonly group?: boolean;
     },
   ): string;
+
   /** Applies an operation to source text as a minimal patch. */
   updateSource(source: string, operation: Operation): SourceUpdate;
+
   /** A standalone SVG document for a view, laid out and rendered by the core. */
   renderSvg(model: Model, viewId: string): string;
+
   /** The foldable `{` … `}` blocks of DiaDraw source, one per start line, in order. */
   foldRanges(text: string): readonly FoldRange[];
+
   /**
    * An editing session. With `path` (where the file is saved) and a file system from
    * `setFileSystem`, library shapes resolve like the CLI resolves them for that file.
    */
   createSession(source?: string, options?: { readonly path?: string }): Session;
+
   /**
    * A run of a gesture script (src/apps/shell-tests) against `shell`, one line at a time, with
    * the interpreter the native apps use. Only test builds need it.
    */
   createScriptRun(shell: ScriptShell): ScriptRun;
+
+  /** Alignment guides for a drag, from the boxes it can line up with (see GuideIndex). */
+  createGuideIndex(boxes: readonly Box[]): GuideIndex;
+
   /** A language server; unsaved documents resolve libraries as if they were in `cwd`. */
   createLanguageServer(options?: { readonly cwd?: string }): LanguageServer;
+
   /**
    * Gives the core the host's file system, so sessions and language servers read libraries on
    * disk (`drawio`: where draw.io's converted stencil sets are). `undefined` takes it back.
@@ -848,26 +993,34 @@ export interface DiaDraw {
    * BPMN; the format comes from the file name and the content.
    */
   importDiagram(data: string | Uint8Array, fileName: string, options?: ImportOptions): ImportResult;
+
   /** The index of draw.io's stencil sets (`index.json`, gunzipped), for importing with artwork. */
   loadDrawioIndex(index: unknown): void;
+
   /**
    * Draws draw.io's stencil sources (a set's `.xml`, or `stencils.min.js`) as SVG, for converting
    * them into `drawio-*` libraries. `colors` are the placeholders draw.io fills from the cell style.
    */
   readStencilSets(text: string, fileName: string): StencilSets;
+
   /** Every page as a draw.io file. */
   exportDrawio(model: Model, pages: readonly ExportPage[]): string;
+
   /** BPMN 2.0 XML with diagram interchange, one diagram per page. */
   exportBpmn(model: Model, pages: readonly ExportPage[]): string;
+
   /** Pages from views with fixed geometry, without a layout (what imported BPMN views hold). */
   bpmnFixedPages(model: Model): ExportPage[];
 
   /** Makes a built library (a draw.io stencil set, a user's library) available to documents. */
   addLibrary(bundle: object | string): void;
+
   /** The built-in libraries and the ones added with `addLibrary`. */
   libraries(): readonly LibraryInfo[];
+
   /** The shapes, composites and fragments of the libraries a model uses. */
   palette(model: Model): Palette;
+
   /** A fragment's text with its placeholders filled. */
   expandFragment(
     model: Model,
@@ -875,6 +1028,7 @@ export interface DiaDraw {
     id: string,
     values?: Readonly<Record<string, string>>,
   ): string;
+
   /**
    * Builds a library from its manifest, reading its files with `read`. `license` says whether
    * the library could ship with DiaDraw.
@@ -913,95 +1067,161 @@ export interface ScriptModifiers {
  */
 export interface ScriptShell {
   centerOf(element: string): ScriptPoint | null;
+
   labelPoint(relationship: string): ScriptPoint | null;
+
   /** A note, text, box or legend by its index in the view. */
   decorationPoint(index: number): ScriptPoint | null;
+
   handlePoint(): ScriptPoint | null;
+
   endPoint(end: 'source' | 'target'): ScriptPoint | null;
+
   /** Sequence views: where line `line` of the scenario is drawn, at a point that picks it. */
   stepPoint(line: number): ScriptPoint | null;
+
   /** Sequence views: on `element`'s lifeline ('' for the first) at the height of gap `gap`. */
   lifelinePoint(element: string, gap: number): ScriptPoint | null;
+
   /** From the top left clockwise. */
   resizePoints(): readonly ScriptPoint[];
+
   /** A point in diagram units, on the canvas. */
   toView(x: number, y: number): ScriptPoint;
+
   unitsPerPixel(): number;
+
   selection(): {
     readonly elements: readonly string[];
     readonly relationships: readonly string[];
     readonly groups?: readonly string[];
     readonly decorations?: readonly number[];
   };
+
   clearSelection(): void;
 
   views(): readonly string[];
+
   currentView(): string;
+
   chooseView(id: string): void;
 
   /** `clicks` is 2 for a double-click's second press, which no release follows. */
   press(at: ScriptPoint, clicks: number, modifiers: ScriptModifiers): void;
+
   dragTo(at: ScriptPoint, modifiers: ScriptModifiers): void;
+
   release(at: ScriptPoint, modifiers: ScriptModifiers): void;
+
   commitEditing(text: string): boolean;
+
   selectAll(): void;
+
   deleteSelection(): void;
+
   setGrid(step: number): void;
 
+  /** View › Snap to guides, for this canvas only (scripts start with it off). */
+  setGuides(on: boolean): void;
+
   undo(): void;
+
   redo(): void;
+
   addElement(kind: string): boolean;
+
   addPort(element: string): boolean;
+
+  addInterface(element: string, provided: boolean): boolean;
+
+  switchInterfaceLine(relationship: string): boolean;
+
   suggestedConnectorLabel(relationship: string): string;
+
   setConnector(relationship: string, label: string | null): void;
+
   openInside(element: string): void;
+
   newView(name: string): void;
+
+  newScenario(name: string): void;
+
   renameView(name: string): void;
+
   removeView(): void;
+
   clearCanvas(): void;
+
   elementAtCaret(): string | null;
+
   selectedElementToRename(): string | null;
+
   renameElement(element: string, name: string): void;
+
   formatText(): void;
+
   setIndent(size: number): boolean;
+
   setWrap(choice: string): boolean;
+
   setGroup(group: boolean): void;
 
   typeLine(line: string): boolean;
+
   /** Types at the caret one key at a time, as a person types, so the completion list follows. */
   typeKeys(text: string): boolean;
+
   /** `up`, `down`, `pageup`, `pagedown`, `enter`, `tab`, `escape` or `complete` (Ctrl+Space). */
   pressTextKey(key: string): boolean;
+
   /** The completion list's labels as shown, and the selected one (from 0); null when closed. */
   completions(): { readonly labels: readonly string[]; readonly selected: number } | null;
+
   /** Both from 1. */
   placeCaret(line: number, column: number): void;
+
   /** `line` from 0. */
   folds(): readonly { readonly line: number; readonly folded: boolean }[];
+
   toggleFold(line: number): boolean;
 
   inspecting(): boolean;
+
   setInspectorField(field: string, value: string): boolean;
+
   typeInspectorField(field: string, value: string): boolean;
+
   invalidFields(): readonly { readonly field: string; readonly message: string }[];
+
   setStyleField(field: string, value: string): boolean;
 
   stepRows(): readonly { readonly depth: number; readonly text: string }[];
+
   /** From 0; null when none is selected. */
   selectedStep(): number | null;
+
   stepError(): string;
+
   addStep(label: string): boolean;
+
   selectStep(row: number): void;
+
   typeStep(row: number, text: string): boolean;
+
   pressStepButton(button: 'up' | 'down' | 'remove'): boolean;
 
   toggleTextPane(): void;
+
   togglePropertiesPanel(): void;
+
   textPaneShown(): boolean;
+
   propertiesPanelShown(): boolean;
+
   panelChecksAgree(): boolean;
 
   text(): string;
+
   status(): string;
 }
 
@@ -1011,6 +1231,7 @@ export interface ScriptRun {
    * thrown here; the shell must not call the run back while it performs a step.
    */
   step(line: string): void;
+
   /** The log, ended with the text and the status. The run ends here, as it does when a step throws. */
   finish(): string;
 }
@@ -1050,7 +1271,9 @@ function wrapSession(
   });
   let disposed = false;
   const live = () => {
-    if (disposed) throw new DiaDrawError('The session was disposed');
+    if (disposed) {
+      throw new DiaDrawError('The session was disposed');
+    }
     return raw;
   };
   return {
@@ -1108,6 +1331,12 @@ function wrapSession(
       decode<{ id: string; update: SourceUpdate }>(
         live().create(kind, options.parent ?? '', options.name ?? '', options.shape ?? ''),
       ),
+    addInterface: (owner, provided) =>
+      decode<{ id: string; update: SourceUpdate }>(live().addInterface(owner, provided)),
+    joinInterfaces: (viewId, dropped, onto) =>
+      decode<SourceUpdate>(live().joinInterfaces(viewId, dropped, onto)),
+    isInterfaceLine: (id) => live().isInterfaceLine(id),
+    switchInterfaceLine: (id) => decode<SourceUpdate>(live().switchInterfaceLine(id)),
     remove: (selection, viewId) =>
       decode<SourceUpdate | null>(live().remove(JSON.stringify(selection), viewId ?? '')) ??
       undefined,
@@ -1149,6 +1378,8 @@ function wrapSession(
     newLibraryAlias: (name) => live().newLibraryAlias(name),
     rowParent: (view, kind, selected) => live().rowParent(view, kind, selected ?? '') || undefined,
     addView: (id, scope) => decode<SourceUpdate>(live().addView(id, scope ?? '')),
+    freshScenarioId: () => live().freshScenarioId(),
+    addScenario: (id, view) => decode<SourceUpdate>(live().addScenario(id, view ?? '')),
     removeView: (id) => decode<SourceUpdate>(live().removeView(id)),
     renameView: (id, to) => decode<SourceUpdate | null>(live().renameView(id, to)) ?? undefined,
     scenarioSteps: (id) =>
@@ -1166,8 +1397,11 @@ function wrapSession(
       return { row: r.row ?? undefined, update: r.update ?? undefined };
     },
     refreshLibraries: () => live().refreshLibraries(),
+    setCheckNotation: (on) => live().setCheckNotation(on),
     dispose: () => {
-      if (!disposed) raw.delete();
+      if (!disposed) {
+        raw.delete();
+      }
       disposed = true;
       events.clear();
     },
@@ -1183,7 +1417,9 @@ function wrapLanguageServer(raw: RawModule, cwd: string): LanguageServer {
   let disposed = false;
   return {
     send: (message) => {
-      if (disposed) throw new DiaDrawError('The language server was disposed');
+      if (disposed) {
+        throw new DiaDrawError('The language server was disposed');
+      }
       decode(server.send(typeof message === 'string' ? message : JSON.stringify(message)));
     },
     on: (type, listener) => events.on(type, listener),
@@ -1192,7 +1428,9 @@ function wrapLanguageServer(raw: RawModule, cwd: string): LanguageServer {
       return code < 0 ? undefined : code;
     },
     dispose: () => {
-      if (!disposed) server.delete();
+      if (!disposed) {
+        server.delete();
+      }
       disposed = true;
       events.clear();
     },
@@ -1206,7 +1444,9 @@ function wrap(raw: RawModule): DiaDraw {
     print: (model) => {
       const text = raw.print(JSON.stringify(model));
       // print returns plain text, or `{"error": …}` JSON for a malformed model.
-      if (text.startsWith('{"error":')) decode(text);
+      if (text.startsWith('{"error":')) {
+        decode(text);
+      }
       return text;
     },
     highlight: (text) => decode<HighlightToken[]>(raw.highlight(text)),
@@ -1226,14 +1466,56 @@ function wrap(raw: RawModule): DiaDraw {
     createSession: (source = '', options = {}) =>
       wrapSession((listener) => new raw.Session(source, options.path ?? '', listener)),
     createLanguageServer: (options = {}) => wrapLanguageServer(raw, options.cwd ?? ''),
+    createGuideIndex: (boxes) => {
+      const index = new raw.GuideIndex(
+        JSON.stringify(boxes.flatMap((b) => [b.x, b.y, b.width, b.height])),
+      );
+      let disposed = false;
+      const live = () => {
+        if (disposed) {
+          throw new DiaDrawError('The guide index was disposed');
+        }
+      };
+      return {
+        snap: (box, tolerance) => {
+          live();
+          return JSON.parse(
+            index.snap(box.x, box.y, box.width, box.height, tolerance),
+          ) as GuideSnap;
+        },
+        shift: (box, tolerance) => {
+          live();
+          return JSON.parse(index.shift(box.x, box.y, box.width, box.height, tolerance)) as Omit<
+            GuideSnap,
+            'guides'
+          >;
+        },
+        guides: (box, vertical, horizontal) => {
+          live();
+          return JSON.parse(
+            index.guides(box.x, box.y, box.width, box.height, vertical, horizontal),
+          ) as Guide[];
+        },
+        dispose: () => {
+          if (!disposed) {
+            index.delete();
+          }
+          disposed = true;
+        },
+      };
+    },
     createScriptRun: (shell) => {
       const run = new raw.Script(shell);
       let finished = false;
       let busy = false;
       /** Runs `call` on the run; a shell that throws ends it, and one that calls back is refused. */
       const guarded = <T>(call: () => T, last: boolean): T => {
-        if (finished) throw new DiaDrawError('The script run has finished');
-        if (busy) throw new DiaDrawError('The shell called back into its script run');
+        if (finished) {
+          throw new DiaDrawError('The script run has finished');
+        }
+        if (busy) {
+          throw new DiaDrawError('The shell called back into its script run');
+        }
         busy = true;
         let ended = last;
         try {

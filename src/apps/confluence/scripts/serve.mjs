@@ -22,7 +22,9 @@ createServer((request, response) => {
     response.writeHead(403).end();
     return;
   }
-  if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+  if (existsSync(file) && statSync(file).isDirectory()) {
+    file = join(file, 'index.html');
+  }
   if (!existsSync(file)) {
     response.writeHead(404).end('Not found');
     return;

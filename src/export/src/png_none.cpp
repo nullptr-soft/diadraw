@@ -6,4 +6,4 @@ namespace dd::exporting {
 
 std::unique_ptr<Rasterizer> make_rasterizer() { return nullptr; }
 
-}  // namespace dd::exporting
+} // namespace dd::exporting

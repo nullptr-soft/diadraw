@@ -123,7 +123,6 @@ export class StylePanel extends LightElement {
 
   /** The view shown, for the View section; set before `fields`. */
   declare view: ViewSummary | undefined;
-
   /** The fields shown, or undefined while the panel is hidden. */
   declare private shown: DocumentFields | undefined;
   /** Theme names to suggest besides the built-in ones. */
@@ -150,7 +149,9 @@ export class StylePanel extends LightElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (this.hasUpdated) return;
+    if (this.hasUpdated) {
+      return;
+    }
     this.classList.add('inspector', 'style-panel');
     this.setAttribute('role', 'complementary');
     this.setAttribute('aria-label', 'Theme and styles');
@@ -173,7 +174,9 @@ export class StylePanel extends LightElement {
 
   protected override render() {
     const fields = this.shown;
-    if (!fields) return html``;
+    if (!fields) {
+      return html``;
+    }
     const declared = !!fields.declared;
     /** A name field's value; one being typed in keeps its text. */
     const typed = (f: (typeof FIELDS)[number]) => {
@@ -221,13 +224,7 @@ export class StylePanel extends LightElement {
                   <strong class="theme-title">Theme ${fields.declared}</strong>
                 </div>`
             : '',
-          ...s.keys.map((key) =>
-            this.#field(
-              FIELDS.find((f) => f.key === key)!,
-              fields,
-              typed,
-            ),
-          ),
+          ...s.keys.map((key) => this.#field(FIELDS.find((f) => f.key === key)!, fields, typed)),
         ]),
       )}`;
   }
@@ -270,15 +267,22 @@ export class StylePanel extends LightElement {
 
   #changed(e: Event): void {
     const target = e.target as HTMLElement;
-    if (this.#reverting) return;
-    if (target.dataset.field) this.#commit();
-    else if (target.hasAttribute('data-view-name')) this.#renameView(target as HTMLInputElement);
+    if (this.#reverting) {
+      return;
+    }
+    if (target.dataset.field) {
+      this.#commit();
+    } else if (target.hasAttribute('data-view-name')) {
+      this.#renameView(target as HTMLInputElement);
+    }
   }
 
   /** Fires `dd-rename-view` with the name typed, when it is another one. */
   #renameView(input: HTMLInputElement): void {
     const to = input.value.trim();
-    if (!to || to === this.view?.id) return;
+    if (!to || to === this.view?.id) {
+      return;
+    }
     this.dispatchEvent(new CustomEvent('dd-rename-view', { detail: { to }, bubbles: true }));
   }
 
@@ -295,7 +299,9 @@ export class StylePanel extends LightElement {
       }
       return;
     }
-    if (!field.dataset.field) return;
+    if (!field.dataset.field) {
+      return;
+    }
     if (e.key === 'Escape') {
       this.#reverting = true;
       field.blur();
@@ -309,7 +315,9 @@ export class StylePanel extends LightElement {
 
   #commit(): void {
     const fields = this.shown;
-    if (!fields) return;
+    if (!fields) {
+      return;
+    }
     const typed = {
       ...fields,
       ...Object.fromEntries(
@@ -319,7 +327,9 @@ export class StylePanel extends LightElement {
         ]),
       ),
     } as DocumentFields;
-    if (JSON.stringify(typed) === JSON.stringify(fields)) return;
+    if (JSON.stringify(typed) === JSON.stringify(fields)) {
+      return;
+    }
     this.dispatchEvent(
       new CustomEvent('dd-document-update', { detail: { fields: typed }, bubbles: true }),
     );

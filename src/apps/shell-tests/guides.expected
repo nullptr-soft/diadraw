@@ -1,0 +1,21 @@
+ok   guides on
+ok   drag a 302 100 command
+ok   drag c 298 0
+ok   guides off
+ok   drag b 3 300
+--- text
+model {
+  a = process "A"
+  b = process "B"
+  c = process "C"
+}
+
+view v {
+  include *
+  layout fixed
+  pin a at 302, 100 size 100, 50
+  pin b at 303, 300 size 100, 50
+  pin c at 300, 200 size 100, 50
+}
+--- status
+

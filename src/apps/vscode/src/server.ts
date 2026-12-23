@@ -19,7 +19,9 @@ async function main(): Promise<void> {
   const reader = new MessageReader((text) => {
     server.send(text);
     const code = server.exitCode;
-    if (code !== undefined) process.exit(code);
+    if (code !== undefined) {
+      process.exit(code);
+    }
   });
   process.stdin.on('data', (chunk: Buffer) => reader.push(chunk));
   process.stdin.on('end', () => process.exit(1));

@@ -9,8 +9,8 @@
 #include <string_view>
 #include <vector>
 
-#include "diadraw/io/builder.hpp"
 #include "../plantuml/plantuml.hpp"
+#include "diadraw/io/builder.hpp"
 
 namespace dd::io::mermaid {
 
@@ -18,18 +18,18 @@ using plantuml::SourceLine;
 
 /// A Mermaid diagram after its header.
 struct Doc {
-  /// The header's first word as written: `flowchart`, `sequenceDiagram`, `C4Context`, …
-  std::string type;
-  /// The rest of the header line (a flowchart's direction).
-  std::string header_rest;
-  int header_line = 0;
-  /// The lines after the header: trimmed, without comments, directives and blank lines, each
-  /// with its line in the source.
-  std::vector<SourceLine> lines;
-  /// How far each of `lines` was indented, in characters (a mindmap's nesting).
-  std::vector<std::size_t> indents;
-  /// The front matter's `title:`.
-  std::optional<std::string> title;
+    /// The header's first word as written: `flowchart`, `sequenceDiagram`, `C4Context`, …
+    std::string type;
+    /// The rest of the header line (a flowchart's direction).
+    std::string header_rest;
+    int header_line = 0;
+    /// The lines after the header: trimmed, without comments, directives and blank lines, each
+    /// with its line in the source.
+    std::vector<SourceLine> lines;
+    /// How far each of `lines` was indented, in characters (a mindmap's nesting).
+    std::vector<std::size_t> indents;
+    /// The front matter's `title:`.
+    std::optional<std::string> title;
 };
 
 /// The header's first word when the first line that is not front matter, a directive, a comment
@@ -58,4 +58,4 @@ void read_mindmap(const Doc& doc, ModelBuilder& b);
 void read_requirement(const Doc& doc, ModelBuilder& b);
 void read_architecture(const Doc& doc, ModelBuilder& b);
 
-}  // namespace dd::io::mermaid
+} // namespace dd::io::mermaid

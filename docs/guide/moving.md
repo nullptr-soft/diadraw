@@ -16,6 +16,9 @@ different places in different views. In an automatic layout the other boxes are 
 by the algorithm; any box the moved one lands on is pushed aside and the lines touching it are
 rerouted. Drag the same box again and its `pin … at` line changes to the new position.
 
+While you drag, the box snaps into line with the boxes around it, and guide lines show what it
+lines up with. See [Alignment guides](alignment-guides.md).
+
 ## Placing by the neighbours
 
 Hold Option (Alt on Windows and Linux) while you drag to place the box relative to the others

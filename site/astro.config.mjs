@@ -103,7 +103,10 @@ export default defineConfig({
               slug: 'reference',
               translations: { pl: 'Przegląd', uk: 'Огляд', fr: 'Vue d’ensemble', de: 'Übersicht' },
             },
-            { label: 'DSL', slug: 'reference/dsl' },
+            {
+              label: 'DSL',
+              items: [{ autogenerate: { directory: 'reference/dsl' } }],
+            },
             {
               label: 'Grammar',
               slug: 'reference/grammar',

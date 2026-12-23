@@ -17,7 +17,7 @@ ok   set style.startArrow ERmandOne
 ok   set style.endArrow ERzeroToMany
 ok   set style.lineStyle 1 3
 ok   set style.double 1
-ok   set style.curved 1
+ok   set style.corners curved
 ok   set style.double 0
 FAIL set style.nothing 1
 --- text

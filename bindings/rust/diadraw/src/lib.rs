@@ -280,7 +280,8 @@ pub struct RenderOptions<'a> {
 }
 
 /// Lays out a view: `{ width, height, nodes: { id: { x, y, width, height } }, edges: { id:
-/// { points: [{ x, y }], label? } }, rotations, ignoredHints }` as JSON. Fails with
+/// { points: [{ x, y }], label?, stubs? } }, rotations, ignoredHints }` as JSON (`stubs`: a
+/// `perpendicular` line's first and last segments are stubs, not bends). Fails with
 /// [`ErrorKind::Rejected`] for source with errors or an unknown view.
 pub fn layout(source: &str, options: &RenderOptions<'_>) -> Result<String> {
     let source = c_string("source", source)?;

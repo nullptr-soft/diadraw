@@ -1,6 +1,7 @@
 import { isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
+import { forceLinting } from '@codemirror/lint';
 import { EditorView, keymap } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import type { Diagnostic, FoldRange, FormatWrap, TextEdit } from '@diadraw/wasm';
@@ -18,11 +19,13 @@ import {
 } from './format-settings';
 import {
   actionId,
+  CHECK_NOTATION_ID,
   GROUP_STATEMENTS_ID,
   INDENT_SIZE_ID,
   TEXT_PANE_ID,
   WRAP_PROPERTIES_ID,
 } from './automation-ids';
+import { readCheckNotation, writeCheckNotation } from './check-settings';
 import { completion, type CompletionDriver } from './completion';
 import { diadraw } from './language';
 import { changedRanges, type Range, setFlash, setLinked, sourceMarks } from './source-marks';
@@ -158,7 +161,9 @@ export function problemsLabel(diagnostics: readonly Pick<Diagnostic, 'severity'>
   const errors = diagnostics.filter((d) => d.severity === 'error').length;
   const warnings = diagnostics.filter((d) => d.severity === 'warning').length;
   const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
-  if (!errors && !warnings) return 'No problems';
+  if (!errors && !warnings) {
+    return 'No problems';
+  }
   return [errors && count(errors, 'error'), warnings && count(warnings, 'warning')]
     .filter(Boolean)
     .join(', ');
@@ -194,7 +199,8 @@ function adoptPaneStyles(root: ShadowRoot): void {
  * `{ offset }` (the cursor) on F2, to rename the element named there, and `dd-reveal` with
  * `{ offset }` from the context menu's Reveal on Canvas. Its heading's menu formats the text (Format
  * Source, or ⇧⌥F) with the indentation, the Wrap choice and Group Statements it holds, which the
- * browser remembers;
+ * browser remembers, and turns the notation check on and off (Check notation, remembered too),
+ * firing `dd-check-notation` with `{ on }`;
  * the status line under the text shows the cursor's line and column and counts the problems.
  */
 export class TextPane extends HTMLElement {
@@ -206,8 +212,10 @@ export class TextPane extends HTMLElement {
   /** Light (CodeMirror's own colours) or dark (`DARK`); see `dark`. */
   #colours = new Compartment();
   #dark = false;
+
   /** Supplies diagnostics for the current text; set by the app before `load`. */
   diagnostics: (text: string) => readonly Diagnostic[] = () => [];
+
   /** Formats text (the core's formatSource); set by the app. */
   formatter:
     | ((
@@ -215,8 +223,10 @@ export class TextPane extends HTMLElement {
         options: { indentSize: number; wrap: FormatWrap; maxWidth: number; group: boolean },
       ) => string)
     | undefined;
+
   /** Supplies the foldable blocks of the current text; set by the app before `load`. */
   folds: (text: string) => readonly FoldRange[] = () => [];
+
   /** The open document's completion list (see completion.ts); set by the app. */
   completion: () => CompletionDriver | undefined = () => undefined;
 
@@ -233,6 +243,8 @@ export class TextPane extends HTMLElement {
       <label title="Spaces per indentation level when formatting"><span class="glyph"></span><span class="text">Indentation</span><select data-role="indent" id="${INDENT_SIZE_ID}"></select></label>
       <label title="When formatting puts each property of an element or a line on a line of its own"><span class="glyph"></span><span class="text">Wrap properties</span><select data-role="wrap" id="${WRAP_PROPERTIES_ID}"></select></label>
       <label title="Whether formatting puts a model block's elements first, then its lines, then its scenarios"><span class="glyph"></span><span class="text">Group statements</span><input type="checkbox" data-role="group" id="${GROUP_STATEMENTS_ID}"></label>
+      <hr>
+      <label title="Warn about elements, lines and shapes that are not of the notation their view is drawn in, such as a UML class on a C4 view"><span class="glyph"></span><span class="text">Check notation</span><input type="checkbox" data-role="check-notation" id="${CHECK_NOTATION_ID}"></label>
     </div>
     <div class="menu context" role="menu" data-menu-for="source-context" aria-label="Source" hidden>
       <button type="button" role="menuitem" data-action="reveal"><span class="glyph">◎</span><span class="text">Reveal on canvas</span></button>
@@ -269,6 +281,12 @@ export class TextPane extends HTMLElement {
     );
     wrap.value = readWrap().key;
     wrap.addEventListener('change', () => writeWrap(this.#wrapChoice()));
+    const check = root.querySelector<HTMLInputElement>('[data-role="check-notation"]')!;
+    check.checked = readCheckNotation();
+    check.addEventListener('change', () => {
+      writeCheckNotation(check.checked);
+      this.dispatchEvent(new CustomEvent('dd-check-notation', { detail: { on: check.checked } }));
+    });
     const group = root.querySelector<HTMLInputElement>('[data-role="group"]')!;
     group.checked = readGroup();
     group.addEventListener('change', () => writeGroup(group.checked));
@@ -282,7 +300,9 @@ export class TextPane extends HTMLElement {
   #open: { menu: HTMLElement; anchor?: HTMLElement; offset?: number } | undefined;
 
   #closeMenu(): void {
-    if (!this.#open) return;
+    if (!this.#open) {
+      return;
+    }
     this.#open.menu.hidden = true;
     this.#open.anchor?.setAttribute('aria-expanded', 'false');
     this.#open = undefined;
@@ -310,7 +330,9 @@ export class TextPane extends HTMLElement {
     const context = root.querySelector<HTMLElement>('[data-menu-for="source-context"]')!;
     const more = root.querySelector<HTMLElement>('[data-menu="source-settings"]')!;
     more.addEventListener('click', () => {
-      if (this.#open?.menu === settings) return this.#closeMenu();
+      if (this.#open?.menu === settings) {
+        return this.#closeMenu();
+      }
       const host = this.getBoundingClientRect();
       const box = more.getBoundingClientRect();
       // Under the button, its right edge under the button's.
@@ -321,22 +343,30 @@ export class TextPane extends HTMLElement {
     root.addEventListener('click', (e) => {
       const action = (e.target as Element).closest<HTMLElement>('.menu [data-action]')?.dataset
         .action;
-      if (!action) return;
+      if (!action) {
+        return;
+      }
       const offset = this.#open?.offset ?? this.#view?.state.selection.main.head ?? 0;
       this.#closeMenu();
-      if (action === 'format') this.format();
-      else if (action === 'reveal')
+      if (action === 'format') {
+        this.format();
+      } else if (action === 'reveal') {
         this.dispatchEvent(new CustomEvent('dd-reveal', { detail: { offset }, bubbles: true }));
-      else if (action === 'rename')
+      } else if (action === 'rename') {
         this.dispatchEvent(new CustomEvent('dd-rename-element', { detail: { offset } }));
-      if (action !== 'reveal') this.#view?.focus();
+      }
+      if (action !== 'reveal') {
+        this.#view?.focus();
+      }
     });
     // The right button in the text opens Reveal on canvas, Rename and Format for the word there.
     root.querySelector('.host')!.addEventListener('contextmenu', (e) => {
       const view = this.#view;
       const me = e as MouseEvent;
       const offset = view?.posAtCoords({ x: me.clientX, y: me.clientY });
-      if (offset === null || offset === undefined) return;
+      if (offset === null || offset === undefined) {
+        return;
+      }
       e.preventDefault();
       const host = this.getBoundingClientRect();
       this.#showMenu(
@@ -350,8 +380,9 @@ export class TextPane extends HTMLElement {
       if (
         this.#open &&
         !e.composedPath().some((t) => t === this.#open!.menu || t === this.#open!.anchor)
-      )
+      ) {
         this.#closeMenu();
+      }
     });
     this.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.#open) {
@@ -394,7 +425,9 @@ export class TextPane extends HTMLElement {
   /** Puts the cursor on the first problem: an error before a warning. */
   #goToProblem(): void {
     const first = this.#problems.find((d) => d.severity === 'error') ?? this.#problems[0];
-    if (!first || !this.#view) return;
+    if (!first || !this.#view) {
+      return;
+    }
     const at = Math.min(first.from, this.#view.state.doc.length);
     this.select(at, Math.min(Math.max(first.to, at), this.#view.state.doc.length));
     this.#view.focus();
@@ -406,9 +439,24 @@ export class TextPane extends HTMLElement {
   }
 
   set dark(dark: boolean) {
-    if (dark === this.#dark) return;
+    if (dark === this.#dark) {
+      return;
+    }
     this.#dark = dark;
     this.#view?.dispatch({ effects: this.#colours.reconfigure(dark ? DARK : []) });
+  }
+
+  /** Whether the notation check is on (Check notation). */
+  get checkNotation(): boolean {
+    return this.shadowRoot!.querySelector<HTMLInputElement>('[data-role="check-notation"]')!
+      .checked;
+  }
+
+  /** Asks for the diagnostics again now, for the same text (after the check was turned on or off). */
+  relint(): void {
+    if (this.#view) {
+      forceLinting(this.#view);
+    }
   }
 
   /** Spaces per indentation level that Format uses. */
@@ -432,14 +480,18 @@ export class TextPane extends HTMLElement {
    */
   format(): boolean {
     const view = this.#view;
-    if (!view || !this.formatter) return false;
+    if (!view || !this.formatter) {
+      return false;
+    }
     const before = view.state.doc.toString();
     const { wrap, maxWidth } = this.#wrapChoice();
     const change = changeBetween(
       before,
       this.formatter(before, { indentSize: this.indentSize, wrap, maxWidth, group: this.group }),
     );
-    if (!change) return false;
+    if (!change) {
+      return false;
+    }
     // Its own undo step, never merged with typing just before or after.
     view.dispatch({
       changes: change,
@@ -490,16 +542,20 @@ export class TextPane extends HTMLElement {
             },
           ]),
           EditorView.updateListener.of((u) => {
-            if (u.docChanged || u.selectionSet) this.#showStatus();
+            if (u.docChanged || u.selectionSet) {
+              this.#showStatus();
+            }
             // Where the reader puts the cursor, for the canvas to point at (only their own moves).
-            if (u.selectionSet && u.view.hasFocus)
+            if (u.selectionSet && u.view.hasFocus) {
               this.dispatchEvent(
                 new CustomEvent('dd-caret', { detail: { offset: u.state.selection.main.head } }),
               );
-            if (u.docChanged)
+            }
+            if (u.docChanged) {
               this.dispatchEvent(
                 new CustomEvent('dd-change', { detail: { text: u.state.doc.toString() } }),
               );
+            }
           }),
           EditorView.domEventHandlers({
             mousemove: (e, view) => this.#hover(view, e),
@@ -523,7 +579,9 @@ export class TextPane extends HTMLElement {
    */
   applyEdits(edits: readonly TextEdit[], userEvent = 'input.canvas', flash = false): void {
     const view = this.#view;
-    if (!view) return;
+    if (!view) {
+      return;
+    }
     const changes = view.state.changes(
       edits.map((e) => ({ from: e.from, to: e.to, insert: e.insert })),
     );
@@ -532,7 +590,9 @@ export class TextPane extends HTMLElement {
       userEvent,
       effects: flash ? setFlash.of(changedRanges(changes)) : [],
     });
-    if (!flash) return;
+    if (!flash) {
+      return;
+    }
     clearTimeout(this.#flashTimer);
     this.#flashTimer = setTimeout(() => this.#view?.dispatch({ effects: setFlash.of([]) }), 1300);
   }
@@ -548,10 +608,14 @@ export class TextPane extends HTMLElement {
       view && e ? (view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? undefined) : undefined;
     const pending = this.#hoverFrame !== undefined;
     this.#hoverAt = offset;
-    if (pending) return;
+    if (pending) {
+      return;
+    }
     this.#hoverFrame = requestAnimationFrame(() => {
       this.#hoverFrame = undefined;
-      if (this.#hoverAt === this.#hoverSent) return;
+      if (this.#hoverAt === this.#hoverSent) {
+        return;
+      }
       this.#hoverSent = this.#hoverAt;
       this.dispatchEvent(new CustomEvent('dd-hover', { detail: { offset: this.#hoverAt } }));
     });
@@ -560,7 +624,9 @@ export class TextPane extends HTMLElement {
   /** Replaces the whole text as one undoable change. */
   replace(text: string, userEvent = 'input.replace'): void {
     const view = this.#view;
-    if (!view) return;
+    if (!view) {
+      return;
+    }
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, userEvent });
   }
 
@@ -581,11 +647,15 @@ export class TextPane extends HTMLElement {
   }
 
   undo(): void {
-    if (this.#view) undo(this.#view);
+    if (this.#view) {
+      undo(this.#view);
+    }
   }
 
   redo(): void {
-    if (this.#view) redo(this.#view);
+    if (this.#view) {
+      redo(this.#view);
+    }
   }
 
   disconnectedCallback(): void {

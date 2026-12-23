@@ -40,7 +40,7 @@
     "interface": {
       "label": "Interface",
       "category": "Classifiers",
-      "description": "A provided interface: a lollipop with its name in plain text underneath, or a box of its attributes and operations when it has any.",
+      "description": "An interface: a ball where the lines that provide it end, a socket where the lines that require it end, a ball in a socket when both do, with its name in plain text; a box of its attributes and operations when it has any.",
       "base": "interface",
       "width": 24,
       "height": 24,
@@ -575,7 +575,7 @@
     },
     "requires": {
       "label": "Requires",
-      "description": "A component's required interface. Dashed, with an open arrowhead.",
+      "description": "A required interface: a plain line to its socket. To an interface drawn as a box, dashed, with an open arrowhead.",
       "style": {
         "dashed": "1",
         "endArrow": "open"
@@ -583,7 +583,22 @@
     },
     "provides": {
       "label": "Provides",
-      "description": "A component's provided interface, drawn as a plain line to its lollipop.",
+      "description": "A provided interface: a plain line to its ball. To an interface drawn as a box, a realization: dashed, with a hollow triangle.",
+      "connects": [
+        {
+          "source": [
+            "class",
+            "component",
+            "part",
+            "port",
+            "node",
+            "device",
+            "executionenvironment",
+            "artifact"
+          ],
+          "target": ["interface"]
+        }
+      ],
       "style": {
         "endArrow": "none"
       }

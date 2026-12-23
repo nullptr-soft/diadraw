@@ -21,18 +21,28 @@ export function parseSwatches(source: string): Swatch[][] {
   for (const raw of source.split('\n')) {
     const line = raw.replace(/^[ \t\r]+|[ \t\r]+$/g, '');
     if (!line) {
-      if (rows[rows.length - 1]!.length) rows.push([]);
+      if (rows[rows.length - 1]!.length) {
+        rows.push([]);
+      }
       continue;
     }
-    if (line.startsWith('//')) continue;
+    if (line.startsWith('//')) {
+      continue;
+    }
     const space = line.search(/[ \t]/);
-    if (space < 0) continue;
+    if (space < 0) {
+      continue;
+    }
     const color = normalizedColor(line.slice(0, space));
     const name = line.slice(space).replace(/^[ \t\r]+/, '');
-    if (!color || !name) continue;
+    if (!color || !name) {
+      continue;
+    }
     rows[rows.length - 1]!.push({ color, name });
   }
-  if (!rows[rows.length - 1]!.length) rows.pop();
+  if (!rows[rows.length - 1]!.length) {
+    rows.pop();
+  }
   return rows;
 }
 

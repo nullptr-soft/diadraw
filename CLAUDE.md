@@ -61,7 +61,7 @@ bindings under `bindings/`):
 The language is designed by the principles in [docs/dsl-principles.md](docs/dsl-principles.md).
 Every change to it (the grammar, the parser, the lowering and its diagnostics, the printer and the
 patcher, completions, editor grammars, what importers write, style keys, kinds and themes, and
-`docs/dsl.md`) gets an independent review against them:
+`docs/dsl/`) gets an independent review against them:
 
 - When the change is done, a fresh `dsl-reviewer` agent runs `/dsl-review` on it, as the C++
   reviewers do. The agent that wrote the change never reviews it.
@@ -70,13 +70,27 @@ patcher, completions, editor grammars, what importers write, style keys, kinds a
   so. Fix every blocker and warning, or say in the pull request why one does not apply.
 - The pull request description lists the DSL review rounds beside the C++ ones.
 
+## Formatting C++
+
+Before committing a change to C++ or Objective-C++, run `npm run format:cpp` with the pinned
+clang-format (`pipx install clang-format==$(cat .clang-format-version)`). It formats only the
+lines changed since `origin/main`, so a pull request does not reformat code it does not touch;
+`npm run lint:cpp` checks them, as CI does.
+
+## Formatting TypeScript, JavaScript and the web files
+
+Before committing a change to JavaScript, TypeScript, JSON, CSS or HTML, run `npm run format`.
+Biome formats and lints them ([biome.json](biome.json)), and `tools/spacing.mjs` keeps blank
+lines consistent; Prettier still formats Markdown and YAML. `npm run check` checks all of it, as
+CI does. The README's Development section lists the rules.
+
 ## Building and testing in the cloud
 
 The cloud container has CMake, Ninja, a C++20 compiler and Node 22. From the repository root:
 
 ```bash
 cmake --workflow --preset core     # core, CLI and tests with ASan/UBSan, no native app
-npm ci && npm run lint && npm run typecheck && npm test
+npm ci && npm run check && npm run typecheck && npm test
 ```
 
 The C++ build downloads its pinned dependencies (miniz, lunasvg, googletest) from github.com, so

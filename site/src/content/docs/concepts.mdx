@@ -38,7 +38,7 @@ approve = bpmn:usertask "Approve"
 
 A kind says what an element is, and the kind draws it. Some kinds are built in (`person`,
 `database`, `queue`, …); libraries add more, such as `uml:class`, `bpmn:usertask`, `aws:lambda`
-and `er:entity`. See [element kinds from libraries](../reference/dsl/#element-kinds-from-libraries)
+and `er:entity`. See [element kinds from libraries](../reference/dsl/libraries-and-facts/#element-kinds-from-libraries)
 and the [libraries](../reference/libraries/).
 
 ## 3. Nesting and ids
@@ -52,7 +52,7 @@ shop = system "Shop" {
 
 Elements nest, and a parent draws as a boundary round its children. An id is the dotted path of
 names, `shop.api`. A kind's name is never an id, so a word means one thing. See
-[references](../reference/dsl/#references).
+[references](../reference/dsl/references-and-diagnostics/#references).
 
 ## 4. Relationship
 
@@ -77,7 +77,7 @@ caller -> billing.http "POST /pay"
 ```
 
 A point on an element's edge where lines end. It is a child of the built-in kind `port`, and
-where it sits is a style: `style billing.http { side west }`. See [ports](../reference/dsl/#ports).
+where it sits is a style: `style billing.http { side west }`. See [ports](../reference/dsl/ports-and-groups/#ports).
 
 ## 6. Compartments
 
@@ -89,7 +89,7 @@ order = uml:class "Order"
 
 A kind declares compartments, and each one's word adds a line of text to it: `uml:class` draws
 its attributes, then its methods. Your own kinds declare their own. See
-[compartments](../reference/dsl/#compartments).
+[compartments](../reference/dsl/compartments-and-ends/#compartments).
 
 ## 7. View
 
@@ -102,7 +102,7 @@ view checkout of shop {
 
 A view picks (`include`, `exclude`), arranges (`layout`, `pin`, `route`) and draws part of the
 model. One model, many views: a context diagram, a container diagram, a sequence. See
-[views and selectors](../reference/dsl/#views-and-selectors) and
+[views and selectors](../reference/dsl/views-and-scenarios/#views-and-selectors) and
 [layouts](../reference/guide/layouts/).
 
 ## 8. Style and theme
@@ -115,7 +115,7 @@ style highlighted { fill "#fde68a" }
 
 Looks live in style blocks, never on the element itself: by kind, by tag or by id. A theme
 (`default`, `dark`, `mono`, …) lies underneath them all. See
-[styles and themes](../reference/dsl/#styles-and-themes).
+[styles and themes](../reference/dsl/styles-and-themes/).
 
 ## 9. Notes and decorations
 
@@ -127,7 +127,7 @@ legend below db
 
 Notes, free text, boxes and legends belong to one view, not to the model, so other views stay
 clean. The numbered frames on this page are boxes. See
-[notes and decorations](../reference/dsl/#notes-and-decorations).
+[notes and decorations](../reference/dsl/decorations-and-connectors/#notes-and-decorations).
 
 ## Next
 

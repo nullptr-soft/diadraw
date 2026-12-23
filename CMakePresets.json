@@ -163,10 +163,7 @@
     {
       "name": "wasm",
       "displayName": "WebAssembly: configure and build (its tests run with npm test)",
-      "steps": [
-        { "type": "configure", "name": "wasm" },
-        { "type": "build", "name": "wasm" }
-      ]
+      "steps": [{ "type": "configure", "name": "wasm" }, { "type": "build", "name": "wasm" }]
     }
   ]
 }

@@ -1,0 +1,26 @@
+ok   provided-interface shop.api
+ok   required-interface web
+ok   switch-interface web->interface2
+ok   switch-interface shop.api->interface1
+FAIL switch-interface nothing
+FAIL required-interface nowhere
+ok   undo
+--- text
+use "uml@^1"
+
+model {
+  shop = component "Shop" {
+    api = port "API"
+  }
+  web = component "Web"
+  interface1 = uml:interface "New interface"
+  shop.api -[uml:provides]-> interface1
+  interface2 = uml:interface "New interface"
+  web -[uml:provides]-> interface2
+}
+
+view main {
+  include *
+}
+--- status
+

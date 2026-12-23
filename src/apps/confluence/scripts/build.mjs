@@ -59,7 +59,9 @@ if (!dev) {
     logLevel: 'warning',
   });
 }
-if (dev) copyFileSync(join(here, 'static/dev.html'), join(out, 'index.html'));
+if (dev) {
+  copyFileSync(join(here, 'static/dev.html'), join(out, 'index.html'));
+}
 console.log(
   `@diadraw/confluence: ${dev ? 'dist-dev/macro and editor' : 'dist/macro, editor and cli.js'}`,
 );

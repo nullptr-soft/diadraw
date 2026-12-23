@@ -21,6 +21,7 @@
     "grid-size": "The grid picker (its step, or no grid)",
     "indent-size": "The Indent Size picker",
     "wrap-properties": "The Wrap Properties picker",
+    "check-notation": "The Check Notation switch",
     "group-statements": "The Group Statements switch",
     "view-actions": "The picker of view commands: new, rename and remove view"
   },

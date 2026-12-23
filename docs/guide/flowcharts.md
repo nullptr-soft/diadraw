@@ -70,5 +70,6 @@ note -[fc:annotates]-> check
 ```
 
 Every other line drawn on the canvas stays a plain flow line (`->`), except between ER elements
-([ER diagrams](er-diagrams.md#lines-between-entities)). The library says which kinds `fc:annotates`
+([ER diagrams](er-diagrams.md#lines-between-entities)) and between a UML interface and what can provide it
+([Endpoints and ports](relationships.md#endpoints-and-ports)). The library says which kinds `fc:annotates`
 joins (its manifest's `connects`).

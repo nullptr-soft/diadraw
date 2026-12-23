@@ -25,8 +25,9 @@ std::string ends_name(const Endpoint& source, const Endpoint& target);
 /// A line's name from `text` (to_identifier, else `fallback`, an identifier), with `2`, `3`, …
 /// after it while a line, an element, a kind (`kinds_in_use` when the caller worked them out, else
 /// the model's) or a name in `taken` has it.
-std::string unique_line_name(const Model& model, std::string_view text, const NameSet* kinds_in_use = nullptr,
-                             const NameSet& taken = {}, std::string_view fallback = "line");
+std::string unique_line_name(const Model& model, std::string_view text,
+    const NameSet* kinds_in_use = nullptr, const NameSet& taken = { },
+    std::string_view fallback = "line");
 /// The names a line's name may not take besides those unique_line_name sees: the last name of an
 /// element (which `on name` in its block would find) and a style block's.
 NameSet taken_line_names(const Model& model);
@@ -39,7 +40,7 @@ std::string routed_line_name(const Model& model, const Relationship& line, const
 /// their names, and every other unnamed line the id reading the text back derives once they have
 /// them (derived ids count the unnamed lines between the same ends declared before): old id →
 /// new, only those that change.
-op::RenameRelationships rederive_relationship_ids(const Model& model,
-                                                  const std::map<std::string, std::string, std::less<>>& names);
+op::RenameRelationships rederive_relationship_ids(
+    const Model& model, const std::map<std::string, std::string, std::less<>>& names);
 
-}  // namespace dd::dsl
+} // namespace dd::dsl

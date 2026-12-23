@@ -16,26 +16,26 @@ namespace dd::dsl {
 
 /// A replacement of `from..to` (byte offsets in the text before the edit) with `insert`.
 struct TextEdit {
-  std::uint32_t from = 0;
-  std::uint32_t to = 0;
-  std::string insert;
-  bool operator==(const TextEdit&) const = default;
+    std::uint32_t from = 0;
+    std::uint32_t to = 0;
+    std::string insert;
+    bool operator==(const TextEdit&) const = default;
 };
 
 struct SourceUpdate {
-  std::string source;
-  /// Non-overlapping edits against the old source, ready for an editor transaction.
-  std::vector<TextEdit> edits;
-  /// Parse of the new source.
-  ParseResult result;
-  /// The model the operation produces; the new source parses to the same thing.
-  Model model;
-  /// False when the operation could not be patched in place and the file was reprinted.
-  bool minimal = true;
-  /// Lines that took a name so that a route or a connector could refer to them, and the derived
-  /// ids that moved with it (name_routed_lines): old id → new, all at once. What holds a line by
-  /// its id (a selection, a layout) follows these; the operation's own ids are those before.
-  std::vector<op::RenameRelationships::Rename> renamed_lines;
+    std::string source;
+    /// Non-overlapping edits against the old source, ready for an editor transaction.
+    std::vector<TextEdit> edits;
+    /// Parse of the new source.
+    ParseResult result;
+    /// The model the operation produces; the new source parses to the same thing.
+    Model model;
+    /// False when the operation could not be patched in place and the file was reprinted.
+    bool minimal = true;
+    /// Lines that took a name so that a route or a connector could refer to them, and the derived
+    /// ids that moved with it (name_routed_lines): old id → new, all at once. What holds a line by
+    /// its id (a selection, a layout) follows these; the operation's own ids are those before.
+    std::vector<op::RenameRelationships::Rename> renamed_lines;
 };
 
 std::string apply_edits(std::string_view source, std::vector<TextEdit> edits);
@@ -47,6 +47,6 @@ std::vector<TextEdit> diff_edit(std::string_view before, std::string_view after)
 /// model. `parsed` may pass in an existing parse of `source` to save reparsing it; `options` are
 /// what the source is parsed with (and `parsed` was).
 Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
-                                   const ParseResult* parsed = nullptr, const ParseOptions& options = {});
+    const ParseResult* parsed = nullptr, const ParseOptions& options = { });
 
-}  // namespace dd::dsl
+} // namespace dd::dsl

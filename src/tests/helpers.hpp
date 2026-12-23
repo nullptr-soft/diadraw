@@ -27,252 +27,329 @@ namespace dd::test {
 #if !defined(_WIN32)
 /// Sets an environment variable for its lifetime, and puts back what it was on any exit.
 class ScopedEnv {
- public:
-  ScopedEnv(std::string name, const std::string& value) : name_(std::move(name)) {
-    if (const char* was = std::getenv(name_.c_str())) was_ = was;
-    setenv(name_.c_str(), value.c_str(), 1);
-  }
-  ~ScopedEnv() {
-    if (was_) setenv(name_.c_str(), was_->c_str(), 1);
-    else unsetenv(name_.c_str());
-  }
-  ScopedEnv(const ScopedEnv&) = delete;
-  ScopedEnv& operator=(const ScopedEnv&) = delete;
+public:
+    ScopedEnv(std::string name, const std::string& value)
+        : name_(std::move(name))
+    {
+        if (const char* was = std::getenv(name_.c_str())) {
+            was_ = was;
+        }
+        setenv(name_.c_str(), value.c_str(), 1);
+    }
+    ~ScopedEnv()
+    {
+        if (was_) {
+            setenv(name_.c_str(), was_->c_str(), 1);
+        } else {
+            unsetenv(name_.c_str());
+        }
+    }
+    ScopedEnv(const ScopedEnv&) = delete;
+    ScopedEnv& operator=(const ScopedEnv&) = delete;
 
- private:
-  std::string name_;
-  std::optional<std::string> was_;
+private:
+    std::string name_;
+    std::optional<std::string> was_;
 };
 #endif
 
 /// The fastest of `runs` calls of `run`, in seconds: what a Cost test compares.
-template <class F>
-double fastest_seconds(F&& run, int runs = 3) {
-  double best = 1e9;
-  for (int i = 0; i < runs; ++i) {
-    const auto start = std::chrono::steady_clock::now();
-    run();
-    best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
-  }
-  return best;
+template <class F> double fastest_seconds(F&& run, int runs = 3)
+{
+    double best = 1e9;
+    for (int i = 0; i < runs; ++i) {
+        const auto start = std::chrono::steady_clock::now();
+        run();
+        best = std::min(
+            best, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    }
+    return best;
 }
 
 /// Removes a directory and what is in it when it goes out of scope.
 struct RemoveDirectory {
-  std::filesystem::path path;
-  explicit RemoveDirectory(std::filesystem::path p) : path(std::move(p)) {}
-  RemoveDirectory(const RemoveDirectory&) = delete;
-  RemoveDirectory& operator=(const RemoveDirectory&) = delete;
-  ~RemoveDirectory() {
-    std::error_code ignored;
-    std::filesystem::remove_all(path, ignored);
-  }
+    std::filesystem::path path;
+    explicit RemoveDirectory(std::filesystem::path p)
+        : path(std::move(p))
+    {
+    }
+    RemoveDirectory(const RemoveDirectory&) = delete;
+    RemoveDirectory& operator=(const RemoveDirectory&) = delete;
+    ~RemoveDirectory()
+    {
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+    }
 };
 
 /// A parse that must have no diagnostics: each one fails the test.
-inline dsl::ParseResult parse_clean(std::string_view source) {
-  auto r = dsl::parse(source);
-  for (const auto& d : r.diagnostics) ADD_FAILURE() << d.line << ":" << d.column << " " << d.message;
-  return r;
+inline dsl::ParseResult parse_clean(std::string_view source)
+{
+    auto r = dsl::parse(source);
+    for (const auto& d : r.diagnostics) {
+        ADD_FAILURE() << d.line << ":" << d.column << " " << d.message;
+    }
+    return r;
 }
 
 /// The lines of an element's compartment `name`, empty when it has none.
-inline std::vector<std::string> compartment_lines_of(const Element& e, std::string_view name) {
-  const std::vector<std::string>* lines = compartment_lines(e, name);
-  return lines ? *lines : std::vector<std::string>{};
+inline std::vector<std::string> compartment_lines_of(const Element& e, std::string_view name)
+{
+    const std::vector<std::string>* lines = compartment_lines(e, name);
+    return lines ? *lines : std::vector<std::string> { };
 }
 
 /// The ids of a resolved view's elements, in its order.
-inline std::vector<std::string> element_ids(const ResolvedView& view) {
-  std::vector<std::string> out;
-  out.reserve(view.elements.size());
-  for (const auto& e : view.elements) out.push_back(e.id);
-  return out;
+inline std::vector<std::string> element_ids(const ResolvedView& view)
+{
+    std::vector<std::string> out;
+    out.reserve(view.elements.size());
+    for (const auto& e : view.elements) {
+        out.push_back(e.id);
+    }
+    return out;
 }
 
 /// The messages of a parse's diagnostics of one severity.
-inline std::vector<std::string> messages(const dsl::ParseResult& r, dsl::Severity severity) {
-  std::vector<std::string> out;
-  for (const auto& d : r.diagnostics)
-    if (d.severity == severity) out.push_back(d.message);
-  return out;
+inline std::vector<std::string> messages(const dsl::ParseResult& r, dsl::Severity severity)
+{
+    std::vector<std::string> out;
+    for (const auto& d : r.diagnostics) {
+        if (d.severity == severity) {
+            out.push_back(d.message);
+        }
+    }
+    return out;
 }
-inline std::vector<std::string> errors(const dsl::ParseResult& r) { return messages(r, dsl::Severity::Error); }
-inline std::vector<std::string> warnings(const dsl::ParseResult& r) { return messages(r, dsl::Severity::Warning); }
+inline std::vector<std::string> errors(const dsl::ParseResult& r)
+{
+    return messages(r, dsl::Severity::Error);
+}
+inline std::vector<std::string> warnings(const dsl::ParseResult& r)
+{
+    return messages(r, dsl::Severity::Warning);
+}
 
 /// The model `source` declares, with a default view; any diagnostic fails the test.
-inline Model parsed_model(const std::string& source) {
-  auto r = dsl::parse(source);
-  for (const auto& d : r.diagnostics) ADD_FAILURE() << d.line << ": " << d.message;
-  return with_default_view(r.model);
+inline Model parsed_model(const std::string& source)
+{
+    auto r = dsl::parse(source);
+    for (const auto& d : r.diagnostics) {
+        ADD_FAILURE() << d.line << ": " << d.message;
+    }
+    return with_default_view(r.model);
 }
 
 /// The fill, line and text colour a theme's rules give an element of `kind` with `tags`, over the
 /// theme's base colours.
-inline NodeStyle theme_node(const Theme& t, std::string_view kind, const std::vector<std::string>& tags = {}) {
-  Element e;
-  e.id = "\x01";  // no rule names it
-  e.kind = std::string(kind);
-  e.tags = tags;
-  const Style s = rule_style(RuleIndex(t.rules), e, Style{});
-  auto pick = [&](std::string_view key, const std::string& fallback) {
-    const std::string* v = s.find(key);
-    return v && !v->empty() ? *v : fallback;
-  };
-  return {pick("fill", t.base.fill), pick("stroke", t.base.stroke), pick("fontColor", t.base.text)};
+inline NodeStyle theme_node(
+    const Theme& t, std::string_view kind, const std::vector<std::string>& tags = { })
+{
+    Element e;
+    e.id = "\x01"; // no rule names it
+    e.kind = std::string(kind);
+    e.tags = tags;
+    const Style s = rule_style(RuleIndex(t.rules), e, Style { });
+    auto pick = [&](std::string_view key, const std::string& fallback) {
+        const std::string* v = s.find(key);
+        return v && !v->empty() ? *v : fallback;
+    };
+    return { pick("fill", t.base.fill), pick("stroke", t.base.stroke),
+        pick("fontColor", t.base.text) };
 }
 
 /// Fails the current test and stops it. For helpers that return a value, where googletest's
 /// ASSERT_* macros cannot be used; the test runner reports the exception as well.
-[[noreturn]] inline void stop(const std::string& message) {
-  ADD_FAILURE() << message;
-  throw std::runtime_error(message);
+[[noreturn]] inline void stop(const std::string& message)
+{
+    ADD_FAILURE() << message;
+    throw std::runtime_error(message);
 }
 
 /// `line:column severity message` for each diagnostic of a parse, to compare them whole.
-inline std::vector<std::string> summary(const dsl::ParseResult& r) {
-  std::vector<std::string> out;
-  for (const auto& d : r.diagnostics)
-    out.push_back(std::to_string(d.line) + ":" + std::to_string(d.column) + " " +
-                  (d.severity == dsl::Severity::Error ? "error " : "warning ") + d.message);
-  return out;
+inline std::vector<std::string> summary(const dsl::ParseResult& r)
+{
+    std::vector<std::string> out;
+    for (const auto& d : r.diagnostics) {
+        out.push_back(std::to_string(d.line) + ":" + std::to_string(d.column) + " "
+            + (d.severity == dsl::Severity::Error ? "error " : "warning ") + d.message);
+    }
+    return out;
 }
 
 /// The value of a result that must succeed.
-template <class T>
-T ok(Result<T> r) {
-  if (!r.ok()) stop(r.error().message);
-  return std::move(*r);
+template <class T> T ok(Result<T> r)
+{
+    if (!r.ok()) {
+        stop(r.error().message);
+    }
+    return std::move(*r);
 }
 
 /// Applies operations to an empty model; fails the test if any is refused.
-inline Model build(std::initializer_list<Operation> ops) {
-  Model m;
-  for (const auto& op : ops) m = ok(apply_operation(m, op)).model;
-  return m;
+inline Model build(std::initializer_list<Operation> ops)
+{
+    Model m;
+    for (const auto& op : ops) {
+        m = ok(apply_operation(m, op)).model;
+    }
+    return m;
 }
 
 /// Applies an operation that must succeed.
-inline ApplyResult apply_ok(const Model& m, const Operation& op) { return ok(apply_operation(m, op)); }
+inline ApplyResult apply_ok(const Model& m, const Operation& op)
+{
+    return ok(apply_operation(m, op));
+}
 
 /// The error message of an operation that must fail.
-inline std::string apply_error(const Model& m, const Operation& op) {
-  auto r = apply_operation(m, op);
-  if (r.ok()) stop("the operation was expected to fail");
-  return r.error().message;
+inline std::string apply_error(const Model& m, const Operation& op)
+{
+    auto r = apply_operation(m, op);
+    if (r.ok()) {
+        stop("the operation was expected to fail");
+    }
+    return r.error().message;
 }
 
 /// One view of a model, laid out with the renderer's measure and rendered as SVG.
-inline std::string render(const Model& model, std::string_view view_id, const RenderOptions& options = {}) {
-  auto view = ok(resolve_view(model, view_id));
-  auto geometry = ok(layout(view, create_measure()));
-  return render_svg(view, geometry, options);
+inline std::string render(
+    const Model& model, std::string_view view_id, const RenderOptions& options = { })
+{
+    auto view = ok(resolve_view(model, view_id));
+    auto geometry = ok(layout(view, create_measure()));
+    return render_svg(view, geometry, options);
 }
 
 /// The art of the built-in libraries a model uses (`use "uml@^1"`), as hosts resolve it.
-inline LibraryArt builtin_art(const Model& model) {
-  return library::resolve_uses(model.libraries.value_or(std::vector<LibraryUse>{}), {library::builtin_source()})
-      .set.renderer();
+inline LibraryArt builtin_art(const Model& model)
+{
+    return library::resolve_uses(
+        model.libraries.value_or(std::vector<LibraryUse> { }), { library::builtin_source() })
+        .set.renderer();
 }
 
 /// One view laid out as a host lays it out, with the built-in libraries the model uses.
-inline Geometry layout_with_libraries(const Model& model, std::string_view view_id) {
-  LibraryArt library_art = builtin_art(model);
-  auto view = ok(resolve_view(model, view_id, kind_bases(library_art.kinds)));
-  LibraryArt art = notation_art(library_art, view.view.notation);
-  draw_in_notation(view, art);
-  return ok(layout(view, create_measure(default_theme(), art.shapes, art.kinds)));
+inline Geometry layout_with_libraries(const Model& model, std::string_view view_id)
+{
+    LibraryArt library_art = builtin_art(model);
+    auto view = ok(resolve_view(model, view_id, kind_bases(library_art.kinds)));
+    LibraryArt art = notation_art(library_art, view.view.notation);
+    draw_in_notation(view, art);
+    return ok(layout(view, create_measure(default_theme(), art.shapes, art.kinds)));
 }
 
 /// One view rendered as a host draws it, with `library_art` drawn in the view's notation, and
 /// `themes` (a library set's theme_resolver) for the themes the view names.
-inline std::string render_with_art(const Model& model, std::string_view view_id, const LibraryArt& library_art,
-                                   const ThemeResolver& themes = {}) {
-  auto view = ok(resolve_view(model, view_id, kind_bases(library_art.kinds)));
-  LibraryArt art = notation_art(library_art, view.view.notation);
-  draw_in_notation(view, art);
-  auto geometry = ok(layout(view, create_measure(default_theme(), art.shapes, art.kinds)));
-  RenderOptions options;
-  options.shapes = art.shapes;
-  options.kinds = art.kinds;
-  options.relationships = art.relationships;
-  options.line_notations = art.line_notations;
-  options.kind_facts = art.kind_facts;
-  options.relationship_ends = art.relationship_ends;
-  options.themes = themes;
-  return render_svg(view, geometry, options);
+inline std::string render_with_art(const Model& model, std::string_view view_id,
+    const LibraryArt& library_art, const ThemeResolver& themes = { })
+{
+    auto view = ok(resolve_view(model, view_id, kind_bases(library_art.kinds)));
+    LibraryArt art = notation_art(library_art, view.view.notation);
+    draw_in_notation(view, art);
+    auto geometry = ok(layout(view, create_measure(default_theme(), art.shapes, art.kinds)));
+    RenderOptions options;
+    options.shapes = art.shapes;
+    options.kinds = art.kinds;
+    options.relationships = art.relationships;
+    options.line_notations = art.line_notations;
+    options.kind_facts = art.kind_facts;
+    options.relationship_ends = art.relationship_ends;
+    options.themes = themes;
+    return render_svg(view, geometry, options);
 }
 
 /// Manifest issues as `E path: message` and `W path: message` lines.
-inline std::vector<std::string> issue_lines(const std::vector<library::ManifestIssue>& issues) {
-  std::vector<std::string> out;
-  for (const auto& i : issues) out.push_back((i.error ? "E " : "W ") + (i.path ? *i.path + ": " : "") + i.message);
-  return out;
+inline std::vector<std::string> issue_lines(const std::vector<library::ManifestIssue>& issues)
+{
+    std::vector<std::string> out;
+    for (const auto& i : issues) {
+        out.push_back((i.error ? "E " : "W ") + (i.path ? *i.path + ": " : "") + i.message);
+    }
+    return out;
 }
 
 /// The built-in library `name` as `use "name@^1" as alias` resolves it.
-inline library::LibrarySet builtin_set(const std::string& name, const std::string& alias) {
-  return library::resolve_uses({{name, "^1", alias}}, {library::builtin_source()}).set;
+inline library::LibrarySet builtin_set(const std::string& name, const std::string& alias)
+{
+    return library::resolve_uses({ { name, "^1", alias } }, { library::builtin_source() }).set;
 }
 
 /// The model's references `set` does not know, as `E id: message` and `W id: message` lines.
-inline std::vector<std::string> unknown_reference_lines(const Model& model, const library::LibrarySet& set) {
-  std::vector<std::string> out;
-  for (const auto& u : library::unknown_references(model, set))
-    out.push_back((u.error ? "E " : "W ") + u.element + ": " + u.message());
-  return out;
+inline std::vector<std::string> unknown_reference_lines(
+    const Model& model, const library::LibrarySet& set)
+{
+    std::vector<std::string> out;
+    for (const auto& u : library::unknown_references(model, set)) {
+        out.push_back((u.error ? "E " : "W ") + u.element + ": " + u.message());
+    }
+    return out;
 }
 
 /// One view rendered as a host draws it, with the built-in libraries the model uses (and `themes`,
 /// as render_with_art takes them).
-inline std::string render_with_libraries(const Model& model, std::string_view view_id,
-                                         const ThemeResolver& themes = {}) {
-  return render_with_art(model, view_id, builtin_art(model), themes);
+inline std::string render_with_libraries(
+    const Model& model, std::string_view view_id, const ThemeResolver& themes = { })
+{
+    return render_with_art(model, view_id, builtin_art(model), themes);
 }
 
 /// The `<g class="cls" data-id="id" …>…` group of one rendered node or edge (turned or not), up
 /// to its first `</g>`; empty when the SVG has none.
-inline std::string item_svg(const std::string& svg, const std::string& cls, const std::string& id) {
-  auto at = svg.find("<g class=\"" + cls + "\" data-id=\"" + id + "\"");
-  if (at == std::string::npos) return "";
-  return svg.substr(at, svg.find("</g>", at) - at);
+inline std::string item_svg(const std::string& svg, const std::string& cls, const std::string& id)
+{
+    auto at = svg.find("<g class=\"" + cls + "\" data-id=\"" + id + "\"");
+    if (at == std::string::npos) {
+        return "";
+    }
+    return svg.substr(at, svg.find("</g>", at) - at);
 }
 
 /// The box the first text of `id`'s node (`<g class="dd-node" data-id="id">`) is drawn in,
 /// reckoned from its `x`, `y`, `font-size` and `text-anchor`: `letters` wide at 0.7 of the font
 /// size each (enough for capitals and a semibold weight), as high as the font size and centred on
 /// `y` (the renderer's `dominant-baseline="central"`). Nothing when the node has no text.
-inline std::optional<Box> text_box(const std::string& svg, const std::string& id, std::size_t letters) {
-  const std::string node = item_svg(svg, "dd-node", id);
-  const auto at = node.find("<text");
-  if (at == std::string::npos) return std::nullopt;
-  const auto end = node.find('>', at);
-  auto attr = [&](const std::string& name) -> std::optional<std::string> {
-    const auto from = node.find(" " + name + "=\"", at);
-    if (from == std::string::npos || from > end) return std::nullopt;
-    const auto start = from + name.size() + 3;
-    return node.substr(start, node.find('"', start) - start);
-  };
-  const auto x = attr("x"), y = attr("y"), size_text = attr("font-size"), anchor = attr("text-anchor");
-  if (!x || !y) return std::nullopt;
-  const double size = size_text ? std::stod(*size_text) : 14;
-  const double width = static_cast<double>(letters) * size * 0.7, from = std::stod(*x);
-  const double left = anchor == "middle" ? from - width / 2 : anchor == "end" ? from - width : from;
-  return Box{left, std::stod(*y) - size / 2, width, size};
+inline std::optional<Box> text_box(
+    const std::string& svg, const std::string& id, std::size_t letters)
+{
+    const std::string node = item_svg(svg, "dd-node", id);
+    const auto at = node.find("<text");
+    if (at == std::string::npos) {
+        return std::nullopt;
+    }
+    const auto end = node.find('>', at);
+    auto attr = [&](const std::string& name) -> std::optional<std::string> {
+        const auto from = node.find(" " + name + "=\"", at);
+        if (from == std::string::npos || from > end) {
+            return std::nullopt;
+        }
+        const auto start = from + name.size() + 3;
+        return node.substr(start, node.find('"', start) - start);
+    };
+    const auto x = attr("x"), y = attr("y"), size_text = attr("font-size"),
+               anchor = attr("text-anchor");
+    if (!x || !y) {
+        return std::nullopt;
+    }
+    const double size = size_text ? std::stod(*size_text) : 14;
+    const double width = static_cast<double>(letters) * size * 0.7, from = std::stod(*x);
+    const double left = anchor == "middle" ? from - width / 2
+        : anchor == "end"                  ? from - width
+                                           : from;
+    return Box { left, std::stod(*y) - size / 2, width, size };
 }
 
-inline bool contains(const std::string& haystack, const std::string& needle) {
-  return haystack.find(needle) != std::string::npos;
+inline bool contains(const std::string& haystack, const std::string& needle)
+{
+    return haystack.find(needle) != std::string::npos;
 }
-
-/// Whether `inner` lies within `outer`, edges included.
-inline bool inside(const Box& inner, const Box& outer) { return within(inner, outer); }
 
 /// Whether the node `child` lies within the node `parent` in `g`; false when either has no box.
-inline bool inside(const Geometry& g, std::string_view child, std::string_view parent) {
-  const Box* c = g.nodes.find(child);
-  const Box* p = g.nodes.find(parent);
-  return c && p && inside(*c, *p);
+inline bool inside(const Geometry& g, std::string_view child, std::string_view parent)
+{
+    const Box* c = g.nodes.find(child);
+    const Box* p = g.nodes.find(parent);
+    return c && p && c->within(*p);
 }
 
-}  // namespace dd::test
+} // namespace dd::test

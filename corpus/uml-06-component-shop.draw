@@ -1,5 +1,5 @@
-// UML component diagram: components with provided interfaces (lollipops) and the dependencies
-// that require them, inside a deployment boundary.
+// UML component diagram: components with provided interfaces (balls) and the components that
+// require them (sockets round the balls), inside a deployment boundary.
 use "uml@^1" as uml
 
 model {

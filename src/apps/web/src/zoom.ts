@@ -21,8 +21,9 @@ export function fitZoom(
   room: { width: number; height: number },
   current: number,
 ): number {
-  if (!(drawing.width > 0 && drawing.height > 0 && room.width > 0 && room.height > 0))
+  if (!(drawing.width > 0 && drawing.height > 0 && room.width > 0 && room.height > 0)) {
     return current;
+  }
   const fit = Math.min(room.width / drawing.width, room.height / drawing.height);
   return Number.isFinite(fit) ? clampZoom(fit) : current;
 }

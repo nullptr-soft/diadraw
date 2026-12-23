@@ -19,36 +19,36 @@
 namespace dd::host {
 
 struct McpOptions {
-  /// Where relative paths resolve, and where the lockfile of an inline document is looked for.
-  std::string working_dir;
-  /// The version reported in `serverInfo`.
-  std::string version;
+    /// Where relative paths resolve, and where the lockfile of an inline document is looked for.
+    std::string working_dir;
+    /// The version reported in `serverInfo`.
+    std::string version;
 };
 
 class McpServer {
- public:
-  explicit McpServer(McpOptions options);
+public:
+    explicit McpServer(McpOptions options);
 
-  /// Handles one message: the response to a request, or nothing for a notification or a
-  /// response. Never throws.
-  [[nodiscard]] std::optional<Json> handle(const Json& message) const;
+    /// Handles one message: the response to a request, or nothing for a notification or a
+    /// response. Never throws.
+    [[nodiscard]] std::optional<Json> handle(const Json& message) const;
 
-  /// A message as one line of the stdio transport: its JSON, with any byte that is not valid
-  /// UTF-8 (a stray byte in a user's file, say) replaced by U+FFFD, since MCP messages are UTF-8.
-  [[nodiscard]] static std::string serialize(const Json& message);
+    /// A message as one line of the stdio transport: its JSON, with any byte that is not valid
+    /// UTF-8 (a stray byte in a user's file, say) replaced by U+FFFD, since MCP messages are UTF-8.
+    [[nodiscard]] static std::string serialize(const Json& message);
 
-  /// The response to a message that is not JSON (JSON-RPC's parse error, with a null id).
-  [[nodiscard]] static Json parse_error(std::string_view detail);
+    /// The response to a message that is not JSON (JSON-RPC's parse error, with a null id).
+    [[nodiscard]] static Json parse_error(std::string_view detail);
 
-  /// The protocol versions this server speaks, newest first.
-  /// (2025-03-26 is left out: it requires JSON-RPC batches, which the others do not have.)
-  static constexpr std::string_view kProtocolVersions[] = {"2025-06-18", "2024-11-05"};
+    /// The protocol versions this server speaks, newest first.
+    /// (2025-03-26 is left out: it requires JSON-RPC batches, which the others do not have.)
+    static constexpr std::string_view kProtocolVersions[] = { "2025-06-18", "2024-11-05" };
 
- private:
-  [[nodiscard]] Json initialize(const Json& params) const;
-  [[nodiscard]] Json call_tool(const Json& params) const;
+private:
+    [[nodiscard]] Json initialize(const Json& params) const;
+    [[nodiscard]] Json call_tool(const Json& params) const;
 
-  McpOptions options_;
+    McpOptions options_;
 };
 
-}  // namespace dd::host
+} // namespace dd::host

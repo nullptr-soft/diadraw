@@ -18,7 +18,9 @@ async function readAtMost(
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) break;
+    if (done) {
+      break;
+    }
     size += value.length;
     if (size > limit) {
       await reader.cancel();
@@ -45,7 +47,9 @@ async function pipe(
 
 function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
-  for (const b of bytes) binary += String.fromCharCode(b);
+  for (const b of bytes) {
+    binary += String.fromCharCode(b);
+  }
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
@@ -67,7 +71,9 @@ export async function decodeSource(
   token: string,
   limit = MAX_SHARED_SOURCE_BYTES,
 ): Promise<string | undefined> {
-  if (!token.startsWith(PREFIX)) return undefined;
+  if (!token.startsWith(PREFIX)) {
+    return undefined;
+  }
   try {
     const stream = new Blob([fromBase64Url(token.slice(PREFIX.length))])
       .stream()

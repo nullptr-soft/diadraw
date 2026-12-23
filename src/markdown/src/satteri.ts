@@ -39,9 +39,13 @@ export default function satteriDiadraw(options: SatteriDiadrawOptions = {}): Sat
     name: 'diadraw',
     options: { position: true },
     async code(node, context) {
-      if (!node.lang || !languages.includes(node.lang)) return undefined;
+      if (!node.lang || !languages.includes(node.lang)) {
+        return undefined;
+      }
       const meta = parseMeta(node.meta);
-      if (meta.source || (marked && !meta.render)) return undefined;
+      if (meta.source || (marked && !meta.render)) {
+        return undefined;
+      }
       core ??= Promise.resolve(options.diadraw ?? loadDiaDraw());
       const result = renderBlock(await core, node.value, {
         view: meta.view,
@@ -49,7 +53,9 @@ export default function satteriDiadraw(options: SatteriDiadrawOptions = {}): Sat
       });
       if (!result.ok) {
         const reason = lineMessage(result.message, node);
-        if ((options.onError ?? 'fail') === 'fail') throw new Error(reason);
+        if ((options.onError ?? 'fail') === 'fail') {
+          throw new Error(reason);
+        }
         context.report({ message: reason, node, severity: 'warning' });
         return undefined;
       }

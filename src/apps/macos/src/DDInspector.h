@@ -22,14 +22,16 @@
 
 @interface DDInspector : NSView
 /// Called with the fields as typed when one of them is committed.
-@property(nonatomic, copy) void (^onCommit)(const dd::host::ElementFields& fields);
-@property(nonatomic, copy) void (^onCommitRelationship)(const dd::host::RelationshipFields& fields);
+@property (nonatomic, copy) void (^onCommit)(const dd::host::ElementFields& fields);
+@property (nonatomic, copy) void (^onCommitRelationship)(const dd::host::RelationshipFields& fields)
+    ;
 /// The fields the edit as typed would refuse, and why (dd::host::Document::problems).
-@property(nonatomic, copy) std::vector<dd::editor::FieldProblem> (^checkElement)(const dd::host::ElementFields& fields);
-@property(nonatomic, copy) std::vector<dd::editor::FieldProblem> (^checkRelationship)(
-    const dd::host::RelationshipFields& fields);
+@property (nonatomic, copy) std::vector<dd::editor::FieldProblem> (^checkElement)
+    (const dd::host::ElementFields& fields);
+@property (nonatomic, copy) std::vector<dd::editor::FieldProblem> (^checkRelationship)
+    (const dd::host::RelationshipFields& fields);
 /// Called with a predefined style's tag when its swatch is clicked (Document::set_style_tag).
-@property(nonatomic, copy) void (^onStyleTag)(const std::string& tag);
+@property (nonatomic, copy) void (^onStyleTag)(const std::string& tag);
 /// Shows the predefined styles of the view's theme above the fields, one swatch each in the fill
 /// and line colour its look gives an element, ringed when the item has it; none hides the row.
 - (void)showSwatches:(const std::vector<dd::editor::StyleSwatch>&)swatches;

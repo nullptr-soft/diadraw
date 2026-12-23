@@ -5,6 +5,13 @@ or, with a box layout, its messages as numbered lines between boxes.
 Every app shows those steps in a **Steps** panel beside the canvas while such a view is on it,
 below the properties.
 
+To start one, choose **New Sequence Diagram…** in the view menu (beside the view picker, and in
+the View menu of the macOS and Windows apps) and give the scenario a name. It is written at the
+end of the model block, with a first message between two elements of the view you were on, so
+its lifelines show at once: `checkout = scenario { web -> db "message" }`. The canvas moves to the
+view that draws it, which takes the scenario's name. With fewer than two boxes on the view that a lifeline can stand for (a port or a table's row cannot),
+the scenario starts with no steps and its canvas is empty: add them from the Steps panel.
+
 Each row is one step, written as the text writes it: `user -> web "Log in"`, `activate web`,
 `note "retry" over web`. A frame's row (`alt "card ok"`), each of its further sections
 (`else "declined"`) and a coregion's row (`coregion over web`) have their steps indented below
@@ -50,7 +57,7 @@ A sequence diagram's steps are edited on the diagram too, in every app:
 - **Delete** (Backspace) removes the selected step, with the steps inside it. Escape clears the
   selection.
 - **Drag a participant's head sideways** to give it another place: this writes the view's `order`
-  with every lifeline in its new order (see the [DSL reference](../dsl.md)).
+  with every lifeline in its new order (see the [DSL reference](../dsl/README.md)).
 
 Each edit is one change to the text, so one **Undo** takes it back. It changes only the lines
 of the steps it is about: a changed step keeps its indentation and a comment at the end of its
@@ -64,4 +71,4 @@ When the text would not read back, for example a step that names an element the 
 have, the edit is not made: the row keeps what you typed and the reason shows below the rows.
 While the scenario's text has an error, the panel asks you to fix it in the text first.
 
-The steps' syntax is in the [DSL reference](../dsl.md) under scenarios.
+The steps' syntax is in the [DSL reference](../dsl/README.md) under scenarios.

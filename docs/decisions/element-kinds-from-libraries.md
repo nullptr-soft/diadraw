@@ -15,7 +15,7 @@
   declared; whether a library on disk has the kind is reported where libraries are resolved
   (language server, CLI), next to the unknown-shape warning (`library::unknown_references`).
   The built-in libraries' kinds are checked as the text is read (`check_library_kind` in
-  `src/dsl/src/lower.cpp`), because the apps' editors show only the text's diagnostics: a
+  `src/dsl/src/lower_kinds.cpp`), because the apps' editors show only the text's diagnostics: a
   misspelt `er:attribute2` drew a plain box there and said nothing. Both say the same, from
   `library::kind_miss`, and the hosts leave out what the text said (`dsl::reported_by_parse`). A
   `use` named like a built-in library is read as the built-in one, as its facts are.

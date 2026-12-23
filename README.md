@@ -93,7 +93,7 @@ The full picture of the apps around it is in [docs/architecture.md](docs/archite
 
 New to DiaDraw? Start with [Getting started](https://nullptr-soft.github.io/diadraw/getting-started/)
 and the [tutorial](https://nullptr-soft.github.io/diadraw/tutorial/), then the
-[user guide](docs/guide/README.md) and the [DSL reference](docs/dsl.md).
+[user guide](docs/guide/README.md) and the [DSL reference](docs/dsl/README.md).
 
 ## 💬 Feedback and help
 
@@ -109,24 +109,24 @@ how to build it, and how it is released.
 
 ## Repository map
 
-| Path                                               | Package               | What it does                                                                                                                                                                                                                             |
-| -------------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/`                                             | —                     | The C++ core (`libdiadraw`): model, DSL, layout, render, editor, importers, libraries, language server; native CLI, C ABI and WebAssembly. See [src/README.md](src/README.md)                                                            |
-| `src/wasm`                                         | `@diadraw/wasm`       | The core as one WebAssembly module with a typed, event-based API: parse, print, patch, render, import and export, editing sessions and a language server that report to listeners                                                        |
-| `src/markdown`                                     | `@diadraw/markdown`   | Draws ` ```diadraw ` blocks in Markdown: Sätteri (Astro), remark and markdown-it plugins for build time, and `diadraw.js` for the browser. See [the guide](docs/guide/markdown.md)                                                       |
-| `src/apps/web`                                     | `@diadraw/web`        | The web app: Web Components on `@diadraw/wasm`; text and canvas side by side, shared undo, files, import, export, libraries, share links                                                                                                 |
-| `src/apps/vscode`                                  | `diadraw-vscode`      | VS Code extension on `@diadraw/wasm`: the core's language server, grammar, live preview, SVG export                                                                                                                                      |
-| `src/apps/confluence`                              | `@diadraw/confluence` | Confluence Cloud app (Atlassian Forge): a DiaDraw diagram macro with an editor, live preview, themes and import, drawn in the page by `@diadraw/wasm`. See [the guide](docs/guide/confluence.md)                                         |
-| `src/apps/desktop`                                 | `@diadraw/desktop`    | Tauri 2 desktop app around the web app (builds on Linux; macOS pending a newer Rust)                                                                                                                                                     |
-| `src/apps/macos`, `src/apps/gtk`, `src/apps/winui` | —                     | Native shells (AppKit, gtkmm, WinUI) on the C++ core                                                                                                                                                                                     |
-| `src/apps/e2e`                                     | `@diadraw/e2e`        | End-to-end tests: runs the shared scenarios (`src/apps/shell-tests`) against an app with real clicks, drags and keystrokes, the web app first (`npm run e2e`). See [its README](src/apps/e2e/README.md)                                  |
-| `bindings/python`                                  | `diadraw` (Python)    | The core as a Python package (nanobind): check, format, render, import and edit diagrams from Python. See [bindings/python/README.md](bindings/python/README.md)                                                                         |
-| `bindings/node`                                    | `@diadraw/node`       | The core as a native Node.js addon (Node-API) for scripts and servers: parse, check, render SVG, PNG and PDF, import and export. See [bindings/node/README.md](bindings/node/README.md)                                                  |
-| `bindings/rust`                                    | `diadraw` (crate)     | Rust bindings over the C ABI: check, format, lay out, render, import and edit documents from Rust. See [bindings/rust/README.md](bindings/rust/README.md)                                                                                |
-| `assets/`                                          | —                     | Built-in library sources (`builtin/`, compiled into the core) and draw.io's converted stencil sets (`drawio/`), restricted: build and tests only ([Licensing](#licensing))                                                               |
-| `corpus/`                                          | —                     | Sample `.draw` files and diagrams in other formats, used by tests, benchmarks and import coverage                                                                                                                                        |
-| `docs/`                                            | —                     | [User guide](docs/guide/README.md), [architecture](docs/architecture.md), [DSL](docs/dsl.md), [DSL principles](docs/dsl-principles.md), [libraries](docs/libraries.md), [decisions](./docs/decisions/), [benchmarks](docs/benchmarks.md) |
-| `site/`                                            | `@diadraw/site`       | The website (Astro + Starlight): getting started, tutorial, reference generated from `docs/`, feedback, contact. See [site/README.md](site/README.md)                                                                                    |
+| Path                                               | Package               | What it does                                                                                                                                                                                                                                    |
+| -------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/`                                             | —                     | The C++ core (`libdiadraw`): model, DSL, layout, render, editor, importers, libraries, language server; native CLI, C ABI and WebAssembly. See [src/README.md](src/README.md)                                                                   |
+| `src/wasm`                                         | `@diadraw/wasm`       | The core as one WebAssembly module with a typed, event-based API: parse, print, patch, render, import and export, editing sessions and a language server that report to listeners                                                               |
+| `src/markdown`                                     | `@diadraw/markdown`   | Draws ` ```diadraw ` blocks in Markdown: Sätteri (Astro), remark and markdown-it plugins for build time, and `diadraw.js` for the browser. See [the guide](docs/guide/markdown.md)                                                              |
+| `src/apps/web`                                     | `@diadraw/web`        | The web app: Web Components on `@diadraw/wasm`; text and canvas side by side, shared undo, files, import, export, libraries, share links                                                                                                        |
+| `src/apps/vscode`                                  | `diadraw-vscode`      | VS Code extension on `@diadraw/wasm`: the core's language server, grammar, live preview, SVG export                                                                                                                                             |
+| `src/apps/confluence`                              | `@diadraw/confluence` | Confluence Cloud app (Atlassian Forge): a DiaDraw diagram macro with an editor, live preview, themes and import, drawn in the page by `@diadraw/wasm`. See [the guide](docs/guide/confluence.md)                                                |
+| `src/apps/desktop`                                 | `@diadraw/desktop`    | Tauri 2 desktop app around the web app (builds on Linux; macOS pending a newer Rust)                                                                                                                                                            |
+| `src/apps/macos`, `src/apps/gtk`, `src/apps/winui` | —                     | Native shells (AppKit, gtkmm, WinUI) on the C++ core                                                                                                                                                                                            |
+| `src/apps/e2e`                                     | `@diadraw/e2e`        | End-to-end tests: runs the shared scenarios (`src/apps/shell-tests`) against an app with real clicks, drags and keystrokes, the web app first (`npm run e2e`). See [its README](src/apps/e2e/README.md)                                         |
+| `bindings/python`                                  | `diadraw` (Python)    | The core as a Python package (nanobind): check, format, render, import and edit diagrams from Python. See [bindings/python/README.md](bindings/python/README.md)                                                                                |
+| `bindings/node`                                    | `@diadraw/node`       | The core as a native Node.js addon (Node-API) for scripts and servers: parse, check, render SVG, PNG and PDF, import and export. See [bindings/node/README.md](bindings/node/README.md)                                                         |
+| `bindings/rust`                                    | `diadraw` (crate)     | Rust bindings over the C ABI: check, format, lay out, render, import and edit documents from Rust. See [bindings/rust/README.md](bindings/rust/README.md)                                                                                       |
+| `assets/`                                          | —                     | Built-in library sources (`builtin/`, compiled into the core) and draw.io's converted stencil sets (`drawio/`), restricted: build and tests only ([Licensing](#licensing))                                                                      |
+| `corpus/`                                          | —                     | Sample `.draw` files and diagrams in other formats, used by tests, benchmarks and import coverage                                                                                                                                               |
+| `docs/`                                            | —                     | [User guide](docs/guide/README.md), [architecture](docs/architecture.md), [DSL](docs/dsl/README.md), [DSL principles](docs/dsl-principles.md), [libraries](docs/libraries.md), [decisions](./docs/decisions/), [benchmarks](docs/benchmarks.md) |
+| `site/`                                            | `@diadraw/site`       | The website (Astro + Starlight): getting started, tutorial, reference generated from `docs/`, feedback, contact. See [site/README.md](site/README.md)                                                                                           |
 
 ## Using the CLI
 
@@ -189,7 +189,11 @@ npm install
 ```
 
 ```bash
-npm run lint      # ESLint + Prettier check, and the version check below
+npm run check     # lint, formatting and the repository checks, as CI runs them
+```
+
+```bash
+npm run lint      # Biome's lint rules and the repository checks (the version check below)
 ```
 
 ```bash
@@ -209,8 +213,35 @@ npm run dev:web   # web app on http://localhost:5173
 ```
 
 ```bash
-npm run format    # Prettier --write
+npm run format    # format with Biome (adding missing braces) and the blank-line rules; Markdown and YAML with Prettier
 ```
+
+`npm run lint:fix` applies Biome's safe lint fixes and `npm run format:check` checks the
+formatting without changing files.
+
+[Biome](biome.json) lints and formats the JavaScript, TypeScript, JSON, CSS and HTML: the
+workspace packages, the website's scripts and the tools. It skips build output, lockfiles, the
+test corpus and generated files. Use two spaces, LF line endings, single quotes in JavaScript,
+semicolons and trailing commas, at a line width of 100. Always put braces around the bodies of
+`if`, `else`, `for`, `while` and `do`, even for one statement. Biome's recommended rules apply,
+allowing TypeScript non-null assertions, string concatenation and CSS selectors of descending
+specificity; type-only imports use `import type`. Warnings fail the check, and import order is
+left to the author. Prettier still formats the Markdown, MDX and YAML, which Biome does not.
+
+`npm run format` also runs [tools/spacing.mjs](tools/spacing.mjs), which uses the TypeScript
+parser to keep blank lines consistent:
+
+- Keep consecutive imports together and consecutive export clauses together, with exactly one
+  blank line between the groups and around each group where it meets other code. This includes
+  re-exports and default export assignments; declarations such as `export class` and
+  `export function` follow the usual declaration rules.
+- Leave exactly one blank line between runtime code and type declarations (`declare global`,
+  other `declare` statements, interfaces and type aliases), in either order.
+- In classes, group consecutive static fields and consecutive instance fields separately. Give
+  each method its own block, including constructors, accessors and class callbacks. Leave exactly
+  one blank line between blocks and none just inside the class braces.
+- Leave exactly one blank line between adjacent test cases and setup or teardown hooks in
+  `*.test.*` and `*.spec.*` files, including inside suites.
 
 Turborepo runs tasks in dependency order and caches them; packages build to `dist/` and
 dependents consume the built output.

@@ -1,8 +1,8 @@
 #pragma once
 
 // The libraries that ship with DiaDraw (c4, bpmn, the PlantUML standard-library sets), compiled
-// in from assets/builtin/ (tools/gen/builtin_libraries.mjs). The full library module (manifests, resolver, lockfile)
-// builds on these.
+// in from assets/builtin/ (tools/gen/builtin_libraries.mjs). The full library module (manifests,
+// resolver, lockfile) builds on these.
 
 #include <memory>
 #include <optional>
@@ -10,8 +10,8 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 #include <utility>
+#include <vector>
 
 #include "diadraw/base/json.hpp"
 #include "diadraw/model/model.hpp"
@@ -21,16 +21,16 @@ namespace dd::library {
 /// One of a built-in library's PlantUML include patterns: `format` is the mapping it is under
 /// (`plantuml-include` or `plantuml-local`), `pattern` its regular expression.
 struct BuiltinPattern {
-  std::string_view format;
-  std::string_view pattern;
+    std::string_view format;
+    std::string_view pattern;
 };
 
 /// A built-in library as the core knows it without parsing it.
 struct BuiltinLibraryInfo {
-  std::string_view name;
-  std::string_view version;
-  std::string_view description;
-  std::span<const BuiltinPattern> plantuml_patterns;
+    std::string_view name;
+    std::string_view version;
+    std::string_view description;
+    std::span<const BuiltinPattern> plantuml_patterns;
 };
 
 /// The built-in libraries, in name order, without parsing any: what lists of them, and the
@@ -41,9 +41,9 @@ struct BuiltinLibraryInfo {
 /// id, and its manifest's `label` and `category` as written there (empty for none; a kind with no
 /// label of its own may still inherit one, see builtin_kind_name).
 struct BuiltinKindInfo {
-  std::string_view id;
-  std::string_view label;
-  std::string_view category;
+    std::string_view id;
+    std::string_view label;
+    std::string_view category;
 };
 
 /// The element kinds of the built-in library `name`, in its manifest's order, without parsing it:
@@ -71,8 +71,8 @@ struct BuiltinKindInfo {
 /// timer` for bpmn's `intermediate_catch_event_timer` under `b`. Nullopt when it renamed none.
 /// With `kind_only`, the kind alone, for a place that takes no facts (a style selector, a view
 /// selector, a `kind` declaration): `b:catch`.
-std::optional<std::string> renamed_spelling(const Json& bundle, bool relationship, std::string_view id,
-                                            std::string_view alias, bool kind_only = false);
+std::optional<std::string> renamed_spelling(const Json& bundle, bool relationship,
+    std::string_view id, std::string_view alias, bool kind_only = false);
 
 /// What to write in place of a renamed kind `id` where only a kind can be written (`place`: "a
 /// style rule", "a kind declaration", "a view selector"): the kind, and, when the old name meant
@@ -80,8 +80,8 @@ std::optional<std::string> renamed_spelling(const Json& bundle, bool relationshi
 /// renamed none. `b:catch; a style rule takes no facts: its elements are now written b:catch
 /// trigger timer, or …`. Where a tag can be written too (`tags`: a style rule, a view selector),
 /// an old name that meant a kind and a tag shows both: `person tag "external"`.
-std::optional<std::string> renamed_kind_only(const Json& bundle, std::string_view id, std::string_view alias,
-                                             std::string_view place, bool tags = false);
+std::optional<std::string> renamed_kind_only(const Json& bundle, std::string_view id,
+    std::string_view alias, std::string_view place, bool tags = false);
 
 /// Shape ids of a built-in library (empty when there is no such library).
 const std::set<std::string, std::less<>>& builtin_shape_ids(std::string_view name);
@@ -100,11 +100,12 @@ const std::set<std::string, std::less<>>& builtin_kind_ids(std::string_view name
 /// case without one, `hide_name`, and `kind_label`, inherited from the library's kinds it is
 /// built on); nullopt for no such kind. Add names a new element by it.
 struct BuiltinKindName {
-  std::string label;
-  bool hide_name = false;
-  bool kind_label = false;  // its label is drawn under the name (kindLabel)
+    std::string label;
+    bool hide_name = false;
+    bool kind_label = false; // its label is drawn under the name (kindLabel)
 };
-[[nodiscard]] std::optional<BuiltinKindName> builtin_kind_name(std::string_view name, std::string_view id);
+[[nodiscard]] std::optional<BuiltinKindName> builtin_kind_name(
+    std::string_view name, std::string_view id);
 
 /// Relationship kind ids of a built-in library (`uml` has `inherits`); empty when there is no
 /// such library.
@@ -116,7 +117,8 @@ const std::set<std::string, std::less<>>& builtin_relationship_kind_ids(std::str
 
 /// The compartments a built-in library's kind declares, by name, in order (`attribute`, `method`
 /// for uml's `class`); empty when it declares none or there is no such kind.
-[[nodiscard]] std::vector<std::string> builtin_kind_compartments(std::string_view library, std::string_view kind);
+[[nodiscard]] std::vector<std::string> builtin_kind_compartments(
+    std::string_view library, std::string_view kind);
 
 /// Where an importer puts a classifier's members for an element of a built-in library's kind: its
 /// attributes (or values, or slots) in the first compartment the kind declares that is not drawn
@@ -124,14 +126,14 @@ const std::set<std::string, std::less<>>& builtin_relationship_kind_ids(std::str
 /// attributes. Read from the manifest, so `uml`'s class gives `attribute` and `method`, an object
 /// `slot`, an enumeration `literal` and `method`. Nothing when the kind has no such compartment.
 struct MemberCompartments {
-  std::string attributes;
-  std::string operations;
-  /// The kind draws its box of compartments even when they are empty (`keepEmpty`), as UML draws
-  /// a classifier: draw.io's class box.
-  bool box = false;
+    std::string attributes;
+    std::string operations;
+    /// The kind draws its box of compartments even when they are empty (`keepEmpty`), as UML draws
+    /// a classifier: draw.io's class box.
+    bool box = false;
 };
-[[nodiscard]] std::optional<MemberCompartments> builtin_member_compartments(std::string_view library,
-                                                                            std::string_view kind);
+[[nodiscard]] std::optional<MemberCompartments> builtin_member_compartments(
+    std::string_view library, std::string_view kind);
 
 /// The ends a library's relationship kind presets, from its manifest entry's `ends`, source then
 /// target; nullopt when it presets none. A fact that does not read is left out (the manifest's
@@ -140,8 +142,8 @@ std::optional<std::pair<RelationshipEnd, RelationshipEnd>> relationship_ends_of(
 
 /// The ends a built-in library's relationship kind presets (`uml`, `composes`); nullopt when
 /// there is no such library or kind, or it presets none.
-std::optional<std::pair<RelationshipEnd, RelationshipEnd>> builtin_relationship_ends(std::string_view library,
-                                                                                     std::string_view id);
+std::optional<std::pair<RelationshipEnd, RelationshipEnd>> builtin_relationship_ends(
+    std::string_view library, std::string_view id);
 
 /// The uml kind a UML keyword names, when UML gives the keyword a kind of its own: for an
 /// element, the kind whose library `stereotype` it is (`dataType` is `datatype`, `device` is
@@ -164,11 +166,12 @@ bool is_uml_keyword_kind(std::string_view kind);
 /// The `use` that the unknown-kind hint, the apps' Add (native and web) and MCP give library `name`
 /// in `model`: `^major` of a built-in library's version (`*` otherwise), under its preferred alias,
 /// or `fc2`, `fc3`… when a `use` or a declared kind has that name, or an element, a named line (at
-/// any depth) or a scenario has it as its last name, which docs/dsl.md forbids beside an alias.
+/// any depth) or a scenario has it as its last name, which docs/dsl/semantics.md forbids beside an
+/// alias.
 [[nodiscard]] LibraryUse new_library_use(const Model& model, std::string_view name);
 /// The same, with `uses` for the model's `use` lines: completion leaves out the one being written.
-[[nodiscard]] LibraryUse new_library_use(const Model& model, std::string_view name,
-                                         std::span<const LibraryUse> uses);
+[[nodiscard]] LibraryUse new_library_use(
+    const Model& model, std::string_view name, std::span<const LibraryUse> uses);
 
 /// What the shapes and kinds of the built-in libraries a document uses are built on, by the alias
 /// the document gives each: `bpmn:task` for `bpmn:usertask`, `container` for `c4:browserapp`,
@@ -193,7 +196,8 @@ std::optional<std::string_view> bpmn_type_for_kind(std::string_view kind);
 /// Those types and kinds, as `{type, kind}` rows.
 std::span<const std::pair<std::string_view, std::string_view>> bpmn_kind_types();
 
-/// The `calls` fact for the global task a call activity calls (`globalUserTask` → `usertask`), and back.
+/// The `calls` fact for the global task a call activity calls (`globalUserTask` → `usertask`), and
+/// back.
 std::optional<std::string_view> bpmn_calls_for_global(std::string_view global_element);
 std::optional<std::string_view> bpmn_global_for_calls(std::string_view calls);
 
@@ -213,8 +217,8 @@ bool bpmn_fact_attribute(std::string_view type, std::string_view attribute);
 bool bpmn_is_activity(std::string_view type);
 
 /// The BPMN type an element of the bpmn library's `kind` (without its alias) is written as: its
-/// `bpmn.element` (`element`, which the result may view) when the kind stands for that type, else the
-/// kind's own type. The export and lowering read it the same way.
+/// `bpmn.element` (`element`, which the result may view) when the kind stands for that type, else
+/// the kind's own type. The export and lowering read it the same way.
 std::optional<std::string_view> bpmn_written_type(std::string_view kind, std::string_view element);
 
 /// The BPMN type an element of a kind from no library is written as (`start` a `startEvent`,
@@ -233,7 +237,8 @@ std::string_view bpmn_type_for_generic_kind(std::string_view kind);
 /// The export, the BPMN import (which keeps no attribute the export writes `Itself`) and lowering
 /// read it the same way.
 enum class BpmnExportWrites { No, Itself, FromProperty };
-BpmnExportWrites bpmn_export_writes(std::optional<std::string_view> type, bool line, std::string_view attribute);
+BpmnExportWrites bpmn_export_writes(
+    std::optional<std::string_view> type, bool line, std::string_view attribute);
 
 /// Whether the export writes a `prop "bpmn.<name>"` that is a ref it reads on some types only
 /// (messageRef, calledElement, processRef, dataObjectRef, categoryValueRef, a line's ends) as the
@@ -258,4 +263,4 @@ bool bpmn_written_back(std::optional<std::string_view> type, bool line, std::str
 std::span<const std::string_view> bpmn_retired_properties();
 bool is_bpmn_retired_property(std::string_view name);
 
-}  // namespace dd::library
+} // namespace dd::library

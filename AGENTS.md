@@ -39,10 +39,24 @@ List the rounds and fixes in the PR before handing it to the owner.
 
 Every change to the DSL (grammar, parser, lowering and diagnostics, printer and patcher,
 completions, editor grammars, what importers write, style keys, kinds, themes, and
-`docs/dsl.md`) needs a fresh `dsl-reviewer` running [/dsl-review](.claude/commands/dsl-review.md),
+`docs/dsl/`) needs a fresh `dsl-reviewer` running [/dsl-review](.claude/commands/dsl-review.md),
 which checks it against the [DSL principles](docs/dsl-principles.md). A change that goes against a
 firm rule (principles 1 to 5, and 9 from version 1.0.0) is a blocker unless the owner confirmed
 that exception for this change and the PR says so. List the DSL review rounds in the PR.
+
+## Formatting C++
+
+Before committing a change to C++ or Objective-C++, run `npm run format:cpp` with the pinned
+clang-format (`pipx install clang-format==$(cat .clang-format-version)`). It formats only the
+lines changed since `origin/main`, so a pull request does not reformat code it does not touch;
+`npm run lint:cpp` checks them, as CI does.
+
+## Formatting TypeScript, JavaScript and the web files
+
+Before committing a change to JavaScript, TypeScript, JSON, CSS or HTML, run `npm run format`.
+Biome formats and lints them ([biome.json](biome.json)), and `tools/spacing.mjs` keeps blank
+lines consistent; Prettier still formats Markdown and YAML. `npm run check` checks all of it, as
+CI does. The README's Development section lists the rules.
 
 ## Building and testing
 
@@ -51,7 +65,7 @@ compiler, and Node 22):
 
 ```bash
 cmake --workflow --preset core     # core, CLI, and tests with ASan/UBSan, no native app
-npm ci && npm run lint && npm run typecheck && npm test
+npm ci && npm run check && npm run typecheck && npm test
 ```
 
 The C++ build fetches pinned dependencies (miniz, lunasvg, and googletest) from `github.com`

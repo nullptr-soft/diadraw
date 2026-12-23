@@ -13,17 +13,18 @@
 
 /// A diagnostic placed in the text view's (UTF-16) coordinates.
 struct DDMark {
-  NSRange range;
-  bool error = true;
-  NSString* message;
+    NSRange range;
+    bool error = true;
+    NSString* message;
 };
 
-/// The UTF-16 offset (what the text view counts) of every UTF-8 byte offset of `text`, and of its end.
+/// The UTF-16 offset (what the text view counts) of every UTF-8 byte offset of `text`, and of its
+/// end.
 std::vector<NSUInteger> DDUtf16Map(const std::string& text);
 
 /// Recolours all of `view`'s text from its current contents.
 void DDColourSyntax(NSTextView* view);
 
 /// Underlines the diagnostics of `text` (the UTF-8 the view shows) and returns them placed.
-std::vector<DDMark> DDMarkDiagnostics(NSTextView* view, const std::string& text,
-                                      const std::vector<dd::dsl::Diagnostic>& diagnostics);
+std::vector<DDMark> DDMarkDiagnostics(
+    NSTextView* view, const std::string& text, const std::vector<dd::dsl::Diagnostic>& diagnostics);

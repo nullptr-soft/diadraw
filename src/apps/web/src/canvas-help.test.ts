@@ -101,7 +101,8 @@ describe('canvasHelp', () => {
       'Size to fit the content',
       'Reroute a line in a fixed view',
       'Undo and redo, in both panes',
-    ])
+    ]) {
       expect(actions).toContain(action);
+    }
   });
 });

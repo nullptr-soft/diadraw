@@ -16,16 +16,16 @@ namespace dd::mac {
 /// for anything else. The style editor, the theme editors and the inspector's swatches
 /// share it.
 [[nodiscard]] NSColor* color_of(const std::string& value);
-}  // namespace dd::mac
+} // namespace dd::mac
 
 @interface DDStyleEditor : NSView
 - (instancetype)initWithTarget:(dd::StyleTarget)target;
 /// Called after a control changed the style.
-@property(nonatomic, copy) void (^onChange)(void);
+@property (nonatomic, copy) void (^onChange)(void);
 /// The style as edited.
-@property(nonatomic, readonly) NSString* style;
+@property (nonatomic, readonly) NSString* style;
 /// True while one of its text fields is being typed in.
-@property(nonatomic, readonly) BOOL editing;
+@property (nonatomic, readonly) BOOL editing;
 /// Shows a style; a field being typed in keeps its text when `keepTyping` is true.
 - (void)showStyle:(NSString*)style keepTyping:(BOOL)keepTyping;
 /// Closes the colour panel's link to a well, so it does not recolour the next item shown.

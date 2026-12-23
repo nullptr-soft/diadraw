@@ -51,10 +51,16 @@ export function multiplicityChoices(choices: FieldChoices, kind: string): readon
 function isRelationshipKind(model: Model | undefined, name: string): boolean {
   const kinds = model?.kinds ?? [];
   for (let n = 0; n <= kinds.length; n++) {
-    if (name === 'async') return true;
+    if (name === 'async') {
+      return true;
+    }
     const def = kinds.find((k) => k.name === name);
-    if (!def?.base) return false;
-    if (def.base === 'relationship') return true;
+    if (!def?.base) {
+      return false;
+    }
+    if (def.base === 'relationship') {
+      return true;
+    }
     name = def.base;
   }
   return false;
@@ -77,7 +83,7 @@ export const BUILTIN_KINDS: readonly string[] = [
   'port',
 ];
 
-/** The base shapes `shape` takes (docs/dsl.md). */
+/** The base shapes `shape` takes (docs/dsl/freeform.md). */
 export const BASE_SHAPES: readonly string[] =
   'rect rounded ellipse circle rhombus triangle hexagon octagon cylinder parallelogram trapezoid document cloud actor person note card step arrow process stadium cube swimlane folder queue interface text image invisible bar frame module lifeline port delay display stored internal tape drum documents papertape manualinput manual merge extract collate sort offline parallel bracket cardfile looplimit table row category arc'.split(
     ' ',
@@ -99,9 +105,14 @@ export function fieldChoices(
     const choice = { value: item.ref, label: item.label || item.id, group: item.alias };
     // A shape that says which kind it draws is a kind too (`team.store "Orders"`), once when a
     // kind has its name.
-    if (item.type === 'shape' && item.kind && !libraryKinds.has(item.ref)) kinds.push(choice);
-    if (item.type === 'kind') kinds.push(choice);
-    else if (item.type === 'shape' || item.type === 'composite') shapes.push(choice);
+    if (item.type === 'shape' && item.kind && !libraryKinds.has(item.ref)) {
+      kinds.push(choice);
+    }
+    if (item.type === 'kind') {
+      kinds.push(choice);
+    } else if (item.type === 'shape' || item.type === 'composite') {
+      shapes.push(choice);
+    }
   }
   const tags = new Set<string>();
   const classifiers = new Set<string>();
@@ -110,8 +121,9 @@ export function fieldChoices(
   const endMultiplicities: Record<string, readonly Choice[]> = {};
   for (const k of relationshipKindItems) {
     relationshipKinds.push({ value: k.ref, label: k.label, group: k.alias });
-    if (k.multiplicities?.length)
+    if (k.multiplicities?.length) {
       endMultiplicities[k.ref] = k.multiplicities.map((m) => ({ ...m, group: '' }));
+    }
   }
   // A declared kind standing for a library's (`kind fk = er:relates`) offers its multiplicities.
   const declared = model?.kinds ?? [];
@@ -131,7 +143,9 @@ export function fieldChoices(
   for (const k of model?.kinds ?? []) {
     const relationship = isRelationshipKind(model, k.name);
     const seen = relationship ? knownLines : known;
-    if (seen.has(k.name)) continue;
+    if (seen.has(k.name)) {
+      continue;
+    }
     seen.add(k.name);
     (relationship ? relationshipKinds : kinds).push({
       value: k.name,
@@ -140,8 +154,12 @@ export function fieldChoices(
     });
   }
   for (const e of Object.values(model?.elements ?? {})) {
-    for (const t of e.tags) tags.add(t);
-    for (const c of e.classifiers ?? []) classifiers.add(c);
+    for (const t of e.tags) {
+      tags.add(t);
+    }
+    for (const c of e.classifiers ?? []) {
+      classifiers.add(c);
+    }
     // A kind no entry has (a typo, or a library not loaded), so the picker still shows it.
     if (e.kind && !known.has(e.kind)) {
       known.add(e.kind);
@@ -153,13 +171,19 @@ export function fieldChoices(
       knownLines.add(r.kind);
       relationshipKinds.push({ value: r.kind, label: r.kind, group: 'Used' });
     }
-    for (const t of r.tags) tags.add(t);
-    for (const c of r.classifiers ?? []) classifiers.add(c);
+    for (const t of r.tags) {
+      tags.add(t);
+    }
+    for (const c of r.classifiers ?? []) {
+      classifiers.add(c);
+    }
   }
   const themes = plain(BUILT_IN_THEMES);
-  for (const t of model?.themes ?? [])
-    if (!themes.some((c) => c.value === t.name))
+  for (const t of model?.themes ?? []) {
+    if (!themes.some((c) => c.value === t.name)) {
       themes.push({ value: t.name, label: t.name, group: 'Declared' });
+    }
+  }
   const sorted = (set: Set<string>) => [...set].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return {
     kinds,
@@ -177,7 +201,9 @@ export function splitTags(text: string): string[] {
   const out: string[] = [];
   for (const part of text.split(',')) {
     const tag = part.trim();
-    if (tag && !out.includes(tag)) out.push(tag);
+    if (tag && !out.includes(tag)) {
+      out.push(tag);
+    }
   }
   return out;
 }
@@ -204,11 +230,16 @@ export function propertyRows(text: string): Row[] {
     const line = raw.trim();
     const eq = line.indexOf('=');
     const key = (eq < 0 ? line : line.slice(0, eq)).trim();
-    if (!key) continue;
+    if (!key) {
+      continue;
+    }
     const value = eq < 0 ? '' : line.slice(eq + 1).trim();
     const at = out.find((r) => r[0] === key);
-    if (at) at[1] = value;
-    else out.push([key, value]);
+    if (at) {
+      at[1] = value;
+    } else {
+      out.push([key, value]);
+    }
   }
   return out;
 }
@@ -248,13 +279,19 @@ export function blockRows(text: string): BlockRow[] {
   const out: BlockRow[] = [];
   for (const raw of text.split('\n')) {
     const line = raw.trim();
-    if (!line) continue;
+    if (!line) {
+      continue;
+    }
     let colon = -1;
     let quoted = false;
     for (let i = 0; i < line.length && colon < 0; i++) {
-      if (line[i] === '\\' && quoted) i++;
-      else if (line[i] === '"') quoted = !quoted;
-      else if (line[i] === ':' && !quoted) colon = i;
+      if (line[i] === '\\' && quoted) {
+        i++;
+      } else if (line[i] === '"') {
+        quoted = !quoted;
+      } else if (line[i] === ':' && !quoted) {
+        colon = i;
+      }
     }
     out.push(
       colon < 0
@@ -340,6 +377,13 @@ export interface StyleKey {
  */
 export const LINE_STYLE_KEY = 'lineStyle';
 const PLAIN_DASHES = 'dashed';
+
+/**
+ * The key of the Corners pop-up, which stands for two style keys: `rounded` and `curved`. Its
+ * values are an empty value (sharp corners), `rounded` and `curved`; `curved` wins when a style
+ * sets both.
+ */
+export const CORNERS_KEY = 'corners';
 
 const pick = (...pairs: [string, string][]): Choice[] =>
   pairs.map(([value, label]) => ({ value, label, group: '' }));
@@ -513,11 +557,21 @@ const RELATIONSHIP_KEYS: readonly StyleKey[] = [
     key: 'edgeStyle',
     label: 'Routing',
     control: 'choice',
-    choices: pick(['', 'Default'], ['orthogonalEdgeStyle', 'Right angles']),
+    choices: pick(
+      ['', 'Default'],
+      ['none', 'Straight'],
+      ['perpendicular', 'Straight+ (square ends)'],
+      ['orthogonalEdgeStyle', 'Right angles'],
+    ),
     section: 'Line',
   },
-  { key: 'curved', label: 'Curved', control: 'flag', fallback: '0', section: 'Line' },
-  { key: 'rounded', label: 'Rounded corners', control: 'flag', fallback: '0', section: 'Line' },
+  {
+    key: CORNERS_KEY,
+    label: 'Corners',
+    control: 'choice',
+    choices: pick(['', 'Sharp'], ['rounded', 'Rounded'], ['curved', 'Curved']),
+    section: 'Line',
+  },
   { key: 'startArrow', label: 'Start', control: 'choice', choices: ARROWHEADS, section: 'Arrows' },
   { key: 'startFill', label: 'Filled start', control: 'flag', fallback: '1', section: 'Arrows' },
   { key: 'endArrow', label: 'End', control: 'choice', choices: ARROWHEADS, section: 'Arrows' },
@@ -545,13 +599,18 @@ type Entry = [key: string, value: string];
 export function styleEntries(style: string): Entry[] {
   const out: Entry[] = [];
   for (const part of style.split(';')) {
-    if (!part) continue;
+    if (!part) {
+      continue;
+    }
     const eq = part.indexOf('=');
     const key = eq < 0 ? part : part.slice(0, eq);
     const value = eq < 0 ? '' : part.slice(eq + 1);
     const at = out.find((e) => e[0] === key);
-    if (at) at[1] = value;
-    else out.push([key, value]);
+    if (at) {
+      at[1] = value;
+    } else {
+      out.push([key, value]);
+    }
   }
   return out;
 }
@@ -571,10 +630,14 @@ export function withStyleValue(style: string, key: string, value: string | undef
   const entries = styleEntries(style);
   const at = entries.findIndex((e) => e[0] === key);
   if (value === undefined) {
-    if (at < 0) return style;
+    if (at < 0) {
+      return style;
+    }
     entries.splice(at, 1);
   } else if (at >= 0) {
-    if (entries[at]![1] === value) return style;
+    if (entries[at]![1] === value) {
+      return style;
+    }
     entries[at]![1] = value;
   } else {
     entries.push([key, value]);
@@ -584,12 +647,24 @@ export function withStyleValue(style: string, key: string, value: string | undef
 
 /**
  * What the control for `key` shows for `style`: the key's value, or for the Line style pop-up the
- * value its `dashed` and `dashPattern` add up to; undefined when the key is absent (solid).
+ * value its `dashed` and `dashPattern` add up to (for Corners, its `rounded` and `curved`);
+ * undefined when the key is absent (solid, sharp).
  */
 export function styleControlValue(style: string, key: StyleKey): string | undefined {
-  if (key.key !== LINE_STYLE_KEY) return styleValue(style, key.key);
+  if (key.key === CORNERS_KEY) {
+    const on = (k: string) => {
+      const v = styleValue(style, k);
+      return v === '1' || v === 'true';
+    };
+    return on('curved') ? 'curved' : on('rounded') ? 'rounded' : undefined;
+  }
+  if (key.key !== LINE_STYLE_KEY) {
+    return styleValue(style, key.key);
+  }
   const entries = styleEntries(style);
-  if (entries.find((e) => e[0] === 'dashed')?.[1] !== '1') return undefined;
+  if (entries.find((e) => e[0] === 'dashed')?.[1] !== '1') {
+    return undefined;
+  }
   return entries.find((e) => e[0] === 'dashPattern')?.[1] || PLAIN_DASHES;
 }
 
@@ -597,7 +672,9 @@ export function styleControlValue(style: string, key: StyleKey): string | undefi
 export const styleKeyCovers = (key: StyleKey, styleKey: string): boolean =>
   key.key === LINE_STYLE_KEY
     ? styleKey === 'dashed' || styleKey === 'dashPattern'
-    : key.key === styleKey;
+    : key.key === CORNERS_KEY
+      ? styleKey === 'rounded' || styleKey === 'curved'
+      : key.key === styleKey;
 
 /**
  * What a control for `key` sets the key to: undefined when `value` is the key's fallback (or,
@@ -606,15 +683,21 @@ export const styleKeyCovers = (key: StyleKey, styleKey: string): boolean =>
 export function styleSetting(key: StyleKey, value: string): string | undefined {
   switch (key.control) {
     case 'choice':
-      if (value === '' || value === key.choices?.[0]?.value) return undefined;
+      if (value === '' || value === key.choices?.[0]?.value) {
+        return undefined;
+      }
       break;
     case 'flag':
     case 'fontStyle':
-      if (value === key.fallback) return undefined;
+      if (value === key.fallback) {
+        return undefined;
+      }
       break;
     case 'color':
     case 'number':
-      if (value === '') return undefined;
+      if (value === '') {
+        return undefined;
+      }
       break;
   }
   return value;
@@ -622,10 +705,18 @@ export function styleSetting(key: StyleKey, value: string): string | undefined {
 
 /**
  * `style` with `key` set as its control sets it to `value` (see styleSetting). The Line style
- * pop-up sets `dashed` and `dashPattern` together: solid removes both, a pattern sets both.
+ * pop-up sets `dashed` and `dashPattern` together: solid removes both, a pattern sets both. The
+ * Corners pop-up sets `rounded` or `curved`, and removes the other.
  */
 export function withStyleSetting(style: string, key: StyleKey, value: string): string {
-  if (key.key !== LINE_STYLE_KEY) return withStyleValue(style, key.key, styleSetting(key, value));
+  if (key.key === CORNERS_KEY) {
+    // One of the two keys at most: sharp removes both.
+    const out = withStyleValue(style, 'rounded', value === 'rounded' ? '1' : undefined);
+    return withStyleValue(out, 'curved', value === 'curved' ? '1' : undefined);
+  }
+  if (key.key !== LINE_STYLE_KEY) {
+    return withStyleValue(style, key.key, styleSetting(key, value));
+  }
   const dashed = value !== '';
   const patterned = dashed && value !== PLAIN_DASHES;
   const out = withStyleValue(style, 'dashed', dashed ? '1' : undefined);
@@ -649,7 +740,9 @@ export function withOtherStyle(style: string, target: StyleTarget, other: string
     .filter(([k]) => k);
   const out: Entry[] = [];
   for (const entry of styleEntries(style)) {
-    if (!known(target, entry[0])) continue;
+    if (!known(target, entry[0])) {
+      continue;
+    }
     const t = typed.findIndex((e) => e[0] === entry[0]);
     if (t >= 0) {
       entry[1] = typed[t]![1];
@@ -659,8 +752,11 @@ export function withOtherStyle(style: string, target: StyleTarget, other: string
   }
   for (const entry of typed) {
     const t = out.find((e) => e[0] === entry[0]);
-    if (t) t[1] = entry[1];
-    else out.push(entry);
+    if (t) {
+      t[1] = entry[1];
+    } else {
+      out.push(entry);
+    }
   }
   // Nothing changed: keep the text as written, entry order included.
   const sorted = (entries: Entry[]) =>
@@ -674,7 +770,9 @@ export function withOtherStyle(style: string, target: StyleTarget, other: string
 /** A colour as `#rrggbb` (lower case) when it is one: `#abc` and `#AABBCC` are read, `none` is not. */
 export function normalizedColor(value: string): string | undefined {
   const v = value.trim();
-  if (!/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)) return undefined;
+  if (!/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)) {
+    return undefined;
+  }
   const hex = v.slice(1).toLowerCase();
   return hex.length === 3 ? `#${[...hex].map((c) => c + c).join('')}` : `#${hex}`;
 }
@@ -682,7 +780,9 @@ export function normalizedColor(value: string): string | undefined {
 /** The bits of a `fontStyle` value (bold 1, italic 2, underline 4); 0 when it is not a number. */
 export function fontStyleBits(value: string): number {
   const v = value.trim();
-  if (!/^\d{1,7}$/.test(v)) return 0;
+  if (!/^\d{1,7}$/.test(v)) {
+    return 0;
+  }
   const bits = Number(v);
   return bits > 1 << 20 ? 0 : bits;
 }

@@ -25,4 +25,4 @@ Json to_json(const SequenceGeometry& sequence);
 /// as empty or zero.
 SequenceGeometry sequence_from_json(const Json& json);
 
-}  // namespace dd
+} // namespace dd

@@ -56,7 +56,9 @@ describe('@diadraw/node', () => {
   it('emits what rendering warns about as process warnings, for source and models', async () => {
     const seen: string[] = [];
     const listener = (w: Error) => {
-      if (w.name === 'DiaDrawWarning') seen.push(w.message);
+      if (w.name === 'DiaDrawWarning') {
+        seen.push(w.message);
+      }
     };
     process.on('warning', listener);
     try {
@@ -84,8 +86,9 @@ describe('@diadraw/node', () => {
     expect(update.source).toBe('model {\n  a = process "Ünïcödé 😀"\n  b = process "Bé"\n}\n');
     expect(update.minimal).toBe(true);
     let patched = source;
-    for (const e of [...update.edits].sort((x, y) => y.from - x.from))
+    for (const e of [...update.edits].sort((x, y) => y.from - x.from)) {
       patched = patched.slice(0, e.from) + e.insert + patched.slice(e.to);
+    }
     expect(patched).toBe(update.source);
     expect(() =>
       updateSource('model { a = process }', { type: 'removeElement', id: 'zz' }),
@@ -133,12 +136,14 @@ describe('@diadraw/node', () => {
     // Checked before the document is read: the bad scale is reported, not the bad source.
     expect(() => renderPng('model { a = }', { scale: 0 })).toThrow(RangeError);
     // The backend reads hex colours; anything else is refused rather than ignored.
-    for (const background of ['#f00', '#00FF00'])
+    for (const background of ['#f00', '#00FF00']) {
       expect(renderPng(tiny, { scale: 1, background }).subarray(1, 4).toString('latin1')).toBe(
         'PNG',
       );
-    for (const background of ['white', 'rgb(0,0,0)', '#gggggg', '#12zzzz', '#1234'])
+    }
+    for (const background of ['white', 'rgb(0,0,0)', '#gggggg', '#12zzzz', '#1234']) {
       expect(() => renderPng(tiny, { background }), background).toThrow(RangeError);
+    }
     const pdf = renderPdf(tiny);
     expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
   });

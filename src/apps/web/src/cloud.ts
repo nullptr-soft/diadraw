@@ -53,7 +53,9 @@ export interface AuthEnvironment {
   redirectUri: string;
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined;
   now(): number;
+
   random(bytes: number): Uint8Array;
+
   sha256(text: string): Promise<Uint8Array>;
 }
 
@@ -75,13 +77,17 @@ export async function pkce(env: Pick<AuthEnvironment, 'random' | 'sha256'>): Pro
 /** Parameters of a redirect: the query and the fragment together. */
 const redirectParams = (url: URL): URLSearchParams => {
   const params = new URLSearchParams(url.search);
-  for (const [k, v] of new URLSearchParams(url.hash.replace(/^#/, ''))) params.set(k, v);
+  for (const [k, v] of new URLSearchParams(url.hash.replace(/^#/, ''))) {
+    params.set(k, v);
+  }
   return params;
 };
 
 const oauthError = (params: URLSearchParams): Error | undefined => {
   const error = params.get('error');
-  if (!error) return undefined;
+  if (!error) {
+    return undefined;
+  }
   const text = params.get('error_description') ?? error;
   return new Error(error === 'access_denied' ? 'Sign-in was cancelled' : text);
 };
@@ -115,7 +121,9 @@ export abstract class CloudAccount {
   }
 
   async signIn(): Promise<void> {
-    if (!this.clientId) throw new Error(`${this.label} is not set up in this build of DiaDraw`);
+    if (!this.clientId) {
+      throw new Error(`${this.label} is not set up in this build of DiaDraw`);
+    }
     this.#store(await this.authorize(this.clientId));
   }
 
@@ -127,7 +135,9 @@ export abstract class CloudAccount {
   async token(): Promise<string> {
     const token = this.#token;
     // A minute's margin, so a token does not run out mid-request.
-    if (token && token.expires - 60_000 > this.env.now()) return token.access;
+    if (token && token.expires - 60_000 > this.env.now()) {
+      return token.access;
+    }
     if (token?.refresh && this.clientId) {
       try {
         this.#store(await this.refresh(this.clientId, token.refresh));
@@ -143,10 +153,13 @@ export abstract class CloudAccount {
   /** Forgets the access token (after a 401), keeping a refresh token to try. */
   expire(): void {
     const token = this.#token;
-    if (token) this.#store({ ...token, expires: 0 });
+    if (token) {
+      this.#store({ ...token, expires: 0 });
+    }
   }
 
   protected abstract authorize(clientId: string): Promise<Token>;
+
   protected abstract refresh(clientId: string, refreshToken: string): Promise<Token>;
 
   get #key(): string {
@@ -166,8 +179,11 @@ export abstract class CloudAccount {
   #store(token: Token | undefined): void {
     this.#token = token;
     try {
-      if (token) this.env.storage?.setItem(this.#key, JSON.stringify(token));
-      else this.env.storage?.removeItem(this.#key);
+      if (token) {
+        this.env.storage?.setItem(this.#key, JSON.stringify(token));
+      } else {
+        this.env.storage?.removeItem(this.#key);
+      }
     } catch {
       // Storage blocked: the token lives in memory only.
     }
@@ -179,7 +195,9 @@ export abstract class CloudAccount {
 
   protected tokenFrom(json: Record<string, unknown>): Token {
     const access = json.access_token;
-    if (typeof access !== 'string') throw new Error(`${this.label} did not return an access token`);
+    if (typeof access !== 'string') {
+      throw new Error(`${this.label} did not return an access token`);
+    }
     const seconds = Number(json.expires_in ?? 3600);
     return {
       access,
@@ -214,8 +232,12 @@ export class GoogleAccount extends CloudAccount {
     }).toString();
     const params = redirectParams(await this.env.popup(url.toString(), state));
     const error = oauthError(params);
-    if (error) throw error;
-    if (params.get('state') !== state) throw new Error('Sign-in answered a different request');
+    if (error) {
+      throw error;
+    }
+    if (params.get('state') !== state) {
+      throw new Error('Sign-in answered a different request');
+    }
     return this.tokenFrom(Object.fromEntries(params));
   }
 
@@ -253,10 +275,13 @@ export class MicrosoftAccount extends CloudAccount {
     }).toString();
     const params = redirectParams(await this.env.popup(url.toString(), state));
     const error = oauthError(params);
-    if (error) throw error;
+    if (error) {
+      throw error;
+    }
     const code = params.get('code');
-    if (params.get('state') !== state || !code)
+    if (params.get('state') !== state || !code) {
       throw new Error('Sign-in answered a different request');
+    }
     return this.#tokenRequest({
       client_id: clientId,
       grant_type: 'authorization_code',
@@ -300,10 +325,15 @@ export abstract class CloudDrive {
   ) {}
 
   abstract list(): Promise<StoredFile[]>;
+
   abstract read(id: string): Promise<{ file: StoredFile; text: string } | undefined>;
+
   abstract create(name: string, text: string): Promise<StoredFile>;
+
   abstract save(id: string, text: string): Promise<StoredFile>;
+
   abstract rename(id: string, name: string): Promise<StoredFile>;
+
   abstract remove(id: string): Promise<void>;
 
   /** An authorised request; on 401 renews the token once. 404 resolves to undefined. */
@@ -321,8 +351,12 @@ export abstract class CloudDrive {
         this.account.expire();
         continue;
       }
-      if (response.status === 404 && allowMissing) return undefined;
-      if (!response.ok) throw new Error(`${this.account.label}: ${await errorText(response)}`);
+      if (response.status === 404 && allowMissing) {
+        return undefined;
+      }
+      if (!response.ok) {
+        throw new Error(`${this.account.label}: ${await errorText(response)}`);
+      }
       return response;
     }
   }
@@ -336,7 +370,9 @@ async function errorText(response: Response): Promise<string> {
   try {
     const json = (await response.json()) as { error?: { message?: string } | string };
     const message = typeof json.error === 'string' ? json.error : json.error?.message;
-    if (message) return message;
+    if (message) {
+      return message;
+    }
   } catch {
     // Not JSON.
   }
@@ -388,7 +424,9 @@ export class GoogleDrive extends CloudDrive {
       {},
       true,
     );
-    if (!meta) return undefined;
+    if (!meta) {
+      return undefined;
+    }
     const file = fromDrive((await meta.json()) as DriveFile);
     const body = await this.call(`${DRIVE}/${encodeURIComponent(id)}?alt=media`, {}, true);
     return body ? { file, text: await body.text() } : undefined;
@@ -472,12 +510,18 @@ export class OneDrive extends CloudDrive {
   async read(id: string): Promise<{ file: StoredFile; text: string } | undefined> {
     // The item's short-lived download URL needs no token (and avoids a cross-origin redirect).
     const meta = await this.call(`${GRAPH}/items/${encodeURIComponent(id)}`, {}, true);
-    if (!meta) return undefined;
+    if (!meta) {
+      return undefined;
+    }
     const item = (await meta.json()) as DriveItem;
     const download = item['@microsoft.graph.downloadUrl'];
-    if (!download) throw new Error('OneDrive gave no download address for this file');
+    if (!download) {
+      throw new Error('OneDrive gave no download address for this file');
+    }
     const body = await this.fetcher(download);
-    if (!body.ok) throw new Error(`OneDrive: ${await errorText(body)}`);
+    if (!body.ok) {
+      throw new Error(`OneDrive: ${await errorText(body)}`);
+    }
     return { file: fromGraph(item), text: await body.text() };
   }
 
@@ -537,20 +581,31 @@ export function browserPopup(url: string, state: string): Promise<URL> {
       window.removeEventListener('message', onMessage);
       channel?.close();
       clearTimeout(timer);
-      if (result instanceof Error) reject(result);
-      else resolve(result);
+      if (result instanceof Error) {
+        reject(result);
+      } else {
+        resolve(result);
+      }
     };
     const accept = (data: unknown) => {
       const message = data as { type?: string; url?: string } | null;
-      if (message?.type !== MESSAGE || typeof message.url !== 'string') return;
+      if (message?.type !== MESSAGE || typeof message.url !== 'string') {
+        return;
+      }
       const answer = new URL(message.url);
-      if (redirectParams(answer).get('state') === state) finish(answer);
+      if (redirectParams(answer).get('state') === state) {
+        finish(answer);
+      }
     };
     const onMessage = (e: MessageEvent) => {
-      if (e.origin === location.origin) accept(e.data);
+      if (e.origin === location.origin) {
+        accept(e.data);
+      }
     };
     window.addEventListener('message', onMessage);
-    if (channel) channel.onmessage = (e) => accept(e.data);
+    if (channel) {
+      channel.onmessage = (e) => accept(e.data);
+    }
     const timer = setTimeout(() => finish(new Error('Sign-in timed out')), 5 * 60_000);
   });
 }

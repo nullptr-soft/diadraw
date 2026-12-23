@@ -21,4 +21,4 @@ std::optional<std::string> choose_save(HWND owner, const std::string& name);
 /// The folder holding DiaDraw.exe (UTF-8).
 std::string executable_dir();
 
-}  // namespace dd::winui
+} // namespace dd::winui

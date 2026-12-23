@@ -14,7 +14,7 @@ using namespace dd::dsl;
 
 namespace {
 
-const char* const kShop = R"(model {
+    const char* const kShop = R"(model {
   customer = person "Customer"
   shop = system "Shop" {
     web = container "Web app" classifier "React"
@@ -31,70 +31,83 @@ view checkout of shop {
 }
 )";
 
-using Ids = std::vector<std::string>;
+    using Ids = std::vector<std::string>;
 
-std::string slice(std::string_view s, Span span) { return std::string(s.substr(span.from, span.to - span.from)); }
+    std::string slice(std::string_view s, Span span)
+    {
+        return std::string(s.substr(span.from, span.to - span.from));
+    }
 
-using test::summary;
+    using test::summary;
 
-std::vector<std::string> messages(const ParseResult& r) {
-  std::vector<std::string> out;
-  for (const auto& d : r.diagnostics) out.push_back(d.message);
-  return out;
+    std::vector<std::string> messages(const ParseResult& r)
+    {
+        std::vector<std::string> out;
+        for (const auto& d : r.diagnostics) {
+            out.push_back(d.message);
+        }
+        return out;
+    }
+
+    /// print → parse → print is stable and the model survives.
+    void check_round_trip(const Model& model)
+    {
+        std::string printed = print(model);
+        auto again = parse(printed);
+        EXPECT_TRUE(again.diagnostics.empty());
+        EXPECT_TRUE(again.model == model);
+        EXPECT_TRUE(print(again.model) == printed);
+    }
+
+} // namespace
+
+TEST(Parse, LowersThePlanExampleIntoTheModel)
+{
+    auto r = parse(kShop);
+    EXPECT_TRUE(r.diagnostics.empty());
+    EXPECT_TRUE((r.model.elements.keys() == Ids { "customer", "shop", "shop.web", "shop.db" }));
+    const Element* db = r.model.elements.find("shop.db");
+    ASSERT_TRUE(db);
+    EXPECT_TRUE(db->kind == "database");
+    EXPECT_TRUE(db->name == "Orders DB");
+    EXPECT_TRUE(db->parent == std::optional<std::string>("shop"));
+    EXPECT_EQ(db->classifiers, (std::vector<std::string> { "Postgres" }));
+    EXPECT_FALSE(db->shape); // the kind draws the cylinder
+    EXPECT_TRUE(
+        (r.model.relationships.keys() == Ids { "customer->shop.web", "shop.web->shop.db" }));
+    EXPECT_TRUE(r.model.relationships.find("customer->shop.web")->label
+        == std::optional<std::string>("places order"));
+    const View* v = r.model.views.find("checkout");
+    ASSERT_TRUE(v);
+    EXPECT_TRUE(v->scope == std::optional<std::string>("shop"));
+    EXPECT_TRUE((v->include == Ids { "*" }));
+    EXPECT_TRUE(v->layout.direction == Direction::Right);
+    EXPECT_TRUE((v->hints
+        == std::vector<LayoutHint> { PinHint { "shop.db", Placement::Below, "shop.web" } }));
+    const auto& web = r.source_map.elements.at("shop.web");
+    EXPECT_TRUE(slice(kShop, web.name) == "web");
+    EXPECT_TRUE(slice(kShop, *web.label) == "\"Web app\"");
+    EXPECT_TRUE(slice(kShop, r.source_map.views.at("checkout").hints[0]) == "pin db below web");
+    check_round_trip(r.model);
 }
 
-/// print → parse → print is stable and the model survives.
-void check_round_trip(const Model& model) {
-  std::string printed = print(model);
-  auto again = parse(printed);
-  EXPECT_TRUE(again.diagnostics.empty());
-  EXPECT_TRUE(again.model == model);
-  EXPECT_TRUE(print(again.model) == printed);
-}
-
-}  // namespace
-
-TEST(Parse, LowersThePlanExampleIntoTheModel) {
-  auto r = parse(kShop);
-  EXPECT_TRUE(r.diagnostics.empty());
-  EXPECT_TRUE((r.model.elements.keys() == Ids{"customer", "shop", "shop.web", "shop.db"}));
-  const Element* db = r.model.elements.find("shop.db");
-  ASSERT_TRUE(db);
-  EXPECT_TRUE(db->kind == "database");
-  EXPECT_TRUE(db->name == "Orders DB");
-  EXPECT_TRUE(db->parent == std::optional<std::string>("shop"));
-  EXPECT_EQ(db->classifiers, (std::vector<std::string>{"Postgres"}));
-  EXPECT_FALSE(db->shape);  // the kind draws the cylinder
-  EXPECT_TRUE((r.model.relationships.keys() == Ids{"customer->shop.web", "shop.web->shop.db"}));
-  EXPECT_TRUE(r.model.relationships.find("customer->shop.web")->label == std::optional<std::string>("places order"));
-  const View* v = r.model.views.find("checkout");
-  ASSERT_TRUE(v);
-  EXPECT_TRUE(v->scope == std::optional<std::string>("shop"));
-  EXPECT_TRUE((v->include == Ids{"*"}));
-  EXPECT_TRUE(v->layout.direction == Direction::Right);
-  EXPECT_TRUE((v->hints == std::vector<LayoutHint>{PinHint{"shop.db", Placement::Below, "shop.web"}}));
-  const auto& web = r.source_map.elements.at("shop.web");
-  EXPECT_TRUE(slice(kShop, web.name) == "web");
-  EXPECT_TRUE(slice(kShop, *web.label) == "\"Web app\"");
-  EXPECT_TRUE(slice(kShop, r.source_map.views.at("checkout").hints[0]) == "pin db below web");
-  check_round_trip(r.model);
-}
-
-TEST(Parse, DefaultsTheNameToTheIdentifierAndResolvesRelativeReferences) {
-  auto r = parse(R"(model {
+TEST(Parse, DefaultsTheNameToTheIdentifierAndResolvesRelativeReferences)
+{
+    auto r = parse(R"(model {
     sys = system {
       a = container
       b = container
       a -> b
     }
   })");
-  EXPECT_TRUE(r.diagnostics.empty());
-  EXPECT_TRUE(r.model.elements.find("sys.a")->name == "a");
-  EXPECT_TRUE(r.model.relationships.contains("sys.a->sys.b"));
+    EXPECT_TRUE(r.diagnostics.empty());
+    EXPECT_TRUE(r.model.elements.find("sys.a")->name == "a");
+    EXPECT_TRUE(r.model.relationships.contains("sys.a->sys.b"));
 }
 
-TEST(Parse, HandlesPortsGroupsArrowsTagsAndEscapes) {
-  auto r = parse(R"(model {
+TEST(Parse, HandlesPortsGroupsArrowsTagsAndEscapes)
+{
+    auto r = parse(R"(model {
     api = container "API \"v2\"" tag "external" { http = port }
     group "Clients" {
       web = container
@@ -106,26 +119,29 @@ TEST(Parse, HandlesPortsGroupsArrowsTagsAndEscapes) {
     web -> api
     web -> api
   })");
-  EXPECT_TRUE(summary(r).empty());
-  const Element* api = r.model.elements.find("api");
-  EXPECT_TRUE(api->name == "API \"v2\"");
-  EXPECT_TRUE((api->tags == Ids{"external"}));
-  const Element* http = r.model.elements.find("api.http");
-  ASSERT_TRUE(http);
-  EXPECT_TRUE(http->kind == "port" && http->parent == std::optional<std::string>("api"));
-  EXPECT_TRUE(r.model.elements.find("web")->group == std::optional<std::string>("Clients"));
-  EXPECT_TRUE(r.model.groups.find("Clients/Mobile")->parent == std::optional<std::string>("Clients"));
-  const Relationship* calls = r.model.relationships.find("web->api.http");
-  ASSERT_TRUE(calls);
-  EXPECT_TRUE(calls->target.element == "api.http");
-  EXPECT_EQ(calls->classifiers, (std::vector<std::string>{"HTTPS"}));
-  EXPECT_TRUE(r.model.relationships.find("ios->api")->kind == std::optional<std::string>("async"));
-  EXPECT_TRUE(r.model.relationships.find("web->ios")->bidirectional);
-  EXPECT_TRUE(r.model.relationships.contains("web->api#2"));
+    EXPECT_TRUE(summary(r).empty());
+    const Element* api = r.model.elements.find("api");
+    EXPECT_TRUE(api->name == "API \"v2\"");
+    EXPECT_TRUE((api->tags == Ids { "external" }));
+    const Element* http = r.model.elements.find("api.http");
+    ASSERT_TRUE(http);
+    EXPECT_TRUE(http->kind == "port" && http->parent == std::optional<std::string>("api"));
+    EXPECT_TRUE(r.model.elements.find("web")->group == std::optional<std::string>("Clients"));
+    EXPECT_TRUE(
+        r.model.groups.find("Clients/Mobile")->parent == std::optional<std::string>("Clients"));
+    const Relationship* calls = r.model.relationships.find("web->api.http");
+    ASSERT_TRUE(calls);
+    EXPECT_TRUE(calls->target.element == "api.http");
+    EXPECT_EQ(calls->classifiers, (std::vector<std::string> { "HTTPS" }));
+    EXPECT_TRUE(
+        r.model.relationships.find("ios->api")->kind == std::optional<std::string>("async"));
+    EXPECT_TRUE(r.model.relationships.find("web->ios")->bidirectional);
+    EXPECT_TRUE(r.model.relationships.contains("web->api#2"));
 }
 
-TEST(Parse, APortIsAChildOfKindPort) {
-  auto r = parse(R"(kind socket = port {}
+TEST(Parse, APortIsAChildOfKindPort)
+{
+    auto r = parse(R"(kind socket = port {}
 model {
   api = component {
     http = port "HTTP" classifier "REST"
@@ -134,106 +150,151 @@ model {
   api.http -> db.s
 }
 style api.http { side north })");
-  EXPECT_TRUE(summary(r).empty()) << testing::PrintToString(messages(r));
-  const Element* http = r.model.elements.find("api.http");
-  ASSERT_TRUE(http);
-  EXPECT_EQ(http->kind, "port");
-  EXPECT_EQ(http->name, "HTTP");
-  EXPECT_EQ(http->classifiers, (std::vector<std::string>{"REST"}));
-  EXPECT_TRUE(r.model.relationships.contains("api.http->db.s"));
-  // The printer writes it back as a child.
-  EXPECT_TRUE(dd::test::contains(print(r.model), "  api = component {\n    http = port \"HTTP\" classifier \"REST\"\n  }"));
+    EXPECT_TRUE(summary(r).empty()) << testing::PrintToString(messages(r));
+    const Element* http = r.model.elements.find("api.http");
+    ASSERT_TRUE(http);
+    EXPECT_EQ(http->kind, "port");
+    EXPECT_EQ(http->name, "HTTP");
+    EXPECT_EQ(http->classifiers, (std::vector<std::string> { "REST" }));
+    EXPECT_TRUE(r.model.relationships.contains("api.http->db.s"));
+    // The printer writes it back as a child.
+    EXPECT_TRUE(dd::test::contains(
+        print(r.model), "  api = component {\n    http = port \"HTTP\" classifier \"REST\"\n  }"));
 }
 
-TEST(Parse, TheOldPortClauseShowsTheChildToWrite) {
-  EXPECT_EQ(messages(parse("model {\n  api = container { port http north }\n}")),
-            (std::vector<std::string>{"A port is a child of kind port: write `http = port`, and its side in a style "
-                                      "block: `style api.http { side north }`"}));
-  EXPECT_EQ(messages(parse("model {\n  api = container { port http }\n}")),
-            (std::vector<std::string>{"A port is a child of kind port: write `http = port`"}));
-  EXPECT_EQ(messages(parse("model {\n  port http west\n}")),
-            (std::vector<std::string>{"A port sits on an element's edge: declare it in that element's body, as "
-                                      "`api = component { http = port }`"}));
+TEST(Parse, TheOldPortClauseShowsTheChildToWrite)
+{
+    EXPECT_EQ(messages(parse("model {\n  api = container { port http north }\n}")),
+        (std::vector<std::string> {
+            "A port is a child of kind port: write `http = port`, and its side in a style "
+            "block: `style api.http { side north }`" }));
+    EXPECT_EQ(messages(parse("model {\n  api = container { port http }\n}")),
+        (std::vector<std::string> { "A port is a child of kind port: write `http = port`" }));
+    EXPECT_EQ(messages(parse("model {\n  port http west\n}")),
+        (std::vector<std::string> {
+            "A port sits on an element's edge: declare it in that element's body, as "
+            "`api = component { http = port }`" }));
 }
 
-TEST(Parse, APortSitsOnAnElementAndHoldsNothing) {
-  EXPECT_EQ(messages(parse("model { http = port }")),
-            (std::vector<std::string>{
-                "A port sits on an element's edge: declare it in that element's body, as `api = component { http = port }`"}));
-  EXPECT_EQ(messages(parse("model { a = component { p = port { q = process } } }")),
-            (std::vector<std::string>{"A port holds nothing: declare what is in its braces beside it"}));
-  EXPECT_EQ(messages(parse("model { a = component { p = port } }\nstyle a.p { side top }")),
-            (std::vector<std::string>{"A port's side is north, south, east or west, not \"top\""}));
+TEST(Parse, APortSitsOnAnElementAndHoldsNothing)
+{
+    EXPECT_EQ(messages(parse("model { http = port }")),
+        (std::vector<std::string> { "A port sits on an element's edge: declare it in that "
+                                    "element's body, as `api = component { http = port }`" }));
+    EXPECT_EQ(messages(parse("model { a = component { p = port { q = process } } }")),
+        (std::vector<std::string> {
+            "A port holds nothing: declare what is in its braces beside it" }));
+    EXPECT_EQ(messages(parse("model { a = component { p = port } }\nstyle a.p { side top }")),
+        (std::vector<std::string> { "A port's side is north, south, east or west, not \"top\"" }));
 }
 
-TEST(Parse, ASideOnWhatIsNotAPortIsAWarning) {
-  const std::string model = "kind socket = port {}\nmodel { a = component { p = port\n s = socket } }\n";
-  EXPECT_TRUE(messages(parse(model + "style a.p { side north }\nstyle socket { side east }\nstyle port { side west }"))
-                  .empty());
-  EXPECT_EQ(messages(parse(model + "style a { side north }")),
-            (std::vector<std::string>{
-                "\"a\" is not a port, so `side` does nothing here: give it to the port, as `style a.p { side north }`"}));
-  EXPECT_EQ(messages(parse(model + "style component { side north }")),
-            (std::vector<std::string>{"\"component\" is not a port, so `side` does nothing here: give it to the port, "
-                                      "as `style api.http { side north }`"}));
+TEST(Parse, AnEdgeStyleALineCannotHaveIsAWarning)
+{
+    const std::string model = "model {\n  a = process\n  b = process\n  ab = a -> b\n}\n";
+    EXPECT_EQ(messages(parse(model + "style ab { edgeStyle crooked }")),
+        (std::vector<std::string> {
+            "A line's edgeStyle is none (straight), perpendicular (straight, with square "
+            "ends) or orthogonalEdgeStyle (right angles), not \"crooked\"" }));
+    // DiaDraw's own and draw.io's, which imported lines keep, are not.
+    for (const char* value : { "none", "perpendicular", "orthogonalEdgeStyle", "elbowEdgeStyle",
+             "entityRelationEdgeStyle", "isometricEdgeStyle", "segmentEdgeStyle",
+             "sideToSideEdgeStyle", "topToBottomEdgeStyle", "manhattanEdgeStyle",
+             "sequenceEdgeStyle", "loopEdgeStyle" }) {
+        EXPECT_TRUE(messages(parse(model + "style ab { edgeStyle " + value + " }")).empty())
+            << value;
+    }
 }
 
-TEST(Parse, ReportsUnknownReferencesDuplicatesAndKindsWithLineAndColumn) {
-  auto r = parse("model {\n  a = process\n  a = process\n  a -> nope\n  b = widget\n}\nview v { include zzz }");
-  EXPECT_TRUE((summary(r) == Ids{
-                          "3:3 error Element \"a\" already exists",
-                          "4:8 error Unknown element \"nope\"; declare it in the model first, as nope = container \"nope\"",
-                          "5:7 warning Unknown element kind \"widget\"",
-                          "7:18 error Unknown element \"zzz\"",
-                      }));
-  EXPECT_TRUE((r.model.elements.keys() == Ids{"a", "b"}));
+TEST(Parse, ASideOnWhatIsNotAPortIsAWarning)
+{
+    const std::string model
+        = "kind socket = port {}\nmodel { a = component { p = port\n s = socket } }\n";
+    EXPECT_TRUE(messages(
+        parse(model
+            + "style a.p { side north }\nstyle socket { side east }\nstyle port { side west }"))
+            .empty());
+    EXPECT_EQ(messages(parse(model + "style a { side north }")),
+        (std::vector<std::string> { "\"a\" is not a port, so `side` does nothing here: give it to "
+                                    "the port, as `style a.p { side north }`" }));
+    EXPECT_EQ(messages(parse(model + "style component { side north }")),
+        (std::vector<std::string> {
+            "\"component\" is not a port, so `side` does nothing here: give it to the port, "
+            "as `style api.http { side north }`" }));
 }
 
-TEST(Parse, WarnsAboutAnUnknownLayoutAndKeepsTheName) {
-  auto r = parse("model {\n  a = process\n}\nview v {\n  layout circular direction right\n}\nview w { layout tree }");
-  EXPECT_TRUE((summary(r) == Ids{
-                          "5:10 warning Unknown layout \"circular\"; using layered "
-                          "(known: layered, tree, grid, radial, force, fixed, sequence)",
-                      }));
-  EXPECT_EQ(r.model.views.find("v")->layout.algorithm, "circular");
-  EXPECT_EQ(r.model.views.find("w")->layout.algorithm, "tree");
+TEST(Parse, ReportsUnknownReferencesDuplicatesAndKindsWithLineAndColumn)
+{
+    auto r = parse("model {\n  a = process\n  a = process\n  a -> nope\n  b = widget\n}\nview v { "
+                   "include zzz }");
+    EXPECT_TRUE((summary(r)
+        == Ids {
+            "3:3 error Element \"a\" already exists",
+            "4:8 error Unknown element \"nope\"; declare it in the model first, as nope = "
+            "container \"nope\"",
+            "5:7 warning Unknown element kind \"widget\"",
+            "7:18 error Unknown element \"zzz\"",
+        }));
+    EXPECT_TRUE((r.model.elements.keys() == Ids { "a", "b" }));
 }
 
-TEST(Parse, RecoversFromSyntaxErrorsAndKeepsWhatItCouldRead) {
-  auto r = parse("model {\n  a = process\n  b = \n  c = process\n}");
-  bool error_on_line_4 = false;
-  for (const auto& d : r.diagnostics)
-    if (d.severity == Severity::Error && d.line == 4) error_on_line_4 = true;
-  EXPECT_TRUE(error_on_line_4);
-  EXPECT_TRUE(r.model.elements.contains("a"));
-  EXPECT_TRUE(r.model.elements.find("b")->kind == "c");
+TEST(Parse, WarnsAboutAnUnknownLayoutAndKeepsTheName)
+{
+    auto r = parse("model {\n  a = process\n}\nview v {\n  layout circular direction "
+                   "right\n}\nview w { layout tree }");
+    EXPECT_TRUE((summary(r)
+        == Ids {
+            "5:10 warning Unknown layout \"circular\"; using layered "
+            "(known: layered, tree, grid, radial, force, fixed, sequence)",
+        }));
+    EXPECT_EQ(r.model.views.find("v")->layout.algorithm, "circular");
+    EXPECT_EQ(r.model.views.find("w")->layout.algorithm, "tree");
 }
 
-TEST(Parse, NeverFailsOnArbitraryInput) {
-  for (const char* input : {"", "}}}", "view", "model { -> }", "view x of { pin }", "\"unterminated",
-                            "model { a = process \"x\" 42 }", "view v { include a order order order order "
-                            "order order order order order order order order order order order order }",
-                            "model { a = b { c = d { e = f", "\xC3\xA9\xF0\x9F\x98\x80 model"}) {
-    auto r = parse(input);
-    (void)r;
-  }
+TEST(Parse, RecoversFromSyntaxErrorsAndKeepsWhatItCouldRead)
+{
+    auto r = parse("model {\n  a = process\n  b = \n  c = process\n}");
+    bool error_on_line_4 = false;
+    for (const auto& d : r.diagnostics) {
+        if (d.severity == Severity::Error && d.line == 4) {
+            error_on_line_4 = true;
+        }
+    }
+    EXPECT_TRUE(error_on_line_4);
+    EXPECT_TRUE(r.model.elements.contains("a"));
+    EXPECT_TRUE(r.model.elements.find("b")->kind == "c");
 }
 
-TEST(Parse, ColumnsCountUTF16Units) {
-  // "😀" is 4 bytes but 2 UTF-16 units, so `widget` sits at column 30, not 32.
-  auto r = parse("model { a = process \"\xF0\x9F\x98\x80\" b = widget }");
-  ASSERT_TRUE(r.diagnostics.size() == 1);
-  EXPECT_TRUE(r.diagnostics[0].column == 30);
-  // A statement cut short is reported where the next token starts, as Lezer does.
-  EXPECT_TRUE((summary(parse("model {\n  x -> \n}")) == Ids{"3:1 error Expected an element after the arrow, found \"}\""}));
-  // A word after a declaration's head is a clause cut short, at the word.
-  EXPECT_TRUE((summary(parse("model {\n  x = process zz\n}")) ==
-               Ids{"2:15 error \"zz\" is no clause of this declaration: a label is a text in quotes (\"zz\"), and a "
-                   "clause has a value on its line"}));
+TEST(Parse, NeverFailsOnArbitraryInput)
+{
+    for (const char* input : { "", "}}}", "view", "model { -> }", "view x of { pin }",
+             "\"unterminated", "model { a = process \"x\" 42 }",
+             "view v { include a order order order order "
+             "order order order order order order order order order order order order }",
+             "model { a = b { c = d { e = f", "\xC3\xA9\xF0\x9F\x98\x80 model" }) {
+        auto r = parse(input);
+        (void)r;
+    }
 }
 
-TEST(Parse, ContextualKeywordsAreNamesWhereAnIdentifierIsExpected) {
-  const char* source = R"(model {
+TEST(Parse, ColumnsCountUTF16Units)
+{
+    // "😀" is 4 bytes but 2 UTF-16 units, so `widget` sits at column 30, not 32.
+    auto r = parse("model { a = process \"\xF0\x9F\x98\x80\" b = widget }");
+    ASSERT_TRUE(r.diagnostics.size() == 1);
+    EXPECT_TRUE(r.diagnostics[0].column == 30);
+    // A statement cut short is reported where the next token starts, as Lezer does.
+    EXPECT_TRUE((summary(parse("model {\n  x -> \n}"))
+        == Ids { "3:1 error Expected an element after the arrow, found \"}\"" }));
+    // A word after a declaration's head is a clause cut short, at the word.
+    EXPECT_TRUE((summary(parse("model {\n  x = process zz\n}"))
+        == Ids { "2:15 error \"zz\" is no clause of this declaration: a label is a text in quotes "
+                 "(\"zz\"), and a "
+                 "clause has a value on its line" }));
+}
+
+TEST(Parse, ContextualKeywordsAreNamesWhereAnIdentifierIsExpected)
+{
+    const char* source = R"(model {
   layout = container "Layout"
   order = process
   view = system { left = container  right = container  left -> right }
@@ -247,20 +308,23 @@ view pin of view {
   order view.left view.right
 }
 )";
-  auto r = parse(source);
-  EXPECT_TRUE(summary(r).empty());
-  EXPECT_TRUE((r.model.elements.keys() == Ids{"layout", "order", "view", "view.left", "view.right", "model"}));
-  const View* v = r.model.views.find("pin");
-  ASSERT_TRUE(v);
-  EXPECT_TRUE(v->scope == std::optional<std::string>("view"));
-  EXPECT_TRUE(v->layout.direction == Direction::Right);
-  EXPECT_TRUE((v->hints == std::vector<LayoutHint>{PinHint{"view.left", Placement::LeftOf, "view.right"},
-                                            OrderHint{{"view.left", "view.right"}}}));
-  check_round_trip(r.model);
+    auto r = parse(source);
+    EXPECT_TRUE(summary(r).empty());
+    EXPECT_TRUE((r.model.elements.keys()
+        == Ids { "layout", "order", "view", "view.left", "view.right", "model" }));
+    const View* v = r.model.views.find("pin");
+    ASSERT_TRUE(v);
+    EXPECT_TRUE(v->scope == std::optional<std::string>("view"));
+    EXPECT_TRUE(v->layout.direction == Direction::Right);
+    EXPECT_TRUE((v->hints
+        == std::vector<LayoutHint> { PinHint { "view.left", Placement::LeftOf, "view.right" },
+            OrderHint { { "view.left", "view.right" } } }));
+    check_round_trip(r.model);
 }
 
-TEST(Parse, FreeformSyntaxStylesPropertiesSizedPinsAndRoutes) {
-  const char* source = R"(model {
+TEST(Parse, FreeformSyntaxStylesPropertiesSizedPinsAndRoutes)
+{
+    const char* source = R"(model {
   a = process "A" style "fill=#dae8fc;stroke=#6c8ebf;rounded=1" prop "drawio.id" "x1" prop "owner" "Ann"
   b = process "B"
   a -> b "go" style "endArrow=open;dashed=1" prop "drawio.id" "x2" prop "tooltip" "hi"
@@ -274,28 +338,32 @@ view page1 {
   route a -> b via 150, 50 150, 40 from 1, 0.5 to 0, 0.5
 }
 )";
-  auto r = parse(source);
-  EXPECT_TRUE(summary(r).empty());
-  const Element* a = r.model.elements.find("a");
-  EXPECT_TRUE((*a->style == Style{{"fill", "#dae8fc"}, {"stroke", "#6c8ebf"}, {"rounded", "1"}}));
-  EXPECT_TRUE((a->properties == Properties{{"drawio.id", "x1"}, {"owner", "Ann"}}));
-  const Relationship* ab = r.model.relationships.find("a->b");
-  EXPECT_TRUE((*ab->style == Style{{"endArrow", "open"}, {"dashed", "1"}}));
-  EXPECT_TRUE((ab->properties == Properties{{"drawio.id", "x2"}, {"tooltip", "hi"}}));
-  const View* v = r.model.views.find("page1");
-  EXPECT_TRUE(v->layout.algorithm == "fixed");
-  EXPECT_TRUE((v->hints == std::vector<LayoutHint>{
-                        PinAtHint{"a", 10, 20, 120.0, 60.0},
-                        PinAtHint{"b", 200, 20.5, 80.0, 40.0},
-                        RouteHint{"a->b", {{150, 50}, {150, 40}}, Point2{1, 0.5}, Point2{0, 0.5}},
-                    }));
-  check_round_trip(r.model);
-  EXPECT_TRUE((messages(parse("model { a = process }\nview v { route \"a->z\" }")) ==
-               Ids{"A route names its line by its name or its ends: write route a -> b, or route name"}));
+    auto r = parse(source);
+    EXPECT_TRUE(summary(r).empty());
+    const Element* a = r.model.elements.find("a");
+    EXPECT_TRUE((
+        *a->style == Style { { "fill", "#dae8fc" }, { "stroke", "#6c8ebf" }, { "rounded", "1" } }));
+    EXPECT_TRUE((a->properties == Properties { { "drawio.id", "x1" }, { "owner", "Ann" } }));
+    const Relationship* ab = r.model.relationships.find("a->b");
+    EXPECT_TRUE((*ab->style == Style { { "endArrow", "open" }, { "dashed", "1" } }));
+    EXPECT_TRUE((ab->properties == Properties { { "drawio.id", "x2" }, { "tooltip", "hi" } }));
+    const View* v = r.model.views.find("page1");
+    EXPECT_TRUE(v->layout.algorithm == "fixed");
+    EXPECT_TRUE((v->hints
+        == std::vector<LayoutHint> {
+            PinAtHint { "a", 10, 20, 120.0, 60.0 },
+            PinAtHint { "b", 200, 20.5, 80.0, 40.0 },
+            RouteHint { "a->b", { { 150, 50 }, { 150, 40 } }, Point { 1, 0.5 }, Point { 0, 0.5 } },
+        }));
+    check_round_trip(r.model);
+    EXPECT_TRUE((messages(parse("model { a = process }\nview v { route \"a->z\" }"))
+        == Ids {
+            "A route names its line by its name or its ends: write route a -> b, or route name" }));
 }
 
-TEST(Parse, ExplicitRelationshipIdsKeepTheirIdentity) {
-  const char* source = R"(model {
+TEST(Parse, ExplicitRelationshipIdsKeepTheirIdentity)
+{
+    const char* source = R"(model {
   a = process
   b = process { http = port }
   c = process
@@ -311,56 +379,63 @@ view v {
   route b -> c via 30, 40
 }
 )";
-  auto r = parse(source);
-  EXPECT_EQ(summary(r), (Ids{"14:9 error No relationship goes from b to c"}));
-  // Naming one edge does not shift the derived ids of its siblings.
-  EXPECT_TRUE((r.model.relationships.keys() == Ids{"a->b", "pay", "a->b#2", "call", "writes"}));
-  const Relationship* pay = r.model.relationships.find("pay");
-  EXPECT_TRUE(pay->source.element == "a" && pay->target.element == "b");
-  EXPECT_TRUE(pay->label == std::optional<std::string>("pays"));
-  const Relationship* call = r.model.relationships.find("call");
-  EXPECT_TRUE(call->target.element == "b.http");
-  EXPECT_TRUE(call->kind == std::optional<std::string>("async"));
-  // An id declared inside an element is not prefixed with the element's path.
-  const Relationship* writes = r.model.relationships.find("writes");
-  EXPECT_TRUE(writes->source.element == "shop.web" && writes->target.element == "shop.db");
-  const auto& src = r.source_map.relationships.at("pay");
-  EXPECT_TRUE(slice(source, src.decl) == "pay = a -> b \"pays\"");
-  EXPECT_TRUE(src.id && slice(source, *src.id) == "pay");
-  EXPECT_FALSE(r.source_map.relationships.at("a->b").id);
-  check_round_trip(r.model);
-  EXPECT_TRUE(print(r.model).find("  pay = a -> b \"pays\"\n") != std::string::npos);
+    auto r = parse(source);
+    EXPECT_EQ(summary(r), (Ids { "14:9 error No relationship goes from b to c" }));
+    // Naming one edge does not shift the derived ids of its siblings.
+    EXPECT_TRUE(
+        (r.model.relationships.keys() == Ids { "a->b", "pay", "a->b#2", "call", "writes" }));
+    const Relationship* pay = r.model.relationships.find("pay");
+    EXPECT_TRUE(pay->source.element == "a" && pay->target.element == "b");
+    EXPECT_TRUE(pay->label == std::optional<std::string>("pays"));
+    const Relationship* call = r.model.relationships.find("call");
+    EXPECT_TRUE(call->target.element == "b.http");
+    EXPECT_TRUE(call->kind == std::optional<std::string>("async"));
+    // An id declared inside an element is not prefixed with the element's path.
+    const Relationship* writes = r.model.relationships.find("writes");
+    EXPECT_TRUE(writes->source.element == "shop.web" && writes->target.element == "shop.db");
+    const auto& src = r.source_map.relationships.at("pay");
+    EXPECT_TRUE(slice(source, src.decl) == "pay = a -> b \"pays\"");
+    EXPECT_TRUE(src.id && slice(source, *src.id) == "pay");
+    EXPECT_FALSE(r.source_map.relationships.at("a->b").id);
+    check_round_trip(r.model);
+    EXPECT_TRUE(print(r.model).find("  pay = a -> b \"pays\"\n") != std::string::npos);
 
-  // Moving an endpoint keeps the id, so the route by name still applies.
-  std::string moved(source);
-  moved.replace(moved.find("pay = a -> b"), 12, "pay = c -> b");
-  moved.erase(moved.find("  a -> b\n"), 9);
-  auto r2 = parse(moved);
-  EXPECT_EQ(summary(r2), (Ids{"13:9 error No relationship goes from b to c; there is one from c to b"}));
-  EXPECT_TRUE(r2.model.relationships.find("pay")->source.element == "c");
-  EXPECT_TRUE(std::get<RouteHint>(r2.model.views.find("v")->hints[0]).relationship == "pay");
+    // Moving an endpoint keeps the id, so the route by name still applies.
+    std::string moved(source);
+    moved.replace(moved.find("pay = a -> b"), 12, "pay = c -> b");
+    moved.erase(moved.find("  a -> b\n"), 9);
+    auto r2 = parse(moved);
+    EXPECT_EQ(summary(r2),
+        (Ids { "13:9 error No relationship goes from b to c; there is one from c to b" }));
+    EXPECT_TRUE(r2.model.relationships.find("pay")->source.element == "c");
+    EXPECT_TRUE(std::get<RouteHint>(r2.model.views.find("v")->hints[0]).relationship == "pay");
 }
 
-TEST(Parse, ExplicitRelationshipIdsAreUniqueAndMayBeKeywords) {
-  auto r = parse("model {\n  a = process\n  b = process\n  x = a -> b\n  x = b -> a\n  a = b -> a\n}");
-  // A line's name picks the line in a style block, so it may not be an element's id.
-  EXPECT_TRUE((summary(r) == Ids{"5:3 error Relationship \"x\" already exists",
-                                 "6:3 error \"a\" is an element's id, so it cannot name a line: name the line "
-                                 "otherwise"}))
-      << testing::PrintToString(summary(r));
-  // The line written `a = …` takes the id its ends give it: no model holds a line and an element
-  // of one id.
-  EXPECT_TRUE((r.model.relationships.keys() == Ids{"x", "b->a"}));
+TEST(Parse, ExplicitRelationshipIdsAreUniqueAndMayBeKeywords)
+{
+    auto r = parse(
+        "model {\n  a = process\n  b = process\n  x = a -> b\n  x = b -> a\n  a = b -> a\n}");
+    // A line's name picks the line in a style block, so it may not be an element's id.
+    EXPECT_TRUE((summary(r)
+        == Ids { "5:3 error Relationship \"x\" already exists",
+            "6:3 error \"a\" is an element's id, so it cannot name a line: name the line "
+            "otherwise" }))
+        << testing::PrintToString(summary(r));
+    // The line written `a = …` takes the id its ends give it: no model holds a line and an element
+    // of one id.
+    EXPECT_TRUE((r.model.relationships.keys() == Ids { "x", "b->a" }));
 
-  auto k = parse("model {\n  a = process\n  b = process\n  group = a -> b\n  port = a -> b\n  layout = a -> b\n"
-                 "  web = container\n  ext = c4:person\n}");
-  EXPECT_TRUE((k.model.relationships.keys() == Ids{"group", "port", "layout"}));
-  EXPECT_TRUE(k.model.elements.contains("web"));
-  EXPECT_TRUE(k.model.elements.find("ext")->kind == "c4:person");
+    auto k = parse("model {\n  a = process\n  b = process\n  group = a -> b\n  port = a -> b\n  "
+                   "layout = a -> b\n"
+                   "  web = container\n  ext = c4:person\n}");
+    EXPECT_TRUE((k.model.relationships.keys() == Ids { "group", "port", "layout" }));
+    EXPECT_TRUE(k.model.elements.contains("web"));
+    EXPECT_TRUE(k.model.elements.find("ext")->kind == "c4:person");
 }
 
-TEST(Parse, ScenariosMessagesActivationsFramesNotesAndMarkers) {
-  const char* source = R"(model {
+TEST(Parse, ScenariosMessagesActivationsFramesNotesAndMarkers)
+{
+    const char* source = R"(model {
   user = person "User"
   web = container "Web"
   api = container "API"
@@ -392,34 +467,38 @@ view login of login {
   autonumber
 }
 )";
-  auto r = parse(source);
-  EXPECT_TRUE(summary(r).empty()) << testing::PrintToString(summary(r));
-  const View* v = r.model.views.find("login");
-  ASSERT_TRUE(v);
-  EXPECT_TRUE(v->autonumber == std::optional<bool>(true));
-  EXPECT_TRUE((v->include == Ids{"user", "web", "api"}));
-  EXPECT_EQ(v->scenario, std::optional<std::string>("login"));
-  const Scenario* s = r.model.scenarios.find("login");
-  ASSERT_TRUE(s);
-  EXPECT_EQ(s->name, "Log in");
-  const auto& seq = s->steps;
-  std::vector<std::size_t> kinds;
-  for (const auto& i : seq) kinds.push_back(i.index());
-  // message, activate, message, frame, deactivate, divider, delay, ref, frame
-  EXPECT_TRUE((kinds == std::vector<std::size_t>{0, 1, 0, 6, 1, 3, 4, 5, 6}));
-  EXPECT_TRUE((seq[2] == SequenceItem{SequenceMessage{.from = "web", .to = "api", .label = "POST /login", .style = MessageStyle::Async}}));
-  const auto& alt = std::get<SequenceFrame>(seq[3]);
-  EXPECT_TRUE(alt.frame == FrameKind::Alt);
-  ASSERT_TRUE(alt.sections.size() == 2);
-  EXPECT_TRUE(alt.sections[0].label == std::optional<std::string>("valid"));
-  EXPECT_TRUE((alt.sections[0].items[1] ==
-               SequenceItem{SequenceNote{NotePosition::Over, {"web", "api"}, "token issued"}}));
-  EXPECT_TRUE((alt.sections[1].items[1] ==
-               SequenceItem{SequenceNote{NotePosition::Right, {"web"}, "show error"}}));
-  EXPECT_TRUE((seq[7] == SequenceItem{SequenceRef{{"user", "web"}, "Logout"}}));
-  check_round_trip(r.model);
-  EXPECT_TRUE((messages(parse("model {\n  a = person\n  s = scenario { a -> b \"x\" }\n}")) ==
-               Ids{"Unknown element \"b\""}));
+    auto r = parse(source);
+    EXPECT_TRUE(summary(r).empty()) << testing::PrintToString(summary(r));
+    const View* v = r.model.views.find("login");
+    ASSERT_TRUE(v);
+    EXPECT_TRUE(v->autonumber == std::optional<bool>(true));
+    EXPECT_TRUE((v->include == Ids { "user", "web", "api" }));
+    EXPECT_EQ(v->scenario, std::optional<std::string>("login"));
+    const Scenario* s = r.model.scenarios.find("login");
+    ASSERT_TRUE(s);
+    EXPECT_EQ(s->name, "Log in");
+    const auto& seq = s->steps;
+    std::vector<std::size_t> kinds;
+    for (const auto& i : seq) {
+        kinds.push_back(i.index());
+    }
+    // message, activate, message, frame, deactivate, divider, delay, ref, frame
+    EXPECT_TRUE((kinds == std::vector<std::size_t> { 0, 1, 0, 6, 1, 3, 4, 5, 6 }));
+    EXPECT_TRUE((seq[2]
+        == SequenceItem { SequenceMessage {
+            .from = "web", .to = "api", .label = "POST /login", .style = MessageStyle::Async } }));
+    const auto& alt = std::get<SequenceFrame>(seq[3]);
+    EXPECT_TRUE(alt.frame == FrameKind::Alt);
+    ASSERT_TRUE(alt.sections.size() == 2);
+    EXPECT_TRUE(alt.sections[0].label == std::optional<std::string>("valid"));
+    EXPECT_TRUE((alt.sections[0].items[1]
+        == SequenceItem { SequenceNote { NotePosition::Over, { "web", "api" }, "token issued" } }));
+    EXPECT_TRUE((alt.sections[1].items[1]
+        == SequenceItem { SequenceNote { NotePosition::Right, { "web" }, "show error" } }));
+    EXPECT_TRUE((seq[7] == SequenceItem { SequenceRef { { "user", "web" }, "Logout" } }));
+    check_round_trip(r.model);
+    EXPECT_TRUE((messages(parse("model {\n  a = person\n  s = scenario { a -> b \"x\" }\n}"))
+        == Ids { "Unknown element \"b\"" }));
 }
 
 const char* const kSrc = R"(// Libraries first.
@@ -435,32 +514,40 @@ model {
 }
 )";
 
-TEST(UseStatements, RecordsLibrariesAndQualifiedShapes) {
-  auto r = parse(kSrc);
-  EXPECT_TRUE(r.diagnostics.empty());
-  EXPECT_TRUE((*r.model.libraries == std::vector<LibraryUse>{{"c4", "^1", "c4"}, {"aws-icons", "^2.1", "aws"}}));
-  EXPECT_EQ(*r.model.styles[1].style.find("shape"), "aws:lambda");
+TEST(UseStatements, RecordsLibrariesAndQualifiedShapes)
+{
+    auto r = parse(kSrc);
+    EXPECT_TRUE(r.diagnostics.empty());
+    EXPECT_TRUE((*r.model.libraries
+        == std::vector<LibraryUse> { { "c4", "^1", "c4" }, { "aws-icons", "^2.1", "aws" } }));
+    EXPECT_EQ(*r.model.styles[1].style.find("shape"), "aws:lambda");
 }
 
-TEST(UseStatements, DefaultsTheRangeAndTheAlias) {
-  auto r = parse("use \"@acme/cloud-shapes\"\nmodel {}\n");
-  EXPECT_TRUE((*r.model.libraries == std::vector<LibraryUse>{{"@acme/cloud-shapes", "*", "cloud_shapes"}}));
+TEST(UseStatements, DefaultsTheRangeAndTheAlias)
+{
+    auto r = parse("use \"@acme/cloud-shapes\"\nmodel {}\n");
+    EXPECT_TRUE((*r.model.libraries
+        == std::vector<LibraryUse> { { "@acme/cloud-shapes", "*", "cloud_shapes" } }));
 }
 
-TEST(UseStatements, ReportsBadNamesAndDuplicateAliases) {
-  auto r = parse("use \"Not A Name\"\nuse \"a@1\" as x\nuse \"b@1\" as x\nmodel {}\n");
-  EXPECT_TRUE((summary(r) == Ids{"1:5 error \"Not A Name\" is not a library name",
-                          "3:14 error Library alias \"x\" is already used"}));
+TEST(UseStatements, ReportsBadNamesAndDuplicateAliases)
+{
+    auto r = parse("use \"Not A Name\"\nuse \"a@1\" as x\nuse \"b@1\" as x\nmodel {}\n");
+    EXPECT_TRUE((summary(r)
+        == Ids { "1:5 error \"Not A Name\" is not a library name",
+            "3:14 error Library alias \"x\" is already used" }));
 }
 
-TEST(UseStatements, PrintsUsesFirstWithAsOnlyWhenTheAliasIsNotTheDefault) {
-  std::string text = print(parse(kSrc).model);
-  EXPECT_TRUE(text.rfind("use \"c4@^1\"\nuse \"aws-icons@^2.1\" as aws\n\n", 0) == 0);
-  EXPECT_TRUE(print(parse(text).model) == text);
+TEST(UseStatements, PrintsUsesFirstWithAsOnlyWhenTheAliasIsNotTheDefault)
+{
+    std::string text = print(parse(kSrc).model);
+    EXPECT_TRUE(text.rfind("use \"c4@^1\"\nuse \"aws-icons@^2.1\" as aws\n\n", 0) == 0);
+    EXPECT_TRUE(print(parse(text).model) == text);
 }
 
-TEST(Parse, ReadsSizesAndTurnsAndPrintsThemBack) {
-  auto r = parse(R"(model {
+TEST(Parse, ReadsSizesAndTurnsAndPrintsThemBack)
+{
+    auto r = parse(R"(model {
   shop = system "Shop" {
     web = container "Web"
   }
@@ -479,111 +566,133 @@ view w {
   size size 0, 10
 }
 )");
-  const View* v = r.model.views.find("v");
-  ASSERT_TRUE(v);
-  ASSERT_EQ(v->hints.size(), 2u);
-  EXPECT_EQ(v->hints[0], (LayoutHint{SizeHint{"shop.web", 200, 90}}));
-  EXPECT_EQ(v->hints[1], (LayoutHint{RotateHint{"shop.web", -30.5}}));
-  // `size` is still a name; a size of 0 is an error and is left out.
-  const View* w = r.model.views.find("w");
-  ASSERT_TRUE(w);
-  EXPECT_EQ(w->include, (Ids{"shop", "size"}));
-  ASSERT_EQ(w->hints.size(), 1u);
-  EXPECT_EQ(w->hints[0], (LayoutHint{RotateHint{"size", 90}}));
-  EXPECT_TRUE((summary(r) == Ids{"17:13 error A size must be wider and taller than 0"}));
-  EXPECT_EQ(print_hint(v->hints[0], r.model), "size shop.web 200, 90");
-  EXPECT_EQ(print_hint(v->hints[1], r.model), "rotate shop.web -30.5");
-  auto again = parse(print(r.model));
-  EXPECT_EQ(again.model.views.find("v")->hints, v->hints);
+    const View* v = r.model.views.find("v");
+    ASSERT_TRUE(v);
+    ASSERT_EQ(v->hints.size(), 2u);
+    EXPECT_EQ(v->hints[0], (LayoutHint { SizeHint { "shop.web", 200, 90 } }));
+    EXPECT_EQ(v->hints[1], (LayoutHint { RotateHint { "shop.web", -30.5 } }));
+    // `size` is still a name; a size of 0 is an error and is left out.
+    const View* w = r.model.views.find("w");
+    ASSERT_TRUE(w);
+    EXPECT_EQ(w->include, (Ids { "shop", "size" }));
+    ASSERT_EQ(w->hints.size(), 1u);
+    EXPECT_EQ(w->hints[0], (LayoutHint { RotateHint { "size", 90 } }));
+    EXPECT_TRUE((summary(r) == Ids { "17:13 error A size must be wider and taller than 0" }));
+    EXPECT_EQ(print_hint(v->hints[0], r.model), "size shop.web 200, 90");
+    EXPECT_EQ(print_hint(v->hints[1], r.model), "rotate shop.web -30.5");
+    auto again = parse(print(r.model));
+    EXPECT_EQ(again.model.views.find("v")->hints, v->hints);
 }
 
-TEST(BlockStrings, SpanLinesAndDropTheIndentationTheirLinesShare) {
-  auto r = parse("model {\n  db = container \"DB\" description \"\"\"\n    Orders and lines.\n\n      Indented \"more\".\n"
-                 "    Path C:\\\\x, line\\nbreak\n    \"\"\" classifier \"PG\"\n}");
-  EXPECT_TRUE(r.diagnostics.empty()) << (r.diagnostics.empty() ? "" : r.diagnostics[0].message);
-  const Element* db = r.model.elements.find("db");
-  ASSERT_TRUE(db);
-  EXPECT_EQ(db->description, "Orders and lines.\n\n  Indented \"more\".\nPath C:\\x, line\nbreak");
-  EXPECT_EQ(db->classifiers, (std::vector<std::string>{"PG"}));
+TEST(BlockStrings, SpanLinesAndDropTheIndentationTheirLinesShare)
+{
+    auto r = parse("model {\n  db = container \"DB\" description \"\"\"\n    Orders and lines.\n\n "
+                   "     Indented \"more\".\n"
+                   "    Path C:\\\\x, line\\nbreak\n    \"\"\" classifier \"PG\"\n}");
+    EXPECT_TRUE(r.diagnostics.empty()) << (r.diagnostics.empty() ? "" : r.diagnostics[0].message);
+    const Element* db = r.model.elements.find("db");
+    ASSERT_TRUE(db);
+    EXPECT_EQ(
+        db->description, "Orders and lines.\n\n  Indented \"more\".\nPath C:\\x, line\nbreak");
+    EXPECT_EQ(db->classifiers, (std::vector<std::string> { "PG" }));
 }
 
-TEST(BlockStrings, KeepTextOnTheirFirstAndLastLines) {
-  EXPECT_EQ(unquote(R"("""one line""")"), "one line");
-  EXPECT_EQ(unquote(R"("""first
+TEST(BlockStrings, KeepTextOnTheirFirstAndLastLines)
+{
+    EXPECT_EQ(unquote(R"("""one line""")"), "one line");
+    EXPECT_EQ(unquote(R"("""first
   second""")"),
-            "first\n  second");
-  EXPECT_EQ(unquote("\"\"\"\r\n  a\r\n  b\r\n  \"\"\""), "a\nb");
-  EXPECT_EQ(unquote(R"("""""")"), "");
-  // Not a raw string: MSVC's preprocessor reads a \ before " in a raw string in a macro argument
-  // as an escape (C2017).
-  EXPECT_EQ(unquote("\"\"\"a\\\"\"\"b\"\"\""), "a\"\"\"b");
+        "first\n  second");
+    EXPECT_EQ(unquote("\"\"\"\r\n  a\r\n  b\r\n  \"\"\""), "a\nb");
+    EXPECT_EQ(unquote(R"("""""")"), "");
+    // Not a raw string: MSVC's preprocessor reads a \ before " in a raw string in a macro argument
+    // as an escape (C2017).
+    EXPECT_EQ(unquote("\"\"\"a\\\"\"\"b\"\"\""), "a\"\"\"b");
 }
 
-TEST(BlockStrings, WorkWhereverAStringDoes) {
-  auto r = parse("model {\n  a = process \"\"\"\n    Two\n    lines\n    \"\"\"\n}");
-  EXPECT_TRUE(r.diagnostics.empty());
-  EXPECT_EQ(r.model.elements.find("a")->name, "Two\nlines");
+TEST(BlockStrings, WorkWhereverAStringDoes)
+{
+    auto r = parse("model {\n  a = process \"\"\"\n    Two\n    lines\n    \"\"\"\n}");
+    EXPECT_TRUE(r.diagnostics.empty());
+    EXPECT_EQ(r.model.elements.find("a")->name, "Two\nlines");
 }
 
-TEST(BlockStrings, AnUnclosedOneIsAnErrorAtItsOpening) {
-  auto r = parse("model {\n  a = process description \"\"\"\n    never closed\n  b = process\n}");
-  ASSERT_FALSE(r.diagnostics.empty());
-  EXPECT_EQ(r.diagnostics[0].line, 2);
-  EXPECT_EQ(r.diagnostics[0].column, 27);
-  EXPECT_EQ(r.diagnostics[0].message, "Unclosed block string: end it with \"\"\"");
-  EXPECT_TRUE(r.model.elements.contains("a"));
+TEST(BlockStrings, AnUnclosedOneIsAnErrorAtItsOpening)
+{
+    auto r = parse("model {\n  a = process description \"\"\"\n    never closed\n  b = process\n}");
+    ASSERT_FALSE(r.diagnostics.empty());
+    EXPECT_EQ(r.diagnostics[0].line, 2);
+    EXPECT_EQ(r.diagnostics[0].column, 27);
+    EXPECT_EQ(r.diagnostics[0].message, "Unclosed block string: end it with \"\"\"");
+    EXPECT_TRUE(r.model.elements.contains("a"));
 }
 
-TEST(BlockStrings, PrintMultiLineDescriptionsAndRoundTrip) {
-  Model model = parse("model {\n  s = system {\n    db = container description \"Orders.\\n\\nArchived \\\"\\\"\\\\.\"\n  }\n}").model;
-  std::string printed = print(model);
-  EXPECT_NE(printed.find("    db = container description \"\"\"\n      Orders.\n\n      Archived \"\"\\\\.\n    \"\"\"\n"),
-            std::string::npos)
-      << printed;
-  check_round_trip(model);
+TEST(BlockStrings, PrintMultiLineDescriptionsAndRoundTrip)
+{
+    Model model = parse("model {\n  s = system {\n    db = container description "
+                        "\"Orders.\\n\\nArchived \\\"\\\"\\\\.\"\n  }\n}")
+                      .model;
+    std::string printed = print(model);
+    EXPECT_NE(printed.find("    db = container description \"\"\"\n      Orders.\n\n      Archived "
+                           "\"\"\\\\.\n    \"\"\"\n"),
+        std::string::npos)
+        << printed;
+    check_round_trip(model);
 }
 
-TEST(BlockStrings, PrintTextABlockCannotHoldWithEscapes) {
-  for (const char* text : {"  leading\n  blanks", "a\n   \nb", "has \"\"\" in it\nx", "cr\r\nlf", "\n", "line\n"}) {
-    std::string printed = quote_lines(text, "  ");
-    EXPECT_EQ(unquote(printed), text) << printed;
-  }
-  EXPECT_EQ(quote_lines("  leading\n  blanks", ""), quote("  leading\n  blanks"));
-  EXPECT_EQ(quote_lines("one line", "  "), "\"one line\"");
-  EXPECT_EQ(quote_lines("\nfirst blank\n", ""), "\"\"\"\n\n  first blank\n\n\"\"\"");
-  EXPECT_EQ(unquote(quote_lines("\nfirst blank\n", "")), "\nfirst blank\n");
+TEST(BlockStrings, PrintTextABlockCannotHoldWithEscapes)
+{
+    for (const char* text :
+        { "  leading\n  blanks", "a\n   \nb", "has \"\"\" in it\nx", "cr\r\nlf", "\n", "line\n" }) {
+        std::string printed = quote_lines(text, "  ");
+        EXPECT_EQ(unquote(printed), text) << printed;
+    }
+    EXPECT_EQ(quote_lines("  leading\n  blanks", ""), quote("  leading\n  blanks"));
+    EXPECT_EQ(quote_lines("one line", "  "), "\"one line\"");
+    EXPECT_EQ(quote_lines("\nfirst blank\n", ""), "\"\"\"\n\n  first blank\n\n\"\"\"");
+    EXPECT_EQ(unquote(quote_lines("\nfirst blank\n", "")), "\nfirst blank\n");
 }
 
-TEST(BlockStrings, AClosedOneWhereNoStringFitsIsUnexpectedNotUnclosed) {
-  auto r = parse("model {\n  a = \"\"\"x\"\"\"\n  b = process\n}");
-  // One message for the mistake, not one for the missing kind and another for the string.
-  EXPECT_EQ(messages(r), (std::vector<std::string>{"Expected an element kind after =, such as container, found text \"x\""}));
-  EXPECT_TRUE(r.model.elements.contains("b"));
+TEST(BlockStrings, AClosedOneWhereNoStringFitsIsUnexpectedNotUnclosed)
+{
+    auto r = parse("model {\n  a = \"\"\"x\"\"\"\n  b = process\n}");
+    // One message for the mistake, not one for the missing kind and another for the string.
+    EXPECT_EQ(messages(r),
+        (std::vector<std::string> {
+            "Expected an element kind after =, such as container, found text \"x\"" }));
+    EXPECT_TRUE(r.model.elements.contains("b"));
 }
 
-TEST(BlockStrings, AnUnclosedOneAfterAnotherErrorIsStillReported) {
-  auto r = parse("model {\n  a = process classifier 5 \"\"\"\n    x\n  b = process\n}\n");
-  auto is_unclosed = [](const Diagnostic& d) { return d.message == "Unclosed block string: end it with \"\"\""; };
-  EXPECT_EQ(std::ranges::count_if(r.diagnostics, is_unclosed), 1) << testing::PrintToString(messages(r));
-  auto unclosed = std::ranges::find_if(r.diagnostics, is_unclosed);
-  ASSERT_NE(unclosed, r.diagnostics.end());
-  EXPECT_EQ(unclosed->line, 2);
-  EXPECT_EQ(unclosed->column, 28);
-  // The error before it stops where the string opens instead of running to the end.
-  for (const auto& d : r.diagnostics)
-    if (&d != &*unclosed) {
-      EXPECT_LE(d.span.to, unclosed->span.from) << d.message;
+TEST(BlockStrings, AnUnclosedOneAfterAnotherErrorIsStillReported)
+{
+    auto r = parse("model {\n  a = process classifier 5 \"\"\"\n    x\n  b = process\n}\n");
+    auto is_unclosed = [](const Diagnostic& d) {
+        return d.message == "Unclosed block string: end it with \"\"\"";
+    };
+    EXPECT_EQ(std::ranges::count_if(r.diagnostics, is_unclosed), 1)
+        << testing::PrintToString(messages(r));
+    auto unclosed = std::ranges::find_if(r.diagnostics, is_unclosed);
+    ASSERT_NE(unclosed, r.diagnostics.end());
+    EXPECT_EQ(unclosed->line, 2);
+    EXPECT_EQ(unclosed->column, 28);
+    // The error before it stops where the string opens instead of running to the end.
+    for (const auto& d : r.diagnostics) {
+        if (&d != &*unclosed) {
+            EXPECT_LE(d.span.to, unclosed->span.from) << d.message;
+        }
     }
 }
 
-TEST(BlockStrings, AnEscapedStrayByteDoesNotSwallowTheClosingQuotes) {
-  auto r = parse("model {\n  a = process description \"\"\"x\\\xE2\"\"\"\n  b = process\n}");
-  EXPECT_TRUE(r.diagnostics.empty()) << (r.diagnostics.empty() ? "" : r.diagnostics[0].message);
-  EXPECT_TRUE(r.model.elements.contains("b"));
+TEST(BlockStrings, AnEscapedStrayByteDoesNotSwallowTheClosingQuotes)
+{
+    auto r = parse("model {\n  a = process description \"\"\"x\\\xE2\"\"\"\n  b = process\n}");
+    EXPECT_TRUE(r.diagnostics.empty()) << (r.diagnostics.empty() ? "" : r.diagnostics[0].message);
+    EXPECT_TRUE(r.model.elements.contains("b"));
 }
 
-TEST(Parse, AListOfNamesEndsWithItsLine) {
-  const char* source = R"(model {
+TEST(Parse, AListOfNamesEndsWithItsLine)
+{
+    const char* source = R"(model {
   a = process
   b = process
   web = process
@@ -599,79 +708,95 @@ view w {
   include layout web
 }
 )";
-  auto r = parse(source);
-  EXPECT_TRUE(summary(r).empty());
-  const View* v = r.model.views.find("v");
-  ASSERT_TRUE(v);
-  // The next line is a statement of its own, not two more names in the list.
-  EXPECT_TRUE(v->layout.algorithm == "grid");
-  EXPECT_EQ(r.source_map.views.at("v").selectors.size(), 2U);
-  // The first name after include is a name, even one that is a keyword elsewhere.
-  const auto& w = r.source_map.views.at("w").selectors;
-  ASSERT_EQ(w.size(), 2U);
-  EXPECT_EQ(w[0].selector, "layout");
-  EXPECT_EQ(w[1].selector, "web");
+    auto r = parse(source);
+    EXPECT_TRUE(summary(r).empty());
+    const View* v = r.model.views.find("v");
+    ASSERT_TRUE(v);
+    // The next line is a statement of its own, not two more names in the list.
+    EXPECT_TRUE(v->layout.algorithm == "grid");
+    EXPECT_EQ(r.source_map.views.at("v").selectors.size(), 2U);
+    // The first name after include is a name, even one that is a keyword elsewhere.
+    const auto& w = r.source_map.views.at("w").selectors;
+    ASSERT_EQ(w.size(), 2U);
+    EXPECT_EQ(w[0].selector, "layout");
+    EXPECT_EQ(w[1].selector, "web");
 }
 
-TEST(Parse, AListWrittenOnTheNextLineSaysItEndsWithItsLine) {
-  const std::string model = "model {\n  a = process\n  b = process\n  c = process\n}\n";
-  EXPECT_TRUE((messages(parse(model + "view v {\n  include a\n  b c\n}\n")) ==
-               Ids{"Unexpected \"b\"; a list of names ends with its line: write them on the line of include"}))
-      << testing::PrintToString(messages(parse(model + "view v {\n  include a\n  b c\n}\n")));
-  auto bare = parse(model + "view v {\n  include\n  pinn a below b\n}\n");
-  ASSERT_FALSE(bare.diagnostics.empty());
-  EXPECT_EQ(bare.diagnostics[0].message,
-            "Expected *, an element, a kind or tag \"…\" on the line of include (a list of names ends with its line), "
-            "found \"pinn\"");
-  auto align = parse(model + "view v {\n  include *\n  align a\n  b\n}\n");
-  ASSERT_FALSE(align.diagnostics.empty());
-  EXPECT_EQ(align.diagnostics[0].message,
-            "Expected two elements or more on the line of align (a list of names ends with its line), found \"b\"");
-  // A list's first name is on its line too.
-  for (std::string_view list : {"align", "order"}) {
-    auto next = parse(model + "view v {\n  include *\n  " + std::string(list) + "\n  a b\n}\n");
-    ASSERT_FALSE(next.diagnostics.empty()) << list;
-    EXPECT_EQ(next.diagnostics[0].message, "Expected two elements or more on the line of " + std::string(list) +
-                                               " (a list of names ends with its line), found \"a\"");
-  }
-  auto around = parse(model + "view v {\n  include *\n  box \"B\" around\n  a b\n}\n");
-  ASSERT_FALSE(around.diagnostics.empty());
-  EXPECT_EQ(around.diagnostics[0].message,
-            "Expected the elements on the line of around (a list of names ends with its line), found \"a\"");
-  auto around_more = parse(model + "view v {\n  include *\n  box \"B\" around a\n  b\n}\n");
-  EXPECT_TRUE((messages(around_more) ==
-               Ids{"Unexpected \"b\"; a list of names ends with its line: write them on the line of around"}))
-      << testing::PrintToString(messages(around_more));
-  // A tag on the next line is a statement of its own too, not a kind and tag with the last name.
-  auto tag = parse(model + "view v {\n  include a\n  tag \"x\"\n}\n");
-  EXPECT_TRUE((messages(tag) ==
-               Ids{"Unexpected \"tag\"; a list of names ends with its line: write them on the line of include"}))
-      << testing::PrintToString(messages(tag));
-  auto star = parse(model + "view v {\n  exclude a\n  *\n}\n");
-  EXPECT_TRUE((messages(star) ==
-               Ids{"Unexpected \"*\"; a list of names ends with its line: write them on the line of exclude"}))
-      << testing::PrintToString(messages(star));
-  // A misspelled statement after a list is not more names.
-  auto typo = parse(model + "view v {\n  include *\n  pinn a below b\n}\n");
-  EXPECT_TRUE((messages(typo) ==
-               Ids{"Unexpected \"pinn\"; expected a view statement, such as include, layout, pin or route"}))
-      << testing::PrintToString(messages(typo));
+TEST(Parse, AListWrittenOnTheNextLineSaysItEndsWithItsLine)
+{
+    const std::string model = "model {\n  a = process\n  b = process\n  c = process\n}\n";
+    EXPECT_TRUE((messages(parse(model + "view v {\n  include a\n  b c\n}\n"))
+        == Ids { "Unexpected \"b\"; a list of names ends with its line: write them on the line of "
+                 "include" }))
+        << testing::PrintToString(messages(parse(model + "view v {\n  include a\n  b c\n}\n")));
+    auto bare = parse(model + "view v {\n  include\n  pinn a below b\n}\n");
+    ASSERT_FALSE(bare.diagnostics.empty());
+    EXPECT_EQ(bare.diagnostics[0].message,
+        "Expected *, an element, a kind or tag \"…\" on the line of include (a list of names ends "
+        "with its line), "
+        "found \"pinn\"");
+    auto align = parse(model + "view v {\n  include *\n  align a\n  b\n}\n");
+    ASSERT_FALSE(align.diagnostics.empty());
+    EXPECT_EQ(align.diagnostics[0].message,
+        "Expected two elements or more on the line of align (a list of names ends with its line), "
+        "found \"b\"");
+    // A list's first name is on its line too.
+    for (std::string_view list : { "align", "order" }) {
+        auto next = parse(model + "view v {\n  include *\n  " + std::string(list) + "\n  a b\n}\n");
+        ASSERT_FALSE(next.diagnostics.empty()) << list;
+        EXPECT_EQ(next.diagnostics[0].message,
+            "Expected two elements or more on the line of " + std::string(list)
+                + " (a list of names ends with its line), found \"a\"");
+    }
+    auto around = parse(model + "view v {\n  include *\n  box \"B\" around\n  a b\n}\n");
+    ASSERT_FALSE(around.diagnostics.empty());
+    EXPECT_EQ(around.diagnostics[0].message,
+        "Expected the elements on the line of around (a list of names ends with its line), found "
+        "\"a\"");
+    auto around_more = parse(model + "view v {\n  include *\n  box \"B\" around a\n  b\n}\n");
+    EXPECT_TRUE((messages(around_more)
+        == Ids { "Unexpected \"b\"; a list of names ends with its line: write them on the line of "
+                 "around" }))
+        << testing::PrintToString(messages(around_more));
+    // A tag on the next line is a statement of its own too, not a kind and tag with the last name.
+    auto tag = parse(model + "view v {\n  include a\n  tag \"x\"\n}\n");
+    EXPECT_TRUE((messages(tag)
+        == Ids { "Unexpected \"tag\"; a list of names ends with its line: write them on the line "
+                 "of include" }))
+        << testing::PrintToString(messages(tag));
+    auto star = parse(model + "view v {\n  exclude a\n  *\n}\n");
+    EXPECT_TRUE((messages(star)
+        == Ids { "Unexpected \"*\"; a list of names ends with its line: write them on the line of "
+                 "exclude" }))
+        << testing::PrintToString(messages(star));
+    // A misspelled statement after a list is not more names.
+    auto typo = parse(model + "view v {\n  include *\n  pinn a below b\n}\n");
+    EXPECT_TRUE((messages(typo)
+        == Ids { "Unexpected \"pinn\"; expected a view statement, such as include, layout, pin or "
+                 "route" }))
+        << testing::PrintToString(messages(typo));
 }
 
-TEST(Parse, ANoteNamedAfterAnElementWarnsHowToAttachIt) {
-  auto r = parse("model { customer = person }\nview v {\n  include *\n  note customer \"VIP\"\n}\n");
-  EXPECT_TRUE((messages(r) == Ids{"\"customer\" names this note and is also an element's id: to attach the note to "
-                                  "the element, write note \"VIP\" below customer"}));
-  ASSERT_EQ(r.diagnostics.size(), 1U);
-  EXPECT_EQ(r.diagnostics[0].severity, Severity::Warning);
-  // Anchored, the note is already attached: the name is the only thing to change.
-  auto anchored = parse("model { customer = person }\nview v {\n  include *\n  note customer \"VIP\" below customer\n}\n");
-  EXPECT_TRUE((messages(anchored) ==
-               Ids{"\"customer\" names this note and is also an element's id: give the note another name"}));
+TEST(Parse, ANoteNamedAfterAnElementWarnsHowToAttachIt)
+{
+    auto r
+        = parse("model { customer = person }\nview v {\n  include *\n  note customer \"VIP\"\n}\n");
+    EXPECT_TRUE((messages(r)
+        == Ids { "\"customer\" names this note and is also an element's id: to attach the note to "
+                 "the element, write note \"VIP\" below customer" }));
+    ASSERT_EQ(r.diagnostics.size(), 1U);
+    EXPECT_EQ(r.diagnostics[0].severity, Severity::Warning);
+    // Anchored, the note is already attached: the name is the only thing to change.
+    auto anchored = parse("model { customer = person }\nview v {\n  include *\n  note customer "
+                          "\"VIP\" below customer\n}\n");
+    EXPECT_TRUE((messages(anchored)
+        == Ids { "\"customer\" names this note and is also an element's id: give the note another "
+                 "name" }));
 }
 
-TEST(Parse, RoutesPrintByNameOrByEnds) {
-  const char* source = R"(model {
+TEST(Parse, RoutesPrintByNameOrByEnds)
+{
+    const char* source = R"(model {
   a = process
   b = process
   c = process
@@ -688,36 +813,43 @@ view v {
   route b -> c via 3, 4
 }
 )";
-  auto r = parse(source);
-  EXPECT_TRUE(summary(r).empty());
-  const View* v = r.model.views.find("v");
-  ASSERT_TRUE(v);
-  EXPECT_TRUE((v->hints == std::vector<LayoutHint>{RouteHint{"pay", {{1, 2}}, std::nullopt, std::nullopt},
-                                                   RouteHint{"b->c", {{3, 4}}, std::nullopt, std::nullopt}}));
-  std::string printed = print(r.model);
-  EXPECT_NE(printed.find("  route pay via 1, 2\n"), std::string::npos);
-  EXPECT_NE(printed.find("  route b -> c via 3, 4\n"), std::string::npos);
-  check_round_trip(r.model);
-  // A route on a line its ends do not single out (from JSON, say) names the line: print gives it
-  // a name, made from its ends when it has no label, and the derived ids after it read back.
-  Model unnamed = r.model;
-  View routed = *v;
-  routed.hints.emplace_back(RouteHint{"a->b#2", {{5, 6}}, std::nullopt, std::nullopt});
-  unnamed.views.set("v", std::move(routed));
-  printed = print(unnamed);
-  EXPECT_NE(printed.find("  a -> b\n  pay = a -> b\n  a_b = a -> b\n"), std::string::npos) << printed;
-  EXPECT_NE(printed.find("  route a_b via 5, 6\n"), std::string::npos) << printed;
-  auto back = parse(printed);
-  EXPECT_TRUE(summary(back).empty());
-  EXPECT_TRUE((back.model.relationships.keys() == Ids{"a->b", "pay", "a_b", "b->c"}));
-  // The quoted id is an error that shows the route to write.
-  auto quoted = parse("model {\n  a = process\n  b = process\n  a -> b\n  pay = a -> b\n  a -> b\n}\n"
-                      "view v { route \"a->b#2\" via 1, 2 }\n");
-  EXPECT_EQ(messages(quoted), (Ids{"A route names its line, not its id: name the line (name = a -> b) and write route name"}));
-  auto single = parse("model {\n  a = process\n  b = process\n  a -> b\n}\nview v { route \"a->b\" }\n");
-  EXPECT_EQ(messages(single), (Ids{"A route names its line, not its id: write route a -> b"}));
-  auto named = parse("model {\n  a = process\n  b = process\n  pay = a -> b\n}\nview v { route \"pay\" }\n");
-  EXPECT_TRUE((messages(named) == Ids{"A route names its line, not its id: write route pay"}));
+    auto r = parse(source);
+    EXPECT_TRUE(summary(r).empty());
+    const View* v = r.model.views.find("v");
+    ASSERT_TRUE(v);
+    EXPECT_TRUE((v->hints
+        == std::vector<LayoutHint> { RouteHint { "pay", { { 1, 2 } }, std::nullopt, std::nullopt },
+            RouteHint { "b->c", { { 3, 4 } }, std::nullopt, std::nullopt } }));
+    std::string printed = print(r.model);
+    EXPECT_NE(printed.find("  route pay via 1, 2\n"), std::string::npos);
+    EXPECT_NE(printed.find("  route b -> c via 3, 4\n"), std::string::npos);
+    check_round_trip(r.model);
+    // A route on a line its ends do not single out (from JSON, say) names the line: print gives it
+    // a name, made from its ends when it has no label, and the derived ids after it read back.
+    Model unnamed = r.model;
+    View routed = *v;
+    routed.hints.emplace_back(RouteHint { "a->b#2", { { 5, 6 } }, std::nullopt, std::nullopt });
+    unnamed.views.set("v", std::move(routed));
+    printed = print(unnamed);
+    EXPECT_NE(printed.find("  a -> b\n  pay = a -> b\n  a_b = a -> b\n"), std::string::npos)
+        << printed;
+    EXPECT_NE(printed.find("  route a_b via 5, 6\n"), std::string::npos) << printed;
+    auto back = parse(printed);
+    EXPECT_TRUE(summary(back).empty());
+    EXPECT_TRUE((back.model.relationships.keys() == Ids { "a->b", "pay", "a_b", "b->c" }));
+    // The quoted id is an error that shows the route to write.
+    auto quoted
+        = parse("model {\n  a = process\n  b = process\n  a -> b\n  pay = a -> b\n  a -> b\n}\n"
+                "view v { route \"a->b#2\" via 1, 2 }\n");
+    EXPECT_EQ(messages(quoted),
+        (Ids { "A route names its line, not its id: name the line (name = a -> b) and write route "
+               "name" }));
+    auto single
+        = parse("model {\n  a = process\n  b = process\n  a -> b\n}\nview v { route \"a->b\" }\n");
+    EXPECT_EQ(messages(single), (Ids { "A route names its line, not its id: write route a -> b" }));
+    auto named = parse(
+        "model {\n  a = process\n  b = process\n  pay = a -> b\n}\nview v { route \"pay\" }\n");
+    EXPECT_TRUE((messages(named) == Ids { "A route names its line, not its id: write route pay" }));
 }
 
-}  // namespace parse_test
+} // namespace parse_test

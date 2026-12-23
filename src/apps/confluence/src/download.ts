@@ -21,8 +21,9 @@ export function fileNameFor(view: string, extension: 'svg' | 'png'): string {
 /** The SVG as a standalone file: with the namespace and XML declaration a viewer expects. */
 export function standaloneSvg(svg: string): string {
   let out = svg.replace(/^<svg style="[^"]*"/, '<svg');
-  if (!/^<svg[^>]*\sxmlns=/.test(out))
+  if (!/^<svg[^>]*\sxmlns=/.test(out)) {
     out = out.replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
   return `<?xml version="1.0" encoding="UTF-8"?>\n${out}`;
 }
 
@@ -39,9 +40,13 @@ export async function downloadPng(svg: string, fileName: string, scale = 2): Pro
   canvas.width = Math.ceil(image.naturalWidth * scale);
   canvas.height = Math.ceil(image.naturalHeight * scale);
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('this browser cannot draw on a canvas');
+  if (!context) {
+    throw new Error('this browser cannot draw on a canvas');
+  }
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-  if (!blob) throw new Error('could not encode the PNG');
+  if (!blob) {
+    throw new Error('could not encode the PNG');
+  }
   save(blob, fileName);
 }

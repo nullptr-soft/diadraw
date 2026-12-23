@@ -23,8 +23,9 @@ namespace dd {
 /// `kind` is) gets it; others, and an element that keeps an imported look, are left as they are.
 void add_c4_type(Element& element, const KindArt* kind);
 
-/// What C4 adds over an element's drawing in box `b`: a `c4:node`'s `instances`, `x3`, in its bottom
-/// right corner. Empty for anything else.
-[[nodiscard]] std::string c4_extras(const Element& element, std::string_view notation, const Box& b, const Theme& t);
+/// What C4 adds over an element's drawing in box `b`: a `c4:node`'s `instances`, `x3`, in its
+/// bottom right corner. Empty for anything else.
+[[nodiscard]] std::string c4_extras(
+    const Element& element, std::string_view notation, const Box& b, const Theme& t);
 
-}  // namespace dd
+} // namespace dd

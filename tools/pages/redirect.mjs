@@ -45,12 +45,18 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
  */
 export function writeRedirect({ to: toAddress, fromBase: base, out }) {
   const to = new URL(toAddress);
-  if (!to.pathname.endsWith('/')) to.pathname += '/';
+  if (!to.pathname.endsWith('/')) {
+    to.pathname += '/';
+  }
   let fromBase = base;
-  if (!fromBase.startsWith('/')) fromBase = '/' + fromBase;
-  if (!fromBase.endsWith('/')) fromBase += '/';
+  if (!fromBase.startsWith('/')) {
+    fromBase = '/' + fromBase;
+  }
+  if (!fromBase.endsWith('/')) {
+    fromBase += '/';
+  }
 
-  const escape = (s) =>
+  const escapeHtml = (s) =>
     s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
   const page = `<!doctype html>
 <html lang="en">
@@ -58,8 +64,8 @@ export function writeRedirect({ to: toAddress, fromBase: base, out }) {
 <meta charset="utf-8">
 <title>DiaDraw has moved</title>
 <meta name="robots" content="noindex">
-<link rel="canonical" href="${escape(to.href)}">
-<meta http-equiv="refresh" content="0; url=${escape(to.href)}">
+<link rel="canonical" href="${escapeHtml(to.href)}">
+<meta http-equiv="refresh" content="0; url=${escapeHtml(to.href)}">
 <script>
   (function () {
     var to = ${JSON.stringify(to.href)};
@@ -71,7 +77,7 @@ export function writeRedirect({ to: toAddress, fromBase: base, out }) {
 </script>
 </head>
 <body>
-<p>DiaDraw lives at <a href="${escape(to.href)}">${escape(to.href)}</a>.</p>
+<p>DiaDraw lives at <a href="${escapeHtml(to.href)}">${escapeHtml(to.href)}</a>.</p>
 </body>
 </html>
 `;

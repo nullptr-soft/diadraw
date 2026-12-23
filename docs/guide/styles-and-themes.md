@@ -22,7 +22,7 @@ style relationship tag "legacy" { dashed true }
 style shop.db { shape cylinder fill "#f5a623" }
 ```
 
-The [DSL reference](../dsl.md#styles-and-themes) has every selector and key. This chapter is about
+The [DSL reference](../dsl/styles-and-themes.md) has every selector and key. This chapter is about
 changing them from the canvas: you can edit all of it without leaving the diagram, and every
 change still lands in your text.
 
@@ -70,7 +70,7 @@ an exported file. Every theme after `mono` keeps each label at a contrast of at 
 
 | Theme       | Background | Look                                                              |
 | ----------- | ---------- | ----------------------------------------------------------------- |
-| `default`   | light      | Indigo and blue, the theme every view uses until you pick another |
+| `default`   | light      | Slate grey and blue, the theme every view uses until you pick one |
 | `dark`      | dark       | The default colours on a dark slate page                          |
 | `mono`      | light      | Black on white with grey fills, for print                         |
 | `ocean`     | light      | Cyan and teal on a pale blue-white page                           |
@@ -151,7 +151,7 @@ When the view is drawn with a theme declared in the document, the panel shows it
 
 - **Extends**: the theme it starts from. Empty means `default`.
 - **Theme keys**: one `key=value` per line: `background`, `fontFamily`, `fontSize`, `boundary`
-  and the other keys the [DSL reference](../dsl.md#your-own-themes) lists.
+  and the other keys the [DSL reference](../dsl/styles-and-themes.md#your-own-themes) lists.
 - **Rules**: the theme's `style` rules, as a list like the style blocks above: a selector (`*`,
   a kind, a tag, `relationship`, a relationship kind) and its keys in the style editor. A theme's
   rule names kinds and tags, not an element or a line, and sets no shape. A person's `fontColor`

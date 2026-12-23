@@ -18,4 +18,4 @@ namespace dd::io {
 /// imported is reported.
 ImportResult import_cmmn(std::string_view xml, bool keep_geometry = true);
 
-}  // namespace dd::io
+} // namespace dd::io

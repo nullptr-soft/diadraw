@@ -1,6 +1,7 @@
 import type { Element, Model, PaletteItem, Relationship } from '@diadraw/wasm';
 import { describe, expect, it } from 'vitest';
 import {
+  CORNERS_KEY,
   LINE_STYLE_KEY,
   blockRows,
   blockText,
@@ -205,6 +206,26 @@ describe('style editor', () => {
     expect(fontStyleBits('')).toBe(0);
   });
 
+  it('picks the corners and the routing from pop-ups of their own, as the native apps do', () => {
+    const edge = styleKeys('relationships');
+    const corners = edge.find((k) => k.key === CORNERS_KEY)!;
+    expect(edge.some((k) => k.key === 'curved')).toBe(false);
+    expect(withStyleSetting('stroke=#c00', corners, 'curved')).toBe('stroke=#c00;curved=1');
+    expect(withStyleSetting('rounded=1', corners, 'curved')).toBe('curved=1');
+    expect(withStyleSetting('curved=1;rounded=1', corners, 'rounded')).toBe('rounded=1');
+    expect(withStyleSetting('stroke=#c00;curved=1', corners, '')).toBe('stroke=#c00');
+    expect(styleControlValue('stroke=#c00', corners)).toBeUndefined();
+    expect(styleControlValue('rounded=1', corners)).toBe('rounded');
+    expect(styleControlValue('rounded=1;curved=1', corners)).toBe('curved');
+    expect(otherStyle('curved=1;rounded=1;shadow=1', 'relationships')).toBe('shadow=1');
+    expect(edge.find((k) => k.key === 'edgeStyle')!.choices!.map((c) => c.value)).toEqual([
+      '',
+      'none',
+      'perpendicular',
+      'orthogonalEdgeStyle',
+    ]);
+  });
+
   it('picks the line style from one pop-up and lists the ends as the native apps do', () => {
     const edge = styleKeys('relationships');
     for (const target of ['elements', 'relationships'] as const) {
@@ -235,12 +256,7 @@ describe('style editor', () => {
     expect(styleControlValue('dashed=0;dashPattern=1 3', line)).toBeUndefined();
     expect(styleControlValue('dashed=1', line)).toBe('dashed');
     expect(styleControlValue('dashPattern=1 3;dashed=1', line)).toBe('1 3');
-    expect(
-      styleControlValue(
-        'stroke=#c00',
-        edge.find((k) => k.key === 'stroke')!,
-      ),
-    ).toBe('#c00');
+    expect(styleControlValue('stroke=#c00', edge.find((k) => k.key === 'stroke')!)).toBe('#c00');
     expect(otherStyle('dashed=1;dashPattern=1 3;shadow=1', 'elements')).toBe('shadow=1');
     const end = edge.find((k) => k.key === 'endArrow')!;
     expect(end.choices!.filter((c) => c.group === "Crow's foot").map((c) => c.value)).toEqual([
@@ -262,8 +278,12 @@ describe('style editor', () => {
           expect(k.choices!.length, k.key).toBeGreaterThanOrEqual(2);
           expect(k.choices![0]!.value, k.key).toBe('');
         }
-        if (k.control === 'number') expect(k.min!, k.key).toBeLessThan(k.max!);
-        if (k.control === 'flag') expect(['0', '1'], k.key).toContain(k.fallback);
+        if (k.control === 'number') {
+          expect(k.min!, k.key).toBeLessThan(k.max!);
+        }
+        if (k.control === 'flag') {
+          expect(['0', '1'], k.key).toContain(k.fallback);
+        }
       }
     }
   });

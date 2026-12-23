@@ -62,7 +62,9 @@ export async function main(argv: readonly string[], env = process.env): Promise<
   // Resolves `use` of libraries like the native CLI: diadraw-lock.json beside each file.
   dd.setFileSystem(nodeFileSystem(env));
   const rendered: Rendered[] = [];
-  for (const file of files) rendered.push(...(await renderFile(dd, file, values.view)));
+  for (const file of files) {
+    rendered.push(...(await renderFile(dd, file, values.view)));
+  }
   const unknown = (values.view ?? []).filter((v) => !rendered.some((r) => r.view === v));
   if (unknown.length) {
     console.error(
@@ -84,7 +86,9 @@ export async function main(argv: readonly string[], env = process.env): Promise<
   }
 
   if (dryRun) {
-    for (const r of rendered) console.log(`${r.fileName}  (${r.file}, view ${r.view})`);
+    for (const r of rendered) {
+      console.log(`${r.fileName}  (${r.file}, view ${r.view})`);
+    }
     return 0;
   }
   const confluence = new Confluence({ baseUrl: baseUrl!, email: email!, token: token! });
@@ -97,7 +101,9 @@ export async function main(argv: readonly string[], env = process.env): Promise<
       values.page!,
       rendered.map((r) => r.fileName),
     );
-    if (added.length) console.log(`added to the page: ${added.join(', ')}`);
+    if (added.length) {
+      console.log(`added to the page: ${added.join(', ')}`);
+    }
   }
   return 0;
 }

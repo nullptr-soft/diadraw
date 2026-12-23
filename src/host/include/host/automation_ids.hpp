@@ -49,6 +49,8 @@ inline constexpr std::string_view kGridSize = "grid-size";
 inline constexpr std::string_view kIndentSize = "indent-size";
 /// The Wrap Properties picker.
 inline constexpr std::string_view kWrapProperties = "wrap-properties";
+/// The Check Notation switch.
+inline constexpr std::string_view kCheckNotation = "check-notation";
 /// The Group Statements switch.
 inline constexpr std::string_view kGroupStatements = "group-statements";
 /// The picker of view commands: new, rename and remove view.

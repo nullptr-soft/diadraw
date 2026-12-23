@@ -30,17 +30,24 @@ const formatOf = (path) => Object.entries(FORMATS).find(([, re]) => re.test(path
 
 function* walk(dir) {
   for (const name of readdirSync(dir).sort()) {
-    if (name === '.git' || name === 'node_modules') continue;
+    if (name === '.git' || name === 'node_modules') {
+      continue;
+    }
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) yield* walk(path);
-    else yield path;
+    if (statSync(path).isDirectory()) {
+      yield* walk(path);
+    } else {
+      yield path;
+    }
   }
 }
 
 /** Local includes: a file, or every file under a directory, relative to the including file. */
 const resolver = (file) => (path, from) => {
   const target = resolve(dirname(from ?? file), path);
-  if (!existsSync(target)) return undefined;
+  if (!existsSync(target)) {
+    return undefined;
+  }
   const paths = statSync(target).isDirectory() ? [...walk(target)] : [target];
   return paths.map((p) => ({ path: p, text: readFileSync(p, 'utf8') }));
 };
@@ -55,12 +62,18 @@ let failed = 0;
 for (const dir of dirs.filter((d) => existsSync(d))) {
   for (const path of walk(dir)) {
     const format = formatOf(path);
-    if (!format) continue;
+    if (!format) {
+      continue;
+    }
     const bytes = readFileSync(path);
     const binary = /\.(png|svg)$/i.test(path);
     const text = bytes.toString('utf8');
-    if (format === 'plantuml' && !/@start\w+/.test(text)) continue;
-    if (format === 'structurizr' && path.endsWith('.json') && !text.includes('"model"')) continue;
+    if (format === 'plantuml' && !/@start\w+/.test(text)) {
+      continue;
+    }
+    if (format === 'structurizr' && path.endsWith('.json') && !text.includes('"model"')) {
+      continue;
+    }
     let report;
     try {
       report = dd.importDiagram(binary ? new Uint8Array(bytes) : text, path, {
@@ -77,18 +90,25 @@ for (const dir of dirs.filter((d) => existsSync(d))) {
       .map((k) => `${format} ${k.slice(5)}`);
     for (const type of types.length ? types : [format]) {
       const prefix = type.split(' ')[1];
-      const row = (rows[type] ??= { files: 0, clean: 0 });
+      rows[type] ??= { files: 0, clean: 0 };
+      const row = rows[type];
       row.files++;
       const mine = report.dropped.filter(
         (d) => !prefix || !d.construct?.includes(':') || d.construct.startsWith(`${prefix}:`),
       );
-      if (mine.length === 0) row.clean++;
+      if (mine.length === 0) {
+        row.clean++;
+      }
     }
-    for (const d of report.dropped) count(constructs, `${format} ${d.construct ?? d.message}`);
-    for (const [k, v] of Object.entries(report.unknownShapes ?? {}))
+    for (const d of report.dropped) {
+      count(constructs, `${format} ${d.construct ?? d.message}`);
+    }
+    for (const [k, v] of Object.entries(report.unknownShapes ?? {})) {
       count(shapes, `${format} ${k}`, v);
-    for (const [k, v] of Object.entries(report.unknownStyles ?? {}))
+    }
+    for (const [k, v] of Object.entries(report.unknownStyles ?? {})) {
       count(styles, `${format} ${k}`, v);
+    }
   }
 }
 

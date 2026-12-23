@@ -1,0 +1,24 @@
+ok   drag-onto shop pay
+ok   drag-onto need pay
+selected: pay
+ok   selection
+--- text
+use "uml@^1" as uml
+
+model {
+  shop = uml:component "Shop"
+  bank = uml:component "Bank"
+  pay = uml:interface "Pay"
+  bank -[uml:provides]-> pay
+  shop -[uml:requires]-> pay
+}
+
+view main {
+  include *
+  layout fixed
+  pin shop at 252, 182 size 120, 60
+  pin bank at 400, 0 size 120, 60
+  pin pay at 300, 200
+}
+--- status
+

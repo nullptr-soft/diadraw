@@ -13,6 +13,7 @@ import {
 
 /** Which way a relationship points; its kind (`async`, `uml:inherits`) is a field of its own. */
 export const ARROWS = ['->', '<->'] as const;
+
 export type Arrow = (typeof ARROWS)[number];
 
 /** The inspector's fields, as text. */
@@ -91,8 +92,12 @@ export const arrowOf = (relationship: Relationship): Arrow =>
 /** The arrow as the text writes it, the kind in it: `->`, `->>`, `-[uml:inherits]->`, `<->`, … */
 export function writtenArrow(relationship: Relationship): string {
   const { kind, bidirectional } = relationship;
-  if (!kind) return bidirectional ? '<->' : '->';
-  if (kind === 'async' && !bidirectional) return '->>';
+  if (!kind) {
+    return bidirectional ? '<->' : '->';
+  }
+  if (kind === 'async' && !bidirectional) {
+    return '->>';
+  }
   return `${bidirectional ? '<-[' : '-['}${kind}]->`;
 }
 
@@ -147,7 +152,9 @@ export function applyRelationshipFields(
   for (const line of fields.props.split('\n')) {
     const eq = line.indexOf('=');
     const key = (eq < 0 ? line : line.slice(0, eq)).trim();
-    if (key) properties[key] = eq < 0 ? '' : line.slice(eq + 1).trim();
+    if (key) {
+      properties[key] = eq < 0 ? '' : line.slice(eq + 1).trim();
+    }
   }
   const out: { -readonly [K in keyof Relationship]: Relationship[K] } = {
     ...relationship,
@@ -157,7 +164,9 @@ export function applyRelationshipFields(
   applyClassifiers(out, relationship.classifiers, fields.classifiers);
   applyGroups(out, relationship.in, fields.in);
   applyFacts(out, relationship.facts, fields.facts);
-  if (ARROWS.includes(fields.arrow)) out.bidirectional = fields.arrow === '<->';
+  if (ARROWS.includes(fields.arrow)) {
+    out.bidirectional = fields.arrow === '<->';
+  }
   for (const side of ['source', 'target'] as const) {
     const was = relationship[`${side}End`];
     const end: { -readonly [K in keyof RelationshipEnd]: RelationshipEnd[K] } = { ...was };
@@ -165,27 +174,39 @@ export function applyRelationshipFields(
     // it does not offer leaves its fact as it was.
     for (const fact of ['role', 'multiplicity'] as const) {
       const field = fields[`${side}${fact === 'role' ? 'Role' : 'Multiplicity'}`];
-      if (field === (end[fact] ?? '')) continue;
+      if (field === (end[fact] ?? '')) {
+        continue;
+      }
       const value = optional(field);
-      if (value === undefined) delete end[fact];
-      else end[fact] = value;
+      if (value === undefined) {
+        delete end[fact];
+      } else {
+        end[fact] = value;
+      }
     }
     const navigable = fields[`${side}Navigable`].trim();
     if (navigable !== navigableText(was)) {
-      if (navigable === '') delete end.navigable;
-      else if (navigable === 'navigable' || navigable === 'not navigable')
+      if (navigable === '') {
+        delete end.navigable;
+      } else if (navigable === 'navigable' || navigable === 'not navigable') {
         end.navigable = navigable === 'navigable';
+      }
     }
     const aggregation = fields[`${side}Aggregation`].trim();
     if (aggregation !== (was?.aggregation ?? '')) {
-      if (aggregation === '') delete end.aggregation;
-      else if (aggregation === 'shared' || aggregation === 'composite')
+      if (aggregation === '') {
+        delete end.aggregation;
+      } else if (aggregation === 'shared' || aggregation === 'composite') {
         end.aggregation = aggregation;
+      }
     }
     const owned = fields[`${side}Owned`].trim();
     if (owned !== (was?.owned ? 'owned' : '')) {
-      if (owned === '') delete end.owned;
-      else if (owned === 'owned') end.owned = true;
+      if (owned === '') {
+        delete end.owned;
+      } else if (owned === 'owned') {
+        end.owned = true;
+      }
     }
     const qualifiers = fields[`${side}Qualifiers`];
     if (qualifiers !== qualifiersText(was)) {
@@ -193,20 +214,32 @@ export function applyRelationshipFields(
         .split('\n')
         .map((q) => q.trim())
         .filter((q) => q);
-      if (list.length > 0) end.qualifiers = list;
-      else delete end.qualifiers;
+      if (list.length > 0) {
+        end.qualifiers = list;
+      } else {
+        delete end.qualifiers;
+      }
     }
-    if (Object.keys(end).length > 0) out[`${side}End`] = end;
-    else delete out[`${side}End`];
+    if (Object.keys(end).length > 0) {
+      out[`${side}End`] = end;
+    } else {
+      delete out[`${side}End`];
+    }
   }
   for (const key of ['label', 'kind'] as const) {
     const value = optional(fields[key]);
-    if (value === undefined) delete out[key];
-    else out[key] = value;
+    if (value === undefined) {
+      delete out[key];
+    } else {
+      out[key] = value;
+    }
   }
   // `style ""` still marks a line as styled; an empty field keeps that as it was.
   const style = fields.style.trim();
-  if (style) out.style = parseStyleText(style);
-  else if (relationship.style && Object.keys(relationship.style).length > 0) delete out.style;
+  if (style) {
+    out.style = parseStyleText(style);
+  } else if (relationship.style && Object.keys(relationship.style).length > 0) {
+    delete out.style;
+  }
   return { relationship: out, name: optional(fields.name) };
 }

@@ -16,11 +16,14 @@ namespace dd::gtk {
 /// at all, so the end-to-end runs use an image with GTK 4.22 (src/apps/e2e/gtk/Dockerfile).
 /// GtkBuilder is the only caller of gtk_buildable_set_buildable_id, so this calls the widget's
 /// own set_id, which the public GtkBuildableIface declares for that purpose.
-inline void set_automation_id(Gtk::Widget& widget, std::string_view id) {
-  const std::string text(id);
-  widget.set_name(text);
-  auto* buildable = GTK_BUILDABLE(widget.gobj());
-  if (const auto* iface = GTK_BUILDABLE_GET_IFACE(buildable); iface->set_id) iface->set_id(buildable, text.c_str());
+inline void set_automation_id(Gtk::Widget& widget, std::string_view id)
+{
+    const std::string text(id);
+    widget.set_name(text);
+    auto* buildable = GTK_BUILDABLE(widget.gobj());
+    if (const auto* iface = GTK_BUILDABLE_GET_IFACE(buildable); iface->set_id) {
+        iface->set_id(buildable, text.c_str());
+    }
 }
 
-}  // namespace dd::gtk
+} // namespace dd::gtk

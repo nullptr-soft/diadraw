@@ -2,7 +2,7 @@
 
 This guide is for people drawing diagrams with DiaDraw, whether in the text editor, on the canvas
 or both. It explains what the features are for and when to use them. The exact syntax lives in
-the [DSL reference](../dsl.md); the guide links to it rather than repeating it.
+the [DSL reference](../dsl/README.md); the guide links to it rather than repeating it.
 
 ## Chapters
 
@@ -38,8 +38,13 @@ the [DSL reference](../dsl.md); the guide links to it rather than repeating it.
   in any view, and the `size` and `rotate` lines that keeps.
 - [The grid](grid.md): showing a grid on the canvas, and how moves, resizes and bends line up
   with it while it shows.
+- [Alignment guides](alignment-guides.md): how a dragged box snaps into line with the boxes
+  around it, the lines that show it, and how to turn them off.
 - [Formatting the text](formatting.md): Format Document in every app, what it changes and what
   it leaves alone, and its settings: indent size, Wrap Properties and Group Statements.
+- [Checking a view's notation](notation-check.md): Check Notation in every app, in VS Code and
+  on the command line, which warns about elements, lines and shapes that are not of the notation
+  their view is drawn in.
 - [Clearing the canvas](clear-canvas.md): starting the open diagram again from nothing, and how
   Undo brings it back.
 - [Hiding the text and the properties](panels.md): giving the canvas the whole window by

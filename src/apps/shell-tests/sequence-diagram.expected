@@ -1,0 +1,30 @@
+views: main*
+ok   views
+ok   new-sequence-diagram checkout
+views: checkout* main
+ok   views
+ok   undo
+views: main*
+ok   views
+ok   new-sequence-diagram checkout
+views: checkout* main
+ok   views
+ok   new-sequence-diagram user
+--- text
+// a comment that must survive
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  db = database "Orders"
+  user -> shop "browses"
+  checkout = scenario {
+    user -> shop "message"
+  }
+}
+
+view main {
+  include *
+  layout layered direction down
+}
+--- status
+"user" is taken: pick another name

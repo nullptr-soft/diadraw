@@ -37,7 +37,9 @@ const { values } = parseArgs({
 });
 
 const url = new URL(values.url ?? 'http://localhost:4321/');
-if (!url.pathname.endsWith('/')) url.pathname += '/';
+if (!url.pathname.endsWith('/')) {
+  url.pathname += '/';
+}
 const base = url.pathname;
 const out = values.out
   ? resolve(values.out)
@@ -62,7 +64,9 @@ run('npx', ['turbo', 'run', 'build', '--filter=@diadraw/web...', '--filter=@diad
 
 // 2 and 3. The website, with the tutorial rendered by the core just built.
 const site = join(root, 'site');
-if (!existsSync(join(site, 'node_modules'))) run('npm', ['ci'], { cwd: site });
+if (!existsSync(join(site, 'node_modules'))) {
+  run('npm', ['ci'], { cwd: site });
+}
 run('npm', ['run', 'render-tutorial'], { cwd: site });
 run('npm', ['run', 'build'], { cwd: site, env: { SITE_URL: url.origin, SITE_BASE: base } });
 
@@ -70,12 +74,14 @@ run('npm', ['run', 'build'], { cwd: site, env: { SITE_URL: url.origin, SITE_BASE
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 cpSync(join(site, 'dist'), out, { recursive: true });
-if (existsSync(join(out, 'app')))
+if (existsSync(join(out, 'app'))) {
   throw new Error('site/dist has an app/ folder; it would hide the web app');
+}
 cpSync(join(root, 'src/apps/web/dist'), join(out, 'app'), { recursive: true });
 // diadraw.js and its core, for pages anywhere that draw DiaDraw code blocks in the browser.
-if (existsSync(join(out, 'embed')))
+if (existsSync(join(out, 'embed'))) {
   throw new Error('site/dist has an embed/ folder; it would hide diadraw.js');
+}
 cpSync(join(root, 'src/markdown/dist/embed'), join(out, 'embed'), { recursive: true });
 
 checkLinks(out, base);
@@ -91,8 +97,11 @@ function checkLinks(dir, basePath) {
   const walk = (d) => {
     for (const name of readdirSync(d)) {
       const path = join(d, name);
-      if (statSync(path).isDirectory()) walk(path);
-      else if (name.endsWith('.html')) files.push(path);
+      if (statSync(path).isDirectory()) {
+        walk(path);
+      } else if (name.endsWith('.html')) {
+        files.push(path);
+      }
     }
   };
   walk(dir);
@@ -104,15 +113,21 @@ function checkLinks(dir, basePath) {
       'http://pages.invalid',
     );
     for (const [, link] of html.matchAll(/\s(?:href|src)="([^"]*)"/g)) {
-      if (/^(?:[a-z]+:|\/\/|#)/i.test(link) || link === '') continue;
+      if (/^(?:[a-z]+:|\/\/|#)/i.test(link) || link === '') {
+        continue;
+      }
       const target = new URL(link.replaceAll('&amp;', '&'), page);
       if (!target.pathname.startsWith(basePath)) {
         broken.push(`${page.pathname}: ${link} (outside ${basePath})`);
         continue;
       }
       let path = join(dir, decodeURIComponent(target.pathname.slice(basePath.length)));
-      if (target.pathname.endsWith('/')) path = join(path, 'index.html');
-      if (!existsSync(path)) broken.push(`${page.pathname}: ${link}`);
+      if (target.pathname.endsWith('/')) {
+        path = join(path, 'index.html');
+      }
+      if (!existsSync(path)) {
+        broken.push(`${page.pathname}: ${link}`);
+      }
     }
   }
   if (broken.length) {

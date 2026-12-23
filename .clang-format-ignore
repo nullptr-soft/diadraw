@@ -1,0 +1,5 @@
+# Files clang-format leaves alone (clang-format 18 and later read this file).
+# Generated, and compared byte for byte by `node tools/gen/automation_ids.mjs --check`:
+src/host/include/host/automation_ids.hpp
+# Vendored code keeps its upstream layout:
+third_party/**

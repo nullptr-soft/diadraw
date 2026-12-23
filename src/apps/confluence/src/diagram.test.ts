@@ -57,7 +57,9 @@ describe('draw', () => {
   it('prefixes ids so several diagrams in one frame keep their markers apart', () => {
     const drawing = draw(dd, { source: shop }, 'p1-');
     expect(drawing.result.ok).toBe(true);
-    if (!drawing.result.ok) return;
+    if (!drawing.result.ok) {
+      return;
+    }
     const ids = [...drawing.result.svg.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
     expect(ids.length).toBeGreaterThan(0);
     expect(ids.every((id) => id!.startsWith('p1-'))).toBe(true);
@@ -134,7 +136,9 @@ describe('importText', () => {
       importFileName('plantuml'),
     );
     expect(plantuml.ok).toBe(true);
-    if (plantuml.ok) expect(draw(dd, { source: plantuml.source }, 'dd-').result.ok).toBe(true);
+    if (plantuml.ok) {
+      expect(draw(dd, { source: plantuml.source }, 'dd-').result.ok).toBe(true);
+    }
   });
 });
 

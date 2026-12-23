@@ -22,18 +22,28 @@ const git = (...args) =>
 
 const parse = (version) => {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  return match && match.slice(1).map(Number);
+  return match?.slice(1).map(Number);
 };
 
 /** The version after `current` for a bump of `part` (patch, minor or major) or an explicit X.Y.Z. */
 export function nextVersion(current, part) {
   const [major, minor, patch] = parse(current) ?? [];
-  if (major === undefined) throw new Error(`VERSION holds "${current}", not MAJOR.MINOR.PATCH`);
-  if (part === 'major') return `${major + 1}.0.0`;
-  if (part === 'minor') return `${major}.${minor + 1}.0`;
-  if (part === 'patch') return `${major}.${minor}.${patch + 1}`;
+  if (major === undefined) {
+    throw new Error(`VERSION holds "${current}", not MAJOR.MINOR.PATCH`);
+  }
+  if (part === 'major') {
+    return `${major + 1}.0.0`;
+  }
+  if (part === 'minor') {
+    return `${major}.${minor + 1}.0`;
+  }
+  if (part === 'patch') {
+    return `${major}.${minor}.${patch + 1}`;
+  }
   const wanted = parse(part ?? '');
-  if (!wanted) throw new Error(`expected patch, minor, major or X.Y.Z, not "${part ?? ''}"`);
+  if (!wanted) {
+    throw new Error(`expected patch, minor, major or X.Y.Z, not "${part ?? ''}"`);
+  }
   const order = (a, b) => a.findIndex((n, i) => n !== b[i]);
   const at = order(wanted, [major, minor, patch]);
   if (at < 0 || wanted[at] < [major, minor, patch][at]) {
@@ -44,7 +54,9 @@ export function nextVersion(current, part) {
 
 /** Adds `<release version=… date=…/>` as the newest release, unless that version is listed. */
 export function addRelease(metainfo, version, date) {
-  if (metainfo.includes(`<release version="${version}"`)) return metainfo;
+  if (metainfo.includes(`<release version="${version}"`)) {
+    return metainfo;
+  }
   return metainfo.replace(
     /^( *)<release /m,
     (line, indent) => `${indent}<release version="${version}" date="${date}"/>\n${line}`,
@@ -58,7 +70,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [part, ...extra] = args.filter((arg) => arg !== '--no-commit');
   const files = [...new Set(['VERSION', metainfoPath, ...versionFiles])];
   try {
-    if (extra.length) throw new Error(`unexpected arguments: ${extra.join(' ')}`);
+    if (extra.length) {
+      throw new Error(`unexpected arguments: ${extra.join(' ')}`);
+    }
     const current = read('VERSION').trim();
     const next = nextVersion(current, part);
     if (commit) {

@@ -3,7 +3,7 @@
 A relationship's arrow (`->`, `->>`, `<->`) gives the usual look: a solid or dashed line with a
 filled arrowhead. When a diagram follows a notation, such as UML, an entity-relationship model
 or a data flow, the ends and the line itself carry meaning. A relationship kind brings its
-notation (`book -[uml:inherits]-> item`, see [Relationship kinds](../dsl.md#relationship-kinds));
+notation (`book -[uml:inherits]-> item`, see [Relationship kinds](../dsl/styles-and-themes.md#relationship-kinds));
 for anything else, give the relationship a style to pick them, on one line or for every line of a
 kind or with a tag.
 
@@ -19,11 +19,14 @@ Select a line. The **Style** section of the properties panel has a control for e
 - **Line style** picks how the line is drawn: solid, dashed, dotted, short or long dashes, dash
   and dot, or dash and two dots. On macOS and Linux each entry shows a small picture of the line.
 - **Double line** draws two thin lines instead of one; **Line width** makes the line thicker.
-- **Routing** draws the line at right angles, **Curved** bends it smoothly through its bend
-  points and **Rounded corners** rounds off its corners.
+- **Routing** picks how the line runs: as the layout routes it (Default), in one straight line
+  (Straight), straight with a short stub square out of each end's side (Straight+), or at right
+  angles. **Corners** draws its corners sharp, rounded off, or curved smoothly through its bend
+  points, whatever the routing.
 
-Each control writes one key into the style block that names the line (`style places { … }`) and
-leaves the rest of your text as it was. Setting a control back to its default removes its key
+Each control writes its key into the style block that names the line (`style places { … }`) and
+leaves the rest of your text as it was. Line style writes `dashed` and `dashPattern`, and
+Corners writes `rounded` or `curved`. Setting a control back to its default removes its key
 again. A line needs a name for that: a line without one is named when you first style it, from its label
 or else its ends (`a_b`), and its `route` follows the new name. To choose the name yourself, type
 it in the Name field first.
@@ -88,17 +91,30 @@ Without `startArrow`, a line has no start end unless it is written with `<->`. W
 | `double=1`                      | two lines with the background between them                                 |
 | `strokeWidth=…`                 | the width, 1.25 by default                                                 |
 | `stroke=#…`                     | the colour                                                                 |
+| `edgeStyle=none`                | a straight line, through its bend points                                   |
+| `edgeStyle=perpendicular`       | straight, between 16-pixel stubs square to each end's side                 |
 | `edgeStyle=orthogonalEdgeStyle` | right-angle routing                                                        |
 | `curved=1`                      | smooth curves through the bend points                                      |
 | `rounded=1`                     | rounded corners                                                            |
 
 A `dashPattern` only shows on a dashed line; the app's Line style control sets both.
 
+A `perpendicular` line leaves each end from the middle of the side that a line from the box's
+centre towards the other end crosses, runs 16 pixels straight out of it, and joins the two stubs
+with one straight segment, through any bend points. A fixed end (`route … from … to …`) leaves
+square to its nearest side, and a line to a port leaves square to the port's side. In a view
+laid out automatically, a straight or `perpendicular` line is drawn from where its ends were
+placed and does not go round other boxes. A line to itself or to a table row keeps its own
+route. Where a stub at a port would cut through the port's owner, the line keeps its stubs and
+goes round the owner between them, unless you gave it bend points. draw.io has no such style:
+the export writes the stubs' ends as waypoints, so draw.io draws the line the same, and the import
+takes them off again.
+
 ## Things to know
 
 - A straight line has no corners, so `curved` and `rounded` change nothing on it. They show
-  once the line bends: in a layout that routes it around boxes, at right angles, or along the
-  bend points of a `route`.
+  once the line bends: in a layout that routes it around boxes, at right angles, along the
+  bend points of a `route`, or at the two stubs of a `perpendicular` line.
 - The gap in a double line is painted in the page's background colour, so where a double line
   crosses a filled group or container the gap shows the page colour.
 - On export to draw.io, the ends, `dashPattern`, `curved` and `rounded` go with the line;

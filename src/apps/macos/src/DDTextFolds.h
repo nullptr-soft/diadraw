@@ -12,8 +12,8 @@
 
 /// A line with a fold marker (0-based) and whether its block is folded, for the gesture tests.
 struct DDFoldMarker {
-  NSInteger line = 0;
-  bool folded = false;
+    NSInteger line = 0;
+    bool folded = false;
 };
 
 @interface DDTextFolds : NSRulerView <NSLayoutManagerDelegate>

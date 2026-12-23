@@ -122,17 +122,24 @@ class Helper {
     this.#lines = createInterface({ input: this.#process.stdout });
     this.#lines.on('line', (line) => this.#waiting.shift()?.(line));
     this.#process.on('exit', () => {
-      for (const resolve of this.#waiting.splice(0)) resolve('');
+      for (const resolve of this.#waiting.splice(0)) {
+        resolve('');
+      }
     });
   }
 
   ask<T = unknown>(op: string, args: object = {}): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.#waiting.push((line) => {
-        if (!line) return reject(new Error(`the helper stopped: ${this.#stderr}`));
+        if (!line) {
+          return reject(new Error(`the helper stopped: ${this.#stderr}`));
+        }
         const answer = JSON.parse(line) as { ok: boolean; value?: T; error?: string };
-        if (answer.ok) resolve(answer.value as T);
-        else reject(new Error(`${op}: ${answer.error}`));
+        if (answer.ok) {
+          resolve(answer.value as T);
+        } else {
+          reject(new Error(`${op}: ${answer.error}`));
+        }
       });
       this.#process.stdin.write(JSON.stringify({ op, ...args }) + '\n');
     });
@@ -182,7 +189,9 @@ class GtkSession implements Session {
     for (let i = 0; i < 40; i++) {
       await sleep(i === 0 ? 120 : 80);
       const now = JSON.stringify(await this.#helper.ask('state'));
-      if (now === last) return;
+      if (now === last) {
+        return;
+      }
       last = now;
     }
   }
@@ -199,34 +208,52 @@ class GtkSession implements Session {
     switch (commandOf(step)) {
       case 'select':
       case 'add-select': {
-        if (w.length < 2) return false;
+        if (w.length < 2) {
+          return false;
+        }
         const item = await this.#shown(`item.${w[1]}`);
-        if (!item) return false;
+        if (!item) {
+          return false;
+        }
         // Ctrl-click adds to the selection or takes out.
-        if (commandOf(step) === 'add-select')
+        if (commandOf(step) === 'add-select') {
           await this.#withKeys(['ctrl'], () => this.#click(middle(item)));
-        else await this.#click(middle(item));
+        } else {
+          await this.#click(middle(item));
+        }
         return true;
       }
       case 'resize': {
-        if (w.length < 4 || !(await this.#selectItem(w[1]!))) return false;
+        if (w.length < 4 || !(await this.#selectItem(w[1]!))) {
+          return false;
+        }
         const corner = await this.#shown('corner.2');
-        if (!corner) return false;
+        if (!corner) {
+          return false;
+        }
         const from = middle(corner);
         await this.#drag(from, { x: from.x + number(2), y: from.y + number(3) });
         return true;
       }
       case 'fit': {
-        if (w.length < 2 || !(await this.#selectItem(w[1]!))) return false;
+        if (w.length < 2 || !(await this.#selectItem(w[1]!))) {
+          return false;
+        }
         const corner = await this.#shown('corner.0');
-        if (!corner) return false;
+        if (!corner) {
+          return false;
+        }
         await this.#helper.ask('double', middle(corner));
         return true;
       }
       case 'drag': {
-        if (w.length < 4) return false;
+        if (w.length < 4) {
+          return false;
+        }
         const item = await this.#shown(`item.${w[1]}`);
-        if (!item) return false;
+        if (!item) {
+          return false;
+        }
         const from = middle(item);
         // A fifth word (`option`) holds Alt, which places the element by its neighbours.
         await this.#withKeys(w.length > 4 ? ['alt'] : [], () =>
@@ -235,34 +262,51 @@ class GtkSession implements Session {
         return true;
       }
       case 'connect': {
-        if (w.length < 3 || !(await this.#selectItem(w[1]!))) return false;
+        if (w.length < 3 || !(await this.#selectItem(w[1]!))) {
+          return false;
+        }
         const handle = await this.#shown('connect-handle');
         const to = await this.#shown(`item.${w[2]}`);
-        if (!handle || !to) return false;
+        if (!handle || !to) {
+          return false;
+        }
         await this.#drag(middle(handle), middle(to));
         return true;
       }
       case 'reconnect': {
-        if (w.length < 4 || (w[2] !== 'source' && w[2] !== 'target')) return false;
-        if (!(await this.#selectItem(w[1]!))) return false;
+        if (w.length < 4 || (w[2] !== 'source' && w[2] !== 'target')) {
+          return false;
+        }
+        if (!(await this.#selectItem(w[1]!))) {
+          return false;
+        }
         const end = await this.#shown(`${w[2]}-end`);
         const to = await this.#shown(`item.${w[3]}`);
-        if (!end || !to) return false;
+        if (!end || !to) {
+          return false;
+        }
         await this.#drag(middle(end), middle(to));
         return true;
       }
       case 'rename':
       case 'relabel': {
-        if (w.length < 2) return false;
+        if (w.length < 2) {
+          return false;
+        }
         const item = await this.#shown(`item.${w[1]}`);
-        if (!item) return false;
+        if (!item) {
+          return false;
+        }
         await this.#helper.ask('double', middle(item));
         await this.settle();
         // The inline editor opens with its text selected: typing replaces it.
         await this.#helper.ask('key', { combo: 'ctrl+a' });
         const text = restOf(step, 2);
-        if (text) await this.#helper.ask('type', { text });
-        else await this.#helper.ask('key', { combo: 'Delete' });
+        if (text) {
+          await this.#helper.ask('type', { text });
+        } else {
+          await this.#helper.ask('key', { combo: 'Delete' });
+        }
         // A name may span lines, so Enter starts a new one and Ctrl+Enter commits it; a line's
         // label is one line, committed by Enter.
         await this.#helper.ask('key', {
@@ -271,23 +315,33 @@ class GtkSession implements Session {
         return true;
       }
       case 'band': {
-        if (w.length < 5) return false;
+        if (w.length < 5) {
+          return false;
+        }
         const a = await this.#toScreen(number(1), number(2));
         const b = await this.#toScreen(number(3), number(4));
-        if (!a || !b) return false;
+        if (!a || !b) {
+          return false;
+        }
         await this.#withKeys(w.length > 5 ? ['shift'] : [], () => this.#drag(a, b));
         return true;
       }
       case 'select-all':
-        if (!(await this.#focusCanvas())) return false;
+        if (!(await this.#focusCanvas())) {
+          return false;
+        }
         await this.#helper.ask('key', { combo: 'ctrl+a' });
         return true;
       case 'delete-selection':
-        if (!(await this.#focusCanvas())) return false;
+        if (!(await this.#focusCanvas())) {
+          return false;
+        }
         await this.#helper.ask('key', { combo: 'Delete' });
         return true;
       case 'delete':
-        if (w.length < 2 || !(await this.#selectItem(w[1]!))) return false;
+        if (w.length < 2 || !(await this.#selectItem(w[1]!))) {
+          return false;
+        }
         await this.#helper.ask('key', { combo: 'Delete' });
         return true;
       case 'selection': {
@@ -308,10 +362,14 @@ class GtkSession implements Session {
         await this.#helper.ask('key', { combo: 'ctrl+shift+z' });
         return true;
       case 'type': {
-        if (w.length < 2) return false;
+        if (w.length < 2) {
+          return false;
+        }
         // Types a line at the end of the text.
         const pane = await this.#find('text-pane');
-        if (!pane) return false;
+        if (!pane) {
+          return false;
+        }
         await this.#click(middle(pane));
         await this.#helper.ask('key', { combo: 'ctrl+End' });
         await this.#helper.ask('type', { text: fieldValue(step, 1) });
@@ -337,7 +395,9 @@ class GtkSession implements Session {
     for (let turn = 0; turn < 40; turn++) {
       const found = await this.#find(id);
       const canvas = await this.#find('canvas');
-      if (!found || !canvas) return found;
+      if (!found || !canvas) {
+        return found;
+      }
       const at = middle(found);
       const margin = 8;
       const button =
@@ -350,7 +410,9 @@ class GtkSession implements Session {
               : at.x > canvas.x + canvas.width - margin
                 ? 7
                 : 0;
-      if (!button) return found;
+      if (!button) {
+        return found;
+      }
       await this.#helper.ask('wheel', { ...middle(canvas), button, count: 3 });
       await this.settle();
     }
@@ -369,7 +431,9 @@ class GtkSession implements Session {
    */
   async #toScreen(x: number, y: number): Promise<Point | undefined> {
     const canvas = await this.#find('canvas');
-    if (!canvas) return undefined;
+    if (!canvas) {
+      return undefined;
+    }
     const drawing = await this.#drawing();
     const inset = 2;
     const left = Math.max(drawing?.x ?? canvas.x, canvas.x) + inset;
@@ -410,18 +474,24 @@ class GtkSession implements Session {
   }
 
   async #withKeys(keys: string[], act: () => Promise<void>): Promise<void> {
-    for (const key of keys) await this.#helper.ask('hold', { key });
+    for (const key of keys) {
+      await this.#helper.ask('hold', { key });
+    }
     try {
       await act();
     } finally {
-      for (const key of keys.reverse()) await this.#helper.ask('let-go', { key });
+      for (const key of keys.reverse()) {
+        await this.#helper.ask('let-go', { key });
+      }
     }
   }
 
   /** Clicks an element or a line, so it alone is selected; false when it is not drawn. */
   async #selectItem(id: string): Promise<boolean> {
     const item = await this.#shown(`item.${id}`);
-    if (!item) return false;
+    if (!item) {
+      return false;
+    }
     await this.#click(middle(item));
     await this.settle();
     return true;
@@ -435,10 +505,16 @@ class GtkSession implements Session {
    */
   async #focusCanvas(): Promise<boolean> {
     const drawing = await this.#drawing();
-    if (!drawing) return false;
-    if (drawing.focused) return true;
+    if (!drawing) {
+      return false;
+    }
+    if (drawing.focused) {
+      return true;
+    }
     const items = await this.#items();
-    if (items.some((i) => i.selected)) return false;
+    if (items.some((i) => i.selected)) {
+      return false;
+    }
     const inset = 3;
     const corners: Point[] = [
       { x: drawing.x + inset, y: drawing.y + inset },
@@ -452,7 +528,9 @@ class GtkSession implements Session {
           (i) => p.x >= i.x && p.x <= i.x + i.width && p.y >= i.y && p.y <= i.y + i.height,
         ),
     );
-    if (!free) return false;
+    if (!free) {
+      return false;
+    }
     await this.#click(free);
     await this.settle();
     return true;
@@ -463,18 +541,24 @@ class GtkSession implements Session {
     let search = await this.#find('add-search');
     if (!search?.showing) {
       const add = await this.#find('add');
-      if (!add) return false;
+      if (!add) {
+        return false;
+      }
       await this.#click(middle(add));
       search = await this.#appears('add-search');
     }
-    if (!search) return false;
+    if (!search) {
+      return false;
+    }
     await this.#click(middle(search));
     await this.#helper.ask('key', { combo: 'ctrl+a' });
     await this.#helper.ask('type', { text: kind });
     // GTK's search entry reports the text 150 ms after the typing stops, and the panel filters then.
     await sleep(400);
     const entry = await this.#appears(`add.${kind}`);
-    if (!entry) return false;
+    if (!entry) {
+      return false;
+    }
     await this.#click(middle(entry));
     return true;
   }
@@ -483,7 +567,9 @@ class GtkSession implements Session {
   async #appears(id: string): Promise<Found | null> {
     for (let i = 0; i < 50; i++) {
       const found = await this.#find(id);
-      if (found?.showing && found.width > 0 && found.height > 0) return found;
+      if (found?.showing && found.width > 0 && found.height > 0) {
+        return found;
+      }
       await sleep(100);
     }
     return null;

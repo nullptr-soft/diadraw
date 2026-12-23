@@ -1,0 +1,33 @@
+# Diagramy swobodne
+
+Diagramy rysowane ręcznie (lub importowane z draw.io) zachowują swoją geometrię w tekście:
+
+```
+style a { fill "#dae8fc" stroke "#6c8ebf" rounded true }
+style b { shape rhombus }
+style check { endArrow open dashed true edgeStyle orthogonalEdgeStyle }
+
+model {
+  a = process "Billing" prop "owner" "Ann"
+  b = decision "Paid?"
+  check = a -> b "check"
+}
+
+view page1 {
+  include *
+  layout fixed
+  pin a at 40, 40 size 120, 60
+  pin b at 240, 30 size 100, 80
+  route check via 200, 70 200, 70 from 1, 0.5 to 0, 0.5
+}
+```
+
+- Wygląd należy do bloku stylu, nigdy do deklaracji: `shape …` lub `style "…"` przy elemencie albo linii jest błędem, który pokazuje blok do zapisania, utworzony z części `key=value` lub `key: value` ciągu (`fillColor` z draw.io jako `fill`; klucze, których DiaDraw nie rysuje, są pomijane). Blok wskazuje element przez jego identyfikator (`style shop.db { shape cylinder }`), a linię przez jej nazwę, więc linia potrzebuje nazwy (`check = a -> b`), zanim może mieć własny wygląd. Zmiana nazwy lub usunięcie zabiera blok ze sobą. Jedynym wyjątkiem są diagramy zaimportowane z draw.io: ich obiekty mają `prop "drawio.id" "…"`, a przy deklaracji w `style "…"` zostaje tylko to, co należy wyłącznie do obiektu (zob. niżej).
+- Klucze bloku określają wygląd (`key value` w bloku, `k=v;k=v` w `style "…"` zaimportowanego obiektu). Klucze elementu: `fill`, `stroke`, `strokeWidth`, `dashed`, `dashPattern`, `rounded`, `double` (podwójny obrys), `opacity` (0–100), `fontColor`, `fontSize`, `fontStyle` (pogrubienie 1, kursywa 2, podkreślenie 4), `align`, `verticalAlign`, `labelPosition`, `verticalLabelPosition`. Klucze relacji: `stroke`, `strokeWidth`, `dashed`, `dashPattern` (przy `dashed=1`: `1 3` oznacza linię kropkowaną, `8 3 1 3` — kreskowo-kropkową itd.), `double` (dwie linie), `curved`, `rounded` (zaokrąglone narożniki), `edgeStyle`, `startArrow`, `endArrow`, `startFill`, `endFill`. Zakończenia mają nazwy z draw.io: `classic`, `block`, `open`, `async`, `openAsync`, `doubleBlock`, `diamond`, `oval`, `box`, `circlePlus`, `halfCircle`, `baseDash`, `dash`, `cross`, `none` oraz zakończenia w notacji kurzej stopki: `ERone`, `ERmandOne`, `ERzeroToOne`, `ERmany`, `ERoneToMany`, `ERzeroToMany`. Ustawienie `startFill=0`/`endFill=0` pozostawia tylko kontur zakończenia. Import z draw.io z własnym stylem jest rysowany jak w draw.io (domyślnie białe wypełnienie i czarny obrys), a taki kontener przybiera własny kształt zamiast przerywanej ramki. `true` i `false` są odczytywane jako `1` i `0`, tak jak w bloku stylu (`dashed=true`). Nieznane klucze są zachowywane, dzięki czemu style z draw.io przechodzą bez zmian. Klucz różniący się od znanego o jedną lub dwie litery (`fontcolor`, `colour`) daje ostrzeżenie, podobnie jak słowo tam, gdzie klucz przyjmuje liczbę (`fontStyle=bold`, `dashed=yes`).
+- `prop "key" "value"` zapisuje dowolną właściwość (może występować wielokrotnie). Wiersze przegródek i końce linii to osobne klauzule (zob. [Przegródki, końce i `on`](compartments-and-ends.md)).
+- `shape` przyjmuje jeden z podstawowych kształtów: `rect rounded ellipse circle rhombus triangle hexagon octagon cylinder
+parallelogram trapezoid document cloud actor person note card step arrow process stadium cube
+swimlane folder queue interface text image invisible bar frame module lifeline port delay display
+stored internal tape drum documents papertape manualinput manual merge extract collate sort
+offline parallel bracket cardfile looplimit table row category arc`. `bar` to wypełniony pasek, rozwidlenie lub złączenie na diagramach czynności. `category` (koło zbioru kategorii) i `arc` (łuk wykluczający Barkera) są rysowane z linii, które są `in` nich (zob. [Zbiory kategorii i łuki wykluczające](ports-and-groups.md#zbiory-kategorii-i-łuki-wykluczające)). `table` rysuje swoją nazwę w nagłówku, a swoje dzieci jako wiersze pod nim; `row` to taki wiersz (encja ER i jej atrybuty). Od `delay` do `cardfile` to kształty schematów blokowych rysowane przez rodzaje biblioteki flowchart, każdy nazwany jak rodzaj, który go rysuje (`tape` to szpula `fc:tape`, `papertape` pasek `fc:papertape`), z wyjątkiem `bracket`, nawiasu, który `fc:comment` rysuje obok swojego tekstu. `merge` to trójkąt `fc:merge`; węzeł scalenia UML (`uml:merge`) to romb, `rhombus`. `looplimit` to ograniczenie pętli w schemacie blokowym, prostokąt ze ściętymi górnymi rogami; z elementami podrzędnymi jest rysowany wokół nich jako pętla, z ograniczeniem początku nad nimi i ograniczeniem końca, ze ściętymi dolnymi rogami, pod nimi, z linią przepływu od ograniczenia początku do każdego elementu podrzędnego, do którego nie prowadzi żadna linia z pętli, i od każdego, z którego żadna linia w pętli nie wychodzi, do ograniczenia końca. Linie do pętli kończą się na jej ograniczeniu początku, a linie z niej zaczynają się na ograniczeniu końca. Linia między `fc:loop` a krokiem wewnątrz niej daje ostrzeżenie, bo ten przepływ jest już narysowany.
+- `layout fixed` zachowuje dokładnie każde ustawienie `pin … at X, Y size W, H` (nieprzypięte węzły ustawiają się w szeregu poniżej; nazwa kontenera ustępuje dziecku przypiętemu na niej, wzdłuż nagłówka albo pod dziećmi). `route a -> b via X, Y … from EX, EY to NX, NY` ustala punkty załamania krawędzi oraz miejsca, w których wychodzi ona ze źródła i wchodzi do celu (względem prostokąta elementu, w zakresie 0–1). Linia prostokątna, której `from` lub `to` leży na boku nieobróconego elementu, dochodzi do tego boku pod kątem prostym: jeśli ostatnie załamanie prowadziłoby ją wzdłuż boku, najpierw skręca 20 pikseli przed bokiem. Zaimportowana linia draw.io (`prop "drawio.id"`) bez `via`, której `to` leży na boku zwróconym ku jej źródłu, załamuje się zamiast tego w połowie drogi między dwoma elementami, tak jak w draw.io. Linię wskazuje się tak, jak inne wskazówki wskazują elementy: przez jej końce, rozwiązywane w zakresie widoku (`route a -> b #2` to druga linia od `a` do `b` w kolejności deklaracji, przy czym linia `<->` liczy się w obu kierunkach) albo przez nazwę relacji (`route pay`); `print` i zmiany wprowadzone na płótnie zapisują nazwę, jeśli linia ją ma, a w przeciwnym razie jej końce. Identyfikator w cudzysłowie (`route "a->b#2"`) to dawny zapis: jest błędem, który pokazuje trasę do zapisania. Bez `from`/`to` krawędź wychodzi w kierunku pierwszego załamania. Przesunięcie węzła lub zmiana jego rozmiaru na płótnie widoku o stałym układzie aktualizuje jego `pin … at … size`, a przeciągnięcie punktów załamania aktualizuje `route` (zob. [Rysowanie ręczne w widokach o stałym układzie](../guide/fixed-views.md)).

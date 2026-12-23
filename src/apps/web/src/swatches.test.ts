@@ -30,7 +30,9 @@ describe('COLOR_SWATCHES', () => {
   it('is a grid of distinct named colours', () => {
     expect(COLOR_SWATCHES.length).toBeGreaterThan(0);
     const all = COLOR_SWATCHES.flat();
-    for (const row of COLOR_SWATCHES) expect(row.length).toBe(COLOR_SWATCHES[0]!.length);
+    for (const row of COLOR_SWATCHES) {
+      expect(row.length).toBe(COLOR_SWATCHES[0]!.length);
+    }
     for (const s of all) {
       expect(normalizedColor(s.color)).toBe(s.color);
       expect(s.name).not.toBe('');

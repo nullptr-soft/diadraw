@@ -10,6 +10,9 @@ target_sources(diadraw PRIVATE
   src/codec.cpp
   src/xml.cpp
   src/drawio.cpp
+  src/drawio_file.cpp
+  src/drawio_labels.cpp
+  src/drawio_style.cpp
   src/drawio_flowchart.cpp
   src/drawio_uml.cpp
   src/drawio_er.cpp

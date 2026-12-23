@@ -12,23 +12,23 @@ namespace dd::host {
 
 /// Whose keys the list names: the file has one key column for each.
 enum class HelpKeys {
-  mac,      ///< macOS, and the web app on a Mac: ⌘, ⌥, ⇧
-  pc,       ///< Linux (the GTK app, on macOS too), and the web app elsewhere: Ctrl, Alt, Shift
-  windows,  ///< the Windows app
+    mac, ///< macOS, and the web app on a Mac: ⌘, ⌥, ⇧
+    pc, ///< Linux (the GTK app, on macOS too), and the web app elsewhere: Ctrl, Alt, Shift
+    windows, ///< the Windows app
 };
 
 /// One gesture or shortcut and what it does.
 struct HelpEntry {
-  std::string keys;    ///< `⌘A`, `Drag a corner`
-  std::string action;  ///< `Select everything`
-  bool operator==(const HelpEntry&) const = default;
+    std::string keys; ///< `⌘A`, `Drag a corner`
+    std::string action; ///< `Select everything`
+    bool operator==(const HelpEntry&) const = default;
 };
 
 /// A heading and its entries.
 struct HelpSection {
-  std::string title;
-  std::vector<HelpEntry> entries;
-  bool operator==(const HelpSection&) const = default;
+    std::string title;
+    std::vector<HelpEntry> entries;
+    bool operator==(const HelpSection&) const = default;
 };
 
 /// Reads the file's format for `keys`' column: `# Heading` starts a section; other lines are
@@ -39,4 +39,4 @@ struct HelpSection {
 /// The built-in list for `keys`, read once from the file compiled into the core.
 [[nodiscard]] const std::vector<HelpSection>& canvas_help(HelpKeys keys);
 
-}  // namespace dd::host
+} // namespace dd::host

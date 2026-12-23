@@ -11,7 +11,9 @@ function csp(): Plugin {
     transformIndexHtml: {
       order: 'pre',
       handler(_html, ctx) {
-        if (process.env.TAURI_ENV_PLATFORM) return [];
+        if (process.env.TAURI_ENV_PLATFORM) {
+          return [];
+        }
         return [
           {
             tag: 'meta',

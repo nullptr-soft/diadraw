@@ -27,37 +27,37 @@ using Vertex = drawio_cloud::Vertex;
 
 /// What a vertex stands for.
 struct Meaning {
-  /// An aws kind without its alias (`lambda`, `s3bucket`, `region`), or with `library` false a
-  /// built-in kind (`person`, `database`, `group`).
-  std::string kind;
-  bool library = true;
-  /// The aws library's shape that draws it (`users`, `aurorainstancealternate`): another look
-  /// of the kind.
-  std::optional<std::string> shape;
-  std::optional<std::string> category;  // aws:service's `category` fact
-  /// The element's name, when the label says more than it or only the kind (an empty name: the
-  /// kind draws its own label); none keeps the label as the name.
-  std::optional<std::string> name;
-  std::optional<std::string> classifier;   // aws:service's service, or what follows the kind
-  std::optional<std::string> description;  // a label's lines between its name and its kind
-  /// An icon: the kind draws AWS's icon, so draw.io's look of it is dropped.
-  bool icon = false;
-  /// A group: it holds the boxes drawn inside it. One of AWS's draws as its kind does (draw.io's
-  /// look of it is dropped); the built-in group keeps draw.io's look.
-  bool group = false;
+    /// An aws kind without its alias (`lambda`, `s3bucket`, `region`), or with `library` false a
+    /// built-in kind (`person`, `database`, `group`).
+    std::string kind;
+    bool library = true;
+    /// The aws library's shape that draws it (`users`, `aurorainstancealternate`): another look
+    /// of the kind.
+    std::optional<std::string> shape;
+    std::optional<std::string> category; // aws:service's `category` fact
+    /// The element's name, when the label says more than it or only the kind (an empty name: the
+    /// kind draws its own label); none keeps the label as the name.
+    std::optional<std::string> name;
+    std::optional<std::string> classifier; // aws:service's service, or what follows the kind
+    std::optional<std::string> description; // a label's lines between its name and its kind
+    /// An icon: the kind draws AWS's icon, so draw.io's look of it is dropped.
+    bool icon = false;
+    /// A group: it holds the boxes drawn inside it. One of AWS's draws as its kind does (draw.io's
+    /// look of it is dropped); the built-in group keeps draw.io's look.
+    bool group = false;
 };
 
 /// What a page's vertices mean in AWS. Empty on a page that draws no shape of draw.io's AWS
 /// palettes (`aws`).
 struct Page {
-  std::map<std::string, Meaning, std::less<>> meanings;  // by cell id
-  /// For a cell drawn inside a group that is not its draw.io parent (a sibling of it, as draw.io's
-  /// Availability Zone and security group boxes are drawn), that group's cell id: the smallest
-  /// that holds it whole.
-  std::map<std::string, std::string, std::less<>> holder;
-  /// Whether the page draws a shape of draw.io's AWS palettes (mxgraph.aws4 or mxgraph.aws3):
-  /// only then are its plain boxes read as AWS groups.
-  bool aws = false;
+    std::map<std::string, Meaning, std::less<>> meanings; // by cell id
+    /// For a cell drawn inside a group that is not its draw.io parent (a sibling of it, as
+    /// draw.io's Availability Zone and security group boxes are drawn), that group's cell id: the
+    /// smallest that holds it whole.
+    std::map<std::string, std::string, std::less<>> holder;
+    /// Whether the page draws a shape of draw.io's AWS palettes (mxgraph.aws4 or mxgraph.aws3):
+    /// only then are its plain boxes read as AWS groups.
+    bool aws = false;
 };
 
 /// Reads a page; only a page that draws a shape of draw.io's AWS palettes (`aws`). An icon of
@@ -87,14 +87,13 @@ void apply(ElementInit& init, const Meaning& meaning, std::string_view alias);
 /// a `group`; several classifiers, which read back as one; the classifiers of an item drawn with
 /// an aws shape, which are not written. None for a kind of another library and no aws shape.
 struct Cell {
-  std::string style;
-  std::string label;
-  /// An icon: it keeps its aspect.
-  bool icon = false;
+    std::string style;
+    std::string label;
+    /// An icon: it keeps its aspect.
+    bool icon = false;
 };
-[[nodiscard]] std::optional<Cell> vertex_cell(std::string_view kind, std::string_view shape, const std::string& name,
-                                              std::span<const std::string> classifiers,
-                                              const std::optional<std::string>& description, const Facts& facts,
-                                              bool container);
+[[nodiscard]] std::optional<Cell> vertex_cell(std::string_view kind, std::string_view shape,
+    const std::string& name, std::span<const std::string> classifiers,
+    const std::optional<std::string>& description, const Facts& facts, bool container);
 
-}  // namespace dd::io::drawio_aws
+} // namespace dd::io::drawio_aws

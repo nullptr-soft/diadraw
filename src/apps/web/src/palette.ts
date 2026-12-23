@@ -49,7 +49,7 @@ export const using = (
 
 /**
  * Whether a search matches an Add entry, as the native apps' Add panel matches one
- * (`add_choice_matches` in src/host/src/document.cpp): the query, trimmed and in any letter case,
+ * (`add_choice_matches` in src/host/src/add_choices.cpp): the query, trimmed and in any letter case,
  * is part of its label, its kind (`flowchart:terminal`), its library's name or its category; or of
  * one of its keywords. An empty query matches everything.
  */
@@ -64,7 +64,9 @@ export function matchesQuery(
   query: string,
 ): boolean {
   const q = query.trim().toLowerCase();
-  if (!q) return true;
+  if (!q) {
+    return true;
+  }
   const holds = (text: string) => text.toLowerCase().includes(q);
   return (
     holds(entry.label) ||
@@ -123,8 +125,12 @@ export class ShapePalette extends LightElement {
   open(): void {
     const button = this.querySelector<HTMLElement>('.add-shape');
     const popup = this.querySelector<HTMLElement>('.palette-popup');
-    if (!button || !popup) return;
-    if (popup.hidden) showMenu(popup, button);
+    if (!button || !popup) {
+      return;
+    }
+    if (popup.hidden) {
+      showMenu(popup, button);
+    }
     this.#focusSearch();
   }
 
@@ -132,7 +138,9 @@ export class ShapePalette extends LightElement {
   #focusSearch(): void {
     requestAnimationFrame(() => {
       const search = this.querySelector<HTMLInputElement>('.palette-search input');
-      if (!search || search.closest<HTMLElement>('.palette-popup')?.hidden) return;
+      if (!search || search.closest<HTMLElement>('.palette-popup')?.hidden) {
+        return;
+      }
       search.focus();
       search.select();
     });
@@ -141,11 +149,15 @@ export class ShapePalette extends LightElement {
   set dd(dd: DiaDraw) {
     this.#dd = dd;
     const builtins: LibraryInfo[] = dd.libraries().filter((l) => l.builtin);
-    for (const l of builtins) this.#libraries.set(defaultAlias(l.name), l);
+    for (const l of builtins) {
+      this.#libraries.set(defaultAlias(l.name), l);
+    }
     const palette = dd.palette(using(builtins.map((l) => ({ ...l, alias: defaultAlias(l.name) }))));
     for (const kind of BASIC_KINDS) {
       const picture = this.#draw(iconSource(kind));
-      if (picture) this.#basicIcons.set(kind, picture);
+      if (picture) {
+        this.#basicIcons.set(kind, picture);
+      }
     }
     this.builtin = [...palette.items];
   }
@@ -219,10 +231,10 @@ export class ShapePalette extends LightElement {
         ${label}
       </button>`;
     return html`${tab(
-        BASIC,
-        'Common shapes',
-        'The built-in kinds: process, decision, person, system, database…',
-      )}
+      BASIC,
+      'Common shapes',
+      'The built-in kinds: process, decision, person, system, database…',
+    )}
       <hr />
       ${libraryOrder(this.builtin.map((i) => i.library)).map((name) => {
         const count = this.builtin.filter((i) => i.library === name).length;
@@ -235,7 +247,9 @@ export class ShapePalette extends LightElement {
     const shown = this.gallery;
     const items = galleryOrder(this.builtin.filter((i) => i.library === shown.library));
     const groups = new Map<string, PaletteItem[]>();
-    for (const i of items) groups.set(i.category, [...(groups.get(i.category) ?? []), i]);
+    for (const i of items) {
+      groups.set(i.category, [...(groups.get(i.category) ?? []), i]);
+    }
     const basic = shown.library === BASIC ? BASIC_KINDS : [];
     return html`${
       basic.length
@@ -292,7 +306,9 @@ export class ShapePalette extends LightElement {
     const art = item.art;
     if (!art?.body && item.type === 'kind') {
       const drawn = this.#kindIcon(item);
-      if (drawn) return markup(drawn);
+      if (drawn) {
+        return markup(drawn);
+      }
     }
     // The markup was sanitised when the library was built.
     return art?.body
@@ -327,8 +343,9 @@ export class ShapePalette extends LightElement {
         ),
       }))
       .filter((l) => l.items.length > 0);
-    if (basic.length === 0 && libraries.length === 0)
+    if (basic.length === 0 && libraries.length === 0) {
       return html`<p class="palette-empty">No shapes match “${query.trim()}”.</p>`;
+    }
     return html`${
       basic.length
         ? html`<section>
@@ -379,19 +396,22 @@ export class ShapePalette extends LightElement {
 
   #insert(item: PaletteItem): void {
     const owner = this.#libraries.get(item.alias);
-    if (owner)
+    if (owner) {
       this.dispatchEvent(
         new CustomEvent<InsertDetail>('dd-insert', {
           bubbles: true,
           detail: { item, library: owner },
         }),
       );
+    }
   }
 
   /** An element drawn by the core as the canvas draws it, cropped to its box. */
   #draw(source: string): string | undefined {
     const session = this.#dd?.createSession(source);
-    if (!session) return undefined;
+    if (!session) {
+      return undefined;
+    }
     try {
       const view = session.state().views[0];
       return view && iconSvg(session.render(view.id));

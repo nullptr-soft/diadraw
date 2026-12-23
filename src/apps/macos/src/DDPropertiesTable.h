@@ -11,21 +11,21 @@
 
 @interface DDPropertiesTable : NSView
 /// Called after a cell, an added or a removed row changed the text.
-@property(nonatomic, copy) void (^onChange)(void);
+@property (nonatomic, copy) void (^onChange)(void);
 /// The rows as text, one `key=value` per line.
-@property(nonatomic, readonly) NSString* text;
+@property (nonatomic, readonly) NSString* text;
 /// True while a cell is being typed in.
-@property(nonatomic, readonly) BOOL editing;
+@property (nonatomic, readonly) BOOL editing;
 /// Shows a Properties field; a cell being typed in keeps its text when `keepTyping` is true.
 - (void)showText:(NSString*)text keepTyping:(BOOL)keepTyping;
 @end
 
 @interface DDTextArea : NSView
-@property(nonatomic, copy) void (^onCommit)(void);
-@property(nonatomic, copy) NSString* text;
-@property(nonatomic, copy) NSString* placeholder;
+@property (nonatomic, copy) void (^onCommit)(void);
+@property (nonatomic, copy) NSString* text;
+@property (nonatomic, copy) NSString* placeholder;
 /// True while it is being typed in.
-@property(nonatomic, readonly) BOOL editing;
+@property (nonatomic, readonly) BOOL editing;
 /// The text view typed into, which carries the field's automation id.
-@property(nonatomic, readonly) NSTextView* textView;
+@property (nonatomic, readonly) NSTextView* textView;
 @end

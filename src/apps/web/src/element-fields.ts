@@ -72,17 +72,23 @@ export function factsFromText(text: string, before: readonly Fact[] | undefined)
   const out: { name: string; values: string[]; valueKind?: 'text' | 'element' }[] = [];
   for (const line of linesOf(text)) {
     const [name, written] = factLine(line);
-    if (!written) continue;
+    if (!written) {
+      continue;
+    }
     const quoted = written.length >= 2 && written.startsWith('"') && written.endsWith('"');
     const was = before?.find((f) => f.name === name);
     let fact = out.find((f) => f.name === name);
     if (!fact) {
       fact = { name, values: [] };
-      if (!quoted && was?.valueKind === 'element') fact.valueKind = 'element';
+      if (!quoted && was?.valueKind === 'element') {
+        fact.valueKind = 'element';
+      }
       out.push(fact);
     }
     // One kind to a fact: a text among words makes them all texts, which the check reports.
-    if (quoted) fact.valueKind = 'text';
+    if (quoted) {
+      fact.valueKind = 'text';
+    }
     fact.values.push(quoted ? unquote(written) : written);
   }
   return out;
@@ -92,7 +98,9 @@ export function factsFromText(text: string, before: readonly Fact[] | undefined)
 export function factsProblem(text: string): string | undefined {
   for (const line of linesOf(text)) {
     const [name, value] = factLine(line);
-    if (!value) return `Give "${name}" a value: ${name} value`;
+    if (!value) {
+      return `Give "${name}" a value: ${name} value`;
+    }
   }
   return undefined;
 }
@@ -110,7 +118,9 @@ function statedFact(line: string): [name: string, rest: string] | undefined {
 export function factValue(text: string, fact: string): string {
   for (const line of text.split('\n')) {
     const stated = statedFact(line);
-    if (stated?.[0] === fact) return stated[1].trim();
+    if (stated?.[0] === fact) {
+      return stated[1].trim();
+    }
   }
   return '';
 }
@@ -125,14 +135,18 @@ export function withFact(text: string, fact: string, value: string): string {
   let set = value === '';
   for (const line of text.split('\n')) {
     if (statedFact(line)?.[0] === fact) {
-      if (set) continue;
+      if (set) {
+        continue;
+      }
       set = true;
       out.push(`${fact} ${value}`);
     } else if (line.trim() !== '') {
       out.push(line);
     }
   }
-  if (!set) out.push(`${fact} ${value}`);
+  if (!set) {
+    out.push(`${fact} ${value}`);
+  }
   return out.join('\n');
 }
 
@@ -142,20 +156,30 @@ export function applyFacts(
   was: readonly Fact[] | undefined,
   text: string,
 ): void {
-  if (text === factsText(was)) return;
+  if (text === factsText(was)) {
+    return;
+  }
   const facts = factsFromText(text, was);
-  if (facts.length > 0) out.facts = facts;
-  else delete out.facts;
+  if (facts.length > 0) {
+    out.facts = facts;
+  } else {
+    delete out.facts;
+  }
 }
 
 /** `k=v;k` → { k: 'v', k: '' }, as the core reads inline styles. */
 export function parseStyleText(text: string): Record<string, string> {
   const style: Record<string, string> = {};
   for (const part of text.split(';')) {
-    if (!part) continue;
+    if (!part) {
+      continue;
+    }
     const eq = part.indexOf('=');
-    if (eq < 0) style[part] = '';
-    else style[part.slice(0, eq)] = part.slice(eq + 1);
+    if (eq < 0) {
+      style[part] = '';
+    } else {
+      style[part.slice(0, eq)] = part.slice(eq + 1);
+    }
   }
   return style;
 }
@@ -203,13 +227,18 @@ export function compartmentsFromText(text: string): Compartment[] {
   const out: { name: string; lines: string[] }[] = [];
   for (const written of text.split('\n')) {
     const line = written.trim();
-    if (!line) continue;
+    if (!line) {
+      continue;
+    }
     const blank = line.search(/[ \t]/);
     const name = blank < 0 ? line : line.slice(0, blank);
     const rest = blank < 0 ? '' : line.slice(blank).trim();
     const into = out.find((c) => c.name === name);
-    if (into) into.lines.push(rest);
-    else out.push({ name, lines: [rest] });
+    if (into) {
+      into.lines.push(rest);
+    } else {
+      out.push({ name, lines: [rest] });
+    }
   }
   return out;
 }
@@ -225,10 +254,15 @@ export function applyClassifiers(
   was: readonly string[] | undefined,
   text: string,
 ): void {
-  if (text === (was ?? []).join(', ')) return;
+  if (text === (was ?? []).join(', ')) {
+    return;
+  }
   const classifiers = listOf(text);
-  if (classifiers.length > 0) out.classifiers = classifiers;
-  else delete out.classifiers;
+  if (classifiers.length > 0) {
+    out.classifiers = classifiers;
+  } else {
+    delete out.classifiers;
+  }
 }
 
 /** The groups field (`in`) of an element or a line. A field left as it was keeps the groups as
@@ -238,10 +272,15 @@ export function applyGroups(
   was: readonly string[] | undefined,
   text: string,
 ): void {
-  if (text === (was ?? []).join(', ')) return;
+  if (text === (was ?? []).join(', ')) {
+    return;
+  }
   const groups = listOf(text);
-  if (groups.length > 0) out.in = groups;
-  else delete out.in;
+  if (groups.length > 0) {
+    out.in = groups;
+  } else {
+    delete out.in;
+  }
 }
 
 /** The non-blank lines of a field, trimmed. */
@@ -272,7 +311,9 @@ export function applyFields(
   for (const line of fields.props.split('\n')) {
     const eq = line.indexOf('=');
     const key = (eq < 0 ? line : line.slice(0, eq)).trim();
-    if (key) properties[key] = eq < 0 ? '' : line.slice(eq + 1).trim();
+    if (key) {
+      properties[key] = eq < 0 ? '' : line.slice(eq + 1).trim();
+    }
   }
   const style = fields.style.trim();
   const out: { -readonly [K in keyof Element]: Element[K] } = {
@@ -289,13 +330,19 @@ export function applyFields(
   // a line break in it.
   if (fields.compartments !== compartmentsText(element.compartments)) {
     const compartments = compartmentsFromText(fields.compartments);
-    if (compartments.length > 0) out.compartments = compartments;
-    else delete out.compartments;
+    if (compartments.length > 0) {
+      out.compartments = compartments;
+    } else {
+      delete out.compartments;
+    }
   }
   for (const key of ['shape', 'description'] as const) {
     const value = optional(fields[key]);
-    if (value === undefined) delete out[key];
-    else out[key] = value;
+    if (value === undefined) {
+      delete out[key];
+    } else {
+      out[key] = value;
+    }
   }
   // An `on` left as it was stays; an edited one names an element, or else a line, as the DSL
   // reads it.
@@ -303,11 +350,17 @@ export function applyFields(
   if (on !== (element.on ?? element.onRelationship)) {
     delete out.on;
     delete out.onRelationship;
-    if (on !== undefined && isLine(on)) out.onRelationship = on;
-    else if (on !== undefined) out.on = on;
+    if (on !== undefined && isLine(on)) {
+      out.onRelationship = on;
+    } else if (on !== undefined) {
+      out.on = on;
+    }
   }
   // `style ""` still draws the element as its own shape; an empty field keeps that as it was.
-  if (style) out.style = parseStyleText(style);
-  else if (element.style && Object.keys(element.style).length > 0) delete out.style;
+  if (style) {
+    out.style = parseStyleText(style);
+  } else if (element.style && Object.keys(element.style).length > 0) {
+    delete out.style;
+  }
   return out;
 }

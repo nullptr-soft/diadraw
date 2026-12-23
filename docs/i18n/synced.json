@@ -1,8 +1,48 @@
 {
   "$comment": "Each translation, and the plugin cheat sheet, with the English page it follows and the commit it was last brought up to date with. A translation pull request updates syncedAt; node tools/i18n-status.mjs lists what is behind.",
   "files": {
-    "docs/i18n/de/dsl.md": {
-      "source": "docs/dsl.md",
+    "docs/i18n/de/dsl/README.md": {
+      "source": ["docs/dsl.md", "docs/dsl/README.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/de/dsl/compartments-and-ends.md": {
+      "source": ["docs/dsl.md", "docs/dsl/compartments-and-ends.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/de/dsl/decorations-and-connectors.md": {
+      "source": ["docs/dsl.md", "docs/dsl/decorations-and-connectors.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/de/dsl/freeform.md": {
+      "source": ["docs/dsl.md", "docs/dsl/freeform.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/de/dsl/libraries-and-facts.md": {
+      "source": ["docs/dsl.md", "docs/dsl/libraries-and-facts.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/de/dsl/ports-and-groups.md": {
+      "source": ["docs/dsl.md", "docs/dsl/ports-and-groups.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/de/dsl/references-and-diagnostics.md": {
+      "source": ["docs/dsl.md", "docs/dsl/references-and-diagnostics.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/de/dsl/semantics.md": {
+      "source": ["docs/dsl.md", "docs/dsl/semantics.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/de/dsl/styles-and-themes.md": {
+      "source": ["docs/dsl.md", "docs/dsl/styles-and-themes.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/de/dsl/syntax.md": {
+      "source": ["docs/dsl.md", "docs/dsl/syntax.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/de/dsl/views-and-scenarios.md": {
+      "source": ["docs/dsl.md", "docs/dsl/views-and-scenarios.md"],
       "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
     },
     "docs/i18n/de/guide/README.md": {
@@ -73,8 +113,48 @@
       "source": "docs/libraries.md",
       "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
     },
-    "docs/i18n/fr/dsl.md": {
-      "source": "docs/dsl.md",
+    "docs/i18n/fr/dsl/README.md": {
+      "source": ["docs/dsl.md", "docs/dsl/README.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/fr/dsl/compartments-and-ends.md": {
+      "source": ["docs/dsl.md", "docs/dsl/compartments-and-ends.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/fr/dsl/decorations-and-connectors.md": {
+      "source": ["docs/dsl.md", "docs/dsl/decorations-and-connectors.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/fr/dsl/freeform.md": {
+      "source": ["docs/dsl.md", "docs/dsl/freeform.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/fr/dsl/libraries-and-facts.md": {
+      "source": ["docs/dsl.md", "docs/dsl/libraries-and-facts.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/fr/dsl/ports-and-groups.md": {
+      "source": ["docs/dsl.md", "docs/dsl/ports-and-groups.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/fr/dsl/references-and-diagnostics.md": {
+      "source": ["docs/dsl.md", "docs/dsl/references-and-diagnostics.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/fr/dsl/semantics.md": {
+      "source": ["docs/dsl.md", "docs/dsl/semantics.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/fr/dsl/styles-and-themes.md": {
+      "source": ["docs/dsl.md", "docs/dsl/styles-and-themes.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/fr/dsl/syntax.md": {
+      "source": ["docs/dsl.md", "docs/dsl/syntax.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/fr/dsl/views-and-scenarios.md": {
+      "source": ["docs/dsl.md", "docs/dsl/views-and-scenarios.md"],
       "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
     },
     "docs/i18n/fr/guide/README.md": {
@@ -145,8 +225,48 @@
       "source": "docs/libraries.md",
       "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
     },
-    "docs/i18n/pl/dsl.md": {
-      "source": "docs/dsl.md",
+    "docs/i18n/pl/dsl/README.md": {
+      "source": ["docs/dsl.md", "docs/dsl/README.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/pl/dsl/compartments-and-ends.md": {
+      "source": ["docs/dsl.md", "docs/dsl/compartments-and-ends.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/pl/dsl/decorations-and-connectors.md": {
+      "source": ["docs/dsl.md", "docs/dsl/decorations-and-connectors.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/pl/dsl/freeform.md": {
+      "source": ["docs/dsl.md", "docs/dsl/freeform.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/pl/dsl/libraries-and-facts.md": {
+      "source": ["docs/dsl.md", "docs/dsl/libraries-and-facts.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/pl/dsl/ports-and-groups.md": {
+      "source": ["docs/dsl.md", "docs/dsl/ports-and-groups.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/pl/dsl/references-and-diagnostics.md": {
+      "source": ["docs/dsl.md", "docs/dsl/references-and-diagnostics.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/pl/dsl/semantics.md": {
+      "source": ["docs/dsl.md", "docs/dsl/semantics.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/pl/dsl/styles-and-themes.md": {
+      "source": ["docs/dsl.md", "docs/dsl/styles-and-themes.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/pl/dsl/syntax.md": {
+      "source": ["docs/dsl.md", "docs/dsl/syntax.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/pl/dsl/views-and-scenarios.md": {
+      "source": ["docs/dsl.md", "docs/dsl/views-and-scenarios.md"],
       "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
     },
     "docs/i18n/pl/guide/README.md": {
@@ -217,8 +337,48 @@
       "source": "docs/libraries.md",
       "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
     },
-    "docs/i18n/uk/dsl.md": {
-      "source": "docs/dsl.md",
+    "docs/i18n/uk/dsl/README.md": {
+      "source": ["docs/dsl.md", "docs/dsl/README.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/uk/dsl/compartments-and-ends.md": {
+      "source": ["docs/dsl.md", "docs/dsl/compartments-and-ends.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/uk/dsl/decorations-and-connectors.md": {
+      "source": ["docs/dsl.md", "docs/dsl/decorations-and-connectors.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/uk/dsl/freeform.md": {
+      "source": ["docs/dsl.md", "docs/dsl/freeform.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/uk/dsl/libraries-and-facts.md": {
+      "source": ["docs/dsl.md", "docs/dsl/libraries-and-facts.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/uk/dsl/ports-and-groups.md": {
+      "source": ["docs/dsl.md", "docs/dsl/ports-and-groups.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/uk/dsl/references-and-diagnostics.md": {
+      "source": ["docs/dsl.md", "docs/dsl/references-and-diagnostics.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/uk/dsl/semantics.md": {
+      "source": ["docs/dsl.md", "docs/dsl/semantics.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/uk/dsl/styles-and-themes.md": {
+      "source": ["docs/dsl.md", "docs/dsl/styles-and-themes.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/uk/dsl/syntax.md": {
+      "source": ["docs/dsl.md", "docs/dsl/syntax.md"],
+      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+    },
+    "docs/i18n/uk/dsl/views-and-scenarios.md": {
+      "source": ["docs/dsl.md", "docs/dsl/views-and-scenarios.md"],
       "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
     },
     "docs/i18n/uk/guide/README.md": {
@@ -290,7 +450,7 @@
       "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
     },
     "plugins/diadraw/skills/diadraw/references/dsl.md": {
-      "source": "docs/dsl.md",
+      "source": ["docs/dsl.md", "docs/dsl"],
       "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
     }
   }

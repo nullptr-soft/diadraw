@@ -20,39 +20,41 @@
 namespace dd::gtk {
 
 class StylePanel : public Gtk::Box {
- public:
-  StylePanel();
+public:
+    StylePanel();
 
-  /// Called with the fields as typed when one of them is committed.
-  std::function<void(const dd::host::DocumentFields&)> committed;
+    /// Called with the fields as typed when one of them is committed.
+    std::function<void(const dd::host::DocumentFields&)> committed;
 
-  /// What the theme lists, and the selector lists of the style blocks and the theme's rules offer.
-  void set_choices(const dd::host::FieldChoices& choices);
-  /// Shows the fields; nothing hides the panel. A field being typed in keeps its text.
-  void show_fields(const std::optional<dd::host::DocumentFields>& fields);
-  /// For scripted tests: sets the field `key` (theme, view-theme, view-notation, styles, extends,
-  /// theme-keys, theme-rules) to the whole text `value` and commits it. False when hidden or the key is unknown.
-  bool set_field(const std::string& key, const std::string& value);
+    /// What the theme lists, and the selector lists of the style blocks and the theme's rules
+    /// offer.
+    void set_choices(const dd::host::FieldChoices& choices);
+    /// Shows the fields; nothing hides the panel. A field being typed in keeps its text.
+    void show_fields(const std::optional<dd::host::DocumentFields>& fields);
+    /// For scripted tests: sets the field `key` (theme, view-theme, view-notation, styles, extends,
+    /// theme-keys, theme-rules) to the whole text `value` and commits it. False when hidden or the
+    /// key is unknown.
+    bool set_field(const std::string& key, const std::string& value);
 
- private:
-  struct Row {
-    std::string key;
-    std::string dd::host::DocumentFields::*member;
-    /// A ChoiceEntry of themes, StyleBlocks or ThemeKeys.
-    FieldControl* control = nullptr;
-    /// The label and the field, hidden with the declared theme's section.
-    std::vector<Gtk::Widget*> widgets;
-  };
-  [[nodiscard]] std::string text_of(const Row& row) const;
-  void set_text(Row& row, const std::string& text);
-  [[nodiscard]] bool has_focus_in(const Row& row) const;
-  void commit();
+private:
+    struct Row {
+        std::string key;
+        std::string dd::host::DocumentFields::* member;
+        /// A ChoiceEntry of themes, StyleBlocks or ThemeKeys.
+        FieldControl* control = nullptr;
+        /// The label and the field, hidden with the declared theme's section.
+        std::vector<Gtk::Widget*> widgets;
+    };
+    [[nodiscard]] std::string text_of(const Row& row) const;
+    void set_text(Row& row, const std::string& text);
+    [[nodiscard]] bool has_focus_in(const Row& row) const;
+    void commit();
 
-  Gtk::Label title_;
-  Gtk::Label theme_title_;
-  std::vector<Row> rows_;
-  std::optional<dd::host::DocumentFields> shown_;
-  bool filling_ = false;
+    Gtk::Label title_;
+    Gtk::Label theme_title_;
+    std::vector<Row> rows_;
+    std::optional<dd::host::DocumentFields> shown_;
+    bool filling_ = false;
 };
 
-}  // namespace dd::gtk
+} // namespace dd::gtk

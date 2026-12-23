@@ -50,7 +50,9 @@ export default function markdownItDiadraw(md: MarkdownIt, options: MarkdownItDia
       /^(\d+):/gm,
       (_, l: string) => `line ${line + Number(l) - 1}:`,
     );
-    if ((options.onError ?? 'throw') === 'throw') throw new Error(`DiaDraw block: ${message}`);
+    if ((options.onError ?? 'throw') === 'throw') {
+      throw new Error(`DiaDraw block: ${message}`);
+    }
     return (
       fallback(tokens, idx, mdOptions, env, self) +
       `<p class="${md.utils.escapeHtml(className)}-error" role="alert">${md.utils.escapeHtml(message)}</p>\n`

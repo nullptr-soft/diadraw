@@ -1,6 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalPassThroughEnv": ["EMSDK", "DIADRAW_BUILD_DIR", "PROCESSOR_ARCHITECTURE"],
+  "globalPassThroughEnv": ["EMSDK", "DIADRAW_BUILD_DIR", "PROCESSOR_ARCHITECTURE", "CLANG_FORMAT"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

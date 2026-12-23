@@ -9,17 +9,24 @@ describe('Help pages', () => {
   it('opens each page under the website', () => {
     expect(helpPageUrl('language')).toBe(`${WEBSITE_URL}reference/dsl/`);
     expect(helpPageUrl('nothing')).toBeUndefined();
-    for (const page of HELP_PAGES) expect(helpPageUrl(page.id)).toBe(WEBSITE_URL + page.path);
+    for (const page of HELP_PAGES) {
+      expect(helpPageUrl(page.id)).toBe(WEBSITE_URL + page.path);
+    }
   });
 
   it('lists the same pages, in the same order, as the native apps', () => {
-    const header = read('src/host/include/host/help_pages.hpp');
-    const native = [...header.matchAll(/^\s*\{"([a-z]+)", "[^"]+", "([^"]+)",/gm)].map((m) => ({
-      id: m[1],
-      path: m[2],
-    }));
+    // Adjacent string literals joined, as the compiler joins them: clang-format splits long ones.
+    const header = read('src/host/include/host/help_pages.hpp').replace(/"\s+"/g, '');
+    const native = [...header.matchAll(/^\s*\{\s*"([a-z]+)",\s*"[^"]+",\s*"([^"]+)",/gm)].map(
+      (m) => ({
+        id: m[1],
+        path: m[2],
+      }),
+    );
     expect(native).toEqual(HELP_PAGES.map(({ id, path }) => ({ id, path })));
-    for (const page of HELP_PAGES) expect(header).toContain(`"${page.about}"`);
+    for (const page of HELP_PAGES) {
+      expect(header).toContain(`"${page.about}"`);
+    }
   });
 
   it('uses the website the native apps use', () => {

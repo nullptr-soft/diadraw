@@ -18,19 +18,21 @@
       // Where Google or Microsoft sends the sign-in popup back: hand the answer to the DiaDraw tab
       // that opened it (src/cloud.ts) and close. Both ways, because the provider's
       // Cross-Origin-Opener-Policy can cut the popup off from its opener.
-      (function () {
-        var message = { type: 'diadraw-oauth', url: location.href };
+      (() => {
+        const message = { type: 'diadraw-oauth', url: location.href };
         try {
-          if (window.opener) window.opener.postMessage(message, location.origin);
-        } catch (e) {}
+          if (window.opener) {
+            window.opener.postMessage(message, location.origin);
+          }
+        } catch {}
         try {
-          var channel = new BroadcastChannel('diadraw-oauth');
+          const channel = new BroadcastChannel('diadraw-oauth');
           channel.postMessage(message);
           channel.close();
-        } catch (e) {}
+        } catch {}
         // Keep the token out of this window's history.
         history.replaceState(null, '', location.pathname);
-        setTimeout(function () {
+        setTimeout(() => {
           window.close();
         }, 100);
       })();

@@ -21,9 +21,12 @@ const kElementLimit = 60000;
 const kLiteralLimit = 16000;
 
 function literal(text) {
-  if (text.includes(')dd"')) throw new Error(`a library's JSON holds the delimiter )dd": ${text}`);
-  if (bytesOf(text) > kLiteralLimit)
+  if (text.includes(')dd"')) {
+    throw new Error(`a library's JSON holds the delimiter )dd": ${text}`);
+  }
+  if (bytesOf(text) > kLiteralLimit) {
     throw new Error(`a line of ${bytesOf(text)} bytes is too long for one literal`);
+  }
   return `R"dd(${text})dd"`;
 }
 
@@ -34,7 +37,9 @@ function jsonLines(text) {
   let depth = 0;
   let lineDepth = 0;
   const end = () => {
-    if (line) lines.push({ text: line, depth: lineDepth, after: depth });
+    if (line) {
+      lines.push({ text: line, depth: lineDepth, after: depth });
+    }
     line = '';
     lineDepth = depth;
   };
@@ -42,8 +47,12 @@ function jsonLines(text) {
     const c = text[i];
     if (c === '"') {
       let j = i + 1;
-      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
-      if (j >= text.length) throw new Error('unterminated string in JSON');
+      while (j < text.length && text[j] !== '"') {
+        j += text[j] === '\\' ? 2 : 1;
+      }
+      if (j >= text.length) {
+        throw new Error('unterminated string in JSON');
+      }
       line += text.slice(i, j + 1);
       i = j;
     } else if (c === '{' || c === '[') {
@@ -59,7 +68,9 @@ function jsonLines(text) {
     } else if (c === '}' || c === ']') {
       end();
       depth--;
-      if (depth < 0) throw new Error('unbalanced JSON');
+      if (depth < 0) {
+        throw new Error('unbalanced JSON');
+      }
       lineDepth = depth;
       line = c;
     } else if (c === ',') {
@@ -72,7 +83,9 @@ function jsonLines(text) {
     }
   }
   end();
-  if (depth !== 0) throw new Error('unbalanced JSON');
+  if (depth !== 0) {
+    throw new Error('unbalanced JSON');
+  }
   return lines;
 }
 
@@ -82,10 +95,14 @@ function libraryInc(text) {
   let element = 0;
   for (const { text: line, depth, after } of jsonLines(text)) {
     element += bytesOf(line);
-    if (element > kElementLimit) throw new Error(`an array element over ${kElementLimit} bytes`);
+    if (element > kElementLimit) {
+      throw new Error(`an array element over ${kElementLimit} bytes`);
+    }
     const boundary = after <= 2 && !line.endsWith('{') && !line.endsWith('[');
     out.push(`${' '.repeat(depth)}${literal(line)}${boundary ? ',' : ''}`);
-    if (boundary) element = 0;
+    if (boundary) {
+      element = 0;
+    }
   }
   return out.join('\n');
 }
@@ -101,11 +118,15 @@ function kindLines(name, kinds) {
   let element = 0;
   for (const [id, kind] of Object.entries(kinds ?? {})) {
     // JSON.parse puts integer-like keys first, which would change the manifest's order.
-    if (/^(0|[1-9][0-9]*)$/.test(id)) throw new Error(`${name}: a kind id that is a number: ${id}`);
+    if (/^(0|[1-9][0-9]*)$/.test(id)) {
+      throw new Error(`${name}: a kind id that is a number: ${id}`);
+    }
     const fields = [id, kind?.label ?? '', kind?.category ?? ''];
-    for (const f of fields)
-      if (typeof f !== 'string' || [...f].some((c) => c < ' '))
+    for (const f of fields) {
+      if (typeof f !== 'string' || [...f].some((c) => c < ' ')) {
         throw new Error(`${name}: kind ${id}: a label or category that is not one line of text`);
+      }
+    }
     const line = `${fields.join('\t')}\n`;
     if (element && element + bytesOf(line) > kElementLimit) {
       out[out.length - 1] += ',';
@@ -124,15 +145,21 @@ function kindLines(name, kinds) {
 export function writeBuiltinLibraries(dir, libraries) {
   const names = new Set();
   for (const { name } of libraries) {
-    if (!/^[a-z0-9][a-z0-9._-]*$/.test(name))
+    if (!/^[a-z0-9][a-z0-9._-]*$/.test(name)) {
       throw new Error(`a built-in library's name is not a file name: ${name}`);
-    if (names.has(name)) throw new Error(`two built-in libraries are named ${name}`);
+    }
+    if (names.has(name)) {
+      throw new Error(`two built-in libraries are named ${name}`);
+    }
     names.add(name);
   }
   const out = join(dir, 'builtin');
   mkdirSync(out, { recursive: true });
-  for (const file of readdirSync(out))
-    if (file.endsWith('.inc') && !names.has(file.slice(0, -4))) rmSync(join(out, file));
+  for (const file of readdirSync(out)) {
+    if (file.endsWith('.inc') && !names.has(file.slice(0, -4))) {
+      rmSync(join(out, file));
+    }
+  }
 
   let bytes = 0;
   for (const { name, text } of libraries) {
@@ -154,18 +181,25 @@ export function writeBuiltinLibraries(dir, libraries) {
   const arrays = new Set();
   for (const { name, text } of libraries) {
     const id = name.replace(/[^a-z0-9]/g, '_');
-    if (arrays.has(id)) throw new Error(`two built-in libraries are both ${id} in C++`);
+    if (arrays.has(id)) {
+      throw new Error(`two built-in libraries are both ${id} in C++`);
+    }
     arrays.add(id);
     index.push(`constexpr const char* kPieces_${id}[] = {`, `#include "builtin/${name}.inc"`, '};');
     const { version, description, mappings, kinds: kindsOf } = JSON.parse(text);
-    if (typeof version !== 'string') throw new Error(`${name}: no version`);
-    if (description !== undefined && typeof description !== 'string')
+    if (typeof version !== 'string') {
+      throw new Error(`${name}: no version`);
+    }
+    if (description !== undefined && typeof description !== 'string') {
       throw new Error(`${name}: a description that is not text`);
+    }
     // The PlantUML importer's include patterns (mappings.plantuml-include and plantuml-local).
     const patterns = [];
-    for (const format of ['plantuml-include', 'plantuml-local'])
-      for (const pattern of Object.keys(mappings?.[format] ?? {}))
+    for (const format of ['plantuml-include', 'plantuml-local']) {
+      for (const pattern of Object.keys(mappings?.[format] ?? {})) {
         patterns.push(`    {${literal(format)}, ${literal(pattern)}},`);
+      }
+    }
     let patternSpan = '{}';
     if (patterns.length) {
       index.push(`constexpr BuiltinPattern kPatterns_${id}[] = {`, ...patterns, '};');

@@ -18,20 +18,20 @@ namespace dd {
 
 /// What a view draws of a scenario's messages on its boxes.
 struct ScenarioLines {
-  /// A line for each message the view draws, in step order.
-  std::vector<Relationship> lines;
-  /// A message with no line because the view draws neither an end nor anything round it.
-  struct Undrawn {
-    std::string number;  ///< `3`, `4.1`
-    /// Points into the scenario, valid while it is.
-    const SequenceMessage* message = nullptr;
-    /// The end the view does not draw (the source's when neither is drawn).
-    ElementId end;
-  };
-  /// The messages with an end the view does not draw, in step order. A message that has no line
-  /// for what it is, lost, found, through a gate, or with both ends in one box, is not listed:
-  /// no view can draw it on the boxes, as no view draws a line inside one box.
-  std::vector<Undrawn> undrawn;
+    /// A line for each message the view draws, in step order.
+    std::vector<Relationship> lines;
+    /// A message with no line because the view draws neither an end nor anything round it.
+    struct Undrawn {
+        std::string number; ///< `3`, `4.1`
+        /// Points into the scenario, valid while it is.
+        const SequenceMessage* message = nullptr;
+        /// The end the view does not draw (the source's when neither is drawn).
+        ElementId end;
+    };
+    /// The messages with an end the view does not draw, in step order. A message that has no line
+    /// for what it is, lost, found, through a gate, or with both ends in one box, is not listed:
+    /// no view can draw it on the boxes, as no view draws a line inside one box.
+    std::vector<Undrawn> undrawn;
 };
 
 /// The scenario's messages as the lines a view draws on its boxes. Each is labelled with its
@@ -42,6 +42,7 @@ struct ScenarioLines {
 /// box, or when it is lost, found or through a gate. The lines are `implied`: they are drawn from
 /// the steps, not written, so the canvas cannot reconnect them. Their ids are
 /// `<scenario>#<number>`, which no written line has.
-[[nodiscard]] ScenarioLines scenario_message_lines(const Model& model, const ViewMembers& members, const Scenario& scenario);
+[[nodiscard]] ScenarioLines scenario_message_lines(
+    const Model& model, const ViewMembers& members, const Scenario& scenario);
 
-}  // namespace dd
+} // namespace dd

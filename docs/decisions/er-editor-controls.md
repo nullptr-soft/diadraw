@@ -14,7 +14,7 @@ and each end's cardinality from a list.
   a row instead would nest attributes on every second Add; a composite attribute is written in
   the text.
 - **A line drawn on the canvas takes its library's line kind for the two ends' kinds** (principles
-  7 and 8): a relationship kind's `connects` in the manifest lists pairs of the library's kinds,
+  7 and 8): a relationship kind's `connects` in the manifest lists pairs of the library's kinds (or built-in kinds, such as `port`),
   `er.relates` between two entities, two associative entities or two attributes, and
   `er.participates` from an entity or an associative entity to a relationship, and from an entity
   to an associative entity. The first pair that takes the ends wins, and one that takes them only the other

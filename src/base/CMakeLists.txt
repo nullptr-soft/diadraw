@@ -1,4 +1,5 @@
 target_sources(diadraw PRIVATE
+  src/geometry.cpp
   src/json.cpp
   src/text.cpp
   src/js_regex.cpp

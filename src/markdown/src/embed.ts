@@ -24,6 +24,9 @@ if (window.diadrawConfig?.startOnLoad !== false) {
   const start = () => {
     window.diadraw!.render().catch((error: unknown) => console.error('DiaDraw:', error));
   };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-  else start();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
+  }
 }

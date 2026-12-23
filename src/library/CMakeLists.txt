@@ -1,6 +1,12 @@
 target_sources(diadraw PRIVATE
   src/builtin.cpp
   src/library.cpp
+  src/semver.cpp
+  src/manifest.cpp
+  src/bundle.cpp
+  src/kind_facts.cpp
+  src/references.cpp
+  src/sources.cpp
   src/svg_sanitize.cpp
   src/disk.cpp
   src/c4.cpp

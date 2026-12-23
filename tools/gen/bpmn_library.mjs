@@ -8,12 +8,14 @@
 // its kind and `interrupting`, its marker by `trigger`, a task's icon by its kind, the markers
 // along an activity's bottom by `loop` and `compensation`.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import * as prettier from 'prettier';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatCode } from '../lib/format.mjs';
 
 const root = fileURLToPath(new URL('../../assets/builtin/bpmn/', import.meta.url));
-for (const dir of ['shapes', 'parts']) rmSync(join(root, dir), { recursive: true, force: true });
+for (const dir of ['shapes', 'parts']) {
+  rmSync(join(root, dir), { recursive: true, force: true });
+}
 mkdirSync(join(root, 'parts'), { recursive: true });
 
 const INK = '#1f2937';
@@ -66,7 +68,9 @@ const MARKERS = {
 };
 for (const [m, draw] of Object.entries(MARKERS)) {
   part(`marker_${m}`, 40, 40, draw(false));
-  if (draw.length) part(`marker_${m}_filled`, 40, 40, draw(true));
+  if (draw.length) {
+    part(`marker_${m}_filled`, 40, 40, draw(true));
+  }
 }
 
 const DASH = ' stroke-dasharray="4.5 3"';
@@ -125,7 +129,9 @@ const ICONS = {
   businessruletask: `<rect x="6" y="7" width="16" height="12" fill="${PAPER}" stroke="${INK}" stroke-width="1.1"/><rect x="6" y="7" width="16" height="3.2" fill="${INK}"/><path d="M6 14.5 H22 M10.5 10.2 V19" stroke="${INK}" stroke-width="1"/>`,
   scripttask: `<path d="M9 6.5 H19 C16.5 9 16.5 11.5 19 14 C21.5 16.5 21.5 18 19 20.5 H9 C11.5 18 11.5 16.5 9 14 C6.5 11.5 6.5 9 9 6.5 Z" fill="${PAPER}" stroke="${INK}" stroke-width="1.1"/><path d="M10.2 10 H16.4 M11.4 13.3 H17.4 M11.4 16.6 H17.6" stroke="${INK}" stroke-width="1"/>`,
 };
-for (const [t, body] of Object.entries(ICONS)) part(`icon_${t}`, 100, 80, body);
+for (const [t, body] of Object.entries(ICONS)) {
+  part(`icon_${t}`, 100, 80, body);
+}
 // A receive task that starts its process: its envelope in a start event's thin circle.
 part(
   'icon_receivetask_instantiate',
@@ -148,7 +154,9 @@ const ROW = {
   collapsed: `<rect x="-6" y="62.5" width="12" height="12" fill="none" stroke="${INK}" stroke-width="1.2"/><path d="M0 65 V72 M-3.5 68.5 H3.5" stroke="${INK}" stroke-width="1.3"/>`,
   adhoc: `<path d="M-6 69.5 C-4 66 -2 66 0 68.5 C2 71 4 71 6 67.5" fill="none" stroke="${INK}" stroke-width="1.4"/>`,
 };
-for (const [id, body] of Object.entries(ROW)) part(id, 100, 80, centred(body));
+for (const [id, body] of Object.entries(ROW)) {
+  part(id, 100, 80, centred(body));
+}
 
 // ------------------------------------------------------------------ gateways (50 × 50)
 
@@ -356,7 +364,7 @@ const TASKS = {
   ],
   scripttask: ['Script task', 'A task a process engine runs as a script', 'scripttask'],
 };
-for (const [id, [label, what, icon]] of Object.entries(TASKS))
+for (const [id, [label, what, icon]] of Object.entries(TASKS)) {
   kinds[id] = {
     kind: 'task',
     label,
@@ -365,6 +373,7 @@ for (const [id, [label, what, icon]] of Object.entries(TASKS))
     base: 'rounded',
     drawing: activity('activity', [{ part: `icon_${icon}` }]),
   };
+}
 // A receive task may start its process, as an event-based gateway may.
 kinds.receivetask.facts = {
   instantiate: bool(
@@ -839,7 +848,9 @@ for (const [old, [kind, extra, plain, markers]] of Object.entries(TRIGGERS_OLD))
   // 1.0.0 drew an interrupting boundary event as an intermediate catch event on its activity.
   const also = (facts) =>
     kind === 'catch' ? `, or ${say('boundary', facts)} on the activity it is on` : '';
-  if (plain) renamed[old] = say(kind, extra) + also(extra);
+  if (plain) {
+    renamed[old] = say(kind, extra) + also(extra);
+  }
   for (const m of markers) {
     const facts = [`trigger ${FILLED_OLD[m] ?? m}`, extra].filter(Boolean).join(' ');
     // A boundary event cannot be a link.
@@ -870,9 +881,12 @@ const OLD_ACTIVITY_MARKERS = {
 };
 for (const [old, now] of Object.entries(OLD_ACTIVITIES)) {
   // `task` and `subprocess` keep their names.
-  if (old !== now) renamed[old] = say(now);
-  for (const [m, facts] of Object.entries(OLD_ACTIVITY_MARKERS))
+  if (old !== now) {
+    renamed[old] = say(now);
+  }
+  for (const [m, facts] of Object.entries(OLD_ACTIVITY_MARKERS)) {
     renamed[`${old}_${m}`] = say(now, facts);
+  }
 }
 Object.assign(renamed, {
   // The composite of a task with a timer on its edge.
@@ -1063,13 +1077,9 @@ const manifest = {
     },
   },
 };
-// Written as Prettier formats it, so `npm run lint` passes on a freshly generated manifest.
+// Written as Biome formats it, so `npm run check` passes on a freshly generated manifest.
 const manifestPath = join(root, 'diadraw-library.json');
-const prettierOptions = (await prettier.resolveConfig(manifestPath)) ?? {};
-writeFileSync(
-  manifestPath,
-  await prettier.format(JSON.stringify(manifest), { ...prettierOptions, parser: 'json' }),
-);
+writeFileSync(manifestPath, formatCode(manifestPath, JSON.stringify(manifest)));
 const concrete = Object.values(kinds).filter((k) => !k.abstract).length;
 console.log(
   `${concrete} kinds (+${Object.keys(kinds).length - concrete} abstract), ${Object.keys(parts).length} parts, ${Object.keys(renamed).length} renamed`,
