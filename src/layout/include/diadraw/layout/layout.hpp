@@ -47,7 +47,9 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure);
 /// Puts each node's ports across its edge in a finished layout, and ends the edges to a port at
 /// it: where the layout ended its first edge, else on its side (west when it names none), or at
 /// the point of the edge nearest to its `pin … at` (a drawing's or a canvas drag's). Ports on one
-/// side are kept apart. `layout` does this already.
+/// side are kept apart, and a port with more lines than it holds kMinParallelLineGap apart grows
+/// along its side to hold them, unless its size is written (`size`, or a `pin … at` with a size)
+/// or the layout is a tree's, which does not spread lines. `layout` does this already.
 void place_ports(
     Geometry& geometry, const LayoutGraph& graph, const std::vector<LayoutHint>& hints);
 /// A row a table places: its table and how deep under it (0 for the table's own rows).
@@ -146,6 +148,9 @@ bool hint_satisfied(
 
 /// The gap between lines drawn side by side where their routes would run on one track.
 inline constexpr double kParallelLineGap = 4;
+/// The closest separate_parallel_lines draws them where they do not fit `gap` apart: half of it.
+/// A port grows along its side to hold its lines this far apart (place_ports).
+inline constexpr double kMinParallelLineGap = kParallelLineGap / 2;
 /// Spreads the lines of a finished layout that run on one track for a stretch across it, `gap`
 /// apart and centred on it, ordered so that they cross as little as possible where they leave it.
 /// Each run keeps its direction and the runs beside it keep theirs. An end moves only along a

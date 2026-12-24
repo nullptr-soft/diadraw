@@ -20,7 +20,8 @@ style api.http { side north }
 - `api.http` names the port as it names any child: as a line's end, in a selector, a style block
   or a hint. Being an element, a port has the clauses an element has (a `classifier` for its type,
   tags, a description). A port outside an element, or with children of its own, is an error.
-- It is drawn as a small square across its owner's edge, with its name outside, beside it. Its
+- It is drawn as a small square across its owner's edge, with its name outside, beside it. A port
+  labelled `""` draws no text beside it, as UML allows an unnamed port. Its
   owner stays a box: ports do not make it a container. A view that draws the owner draws its
   ports too, unless it excludes them (`exclude api.http`, or `exclude port` for all of them); a
   view that names a port (`include api.http`, `include port`) draws its owner with it. A port
@@ -29,10 +30,19 @@ style api.http { side north }
   lifeline only when a step names it; named in the view alone, it stands for its owner's.
 - Where it sits is presentation, so it is a style key: `side` (`north`, `south`, `east` or `west`)
   puts the port on that side, and lines to it leave and enter there; another word is a warning.
-  Without `side` a port sits where its first line meets its owner, or on the west side when it
-  has no line. `pin api.http at X, Y` (a drag on the canvas writes one) moves it along its
-  `side` to the point nearest there, or, without a `side`, to the nearest point of its owner's
-  edge. Ports on one side are kept apart.
+  Without `side` a port sits on the side where its first line meets its owner, or on the west side
+  when it has no line. Ports on one side keep the order they are declared in, the first leftmost on
+  the top and bottom sides and topmost on the left and right ones. For a line that leaves its port
+  on the side the flow leaves by, or enters it on the side the flow enters by, the layered layout
+  puts the elements the lines lead to in the same order where it can (the flow is the `direction` of
+  the view, or of the container the port's owner is laid out in); a line at a port on another side
+  is routed afterwards and does not order them. In a fixed view the order holds even where two lines
+  then cross, and a `pin` on a port is how to change it. `pin api.http at X, Y` (a drag on the
+  canvas writes one) moves it along its `side` to the point nearest there, or, without a `side`, to
+  the nearest point of its owner's edge; the other ports keep their order around it. `order` lists
+  boxes, not ports. Ports on one side are kept apart. A port with more lines than it holds 2 px
+  apart grows along its side, unless its size is written (`size`, or `pin … at … size`) (see
+  [Freeform diagrams](freeform.md)).
 - A kind built on `port` makes ports too: `kind socket = port { … }`, or a library's kind built
   on it.
 - The `port http north` clause it replaces is an error that shows the child to write,

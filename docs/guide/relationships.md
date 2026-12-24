@@ -51,8 +51,10 @@ on the edge of `api`. A style block puts it on a side: `style api.http { side no
 To add a port from the canvas, select the element and choose **Edit > Add Port** (in the web app,
 **Edit ▸ Add port**, or **Add port** in the toolbar while one element is selected). The new port is
 written in the element's body (`port1 = port "New port"`) and selected, so the inspector can rename
-it. A port holds nothing, so a port cannot get one of its own. A port's style editor has a **Side**: the side of its owner
-it sits on, or **From its line** to let its first line decide (the west side when it has none).
+it. Clear its name, on the canvas or in the inspector, for a port without one (`port1 = port ""`).
+A port holds nothing, so a port cannot be given ports of its own. A port's style editor has a
+**Side**: the side of its owner it sits on, or **From its line** to let its first line decide (the
+west side when it has none).
 
 A UML interface goes on an element or a port the same way. Select it and choose **Edit > Add
 Provided Interface** for a ball, or **Edit > Add Required Interface** for a socket (in the web app,

@@ -16,12 +16,18 @@ const HelpPage* find_help_page(std::string_view id)
     return page == kHelpPages.end() ? nullptr : &*page;
 }
 
-std::string HelpPage::url() const
+std::string website_url()
 {
     std::string out = DIADRAW_WEBSITE_URL;
     if (!out.ends_with('/')) {
         out += '/';
     }
+    return out;
+}
+
+std::string HelpPage::url() const
+{
+    auto out = website_url();
     out += path;
     return out;
 }

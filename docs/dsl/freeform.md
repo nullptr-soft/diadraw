@@ -116,7 +116,9 @@ view page1 {
   `sideToSideEdgeStyle`, `topToBottomEdgeStyle`, `manhattanEdgeStyle`) or as the layout routes the
   line (`sequenceEdgeStyle`, `loopEdgeStyle`), and any other value is a warning; a line to itself
   or to a table row keeps its own route, and where a `perpendicular` line's stub at a port would
-  cut through the port's owner, the part between its stubs goes round the owner),
+  cut through the port's owner, the part between its stubs goes round the owner, to the side of
+  the other end's box that the shortest way round reaches, unless a `route` fixes that end or the
+  box is turned),
   `startArrow`, `endArrow`, `startFill`, `endFill`, and
   where a `layout fixed` view puts the label, as draw.io does: `labelAt=ALONG[,AWAY]` (`-1` the
   start, `0` halfway along the line, `1` its end; `AWAY` pixels off it), `labelOffset=DX,DY`, and
@@ -178,8 +180,12 @@ offline parallel bracket cardfile looplimit table row category arc`. `bar` is a
 - In every layout but `sequence` and `tree`, lines whose straight runs would lie on one another for
   a stretch are drawn side by side, 4 pixels apart and centred on the track they were routed on, a
   `route`'s too; an end moves along its box's side, and an end at a port along the port's outer
-  side, so a 14 px port holds four lines side by side (a larger `size` for the port holds more; a
-  bundle too wide for it is drawn as routed). An end at a table's row, or on a round, diamond or
-  turned shape, stays where it is. The canvas edits a `route` as it is written, not as it is drawn
+  side. A bundle too wide for the side is drawn closer, down to 2 pixels apart, so a 14 px port
+  holds four lines 4 pixels apart and up to seven closer; a port with more lines grows along its
+  side to hold them, unless its `size` is written (by `size` or by its `pin … at … size`). Lines
+  that leave one port, or one point with a `perpendicular` line among them, and turn the same way
+  turn in the order they reach out, the one that goes furthest first, so they do not cross: a
+  right-angled line turns before or after a `perpendicular` line's stub ends. An end at a table's
+  row, or on a round, diamond or turned shape, stays where it is. The canvas edits a `route` as it is written, not as it is drawn
   (see [Lines on one track are drawn side by
   side](../decisions/lines-on-one-track-are-drawn-side-by-side.md)).

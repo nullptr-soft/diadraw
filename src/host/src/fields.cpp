@@ -408,9 +408,9 @@ ElementFields fields_of(const Element& element)
 Element apply_fields(Element element, const ElementFields& fields, const Model* model)
 {
     element.kind = trimmed(fields.kind);
-    // An emptied name falls back to the identifier, as the DSL does without a label.
-    std::string name = trimmed(fields.name);
-    element.name = name.empty() ? dsl::local_name(element) : name;
+    // An emptied name is an empty label (`port ""`): the element has no name of its own. The
+    // identifier typed as the name draws it again.
+    element.name = trimmed(fields.name);
     if (split_tags(fields.classifiers) != split_tags(tags_text(element.classifiers))) { // as above
         element.classifiers = split_trimmed(fields.classifiers, ',');
     }

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "diadraw/dsl/parse.hpp"
+#include "diadraw/dsl/print.hpp"
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/io/drawio.hpp"
 #include "diadraw/layout/layout.hpp"
@@ -194,6 +195,28 @@ view v { include *
     const Box& out = *g.nodes.find("b.out");
     // The name starts at the port and is about 27 characters wide.
     EXPECT_GT(right, out.x + out.width + 150);
+}
+
+TEST(Ports, OneWithAnEmptyLabelHasNoName)
+{
+    const std::string source = R"(model {
+  b = container "Box" {
+    quiet = port ""
+    loud = port
+  }
+}
+view v { include b }
+)";
+    auto r = parse_clean(source);
+    EXPECT_EQ(r.model.elements.find("b.quiet")->name, "");
+    // The empty label is kept when printed, and the port without one draws its identifier.
+    EXPECT_NE(dsl::print(r.model).find("quiet = port \"\"\n"), std::string::npos)
+        << dsl::print(r.model);
+    auto v = test::ok(resolve_view(r.model, "v"));
+    Geometry g = test::ok(layout(v, create_measure()));
+    const std::string svg = render_svg(v, g);
+    EXPECT_NE(svg.find(">loud<"), std::string::npos) << svg;
+    EXPECT_EQ(svg.find(">quiet<"), std::string::npos) << svg;
 }
 
 TEST(Ports, TheirNamesStayClearOfLinesSpreadAcrossThem)

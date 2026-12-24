@@ -22,6 +22,7 @@
 @class DDCanvasView;
 
 @protocol DDCanvasDelegate <NSObject>
+- (IBAction)addShape:(id)sender;
 - (void)canvas:(DDCanvasView*)canvas didSelect:(const dd::editor::Selection&)selection;
 - (void)canvas:(DDCanvasView*)canvas
        didDrop:(const std::string&)element

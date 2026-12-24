@@ -71,7 +71,7 @@ import './storage-panel';
 import type { AddDetail, InsertDetail, ShapePalette } from './palette';
 import './palette';
 import { ADD_LIBRARIES, insideView } from './add-menu';
-import { decodeSource, encodeSource } from './share';
+import { decodeSource, shareUrl } from './share';
 import { attachSplitter } from './splitter';
 import {
   type EditorDialog,
@@ -2390,23 +2390,13 @@ export class DiaDrawApp extends LightElement {
     };
   }
 
-  async #share(): Promise<void> {
-    const url = new URL(location.href);
-    url.hash = await encodeSource(this.#text.text);
-    this.#dialog.show(
-      'Share link',
-      html`<strong>${this.fileLabel}</strong
-        ><label>Diagram link<input readonly autofocus .value=${url.href} /></label>`,
-      'Copy link',
-      () => {
-        void navigator.clipboard.writeText(url.href).then(
-          () => this.#flash('Link copied'),
-          () => {
-            history.replaceState(null, '', url);
-            this.#flash('Link is in the address bar');
-          },
-        );
-      },
+  #share(): void {
+    const session = this.#session;
+    void this.#dialog.share(
+      this.fileLabel,
+      shareUrl(this.#text.text, location.href, isTauri()),
+      () => session === this.#session,
+      (message) => this.#flash(message),
     );
   }
 

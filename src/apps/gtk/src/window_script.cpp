@@ -59,18 +59,8 @@ public:
         }
     }
     void delete_selection() override { w_.canvas_.delete_selection(); }
-    void set_grid(double step) override
-    {
-        canvas().set_grid(step);
-        w_.grid_action_->change_state(
-            canvas().grid() > 0); // keeps Show Grid's check mark and next toggle right
-        w_.canvas_.redraw();
-    }
-    void set_guides(bool on) override
-    {
-        canvas().set_guides(on);
-        w_.guides_action_->change_state(on); // keeps Snap to Guides' check mark right
-    }
+    void set_grid(double step) override { w_.set_grid(w_.grid_.for_step(step)); }
+    void set_guides(bool on) override { w_.set_guides(on); }
 
     void undo() override { w_.undo(); }
     void redo() override { w_.redo(); }
@@ -274,6 +264,7 @@ std::string DocumentWindow::run_script(const std::string& script)
 {
     sync_from_text();
     canvas_.scripted = true;
+    set_grid({ });
     WindowScriptShell shell(*this);
     std::string log = dd::canvas::run_script(shell, script);
     canvas_.scripted = false;

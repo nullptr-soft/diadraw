@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -58,6 +59,21 @@ namespace {
     }
 
 } // namespace
+
+void DocumentWindow::set_grid(host::GridSettings grid)
+{
+    grid_ = grid;
+    grid_size_action_->change_state(grid.size);
+    grid_action_->change_state(grid.visible);
+    canvas_.canvas().set_grid(grid.step());
+    canvas_.redraw();
+}
+
+void DocumentWindow::set_guides(bool on)
+{
+    canvas_.canvas().set_guides(on);
+    guides_action_->change_state(on);
+}
 
 void DocumentWindow::build()
 {
@@ -120,12 +136,20 @@ void DocumentWindow::build()
             add_panel_.focus_search();
         }
     });
+    add_action("add-shape", [this] {
+        if (add_button_.get_active()) {
+            add_panel_.focus_search();
+        } else {
+            add_button_.set_active(true);
+        }
+    });
     header->pack_end(add_button_);
     set_titlebar(*header);
 
     add_action("save", sigc::mem_fun(*this, &DocumentWindow::save));
     add_action("save-as", sigc::mem_fun(*this, &DocumentWindow::save_as));
     add_action("cloud", [this] { show_cloud(); });
+    add_action("share", sigc::mem_fun(*this, &DocumentWindow::share_link));
     add_action("undo", sigc::mem_fun(*this, &DocumentWindow::undo));
     add_action("redo", sigc::mem_fun(*this, &DocumentWindow::redo));
     add_action("clear-canvas", sigc::mem_fun(*this, &DocumentWindow::ask_clear_canvas));
@@ -191,27 +215,45 @@ void DocumentWindow::build()
         }
         open_inside(*element);
     });
+    add_action("present", sigc::mem_fun(*this, &DocumentWindow::present_diagram));
     add_action("zoom-in", [this] { zoom_by(1.25); });
     add_action("zoom-out", [this] { zoom_by(1 / 1.25); });
     add_action("zoom-actual", sigc::mem_fun(*this, &DocumentWindow::zoom_actual));
     add_action("zoom-fit", sigc::mem_fun(*this, &DocumentWindow::zoom_to_fit));
-    // The grid, every 10 diagram units: drags, resizes and bend points line up with it.
     grid_action_ = add_action_bool("grid", [this] {
-        bool on = false;
-        grid_action_->get_state(on);
-        grid_action_->change_state(!on);
-        canvas_.canvas().set_grid(on ? 0 : 10);
-        canvas_.redraw();
+        set_grid({ grid_.size, !grid_.visible });
+        keep_grid_ = !host::write_grid(grid_);
     });
-    // Alignment guides: a dragged box lines up with the others drawn; on from the start.
-    canvas_.canvas().set_guides(true);
-    guides_action_ = add_action_bool(
-        "guides",
-        [this] {
-            canvas_.canvas().set_guides(!canvas_.canvas().guides());
-            guides_action_->change_state(canvas_.canvas().guides());
+    grid_size_action_ = add_action_radio_integer(
+        "grid-size",
+        [this](int size) {
+            if (std::ranges::find(host::kGridSizes, size) != std::end(host::kGridSizes)) {
+                set_grid({ size, true });
+                keep_grid_ = !host::write_grid(grid_);
+            }
         },
-        true);
+        grid_.size);
+    guides_action_ = add_action_bool("guides", [this] {
+        set_guides(!canvas_.canvas().guides());
+        keep_guides_ = !host::write_guides(canvas_.canvas().guides());
+    });
+    set_grid(host::read_grid());
+    set_guides(host::read_guides());
+    // Another window may have changed the app preferences while this one was inactive.
+    property_is_active().signal_changed().connect([this] {
+        if (!is_active() || canvas_.scripted) {
+            return;
+        }
+        if (!keep_grid_) {
+            auto grid = host::read_grid();
+            if (grid.visible != grid_.visible || grid.size != grid_.size) {
+                set_grid(grid);
+            }
+        }
+        if (!keep_guides_) {
+            set_guides(host::read_guides());
+        }
+    });
     text_pane_action_ = add_action_bool(
         "text-pane", [this] { show_text_pane(!text_scroll_->get_visible()); }, true);
     properties_action_ = add_action_bool(

@@ -181,7 +181,7 @@ Geometry layout_nodes(const ResolvedView& view, const Measure& measure, const Ge
         finish.place_ports();
         finish.place_sets();
         // A tree's lines to the children of one node share its stem as an org chart draws them.
-        if (algorithm != "tree") {
+        if (spreads_parallel_lines(algorithm)) {
             finish.separate_parallel_lines();
         }
         // After the pass that reads each route's ends as the engine laid them out.

@@ -28,6 +28,55 @@ namespace {
 
 } // namespace
 
+TEST(Settings, GridKeepsItsSpacingWhenHiddenAndGuidesAreIndependent)
+{
+    const auto file = temp_file("grid.ini");
+    EXPECT_EQ(read_grid(file).step(), 0);
+    EXPECT_EQ(read_grid(file).size, 10);
+    EXPECT_TRUE(read_guides(file));
+    ASSERT_TRUE(write_guides(false, file));
+    for (int size : kGridSizes) {
+        ASSERT_TRUE(write_grid({ size, true }, file));
+        EXPECT_EQ(read_grid(file).step(), size);
+        ASSERT_TRUE(write_grid({ size, false }, file));
+        auto grid = read_grid(file);
+        EXPECT_EQ(grid.step(), 0);
+        grid.visible = true;
+        EXPECT_EQ(grid.step(), size);
+        EXPECT_FALSE(read_guides(file));
+    }
+    EXPECT_FALSE(write_grid({ 0, true }, file));
+    EXPECT_EQ(read_grid(file).size, 40);
+    ASSERT_TRUE(write_setting(file, "canvas.grid", "-20x"));
+    EXPECT_EQ(read_grid(file).size, 10);
+    EXPECT_FALSE(read_grid(file).visible);
+    ASSERT_TRUE(write_guides(true, file));
+    EXPECT_TRUE(read_guides(file));
+}
+
+TEST(Settings, ReportsFailedReplacementEvenWhenCleanupSucceeds)
+{
+    const auto file = temp_file("grid-directory.ini");
+    ASSERT_TRUE(fs::create_directory(file));
+    EXPECT_FALSE(write_grid({ 20, true }, file));
+    EXPECT_FALSE(fs::exists(file.string() + ".tmp"));
+    EXPECT_TRUE(fs::remove(file));
+}
+
+TEST(Settings, ScriptGridStepsKeepTheLastMenuSize)
+{
+    const auto grid = GridSettings { }.for_step(20);
+    EXPECT_EQ(grid.step(), 20);
+    const auto hidden = grid.for_step(0);
+    EXPECT_EQ(hidden.step(), 0);
+    EXPECT_EQ(hidden.size, 20);
+    const auto custom = hidden.for_step(2.5);
+    EXPECT_TRUE(custom.visible);
+    EXPECT_EQ(custom.size, 20);
+    EXPECT_EQ(custom.step(), 2.5);
+    EXPECT_EQ(custom.for_step(10).step(), 10);
+}
+
 TEST(Settings, IndentSizeDefaultsAndIsRemembered)
 {
     fs::path file = temp_file("indent.ini");

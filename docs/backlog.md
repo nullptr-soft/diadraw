@@ -148,9 +148,6 @@ The planned set (diagnostics, outline, go to definition, hover, completion) is d
       ([the decision](decisions/menus-and-commands-are-described-once.md)). The table (#345), the
       GTK app (#346), the web app (#347), WinUI (#348) and macOS (#350) are done. Still to do:
       close the parity gaps the table's `apps` column records.
-- [ ] **Fix the `macos_completion` gesture test.** It crashes under
-      `DocumentScriptShell::type_keys` with an `NSUndoManager` error (it must begin a group before
-      registering undo), on `main` as well as on #350; the other 39 macOS gesture tests pass.
 - [ ] **Sign the release packages before 0.1.0.** 0.1.0 must ship with every app signed. The
       first release (v0.0.16, built by the Release workflow of #224, #280 and #283) is unsigned: macOS asks to allow the app in Privacy & Security, and
       Windows gets the portable ZIP only, with no MSIX. In one pass, add the secrets of the

@@ -2,19 +2,31 @@
 // layout. `pin … at` moves a node to its coordinates, `align` lines nodes up on the first node's
 // centre line, `pin` puts a node beside its reference and `order` swaps nodes into the listed
 // order. Nodes the moves land on are pushed aside across the flow, containers are refitted and
-// every edge touching a moved node is rerouted around the others.
+// every edge touching a moved node is rerouted around the others, off the held sides of its
+// container; then containers grow round the lines rerouted inside them.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <map>
 #include <set>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
 
 #include "diadraw/layout/layout.hpp"
+
+#include "constants.hpp"
+#include "layout_steps.hpp"
 
 namespace dd {
 
 namespace {
+
+    constexpr std::array kSides { PortSide::North, PortSide::East, PortSide::South,
+        PortSide::West };
 
     constexpr double kPinGap
         = 40; // between a pinned node and its reference, and pushed-apart nodes
@@ -285,15 +297,116 @@ Geometry apply_constraints(
         moved.insert(id);
     }
 
-    // Reroute edges that touch anything that moved.
-    for (const auto& e : graph.edges) {
-        if (!moved.count(e.source) && !moved.count(e.target)) {
-            continue;
+    // Reroute edges that touch anything that moved. A line inside a container keeps off the
+    // sides of its border that cannot move out (see below) as it keeps off boxes, where it can.
+    auto within = [&](std::string_view id, std::string_view container) {
+        for (auto it = parent_of.find(id); it != parent_of.end(); it = parent_of.find(it->second)) {
+            if (it->second == container) {
+                return true;
+            }
         }
+        return false;
+    };
+    // Where a container is held: pinned, moved beside or in line with another, or inside one that
+    // is. It keeps its left and top where they are.
+    std::set<std::string, std::less<>> pinned = fixed;
+    for (const auto& h : hints) {
+        if (const auto* at = std::get_if<PinAtHint>(&h)) {
+            pinned.insert(at->element);
+        } else if (const auto* pin = std::get_if<PinHint>(&h)) {
+            pinned.insert(pin->element);
+        }
+    }
+    // A container in an `align` is lined up by its centre, which growing would move.
+    std::set<std::string, std::less<>> aligned;
+    for (const auto& h : hints) {
+        if (const auto* align = std::get_if<AlignHint>(&h)) {
+            aligned.insert(align->elements.begin(), align->elements.end());
+        }
+    }
+    auto held = [&](const std::string& id) {
+        if (pinned.count(id)) {
+            return true;
+        }
+        for (auto it = parent_of.find(id); it != parent_of.end(); it = parent_of.find(it->second)) {
+            if (pinned.count(it->second)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // The innermost container round both ends of a line, if any.
+    auto home_of = [&](const LayoutEdge& e) -> const std::string* {
+        for (auto it = parent_of.find(e.source); it != parent_of.end();
+            it = parent_of.find(it->second)) {
+            if (it->second == e.target || within(e.target, it->second)) {
+                return it->second == e.target ? nullptr : &it->second;
+            }
+        }
+        return nullptr;
+    };
+    const ContainerPadding top_pad = container_padding(ContainerHeader::Top);
+    auto pad_of = [&](std::string_view id) {
+        const auto padded = pads.find(id);
+        return padded == pads.end() ? top_pad : padded->second;
+    };
+    // Where a line inside a container keeps its margin from: its outline, less the room of a
+    // header or tab on a side (whatever its padding holds beyond kContainerPadding).
+    auto beyond = [&](std::string_view id) {
+        const ContainerPadding pad = pad_of(id);
+        return ContainerPadding { pad.top - kContainerPadding, pad.left - kContainerPadding,
+            pad.bottom - kContainerPadding, pad.right - kContainerPadding };
+    };
+    // The held sides of a line's container, as one-pixel strips just outside them.
+    auto walls_of = [&](const LayoutEdge& e) {
+        std::vector<Box> walls;
+        if (const std::string* c = home_of(e); c && held(*c)) {
+            if (const Box* found = nodes.find(*c)) {
+                const ContainerPadding d = beyond(*c);
+                const Box b { found->x + d.left, found->y + d.top, found->width - d.left - d.right,
+                    found->height - d.top - d.bottom };
+                walls.push_back(Box { b.x - 1, b.y, 1, b.height });
+                walls.push_back(Box { b.x, b.y - 1, b.width, 1 });
+            }
+        }
+        return walls;
+    };
+    auto crosses = [](const std::vector<Point>& points, const Box& wall) {
+        for (std::size_t i = 1; i < points.size(); ++i) {
+            const Point& a = points[i - 1];
+            const Point& p = points[i];
+            if (std::max(a.x, p.x) >= wall.x && std::min(a.x, p.x) <= wall.x + wall.width
+                && std::max(a.y, p.y) >= wall.y && std::min(a.y, p.y) <= wall.y + wall.height) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // Whether a route runs through the inside of `b` (along or onto its border is not through).
+    auto through = [](const std::vector<Point>& points, const Box& b) {
+        for (std::size_t i = 1; i < points.size(); ++i) {
+            const Point& a = points[i - 1];
+            const Point& p = points[i];
+            if (std::max(a.x, p.x) > b.x + 0.5 && std::min(a.x, p.x) < b.x + b.width - 0.5
+                && std::max(a.y, p.y) > b.y + 0.5 && std::min(a.y, p.y) < b.y + b.height - 0.5) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // The middle of a side, where the router starts a line out of it (route.cpp's port_of, which
+    // takes the router's own side type).
+    auto side_middle = [](const Box& b, PortSide side) {
+        const Point c = b.center();
+        const Point u = outward(side);
+        return Point { c.x + u.x * b.width / 2, c.y + u.y * b.height / 2 };
+    };
+    std::set<std::string, std::less<>> rerouted;
+    auto reroute = [&](const LayoutEdge& e) {
         const Box* s = nodes.find(e.source);
         const Box* t = nodes.find(e.target);
         if (!s || !t) {
-            continue;
+            return;
         }
         std::set<std::string, std::less<>> skip { e.source, e.target };
         for (const std::string* id : { &e.source, &e.target }) {
@@ -309,16 +422,236 @@ Geometry apply_constraints(
             }
         }
         EdgeRoute route;
-        route.points = route_line(e, *s, *t, obstacles);
+        // Where no way round keeps the margin off the walls too, the router falls back to a line
+        // through them or through a box. The ends' other sides are tried then (the router tries
+        // only the two that face each other; a loop's limit has one), and the shortest clean
+        // route is kept; with none, the line is routed as if the walls were not there.
+        const std::vector<Box> walls = walls_of(e);
+        if (!walls.empty()) {
+            auto walled = obstacles;
+            walled.insert(walled.end(), walls.begin(), walls.end());
+            // Inside its container, too: a long way round outside it is no better than today's.
+            const Box home = *nodes.find(*home_of(e));
+            auto clean = [&](const std::vector<Point>& points) {
+                return std::all_of(points.begin(), points.end(),
+                           [&](const Point& p) { return home.contains(p); })
+                    && std::none_of(walls.begin(), walls.end(),
+                        [&](const Box& w) { return crosses(points, w); })
+                    && std::none_of(obstacles.begin(), obstacles.end(),
+                        [&](const Box& o) { return through(points, o); })
+                    && !through(points, *s) && !through(points, *t);
+            };
+            std::vector<Point> points = route_line(e, *s, *t, walled);
+            if (!clean(points)) {
+                points.clear();
+                if (!is_loop_port(e.source_port) && !is_loop_port(e.target_port)) {
+                    // Cheapest bound first, so the first clean route prunes the rest: no route is
+                    // shorter than the distance between its sides' middles, nor has fewer than
+                    // one bend when they are not in line. Ties keep the first pair in N/E/S/W
+                    // order.
+                    struct Pair {
+                        double bound;
+                        int index;
+                        PortSide from, to;
+                    };
+                    std::array<Pair, 16> pairs { };
+                    for (int i = 0; i < 16; ++i) {
+                        const PortSide from = kSides[static_cast<std::size_t>(i / 4)],
+                                       to = kSides[static_cast<std::size_t>(i % 4)];
+                        const Point a = side_middle(*s, from), z = side_middle(*t, to);
+                        const bool in_line
+                            = std::fabs(a.x - z.x) < 0.01 || std::fabs(a.y - z.y) < 0.01;
+                        pairs[static_cast<std::size_t>(i)] = { std::fabs(a.x - z.x)
+                                + std::fabs(a.y - z.y) + (in_line ? 0 : kBendCost),
+                            i, from, to };
+                    }
+                    std::sort(pairs.begin(), pairs.end(), [](const Pair& p, const Pair& q) {
+                        return p.bound < q.bound || (p.bound == q.bound && p.index < q.index);
+                    });
+                    double best = kInf;
+                    int best_index = 16;
+                    for (const Pair& pair : pairs) {
+                        if (pair.bound > best) {
+                            break;
+                        }
+                        if (pair.bound == best && pair.index > best_index) {
+                            continue;
+                        }
+                        auto tried = route_line(e, *s, *t, walled, pair.from, pair.to);
+                        if (const double c = path_cost(tried);
+                            (c < best || (c == best && pair.index < best_index)) && clean(tried)) {
+                            best = c;
+                            best_index = pair.index;
+                            points = std::move(tried);
+                        }
+                    }
+                }
+            }
+            route.points = std::move(points);
+        }
+        if (route.points.empty()) {
+            route.points = route_line(e, *s, *t, obstacles);
+        }
         const EdgeRoute* old = geometry.edges.find(e.id);
         if (old && old->label) {
             auto around = obstacles;
             around.push_back(*s);
             around.push_back(*t);
+            around.insert(around.end(), walls.begin(), walls.end());
             route.label
                 = label_on_route(route.points, { old->label->width, old->label->height }, around);
         }
         out.edges.set(e.id, std::move(route));
+        rerouted.insert(e.id);
+    };
+    for (const auto& e : graph.edges) {
+        if (moved.count(e.source) || moved.count(e.target)) {
+            reroute(e);
+        }
+    }
+
+    // A rerouted line inside a container keeps as far off its border as off the boxes it passes
+    // (kRouteMargin), and so does its label: the container grows round them, and round a child
+    // container that grew, innermost first. A held one grows only to the right and down, so it
+    // stays where it was put; one in an `align` does not grow (an align lines up centres). None
+    // grows past what its parent holds or over a box outside it, and a line that left its
+    // container to go round one is not pulled back in. Lines to a container that grew are
+    // rerouted, and the containers round them grow again, a few rounds at most.
+    std::map<std::string, std::vector<const LayoutEdge*>, std::less<>> lines_in;
+    for (const auto& e : graph.edges) {
+        if (const std::string* c = home_of(e)) {
+            lines_in[*c].push_back(&e);
+        }
+    }
+    // Two passes a round. Innermost first, the box each container would take: round its lines,
+    // labels and the boxes its children would take, on the sides it may grow to. Then outermost
+    // first, the box it gets: that, short of the boxes outside it and within what its parent got,
+    // less the parent's padding, so a child never ends up outside its parent or in its padding.
+    // Neither is ever smaller than the box it has.
+    for (int round = 0; round < 3; ++round) {
+        std::map<std::string, Box, std::less<>> wanted;
+        for (const auto& id : containers) {
+            const Box* found = nodes.find(id);
+            if (!found) {
+                continue;
+            }
+            const Box b = *found;
+            double x0 = b.x, y0 = b.y, x1 = b.x + b.width, y1 = b.y + b.height;
+            const ContainerPadding pad = pad_of(id);
+            // Round the boxes its children would take, before they are settled: room a child does
+            // not get in the end stays empty, which is no harm.
+            for (const auto& k : children[id]) {
+                if (auto w = wanted.find(k); w != wanted.end()) {
+                    const Box& kb = w->second;
+                    x0 = std::min(x0, kb.x - pad.left);
+                    y0 = std::min(y0, kb.y - pad.top);
+                    x1 = std::max(x1, kb.x + kb.width + pad.right);
+                    y1 = std::max(y1, kb.y + kb.height + pad.bottom);
+                }
+            }
+            const ContainerPadding d = beyond(id);
+            const Box reach = b.inflated(kRouteMargin);
+            auto take = [&](Point p, bool near = false) {
+                if (near || reach.contains(p)) {
+                    x0 = std::min(x0, p.x - kRouteMargin - d.left);
+                    y0 = std::min(y0, p.y - kRouteMargin - d.top);
+                    x1 = std::max(x1, p.x + kRouteMargin + d.right);
+                    y1 = std::max(y1, p.y + kRouteMargin + d.bottom);
+                }
+            };
+            if (auto lines = lines_in.find(id); lines != lines_in.end()) {
+                for (const LayoutEdge* e : lines->second) {
+                    if (!rerouted.count(e->id)) {
+                        continue;
+                    }
+                    const EdgeRoute& r = *out.edges.find(e->id);
+                    for (const auto& p : r.points) {
+                        take(p);
+                    }
+                    // A label on a line inside is inside too: all of it, when its middle is.
+                    if (r.label && reach.contains(r.label->center())) {
+                        const Box& l = *r.label;
+                        take({ l.x, l.y }, true);
+                        take({ l.x + l.width, l.y + l.height }, true);
+                    }
+                }
+            }
+            if (held(id) || aligned.count(id)) {
+                x0 = b.x;
+                y0 = b.y;
+            }
+            if (aligned.count(id)) {
+                x1 = b.x + b.width;
+                y1 = b.y + b.height;
+            }
+            if (x0 < b.x || y0 < b.y || x1 > b.x + b.width || y1 > b.y + b.height) {
+                wanted[id] = Box { x0, y0, x1 - x0, y1 - y0 };
+            }
+        }
+        if (wanted.empty()) {
+            break;
+        }
+        std::set<std::string, std::less<>> grown;
+        for (auto c = containers.rbegin(); c != containers.rend(); ++c) {
+            const std::string& id = *c;
+            auto w = wanted.find(id);
+            if (w == wanted.end()) {
+                continue;
+            }
+            const Box b = *nodes.find(id);
+            double x0 = w->second.x, y0 = w->second.y, x1 = w->second.x + w->second.width,
+                   y1 = w->second.y + w->second.height;
+            if (auto parent = parent_of.find(id); parent != parent_of.end()) {
+                if (const Box* found = nodes.find(parent->second)) {
+                    const Box& pb = *found; // already settled
+                    const ContainerPadding pad = pad_of(parent->second);
+                    x0 = std::max(x0, pb.x + pad.left);
+                    y0 = std::max(y0, pb.y + pad.top);
+                    x1 = std::min(x1, pb.x + pb.width - pad.right);
+                    y1 = std::min(y1, pb.y + pb.height - pad.bottom);
+                }
+            }
+            // Short of every box outside it on the sides it grows to, by kGap. A box it already
+            // overlaps is left as it was.
+            constexpr double kGap = kPinGap / 4;
+            for (const auto& n : graph.nodes) {
+                const Box* found_o = nodes.find(n.id);
+                if (!found_o) {
+                    continue;
+                }
+                const Box& o = *found_o;
+                if (!Box { x0, y0, x1 - x0, y1 - y0 }.overlaps(o, kGap) || b.overlaps(o)
+                    || n.id == id || within(n.id, id) || within(id, n.id)) {
+                    continue;
+                }
+                if (o.x >= b.x + b.width) {
+                    x1 = std::min(x1, o.x - kGap);
+                } else if (o.x + o.width <= b.x) {
+                    x0 = std::max(x0, o.x + o.width + kGap);
+                } else if (o.y >= b.y + b.height) {
+                    y1 = std::min(y1, o.y - kGap);
+                } else if (o.y + o.height <= b.y) {
+                    y0 = std::max(y0, o.y + o.height + kGap);
+                }
+            }
+            x0 = std::min(x0, b.x);
+            y0 = std::min(y0, b.y);
+            x1 = std::max(x1, b.x + b.width);
+            y1 = std::max(y1, b.y + b.height);
+            if (x0 < b.x || y0 < b.y || x1 > b.x + b.width || y1 > b.y + b.height) {
+                nodes.set(id, Box { x0, y0, x1 - x0, y1 - y0 });
+                grown.insert(id);
+            }
+        }
+        if (grown.empty()) {
+            break;
+        }
+        // Lines to a container that grew start at its new border.
+        for (const auto& e : graph.edges) {
+            if (grown.count(e.source) || grown.count(e.target)) {
+                reroute(e);
+            }
+        }
     }
 
     for (const auto& b : nodes) {

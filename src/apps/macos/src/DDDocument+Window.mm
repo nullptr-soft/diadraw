@@ -10,6 +10,7 @@
 
 #import "DDAutomation.h"
 #include "host/automation_ids.hpp"
+#include "host/commands.hpp"
 
 namespace {
 
@@ -432,7 +433,11 @@ using dd::mac::shown_grid_step;
         dd::mac::set_automation_id(_addButton, dd::host::automation_id::kAdd);
         _addButton.state
             = _addPanel && !_addPanel.hidden ? NSControlStateValueOn : NSControlStateValueOff;
-        _addButton.toolTip = @"Show the kinds of element to add, with their pictures";
+        if (const auto* add = dd::host::find_command("add-shape")) {
+            auto shortcut = add->shortcut_text(dd::host::ShortcutStyle::mac);
+            _addButton.toolTip = [NSString stringWithFormat:@"Add Shape (%@ on the canvas)",
+                [NSString stringWithUTF8String:shortcut.c_str()]];
+        }
         item.view = _addButton;
         item.label = @"Add";
     } else if ([identifier isEqualToString:@"help"]) {

@@ -40,6 +40,7 @@ public:
 
     void save();
     void save_as();
+    void share_link();
     /// File › Cloud Storage…: Google Drive and OneDrive, on `provider` (the document's, or the
     /// last).
     void show_cloud(
@@ -173,6 +174,13 @@ private:
     Glib::RefPtr<Gtk::StringList> view_names_;
     Gtk::Label status_;
     sigc::connection timer_;
+    void set_grid(host::GridSettings grid);
+    void set_guides(bool on);
+    host::GridSettings grid_;
+    // Keep an unsaved preference in this window until a later write succeeds.
+    bool keep_grid_ = false;
+    bool keep_guides_ = false;
+    Glib::RefPtr<Gio::SimpleAction> grid_size_action_;
     Glib::RefPtr<Gio::SimpleAction> grid_action_;
     Glib::RefPtr<Gio::SimpleAction> guides_action_; ///< View › Snap to Guides
     /// View > Show Text Pane and Show Properties Panel: the window's two sides, which the canvas
@@ -198,6 +206,8 @@ private:
     /// As kept_indent_, for Group Statements; nullopt to follow the settings file.
     std::optional<bool> kept_group_;
     Glib::RefPtr<Gio::SimpleAction> remove_view_action_;
+    void present_diagram();
+    std::unique_ptr<Gtk::Window> presentation_;
     std::unique_ptr<Gtk::Window> prompt_;
     bool applying_ = false;
     bool updating_views_ = false;

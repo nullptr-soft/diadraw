@@ -12,6 +12,9 @@
 
 namespace dd::host {
 
+/// The configured website address with a trailing slash.
+[[nodiscard]] std::string website_url();
+
 /// One page of the website that Help opens.
 struct HelpPage {
     std::string_view id; ///< `language`: the page's name in code and in the GTK app's action

@@ -9,6 +9,9 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
+
+#include "host/share.hpp"
 
 namespace {
 
@@ -17,6 +20,43 @@ NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_s
 } // namespace
 
 @implementation DDDocument (Files)
+
+- (IBAction)shareLink:(id)sender
+{
+    // Use the editor even when the last keystroke has not reached the session yet.
+    NSData* source = [_textView.string dataUsingEncoding:NSUTF8StringEncoding];
+    if (!source) {
+        return [self flash:@"Could not read the diagram text." sticky:NO];
+    }
+    auto link = dd::host::share_link(source.length
+            ? std::string_view(static_cast<const char*>(source.bytes), source.length)
+            : std::string_view { });
+    if (!link) {
+        return [self flash:ns(link.error().message) sticky:NO];
+    }
+    NSString* url = ns(*link);
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = @"Share Link";
+    alert.informativeText = ns(std::string(dd::host::kShareDetail));
+    NSTextField* field = [NSTextField textFieldWithString:url];
+    field.editable = NO;
+    field.selectable = YES;
+    field.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    field.frame = NSMakeRect(0, 0, 360, 24);
+    alert.accessoryView = field;
+    [alert addButtonWithTitle:@"Copy Link"];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert beginSheetModalForWindow:self.windowForSheet
+                  completionHandler:^(NSModalResponse response) {
+                      if (response == NSAlertFirstButtonReturn) {
+                          NSPasteboard* clipboard = NSPasteboard.generalPasteboard;
+                          [clipboard clearContents];
+                          BOOL copied = [clipboard setString:url forType:NSPasteboardTypeString];
+                          [self flash:copied ? @"Link copied" : @"Could not copy the link."
+                               sticky:NO];
+                      }
+                  }];
+}
 
 // ── Google Drive and OneDrive ──
 

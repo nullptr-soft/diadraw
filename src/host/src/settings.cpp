@@ -1,8 +1,10 @@
 #include "host/settings.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <vector>
 
 #include "diadraw/dsl/format.hpp"
@@ -121,8 +123,37 @@ bool write_setting(const fs::path& file, std::string_view key, std::string_view 
     fs::rename(temp, file, ec);
     if (ec) {
         fs::remove(temp, ec);
+        return false; // Cleaning up the temporary file can clear the rename error.
     }
-    return !ec;
+    return true;
+}
+
+// Store both choices in a single write. A negative step means the grid is hidden.
+GridSettings read_grid(const fs::path& file)
+{
+    auto value = read_setting(file, "canvas.grid");
+    if (value) {
+        for (int size : kGridSizes) {
+            if (*value == std::to_string(size) || *value == std::to_string(-size)) {
+                return { size, value->front() != '-' };
+            }
+        }
+    }
+    return { };
+}
+
+bool write_grid(GridSettings grid, const fs::path& file)
+{
+    return std::ranges::find(kGridSizes, grid.size) != std::end(kGridSizes)
+        && write_setting(
+            file, "canvas.grid", std::to_string(grid.visible ? grid.size : -grid.size));
+}
+
+bool read_guides(const fs::path& file) { return read_setting(file, "canvas.guides") != "false"; }
+
+bool write_guides(bool on, const fs::path& file)
+{
+    return write_setting(file, "canvas.guides", on ? "true" : "false");
 }
 
 int read_indent_size(const fs::path& file)

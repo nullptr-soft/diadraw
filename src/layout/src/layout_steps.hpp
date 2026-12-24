@@ -62,6 +62,21 @@ inline constexpr double kLayoutTolerance = 1;
     return { 1, 0 };
 }
 
+/// The tip of a `perpendicular` line's stub that leaves `at` along the unit vector `out`.
+[[nodiscard]] constexpr Point stub_tip(Point at, Point out)
+{
+    return { at.x + out.x * kPerpendicularStub, at.y + out.y * kPerpendicularStub };
+}
+
+/// Whether the layout `algorithm` draws lines on one track side by side
+/// (separate_parallel_lines): every one but a tree, whose lines share stems, and a sequence.
+[[nodiscard]] inline bool spreads_parallel_lines(std::string_view algorithm)
+{
+    return algorithm != "tree" && algorithm != "sequence";
+}
+
+/// What a route costs: its length, and kBendCost for each bend (defined in route.cpp).
+[[nodiscard]] double path_cost(const std::vector<Point>& p);
 /// A `perpendicular` line from `s` to `t` (defined in fixed.cpp).
 [[nodiscard]] std::vector<Point> perpendicular_route(const Box& s, double ts, const Box& t,
     double tt, std::optional<Point> p0, std::optional<Point> pe, const std::vector<Point>& via);

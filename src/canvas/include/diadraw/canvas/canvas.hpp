@@ -116,6 +116,8 @@ struct Callbacks {
     std::function<void(
         const std::string& relationship, editor::End end, const std::string& element)>
         reconnected;
+    /// An element's name was edited in place; `name` is empty when it was cleared
+    /// (an empty label).
     std::function<void(const std::string& element, const std::string& name)> renamed;
     std::function<void(const std::string& relationship, const std::optional<std::string>& label)>
         relabelled;
@@ -193,6 +195,9 @@ struct AccessibleItem {
     bool operator==(const AccessibleItem&) const = default;
 };
 
+/// Build only the painted page for a slide, without hit testing or selection state.
+[[nodiscard]] std::optional<draw::DisplayList> render_page(const editor::ViewRender& render);
+
 class Canvas {
 public:
     Callbacks callbacks;
@@ -206,6 +211,9 @@ public:
     {
         return bare_ ? bare_ : list_;
     }
+
+    /// The original page, including its background even when the editor draws a grid.
+    [[nodiscard]] const std::optional<draw::DisplayList>& page() const { return list_; }
 
     static constexpr double kMinZoom = 0.1; ///< the least zoom, 10%
     static constexpr double kMaxZoom = 8; ///< the most zoom, 800%

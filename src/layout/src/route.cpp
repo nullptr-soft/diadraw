@@ -21,8 +21,6 @@ namespace dd {
 
 namespace {
 
-    constexpr double kBendCost = 40;
-
     enum class Side { North, South, East, West };
 
     Point port_of(const Box& b, Side side)
@@ -136,16 +134,16 @@ namespace {
         return out;
     }
 
-    double path_cost(const std::vector<Point>& p)
-    {
-        double sum = 0;
-        for (std::size_t i = 1; i < p.size(); ++i) {
-            sum += std::fabs(p[i].x - p[i - 1].x) + std::fabs(p[i].y - p[i - 1].y);
-        }
-        return sum + kBendCost * std::max(0.0, static_cast<double>(p.size()) - 2);
-    }
-
 } // namespace
+
+double path_cost(const std::vector<Point>& p)
+{
+    double sum = 0;
+    for (std::size_t i = 1; i < p.size(); ++i) {
+        sum += std::fabs(p[i].x - p[i - 1].x) + std::fabs(p[i].y - p[i - 1].y);
+    }
+    return sum + kBendCost * std::max(0.0, static_cast<double>(p.size()) - 2);
+}
 
 std::vector<Point> simplify(const std::vector<Point>& points)
 {

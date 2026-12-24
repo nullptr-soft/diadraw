@@ -356,6 +356,15 @@ using dd::mac::shown_grid_step;
     [self apply:run() before:before];
 }
 
+- (IBAction)addShape:(id)sender
+{
+    if (_addPanel.hidden) {
+        [self showAddPanel:YES];
+    } else {
+        [_addPanel focusSearch];
+    }
+}
+
 - (IBAction)toggleAddPanel:(id)sender
 {
     [self showAddPanel:_addPanel.hidden];
@@ -1043,6 +1052,9 @@ static NSString* const kNameRules = @"Letters, digits and _, not starting with a
 
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item
 {
+    if (item.action == @selector(addShape:)) {
+        return YES;
+    }
     if (item.action == @selector(toggleTextPane:) || item.action == @selector(toggleProperties:)) {
         NSView* side = item.action == @selector(toggleTextPane:) ? _textScroll : _inspectorScroll;
         if ([(id)item isKindOfClass:NSMenuItem.class]) {

@@ -45,19 +45,19 @@ namespace {
         }
         return { b.x + b.width, at };
     }
-    Point port_end(Point centre, PortSide side, const Port& port)
+    Point port_end(Point centre, PortSide side, double width, double height)
     {
         switch (side) {
         case PortSide::North:
-            return { centre.x, centre.y - port.height / 2 };
+            return { centre.x, centre.y - height / 2 };
         case PortSide::South:
-            return { centre.x, centre.y + port.height / 2 };
+            return { centre.x, centre.y + height / 2 };
         case PortSide::West:
-            return { centre.x - port.width / 2, centre.y };
+            return { centre.x - width / 2, centre.y };
         case PortSide::East:
             break;
         }
-        return { centre.x + port.width / 2, centre.y };
+        return { centre.x + width / 2, centre.y };
     }
 
     /// Moves a route's end (`end` is 0 or its last index) to `to`. An orthogonal route stays
@@ -135,6 +135,23 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
             first_end.try_emplace(*e.target_port, route->points.back());
         }
     }
+    // How many lines end at each port, where the layout spreads them (not in a tree or a sequence
+    // view), and the ports whose size is written.
+    const bool spreads = graph.options.algorithm != "tree" && graph.options.algorithm != "sequence";
+    std::set<std::string_view, std::less<>> sized;
+    for (const auto& h : hints) {
+        if (const auto* size = std::get_if<SizeHint>(&h)) {
+            sized.insert(size->element);
+        }
+    }
+    std::unordered_map<std::string_view, std::size_t> lines_at;
+    for (const auto& e : graph.edges) {
+        for (const std::optional<std::string>* port : { &e.source_port, &e.target_port }) {
+            if (*port && !is_loop_port(**port)) {
+                ++lines_at[**port];
+            }
+        }
+    }
     // Where each port's lines end, on which side of which owner.
     struct PortEnd {
         Point end;
@@ -155,6 +172,8 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
             const Port* port;
             PortSide side;
             double at; // along the side; NaN until it is given a place
+            double width, height; ///< the port's, grown along its side to hold its lines
+            bool pinned; ///< placed by a `pin … at`, which it keeps
         };
         std::vector<Placed> placed;
         placed.reserve(n.ports.size());
@@ -162,11 +181,14 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
             if (is_loop_port(port.id)) {
                 continue;
             }
+            const auto pin = pins.find(port.id);
+            const PinAtHint* pinned = pin != pins.end() ? pin->second : nullptr;
+            // A size a pin gives is the port's, as a canvas resize writes it.
+            double width = pinned ? pinned->width.value_or(port.width) : port.width;
+            double height = pinned ? pinned->height.value_or(port.height) : port.height;
             std::optional<Point> near;
-            if (auto pin = pins.find(port.id); pin != pins.end()) {
-                const PinAtHint& at = *pin->second;
-                near = Point { at.x + at.width.value_or(port.width) / 2,
-                    at.y + at.height.value_or(port.height) / 2 };
+            if (pinned) {
+                near = Point { pinned->x + width / 2, pinned->y + height / 2 };
                 placed_pins.insert(port.id);
             } else if (auto end = first_end.find(port.id); end != first_end.end()) {
                 near = end->second;
@@ -176,10 +198,24 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
             const PortSide side = port.side ? *port.side
                 : near                      ? nearest_side(owner, *near)
                                             : PortSide::West;
-            const double at = !near     ? std::numeric_limits<double>::quiet_NaN()
-                : runs_vertically(side) ? near->y
-                                        : near->x;
-            placed.push_back({ &port, side, at });
+            const bool vertical = runs_vertically(side);
+            // A port holds its lines side by side, kMinParallelLineGap apart at the closest
+            // (separate_parallel_lines): one with more grows along its side to hold them, unless
+            // its size is written or the layout does not spread its lines.
+            const bool written
+                = sized.contains(port.id) || (pinned && (pinned->width || pinned->height));
+            if (auto count = lines_at.find(port.id);
+                spreads && !written && count != lines_at.end() && count->second > 1) {
+                double& along = vertical ? height : width;
+                along = std::max(along, static_cast<double>(count->second) * kMinParallelLineGap);
+            }
+            // A pin is the top left of the port as it is drawn, grown or not, which is what a drag
+            // writes.
+            const double at = pinned ? (vertical ? pinned->y + height / 2 : pinned->x + width / 2)
+                : !near              ? std::numeric_limits<double>::quiet_NaN()
+                : vertical           ? near->y
+                                     : near->x;
+            placed.push_back({ &port, side, at, width, height, pinned != nullptr });
         }
         for (PortSide side : { PortSide::North, PortSide::South, PortSide::West, PortSide::East }) {
             std::vector<Placed*> on;
@@ -203,11 +239,26 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
                     p->at = start + length * ++k / (free + 1);
                 }
             }
+            // The ports without a pin keep the order they are declared in (`on` is in that order):
+            // they take the places their lines' ends give them, in that order, so the layout
+            // never swaps two of them. A pinned port keeps its place.
+            std::vector<double> places;
+            places.reserve(on.size());
+            for (const Placed* p : on) {
+                if (!p->pinned) {
+                    places.push_back(p->at);
+                }
+            }
+            std::sort(places.begin(), places.end());
+            std::size_t next = 0;
+            for (Placed* p : on) {
+                if (!p->pinned) {
+                    p->at = places[next++];
+                }
+            }
             std::stable_sort(on.begin(), on.end(),
                 [](const Placed* a, const Placed* b) { return a->at < b->at; });
-            auto half = [&](const Placed* p) {
-                return (vertical ? p->port->height : p->port->width) / 2;
-            };
+            auto half = [&](const Placed* p) { return (vertical ? p->height : p->width) / 2; };
             // Within the side where they fit, and apart: pushed forwards, then back from its end.
             for (Placed* p : on) {
                 p->at = std::clamp(p->at, start + std::min(half(p), length / 2),
@@ -227,12 +278,12 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
         }
         for (const auto& p : placed) {
             const Point c = port_centre(owner, p.side, p.at);
-            g.nodes.set(p.port->id,
-                Box { c.x - p.port->width / 2, c.y - p.port->height / 2, p.port->width,
-                    p.port->height });
-            ends.emplace(p.port->id, PortEnd { port_end(c, p.side, *p.port), p.side, owner });
-            g.width = std::max(g.width, c.x + p.port->width / 2);
-            g.height = std::max(g.height, c.y + p.port->height / 2);
+            g.nodes.set(
+                p.port->id, Box { c.x - p.width / 2, c.y - p.height / 2, p.width, p.height });
+            ends.emplace(
+                p.port->id, PortEnd { port_end(c, p.side, p.width, p.height), p.side, owner });
+            g.width = std::max(g.width, c.x + p.width / 2);
+            g.height = std::max(g.height, c.y + p.height / 2);
         }
     }
     if (ends.empty()) {
@@ -242,20 +293,18 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
 
     // Lines end at their ports. One that the layout ended on another side of the owner, or along
     // no route a hint gives, is routed again from port to port around the nodes.
-    std::set<std::string_view, std::less<>> routed;
+    // The routes hints give, by line: a line with one keeps its ends, and a `perpendicular` line
+    // with bend points of its own keeps them even through a port's owner.
+    std::unordered_map<std::string_view, const RouteHint*> route_hints;
     for (const auto& h : hints) {
         if (const auto* route = std::get_if<RouteHint>(&h)) {
-            routed.insert(route->relationship);
+            route_hints.emplace(route->relationship, route);
         }
     }
-    // Lines with bend points of their own, which a `perpendicular` line keeps even through a port's
-    // owner.
-    std::set<std::string_view, std::less<>> bent;
-    for (const auto& h : hints) {
-        if (const auto* route = std::get_if<RouteHint>(&h); route && !route->points.empty()) {
-            bent.insert(route->relationship);
-        }
-    }
+    auto hint_of = [&](std::string_view id) -> const RouteHint* {
+        auto it = route_hints.find(id);
+        return it == route_hints.end() ? nullptr : it->second;
+    };
     std::set<std::string_view, std::less<>> parents;
     for (const auto& n : graph.nodes) {
         if (n.parent) {
@@ -264,6 +313,7 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
     }
     std::optional<std::vector<Box>> leaves;
     for (const auto& e : graph.edges) {
+        const RouteHint* hint = hint_of(e.id);
         const PortEnd* from = nullptr;
         const PortEnd* to = nullptr;
         if (e.source_port) {
@@ -323,8 +373,7 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
             auto& pts = squared.points;
             auto stub = [](const PortEnd& end, Point& at, Point& tip) {
                 at = end.end;
-                const Point way = outward(end.side);
-                tip = { at.x + way.x * kPerpendicularStub, at.y + way.y * kPerpendicularStub };
+                tip = stub_tip(at, outward(end.side));
             };
             if (from) {
                 stub(*from, pts[0], pts[1]);
@@ -332,7 +381,8 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
             if (to) {
                 stub(*to, pts[pts.size() - 1], pts[pts.size() - 2]);
             }
-            detour = !bent.count(e.id) && (crosses_owner(from, pts) || crosses_owner(to, pts));
+            detour = !(hint && !hint->points.empty())
+                && (crosses_owner(from, pts) || crosses_owner(to, pts));
             if (!detour) {
                 if (squared.label) {
                     squared.label = e.label_anchor
@@ -366,7 +416,7 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
                 && (nearest_side(end->owner, p) != end->side || crosses_owner(end, moved.points));
         };
         if (detour
-            || (!routed.count(e.id)
+            || (!hint
                 && (straight_line || astray(from, moved.points.front())
                     || astray(to, moved.points.back())))) {
             const Box* source = g.nodes.find(e.source);
@@ -417,19 +467,69 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
                         }
                         return dy >= 0 ? PortSide::South : PortSide::North;
                     };
-                    const PortSide leave = side_along(at_from, tip_from);
-                    const PortSide enter = side_along(at_to, tip_to);
-                    std::vector<Point> between = route_edge(Box { tip_from.x, tip_from.y, 0, 0 },
-                        Box { tip_to.x, tip_to.y, 0, 0 }, obstacles, leave, enter);
+                    struct Ends {
+                        Point at_from, tip_from, tip_to, at_to;
+                        std::vector<Point> between;
+                    };
+                    auto route_between = [&](Point a0, Point a1, Point b1, Point b0,
+                                             const std::vector<Box>& around) {
+                        return Ends { a0, a1, b1, b0,
+                            route_edge(Box { a1.x, a1.y, 0, 0 }, Box { b1.x, b1.y, 0, 0 }, around,
+                                side_along(a0, a1), side_along(b0, b1)) };
+                    };
+                    // The end at a box rather than a port left by the side that faces the other
+                    // end's owner, which the detour then has to go round: it takes the side the
+                    // cheapest route reaches instead (path_cost), unless a hint fixes it or the
+                    // box is turned. The box is in the way of every route to its sides.
+                    const bool free_source
+                        = !from && !(hint && hint->exit) && !g.rotations.contains(e.source);
+                    const bool free_target
+                        = !to && !(hint && hint->entry) && !g.rotations.contains(e.target);
+                    const bool choose = free_source != free_target;
+                    std::vector<Box> with_box;
+                    if (choose) {
+                        with_box.reserve(obstacles.size() + 1);
+                        with_box = obstacles;
+                        with_box.push_back(free_source ? *source : *target);
+                    }
+                    const std::vector<Box>& around = choose ? with_box : obstacles;
+                    Ends best = route_between(at_from, tip_from, tip_to, at_to, around);
+                    if (choose) {
+                        const Box& box = free_source ? *source : *target;
+                        const Point other_tip = free_source ? tip_to : tip_from;
+                        double lowest = path_cost(best.between);
+                        for (PortSide side :
+                            { PortSide::North, PortSide::South, PortSide::West, PortSide::East }) {
+                            const Point at = port_centre(box, side,
+                                runs_vertically(side) ? box.y + box.height / 2
+                                                      : box.x + box.width / 2);
+                            const Point tip = stub_tip(at, outward(side));
+                            // No route between the tips is shorter than their distance along the
+                            // axes: the search is skipped where that already costs more.
+                            if (at == (free_source ? at_from : at_to)
+                                || std::fabs(tip.x - other_tip.x) + std::fabs(tip.y - other_tip.y)
+                                    >= lowest) {
+                                continue;
+                            }
+                            Ends other = free_source
+                                ? route_between(at, tip, tip_to, at_to, around)
+                                : route_between(at_from, tip_from, tip, at, around);
+                            if (const double c = path_cost(other.between); c < lowest) {
+                                lowest = c;
+                                best = std::move(other);
+                            }
+                        }
+                    }
                     pts.clear();
-                    pts.push_back(at_from);
-                    pts.insert(pts.end(), between.begin(), between.end());
-                    pts.push_back(at_to);
+                    pts.push_back(best.at_from);
+                    pts.insert(pts.end(), best.between.begin(), best.between.end());
+                    pts.push_back(best.at_to);
+                    const Point tip_from_now = best.tip_from, tip_to_now = best.tip_to;
                     // The route leads out of each tip along its stub before it turns: the stubs
                     // stay their own segments, and the points after them are bend points, which a
                     // drag keeps.
-                    moved.stubs
-                        = pts.size() >= 4 && pts[1] == tip_from && pts[pts.size() - 2] == tip_to;
+                    moved.stubs = pts.size() >= 4 && pts[1] == tip_from_now
+                        && pts[pts.size() - 2] == tip_to_now;
                 } else {
                     const Box a = from ? Box { from->end.x, from->end.y, 0, 0 } : *source;
                     const Box b = to ? Box { to->end.x, to->end.y, 0, 0 } : *target;

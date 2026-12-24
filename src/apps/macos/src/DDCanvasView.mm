@@ -4,6 +4,7 @@
 #include <cmath>
 
 #import "DDDrawing.h"
+#include "host/commands.hpp"
 
 namespace {
 
@@ -406,7 +407,19 @@ NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_s
 {
     NSString* chars = event.charactersIgnoringModifiers;
     unichar c = chars.length ? [chars characterAtIndex:0] : 0;
-    if (c == NSDeleteCharacter || c == NSDeleteFunctionKey || c == NSBackspaceCharacter) {
+    // Leave Shift+A to the text system whenever a label or another field has focus.
+    const auto flags = event.modifierFlags;
+    if (self.window.firstResponder == self && c < 128
+        && dd::host::matches_add_shape(dd::host::App::mac,
+            {
+                .primary = (flags & NSEventModifierFlagCommand) != 0,
+                .shift = (flags & NSEventModifierFlagShift) != 0,
+                .alt = (flags & NSEventModifierFlagOption) != 0,
+                .ctrl = (flags & NSEventModifierFlagControl) != 0,
+                .key = std::string(1, static_cast<char>(c)),
+            })) {
+        [self.delegate addShape:self];
+    } else if (c == NSDeleteCharacter || c == NSDeleteFunctionKey || c == NSBackspaceCharacter) {
         if (_canvas.delete_selection()) {
             [self setNeedsDisplay:YES];
         }

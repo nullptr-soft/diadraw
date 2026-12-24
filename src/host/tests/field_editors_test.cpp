@@ -823,6 +823,35 @@ model {
         shared_styles_operation(model, *model.elements.find("db"), "container: fill=#0000ff").ok());
 }
 
+TEST(ElementFields, AnEmptiedNameDrawsNone)
+{
+    // An emptied Name is an empty label, so a port (UML 2.5.1, 11.3.4: a port may be unnamed) has
+    // no name, and it stays so while another field changes. The identifier typed as the name draws
+    // it again.
+    Document doc("model {\n  c = component \"Shop\" {\n    p = port \"New port\"\n  }\n}\n",
+        "/nonexistent/x.draw");
+    doc.refresh();
+    ElementFields port = *doc.fields("c.p");
+    port.name = " ";
+    ASSERT_TRUE(doc.update(port));
+    EXPECT_NE(doc.text().find("p = port \"\"\n"), std::string::npos) << doc.text();
+    port = *doc.fields("c.p");
+    EXPECT_EQ(port.name, "");
+    port.tags = "edge";
+    ASSERT_TRUE(doc.update(port));
+    EXPECT_NE(doc.text().find("p = port \"\" tag \"edge\""), std::string::npos) << doc.text();
+    port = *doc.fields("c.p");
+    port.name = "p";
+    ASSERT_TRUE(doc.update(port));
+    EXPECT_NE(doc.text().find("p = port \"p\" tag \"edge\""), std::string::npos) << doc.text();
+
+    // A name cleared on the canvas, of a port written without a label.
+    Document bare("model {\n  c = component {\n    q = port\n  }\n}\n", "/nonexistent/y.draw");
+    bare.refresh();
+    ASSERT_TRUE(bare.rename("c.q", ""));
+    EXPECT_NE(bare.text().find("q = port \"\"\n"), std::string::npos) << bare.text();
+}
+
 TEST(ElementFields, MembersAndOnAreFieldsAndClausesInTheText)
 {
     Document doc("use \"uml@^1\"\nmodel {\n  ship = process\n  t = bpmn:timer\n  Order = "

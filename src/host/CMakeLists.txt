@@ -17,6 +17,8 @@ target_sources(diadraw_host PRIVATE
   src/canvas_help.cpp
   src/commands.cpp
   src/help_pages.cpp
+  src/share.cpp
+  src/presentation.cpp
 )
 
 # Text files compiled in as one string each: <name>_data.cpp from src/<name>_data.cpp.in, whose

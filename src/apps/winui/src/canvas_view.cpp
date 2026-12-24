@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "host/commands.hpp"
 #include "painter.hpp"
 
 namespace dd::winui {
@@ -92,22 +93,28 @@ CanvasView::CanvasView()
         e.Handled(true);
     });
     control_.KeyDown([this](auto const&, KeyRoutedEventArgs const& e) {
-        auto down = [](VirtualKey key) {
-            using winrt::Windows::UI::Core::CoreVirtualKeyStates;
-            return (winrt::Microsoft::UI::Input::InputKeyboardSource::GetKeyStateForCurrentThread(
-                        key)
-                       & CoreVirtualKeyStates::Down)
-                == CoreVirtualKeyStates::Down;
-        };
-        if (e.Key() == VirtualKey::Delete || e.Key() == VirtualKey::Back) {
+        const auto key = e.Key();
+        if (key == VirtualKey::Delete || key == VirtualKey::Back) {
             delete_selection();
             e.Handled(true);
-        } else if (e.Key() == VirtualKey::A && down(VirtualKey::Control)
-            && !down(VirtualKey::Menu)) {
+        } else if (key == VirtualKey::A && key_down(VirtualKey::Control)
+            && !key_down(VirtualKey::Menu)) {
             // Ctrl+A, not AltGr+A, which Windows reports as Ctrl+Alt and which types a letter.
             select_all();
             e.Handled(true);
-        } else if (e.Key() == VirtualKey::Escape) {
+        } else if (!edit_ && add_shape && key >= VirtualKey::A && key <= VirtualKey::Z
+            && dd::host::matches_add_shape(dd::host::App::windows,
+                {
+                    .primary
+                    = key_down(VirtualKey::LeftWindows) || key_down(VirtualKey::RightWindows),
+                    .shift = key_down(VirtualKey::Shift),
+                    .alt = key_down(VirtualKey::Menu),
+                    .ctrl = key_down(VirtualKey::Control),
+                    .key = std::string(1, static_cast<char>(key)),
+                })) {
+            add_shape();
+            e.Handled(true);
+        } else if (key == VirtualKey::Escape) {
             canvas_.escape();
             redraw();
             e.Handled(true);
@@ -121,12 +128,7 @@ CanvasView::CanvasView()
     overlay_.Children().Append(editor_);
     editor_.PreviewKeyDown([this](auto const&, KeyRoutedEventArgs const& e) {
         if (e.Key() == VirtualKey::Enter) {
-            auto ctrl
-                = winrt::Microsoft::UI::Input::InputKeyboardSource::GetKeyStateForCurrentThread(
-                    VirtualKey::Control);
-            bool ctrl_down = (ctrl & winrt::Windows::UI::Core::CoreVirtualKeyStates::Down)
-                == winrt::Windows::UI::Core::CoreVirtualKeyStates::Down;
-            if (edit_ && edit_->multiline() && !ctrl_down) {
+            if (edit_ && edit_->multiline() && !key_down(VirtualKey::Control)) {
                 return; // the TextBox inserts the line break
             }
             finish_editing(true);

@@ -135,21 +135,7 @@ std::vector<std::pair<std::string, std::string>> parse_query(std::string_view qu
     return out;
 }
 
-std::string base64url(std::string_view bytes)
-{
-    std::string s = io::base64_encode(bytes);
-    for (char& c : s) {
-        if (c == '+') {
-            c = '-';
-        } else if (c == '/') {
-            c = '_';
-        }
-    }
-    while (!s.empty() && s.back() == '=') {
-        s.pop_back();
-    }
-    return s;
-}
+std::string base64url(std::string_view bytes) { return io::base64url(bytes); }
 
 Pkce make_pkce(std::string_view random32)
 {

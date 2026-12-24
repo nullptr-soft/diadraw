@@ -1890,7 +1890,8 @@ export class DiagramCanvas extends HTMLElement {
       at = this.#toLocal(view.nodes[node]);
       value = this.nameOf(node);
       commit = (v) => {
-        if (v.trim() && v !== value) {
+        // An emptied name is an empty label (`""`): the element has no name of its own.
+        if (v.trim() !== value) {
           this.#emit('dd-rename', { id: node, name: v.trim() });
         }
       };

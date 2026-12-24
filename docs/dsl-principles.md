@@ -233,8 +233,13 @@ classifier "device"`), or on a uml line that is a keyword dependency's keyword, 
   only to the host, which checks its kinds (`library::LibraryCheck::unknown_references`).
 - **Ports:** an element of kind `port`, or of a kind built on it, is drawn on its owner's edge
   rather than inside it, and a line to it ends there (`place_ports` in
-  `src/layout/src/ports.cpp`; lines on one track leave it side by side, along its outer side, by
-  `separate_parallel_lines` in `src/layout/src/separate.cpp`). In a view (`ViewResolver::members`
+  `src/layout/src/ports.cpp`, which also grows a port without a written size, in a view that
+  spreads its lines, along its side to hold them `kMinParallelLineGap` apart; ports on one side
+  keep their declared order, and the layered engine weighs where a line leaves or enters its port
+  on the side the flow leaves or enters by when it orders a layer, by `port_order` in
+  `src/layout/src/layered.cpp`; lines on one track leave a port side by side, along its outer
+  side, by `separate_parallel_lines` in
+  `src/layout/src/separate.cpp`). In a view (`ViewResolver::members`
   and `ViewResolver::idle_selectors` in `src/model/src/views.cpp`): a view that draws the owner
   draws its ports too, so `include api`
   picks `api.http`; a port the view names, or reaches as a neighbour, brings its owner; `*` in a

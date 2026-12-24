@@ -416,6 +416,12 @@ namespace {
         int id = -1; ///< graph edge index; -1 for a hint edge (layering only)
         bool local = true; ///< routed here, rather than afterwards around the nodes
         std::optional<ISide> s_side, t_side;
+        /// Where the edge leaves its source and enters its target across the flow, within the
+        /// node's slot: the order of the port it ends at among its node's ports (port_order), 0
+        /// for an end at no port and for an edge routed afterwards (run), so that crossing
+        /// minimisation puts the lines to a side's ports, and the nodes they lead to, in the order
+        /// the ports are declared.
+        int s_port = 0, t_port = 0;
     };
 
     struct FResult {
@@ -587,6 +593,9 @@ namespace {
                     || e.s == e.t || flat) {
                     if (e.s != e.t) {
                         e.local = false;
+                        // Routed afterwards (from a side whose ports are not read across the flow,
+                        // or within one layer), so its ports do not order the layers.
+                        e.s_port = e.t_port = 0;
                         if (!flat) {
                             nodes_[e.s].elsewhere = nodes_[e.t].elsewhere = true;
                         }
@@ -629,6 +638,7 @@ namespace {
         struct Seg {
             int upper, lower;
             int edge; ///< index into edges_
+            int upper_port = 0, lower_port = 0; ///< FEdge::s_port or t_port at each end
         };
 
         bool reversed(const FEdge& e) const { return pos_[e.s] > pos_[e.t]; }
@@ -983,8 +993,13 @@ namespace {
                     pnodes_.push_back(d);
                 }
                 chain.push_back(lower);
+                const int upper_port = reversed(e) ? e.t_port : e.s_port;
+                const int lower_port = reversed(e) ? e.s_port : e.t_port;
+                port_span_ = std::max(
+                    port_span_, 2 * std::max(std::abs(upper_port), std::abs(lower_port)) + 1);
                 for (std::size_t k = 1; k < chain.size(); ++k) {
-                    segs_.push_back({ chain[k - 1], chain[k], static_cast<int>(ei) });
+                    segs_.push_back({ chain[k - 1], chain[k], static_cast<int>(ei),
+                        k == 1 ? upper_port : 0, k + 1 == chain.size() ? lower_port : 0 });
                 }
                 chains_[ei] = std::move(chain);
             }
@@ -1000,15 +1015,74 @@ namespace {
                 std::stable_sort(layer.begin(), layer.end(),
                     [&](int a, int b) { return pnodes_[a].key < pnodes_[b].key; });
             }
-            up_.assign(pnodes_.size(), { });
-            down_.assign(pnodes_.size(), { });
-            for (const auto& s : segs_) {
-                down_[s.upper].push_back(s.lower);
-                up_[s.lower].push_back(s.upper);
-            }
+            link_layers();
             // Order constraints between real nodes.
             for (const auto& [b, a] : before_) {
                 order_pairs_.push_back({ b, a });
+            }
+        }
+
+        /// The neighbours of each node in the layers above and below, from the segments, with
+        /// where each segment meets the node and the neighbour across their slots (Seg's ports).
+        /// Without a line at a port the port lists stay empty (weighs_ports), and ordering runs
+        /// the port-free arithmetic.
+        void link_layers()
+        {
+            up_.assign(pnodes_.size(), { });
+            down_.assign(pnodes_.size(), { });
+            const bool ports = weighs_ports();
+            up_ports_.assign(ports ? pnodes_.size() : 0, { });
+            down_ports_.assign(ports ? pnodes_.size() : 0, { });
+            for (const auto& s : segs_) {
+                down_[s.upper].push_back(s.lower);
+                up_[s.lower].push_back(s.upper);
+                if (ports) {
+                    down_ports_[s.upper].push_back({ s.upper_port, s.lower_port });
+                    up_ports_[s.lower].push_back({ s.lower_port, s.upper_port });
+                }
+            }
+            count_fixed_crossings();
+        }
+
+        [[nodiscard]] bool weighs_ports() const { return port_span_ > 1; }
+
+        /// Two lines between the same two nodes whose ports' orders disagree at the two ends cross
+        /// at least once in every order, however many layers apart the nodes are: crossing
+        /// minimisation counts from them, so it still stops when nothing else is left to remove.
+        void count_fixed_crossings()
+        {
+            fixed_crossings_ = 0;
+            if (!weighs_ports()) {
+                return;
+            }
+            // One entry per line, from its segments, which are consecutive (the nodes at its two
+            // ends and its ports' orders there).
+            struct Ends {
+                int upper, lower, upper_port, lower_port;
+            };
+            std::vector<Ends> ends;
+            for (std::size_t k = 0; k < segs_.size(); ++k) {
+                const Seg& s = segs_[k];
+                if (k == 0 || segs_[k - 1].edge != s.edge) {
+                    ends.push_back({ s.upper, s.lower, s.upper_port, s.lower_port });
+                } else {
+                    ends.back().lower = s.lower;
+                    ends.back().lower_port = s.lower_port;
+                }
+            }
+            std::sort(ends.begin(), ends.end(), [](const Ends& a, const Ends& b) {
+                return std::tie(a.upper, a.lower) < std::tie(b.upper, b.lower);
+            });
+            for (std::size_t i = 0; i < ends.size(); ++i) {
+                const Ends& a = ends[i];
+                for (std::size_t j = i + 1;
+                    j < ends.size() && ends[j].upper == a.upper && ends[j].lower == a.lower; ++j) {
+                    const Ends& b = ends[j];
+                    if ((a.upper_port < b.upper_port && a.lower_port > b.lower_port)
+                        || (a.upper_port > b.upper_port && a.lower_port < b.lower_port)) {
+                        ++fixed_crossings_;
+                    }
+                }
             }
         }
 
@@ -1026,10 +1100,20 @@ namespace {
 
         long crossings_between(std::size_t layer, const std::vector<int>& idx) const
         {
+            // Where each segment leaves the upper layer and meets the lower one: a node's slot, and
+            // within it the order of the port it ends at (port_span_ places a slot holds).
             std::vector<std::pair<int, int>> pairs;
             for (int v : layers_[layer]) {
-                for (int w : down_[v]) {
-                    pairs.push_back({ idx[v], idx[w] });
+                if (!weighs_ports()) {
+                    for (int w : down_[v]) {
+                        pairs.push_back({ idx[v], idx[w] });
+                    }
+                    continue;
+                }
+                const int slot = idx[v] * port_span_;
+                for (std::size_t k = 0; k < down_[v].size(); ++k) {
+                    const auto [own, other] = down_ports_[v][k];
+                    pairs.push_back({ slot + own, idx[down_[v][k]] * port_span_ + other });
                 }
             }
             std::sort(pairs.begin(), pairs.end());
@@ -1075,7 +1159,7 @@ namespace {
             for (std::size_t i = 0; i + 1 < layers_.size(); ++i) {
                 c += crossings_between(i, idx);
             }
-            return c;
+            return c - fixed_crossings_;
         }
 
         std::vector<std::pair<int, int>> pairs_in(const std::vector<int>& layer) const
@@ -1100,14 +1184,30 @@ namespace {
             return false;
         }
 
-        /// Crossings between the edges of u and v (u left of v) towards one neighbouring layer.
-        static long pair_crossings(
-            const std::vector<int>& nu, const std::vector<int>& nv, const std::vector<int>& idx)
+        /// Crossings between the edges of u and v (u left of v) towards the layer above (`up`)
+        /// or below, where each edge meets its neighbour: its slot and, within it, its port's
+        /// order, as crossings_between counts them.
+        long pair_crossings(int u, int v, bool up, const std::vector<int>& idx) const
         {
+            const auto& nu = up ? up_[u] : down_[u];
+            const auto& nv = up ? up_[v] : down_[v];
             long c = 0;
-            for (int a : nu) {
-                for (int b : nv) {
-                    if (idx[a] > idx[b]) {
+            if (!weighs_ports()) {
+                for (int a : nu) {
+                    for (int b : nv) {
+                        if (idx[a] > idx[b]) {
+                            ++c;
+                        }
+                    }
+                }
+                return c;
+            }
+            const auto& pu = up ? up_ports_[u] : down_ports_[u];
+            const auto& pv = up ? up_ports_[v] : down_ports_[v];
+            for (std::size_t i = 0; i < nu.size(); ++i) {
+                const int a = idx[nu[i]] * port_span_ + pu[i].second;
+                for (std::size_t j = 0; j < nv.size(); ++j) {
+                    if (a > idx[nv[j]] * port_span_ + pv[j].second) {
                         ++c;
                     }
                 }
@@ -1119,6 +1219,8 @@ namespace {
         {
             auto& layer = layers_[i];
             std::vector<std::pair<double, int>> keyed;
+            // A port's order moves a line's end less than a quarter of a slot either way.
+            const double per_order = 1.0 / (2.0 * port_span_);
             for (int v : layer) {
                 const auto& nb = use_up ? up_[v] : down_[v];
                 double bary = idx[v];
@@ -1126,6 +1228,11 @@ namespace {
                     double sum = 0;
                     for (int w : nb) {
                         sum += idx[w];
+                    }
+                    if (weighs_ports()) {
+                        for (const auto& ends : use_up ? up_ports_[v] : down_ports_[v]) {
+                            sum += ends.second * per_order;
+                        }
                     }
                     bary = sum / static_cast<double>(nb.size());
                     // Scale to this layer's index range so nodes without neighbours keep their
@@ -1162,10 +1269,9 @@ namespace {
                     if (must_precede(u, v, pairs)) {
                         continue;
                     }
-                    long before = pair_crossings(up_[u], up_[v], idx)
-                        + pair_crossings(down_[u], down_[v], idx);
-                    long after = pair_crossings(up_[v], up_[u], idx)
-                        + pair_crossings(down_[v], down_[u], idx);
+                    long before
+                        = pair_crossings(u, v, true, idx) + pair_crossings(u, v, false, idx);
+                    long after = pair_crossings(v, u, true, idx) + pair_crossings(v, u, false, idx);
                     if (after < before) {
                         std::swap(layer[k], layer[k + 1]);
                         idx[u] = static_cast<int>(k + 1);
@@ -1443,12 +1549,7 @@ namespace {
                 }
             }
             segs_ = std::move(kept);
-            up_.assign(pnodes_.size(), { });
-            down_.assign(pnodes_.size(), { });
-            for (const auto& s : segs_) {
-                down_[s.upper].push_back(s.lower);
-                up_[s.lower].push_back(s.upper);
-            }
+            link_layers();
         }
 
         // 5. Coordinates across the flow (priority method).
@@ -2512,6 +2613,15 @@ namespace {
         std::vector<std::vector<int>> chains_;
         std::vector<std::vector<int>> layers_;
         std::vector<std::vector<int>> up_, down_;
+        /// Per entry of up_ and down_, where the segment meets the node and the neighbour across
+        /// their slots (Seg::upper_port and lower_port).
+        std::vector<std::vector<std::pair<int, int>>> up_ports_, down_ports_;
+        /// The crossings no order removes (count_fixed_crossings), which total_crossings leaves
+        /// out.
+        long fixed_crossings_ = 0;
+        /// How many places across a node's slot the ports' orders take: odd, above twice the
+        /// largest order either way; 1 when no line ends at a port.
+        int port_span_ = 1;
         std::vector<std::pair<int, int>> order_pairs_;
         std::vector<double> x_;
         LevelLanes lanes_;
@@ -2893,6 +3003,25 @@ namespace {
             return std::nullopt;
         }
 
+        /// Where a line to `port` of node `v` meets the node across the flow, around the middle
+        /// of its slot: of n ports, the k-th declared (from 1) at 2k - (n + 1), from 1 - n to
+        /// n - 1; 0 for no port. Across the flow is left to right, or top to bottom, as a side's
+        /// ports are read.
+        int port_order(int v, const std::optional<std::string>& port) const
+        {
+            if (!port) {
+                return 0;
+            }
+            const auto& ports = g_.nodes[v].ports;
+            const auto at = std::find_if(
+                ports.begin(), ports.end(), [&](const Port& p) { return p.id == *port; });
+            if (at == ports.end()) {
+                return 0;
+            }
+            const auto k = static_cast<int>(at - ports.begin()) + 1;
+            return 2 * k - static_cast<int>(ports.size() + 1);
+        }
+
         std::optional<ISide> internal_side(
             const Orientation& o, int v, const std::optional<std::string>& port) const
         {
@@ -3077,6 +3206,8 @@ namespace {
                     fe.minlen = e.label ? 2 : 1;
                     fe.s_side = internal_side(o, s, e.source_port);
                     fe.t_side = internal_side(o, t, e.target_port);
+                    fe.s_port = port_order(s, e.source_port);
+                    fe.t_port = port_order(t, e.target_port);
                 }
                 edges.push_back(fe);
             }

@@ -8,6 +8,8 @@
 #include <string>
 #include <utility>
 
+#include "host/share.hpp"
+
 namespace dd::gtk {
 
 void DocumentWindow::update_title()
@@ -151,6 +153,32 @@ void DocumentWindow::save_as()
             // cancelled
         }
     });
+}
+
+void DocumentWindow::share_link()
+{
+    // The source buffer includes folded text and edits still waiting for the parse timer.
+    auto link = dd::host::share_link(buffer_->get_text(true).raw());
+    if (!link) {
+        return flash(link.error().message, true);
+    }
+    auto alert = Gtk::AlertDialog::create("Share Link");
+    alert->set_detail(std::string(dd::host::kShareDetail));
+    alert->set_buttons({ "Cancel", "Copy Link" });
+    alert->set_cancel_button(0);
+    alert->set_default_button(1);
+    std::weak_ptr<bool> alive = alive_;
+    alert->choose(*this,
+        [this, alive, alert, url = std::move(*link)](const Glib::RefPtr<Gio::AsyncResult>& answer) {
+            try {
+                if (alert->choose_finish(answer) == 1 && !alive.expired()) {
+                    get_clipboard()->set_text(url);
+                    flash("Link copied");
+                }
+            } catch (const Glib::Error&) {
+                // Dismissed.
+            }
+        });
 }
 
 void DocumentWindow::export_as(const std::string& extension)

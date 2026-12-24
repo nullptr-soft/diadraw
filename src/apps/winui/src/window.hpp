@@ -60,6 +60,7 @@ public:
 
     void save();
     void save_as();
+    winrt::fire_and_forget share_link();
     /// File › Cloud Storage…: Google Drive and OneDrive, on `provider` (the document's, or the
     /// last).
     void show_cloud(
@@ -70,12 +71,13 @@ public:
     void redo();
     void export_as(const std::string& extension);
     void add_element(const std::string& kind);
-    /// Add Port: a port on `owner`, selected; false when none was added. ask_add_port adds one to
-    /// the element named at the text cursor or selected on the canvas.
+    /// Add Port: a port on `owner`, selected and inspected; false when none was added. ask_add_port
+    /// adds one to the element named at the text cursor or selected on the canvas.
     bool add_port(const std::string& owner);
     void ask_add_port();
-    /// Add Provided Interface or Add Required Interface on `owner`, the new interface selected;
-    /// false when none was added. ask_add_interface adds one as ask_add_port adds a port.
+    /// Add Provided Interface or Add Required Interface on `owner`, the new interface selected and
+    /// inspected; false when none was added. ask_add_interface adds one as ask_add_port adds a
+    /// port.
     bool add_interface(const std::string& owner, bool provided);
     void ask_add_interface(bool provided);
     /// Provided ⇄ Required on `relationship`; false when it is not such a line.
@@ -99,6 +101,8 @@ public:
     void format_text();
     /// Indent Size: remembers the size (unless a test script chose it) and checks its menu item.
     void set_indent_size(int size, bool remember);
+    void set_grid(dd::host::GridSettings grid);
+    void set_guides(bool on);
     /// Wrap Properties: as set_indent_size, for one of host::kWrapChoices.
     void set_wrap(const dd::host::WrapChoice& choice, bool remember);
     /// Edit › Check Notation: turns the notation check's warnings on or off in the text (and with
@@ -120,6 +124,10 @@ private:
 
     winrt::Microsoft::UI::Xaml::UIElement build_toolbar();
     void load(const std::string& text);
+    struct Slides;
+    std::shared_ptr<Slides> slides_;
+    void present_diagram();
+    void end_presentation(bool closing);
     void sync_from_text();
     void refresh();
     /// Shows the selected item's properties in the side panel, or a note when there are none.
@@ -215,6 +223,10 @@ private:
     AddPanel add_panel_;
     winrt::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton add_button_;
     winrt::Microsoft::UI::Xaml::Controls::ComboBox views_;
+    dd::host::GridSettings grid_;
+    bool keep_grid_ = false;
+    bool keep_guides_ = false;
+    std::vector<winrt::Microsoft::UI::Xaml::Controls::RadioMenuFlyoutItem> grid_sizes_;
     winrt::Microsoft::UI::Xaml::Controls::ToggleMenuFlyoutItem grid_item_; ///< View › Show Grid
     winrt::Microsoft::UI::Xaml::Controls::ToggleMenuFlyoutItem
         guides_item_; ///< View › Snap to Guides
@@ -252,7 +264,7 @@ private:
     winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer timer_ { nullptr };
     bool setting_ = false; ///< the window itself is changing the text box
     bool updating_views_ = false;
-    bool asking_ = false; ///< a name, Clear Canvas or Help dialog is open
+    bool asking_ = false; ///< a content dialog is open
     /// Expires with the window, for coroutines that resume after it may have closed.
     std::shared_ptr<char> alive_ = std::make_shared<char>();
     std::string committed_; ///< the text as last given to the document

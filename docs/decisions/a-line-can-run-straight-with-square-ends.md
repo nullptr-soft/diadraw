@@ -11,8 +11,10 @@ entity relation routings are to follow, keeping draw.io's `edgeStyle` values).
   point) crosses, and the stub leaves from its middle, which lies on an ellipse's and a rhombus's
   outline too. A fixed end (`from`, `to`) leaves square to its nearest side, and a port's line
   square to the port's side; where that stub would cut through the port's owner, the part between
-  the stubs is routed round the owner, unless the line has bend points. A turned box turns its
-  sides with it.
+  the stubs is routed round the owner, unless the line has bend points. The other end, at a box
+  that is not turned and whose side no hint fixes, then leaves by whichever side gives the
+  shortest route round, a bend costing as much as 40 px of length: the side facing the port can
+  be the one the owner blocks. A turned box turns its sides with it.
 - **The value is a word, not draw.io's** (principle 6): draw.io has no such style, and the other
   `edgeStyle` values stay draw.io's, as imported files carry them (the owner's choice). An
   `edgeStyle` that is neither DiaDraw's nor draw.io's is a warning (principle 4), and the layout
