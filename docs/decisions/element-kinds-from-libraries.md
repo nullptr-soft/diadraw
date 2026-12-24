@@ -13,7 +13,8 @@
   document-local; tools that read the model JSON resolve it through `libraries`.
 - **Checking a kind of a library on disk is the host's job.** The parser checks that the alias is
   declared; whether a library on disk has the kind is reported where libraries are resolved
-  (language server, CLI), next to the unknown-shape warning (`library::unknown_references`).
+  (language server, CLI), next to the unknown-shape warning
+  (`library::LibraryCheck::unknown_references`).
   The built-in libraries' kinds are checked as the text is read (`check_library_kind` in
   `src/dsl/src/lower_kinds.cpp`), because the apps' editors show only the text's diagnostics: a
   misspelt `er:attribute2` drew a plain box there and said nothing. Both say the same, from

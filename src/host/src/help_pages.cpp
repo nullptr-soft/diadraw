@@ -16,14 +16,14 @@ const HelpPage* find_help_page(std::string_view id)
     return page == kHelpPages.end() ? nullptr : &*page;
 }
 
-std::string help_page_url(const HelpPage& page)
+std::string HelpPage::url() const
 {
-    std::string url = DIADRAW_WEBSITE_URL;
-    if (!url.ends_with('/')) {
-        url += '/';
+    std::string out = DIADRAW_WEBSITE_URL;
+    if (!out.ends_with('/')) {
+        out += '/';
     }
-    url += page.path;
-    return url;
+    out += path;
+    return out;
 }
 
 } // namespace dd::host

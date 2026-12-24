@@ -512,7 +512,8 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
             held.insert(g);
         }
         for (const auto& element : view.elements) {
-            // One with children is a container of them (library::unknown_references warns).
+            // One with children is a container of them (library::LibraryCheck::unknown_references
+            // warns).
             if (!held.count(element.id) || parents.count(element.id)) {
                 continue;
             }
@@ -524,8 +525,9 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
             }
         }
     }
-    // A line that ends on an arc (library::unknown_references warns) needs its node: that arc is
-    // laid out as a node of its own, of no size (create_measure), and not drawn across lines.
+    // A line that ends on an arc (library::LibraryCheck::unknown_references warns) needs its node:
+    // that arc is laid out as a node of its own, of no size (create_measure), and not drawn across
+    // lines.
     if (!arcs.empty()) {
         for (const auto& r : view.relationships) {
             arcs.erase(r.source.element);
@@ -533,7 +535,7 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
         }
     }
     // They hold lines: an element `in` one is laid out as if it were not
-    // (library::unknown_references warns).
+    // (library::LibraryCheck::unknown_references warns).
     for (const auto& id : categories) {
         groupings.erase(id);
     }
@@ -544,7 +546,7 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
     // specialization's supertype, their source for a union's subtype.
     auto category_of = [&](const Relationship& r) -> const std::string* {
         for (const auto& g : r.member_of) {
-            if (categories.count(g) && line_in(r, g)) {
+            if (categories.count(g) && r.line_in(g)) {
                 return &g;
             }
         }
@@ -803,9 +805,9 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
         }
         // A line in a category set runs between the set's circle and its other end, and the stem
         // joins the circle to the end the lines share. A line that does not end on it keeps its own
-        // route (library::unknown_references warns). A layered view ranks the supertypes above the
-        // set and the set above the subtypes, as ER and EER draw them, so these lines are laid out
-        // from their target.
+        // route (library::LibraryCheck::unknown_references warns). A layered view ranks the
+        // supertypes above the set and the set above the subtypes, as ER and EER draw them, so
+        // these lines are laid out from their target.
         const std::string* c = category_of(r);
         if (const auto found = c ? shared.find(*c) : shared.end(); found != shared.end()) {
             const SharedEnd& end = found->second;

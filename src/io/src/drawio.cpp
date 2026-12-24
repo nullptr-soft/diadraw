@@ -475,6 +475,14 @@ namespace {
         bool placeholders_filled = false;
         /// `value` before its placeholders were filled, when they were.
         std::string unfilled;
+
+        /// A cell's label with its placeholders filled: once already (fill_container_placeholders),
+        /// or from its own data.
+        [[nodiscard]] std::string filled_value() const;
+        /// Whether the label is HTML: the style says `html=1`, or `raw` (its filled_value(), passed
+        /// in so it is not filled twice) has an HTML tag.
+        [[nodiscard]] bool is_html_label(std::string_view raw) const;
+        [[nodiscard]] std::string label() const;
     };
 
     double number_attr(const XmlNode& n, std::string_view key)
@@ -789,16 +797,14 @@ namespace {
             label, [&](std::string_view key) { return value_of(data, key); });
     }
 
-    /// A cell's label with its placeholders filled: once already (fill_container_placeholders), or
-    /// from its own data.
-    std::string filled_value(const Cell& c)
+    std::string Cell::filled_value() const
     {
-        return c.placeholders_filled ? c.value : fill_placeholders(c.value, c.data);
+        return placeholders_filled ? value : fill_placeholders(value, data);
     }
 
-    bool is_html_label(const Cell& c, std::string_view raw)
+    bool Cell::is_html_label(std::string_view raw) const
     {
-        const std::string* html = value_of(c.style, "html");
+        const std::string* html = value_of(style, "html");
         if (html && *html == "1") {
             return true;
         }
@@ -833,10 +839,10 @@ namespace {
         return false;
     }
 
-    std::string label_of(const Cell& c)
+    std::string Cell::label() const
     {
-        std::string raw = filled_value(c);
-        if (is_html_label(c, raw)) {
+        std::string raw = filled_value();
+        if (is_html_label(raw)) {
             return html_to_text(raw);
         }
         return std::string(js_trim(raw));
@@ -1171,8 +1177,8 @@ namespace {
     /// cell.
     void add_line_font_styles(Style& out, const Cell& c, std::string_view label)
     {
-        std::string raw = filled_value(c);
-        if (!has_font_tag(raw) || !is_html_label(c, raw)) {
+        std::string raw = c.filled_value();
+        if (!has_font_tag(raw) || !c.is_html_label(raw)) {
             return;
         }
         // The fontStyle the import gave the cell (a `swimlane` style's bold too), else its own.
@@ -1438,12 +1444,12 @@ namespace {
         if (labels.empty()) {
             labels.resize(cells.size());
             for (const Cell* v : r.vertices) {
-                labels[index_of(*v)] = label_of(*v);
+                labels[index_of(*v)] = v->label();
             }
             // An edge's own label too, converted once for the er rules and the import.
             for (const auto& c : cells) {
                 if (c.edge) {
-                    labels[index_of(c)] = label_of(c);
+                    labels[index_of(c)] = c.label();
                 }
             }
         }
@@ -2528,7 +2534,7 @@ namespace {
                     continue;
                 }
                 const Cell& c = *vertex.at(id);
-                std::string label = label_of(c);
+                std::string label = c.label();
                 if (label.empty()) {
                     continue;
                 }
@@ -2719,7 +2725,7 @@ namespace {
             if (!parent || !parent->edge) {
                 continue;
             }
-            std::string text = label_of(c);
+            std::string text = c.label();
             if (text.empty()) {
                 continue;
             }
@@ -4403,9 +4409,9 @@ namespace {
                         lines.insert(lines.end(), std::make_move_iterator(box->methods.begin()),
                             std::make_move_iterator(box->methods.end()));
                     }
-                    set_compartment_lines(el, above, std::move(lines));
+                    el.set_compartment_lines(above, std::move(lines));
                     if (above != below) {
-                        set_compartment_lines(el, below, std::move(box->methods));
+                        el.set_compartment_lines(below, std::move(box->methods));
                     }
                 });
             }

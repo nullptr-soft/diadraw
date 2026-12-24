@@ -125,7 +125,7 @@ protected:
                 auto value
                     = Glib::VariantBase::cast_dynamic<Glib::Variant<Glib::ustring>>(id).get();
                 if (const auto* page = dd::host::find_help_page(value.raw())) {
-                    open_address(dd::host::help_page_url(*page), "Open this address to read it:");
+                    open_address(page->url(), "Open this address to read it:");
                 }
             });
         add_action("report-bug", [this] { open_feedback(dd::host::FeedbackKind::Bug); });
@@ -238,7 +238,7 @@ private:
             // GTK links an entry that ends in an address, showing the text before it.
             std::vector<Glib::ustring> credits;
             for (const auto& credit : dd::host::credits_for("gtk")) {
-                credits.push_back(dd::host::credit_label(credit) + " " + credit.url);
+                credits.push_back(credit.label() + " " + credit.url);
             }
             credits.push_back(
                 Glib::ustring("Everything DiaDraw uses, and what for ") + dd::host::kCreditsUrl);

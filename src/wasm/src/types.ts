@@ -377,6 +377,10 @@ export interface LibraryUse {
 }
 
 export interface Model {
+  /** `model "Order system"`: what the model is called, as a document title. */
+  readonly title?: string;
+  /** `model … description "…"`: what the model is about. */
+  readonly description?: string;
   readonly elements: Readonly<Record<ElementId, Element>>;
   readonly relationships: Readonly<Record<RelationshipId, Relationship>>;
   readonly groups: Readonly<Record<GroupId, Group>>;
@@ -563,6 +567,8 @@ export type Operation =
    * statement is removed.
    */
   | { readonly type: 'setTheme'; readonly view?: ViewId; readonly theme?: string }
+  /** The model's title and description (`model "Shop" description "…"`); a missing one is cleared. */
+  | { readonly type: 'describeModel'; readonly title?: string; readonly description?: string }
   /** `notation alias:name` in a view; without `notation` the statement is removed. */
   | { readonly type: 'setNotation'; readonly view: ViewId; readonly notation?: string }
   /** Declares a theme at `index` in `model.themes` (appends when omitted); the name must be free. */

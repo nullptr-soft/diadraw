@@ -197,8 +197,8 @@ namespace {
 std::vector<std::string> library_warnings(
     const Model& model, const library::Resolution& libraries, bool with_errors)
 {
-    return library_warnings(
-        model, libraries, library::unknown_references(model, libraries.set), with_errors);
+    return library_warnings(model, libraries,
+        library::LibraryCheck(model, libraries.set).unknown_references(), with_errors);
 }
 
 std::string hint_warning(std::string_view hint)
@@ -244,7 +244,8 @@ namespace {
         };
         // A mistake the core would report as an error had the library been built in, where it is
         // written. Less what lowering reported itself (the built-in libraries' element kinds).
-        auto unknown = library::unknown_references(out.parse.model, out.libraries.set);
+        auto unknown
+            = library::LibraryCheck(out.parse.model, out.libraries.set).unknown_references();
         std::erase_if(unknown, [&](const library::UnknownReference& u) {
             return dsl::reported_by_parse(out.parse, u);
         });
@@ -261,8 +262,8 @@ namespace {
         // those libraries (it checks the built-in libraries' facts itself).
         const auto fact_problems = options
             ? std::vector<library::FactProblem> { }
-            : library::fact_problems(out.parse.model, out.libraries.set);
-        const NameSet in_use = fact_problems.empty() ? NameSet { } : kinds_in_use(out.parse.model);
+            : library::LibraryCheck(out.parse.model, out.libraries.set).fact_problems();
+        const NameSet in_use = fact_problems.empty() ? NameSet { } : out.parse.model.kinds_in_use();
         for (const auto& problem : fact_problems) {
             if (auto at = dsl::fact_clause_span(
                     out.parse, problem.owner, problem.relationship, problem.fact, problem.value)) {

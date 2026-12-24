@@ -203,7 +203,7 @@ namespace {
                 if (it == sets.end()) {
                     continue;
                 }
-                if (line_in(r, g)) {
+                if (r.line_in(g)) {
                     lines[g].push_back(&r);
                 } else if (it->second
                     == "category") { // a line ending on an arc is warned about below
@@ -293,13 +293,13 @@ std::optional<KindMiss> kind_miss(
     auto entry = [&](const char* section) -> const Json* {
         const Json* all = lib.get(section);
         const Json* e = all && all->is_object() ? all->get(id) : nullptr;
-        return truthy(e) ? e : nullptr;
+        return js_truthy(e) ? e : nullptr;
     };
     // As LibrarySet::has_kind reads it: a kind, or a shape that names the kind it draws.
     if (const Json* k = entry("kinds"); k && k->is_object()) {
         return std::nullopt;
     }
-    if (const Json* s = entry("shapes"); s && s->is_object() && truthy(s->get("kind"))) {
+    if (const Json* s = entry("shapes"); s && s->is_object() && js_truthy(s->get("kind"))) {
         return std::nullopt;
     }
     const bool relationship = entry("relationships") != nullptr;
@@ -313,7 +313,7 @@ std::optional<KindMiss> kind_miss(
         miss.now = std::move(*now);
     } else if (relationship) {
         miss.why = KindMiss::Why::Relationship;
-    } else if (entry("shapes") || entry("composites") || truthy(lib.get("open"))) {
+    } else if (entry("shapes") || entry("composites") || js_truthy(lib.get("open"))) {
         // As LibrarySet::has reads a look: a shape, a composite, or any name of an open library.
         miss.why = KindMiss::Why::Shape;
     } else if (const Json* kinds = lib.get("kinds"); kinds && kinds->is_object()) {
@@ -321,7 +321,7 @@ std::optional<KindMiss> kind_miss(
         std::vector<std::string_view> ids;
         ids.reserve(kinds->as_object().size());
         for (const auto& [k, entry] : kinds->as_object()) {
-            if (!entry.is_object() || !truthy(entry.get("abstract"))) {
+            if (!entry.is_object() || !js_truthy(entry.get("abstract"))) {
                 ids.emplace_back(k);
             }
         }
@@ -332,12 +332,12 @@ std::optional<KindMiss> kind_miss(
     return miss;
 }
 
-std::vector<UnknownReference> unknown_references(const Model& model, const LibrarySet& set)
+std::vector<UnknownReference> LibraryCheck::unknown_references() const
 {
     std::vector<UnknownReference> out;
     auto in_used_library = [&](const std::string& ref) {
         auto dot = ref.find(':');
-        return dot != std::string::npos && set.library(std::string_view(ref).substr(0, dot));
+        return dot != std::string::npos && set_.library(std::string_view(ref).substr(0, dot));
     };
     // An old spelling the library renamed is an error that shows the new one.
     // A style selector or a `kind` declaration names a kind and takes no facts, so it is shown the
@@ -346,7 +346,7 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
         const auto dot = u.ref.find(':');
         const Json* lib = dot == std::string::npos
             ? nullptr
-            : set.library(std::string_view(u.ref).substr(0, dot));
+            : set_.library(std::string_view(u.ref).substr(0, dot));
         if (!lib) {
             return u;
         }
@@ -354,7 +354,7 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
                                id = std::string_view(u.ref).substr(dot + 1);
         std::optional<std::string> now;
         if (u.relationship || (!u.style_rule && u.declared_kind.empty())) {
-            now = set.renamed(u.ref, u.relationship);
+            now = set_.renamed(u.ref, u.relationship);
             if (now && !u.kind && !u.relationship) {
                 *now += " as the element's kind";
             }
@@ -362,9 +362,9 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
             now = renamed_kind_only(*lib, id, alias, "a style rule", true);
         } else if (u.kind) {
             now = renamed_kind_only(*lib, id, alias, "a kind declaration");
-        } else if ((now = set.renamed(u.ref, false, true))) {
+        } else if ((now = set_.renamed(u.ref, false, true))) {
             // A declared kind's shape: the kind is what it is built on, and takes no facts either.
-            const auto full = set.renamed(u.ref);
+            const auto full = set_.renamed(u.ref);
             const bool loses_facts = full && *full != *now;
             *now = "the kind as its base: kind " + u.declared_kind + " = " + *now + " { … }";
             if (loses_facts) {
@@ -385,14 +385,14 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
         if (!in_used_library(ref)) {
             return;
         }
-        if (kind ? set.has_kind(ref) : set.has(ref)) {
+        if (kind ? set_.has_kind(ref) : set_.has(ref)) {
             // A kind that is only built on, such as `bpmn:event`.
-            if (std::optional<KindArt> k = kind ? set.kind(ref) : std::nullopt;
+            if (std::optional<KindArt> k = kind ? set_.kind(ref) : std::nullopt;
                 k && k->abstract && declared.empty()) {
                 UnknownReference u { element, true, ref, declared };
                 u.error = true;
                 u.note = "\"" + ref + "\" is what other kinds are built on; write one of them";
-                const auto built = set.kinds_built_on(ref);
+                const auto built = set_.kinds_built_on(ref);
                 for (std::size_t i = 0; i < built.size(); ++i) {
                     u.note += (i == 0 ? ": " : i + 1 == built.size() ? " or " : ", ") + built[i];
                 }
@@ -409,7 +409,7 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
             if (it == checked.end()) {
                 const auto dot = ref.find(':');
                 const std::string_view alias = std::string_view(ref).substr(0, dot);
-                const Json* lib = set.library(alias);
+                const Json* lib = set_.library(alias);
                 it = checked
                          .emplace(ref,
                              lib ? kind_miss(*lib, alias, std::string_view(ref).substr(dot + 1),
@@ -429,14 +429,14 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
         }
         UnknownReference u = with_rename({ element, kind, ref, declared });
         // A `shape` naming what is a kind now (bpmn's `task`, once a shape too).
-        if (!u.error && set.has_kind(ref)) {
+        if (!u.error && set_.has_kind(ref)) {
             u.note = "\"" + ref + "\" is a kind, not a shape: write it as the element's kind";
         }
         out.push_back(std::move(u));
     };
-    for (const auto& k : model.kinds) {
+    for (const auto& k : model_.kinds) {
         // A declared kind may be a kind of a library's element kind or of its relationship kind.
-        if (k.base && !set.has_relationship_kind(*k.base)) {
+        if (k.base && !set_.has_relationship_kind(*k.base)) {
             check({ }, k.name, *k.base, true);
         }
         if (k.shape) {
@@ -447,10 +447,10 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
     // built on the same base that does sit on one is of that kind: `bpmn:catch … on review` is a
     // `bpmn:boundary`.
     auto check_on = [&](const Element& e) {
-        if (!in_used_library(e.kind) || !set.has_kind(e.kind)) {
+        if (!in_used_library(e.kind) || !set_.has_kind(e.kind)) {
             return;
         }
-        const std::optional<KindArt> k = set.kind(e.kind);
+        const std::optional<KindArt> k = set_.kind(e.kind);
         if (!k || k->abstract || k->sits_on == e.on.has_value()) {
             return;
         }
@@ -461,8 +461,8 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
             if (!k->base) {
                 return;
             }
-            for (const auto& sibling : set.kinds_built_on(*k->base)) {
-                if (std::optional<KindArt> s = set.kind(sibling); s && s->sits_on) {
+            for (const auto& sibling : set_.kinds_built_on(*k->base)) {
+                if (std::optional<KindArt> s = set_.kind(sibling); s && s->sits_on) {
                     u.note = "A " + e.kind + " on another element is a " + sibling + ": write "
                         + sibling;
                     break;
@@ -481,11 +481,11 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
         std::string_view drawn;
     };
     std::map<std::string, KindLines, std::less<>> compartments_of;
-    const KindResolver library_kinds = [&set](const std::string& ref) { return set.kind(ref); };
-    for (const auto& e : model.elements) {
+    const KindResolver library_kinds = [this](const std::string& ref) { return set_.kind(ref); };
+    for (const auto& e : model_.elements) {
         check(e.id, { }, e.kind, true);
         check_on(e);
-        const std::string root = relationship_kind_root(model.kinds, e.kind);
+        const std::string root = relationship_kind_root(model_.kinds, e.kind);
         // A line in a compartment the kind lacks, of a library on disk: the core checks the
         // built-in libraries' kinds and drops those lines, and keeps the lines of kinds it does not
         // know.
@@ -496,17 +496,17 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
                 const auto dot = root.find(':');
                 const ResolvedLibrary* lib = nullptr;
                 if (dot != std::string::npos) {
-                    for (const auto& l : set.libraries()) {
+                    for (const auto& l : set_.libraries()) {
                         if (l.use.alias == std::string_view(root).substr(0, dot)) {
                             lib = &l;
                         }
                     }
                 }
-                if (lib && !builtin_bundle(lib->use.name) && set.has_kind(root)) {
-                    names = kind_compartments(model.kinds, e.kind, library_kinds);
+                if (lib && !builtin_bundle(lib->use.name) && set_.has_kind(root)) {
+                    names = kind_compartments(model_.kinds, e.kind, library_kinds);
                 }
                 const std::string_view drawn = names
-                    ? table_drawn(model.kinds, e.kind, library_kinds)
+                    ? table_drawn(model_.kinds, e.kind, library_kinds)
                     : std::string_view { };
                 it = compartments_of.emplace(e.kind, KindLines { std::move(names), drawn }).first;
             }
@@ -523,26 +523,26 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
             }
         }
         // A declared kind standing for a library's relationship kind is no element kind.
-        if (root != e.kind && set.has_relationship_kind(root)) {
+        if (root != e.kind && set_.has_relationship_kind(root)) {
             out.push_back({ e.id, true, root, { } });
         }
         if (e.shape) {
             check(e.id, { }, *e.shape, false);
         }
     }
-    for (const auto& r : model.relationships) {
+    for (const auto& r : model_.relationships) {
         if (!r.kind) {
             continue;
         }
         // A declared kind's root is the library kind it stands for (`kind weak = uml:aggregates
         // {}`).
-        std::string root = relationship_kind_root(model.kinds, *r.kind);
+        std::string root = relationship_kind_root(model_.kinds, *r.kind);
         if (!in_used_library(root)) {
             continue;
         }
-        if (set.has_relationship_kind(root)) {
+        if (set_.has_relationship_kind(root)) {
             // A kind whose direction is a fact says it with that fact, not with `<-`.
-            if (auto spelled = r.bidirectional ? set.two_way(root) : std::nullopt) {
+            if (auto spelled = r.bidirectional ? set_.two_way(root) : std::nullopt) {
                 UnknownReference u { r.id, false, root, { }, true };
                 u.note = "A " + root + " to both ends is written `-[" + *r.kind + "]-> … "
                     + *spelled + "`, not with `<-`";
@@ -551,18 +551,18 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
             continue;
         }
         // A declared kind's base the library lacks altogether is reported once, at the declaration.
-        if (root != *r.kind && !set.has_kind(root)) {
+        if (root != *r.kind && !set_.has_kind(root)) {
             continue;
         }
         out.push_back(with_rename({ r.id, false, root, { }, true }));
     }
-    set_problems(model, set, out);
-    c4_problems(model, set, out);
+    set_problems(model_, set_, out);
+    c4_problems(model_, set_, out);
     // The kind a style rule names, in a library on disk: the core checks the built-in libraries'
     // with what it knows of them, and reports these the same way.
     auto on_disk = [&](const std::string& ref) {
         const auto alias = std::string_view(ref).substr(0, ref.find(':'));
-        for (const auto& l : set.libraries()) {
+        for (const auto& l : set_.libraries()) {
             if (l.use.alias == alias) {
                 return !builtin_bundle(l.use.name);
             }
@@ -574,34 +574,34 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
         if (!rule.kind) {
             return;
         }
-        const std::string root = relationship_kind_root(model.kinds, *rule.kind);
+        const std::string root = relationship_kind_root(model_.kinds, *rule.kind);
         if (!in_used_library(root)) {
             return;
         }
         auto add = [&](UnknownReference u) {
             if (theme) {
                 u.theme = theme;
-                u.theme_name = model.themes[*theme].name;
+                u.theme_name = model_.themes[*theme].name;
             }
             out.push_back(std::move(u));
         };
-        if (rule.target == StyleTarget::Elements && !set.has_relationship_kind(root)) {
+        if (rule.target == StyleTarget::Elements && !set_.has_relationship_kind(root)) {
             // A kind the library lacks styles nothing; the core cannot tell, not knowing the
             // library. A shape that was a kind once (`c4:container`) is reported with its new
             // spelling.
-            if (root == *rule.kind && !set.has_kind(root)
-                && (!set.has(root) || set.renamed(root))) {
+            if (root == *rule.kind && !set_.has_kind(root)
+                && (!set_.has(root) || set_.renamed(root))) {
                 UnknownReference u { *rule.kind, true, root, { }, false, i };
                 const std::string alias = root.substr(0, root.find(':') + 1);
                 // The library's kinds, and its shapes that say a kind, which work as kinds.
                 std::vector<std::string> ids;
                 if (const Json* lib
-                    = set.library(std::string_view(alias).substr(0, alias.size() - 1))) {
+                    = set_.library(std::string_view(alias).substr(0, alias.size() - 1))) {
                     for (const auto& [id, _] : members(lib->get("kinds"))) {
                         ids.push_back(id);
                     }
                     for (const auto& [id, shape] : members(lib->get("shapes"))) {
-                        if (shape.is_object() && truthy(shape.get("kind"))) {
+                        if (shape.is_object() && js_truthy(shape.get("kind"))) {
                             ids.push_back(id);
                         }
                     }
@@ -618,23 +618,23 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
             return;
         }
         if (rule.target == StyleTarget::Relationships) {
-            if (set.has_relationship_kind(root)) {
+            if (set_.has_relationship_kind(root)) {
                 return;
             }
             // A declared kind's base the library lacks altogether is reported once, at the
             // declaration.
-            if (root != *rule.kind && !set.has_kind(root) && !set.has(root)) {
+            if (root != *rule.kind && !set_.has_kind(root) && !set_.has(root)) {
                 return;
             }
             UnknownReference u { "relationship " + *rule.kind, true, root, { }, true, i };
-            if (set.has_kind(root) || set.has(root)) {
+            if (set_.has_kind(root) || set_.has(root)) {
                 u.note = "\"" + *rule.kind + "\" is an element kind, not a relationship kind";
             } else {
                 // The closest of the library's own lines, as the core suggests for a built-in
                 // library.
                 const std::string alias = root.substr(0, root.find(':') + 1);
                 std::vector<std::string> ids;
-                for (const auto& [ref, label] : set.relationship_kinds()) {
+                for (const auto& [ref, label] : set_.relationship_kinds()) {
                     if (ref.starts_with(alias)) {
                         ids.push_back(ref.substr(alias.size()));
                     }
@@ -645,7 +645,7 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
                 }
             }
             add(std::move(u));
-        } else if (!set.has_kind(root) && !set.has(root)) {
+        } else if (!set_.has_kind(root) && !set_.has(root)) {
             UnknownReference u { *rule.kind, true, root, { }, true, i };
             u.error = true;
             u.note = "A rule for a relationship kind starts with `relationship`: write `style "
@@ -654,27 +654,27 @@ std::vector<UnknownReference> unknown_references(const Model& model, const Libra
             add(std::move(u));
         }
     };
-    for (std::size_t i = 0; i < model.styles.size(); ++i) {
-        check_rule(model.styles[i], i, std::nullopt);
+    for (std::size_t i = 0; i < model_.styles.size(); ++i) {
+        check_rule(model_.styles[i], i, std::nullopt);
     }
-    for (std::size_t t = 0; t < model.themes.size(); ++t) {
-        for (std::size_t i = 0; i < model.themes[t].rules.size(); ++i) {
-            check_rule(model.themes[t].rules[i], i, t);
+    for (std::size_t t = 0; t < model_.themes.size(); ++t) {
+        for (std::size_t i = 0; i < model_.themes[t].rules.size(); ++i) {
+            check_rule(model_.themes[t].rules[i], i, t);
         }
     }
     // A shape a style block draws (`style shop.db { shape c4:database }`).
-    for (std::size_t i = 0; i < model.styles.size(); ++i) {
-        const std::string* shape = model.styles[i].style.find("shape");
-        if (!shape || !in_used_library(*shape) || set.has(*shape)) {
+    for (std::size_t i = 0; i < model_.styles.size(); ++i) {
+        const std::string* shape = model_.styles[i].style.find("shape");
+        if (!shape || !in_used_library(*shape) || set_.has(*shape)) {
             continue;
         }
-        UnknownReference u { model.styles[i].kind.value_or(""), false, *shape, { }, false, i };
-        if (const auto now = set.renamed(*shape)) {
+        UnknownReference u { model_.styles[i].kind.value_or(""), false, *shape, { }, false, i };
+        if (const auto now = set_.renamed(*shape)) {
             // An old shape-kind is a kind now: the elements take it, with its facts.
             u.error = true;
             u.note = "\"" + *shape
                 + "\" was renamed, and is a kind, not a shape: write its elements as " + *now;
-        } else if (set.has_kind(*shape)) {
+        } else if (set_.has_kind(*shape)) {
             u.note = "\"" + *shape + "\" is a kind, not a shape: give the elements that kind";
         }
         out.push_back(std::move(u));

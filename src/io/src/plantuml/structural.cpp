@@ -345,9 +345,8 @@ namespace {
 
 } // namespace
 
-void parse_structural(Ctx& ctx, const std::string& type)
+void Parser::parse_structural()
 {
-    ModelBuilder& b = ctx.b;
     std::map<std::string, std::string, std::less<>> names; // PlantUML name or alias → builder key
     // Interfaces drawn as balls: named `() x`, or a class's lollipop.
     std::set<std::string, std::less<>> balls;
@@ -466,7 +465,7 @@ void parse_structural(Ctx& ctx, const std::string& type)
             }
             return k;
         }
-        std::string key = ctx.key(scope_name() + "/" + name);
+        std::string key = this->key(scope_name() + "/" + name);
         auto parent = scope_key();
         auto g = group();
         // `Shape<T>` is referred to as `Shape` elsewhere.
@@ -499,7 +498,7 @@ void parse_structural(Ctx& ctx, const std::string& type)
         }
         b.add_element(key, std::move(e));
         names[name] = key;
-        ctx.include.push_back(key);
+        include.push_back(key);
         if (init.kind == "component" && init.shape == "interface") {
             balls.insert(key);
         }
@@ -612,9 +611,8 @@ void parse_structural(Ctx& ctx, const std::string& type)
         R"re(^(\$?[A-Za-z_]\w*)\s*\(\s*([\w.]+)\s*(?:,\s*([\s\S]*))?\)\s*(\{)?\s*$)re");
     static const Regex kIconArgs(R"re("[^"]*"|[^,]+)re", "g");
 
-    const auto& lines = ctx.lines;
     for (std::size_t i = 0; i < lines.size(); ++i) {
-        std::size_t used = common(ctx, lines, i);
+        std::size_t used = common(i);
         if (used > 0) {
             i += used - 1;
             continue;
@@ -624,7 +622,7 @@ void parse_structural(Ctx& ctx, const std::string& type)
 
         if (t == "}" || kEnd.test(t)) {
             if (stack.empty()) {
-                ctx.drop(line, "unmatched }");
+                drop(line, "unmatched }");
             } else {
                 stack.pop_back();
             }
@@ -666,7 +664,7 @@ void parse_structural(Ctx& ctx, const std::string& type)
                 floating = kFloatingAs.exec(target);
             }
             if (kOnLink.test(target)) {
-                ctx.drop(line, "note on link");
+                drop(line, "note on link");
                 continue;
             }
             std::string note_name = floating
@@ -703,7 +701,7 @@ void parse_structural(Ctx& ctx, const std::string& type)
             if (owner) {
                 names[m->str(2)] = b.add_port(*owner, m->str(2));
             } else {
-                ctx.drop(line, "port outside a component");
+                drop(line, "port outside a component");
             }
             continue;
         }
@@ -844,7 +842,7 @@ void parse_structural(Ctx& ctx, const std::string& type)
             ReadName r = read_name(ball);
             const std::string* known = name_of(r.name);
             if (known && !as_ball(*known)) {
-                ctx.drop(line, "lollipop",
+                drop(line, "lollipop",
                     "it names " + r.name
                         + ", which is declared as something other than an interface");
                 continue;
@@ -904,7 +902,7 @@ void parse_structural(Ctx& ctx, const std::string& type)
                 if (arrow.hidden) {
                     if (auto hint = direction_hint(
                             *b.id(from), *b.id(to), arrow.direction.value_or("down"))) {
-                        ctx.hints.push_back(*hint);
+                        hints.push_back(*hint);
                     }
                     continue;
                 }
@@ -980,14 +978,14 @@ void parse_structural(Ctx& ctx, const std::string& type)
                 if (!at_ball
                     && (arrow.left == "(" || arrow.left == ")" || arrow.right == "("
                         || arrow.right == ")")) {
-                    ctx.drop(line, "socket",
+                    drop(line, "socket",
                         "a socket is read only at an interface drawn as a ball, alone on a line "
                         "with no multiplicities");
                     continue;
                 }
                 b.add_relationship(from, to, std::move(init), line);
                 if (auto hint = direction_hint(*b.id(from), *b.id(to), arrow.direction)) {
-                    ctx.hints.push_back(*hint);
+                    hints.push_back(*hint);
                 }
                 continue;
             }
@@ -1011,7 +1009,7 @@ void parse_structural(Ctx& ctx, const std::string& type)
             auto part = [&](std::size_t k) { return k < parts.size() ? parts[k] : std::string(); };
             std::string label = !part(1).empty() ? part(1) : !part(0).empty() ? part(0) : m->str(3);
             std::string key = declare(m->str(3),
-                { "component", label, icon_shape(ctx, !part(0).empty() ? part(0) : m->str(1)),
+                { "component", label, icon_shape(!part(0).empty() ? part(0) : m->str(1)),
                     std::nullopt });
             b.set_property(key, "icon", parts.empty() ? m->str(1) : parts[0]);
             if (!part(2).empty()) {
@@ -1021,7 +1019,7 @@ void parse_structural(Ctx& ctx, const std::string& type)
             // A gcp or aws macro is its own name (`$Cloud_SQL(db, …) as orders`, whose first
             // argument is an alias); a wrapper names the icon first (`$AWSIcon(Lambda, …)`).
             auto icon_kind = [&](std::string_view icon) {
-                return gcp_kind(ctx, key, icon) || aws_kind(ctx, key, icon, line);
+                return gcp_kind(*this, key, icon) || aws_kind(*this, key, icon, line);
             };
             if (!icon_kind(m->str(1)) && !part(0).empty()) {
                 icon_kind(part(0));
@@ -1029,7 +1027,7 @@ void parse_structural(Ctx& ctx, const std::string& type)
             continue;
         }
         // An icon-library macro (AWS, Azure, …): `Lambda(fn, "Handler", "Node")`.
-        if (auto m = kIconMacro.exec(t); m && !ctx.libraries.empty()) {
+        if (auto m = kIconMacro.exec(t); m && !libraries.empty()) {
             std::string icon = m->str(1);
             std::vector<std::string> args;
             for (const auto& x : kIconArgs.match_all(m->view(3))) {
@@ -1037,10 +1035,10 @@ void parse_structural(Ctx& ctx, const std::string& type)
             }
             std::string key = declare(m->str(2),
                 { "component", !args.empty() && !args[0].empty() ? args[0] : m->str(2),
-                    icon_shape(ctx, icon), std::nullopt });
+                    icon_shape(icon), std::nullopt });
             b.set_property(key, "icon", icon);
             std::vector<std::string> libs;
-            for (const auto& l : ctx.libraries) {
+            for (const auto& l : libraries) {
                 if (l != "C4" && l != kGcpLibrary && l != kAwsLibrary) {
                     libs.push_back(l); // their macros are kinds
                 }
@@ -1050,12 +1048,12 @@ void parse_structural(Ctx& ctx, const std::string& type)
             }
             // The older aws set takes PlantUML's element type there (`LAMBDAFUNCTION(fn, "Handler",
             // node)`).
-            if (args.size() > 1 && !args[1].empty() && !aws_type_argument(ctx, icon)) {
+            if (args.size() > 1 && !args[1].empty() && !aws_type_argument(*this, icon)) {
                 std::string tech = args[1];
                 b.patch(key, [&](Element& e) { append_classifier(e, tech); });
             }
-            if (!gcp_kind(ctx, key, icon)) {
-                aws_kind(ctx, key, icon, line, args.empty() || args[0].empty());
+            if (!gcp_kind(*this, key, icon)) {
+                aws_kind(*this, key, icon, line, args.empty() || args[0].empty());
             }
             if (m->has(4)) {
                 stack.emplace_back(ElementFrame { key, m->str(2) });
@@ -1063,7 +1061,7 @@ void parse_structural(Ctx& ctx, const std::string& type)
             continue;
         }
 
-        ctx.drop(line, unsupported_construct(t), t);
+        drop(line, unsupported_construct(t), t);
     }
 
     for (auto& [key, mem] : members) { // their last use: the members move into the elements
@@ -1087,13 +1085,13 @@ void parse_structural(Ctx& ctx, const std::string& type)
                     std::make_move_iterator(mem.methods.begin()),
                     std::make_move_iterator(mem.methods.end()));
             }
-            set_compartment_lines(e, where->attributes, std::move(mem.attributes));
+            e.set_compartment_lines(where->attributes, std::move(mem.attributes));
             if (where->attributes != where->operations) {
-                set_compartment_lines(e, where->operations, std::move(mem.methods));
+                e.set_compartment_lines(where->operations, std::move(mem.methods));
             }
         });
         if (without) {
-            ctx.drop(mem.line, "members", "a uml:" + *without + " has no compartment for them");
+            drop(mem.line, "members", "a uml:" + *without + " has no compartment for them");
         }
     }
 }

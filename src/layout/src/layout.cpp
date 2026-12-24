@@ -116,12 +116,14 @@ Geometry layout_nodes(const ResolvedView& view, const Measure& measure, const Ge
         };
         g = layout_around_groups(
             whole, [&](const LayoutGraph& graph) { return fixed_layout(graph, hints); }, options);
-        place_rows(g, whole, view.view.hints);
-        place_ports(g, whole, view.view.hints);
-        place_sets(g, whole, view);
-        turn_lines_back(g, whole);
-        place_fixed_connectors(g, connectors, stubs, view);
-        separate_parallel_lines(g, whole, outlined_elements(view, measure));
+        LayoutFinish finish { .g = g, .graph = whole, .view = view, .measure = measure };
+        finish.place_rows();
+        finish.place_ports();
+        finish.place_sets();
+        finish.turn_lines_back();
+        finish.place_fixed_connectors(connectors, stubs);
+        finish.separate_parallel_lines();
+        finish.route_lines_on_lines();
     } else {
         // tree, grid, radial and force have engines of their own; every other name runs layered.
         LayoutGraph graph = to_layout_graph(view, measure);
@@ -172,20 +174,20 @@ Geometry layout_nodes(const ResolvedView& view, const Measure& measure, const Ge
                 }
             }
         }
-        route_by_edge_style(g, graph);
-        clip_to_outlines(g, graph, view, measure);
-        place_rows(g, graph, view.view.hints);
-        place_ports(g, graph, view.view.hints);
-        place_sets(g, graph, view);
+        LayoutFinish finish { .g = g, .graph = graph, .view = view, .measure = measure };
+        finish.route_by_edge_style();
+        finish.clip_to_outlines();
+        finish.place_rows();
+        finish.place_ports();
+        finish.place_sets();
         // A tree's lines to the children of one node share its stem as an org chart draws them.
         if (algorithm != "tree") {
-            separate_parallel_lines(g, graph, outlined_elements(view, measure));
+            finish.separate_parallel_lines();
         }
         // After the pass that reads each route's ends as the engine laid them out.
-        turn_lines_back(g, graph);
-    }
-    if (algorithm != "sequence") {
-        route_lines_on_lines(g, view, measure);
+        finish.turn_lines_back();
+
+        finish.route_lines_on_lines();
     }
     // A turn the drawing does not show (a container's, or in a sequence view) is reported, and so
     // is a connector the view cannot draw (neither end shown, or a sequence view).

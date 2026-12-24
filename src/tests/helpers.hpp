@@ -95,7 +95,7 @@ inline dsl::ParseResult parse_clean(std::string_view source)
 /// The lines of an element's compartment `name`, empty when it has none.
 inline std::vector<std::string> compartment_lines_of(const Element& e, std::string_view name)
 {
-    const std::vector<std::string>* lines = compartment_lines(e, name);
+    const std::vector<std::string>* lines = e.compartment_lines(name);
     return lines ? *lines : std::vector<std::string> { };
 }
 
@@ -280,7 +280,7 @@ inline std::vector<std::string> unknown_reference_lines(
     const Model& model, const library::LibrarySet& set)
 {
     std::vector<std::string> out;
-    for (const auto& u : library::unknown_references(model, set)) {
+    for (const auto& u : library::LibraryCheck(model, set).unknown_references()) {
         out.push_back((u.error ? "E " : "W ") + u.element + ": " + u.message());
     }
     return out;

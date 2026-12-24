@@ -47,6 +47,9 @@ namespace {
             std::size_t first; ///< index of the run's first point; it ends at first + 1
             double at; ///< the constant coordinate (x of a vertical run, y of a horizontal one)
             double lo, hi; ///< its extent along the track
+
+            /// Whether the two runs share at least kMinShared of the track.
+            [[nodiscard]] bool overlaps(const TrackRun& b) const;
         };
 
         /// One line: its points as it is spread, and what may move at its ends.
@@ -58,15 +61,22 @@ namespace {
             const Box* to = nullptr; ///< the same for its last point
             bool held = false; ///< a line an exclusive arc crosses stays as routed
             bool changed = false;
+
+            /// Whether run `r` of this line may move across its track by `by`: an end of the line
+            /// moves only along a side of its box and stays on it, and the runs before and after it
+            /// keep their direction and some length.
+            [[nodiscard]] bool may_move(const TrackRun& r, double by, bool vertical) const;
+            /// The way a line turns off its run at the run's point `end` (first or first + 1): -1
+            /// towards lower coordinates across the track, +1 towards higher, 0 where it ends
+            /// there.
+            [[nodiscard]] int turn_off(const TrackRun& r, std::size_t end, bool vertical) const;
         };
 
         double along_track(Point p, bool vertical) { return vertical ? p.y : p.x; }
         double across_track(Point p, bool vertical) { return vertical ? p.x : p.y; }
         double& across_track(Point* p, bool vertical) { return vertical ? p->x : p->y; }
 
-        /// The way a line turns off its run at the run's point `end` (first or first + 1): -1
-        /// towards lower coordinates across the track, +1 towards higher, 0 where it ends there.
-        int turn_off(const TrackLine& line, const TrackRun& r, std::size_t end, bool vertical)
+        int TrackLine::turn_off(const TrackRun& r, std::size_t end, bool vertical) const
         {
             std::size_t beyond;
             if (end == r.first) {
@@ -75,12 +85,12 @@ namespace {
                 }
                 beyond = r.first - 1;
             } else {
-                if (end + 1 >= line.points.size()) {
+                if (end + 1 >= points.size()) {
                     return 0;
                 }
                 beyond = end + 1;
             }
-            double d = across_track(line.points[beyond], vertical) - r.at;
+            double d = across_track(points[beyond], vertical) - r.at;
             return d > kSameTrack ? 1 : d < -kSameTrack ? -1 : 0;
         }
 
@@ -93,14 +103,14 @@ namespace {
             int n = 0;
             for (std::size_t end : { a.first, a.first + 1 }) {
                 double p = along_track(lines[a.line].points[end], vertical);
-                if (turn_off(lines[a.line], a, end, vertical) > 0 && p > b.lo + kSameTrack
+                if (lines[a.line].turn_off(a, end, vertical) > 0 && p > b.lo + kSameTrack
                     && p < b.hi - kSameTrack) {
                     ++n;
                 }
             }
             for (std::size_t end : { b.first, b.first + 1 }) {
                 double p = along_track(lines[b.line].points[end], vertical);
-                if (turn_off(lines[b.line], b, end, vertical) < 0 && p > a.lo + kSameTrack
+                if (lines[b.line].turn_off(b, end, vertical) < 0 && p > a.lo + kSameTrack
                     && p < a.hi - kSameTrack) {
                     ++n;
                 }
@@ -108,44 +118,48 @@ namespace {
             return n;
         }
 
-        bool overlap(const TrackRun& a, const TrackRun& b)
+        bool TrackRun::overlaps(const TrackRun& b) const
         {
-            return std::min(a.hi, b.hi) - std::max(a.lo, b.lo) >= kMinShared;
+            return std::min(hi, b.hi) - std::max(lo, b.lo) >= kMinShared;
         }
 
-        /// Whether run `r` of `line` may move across its track by `by`: an end of the line moves
-        /// only along a side of its box and stays on it, and the runs before and after it keep
-        /// their direction and some length.
-        bool may_move(const TrackLine& line, const TrackRun& r, double by, bool vertical)
+        bool TrackLine::may_move(const TrackRun& r, double by, bool vertical) const
         {
             if (by == 0) {
                 return true;
             }
-            if (line.held) {
+            if (held) {
                 return false;
             }
-            const auto& pts = line.points;
+            const auto& pts = points;
             auto end_stays = [&](const Box* box, Point p) {
                 if (!box) {
+                    return false;
+                }
+                // The end's run leaves the box across one of its sides: an end on a side its run
+                // lies along would move into the box.
+                const double a = along_track(p, vertical), start = vertical ? box->y : box->x,
+                             end = start + (vertical ? box->height : box->width);
+                if (std::fabs(a - start) > kSameTrack && std::fabs(a - end) > kSameTrack) {
                     return false;
                 }
                 double v = across_track(p, vertical) + by;
                 return vertical ? v > box->x && v < box->x + box->width
                                 : v > box->y && v < box->y + box->height;
             };
-            if (r.first == 0 && !end_stays(line.from, pts.front())) {
+            if (r.first == 0 && !end_stays(from, pts.front())) {
                 return false;
             }
-            if (r.first + 2 == pts.size() && !end_stays(line.to, pts.back())) {
+            if (r.first + 2 == pts.size() && !end_stays(to, pts.back())) {
                 return false;
             }
             // A neighbour of the run runs across the track (or slantwise): its moved end must stay
             // on the same side of its other end, kMinShared away, or the line would double back.
             auto keeps = [&](std::size_t moved, std::size_t other) {
-                double from = across_track(pts[moved], vertical),
-                       to = across_track(pts[other], vertical);
-                return (to - from) * (to - (from + by)) > 0
-                    && std::fabs(to - (from + by)) >= kMinShared;
+                double moved_at = across_track(pts[moved], vertical),
+                       other_at = across_track(pts[other], vertical);
+                return (other_at - moved_at) * (other_at - (moved_at + by)) > 0
+                    && std::fabs(other_at - (moved_at + by)) >= kMinShared;
             };
             if (r.first > 0 && !keeps(r.first, r.first - 1)) {
                 return false;
@@ -255,8 +269,8 @@ namespace {
             }
             std::optional<double> shift;
             for (std::size_t i = 0; i < n; ++i) {
-                if (!may_move(lines[bundle[i].line], bundle[i], offset[i] + shift.value_or(0),
-                        vertical)) {
+                if (!lines[bundle[i].line].may_move(
+                        bundle[i], offset[i] + shift.value_or(0), vertical)) {
                     if (shift) {
                         return std::nullopt; // held at two places
                     }
@@ -266,7 +280,7 @@ namespace {
             if (shift) {
                 for (std::size_t i = 0; i < n; ++i) {
                     offset[i] += *shift;
-                    if (!may_move(lines[bundle[i].line], bundle[i], offset[i], vertical)) {
+                    if (!lines[bundle[i].line].may_move(bundle[i], offset[i], vertical)) {
                         return std::nullopt;
                     }
                 }
@@ -286,7 +300,7 @@ namespace {
             for (std::size_t i = 0; i < n; ++i) {
                 for (std::size_t j = i + 1; j < n && bundle[j].lo <= bundle[i].hi - kMinShared;
                     ++j) {
-                    if (overlap(bundle[i], bundle[j])) {
+                    if (bundle[i].overlaps(bundle[j])) {
                         pairs.emplace_back(i, j);
                     }
                 }
@@ -473,12 +487,14 @@ void separate_parallel_lines(Geometry& geometry, const LayoutGraph& graph,
         if (line.points.size() < 2) {
             continue;
         }
-        // An end at a port, or at a table's row (level with the row's middle), stays where it is.
-        if (!e.source_port && !e.source_row) {
-            line.from = square_box(e.source, line.points.front());
+        // An end at a port moves along the port's own outer side (its box, not its owner's), as
+        // an end at a box does along the box's. An end at a table's row stays level with the
+        // row's middle.
+        if (!e.source_row) {
+            line.from = square_box(e.source_port ? *e.source_port : e.source, line.points.front());
         }
-        if (!e.target_port && !e.target_row) {
-            line.to = square_box(e.target, line.points.back());
+        if (!e.target_row) {
+            line.to = square_box(e.target_port ? *e.target_port : e.target, line.points.back());
         }
         for (const Point& p : crossings) {
             for (std::size_t i = 0; i + 1 < line.points.size() && !line.held; ++i) {

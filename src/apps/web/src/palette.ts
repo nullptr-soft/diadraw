@@ -5,9 +5,10 @@ import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
 import type { DiaDraw, LibraryInfo, Model, PaletteItem } from '@diadraw/wasm';
 import { BASIC_KINDS, iconSource, iconSvg } from './add-menu';
 import { ADD_ID, ADD_SEARCH_ID, addId } from './automation-ids';
+import { umlIcon } from './uml-icon';
 import { galleryOrder } from './gallery-order';
 import { LightElement } from './lit-field';
-import { icon, libraryLabel, libraryOrder, showMenu } from './menus';
+import { icon, libraryLabel, libraryOrder } from './menus';
 
 /** The library an item comes from, as a `use` line names it. */
 export interface PaletteLibrary {
@@ -49,7 +50,7 @@ export const using = (
 
 /**
  * Whether a search matches an Add entry, as the native apps' Add panel matches one
- * (`add_choice_matches` in src/host/src/add_choices.cpp): the query, trimmed and in any letter case,
+ * (`AddChoice::matches` in src/host/src/add_choices.cpp): the query, trimmed and in any letter case,
  * is part of its label, its kind (`flowchart:terminal`), its library's name or its category; or of
  * one of its keywords. An empty query matches everything.
  */
@@ -91,9 +92,6 @@ const PLAIN_ICON = html`<span class="palette-icon palette-icon-text">□</span>`
  * fragments, by category, on the right.
  * Clicking a Common shapes entry fires `dd-add` with its kind; clicking any other item fires
  * `dd-insert` with the item and its library.
- *
- * The pop-up opens and closes as a menu (`[data-menu]`, wired by the app with `wireMenus`), which
- * owns its `hidden`, its place and the button's `aria-expanded`; the template sets them only once.
  */
 export class ShapePalette extends LightElement {
   static override properties: PropertyDeclarations = {
@@ -121,29 +119,17 @@ export class ShapePalette extends LightElement {
     this.query = '';
   }
 
-  /** Opens the pop-up (Shift+A), with the keyboard in its search field. */
+  /** The toolbar button and Shift+A open the same modal above the whole workspace. */
   open(): void {
-    const button = this.querySelector<HTMLElement>('.add-shape');
-    const popup = this.querySelector<HTMLElement>('.palette-popup');
-    if (!button || !popup) {
-      return;
-    }
-    if (popup.hidden) {
-      showMenu(popup, button);
-    }
-    this.#focusSearch();
+    const dialog = this.querySelector('dialog')!;
+    dialog.showModal();
+    const search = dialog.querySelector('input')!;
+    search.focus();
+    search.select();
   }
 
-  /** Puts the keyboard in the search field, its text selected, once the pop-up shows. */
-  #focusSearch(): void {
-    requestAnimationFrame(() => {
-      const search = this.querySelector<HTMLInputElement>('.palette-search input');
-      if (!search || search.closest<HTMLElement>('.palette-popup')?.hidden) {
-        return;
-      }
-      search.focus();
-      search.select();
-    });
+  #close(): void {
+    this.querySelector('dialog')!.close();
   }
 
   set dd(dd: DiaDraw) {
@@ -172,21 +158,19 @@ export class ShapePalette extends LightElement {
         type="button"
         class="tool add-shape"
         id=${ADD_ID}
-        data-menu="add-shape"
         aria-haspopup="dialog"
-        aria-expanded="false"
         title="Add a shape: the built-in kinds and every library's kinds, shapes and fragments (⇧A)"
-        @click=${this.#focusSearch}
+        @click=${this.open}
       >
-        ${markup(icon('plus'))}<span class="label">Add shape</span>${markup(icon('chevron'))}
+        ${markup(icon('plus'))}<span class="label">Add shape</span>
       </button>
-      <div
-        class="menu palette-popup"
-        data-menu-for="add-shape"
-        role="dialog"
-        aria-label="Kinds and shapes"
-        hidden
-      >
+      <dialog class="editor-dialog palette-popup" aria-label="Add shape" closedby="any">
+        <div class="modal-head">
+          <h2>Add shape</h2>
+          <button type="button" class="tool" aria-label="Close" @click=${this.#close}>
+            ${markup(icon('close'))}
+          </button>
+        </div>
         <label class="palette-search">
           ${markup(icon('search'))}
           <input
@@ -200,6 +184,7 @@ export class ShapePalette extends LightElement {
             @input=${this.#search}
             @keydown=${this.#searchKey}
           />
+          <kbd>Esc</kbd>
         </label>
         <div class="palette-body">
           <div
@@ -214,10 +199,10 @@ export class ShapePalette extends LightElement {
             ${this.query.trim() ? this.#results() : this.#galleryContent()}
           </div>
         </div>
-      </div>`;
+      </dialog>`;
   }
 
-  /** A tab for each built-in library with items, after Common shapes and a rule. */
+  /** A tab for each built-in library with items, after Common shapes. */
   #libraryButtons() {
     const tab = (name: string, label: string, title: string) =>
       html`<button
@@ -235,11 +220,10 @@ export class ShapePalette extends LightElement {
       'Common shapes',
       'The built-in kinds: process, decision, person, system, database…',
     )}
-      <hr />
-      ${libraryOrder(this.builtin.map((i) => i.library)).map((name) => {
-        const count = this.builtin.filter((i) => i.library === name).length;
-        return tab(name, libraryLabel(name), `${libraryLabel(name)}: ${count} kinds and shapes`);
-      })}`;
+    ${libraryOrder(this.builtin.map((i) => i.library)).map((name) => {
+      const count = this.builtin.filter((i) => i.library === name).length;
+      return tab(name, libraryLabel(name), `${libraryLabel(name)}: ${count} kinds and shapes`);
+    })}`;
   }
 
   /** The gallery: the built-in kinds (Common shapes), or a library's items by category. */
@@ -254,14 +238,14 @@ export class ShapePalette extends LightElement {
     return html`${
       basic.length
         ? html`<section>
-            <h2>Common shapes</h2>
+            <h2>Common shapes <span>${basic.length}</span></h2>
             <div class="palette-grid">${basic.map((kind) => this.#basicItem(kind))}</div>
           </section>`
         : nothing
     }${[...groups].map(
       ([group, list]) =>
         html`<section>
-          <h2>${group}</h2>
+          <h2>${group} <span>${list.length}</span></h2>
           <div class="palette-grid">${list.map((i) => this.#item(i))}</div>
         </section>`,
     )}`;
@@ -303,6 +287,12 @@ export class ShapePalette extends LightElement {
   }
 
   #picture(item: PaletteItem) {
+    if (item.library === 'uml' && item.type === 'kind') {
+      const symbol = umlIcon(item.id);
+      if (symbol) {
+        return symbol;
+      }
+    }
     const art = item.art;
     if (!art?.body && item.type === 'kind') {
       const drawn = this.#kindIcon(item);
@@ -349,14 +339,14 @@ export class ShapePalette extends LightElement {
     return html`${
       basic.length
         ? html`<section>
-            <h2>Common shapes</h2>
+            <h2>Common shapes <span>${basic.length}</span></h2>
             <div class="palette-grid">${basic.map((kind) => this.#basicItem(kind))}</div>
           </section>`
         : nothing
     }${libraries.map(
       (l) =>
         html`<section>
-          <h2>${libraryLabel(l.name)}</h2>
+          <h2>${libraryLabel(l.name)} <span>${l.items.length}</span></h2>
           <div class="palette-grid">${l.items.map((i) => this.#item(i))}</div>
         </section>`,
     )}`;
@@ -372,7 +362,11 @@ export class ShapePalette extends LightElement {
   /** Enter adds the first match; the down arrow moves to the items. */
   #searchKey(e: KeyboardEvent): void {
     const first = this.querySelector<HTMLElement>('.palette-gallery .palette-item');
-    if (e.key === 'Enter' && first) {
+    if (e.key === 'Escape') {
+      // A search input would otherwise consume Escape to clear its text.
+      e.preventDefault();
+      this.#close();
+    } else if (e.key === 'Enter' && first) {
       e.preventDefault();
       first.click();
     } else if (e.key === 'ArrowDown' && first) {
@@ -391,12 +385,14 @@ export class ShapePalette extends LightElement {
   }
 
   #add(kind: string): void {
+    this.#close();
     this.dispatchEvent(new CustomEvent<AddDetail>('dd-add', { bubbles: true, detail: { kind } }));
   }
 
   #insert(item: PaletteItem): void {
     const owner = this.#libraries.get(item.alias);
     if (owner) {
+      this.#close();
       this.dispatchEvent(
         new CustomEvent<InsertDetail>('dd-insert', {
           bubbles: true,

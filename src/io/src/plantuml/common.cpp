@@ -43,46 +43,45 @@ std::string first_word(std::string_view t)
     return std::string(t);
 }
 
-void Ctx::drop(int line, const std::string& construct, const std::optional<std::string>& detail)
+void Parser::drop(int line, const std::string& construct, const std::optional<std::string>& detail)
 {
     b.drop(detail ? construct + ": " + utf16_prefix(*detail, 80) : "Not imported: " + construct,
         line, type + ":" + construct);
 }
 
-void Ctx::style(int, const std::string& what)
+void Parser::style(int, const std::string& what)
 {
     ++count(stats, "styling");
     ++count(unknown_styles, what);
 }
 
-bool add_view(Ctx& ctx, const std::string& name)
+bool Parser::add_view(const std::string& name)
 {
-    ModelBuilder& b = ctx.b;
     std::set<ElementId, std::less<>> hidden_ids;
-    for (const auto& n : ctx.hidden) {
-        if (auto id = b.id(ctx.key(n)); id && !id->empty()) {
+    for (const auto& n : hidden) {
+        if (auto id = b.id(key(n)); id && !id->empty()) {
             hidden_ids.insert(*id);
         }
     }
-    std::vector<std::string> include;
-    std::set<std::string_view, std::less<>> seen; // views into ctx.include, which outlives the loop
-    for (const auto& k : ctx.include) {
+    std::vector<std::string> shown;
+    std::set<std::string_view, std::less<>> seen; // views into include, which outlives the loop
+    for (const auto& k : include) {
         if (!seen.insert(k).second) {
             continue;
         }
         if (auto id = b.id(k); id && hidden_ids.contains(*id)) {
             continue;
         }
-        include.push_back(k);
+        shown.push_back(k);
     }
-    if (include.empty()) {
+    if (shown.empty()) {
         return false;
     }
     ViewInit view;
-    view.algorithm = ctx.type == "sequence" ? "sequence" : "layered";
-    view.direction = ctx.direction;
-    view.include = std::move(include);
-    for (const auto& h : ctx.hints) {
+    view.algorithm = type == "sequence" ? "sequence" : "layered";
+    view.direction = direction;
+    view.include = std::move(shown);
+    for (const auto& h : hints) {
         if (const auto* pin = std::get_if<PinHint>(&h)) {
             if (!b.model().elements.contains(pin->element)
                 || !b.model().elements.contains(pin->reference)) {
@@ -91,13 +90,13 @@ bool add_view(Ctx& ctx, const std::string& name)
         }
         view.hints.push_back(h);
     }
-    view.sequence = std::move(ctx.sequence);
-    view.autonumber = ctx.autonumber;
+    view.sequence = std::move(sequence);
+    view.autonumber = autonumber;
     b.add_view(name, std::move(view));
     return true;
 }
 
-bool Ctx::has_library(std::string_view name) const
+bool Parser::has_library(std::string_view name) const
 {
     return std::find(libraries.begin(), libraries.end(), name) != libraries.end();
 }
@@ -122,12 +121,12 @@ void make_uml_element(ModelBuilder& b, ElementInit& init, std::string_view id)
     init.shape.reset();
 }
 
-std::string icon_shape(Ctx& ctx, std::string_view icon)
+std::string Parser::icon_shape(std::string_view icon)
 {
     std::vector<std::string> libs;
     // Google Cloud's and AWS's icons are the gcp and aws libraries' kinds (gcp_kind, aws_kind),
     // which draw them.
-    for (const auto& l : ctx.libraries) {
+    for (const auto& l : libraries) {
         if (l != "C4" && l != kGcpLibrary && l != kAwsLibrary) {
             libs.push_back(l);
         }
@@ -139,7 +138,7 @@ std::string icon_shape(Ctx& ctx, std::string_view icon)
     static const Regex kLeadingDollar("^\\$");
     static const Regex kLeadingDigit("^(\\d)");
     std::string alias
-        = ctx.b.use_library("plantuml-" + libs[0], "^1", kNonId.replace(libs[0], "_", true));
+        = b.use_library("plantuml-" + libs[0], "^1", kNonId.replace(libs[0], "_", true));
     std::string id = kLeadingDollar.replace(icon, "", false);
     id = kNonId.replace(id, "_", true);
     id = kLeadingDigit.replace(id, "_$1", false);
@@ -330,7 +329,7 @@ const KeywordSpec* element_keyword(std::string_view keyword)
     return nullptr;
 }
 
-std::size_t common(Ctx& ctx, const std::vector<SourceLine>& lines, std::size_t i)
+std::size_t Parser::common(std::size_t i)
 {
     const std::string& text = lines[i].text;
     const int line = lines[i].line;
@@ -372,15 +371,15 @@ std::size_t common(Ctx& ctx, const std::vector<SourceLine>& lines, std::size_t i
         "i");
 
     if (kLeftRight.test(t)) {
-        ctx.direction = Direction::Right;
+        direction = Direction::Right;
         return 1;
     }
     if (kTopDown.test(t)) {
-        ctx.direction = Direction::Down;
+        direction = Direction::Down;
         return 1;
     }
     if (auto m = kTitle.exec(t)) {
-        ctx.title = plain_label(unquote(m->view(1)));
+        title = plain_label(unquote(m->view(1)));
         return 1;
     }
     if (kTitleBlock.test(t)) {
@@ -389,7 +388,7 @@ std::size_t common(Ctx& ctx, const std::vector<SourceLine>& lines, std::size_t i
         for (std::size_t k = i + 1; k < i + n - 1 && k < lines.size(); ++k) {
             parts.push_back(trim(lines[k].text));
         }
-        ctx.title = plain_label(join(parts, " "));
+        title = plain_label(join(parts, " "));
         return n;
     }
     if (kHeaderEtc.test(t)) {
@@ -397,53 +396,53 @@ std::size_t common(Ctx& ctx, const std::vector<SourceLine>& lines, std::size_t i
         if (kHeaderBlock.test(t)) {
             Regex end("^end\\s*" + word + "$", "i");
             std::size_t n = until(end);
-            ctx.drop(line, word);
+            drop(line, word);
             return n;
         }
-        ctx.drop(line, word);
+        drop(line, word);
         return 1;
     }
     if (kSprite.test(t)) {
         std::size_t n = t.find('{') != std::string::npos && t.find('}') == std::string::npos
             ? until(kBraceEnd)
             : 1;
-        ctx.style(line, "sprite");
+        style(line, "sprite");
         return n;
     }
     if (kSkinparam.test(t)) {
         if (!t.empty() && t.back() == '{') {
             std::size_t n = until(kCloseBrace);
-            ctx.style(line, "skinparam");
+            style(line, "skinparam");
             return n;
         }
-        ctx.style(line, "skinparam");
+        style(line, "skinparam");
         return 1;
     }
     if (kStyle.test(t)) {
         std::size_t n = t.find("</style>") != std::string::npos ? 1 : until(kStyleEnd);
-        ctx.style(line, "style block");
+        style(line, "style block");
         return n;
     }
     if (kLeftToRight.test(t)) {
-        ctx.direction = Direction::Right;
+        direction = Direction::Right;
         return 1;
     }
     if (kTopToBottom.test(t)) {
-        ctx.direction = Direction::Down;
+        direction = Direction::Down;
         return 1;
     }
     if (auto m = kHide.exec(t)) {
         std::string target = trim(m->view(2));
         // `hide Foo` hides an element; `hide empty members`, `hide circle`, … are styling.
         if (kHideTarget.test(target) && !kHideStyling.test(target)) {
-            ctx.hidden.insert(unquote(target));
+            hidden.insert(unquote(target));
         } else {
-            ctx.style(line, js::to_lower(m->view(1)) + " " + first_word(target));
+            style(line, js::to_lower(m->view(1)) + " " + first_word(target));
         }
         return 1;
     }
     if (kMisc.test(t)) {
-        ctx.style(line, js::to_lower(first_word(t)));
+        style(line, js::to_lower(first_word(t)));
         return 1;
     }
     return 0;

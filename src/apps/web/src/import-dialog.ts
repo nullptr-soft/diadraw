@@ -1,11 +1,25 @@
 import { html } from 'lit';
 import type { PropertyDeclarations } from 'lit';
 import { createRef, ref } from 'lit/directives/ref.js';
+import { fileTile } from './file-tile';
+import { i } from './menu-bar';
 import { closeOnBackdrop } from './help';
 import { LightElement } from './lit-field';
 
 // File › Import… in the web app: what it reads, and whether a draw.io file keeps its drawio.*
 // properties, then the file picker. The choice is the person's preference, kept in the browser.
+
+export const formats = {
+  Mermaid: ['.mmd', '.mermaid'],
+  PlantUML: ['.puml', '.plantuml'],
+  Structurizr: ['.dsl', '.json'],
+  'draw.io': ['.drawio', '.xml', '.svg', '.png'],
+  BPMN: ['.bpmn', '.xml'],
+  DMN: ['.dmn', '.xml'],
+  CMMN: ['.cmmn', '.xml'],
+};
+
+type Format = keyof typeof formats;
 
 const KEY = 'diadraw.import.drawioProperties';
 
@@ -46,8 +60,10 @@ export function writeKeepDrawio(keep: boolean, to: Store = store()): void {
 export class ImportDialog extends LightElement {
   static override properties: PropertyDeclarations = {
     keep: { state: true },
+    format: { state: true },
   };
 
+  declare private format: Format | undefined;
   declare private keep: boolean;
   readonly #dialog = createRef<HTMLDialogElement>();
 
@@ -59,48 +75,61 @@ export class ImportDialog extends LightElement {
   protected override render() {
     return html`<dialog
       ${ref(this.#dialog)}
+      class="editor-dialog file-dialog"
       aria-labelledby="dd-import-title"
       @click=${closeOnBackdrop}
     >
-      <form method="dialog" class="import-head">
-        <h2 id="dd-import-title">Import</h2>
-        <button type="submit" aria-label="Close">✕</button>
+      <form method="dialog" class="modal-head">
+        <h2 id="dd-import-title">Import diagram</h2>
+        <button type="submit" class="tool" aria-label="Close">${i('close')}</button>
       </form>
-      <p>
-        Opens a Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or CMMN file as a new DiaDraw
-        diagram. Nothing is written back to the file.
-      </p>
-      <label class="import-option">
-        <input
-          type="checkbox"
-          id="import-keep-drawio"
-          .checked=${this.keep}
-          @change=${(e: Event) => {
-            this.keep = (e.target as HTMLInputElement).checked;
-            writeKeepDrawio(this.keep);
-          }}
-        />
-        <span>
-          Keep draw.io properties
-          <small
-            >draw.io's style string, layers and the like, as <code>drawio.*</code> properties.
-            <code>drawio.id</code> stays either way.</small
+      <div class="modal-body">
+        <div class="tiles" role="group" aria-label="Import format">
+          ${(Object.keys(formats) as Format[]).map((format) =>
+            fileTile(format, format, this.format === format, () => {
+              this.format = format;
+            }),
+          )}
+        </div>
+        <div class="import-option" ?hidden=${this.format !== 'draw.io'}>
+          <label>
+            <input
+              type="checkbox"
+              id="import-keep-drawio"
+              .checked=${this.keep}
+              @change=${(e: Event) => {
+                this.keep = (e.target as HTMLInputElement).checked;
+                writeKeepDrawio(this.keep);
+              }}
+            />
+            Keep draw.io properties
+          </label>
+          <p>
+            Keep styles and layers as <code>drawio.*</code> properties. Always retain
+            <code>drawio.id</code>.
+          </p>
+        </div>
+        <div class="file-actions">
+          <button type="button" class="tool" @click=${() => this.#dialog.value?.close()}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="tool primary"
+            id="import-choose"
+            ?disabled=${!this.format}
+            @click=${this.#choose}
           >
-        </span>
-      </label>
-      <div class="import-actions">
-        <button type="button" class="tool" @click=${() => this.#dialog.value?.close()}>
-          Cancel
-        </button>
-        <button type="button" class="tool primary" id="import-choose" @click=${this.#choose}>
-          Choose file…
-        </button>
+            Choose file…
+          </button>
+        </div>
       </div>
     </dialog>`;
   }
 
   /** Opens the dialog. */
   show(): void {
+    this.format = undefined;
     this.keep = readKeepDrawio();
     const dialog = this.#dialog.value;
     if (dialog && !dialog.open) {
@@ -109,10 +138,16 @@ export class ImportDialog extends LightElement {
   }
 
   #choose(): void {
+    if (!this.format) {
+      return;
+    }
     this.#dialog.value?.close();
     this.dispatchEvent(
       new CustomEvent('dd-import-choose', {
-        detail: { drawioProperties: this.keep ? 'keep' : 'drop' },
+        detail: {
+          extensions: formats[this.format],
+          drawioProperties: this.keep ? 'keep' : 'drop',
+        },
         bubbles: true,
       }),
     );

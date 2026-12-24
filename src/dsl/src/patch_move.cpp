@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,6 +18,148 @@
 #include "diadraw/dsl/print.hpp"
 
 namespace dd::dsl::patching {
+
+namespace {
+
+    /// Where a reference at `at` is written: the innermost element body around it (its
+    /// declaration's own line is in its parent's), or a view's body (from the view's scope); else
+    /// the top level.
+    std::vector<std::string> written_in(const ParseResult& parsed, const Span& at)
+    {
+        const auto& map = parsed.source_map;
+        const ElementId* inner = nullptr;
+        std::uint32_t size = 0;
+        for (const auto& [id, e] : map.elements) {
+            if (e.body && e.body->from <= at.from && at.to <= e.body->to
+                && (!inner || e.body->to - e.body->from < size)) {
+                inner = &id;
+                size = e.body->to - e.body->from;
+            }
+        }
+        if (inner) {
+            return split_dots(*inner);
+        }
+        for (const auto& [id, vs] : map.views) {
+            if (vs.body.from <= at.from && at.to <= vs.body.to) {
+                const View* view = parsed.model.views.find(id);
+                const std::string_view scope = view ? view->names_from() : std::string_view();
+                return scope.empty() ? std::vector<std::string> { } : split_dots(scope);
+            }
+        }
+        return { };
+    }
+
+    /// Whether `at` is in an `in` list after its first group, where a clause's word would end the
+    /// list.
+    bool after_an_in_lists_first_group(std::string_view src, const SourceMap& map, const Span& at)
+    {
+        auto after_first = [&](const std::vector<ClauseSource>& clauses) {
+            return std::ranges::any_of(clauses, [&](const ClauseSource& c) {
+                if (c.kind != ClauseSource::Kind::In
+                    || !(c.span.from < at.from && at.to <= c.span.to)) {
+                    return false;
+                }
+                // The clause's span starts at its keyword `in`; the first group follows it and its
+                // blanks: anything written before `at` is a group, resolved or not.
+                constexpr std::uint32_t kInLength = 2;
+                const auto next = src.find_first_not_of(" \t", c.span.from + kInLength);
+                return next != std::string_view::npos && next < at.from;
+            });
+        };
+        return std::ranges::any_of(
+                   map.elements, [&](const auto& e) { return after_first(e.second.clauses); })
+            || std::ranges::any_of(
+                map.relationships, [&](const auto& r) { return after_first(r.second.clauses); });
+    }
+
+    /// Whether `word`, written alone at `at`, would read as a clause's word: one that ends an `in`
+    /// list, after that list's first group.
+    bool reads_as_a_clause_word(
+        std::string_view src, const SourceMap& map, const Span& at, std::string_view word)
+    {
+        return ends_a_group_list(word) && after_an_in_lists_first_group(src, map, at);
+    }
+
+    /// `written`, a name reference_to gives for `id` at `at`, unless it is a word that reads
+    /// otherwise there: a clause's word after an `in` list's first group (it would end the list)
+    /// or `lost`, `found` or `new` in a scenario's steps (a message end's words). Then `id` from
+    /// the top level, which reads the same everywhere.
+    std::string written_there(const ParseResult& parsed, std::string_view src, const Span& at,
+        std::string written, const ElementId& id)
+    {
+        const auto& map = parsed.source_map;
+        if (reads_as_a_clause_word(src, map, at, written)) {
+            return anchored_at_root(id);
+        }
+        if (written == "lost" || written == "found" || written == "new") {
+            const bool in_steps = std::ranges::any_of(map.scenarios, [&](const auto& s) {
+                return s.second.body && s.second.body->from <= at.from
+                    && at.to <= s.second.body->to;
+            });
+            return in_steps ? anchored_at_root(id) : written;
+        }
+        return written;
+    }
+
+    /// A reference's path as written, an empty part first when it is anchored at the top level.
+    std::vector<std::string> written_path(
+        std::string_view src, const ReferenceSource& ref, std::span<const Span> parts)
+    {
+        std::vector<std::string> path;
+        path.reserve(parts.size() + 1);
+        if (ref.anchor) {
+            path.emplace_back(); // the `.` before the name
+        }
+        for (const auto& part : parts) {
+            path.emplace_back(src.substr(part.from, part.to - part.from));
+        }
+        return path;
+    }
+
+} // namespace
+
+bool writes_word(std::string_view src, const SourceMap& map, std::string_view local)
+{
+    return std::ranges::any_of(map.references, [&](const ReferenceSource& ref) {
+        return !ref.anchor && !ref.target.relationship
+            && std::ranges::any_of(map.parts(ref),
+                [&](const Span& p) { return src.substr(p.from, p.to - p.from) == local; });
+    });
+}
+
+std::optional<std::vector<TextEdit>> hidden_references(std::string_view src,
+    const ParseResult& parsed, const Model& after, std::string_view local, std::string_view skip)
+{
+    const auto& map = parsed.source_map;
+    std::vector<TextEdit> edits;
+    for (const auto& ref : map.references) {
+        if (ref.target.relationship || ref.anchor
+            || (!skip.empty() && is_within(ref.target.element, skip))) {
+            continue;
+        }
+        auto parts = map.parts(ref);
+        if (parts.empty() || std::ranges::none_of(parts, [&](const Span& p) {
+                return src.substr(p.from, p.to - p.from) == local;
+            })) {
+            continue;
+        }
+        if (!after.elements.contains(ref.target.element)) {
+            continue; // a scenario, written from where it is: update_source's check tells
+        }
+        const Span whole = ref.whole(parts);
+        const auto scope = written_in(parsed, whole);
+        if (resolve_reference(after, written_path(src, ref, parts), scope) == ref.target) {
+            continue;
+        }
+        auto text = reference_to(after, scope, ref.target);
+        if (!text) {
+            return std::nullopt;
+        }
+        edits.push_back({ whole.from, whole.to,
+            written_there(parsed, src, whole, std::move(*text), ref.target.element) });
+    }
+    return edits;
+}
 
 Plan plan_change_element_id(
     std::string_view src, const ParseResult& parsed, const op::ChangeElementId& o)
@@ -35,38 +178,22 @@ Plan plan_change_element_id(
     auto depth = static_cast<std::size_t>(std::count(o.id.begin(), o.id.end(), '.'));
     std::vector<TextEdit> edits { { decl->second.name.from, decl->second.name.to, local } };
     std::set<std::uint32_t> seen { decl->second.name.from };
+    // The model as the rename leaves it, worked out when a reference needs it.
+    std::optional<Model> after;
+    auto renamed_model = [&]() -> const Model* {
+        if (!after) {
+            auto applied = apply_operation(parsed.model, o);
+            if (!applied) {
+                return nullptr;
+            }
+            after = std::move(applied->model);
+        }
+        return &*after;
+    };
     // Renamed to a clause's word, a group written by that name alone after the first group of an
     // `in` would end the list there: it is written by its full id instead, a path with a `.` as
-    // print_in writes one (which writes the shortest that reads back).
-    std::vector<Span> in_clauses;
-    if (ends_a_group_list(local)) {
-        auto collect = [&](const std::vector<ClauseSource>& clauses) {
-            for (const auto& c : clauses) {
-                if (c.kind == ClauseSource::Kind::In) {
-                    in_clauses.push_back(c.span);
-                }
-            }
-        };
-        for (const auto& [id, e] : map.elements) {
-            collect(e.clauses);
-        }
-        for (const auto& [id, r] : map.relationships) {
-            collect(r.clauses);
-        }
-    }
-    auto after_the_first_group = [&](const Span& part) {
-        for (const auto& c : in_clauses) {
-            if (c.from < part.from && part.to <= c.to) {
-                // The clause's span starts at its keyword `in`; the first group follows it and its
-                // blanks: anything written before this part is a group, resolved or not. (A hidden
-                // full id is caught by update_source's check.)
-                constexpr std::uint32_t kInLength = 2;
-                const auto next = src.find_first_not_of(" \t", c.from + kInLength);
-                return next != std::string_view::npos && next < part.from;
-            }
-        }
-        return false;
-    };
+    // Printer::in writes one, or from the top level (`.source`) when it is top-level or an
+    // element nearer the reference takes that path.
     for (const auto& ref : map.references) {
         if (!is_within(ref.target.element, o.id)) {
             continue;
@@ -81,12 +208,43 @@ Plan plan_change_element_id(
         }
         const Span& part = map.parts(ref)[depth - ref.path_index(0)];
         const bool alone = ref.count == 1 && ref.target.element == o.id;
-        if (seen.insert(part.from).second) {
-            edits.push_back(
-                { part.from, part.to, alone && after_the_first_group(part) ? o.to : local });
+        if (!seen.insert(part.from).second) {
+            continue;
+        }
+        // An anchored name (`.x`) is a whole path, which never reads as a clause's word.
+        if (!alone || ref.anchor || !reads_as_a_clause_word(src, map, part, local)) {
+            edits.push_back({ part.from, part.to, local });
+            continue;
+        }
+        const Model* renamed = renamed_model();
+        if (!renamed) {
+            return std::nullopt;
+        }
+        const bool whole_reads = o.to.find('.') != std::string::npos
+            && resolve_reference(*renamed, split_dots(o.to), written_in(parsed, part))
+                == Endpoint { o.to };
+        edits.push_back({ part.from, part.to, whole_reads ? o.to : anchored_at_root(o.to) });
+    }
+    // A reference the new name would hide (inside `shop`, the top-level `db` once `shop.cart` is
+    // `shop.db`) is written again as one that still reaches what it names. (A hidden full id is
+    // caught by update_source's check.)
+    if (writes_word(src, map, local)) {
+        const Model* renamed = renamed_model();
+        if (!renamed) {
+            return std::nullopt;
+        }
+        auto hidden = hidden_references(src, parsed, *renamed, local, o.id);
+        if (!hidden) {
+            return std::nullopt;
+        }
+        for (auto& e : *hidden) {
+            if (!seen.insert(e.from).second) {
+                return std::nullopt;
+            }
+            edits.push_back(std::move(e));
         }
     }
-    if (!rewrite_routes(parsed, o.relationships, edits, RouteEnds::Follow)) {
+    if (!SourcePatcher(parsed, edits).rewrite_routes(o.relationships, RouteEnds::Follow)) {
         return std::nullopt;
     }
     return merge_edits(std::move(edits));
@@ -141,34 +299,11 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
     }
     const Model& after = applied->model;
     const ElementId to = o.parent ? *o.parent + "." + local : local;
-    const auto moved = renamed_ids(parsed.model, o.id, to);
+    const auto moved = parsed.model.renamed_ids(o.id, to);
     const std::vector<std::string> new_parent
         = o.parent ? split_dots(*o.parent) : std::vector<std::string> { };
 
-    // Where a reference is written: the innermost element body around it (its declaration's own
-    // line is in its parent's), or a view's body (from the view's scope); else the top level.
-    auto scope_of = [&](const Span& at) -> std::vector<std::string> {
-        const ElementId* inner = nullptr;
-        std::uint32_t size = 0;
-        for (const auto& [id, e] : map.elements) {
-            if (e.body && e.body->from <= at.from && at.to <= e.body->to
-                && (!inner || e.body->to - e.body->from < size)) {
-                inner = &id;
-                size = e.body->to - e.body->from;
-            }
-        }
-        if (inner) {
-            return split_dots(*inner);
-        }
-        for (const auto& [id, vs] : map.views) {
-            if (vs.body.from <= at.from && at.to <= vs.body.to) {
-                const View* view = parsed.model.views.find(id);
-                return view && view->scope ? split_dots(*view->scope)
-                                           : std::vector<std::string> { };
-            }
-        }
-        return { };
-    };
+    auto scope_of = [&](const Span& at) { return written_in(parsed, at); };
     const std::vector<std::string> old_scope_root = split_dots(o.id);
 
     // The comment lines right above it (no blank line between) go with it, as they describe it.
@@ -194,7 +329,7 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
         if (parts.empty()) {
             continue;
         }
-        const Span whole { parts.front().from, parts.back().to };
+        const Span whole = ref.whole(parts);
         const bool inside = decl.decl.from <= whole.from && whole.to <= decl.decl.to;
         auto now = moved.find(ref.target.element);
         const bool target_moved = now != moved.end();
@@ -205,11 +340,7 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
         if (!inside && !target_moved && !names_local) {
             continue;
         }
-        std::vector<std::string> path;
-        path.reserve(parts.size());
-        for (const auto& part : parts) {
-            path.emplace_back(src.substr(part.from, part.to - part.from));
-        }
+        const std::vector<std::string> path = written_path(src, ref, parts);
         const ElementId& target = target_moved ? now->second : ref.target.element;
         if (!after.elements.contains(target)) {
             if (inside || target_moved) {
@@ -244,6 +375,7 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
         if (!text) {
             return std::nullopt;
         }
+        *text = written_there(parsed, src, whole, std::move(*text), target);
         if (inside) {
             inner.push_back(
                 { whole.from - decl.decl.from, whole.to - decl.decl.from, std::move(*text) });
@@ -251,7 +383,7 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
             outer.push_back({ whole.from, whole.to, std::move(*text) });
         }
     }
-    if (!rewrite_routes(parsed, o.relationships, outer, RouteEnds::Follow)) {
+    if (!SourcePatcher(parsed, outer).rewrite_routes(o.relationships, RouteEnds::Follow)) {
         return std::nullopt;
     }
 

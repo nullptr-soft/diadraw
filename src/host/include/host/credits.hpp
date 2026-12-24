@@ -19,6 +19,9 @@ struct Credit {
     std::vector<std::string>
         apps; ///< the apps that ship it: `gtk`, `macos`, `winui`, `web`, `desktop`
     bool operator==(const Credit&) const = default;
+
+    /// `miniz 3.0.2 (MIT)`: a credit as one line of text.
+    [[nodiscard]] std::string label() const;
 };
 
 /// Reads credits in the file's format: name, version, licence, address and the apps (separated by
@@ -28,8 +31,5 @@ struct Credit {
 
 /// The credits of one app (`gtk`, `macos` or `winui`), in the file's order (by name).
 [[nodiscard]] std::vector<Credit> credits_for(std::string_view app);
-
-/// `miniz 3.0.2 (MIT)`: a credit as one line of text.
-[[nodiscard]] std::string credit_label(const Credit& credit);
 
 } // namespace dd::host

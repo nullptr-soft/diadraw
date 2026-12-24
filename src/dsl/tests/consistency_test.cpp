@@ -350,7 +350,7 @@ view v {
     const std::string renamable
         = "model {\n  a = container\n  b = container\n  x = component on a on b\n}\n";
     ParseResult parsed = parse(renamable);
-    auto rename = test::ok(editor::change_element_id_operation(parsed, "a", "z"));
+    auto rename = test::ok(editor::IdRename(parsed).change_element_id("a", "z"));
     ASSERT_TRUE(rename);
     auto renamed = test::ok(update_source(renamable, *rename, &parsed));
     EXPECT_NE(renamed.source.find("on z on b"), std::string::npos) << renamed.source;
@@ -739,11 +739,28 @@ view v of shop.buy {
     EXPECT_TRUE(back.diagnostics.empty()) << print(r.model);
     EXPECT_TRUE(back.model == r.model) << print(r.model);
 
-    EXPECT_EQ(step_name(r.model, "shop", "shop.api"), "api");
-    EXPECT_EQ(step_name(r.model, "shop", "shop.shop.api"), "shop.api");
-    // The top-level api is shadowed by shop.api everywhere inside shop: no name reaches it.
-    EXPECT_EQ(step_name(r.model, "shop", "api"), "api");
-    EXPECT_EQ(step_name(r.model, "", "shop.api"), "shop.api");
+    EXPECT_EQ(Printer(r.model).step_name("shop", "shop.api"), "api");
+    EXPECT_EQ(Printer(r.model).step_name("shop", "shop.shop.api"), "shop.api");
+    // The top-level api is shadowed by shop.api everywhere inside shop: it is named from the top
+    // level.
+    EXPECT_EQ(Printer(r.model).step_name("shop", "api"), ".api");
+    EXPECT_EQ(Printer(r.model).step_name("", "shop.api"), "shop.api");
+}
+
+TEST(Print, WithoutAModelEveryIdIsWrittenWhole)
+{
+    const Printer whole;
+    EXPECT_EQ(whole.step_name("shop", "shop.api"), "shop.api");
+    EXPECT_EQ(whole.route_reference("pay"), "pay");
+    EXPECT_EQ(whole.route_reference("a->b"), "\"a->b\"");
+    Relationship line;
+    line.id = "a->b#2";
+    line.source.element = "a";
+    line.target.element = "b";
+    EXPECT_EQ(whole.route_ends(line), "a -> b"); // no model to count the lines in
+    RouteHint route;
+    route.relationship = "pay";
+    EXPECT_EQ(whole.hint(route), "route pay");
 }
 
 TEST(Scenarios, OldSpellingsGetHints)
@@ -1037,7 +1054,7 @@ TEST(RouteByName, ALineAddedBesideARoutedOneNamesTheRoutedLine)
 TEST(RouteByName, RenamingAnElementRenamesTheEndsAndKeepsTheRoute)
 {
     ParseResult parsed = parse(kRoutes);
-    auto op = test::ok(editor::change_element_id_operation(parsed, "shop.web", "store"));
+    auto op = test::ok(editor::IdRename(parsed).change_element_id("shop.web", "store"));
     ASSERT_TRUE(op);
     auto r = test::ok(update_source(kRoutes, *op, &parsed));
     EXPECT_TRUE(r.minimal);
@@ -1051,8 +1068,8 @@ TEST(RouteByName, RenamingAnElementRenamesTheEndsAndKeepsTheRoute)
 TEST(RouteByName, ReconnectingALineRoutedByItsEndsNamesItsNewId)
 {
     ParseResult parsed = parse(kRoutes);
-    auto op = test::ok(editor::reconnect_operation(
-        parsed, "shop.web->shop.db", editor::End::Target, Endpoint { "shop.api" }));
+    auto op = test::ok(editor::IdRename(parsed).reconnect(
+        "shop.web->shop.db", editor::End::Target, Endpoint { "shop.api" }));
     ASSERT_TRUE(op);
     auto r = test::ok(update_source(kRoutes, *op, &parsed));
     EXPECT_TRUE(r.result.diagnostics.empty())
@@ -1143,7 +1160,8 @@ TEST(Selectors, AKindsNameIsNoElementsAndPrintingKeepsTheSelectors)
     EXPECT_NE(
         print(selectors.model).find("  include person tag \"legacy\" container tag \"legacy\"\n"),
         std::string::npos);
-    EXPECT_EQ(print_selector(make_selector({ std::nullopt, std::string("a b") })), "tag \"a b\"");
+    EXPECT_EQ(
+        print_selector(KindSelector { std::nullopt, std::string("a b") }.text()), "tag \"a b\"");
     EXPECT_EQ(
         parse_kind_selector("kind:c4:container tag:x y"), (KindSelector { "c4:container", "x y" }));
     EXPECT_FALSE(parse_kind_selector("shop.web"));
@@ -1330,7 +1348,7 @@ TEST(Kinds, TheTextSaysOfEveryBuiltInLibrarysKindWhatTheHostsSay)
         const auto r = parse(source);
         const auto set
             = library::resolve_uses(*r.model.libraries, { library::builtin_source() }).set;
-        for (const auto& u : library::unknown_references(r.model, set)) {
+        for (const auto& u : library::LibraryCheck(r.model, set).unknown_references()) {
             if (u.kind && !u.relationship && !u.style_rule
                 && !set.has_kind(u.ref)) { // not an abstract kind
                 EXPECT_TRUE(reported_by_parse(r, u))
@@ -1345,7 +1363,7 @@ TEST(Kinds, TheTextSaysOfEveryBuiltInLibrarysKindWhatTheHostsSay)
             }
         }
         std::size_t hosts = 0;
-        for (const auto& u : library::unknown_references(r.model, set)) {
+        for (const auto& u : library::LibraryCheck(r.model, set).unknown_references()) {
             if (reported_by_parse(r, u)) {
                 ++hosts;
             }

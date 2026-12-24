@@ -474,11 +474,11 @@ TEST(Facts, TravelThroughJson)
 TEST(Facts, AValueThatIsNoWordIsPrintedAsAText)
 {
     // As the checks report it, rather than a clause that does not read back.
-    EXPECT_EQ(print_fact({ "loop", { "-", "1.2.3", "x y", "standard" }, FactValueKind::Word }),
+    EXPECT_EQ(Printer().fact({ "loop", { "-", "1.2.3", "x y", "standard" }, FactValueKind::Word }),
         " loop \"-\" loop \"1.2.3\" loop \"x y\" loop standard");
     Model model = parse_flowy(kSource).model;
     EXPECT_EQ(
-        print_fact({ "party", { "x y", "shop.buyer" }, FactValueKind::Element }, &model, "shop"),
+        Printer(model).fact({ "party", { "x y", "shop.buyer" }, FactValueKind::Element }, "shop"),
         " party \"x y\" party buyer");
 }
 
@@ -554,7 +554,7 @@ TEST(Facts, AnElementFactGainsAndLosesValues)
 TEST(Facts, RenamingAnElementRewritesTheFactsThatNameIt)
 {
     ParseResult parsed = parse_flowy(kSource);
-    auto op = test::ok(editor::change_element_id_operation(parsed, "shop.buyer", "customer"));
+    auto op = test::ok(editor::IdRename(parsed).change_element_id("shop.buyer", "customer"));
     ASSERT_TRUE(op);
     Model after = test::apply_ok(parsed.model, *op).model;
     EXPECT_EQ(after.elements.find("shop.deal")->facts,
@@ -669,7 +669,7 @@ TEST(Facts, RemovingAGroupTakesItFromInAndFromTheFacts)
 TEST(Facts, ANewIdFollowsInTheFactsAndInAndOn)
 {
     ParseResult parsed = parse_flowy(kGrouped);
-    auto op = test::ok(editor::change_element_id_operation(parsed, "g", "k"));
+    auto op = test::ok(editor::IdRename(parsed).change_element_id("g", "k"));
     ASSERT_TRUE(op);
     auto r = test::ok(update_source(kGrouped, *op, &parsed, flowy_options()));
     EXPECT_TRUE(errors(r.result).empty()) << r.source;
@@ -684,7 +684,7 @@ TEST(Facts, ANewIdFollowsInTheFactsAndInAndOn)
     // A note on the line keeps it, as the line's facts change.
     EXPECT_EQ(r.result.model.elements.find("note1")->on_relationship, "deliver");
     // Renaming an end of the line with a note on it and facts on it.
-    auto seller = test::ok(editor::change_element_id_operation(parsed, "seller", "vendor"));
+    auto seller = test::ok(editor::IdRename(parsed).change_element_id("seller", "vendor"));
     ASSERT_TRUE(seller);
     auto s = test::ok(update_source(kGrouped, *seller, &parsed, flowy_options()));
     EXPECT_TRUE(errors(s.result).empty()) << s.source;
@@ -698,7 +698,7 @@ TEST(Facts, ANewIdFollowsInTheFactsAndInAndOn)
     EXPECT_EQ(s.result.model.elements.find("note1")->on_relationship, "deliver");
     // Renaming what has facts and an `in`, or facts and an `on` a line, keeps them.
     for (const auto& [from, to] : { std::pair { "deal", "pact" }, std::pair { "t", "u" } }) {
-        auto renamed = test::ok(editor::change_element_id_operation(parsed, from, to));
+        auto renamed = test::ok(editor::IdRename(parsed).change_element_id(from, to));
         ASSERT_TRUE(renamed);
         auto u = test::ok(update_source(kGrouped, *renamed, &parsed, flowy_options()));
         EXPECT_TRUE(errors(u.result).empty()) << u.source;
@@ -915,7 +915,7 @@ TEST(Facts, HostsCheckTheFactsOfLibrariesOnDisk)
     ParseResult r = parse("use \"flowy@^1\"\nmodel {\n  e = flowy:event trigger signal\n}\n");
     EXPECT_TRUE(r.diagnostics.empty());
     // ...and the host reports them with the libraries it resolved.
-    auto problems = library::fact_problems(r.model, flowy_set());
+    auto problems = library::LibraryCheck(r.model, flowy_set()).fact_problems();
     ASSERT_EQ(problems.size(), 1u);
     EXPECT_EQ(problems[0].message, "\"trigger\" is none, message or timer, not signal");
     EXPECT_EQ(fact_clause_span(r, problems[0].owner, problems[0].relationship, problems[0].fact,
@@ -923,7 +923,7 @@ TEST(Facts, HostsCheckTheFactsOfLibrariesOnDisk)
         r.source_map.elements.find("e")->second.clauses[0].span);
     // An item of no library is lowering's to report, so the host leaves it out.
     ParseResult plain = parse("model {\n  e = container trigger signal\n}\n");
-    EXPECT_TRUE(library::fact_problems(plain.model, flowy_set()).empty());
+    EXPECT_TRUE(library::LibraryCheck(plain.model, flowy_set()).fact_problems().empty());
 }
 
 TEST(Facts, CompletionsOfferTheKindsFactsAndTheirValues)
@@ -982,7 +982,7 @@ TEST(Cost, FactsAreCheckedInLinearTime)
     auto parse_and_check = [&](const std::string& source) {
         return test::fastest_seconds([&] {
             ParseResult r = parse_flowy(source);
-            EXPECT_TRUE(library::fact_problems(r.model, set).empty());
+            EXPECT_TRUE(library::LibraryCheck(r.model, set).fact_problems().empty());
         });
     };
     const std::string small_doc = document(300), large_doc = document(1200);
@@ -994,7 +994,7 @@ TEST(Cost, FactsAreCheckedInLinearTime)
         const Element& e = *model.elements.find("e0");
         return test::fastest_seconds([&] {
             for (int i = 0; i < 20; ++i) {
-                EXPECT_TRUE(library::edited_fact_problems(model, e, set).empty());
+                EXPECT_TRUE(library::LibraryCheck(model, set).edited_fact_problems(e).empty());
             }
         });
     };

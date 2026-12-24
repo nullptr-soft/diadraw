@@ -165,14 +165,14 @@ TEST(ErControls, AnEndOfAnErLineOffersTheMultiplicitiesItDrawsAsCrowsFeet)
     doc.refresh();
     const FieldChoices choices = doc.choices();
     const std::vector<std::string> feet { "1", "0..1", "1..*", "0..*", "*", "N", "M" };
-    ASSERT_EQ(choice_values(multiplicity_choices(choices, "e:relates")), feet);
-    EXPECT_EQ(choice_values(multiplicity_choices(choices, "e:participates")), feet);
-    EXPECT_EQ(choice_values(multiplicity_choices(choices, "fk")), feet); // a kind standing for one
-    EXPECT_EQ(multiplicity_choices(choices, "e:relates")[2],
-        (Choice { "1..*", "1..*  one or more", "" }));
-    EXPECT_TRUE(multiplicity_choices(choices, "e:subtype").empty());
-    EXPECT_TRUE(multiplicity_choices(choices, "").empty());
-    EXPECT_TRUE(multiplicity_choices(choices, "async").empty());
+    ASSERT_EQ(choice_values(choices.multiplicities_for("e:relates")), feet);
+    EXPECT_EQ(choice_values(choices.multiplicities_for("e:participates")), feet);
+    EXPECT_EQ(choice_values(choices.multiplicities_for("fk")), feet); // a kind standing for one
+    EXPECT_EQ(
+        choices.multiplicities_for("e:relates")[2], (Choice { "1..*", "1..*  one or more", "" }));
+    EXPECT_TRUE(choices.multiplicities_for("e:subtype").empty());
+    EXPECT_TRUE(choices.multiplicities_for("").empty());
+    EXPECT_TRUE(choices.multiplicities_for("async").empty());
 }
 
 } // namespace er_controls_test

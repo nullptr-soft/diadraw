@@ -249,7 +249,7 @@ TEST(ScenarioOnBoxes, AConnectorOrARouteDrawsNothingAndIsWarnedAbout)
             "nothing" }));
     // The canvas does not add one either.
     Model m = model_with("view d of login {\n  layout layered\n}\n");
-    EXPECT_FALSE(editor::connector_operation(m, "d", "user->bank.spa", "A").ok());
+    EXPECT_FALSE(editor::ViewEdit(m, "d").connector("user->bank.spa", "A").ok());
 }
 
 } // namespace scenario_on_boxes_test

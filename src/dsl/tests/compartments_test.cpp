@@ -235,7 +235,7 @@ TEST(Compartments, APatchAddsALineToANewCompartmentUnderTheLast)
     const std::string source = std::string(kUml);
     ParseResult parsed = parse(source);
     Element first = *parsed.model.elements.find("first");
-    add_compartment_line(first, "slot", "total = 3");
+    first.add_compartment_line("slot", "total = 3");
     auto r = test::ok(update_source(source, op::UpdateElement { first }, &parsed));
     EXPECT_NE(r.source.find("    slot \"id = 42\"\n    slot \"total = 3\"\n"), std::string::npos)
         << r.source;
@@ -243,7 +243,7 @@ TEST(Compartments, APatchAddsALineToANewCompartmentUnderTheLast)
 
     parsed = parse(source);
     Element order = *parsed.model.elements.find("order");
-    set_compartment_lines(order, "parameter", { });
+    order.set_compartment_lines("parameter", { });
     order.compartments[0].lines[0] = "- id: Long";
     r = test::ok(update_source(source, op::UpdateElement { order }, &parsed));
     EXPECT_NE(r.source.find("  order = uml:class \"Order\"\n    attribute \"- id: Long\"\n    "

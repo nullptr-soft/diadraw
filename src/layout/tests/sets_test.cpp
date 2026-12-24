@@ -272,7 +272,8 @@ model {
 )dd";
     auto parsed = parse(source);
     ASSERT_TRUE(errors(parsed).empty()) << errors(parsed)[0];
-    const auto found = library::unknown_references(parsed.model, library::LibrarySet { });
+    const auto found
+        = library::LibraryCheck(parsed.model, library::LibrarySet { }).unknown_references();
     auto said = [&](const std::string& at, std::string_view words) {
         return std::ranges::any_of(found, [&](const library::UnknownReference& u) {
             return u.element == at && u.message().find(words) != std::string::npos;
@@ -308,7 +309,8 @@ model {
 )dd";
     auto parsed = parse(source);
     ASSERT_TRUE(errors(parsed).empty()) << errors(parsed)[0];
-    const auto found = library::unknown_references(parsed.model, library::LibrarySet { });
+    const auto found
+        = library::LibraryCheck(parsed.model, library::LibrarySet { }).unknown_references();
     auto said = [&](const std::string& at, std::string_view words) {
         return std::ranges::any_of(found, [&](const library::UnknownReference& u) {
             return u.element == at && u.message().find(words) != std::string::npos;
@@ -334,7 +336,8 @@ model {
 )dd";
     auto parsed = parse(source);
     ASSERT_TRUE(errors(parsed).empty());
-    const auto found = library::unknown_references(parsed.model, library::LibrarySet { });
+    const auto found
+        = library::LibraryCheck(parsed.model, library::LibrarySet { }).unknown_references();
     auto said = [&](const std::string& at, std::string_view words) {
         return std::ranges::any_of(found, [&](const library::UnknownReference& u) {
             return u.element == at && u.message().find(words) != std::string::npos;
@@ -391,7 +394,7 @@ model {
 }
 )dd";
     auto parsed = parse(source);
-    const auto found = library::unknown_references(parsed.model, set);
+    const auto found = library::LibraryCheck(parsed.model, set).unknown_references();
     auto said = [&](const std::string& at, std::string_view words) {
         return std::ranges::any_of(found, [&](const library::UnknownReference& u) {
             return u.element == at && u.message().find(words) != std::string::npos;
@@ -551,7 +554,7 @@ TEST(CategorySet, TheErLibrarysKindsAreDrawnFromTheirLines)
     // The library's sets are checked as a document's are: these draw as written.
     const auto resolved
         = library::resolve_uses(*parsed.model.libraries, { library::builtin_source() });
-    EXPECT_TRUE(library::unknown_references(parsed.model, resolved.set).empty());
+    EXPECT_TRUE(library::LibraryCheck(parsed.model, resolved.set).unknown_references().empty());
 }
 
 TEST(CategorySet, ItsFactsSayWhatTheCircleAndTheStemShow)
@@ -807,7 +810,8 @@ view schema {
 )dd";
     auto parsed = parse(source);
     ASSERT_TRUE(errors(parsed).empty()) << errors(parsed)[0];
-    const auto found = library::unknown_references(parsed.model, library::LibrarySet { });
+    const auto found
+        = library::LibraryCheck(parsed.model, library::LibrarySet { }).unknown_references();
     auto said = [&](const std::string& at, std::string_view words) {
         return std::ranges::any_of(found, [&](const library::UnknownReference& u) {
             return u.element == at && u.message().find(words) != std::string::npos;

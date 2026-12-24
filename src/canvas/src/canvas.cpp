@@ -39,12 +39,6 @@ namespace {
     constexpr draw::Rgb kAccent { 0.145, 0.388, 0.922 }; // #2563eb
     constexpr double kBezier = 0.5522847498;
 
-    /// Whether `p` is in `b` turned `degrees` about its centre.
-    bool inside_turned(const Box& b, double degrees, Point p)
-    {
-        return b.contains(p.rotated(b.center(), -degrees));
-    }
-
     std::string trim_ascii_space(const std::string& s)
     {
         auto space = [](unsigned char c) {
@@ -519,7 +513,7 @@ std::optional<std::string> Canvas::node_at(Point p, bool leaves_only) const
     bool best_leaf = false;
     for (const auto& id : elements_) {
         const Box* b = geometry_.nodes.find(id);
-        if (!b || !inside_turned(*b, rotation_of(id), p)) {
+        if (!b || !b->contains_turned(p, rotation_of(id))) {
             continue;
         }
         bool leaf = std::find(containers_.begin(), containers_.end(), id) == containers_.end();
@@ -779,7 +773,7 @@ std::optional<std::string> Canvas::port_at(Point p) const
             continue;
         }
         const Box grown = b->inflated(reach);
-        if (!inside_turned(grown, rotation_of(id), p)) {
+        if (!grown.contains_turned(p, rotation_of(id))) {
             continue;
         }
         const Point c = b->center();
@@ -829,7 +823,7 @@ std::optional<std::string> Canvas::joinable_at(const std::string& element, Point
             continue;
         }
         const Box* b = geometry_.nodes.find(id);
-        if (!b || !inside_turned(*b, rotation_of(id), p)) {
+        if (!b || !b->contains_turned(p, rotation_of(id))) {
             continue;
         }
         const double area = b->area();
@@ -863,7 +857,7 @@ std::optional<std::string> Canvas::reparent_target(const std::string& element, P
             continue;
         }
         const Box* b = geometry_.nodes.find(id);
-        if (!b || !inside_turned(*b, rotation_of(id), p)) {
+        if (!b || !b->contains_turned(p, rotation_of(id))) {
             continue;
         }
         const double area = b->area();
@@ -1417,13 +1411,6 @@ std::optional<Point> Canvas::lifeline_point(const std::string& element, std::siz
 
 namespace {
 
-    /// The corners of a box, clockwise from the top left.
-    std::vector<Point> corners(const Box& b)
-    {
-        return { { b.x, b.y }, { b.x + b.width, b.y }, { b.x + b.width, b.y + b.height },
-            { b.x, b.y + b.height } };
-    }
-
     /// The part of a route whose inner points are its bend points: all of it, or a `perpendicular`
     /// line's without the stubs the layout adds at its ends, which are not bends. It is the route
     /// as it was routed, before the line was moved aside from lines on its track
@@ -1458,8 +1445,9 @@ std::optional<Box> Canvas::resized_box() const
     double degrees = rotation_of(gesture_.id);
     // The opposite corner stays; the held one follows the pointer. On a turned node this happens in
     // the node's own frame: the pointer's move is turned back first.
-    Point fixed = corners(*b)[(gesture_.handle + 2) % 4];
-    Point held = corners(*b)[gesture_.handle];
+    const auto corners = b->corners();
+    Point fixed = corners[(gesture_.handle + 2) % 4];
+    Point held = corners[gesture_.handle];
     Point delta
         = Point { gesture_.current.x - gesture_.start.x, gesture_.current.y - gesture_.start.y }
               .rotated({ 0, 0 }, -degrees);
@@ -1541,7 +1529,7 @@ std::vector<Point> Canvas::resize_points() const
     std::vector<Point> out;
     if (auto id = resizable()) {
         const Box& b = *geometry_.nodes.find(*id);
-        for (const auto& c : corners(b)) {
+        for (const auto& c : b.corners()) {
             Point q = c.rotated(b.center(), rotation_of(*id));
             out.push_back(to_view(q.x, q.y));
         }
@@ -1784,7 +1772,7 @@ bool Canvas::press(double x, double y, int clicks, Modifiers modifiers, std::opt
     auto resizing = resizable();
     if (resizing) {
         const Box& b = *geometry_.nodes.find(*resizing);
-        auto cs = corners(b);
+        auto cs = b.corners();
         for (std::size_t i = 0; i < cs.size() && !corner; ++i) {
             if (near(cs[i].rotated(b.center(), rotation_of(*resizing)))) {
                 corner = i;
@@ -2710,7 +2698,7 @@ draw::DisplayList Canvas::overlay() const
     if (auto id = resizable(); id && !busy) {
         const Box& b = *geometry_.nodes.find(*id);
         double degrees = rotation_of(*id);
-        for (const auto& c : corners(b)) {
+        for (const auto& c : b.corners()) {
             Point q = c.rotated(b.center(), degrees);
             out.items.push_back(
                 stroke(turn_path(rounded_rect(q.x - kGrip, q.y - kGrip, 2 * kGrip, 2 * kGrip, 1), q,
@@ -2721,8 +2709,7 @@ draw::DisplayList Canvas::overlay() const
     if (auto h = rotate_handle(); h && !busy) {
         // A stalk from the top-right corner to a round handle.
         const Box& b = *geometry_.nodes.find(selection_.elements[0]);
-        Point top
-            = Point { b.x + b.width, b.y }.rotated(b.center(), rotation_of(selection_.elements[0]));
+        Point top = b.corners()[1].rotated(b.center(), rotation_of(selection_.elements[0]));
         out.items.push_back(stroke(polyline({ top, *h }), 1.5, 1));
         out.items.push_back(stroke(ellipse({ h->x - kGrip, h->y - kGrip, 2 * kGrip, 2 * kGrip }),
             1.5, 1, { }, draw::Rgb { 1, 1, 1 }, 1));

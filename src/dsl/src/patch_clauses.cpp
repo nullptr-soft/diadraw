@@ -148,12 +148,12 @@ ClauseValues clause_values(const Element& e, const Model& model)
             : e.on_relationship ? std::optional<std::string>('\1' + *e.on_relationship)
                                 : std::nullopt,
         .on_text = e.on ? "on "
-                + name_in_scope(
-                    model, scope_prefixes(e.parent.value_or("")), *e.on, NameUse::Reference)
+                + model.name_in_scope(
+                    scope_prefixes(e.parent.value_or("")), *e.on, NameUse::Reference)
             : e.on_relationship ? "on " + *e.on_relationship
                                 : std::string(),
-        .in = print_in(
-            e.member_of, &model, e.parent ? std::string_view(*e.parent) : std::string_view()),
+        .in = Printer(model).in(
+            e.member_of, e.parent ? std::string_view(*e.parent) : std::string_view()),
         .facts = e.facts,
         .model = &model,
         .scope = e.parent.value_or("") };
@@ -170,7 +170,7 @@ ClauseValues clause_values(const Relationship& r)
         .compartments = { },
         .on = std::nullopt,
         .on_text = { },
-        .in = print_in(r.member_of),
+        .in = Printer().in(r.member_of),
         .facts = r.facts,
         .model = nullptr,
         .scope = { } };
@@ -307,7 +307,7 @@ void clause_edits(std::string_view src, const std::vector<ClauseSource>& clauses
             if (now) {
                 for (const auto& v : now->values) {
                     Fact one { now->name, { v }, now->value_kind };
-                    texts.push_back(print_fact(one, after.model, after.scope).substr(1));
+                    texts.push_back(Printer(after.model).fact(one, after.scope).substr(1));
                 }
             }
             std::size_t i = 0;

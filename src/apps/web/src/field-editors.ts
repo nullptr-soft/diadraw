@@ -394,7 +394,7 @@ const grouped = (group: string, ...pairs: [string, string][]): Choice[] =>
 // draw.io's names, so a file it wrote shows its ends here; the group sections the pop-up. As the
 // native apps' host/field_editors.cpp lists them.
 const ARROWHEADS = [
-  ...pick(['', 'Default'], ['none', 'None']),
+  ...pick(['', 'Automatic'], ['none', 'None']),
   ...grouped(
     'Arrows',
     ['classic', 'Arrow'],
@@ -547,7 +547,7 @@ const RELATIONSHIP_KEYS: readonly StyleKey[] = [
   },
   {
     key: LINE_STYLE_KEY,
-    label: 'Line style',
+    label: 'Line pattern',
     control: 'choice',
     choices: LINE_STYLES,
     section: 'Line',
@@ -572,10 +572,34 @@ const RELATIONSHIP_KEYS: readonly StyleKey[] = [
     choices: pick(['', 'Sharp'], ['rounded', 'Rounded'], ['curved', 'Curved']),
     section: 'Line',
   },
-  { key: 'startArrow', label: 'Start', control: 'choice', choices: ARROWHEADS, section: 'Arrows' },
-  { key: 'startFill', label: 'Filled start', control: 'flag', fallback: '1', section: 'Arrows' },
-  { key: 'endArrow', label: 'End', control: 'choice', choices: ARROWHEADS, section: 'Arrows' },
-  { key: 'endFill', label: 'Filled end', control: 'flag', fallback: '1', section: 'Arrows' },
+  {
+    key: 'startArrow',
+    label: 'Source',
+    control: 'choice',
+    choices: ARROWHEADS,
+    section: 'Marker overrides',
+  },
+  {
+    key: 'startFill',
+    label: 'Filled start',
+    control: 'flag',
+    fallback: '1',
+    section: 'Marker overrides',
+  },
+  {
+    key: 'endArrow',
+    label: 'Target',
+    control: 'choice',
+    choices: ARROWHEADS,
+    section: 'Marker overrides',
+  },
+  {
+    key: 'endFill',
+    label: 'Filled end',
+    control: 'flag',
+    fallback: '1',
+    section: 'Marker overrides',
+  },
   { key: 'fontColor', label: 'Text colour', control: 'color', section: 'Label' },
   {
     key: 'fontSize',

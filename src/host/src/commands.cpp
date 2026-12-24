@@ -285,22 +285,22 @@ bool command_enabled(CommandWhen when, const CommandState& state)
     return false;
 }
 
-std::optional<ShortcutKeys> shortcut_keys(const Command& command, App app)
+std::optional<ShortcutKeys> Command::shortcut_keys(App app) const
 {
-    std::string_view shortcut = command.shortcut;
-    if (app == App::mac && !command.mac_shortcut.empty()) {
-        shortcut = command.mac_shortcut;
+    std::string_view written = shortcut;
+    if (app == App::mac && !mac_shortcut.empty()) {
+        written = mac_shortcut;
     }
-    if (app == App::windows && !command.windows_shortcut.empty()) {
-        shortcut = command.windows_shortcut;
+    if (app == App::windows && !windows_shortcut.empty()) {
+        written = windows_shortcut;
     }
-    if (shortcut.empty() || shortcut == "-") {
+    if (written.empty() || written == "-") {
         return std::nullopt;
     }
     ShortcutKeys keys;
-    while (!shortcut.empty()) {
-        std::string_view part = take(shortcut, '+');
-        if (shortcut.empty()) {
+    while (!written.empty()) {
+        std::string_view part = take(written, '+');
+        if (written.empty()) {
             keys.key = part;
         } else if (part == "Primary") {
             keys.primary = true;
@@ -315,12 +315,12 @@ std::optional<ShortcutKeys> shortcut_keys(const Command& command, App app)
     return keys;
 }
 
-std::string shortcut_text(const Command& command, ShortcutStyle style)
+std::string Command::shortcut_text(ShortcutStyle style) const
 {
     const App app = style == ShortcutStyle::mac ? App::mac
         : style == ShortcutStyle::windows       ? App::windows
                                                 : App::gtk;
-    auto keys = shortcut_keys(command, app);
+    auto keys = shortcut_keys(app);
     if (!keys) {
         return { };
     }

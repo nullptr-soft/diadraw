@@ -167,6 +167,11 @@ export class WebAdapter implements Adapter {
 
 /** Opens the app on a share link holding `source`, and waits until it shows it. */
 async function openOn(page: Page, url: string, source: string): Promise<void> {
+  // Shared scripts specify their own grid step and begin with guides off.
+  await page.addInitScript(() => {
+    localStorage.setItem('diadraw.grid.show', 'false');
+    localStorage.setItem('diadraw.guides.snap', 'false');
+  });
   await page.goto(`${url}#${shareHash(source)}`);
   await page.waitForFunction(
     (expected) => {
@@ -239,8 +244,6 @@ class WebSession implements Session {
   readonly #slowMo: number;
   /** What the next prompt is answered with; `null` takes what it suggests. */
   readonly #answers: (string | null)[] = [];
-  /** How many dialogs have opened. */
-  #dialogs = 0;
   /** The last message the status bar showed since the text last changed. */
   #message = '';
   /** Whether the last step typed into a field without committing it. */
@@ -257,7 +260,6 @@ class WebSession implements Session {
   }
 
   async #answer(dialog: Dialog): Promise<void> {
-    this.#dialogs++;
     if (dialog.type() !== 'prompt') {
       return dialog.accept();
     }
@@ -488,9 +490,7 @@ class WebSession implements Session {
         }
         await page.keyboard.press(`${MOD}+A`);
         await this.#typeOrClear(restOf(step, 2));
-        // A name may span lines, so Enter starts a new one and Ctrl/⌘+Enter commits it; a
-        // line's label is one line, committed by Enter.
-        await page.keyboard.press(node ? `${MOD}+Enter` : 'Enter');
+        await page.keyboard.press('Enter');
         return true;
       }
       case 'band': {
@@ -567,25 +567,30 @@ class WebSession implements Session {
         if (w.length < 2 || !(await this.#clickItem(w[1]!))) {
           return false;
         }
-        return this.#click(byId('action.open-inside'), true);
+        // Opening an element for the first time is now a separate operation.
+        return this.#click(
+          byId(
+            (await page.locator(byId('action.open-inside')).isEnabled())
+              ? 'action.open-inside'
+              : 'action.new-inside',
+          ),
+        );
       case 'new-view':
       case 'rename-view':
         if (w.length < 2) {
           return false;
         }
-        this.#answers.push(w[1]!);
-        return this.#choose(
-          byId('view-actions'),
-          commandOf(step) === 'new-view' ? 'new' : 'rename',
-        );
+        return this.#manageView(commandOf(step) === 'new-view' ? 'new' : 'rename', w[1]!);
       case 'new-sequence-diagram':
         if (w.length < 2) {
           return false;
         }
-        this.#answers.push(w[1]!);
-        return this.#choose(byId('view-actions'), 'scenario');
+        return (
+          (await this.#click('[data-menu-for="diagram-views"] [data-value="scenario"]')) &&
+          this.#submitDialog(w[1]!)
+        );
       case 'remove-view':
-        return this.#choose(byId('view-actions'), 'remove', false, true);
+        return this.#manageView('remove');
       case 'clear-canvas':
         return this.#click(byId('action.clear-canvas'), true);
       case 'rename-at':
@@ -600,15 +605,9 @@ class WebSession implements Session {
         } else {
           await page.locator(byId('text-pane')).focus();
         }
-        this.#answers.push(restOf(step, 1));
-        const before = this.#dialogs;
         await page.keyboard.press('F2');
         await this.#settle();
-        if (this.#dialogs === before) {
-          this.#answers.length = 0;
-          return false;
-        }
-        return true;
+        return this.#submitDialog(restOf(step, 1));
       }
       case 'indent':
         return w.length > 1 && this.#choose(byId('indent-size'), w[1]!);
@@ -717,7 +716,9 @@ class WebSession implements Session {
       case 'views':
         return { ok: true, observed: await this.#views() };
       case 'text-pane':
-        return this.#click(byId('action.text-pane'));
+        return this.#click(
+          `.workspace [data-value="${(await page.locator('dd-text').isVisible()) ? 'Canvas' : 'Split'}"]`,
+        );
       case 'properties-panel':
         return this.#click(byId('action.properties-panel'));
       case 'panels':
@@ -1087,16 +1088,39 @@ class WebSession implements Session {
     return (await this.text()) !== before;
   }
 
+  /** View management and Rename use editor dialogs instead of browser prompts. */
+  async #submitDialog(name?: string): Promise<boolean> {
+    const form = this.#page.locator('dd-editor-dialog dialog[open]');
+    if (!(await form.isVisible())) {
+      return false;
+    }
+    if (name !== undefined) {
+      await form.locator('input[name=name]').fill(name);
+    }
+    await form.locator('button[type=submit]').click();
+    return true;
+  }
+
+  async #manageView(action: string, name?: string): Promise<boolean> {
+    const selector = `[data-menu-for="views"] [data-action="view-action"][data-value="${action}"]`;
+    if (!(await this.#click(selector))) {
+      return action === 'remove' && (await this.#page.locator(selector).isDisabled());
+    }
+    return this.#submitDialog(name);
+  }
+
   /** Shows the grid with that step (choosing a size shows it), or hides it for 0. */
   async #grid(step: number): Promise<boolean> {
     if (step > 0) {
-      return this.#choose(byId('grid-size'), String(step));
+      if (!(await this.#click(`[data-action="grid-size"][data-value="${step}"]`))) {
+        return false;
+      }
     }
     const toggle = await this.#reveal(byId('action.grid'));
     if (!toggle) {
       return false;
     }
-    if ((await toggle.getAttribute('aria-checked')) === 'true') {
+    if (((await toggle.getAttribute('aria-checked')) === 'true') !== step > 0) {
       await toggle.click();
     } else {
       await this.#closeMenus();
@@ -1110,6 +1134,9 @@ class WebSession implements Session {
    */
   async #add(kind: string): Promise<boolean> {
     const page = this.#page;
+    if (!(await this.#click(byId('add')))) {
+      return false;
+    }
     const colon = kind.indexOf(':');
     const library = colon < 0 ? ':basic' : kind.slice(0, colon);
     const names = await page
@@ -1339,6 +1366,16 @@ class WebSession implements Session {
     }
     const control = editor.locator(`[data-key="${key}"]`).first();
     if ((await control.count()) === 0 || !(await control.isVisible())) {
+      // Open markers hide their fill checkbox. The raw style field still accepts a fill
+      // preference for when the marker is changed to a closed shape.
+      if ((key === 'startFill' || key === 'endFill') && value) {
+        const other = await editor.locator('.dd-other').inputValue();
+        return this.#setStyleKey(
+          editor,
+          'other',
+          [other, `${key}=${value}`].filter(Boolean).join(';'),
+        );
+      }
       return false;
     }
     const tag = await control.evaluate((e) => e.tagName.toLowerCase());
@@ -1392,7 +1429,8 @@ class WebSession implements Session {
    */
   async #setColor(control: Locator, value: string): Promise<boolean> {
     if (!value) {
-      const clear = control.locator('.dd-clear');
+      const reset = control.locator('..').locator(':scope > button[title^="Reset"]');
+      const clear = (await reset.count()) ? reset.first() : control.locator('.dd-clear');
       if (await clear.isVisible()) {
         await clear.click();
       }
@@ -1519,8 +1557,9 @@ class WebSession implements Session {
     const properties = await page.locator('.properties').first().isVisible();
     const checked = async (id: string) => page.locator(byId(id)).isChecked();
     const agree =
-      (await checked('action.text-pane')) === text &&
-      (await checked('action.properties-panel')) === properties;
+      ((await page.locator('.workspace [data-value=Canvas]').getAttribute('aria-pressed')) ===
+        'false') ===
+        text && (await checked('action.properties-panel')) === properties;
     return (
       'panels:' +
       (text ? ' text' : '') +

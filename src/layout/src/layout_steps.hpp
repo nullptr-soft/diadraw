@@ -66,17 +66,28 @@ inline constexpr double kLayoutTolerance = 1;
 [[nodiscard]] std::vector<Point> perpendicular_route(const Box& s, double ts, const Box& t,
     double tt, std::optional<Point> p0, std::optional<Point> pe, const std::vector<Point>& via);
 
-/// The steps layout_nodes runs after an engine has placed the nodes.
-void place_sets(Geometry& geometry, const LayoutGraph& graph, const ResolvedView& view); // sets.cpp
-void turn_lines_back(Geometry& geometry, const LayoutGraph& graph); // sets.cpp
-[[nodiscard]] std::set<std::string, std::less<>> outlined_elements(const ResolvedView& view,
-    const Measure& measure); // outlines.cpp
-void place_rows(
-    Geometry& g, const LayoutGraph& graph, const std::vector<LayoutHint>& hints); // rows.cpp
-void place_fixed_connectors(Geometry& g, const std::vector<LayoutNode>& connectors,
-    const std::vector<LayoutEdge>& stubs, const ResolvedView& view); // line_routes.cpp
-void route_lines_on_lines(
-    Geometry& g, const ResolvedView& view, const Measure& measure); // line_routes.cpp
-void route_by_edge_style(Geometry& g, const LayoutGraph& graph); // line_routes.cpp
+/// The steps layout_nodes runs after an engine has placed the nodes, each on the geometry `g` of
+/// the view's graph `graph`, which it finishes in place. The public steps (place_ports,
+/// separate_parallel_lines, clip_to_outlines) are called here with what they take of these; their
+/// members hide the free functions, so a member calls those as `dd::…`. Steps that others call
+/// with other arguments (the engines' place_groups, the editor's place_decorations) stay free.
+struct LayoutFinish {
+    Geometry& g;
+    const LayoutGraph& graph;
+    const ResolvedView& view;
+    const Measure& measure;
+
+    void place_rows(); // rows.cpp
+    void place_ports() { dd::place_ports(g, graph, view.view.hints); }
+    void place_sets(); // sets.cpp
+    void turn_lines_back(); // sets.cpp
+    void place_fixed_connectors(const std::vector<LayoutNode>& connectors,
+        const std::vector<LayoutEdge>& stubs); // line_routes.cpp
+    void separate_parallel_lines() { dd::separate_parallel_lines(g, graph, outlined_elements()); }
+    void clip_to_outlines() { dd::clip_to_outlines(g, graph, view, measure); }
+    void route_lines_on_lines(); // line_routes.cpp
+    void route_by_edge_style(); // line_routes.cpp
+    [[nodiscard]] std::set<std::string, std::less<>> outlined_elements() const; // outlines.cpp
+};
 
 } // namespace dd

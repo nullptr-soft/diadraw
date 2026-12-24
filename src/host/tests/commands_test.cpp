@@ -96,42 +96,42 @@ TEST(Commands, WritesShortcutsForEachPlatform)
         return command("x", CommandKind::run, "X", std::move(shortcut), std::move(mac),
             CommandWhen::always, kAllApps, "");
     };
-    EXPECT_EQ(shortcut_text(with("Primary+Shift+Z"), ShortcutStyle::mac), "⇧⌘Z");
-    EXPECT_EQ(shortcut_text(with("Primary+Shift+Z"), ShortcutStyle::windows), "Ctrl+Shift+Z");
-    EXPECT_EQ(shortcut_text(with("Primary+Shift+Z"), ShortcutStyle::gtk), "<Primary><Shift>z");
-    EXPECT_EQ(shortcut_text(with("Primary+Alt+="), ShortcutStyle::mac), "⌥⌘=");
-    EXPECT_EQ(shortcut_text(with("Primary+Alt+="), ShortcutStyle::gtk), "<Primary><Alt>equal");
-    EXPECT_EQ(shortcut_text(with("Shift+Alt+F"), ShortcutStyle::windows), "Shift+Alt+F");
-    EXPECT_EQ(shortcut_text(with("Primary+'"), ShortcutStyle::gtk), "<Primary>apostrophe");
-    EXPECT_EQ(shortcut_text(with("Primary+Plus"), ShortcutStyle::windows), "Ctrl++");
-    EXPECT_EQ(shortcut_text(with("Primary+Minus"), ShortcutStyle::mac), "⌘−");
-    EXPECT_EQ(shortcut_text(with("Ctrl+Alt+P"), ShortcutStyle::mac), "⌃⌥P");
-    EXPECT_EQ(shortcut_text(with("F2"), ShortcutStyle::gtk), "F2");
-    EXPECT_EQ(shortcut_text(with("F1", "Primary+?"), ShortcutStyle::mac), "⌘?");
-    EXPECT_EQ(shortcut_text(with("F1", "Primary+?"), ShortcutStyle::windows), "F1");
-    EXPECT_EQ(shortcut_text(with("", "Primary+Alt+N"), ShortcutStyle::gtk), "");
-    EXPECT_EQ(shortcut_text(with(""), ShortcutStyle::mac), "");
+    EXPECT_EQ(with("Primary+Shift+Z").shortcut_text(ShortcutStyle::mac), "⇧⌘Z");
+    EXPECT_EQ(with("Primary+Shift+Z").shortcut_text(ShortcutStyle::windows), "Ctrl+Shift+Z");
+    EXPECT_EQ(with("Primary+Shift+Z").shortcut_text(ShortcutStyle::gtk), "<Primary><Shift>z");
+    EXPECT_EQ(with("Primary+Alt+=").shortcut_text(ShortcutStyle::mac), "⌥⌘=");
+    EXPECT_EQ(with("Primary+Alt+=").shortcut_text(ShortcutStyle::gtk), "<Primary><Alt>equal");
+    EXPECT_EQ(with("Shift+Alt+F").shortcut_text(ShortcutStyle::windows), "Shift+Alt+F");
+    EXPECT_EQ(with("Primary+'").shortcut_text(ShortcutStyle::gtk), "<Primary>apostrophe");
+    EXPECT_EQ(with("Primary+Plus").shortcut_text(ShortcutStyle::windows), "Ctrl++");
+    EXPECT_EQ(with("Primary+Minus").shortcut_text(ShortcutStyle::mac), "⌘−");
+    EXPECT_EQ(with("Ctrl+Alt+P").shortcut_text(ShortcutStyle::mac), "⌃⌥P");
+    EXPECT_EQ(with("F2").shortcut_text(ShortcutStyle::gtk), "F2");
+    EXPECT_EQ(with("F1", "Primary+?").shortcut_text(ShortcutStyle::mac), "⌘?");
+    EXPECT_EQ(with("F1", "Primary+?").shortcut_text(ShortcutStyle::windows), "F1");
+    EXPECT_EQ(with("", "Primary+Alt+N").shortcut_text(ShortcutStyle::gtk), "");
+    EXPECT_EQ(with("").shortcut_text(ShortcutStyle::mac), "");
     Command windows = command("x", CommandKind::run, "X", "Primary+Alt+B", "", CommandWhen::always,
         kAllApps, "", "Primary+Shift+B");
-    EXPECT_EQ(shortcut_text(windows, ShortcutStyle::windows), "Ctrl+Shift+B");
-    EXPECT_EQ(shortcut_text(windows, ShortcutStyle::mac), "⌥⌘B");
-    EXPECT_EQ(shortcut_keys(windows, App::windows),
+    EXPECT_EQ(windows.shortcut_text(ShortcutStyle::windows), "Ctrl+Shift+B");
+    EXPECT_EQ(windows.shortcut_text(ShortcutStyle::mac), "⌥⌘B");
+    EXPECT_EQ(windows.shortcut_keys(App::windows),
         (ShortcutKeys { .primary = true, .shift = true, .key = "B" }));
-    EXPECT_EQ(shortcut_keys(windows, App::gtk),
+    EXPECT_EQ(windows.shortcut_keys(App::gtk),
         (ShortcutKeys { .primary = true, .alt = true, .key = "B" }));
-    EXPECT_EQ(shortcut_keys(with(""), App::web), std::nullopt);
+    EXPECT_EQ(with("").shortcut_keys(App::web), std::nullopt);
     // Each app's own, or the shortcut when it has none; `-` takes it away there.
-    EXPECT_EQ(shortcut_keys(with("F1", "Primary+?"), App::windows), (ShortcutKeys { .key = "F1" }));
-    EXPECT_EQ(shortcut_keys(with("F1", "Primary+?"), App::mac),
+    EXPECT_EQ(with("F1", "Primary+?").shortcut_keys(App::windows), (ShortcutKeys { .key = "F1" }));
+    EXPECT_EQ(with("F1", "Primary+?").shortcut_keys(App::mac),
         (ShortcutKeys { .primary = true, .key = "?" }));
     auto none_on_windows
         = parse_commands("# M\nx\tdo\tX\tPrimary+Alt+= | windows - | mac F5\talways\tall\t-\n");
     ASSERT_EQ(none_on_windows.size(), 1u);
     const Command& x = none_on_windows[0].groups[0].commands[0];
-    EXPECT_EQ(shortcut_keys(x, App::windows), std::nullopt);
-    EXPECT_EQ(shortcut_text(x, ShortcutStyle::windows), "");
-    EXPECT_EQ(shortcut_text(x, ShortcutStyle::mac), "F5");
-    EXPECT_EQ(shortcut_text(x, ShortcutStyle::gtk), "<Primary><Alt>equal");
+    EXPECT_EQ(x.shortcut_keys(App::windows), std::nullopt);
+    EXPECT_EQ(x.shortcut_text(ShortcutStyle::windows), "");
+    EXPECT_EQ(x.shortcut_text(ShortcutStyle::mac), "F5");
+    EXPECT_EQ(x.shortcut_text(ShortcutStyle::gtk), "<Primary><Alt>equal");
 }
 
 TEST(Commands, NamesFunctionKeys)
@@ -207,19 +207,19 @@ TEST(Commands, BuiltInFileReadsWhole)
         EXPECT_EQ(c->apps, kAllApps) << id;
     }
     EXPECT_EQ(find_command("nothing"), nullptr);
-    EXPECT_TRUE(available_in(*find_command("share"), App::web));
-    EXPECT_FALSE(available_in(*find_command("share"), App::gtk));
-    EXPECT_EQ(shortcut_text(*find_command("redo"), ShortcutStyle::gtk), "<Primary><Shift>z");
-    EXPECT_EQ(shortcut_text(*find_command("help"), ShortcutStyle::mac), "⌘?");
+    EXPECT_TRUE(find_command("share")->available_in(App::web));
+    EXPECT_FALSE(find_command("share")->available_in(App::gtk));
+    EXPECT_EQ(find_command("redo")->shortcut_text(ShortcutStyle::gtk), "<Primary><Shift>z");
+    EXPECT_EQ(find_command("help")->shortcut_text(ShortcutStyle::mac), "⌘?");
     EXPECT_EQ(
-        shortcut_text(*find_command("properties-panel"), ShortcutStyle::windows), "Ctrl+Shift+B");
-    EXPECT_EQ(shortcut_text(*find_command("redo"), ShortcutStyle::windows), "Ctrl+Y");
+        find_command("properties-panel")->shortcut_text(ShortcutStyle::windows), "Ctrl+Shift+B");
+    EXPECT_EQ(find_command("redo")->shortcut_text(ShortcutStyle::windows), "Ctrl+Y");
     // Windows reports AltGr as Ctrl+Alt, so no command takes Ctrl+Alt there.
     for (const auto& menu : menus) {
         for (const auto& group : menu.groups) {
             for (const auto& c : group.commands) {
-                if (auto keys = shortcut_keys(c, App::windows);
-                    keys && available_in(c, App::windows)) {
+                if (auto keys = c.shortcut_keys(App::windows);
+                    keys && c.available_in(App::windows)) {
                     EXPECT_FALSE((keys->primary || keys->ctrl) && keys->alt) << c.id;
                 }
             }

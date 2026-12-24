@@ -236,9 +236,9 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
         if (!kShapeId.test(id)) {
             error("Shape name \"" + id + "\" is not an identifier", "shapes." + id);
         }
-        if (!truthy(&s) || !(s.is_object() || s.is_array())) {
+        if (!js_truthy(&s) || !(s.is_object() || s.is_array())) {
             error("A shape is an object", "shapes." + id);
-        } else if (!truthy(s.get("svg")) && !truthy(s.get("base"))) {
+        } else if (!js_truthy(s.get("svg")) && !js_truthy(s.get("base"))) {
             warn("Shape has neither svg nor base; it draws as a box", "shapes." + id);
         }
     }
@@ -350,7 +350,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
         if (!kShapeId.test(id)) {
             error("Composite name \"" + id + "\" is not an identifier", "composites." + id);
         }
-        if (truthy(shapes ? shapes->get(id) : nullptr)) {
+        if (js_truthy(shapes ? shapes->get(id) : nullptr)) {
             error("\"" + id + "\" is both a shape and a composite", "composites." + id);
         }
         if (!(js_number(c.get("width")) > 0) || !(js_number(c.get("height")) > 0)) {
@@ -363,7 +363,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                 std::string shape = js_string(part.get("shape"));
                 bool local = shape.find(':') == std::string::npos;
                 std::string path = "composites." + id + ".parts." + std::to_string(i);
-                if (local && !truthy(shapes ? shapes->get(shape) : nullptr)) {
+                if (local && !js_truthy(shapes ? shapes->get(shape) : nullptr)) {
                     error("Part \"" + shape + "\" is not a shape of this library"
                             + dotted_ref_hint(shape),
                         path);
@@ -473,7 +473,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
         // drawn.
         const Json* abstract = own ? own->get("abstract") : nullptr;
         if (!(abstract && abstract->is_bool() && abstract->as_bool())
-            && !(own && truthy(own->get("label")))) {
+            && !(own && js_truthy(own->get("label")))) {
             warn("A kind that draws its label needs a label; without one its id is drawn, "
                  "capitalised",
                 at("label"));
@@ -509,7 +509,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                 const Json* own = kinds ? kinds->get(*built_on) : nullptr;
                 if (*built_on == id) {
                     error("A kind cannot be built on itself", path + ".kind");
-                } else if (!truthy(own) && !kind_shape(*built_on)) {
+                } else if (!js_truthy(own) && !kind_shape(*built_on)) {
                     error("Kind \"" + *built_on
                             + "\" is neither a built-in kind nor a kind of this library",
                         path + ".kind");
@@ -535,8 +535,8 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
         }
         if (const std::string* shape = string_of(k.get("shape"))) {
             if (shape->find(':') == std::string::npos) {
-                if (!truthy(shapes ? shapes->get(*shape) : nullptr)
-                    && !truthy(composites ? composites->get(*shape) : nullptr)) {
+                if (!js_truthy(shapes ? shapes->get(*shape) : nullptr)
+                    && !js_truthy(composites ? composites->get(*shape) : nullptr)) {
                     error("Shape \"" + *shape + "\" is not a shape or composite of this library"
                             + dotted_ref_hint(*shape),
                         path + ".shape");
@@ -552,7 +552,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                         path + ".shape");
                 }
             }
-        } else if (!in_notation && !truthy(k.get("base")) && !truthy(k.get("kind"))) {
+        } else if (!in_notation && !js_truthy(k.get("base")) && !js_truthy(k.get("kind"))) {
             warn("Kind has neither shape nor base; its elements draw as boxes", path);
         }
         for (const char* key : { "width", "height" }) {
@@ -561,7 +561,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                 error(std::string(key) + " must be a positive number", path + "." + key);
             }
         }
-        if (truthy(k.get("width")) != truthy(k.get("height"))) {
+        if (js_truthy(k.get("width")) != js_truthy(k.get("height"))) {
             error("width and height go together", path);
         }
         // Outside a notation, `attached` and `hidden` are reported as a notation's drawing below.
@@ -688,7 +688,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                         // value.
                         const auto open = part->find('{');
                         if (open == std::string::npos) {
-                            if (!truthy(m.get("parts") ? m.get("parts")->get(*part) : nullptr)) {
+                            if (!js_truthy(m.get("parts") ? m.get("parts")->get(*part) : nullptr)) {
                                 error("Part \"" + *part + "\" is not a part of this library",
                                     at + ".part");
                             }
@@ -747,7 +747,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                 error("owns must be a list of this library's kinds", path + ".owns");
             } else {
                 for (const Json& o : owns->as_array()) {
-                    if (!o.is_string() || !truthy(m.get("kinds")->get(o.as_string()))) {
+                    if (!o.is_string() || !js_truthy(m.get("kinds")->get(o.as_string()))) {
                         error("owns names \"" + js_string(&o)
                                 + "\", which is not a kind of this library",
                             path + ".owns");
@@ -762,7 +762,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
         if (!kShapeId.test(id)) {
             error("Kind name \"" + id + "\" is not an identifier", path);
         }
-        if (!truthy(&k) || !k.is_object()) {
+        if (!js_truthy(&k) || !k.is_object()) {
             error("A kind is an object", path);
             continue;
         }
@@ -961,8 +961,9 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
             const std::string* kind = string_of(node);
             const Json* library_kinds = m.get("kinds");
             if (!kind
-                || !truthy(library_kinds && library_kinds->is_object() ? library_kinds->get(*kind)
-                                                                       : nullptr)) {
+                || !js_truthy(library_kinds && library_kinds->is_object()
+                        ? library_kinds->get(*kind)
+                        : nullptr)) {
                 std::string names;
                 for (const auto& [kind_name, _] : members(library_kinds)) {
                     names += (names.empty() ? "" : ", ") + kind_name;
@@ -1166,7 +1167,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
             for (const auto& [kind, entry] : members(n.get(group))) {
                 std::string at = path + "." + group + "." + kind;
                 const bool line = std::string_view(group) == "relationships";
-                if (!truthy(own && own->is_object() ? own->get(kind) : nullptr)) {
+                if (!js_truthy(own && own->is_object() ? own->get(kind) : nullptr)) {
                     error(std::string(line ? "Relationship kind" : "Kind") + " \"" + kind
                             + "\" is not one of this library's; a notation draws the library's own",
                         at);

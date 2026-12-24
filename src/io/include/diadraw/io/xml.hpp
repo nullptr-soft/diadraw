@@ -38,7 +38,34 @@ struct XmlNode {
         }
         return nullptr;
     }
+    /// The attribute, or `fallback` when it is missing.
+    [[nodiscard]] std::string attr_or(std::string_view key, std::string_view fallback = { }) const
+    {
+        const std::string* v = attr(key);
+        return v ? *v : std::string(fallback);
+    }
+    /// Whether the attribute is there and equals `value`.
+    [[nodiscard]] bool attr_is(std::string_view key, std::string_view value) const
+    {
+        const std::string* v = attr(key);
+        return v && *v == value;
+    }
+    /// Child elements whose local name (the name without its namespace prefix) is `local`.
+    [[nodiscard]] std::vector<const XmlNode*> local_children(std::string_view local) const;
+    /// The first child element whose local name is `local`, or nullptr.
+    [[nodiscard]] const XmlNode* local_child(std::string_view local) const;
+    /// The element's text and its descendants', joined in document order.
+    [[nodiscard]] std::string text_content() const;
 };
+
+/// The local part of a qualified name: `bpmn:task` → `task`.
+[[nodiscard]] std::string_view local_name(std::string_view name);
+
+/// `n->text_content()`, or "" for no node.
+[[nodiscard]] inline std::string text_of(const XmlNode* n)
+{
+    return n ? n->text_content() : std::string();
+}
 
 /// Parses XML into a `#document` root node.
 std::unique_ptr<XmlNode> parse_xml(std::string_view xml);

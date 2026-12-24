@@ -236,12 +236,12 @@ TEST(LibraryKinds, ParseAsQualifiedKindsAndRoundTrip)
 TEST(LibraryKinds, UnknownKindsOfAUsedLibraryAreReported)
 {
     auto r = dsl::parse(kDoc);
-    auto unknown = unknown_references(r.model, acme_set());
+    auto unknown = LibraryCheck(r.model, acme_set()).unknown_references();
     ASSERT_EQ(unknown.size(), 1u);
     EXPECT_EQ(unknown[0].element, "odd");
     EXPECT_EQ(unknown[0].message(), "No kind \"acme:nope\" in its library");
     // A library the set does not have is reported through its `use`, not per element.
-    EXPECT_TRUE(unknown_references(r.model, LibrarySet { }).empty());
+    EXPECT_TRUE(LibraryCheck(r.model, LibrarySet { }).unknown_references().empty());
 }
 
 TEST(LibraryKinds, AStyleRuleForALibraryOnDiskIsCheckedAgainstIt)
@@ -254,7 +254,7 @@ TEST(LibraryKinds, AStyleRuleForALibraryOnDiskIsCheckedAgainstIt)
                         "stroke \"#f00\" }\nmodel {\n  a = "
                         "acme:service\n}\n");
     std::vector<std::string> got;
-    for (const auto& u : unknown_references(r.model, acme_set())) {
+    for (const auto& u : LibraryCheck(r.model, acme_set()).unknown_references()) {
         got.push_back(u.owner() + ": " + u.message());
     }
     EXPECT_EQ(got,
@@ -271,13 +271,13 @@ TEST(LibraryKinds, AStyleRuleForALibraryOnDiskIsCheckedAgainstIt)
             "relationship kind" }));
     // The bare spelling is an error, as for a built-in library; a base the library lacks is
     // reported once, at the declaration.
-    auto u = unknown_references(r.model, acme_set());
+    auto u = LibraryCheck(r.model, acme_set()).unknown_references();
     ASSERT_EQ(u.size(), 4u);
     EXPECT_TRUE(u[0].error && u[1].error && !u[2].error && !u[3].error);
     auto ghost = dsl::parse(
         "use \"acme@^1\"\nkind ghost = acme:nope {}\nstyle relationship ghost { dashed true }\n");
     std::vector<std::string> once;
-    for (const auto& g : unknown_references(ghost.model, acme_set())) {
+    for (const auto& g : LibraryCheck(ghost.model, acme_set()).unknown_references()) {
         once.push_back(g.owner() + ": " + g.message());
     }
     EXPECT_EQ(

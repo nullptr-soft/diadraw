@@ -25,7 +25,6 @@ import {
   CANVAS_ID,
   cornerId,
   CONNECT_HANDLE_ID,
-  GRID_SIZE_ID,
   GROUP_STATEMENTS_ID,
   INDENT_SIZE_ID,
   INSPECTOR_ID,
@@ -41,7 +40,6 @@ import {
   STYLES_ID,
   TARGET_END_ID,
   TEXT_PANE_ID,
-  VIEW_ACTIONS_ID,
   VIEWS_ID,
   WRAP_PROPERTIES_ID,
 } from './automation-ids';
@@ -93,8 +91,6 @@ const settle = () =>
 class WebScriptShell implements ScriptShell {
   /** What the next prompt is answered with; `null` takes what it suggests. */
   readonly answers: (string | null)[] = [];
-  /** How many prompts have opened. */
-  prompts = 0;
   /** What the last prompt suggested. */
   suggested = '';
   /** The last message the status line showed since the text last changed. */
@@ -162,7 +158,9 @@ class WebScriptShell implements ScriptShell {
       return null;
     }
     this.#reveal(item);
-    const box = item.getBoundingClientRect();
+    // Drop onto the ball of an interface, not the caption underneath it.
+    const ball = item.querySelector(':scope > circle:first-child:only-of-type');
+    const box = (ball ?? item).getBoundingClientRect();
     const mid = middle(box);
     // A container's middle may be under one of its children: a person clicks the point nearest
     // the middle where the element itself shows.
@@ -344,7 +342,7 @@ class WebScriptShell implements ScriptShell {
     this.#pointer('pointerup', at, modifiers, this.#svg);
   }
 
-  /** A name spans lines (Ctrl/⌘+Enter commits it); a line's label is one line (Enter commits). */
+  /** Enter commits both a shape's name and a connection's label. */
   commitEditing(text: string): boolean {
     const field = this.#canvasRoot.querySelector<HTMLInputElement | HTMLTextAreaElement>(
       '.inline-edit',
@@ -354,7 +352,7 @@ class WebScriptShell implements ScriptShell {
     }
     field.value = text;
     field.dispatchEvent(new Event('input', { bubbles: true }));
-    this.#key(field, 'Enter', { ctrl: field instanceof HTMLTextAreaElement });
+    this.#key(field, 'Enter');
     return true;
   }
 
@@ -388,16 +386,9 @@ class WebScriptShell implements ScriptShell {
     this.#canvasKey('Delete');
   }
 
-  /** Choosing a size shows the grid; the Grid button hides it. */
+  /** Apply the script's grid step for this page, just like its guides below. */
   setGrid(step: number): void {
-    if (step > 0) {
-      this.#pick(this.#control(GRID_SIZE_ID), String(step));
-      return;
-    }
-    const toggle = this.#control(actionId('grid'));
-    if (toggle?.getAttribute('aria-checked') === 'true') {
-      this.#click(toggle);
-    }
+    (this.#canvas as DiagramCanvas).grid = step;
   }
 
   /** The canvas's own setting for this page, not the person's saved choice (as in the native apps). */
@@ -492,7 +483,9 @@ class WebScriptShell implements ScriptShell {
         break;
       }
     }
-    this.#key(document.body, 'Escape');
+    if (!found) {
+      this.#key(document.body, 'Escape');
+    }
     return found;
   }
 
@@ -557,30 +550,49 @@ class WebScriptShell implements ScriptShell {
 
   openInside(element: string): void {
     if (this.#clickItem(element)) {
-      this.#click(this.#control(actionId('open-inside')));
+      const open = this.#control<HTMLButtonElement>(actionId('open-inside'));
+      this.#click(open?.disabled ? this.#control(actionId('new-inside')) : open);
     }
   }
 
+  #answerName(name?: string): void {
+    const form = document.querySelector<HTMLFormElement>('dialog.editor-dialog[open] form');
+    if (!form) {
+      return;
+    }
+    const input = form.querySelector<HTMLInputElement>('input[name="name"]');
+    if (input && name !== undefined) {
+      input.value = name;
+    }
+    form.requestSubmit();
+    flush();
+  }
+
+  #viewAction(value: string): void {
+    this.#click(
+      document.querySelector<HTMLElement>(`[data-action="view-action"][data-value="${value}"]`) ??
+        undefined,
+    );
+  }
+
   newView(name: string): void {
-    this.answers.push(name);
-    this.#pick(this.#control(VIEW_ACTIONS_ID), 'new');
-    this.answers.length = 0;
+    this.#viewAction('new');
+    this.#answerName(name);
   }
 
   newScenario(name: string): void {
-    this.answers.push(name);
-    this.#pick(this.#control(VIEW_ACTIONS_ID), 'scenario');
-    this.answers.length = 0;
+    this.#viewAction('scenario');
+    this.#answerName(name);
   }
 
   renameView(name: string): void {
-    this.answers.push(name);
-    this.#pick(this.#control(VIEW_ACTIONS_ID), 'rename');
-    this.answers.length = 0;
+    this.#viewAction('rename');
+    this.#answerName(name);
   }
 
   removeView(): void {
-    this.#pick(this.#control(VIEW_ACTIONS_ID), 'remove');
+    this.#viewAction('remove');
+    this.#answerName();
   }
 
   clearCanvas(): void {
@@ -602,9 +614,10 @@ class WebScriptShell implements ScriptShell {
 
   #asksForName(target: HTMLElement): boolean {
     target.focus();
-    const before = this.prompts;
     this.#key(target, 'F2');
-    return this.prompts !== before;
+    const dialog = document.querySelector<HTMLDialogElement>('dialog.editor-dialog[open]');
+    dialog?.close();
+    return !!dialog;
   }
 
   renameElement(element: string, name: string): void {
@@ -612,10 +625,9 @@ class WebScriptShell implements ScriptShell {
     if (!target) {
       return;
     }
-    this.answers.push(name);
     target.focus();
     this.#key(target, 'F2');
-    this.answers.length = 0;
+    this.#answerName(name);
   }
 
   formatText(): void {
@@ -934,7 +946,10 @@ class WebScriptShell implements ScriptShell {
   // ── The panes ──
 
   toggleTextPane(): void {
-    this.#click(this.#control(actionId('text-pane')));
+    const mode = this.textPaneShown() ? 'Canvas' : 'Split';
+    this.#click(
+      document.querySelector<HTMLElement>(`.workspace [data-value="${mode}"]`) ?? undefined,
+    );
   }
 
   togglePropertiesPanel(): void {
@@ -950,11 +965,11 @@ class WebScriptShell implements ScriptShell {
   }
 
   panelChecksAgree(): boolean {
-    const checked = (id: string) =>
-      this.#control(actionId(id))?.getAttribute('aria-checked') === 'true';
+    const canvas = document.querySelector('[data-menu-for="workspace"] [data-value="Canvas"]');
+    const properties = this.#control(actionId('properties-panel'));
     return (
-      checked('text-pane') === this.textPaneShown() &&
-      checked('properties-panel') === this.propertiesPanelShown()
+      (canvas?.getAttribute('aria-checked') === 'false') === this.textPaneShown() &&
+      (properties?.getAttribute('aria-checked') === 'true') === this.propertiesPanelShown()
     );
   }
 
@@ -990,7 +1005,6 @@ export async function runScript(dd: DiaDraw, script: string): Promise<string> {
   const { prompt, confirm } = window;
   const capture = Element.prototype.setPointerCapture;
   window.prompt = (_message?: string, suggested?: string) => {
-    shell.prompts++;
     shell.suggested = suggested ?? '';
     const answer = shell.answers.shift();
     if (answer === undefined) {

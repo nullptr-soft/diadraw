@@ -1,0 +1,5 @@
+# The model's title and description, the document panel's first fields while nothing is selected.
+styles
+set title Order system
+set description How orders flow.\nFrom the web to the warehouse.
+set title

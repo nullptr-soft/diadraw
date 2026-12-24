@@ -13,6 +13,8 @@ using Fields = dd::host::DocumentFields;
 
 /// How a field is edited.
 enum class StyleFieldKind {
+    Line, ///< plain text on one line (TextField)
+    Lines, ///< plain text on several lines (TextField)
     Theme, ///< text with the themes to pick from
     Notation, ///< text with the notations to pick from
     Blocks, ///< `selector: style` lines (StyleBlocks)
@@ -34,6 +36,8 @@ namespace {
 
     /// The panel's fields, in the order shown, as the gtkmm app's.
     const StyleFieldSpec kSpecs[] = {
+        { "title", "Title", "what the model is called", &Fields::title, K::Line, false },
+        { "description", "Description", "", &Fields::description, K::Lines, false },
         { "theme", "Theme", "a built-in theme such as dark or ocean, or a new name", &Fields::theme,
             K::Theme, false },
         { "view-theme", "This view's theme", "the document's", &Fields::view_theme, K::Theme,
@@ -52,7 +56,7 @@ StylePanel::StylePanel()
 {
     panel_.Padding(ThicknessHelper::FromLengths(10, 8, 10, 8));
     panel_.Spacing(2);
-    title_.Text(L"Theme and styles");
+    title_.Text(L"Document");
     title_.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
     title_.Margin(ThicknessHelper::FromLengths(0, 0, 0, 6));
     panel_.Children().Append(title_);
@@ -75,6 +79,13 @@ StylePanel::StylePanel()
         row.widgets.push_back(caption);
         const std::string id = dd::host::automation_id::style(spec.key);
         switch (spec.kind) {
+        case K::Line:
+        case K::Lines: {
+            auto text = std::make_unique<TextField>(spec.kind == K::Lines, spec.placeholder);
+            set_automation_id(text->box(), id);
+            row.control = std::move(text);
+            break;
+        }
         case K::Theme:
         case K::Notation: {
             auto choice = std::make_unique<ChoiceEntry>();
@@ -110,7 +121,7 @@ StylePanel::StylePanel()
         row.widgets.push_back(widget);
         rows_.push_back(std::move(row));
     }
-    set_group_automation_id(panel_, dd::host::automation_id::kStyles, "Theme and styles");
+    set_group_automation_id(panel_, dd::host::automation_id::kStyles, "Document");
     panel_.Visibility(Visibility::Collapsed);
 }
 
@@ -128,7 +139,7 @@ bool StylePanel::row_shown(const Row& row)
 
 void StylePanel::set_choices(const dd::host::FieldChoices& choices)
 {
-    const std::vector<std::string> selectors = dd::host::selector_choices(choices);
+    const std::vector<std::string> selectors = choices.selectors();
     for (auto& row : rows_) {
         if (auto* names = dynamic_cast<ChoiceEntry*>(row.control.get())) {
             names->set_choices(row.spec->kind == K::Notation ? choices.notations : choices.themes);

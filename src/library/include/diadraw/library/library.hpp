@@ -436,27 +436,17 @@ struct KindMiss {
 };
 /// What is wrong with `alias:id` as an element kind of the library `lib` (`declared`: as the base
 /// of a `kind` declaration, which may also be the library's relationship kind); nullopt when the
-/// library has the kind. library::unknown_references says this of every library, and lowering of
-/// the built-in ones, so the two say the same (dsl::reported_by_parse).
+/// library has the kind. library::LibraryCheck::unknown_references says this of every library, and
+/// lowering of the built-in ones, so the two say the same (dsl::reported_by_parse).
 [[nodiscard]] std::optional<KindMiss> kind_miss(
     const Json& lib, std::string_view alias, std::string_view id, bool declared);
 
 /// What lowering needs to resolve and check the facts of the libraries of `set` that are not
 /// built in (dsl::ParseOptions), sharing `set`; nullopt when every library is built in, as
 /// lowering knows those. A host parses a document again with them once it has resolved its
-/// libraries, and then need not report fact_problems.
+/// libraries, and then need not report LibraryCheck::fact_problems.
 [[nodiscard]] std::optional<dsl::ParseOptions> parse_options(std::shared_ptr<const LibrarySet> set);
 
-/// fact_problems for a document's libraries on disk: the core reports the built-in libraries'
-/// itself (lowering), so hosts add these.
-std::vector<FactProblem> fact_problems(const Model& model, const LibrarySet& set);
-/// The fact problems of one item as an inspector edits it: `model` with `edited` in place of the
-/// item of its id, every library of `set` checked (built-in ones too), and a fact named like a
-/// style key reported as the look it is.
-std::vector<FactProblem> edited_fact_problems(
-    const Model& model, const Element& edited, const LibrarySet& set);
-std::vector<FactProblem> edited_fact_problems(
-    const Model& model, const Relationship& edited, const LibrarySet& set);
 /// What each fact of `specs` takes, for an inspector's hint: `trigger: none, message or timer;
 /// note: a text in quotes; by: an element`. Empty for none.
 std::string facts_hint(std::span<const FactSpec> specs);
@@ -482,17 +472,6 @@ struct ElementFactChoices {
     std::vector<Option> elements;
     bool operator==(const ElementFactChoices&) const = default;
 };
-/// The facts of `element`'s kind (element_fact_specs) that name one element, each with its
-/// choices; empty for a kind that declares none. Completion offers the same elements.
-std::vector<ElementFactChoices> element_fact_choices(
-    const Model& model, const Element& element, const LibrarySet& set);
-/// When the facts of `updated` differ from `existing`'s, marks each of them that names elements
-/// (Element or Elements in its kind's element_fact_specs) and is written as words that are all
-/// elements' ids (picked, or typed) as an element reference, so the text writes the shortest name
-/// that reaches each. A fact with no value stays as it is. Every app's element inspector applies
-/// it to its update (Document::update_fields, the web's Session.markElementFacts).
-void mark_element_facts(
-    const Model& model, const Element& existing, Element& updated, const LibrarySet& set);
 
 /// The compartments of the kind `id` of a library's manifest (or of the kind a shape `id` draws),
 /// those of the manifest's kinds it is built on first; nothing when the manifest has no such kind.
@@ -513,9 +492,51 @@ void mark_element_facts(
 [[nodiscard]] std::string_view table_drawn(
     const std::vector<KindDef>& kinds, const std::string& kind, const KindResolver& library_kinds);
 
-/// Library references in a model that the set cannot resolve. References to libraries the set
-/// does not have are left out: the `use` is what is reported for those.
-std::vector<UnknownReference> unknown_references(const Model& model, const LibrarySet& set);
+/// A model checked against the libraries of a set: the facts its items state, what it names that
+/// the libraries do not have, and what an inspector offers and writes for facts that name
+/// elements. Holds the model and the set by reference, so both must outlive it. The model may not
+/// be a temporary; the set may, when it is made in the expression that checks against it
+/// (`LibraryCheck(model, acme_set()).unknown_references()`), since it lives until the check
+/// returns.
+class LibraryCheck {
+public:
+    explicit LibraryCheck(const Model& model, const LibrarySet& set)
+        : model_(model)
+        , set_(set)
+    {
+    }
+    LibraryCheck(Model&&, const LibrarySet&) = delete;
+    LibraryCheck(const Model&&, const LibrarySet&) = delete;
+
+    /// library::fact_problems for a document's libraries on disk: the core reports the built-in
+    /// libraries' itself (lowering), so hosts add these.
+    [[nodiscard]] std::vector<FactProblem> fact_problems() const;
+    /// The fact problems of one item as an inspector edits it: the model with `edited` in place of
+    /// the item of its id, every library of the set checked (built-in ones too), and a fact named
+    /// like a style key reported as the look it is.
+    [[nodiscard]] std::vector<FactProblem> edited_fact_problems(const Element& edited) const;
+    [[nodiscard]] std::vector<FactProblem> edited_fact_problems(const Relationship& edited) const;
+
+    /// The facts of `element`'s kind (element_fact_specs) that name one element, each with its
+    /// choices; empty for a kind that declares none. Completion offers the same elements.
+    [[nodiscard]] std::vector<ElementFactChoices> element_fact_choices(
+        const Element& element) const;
+    /// When the facts of `updated` differ from `existing`'s, marks each of them that names
+    /// elements (Element or Elements in its kind's element_fact_specs) and is written as words
+    /// that are all elements' ids (picked, or typed) as an element reference, so the text writes
+    /// the shortest name that reaches each. A fact with no value stays as it is. Every app's
+    /// element inspector applies it to its update (Document::update_fields, the web's
+    /// Session.markElementFacts).
+    void mark_element_facts(const Element& existing, Element& updated) const;
+
+    /// Library references in the model that the set cannot resolve. References to libraries the
+    /// set does not have are left out: the `use` is what is reported for those.
+    [[nodiscard]] std::vector<UnknownReference> unknown_references() const;
+
+private:
+    const Model& model_;
+    const LibrarySet& set_;
+};
 
 /// Where installed libraries come from; sources read local data and never fetch.
 struct LibrarySource {

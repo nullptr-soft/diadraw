@@ -10,6 +10,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "diadraw/dsl/patch.hpp"
@@ -86,56 +87,107 @@ struct AdornmentMove {
 AdornmentMove adornment_move(
     const Model& model, const Geometry& geometry, const ElementId& id, Point to);
 
-/// Replaces the hints that place `id` in a view with `hint`, as one undoable batch. When the last
-/// of them is the same sort of hint (a `pin … at` moved or resized), it is rewritten where it
-/// stands; otherwise `hint` is appended. A `pin … at` without a size keeps the size of the one it
-/// replaces. An `order` (order_for_drop's) moves `id` along its layer, so of what places it, the
-/// pins along the flow and the `align`s along the layer stay (`pin c below a`, `align c d
-/// horizontally` in a downward flow); a pin `at` or across the flow goes, and another `align` loses
-/// `id`. The new `order` also takes `id` out of the `order`s that named it, which said where it
-/// was. A list left with fewer than two names goes. When the last `order` that named `id` already
-/// has its new neighbours next to each other, or the one before last or the one after first, `id`
-/// goes into it there instead of a new line, with the other neighbour beside it when that line does
-/// not name it, as long as the line then orders all of the new one: `order a b c d` with `c`
-/// dropped between `a` and `b` (`order a c b`) reads `order a c b d`, and `order a c b` with `c`
-/// dropped after `b`, before `d` (`order b c d`), reads `order a b c d`.
-Result<Operation> place_operation(
-    const Model& model, std::string_view view_id, const ElementId& id, LayoutHint hint);
-/// Sets a view's `order` to `order` (an OrderHint), as one undoable batch: its first `order` line
-/// is rewritten where it stands and any others are removed; without one, it is appended. A
-/// lifeline dragged in a sequence view writes it.
-Result<Operation> order_operation(const Model& model, std::string_view view_id, LayoutHint order);
+/// The edits the canvas makes to one view of a model: each builds the operation that places, moves,
+/// sizes, routes, fits or turns what the view draws by changing its hints. The view is looked up
+/// once, when the edit is made; an operation on a view the model does not have is an error ("View
+/// "v" not found"). Holds the model by reference and the view it found by pointer, so the model
+/// must outlive it and not change while it lives: make one for the edit at hand, not to keep.
+class ViewEdit {
+public:
+    explicit ViewEdit(const Model& model, std::string_view view_id);
+    ViewEdit(Model&&, std::string_view) = delete;
+    ViewEdit(const Model&&, std::string_view) = delete;
 
-/// Moves several elements of a view together by `offset`, as one undoable batch: each gets a
-/// `pin id at X, Y` (rounded) where `geometry` (the view's last layout) has it plus the offset,
-/// keeping a pinned size (see `place_operation`). In a `layout fixed` view the bend points of the
-/// lines whose two ends both move shift with them. Elements `geometry` does not place are skipped;
-/// nullopt when nothing moves; an error for an offset that is not finite.
-Result<std::optional<Operation>> move_operation(const Model& model, std::string_view view_id,
-    const Geometry& geometry, const std::vector<ElementId>& ids, Point offset);
+    /// Replaces the hints that place `id` in a view with `hint`, as one undoable batch. When the
+    /// last of them is the same sort of hint (a `pin … at` moved or resized), it is rewritten where
+    /// it stands; otherwise `hint` is appended. A `pin … at` without a size keeps the size of the
+    /// one it replaces. An `order` (order_for_drop's) moves `id` along its layer, so of what places
+    /// it, the pins along the flow and the `align`s along the layer stay (`pin c below a`, `align c
+    /// d horizontally` in a downward flow); a pin `at` or across the flow goes, and another `align`
+    /// loses `id`. The new `order` also takes `id` out of the `order`s that named it, which said
+    /// where it was. A list left with fewer than two names goes. When the last `order` that named
+    /// `id` already has its new neighbours next to each other, or the one before last or the one
+    /// after first, `id` goes into it there instead of a new line, with the other neighbour beside
+    /// it when that line does not name it, as long as the line then orders all of the new one:
+    /// `order a b c d` with `c` dropped between `a` and `b` (`order a c b`) reads `order a c b d`,
+    /// and `order a c b` with `c` dropped after `b`, before `d` (`order b c d`), reads `order a b c
+    /// d`.
+    Result<Operation> place(const ElementId& id, LayoutHint hint) const;
+    /// Sets a view's `order` to `hint` (an OrderHint), as one undoable batch: its first `order`
+    /// line is rewritten where it stands and any others are removed; without one, it is appended. A
+    /// lifeline dragged in a sequence view writes it.
+    Result<Operation> order(LayoutHint hint) const;
 
-/// A decoration of the view (its index in View::decorations) dragged so that its top-left corner
-/// is at `at` (diagram units): it is pinned there, `at X, Y` (whole numbers), in place of the
-/// element it was placed by. Its size, if it has one, stays. A box drawn `around` elements goes
-/// with them and is not moved; nothing when it would stay where it is.
-Result<std::optional<Operation>> move_decoration_operation(
-    const Model& model, std::string_view view_id, std::size_t index, Point at);
+    /// Moves several elements of a view together by `offset`, as one undoable batch: each gets a
+    /// `pin id at X, Y` (rounded) where `geometry` (the view's last layout) has it plus the offset,
+    /// keeping a pinned size (see `place`). In a `layout fixed` view the bend points of the
+    /// lines whose two ends both move shift with them. Elements `geometry` does not place are
+    /// skipped; nullopt when nothing moves; an error for an offset that is not finite.
+    Result<std::optional<Operation>> move(
+        const Geometry& geometry, const std::vector<ElementId>& ids, Point offset) const;
 
-/// Sets a relationship's bend points in a view (`route name via …` or `route a -> b via …`,
-/// rounded), keeping the route's `from` and `to`; the route is rewritten where it stands. No bend
-/// points and no `from`/`to` remove the route. Nothing when the route already says so.
-Result<std::optional<Operation>> route_operation(const Model& model, std::string_view view_id,
-    const RelationshipId& relationship, const std::vector<Point>& points);
+    /// A decoration of the view (its index in View::decorations) dragged so that its top-left
+    /// corner is at `at` (diagram units): it is pinned there, `at X, Y` (whole numbers), in place
+    /// of the element it was placed by. Its size, if it has one, stays. A box drawn `around`
+    /// elements goes with them and is not moved; nothing when it would stay where it is.
+    Result<std::optional<Operation>> move_decoration(std::size_t index, Point at) const;
 
-/// Draws a relationship in a view as a pair of connectors labelled `label` (`connector "A" a ->
-/// b`), or with nullopt as a line again. The line's last `connector` is rewritten where it stands
-/// and earlier ones are removed; drawing it as connectors also removes its `route`s, which the view
-/// would not use. An error for an empty label or a sequence view, which draws no lines; nothing
-/// when the view already says so. A label another line's connectors in the view already have is
-/// written as typed: lines that end at the same element share one, and the text warns about one
-/// shared by lines that carry on to different elements.
-Result<std::optional<Operation>> connector_operation(const Model& model, std::string_view view_id,
-    const RelationshipId& relationship, const std::optional<std::string>& label);
+    /// Sets a relationship's bend points in a view (`route name via …` or `route a -> b via …`,
+    /// rounded), keeping the route's `from` and `to`; the route is rewritten where it stands. No
+    /// bend points and no `from`/`to` remove the route. Nothing when the route already says so.
+    Result<std::optional<Operation>> route(
+        const RelationshipId& relationship, const std::vector<Point>& points) const;
+
+    /// Draws a relationship in a view as a pair of connectors labelled `label` (`connector "A" a ->
+    /// b`), or with nullopt as a line again. The line's last `connector` is rewritten where it
+    /// stands and earlier ones are removed; drawing it as connectors also removes its `route`s,
+    /// which the view would not use. An error for an empty label or a sequence view, which draws no
+    /// lines; nothing when the view already says so. A label another line's connectors in the view
+    /// already have is written as typed: lines that end at the same element share one, and the text
+    /// warns about one shared by lines that carry on to different elements.
+    Result<std::optional<Operation>> connector(
+        const RelationshipId& relationship, const std::optional<std::string>& label) const;
+
+    /// The label the line's connectors have in a view, or nullopt when the view draws it as a line.
+    [[nodiscard]] std::optional<std::string> connector_label(
+        const RelationshipId& relationship) const;
+
+    /// A label no connector in the view has yet: the first of A to Z, then A1, B1, …
+    [[nodiscard]] std::string free_connector_label() const;
+
+    /// Sets an element's size in a view that is laid out automatically (`size id W, H`, rounded),
+    /// or with nullopt removes it. The last `size` for the element is rewritten where it stands and
+    /// earlier ones are removed. Nothing when the view already says so.
+    Result<std::optional<Operation>> size(const ElementId& id, std::optional<Size> wanted) const;
+
+    /// Sizes elements to fit their content in a view: removes their `size` hints and the sizes of
+    /// their `pin … at` hints, so a leaf takes the size its name and shape measure and keeps its
+    /// position. In a `layout fixed` view a container's pin goes altogether, sized or not, since a
+    /// pinned container keeps its pinned box there and only an unpinned one wraps its children.
+    /// Nothing when that is how the view reads already. `library` says what a library's kinds are
+    /// built on (kind_bases of the session's art), for the view's kind selectors; without it, the
+    /// built-in libraries'.
+    Result<std::optional<Operation>> fit(
+        const std::vector<ElementId>& ids, const KindBaseResolver& library = { }) const;
+
+    /// Turns an element in a view (`rotate id D`, D rounded to a tenth of a degree and brought into
+    /// (-180, 180]); 0 removes the turn. As `size`, the last one is rewritten where it
+    /// stands.
+    Result<std::optional<Operation>> rotate(const ElementId& id, double degrees) const;
+
+private:
+    /// The error for a view the model does not have.
+    [[nodiscard]] Error missing() const;
+    /// Rewrites the last hint of `T`'s sort about `id` where it stands (or appends one), and
+    /// removes the earlier ones; with nullopt removes them all. Nothing when that is how the view
+    /// reads already.
+    template <class T>
+    Result<std::optional<Operation>> subject(const ElementId& id, std::optional<T> hint) const;
+
+    const Model& model_;
+    std::string view_id_;
+    const View* view_; ///< nullptr when the model has no such view
+};
 
 /// The predefined styles a view offers: the tag looks of the theme it is drawn with (its own, else
 /// the document's; see dd::tag_looks), `themes` resolving a library's. None for an unknown view.
@@ -168,39 +220,6 @@ std::vector<StyleSwatch> style_swatches(
 /// not in the model.
 Result<std::optional<Operation>> tag_look_operation(const Model& model, const Selection& selection,
     const std::vector<TagLook>& looks, const std::string& tag);
-
-/// The label the line's connectors have in a view, or nullopt when the view draws it as a line.
-std::optional<std::string> connector_label(
-    const Model& model, std::string_view view_id, const RelationshipId& relationship);
-
-/// A label no connector in the view has yet: the first of A to Z, then A1, B1, …
-std::string free_connector_label(const Model& model, std::string_view view_id);
-
-/// Sets an element's size in a view that is laid out automatically (`size id W, H`, rounded), or
-/// with nullopt removes it. The last `size` for the element is rewritten where it stands and
-/// earlier ones are removed. Nothing when the view already says so.
-Result<std::optional<Operation>> size_operation(
-    const Model& model, std::string_view view_id, const ElementId& id, std::optional<Size> size);
-
-/// Sizes elements to fit their content in a view: removes their `size` hints and the sizes of
-/// their `pin … at` hints, so a leaf takes the size its name and shape measure and keeps its
-/// position. In a `layout fixed` view a container's pin goes altogether, sized or not, since a
-/// pinned container keeps its pinned box there and only an unpinned one wraps its children.
-/// Nothing when that is how the view reads already. `library` says what a library's kinds are
-/// built on (kind_bases of the session's art), for the view's kind selectors; without it, the
-/// built-in libraries'.
-Result<std::optional<Operation>> fit_operation(const Model& model, std::string_view view_id,
-    const std::vector<ElementId>& ids, const KindBaseResolver& library = { });
-
-/// Turns an element in a view (`rotate id D`, D rounded to a tenth of a degree and brought into
-/// (-180, 180]); 0 removes the turn. As `size_operation`, the last one is rewritten where it
-/// stands.
-Result<std::optional<Operation>> rotate_operation(
-    const Model& model, std::string_view view_id, const ElementId& id, double degrees);
-
-/// An id for a new child of `parent` (or a top-level element) that is not taken yet.
-ElementId fresh_element_id(
-    const Model& model, std::string_view base, const std::optional<ElementId>& parent = { });
 
 /// The name Add gives a new element `id` of a library kind: its id's last part for a kind whose
 /// elements draw no name unless one is written (`hide_name`: a UML initial node), so it draws
@@ -237,35 +256,6 @@ Result<std::optional<Operation>> update_relationship_operation(const Model& mode
 /// One end of a relationship.
 enum class End { Source, Target };
 
-/// Moves one end of relationship `id` to `to` (an element, or one of its ports), with the ids the
-/// text gives relationships once it is read back: a named relationship (`calls = a -> b`) keeps
-/// its id; one whose id is derived from its endpoints (`a->b`, `a->b#2`) gets the id of its new
-/// endpoints, and so does any parallel line whose number shifts. `route`s follow the new ids.
-/// nullopt when that end is already at `to`.
-Result<std::optional<Operation>> reconnect_operation(
-    const dsl::ParseResult& parsed, const RelationshipId& id, End end, const Endpoint& to);
-
-/// Renames element `id`: `to` replaces the last part of its dotted id (`shop.web` with `store`
-/// becomes `shop.store`), so it stays where it is. Its descendants' ids and every reference to any
-/// of them follow, and so do the ids the text derives from them: relationships without a name
-/// (`shop.web->db`), with their `route`s, and group ids: those declared inside it follow its path,
-/// and any group may renumber (`#2`) as the text numbers repeats. `renamed` is the
-/// element's id afterwards. Nullopt when `to` is its name already; an error when `to` is not an
-/// identifier or a sibling (or a descendant's new id) is taken.
-Result<std::optional<Operation>> change_element_id_operation(const dsl::ParseResult& parsed,
-    const ElementId& id, std::string_view to, ElementId* renamed = nullptr);
-
-/// Moves element `id` into `parent`, or with none to the top level, keeping its own name:
-/// `shop.web` moved into `edge` becomes `edge.web`, declared last in `edge`'s body. Its
-/// descendants' ids and every reference to any of them follow, and so do the ids the text derives
-/// from them, as for change_element_id_operation. It leaves the group block it was declared in.
-/// `moved` is its id afterwards. Nullopt when `parent` is its parent already; an error when either
-/// is not found, `parent` is the element or inside it, the element is not declared in its parent's
-/// body (an id that does not follow its parent's), or the new id is taken by an element, a line or
-/// a scenario.
-Result<std::optional<Operation>> move_element_operation(const dsl::ParseResult& parsed,
-    const ElementId& id, const std::optional<ElementId>& parent, ElementId* moved = nullptr);
-
 /// An element name a rename can start from: in the element's declaration or in a reference to it
 /// (the part of a dotted reference under the cursor, so `shop` in `shop.web` is `shop`).
 struct RenameTarget {
@@ -277,9 +267,67 @@ struct RenameTarget {
     /// element.
     std::optional<RelationshipId> relationship { };
 };
-/// The element name, or a line's name, at byte `offset` (touching it counts), from the parse's
-/// source map; nothing on anything else, a port included.
-std::optional<RenameTarget> rename_target(const dsl::ParseResult& parsed, std::size_t offset);
+
+/// The operations that give an element or a line a new id, with the ids that follow from it:
+/// renaming an element, moving it into another and reconnecting a line (whose derived id follows
+/// its ends), and where in the text a rename can start. Each works from the parse: its model, and
+/// its source map for what is declared where and which lines the text names. rename_element and
+/// rename_line below write a rename into the text. Holds the parse by reference, so the parse must
+/// outlive it.
+class IdRename {
+public:
+    explicit IdRename(const dsl::ParseResult& parsed)
+        : parsed_(parsed)
+    {
+    }
+    IdRename(dsl::ParseResult&&) = delete;
+    IdRename(const dsl::ParseResult&&) = delete;
+
+    /// Moves one end of relationship `id` to `to` (an element, or one of its ports), with the ids
+    /// the text gives relationships once it is read back: a named relationship (`calls = a -> b`)
+    /// keeps its id; one whose id is derived from its endpoints (`a->b`, `a->b#2`) gets the id of
+    /// its new endpoints, and so does any parallel line whose number shifts. `route`s follow the
+    /// new ids. nullopt when that end is already at `to`.
+    Result<std::optional<Operation>> reconnect(
+        const RelationshipId& id, End end, const Endpoint& to) const;
+
+    /// Renames element `id`: `to` replaces the last part of its dotted id (`shop.web` with `store`
+    /// becomes `shop.store`), so it stays where it is. Its descendants' ids and every reference to
+    /// any of them follow, and so do the ids the text derives from them: relationships without a
+    /// name (`shop.web->db`), with their `route`s, and group ids: those declared inside it follow
+    /// its path, and any group may renumber (`#2`) as the text numbers repeats. `renamed` is the
+    /// element's id afterwards. Nullopt when `to` is its name already; an error when `to` is not an
+    /// identifier or a sibling (or a descendant's new id) is taken.
+    Result<std::optional<Operation>> change_element_id(
+        const ElementId& id, std::string_view to, ElementId* renamed = nullptr) const;
+
+    /// Moves element `id` into `parent`, or with none to the top level, keeping its own name:
+    /// `shop.web` moved into `edge` becomes `edge.web`, declared last in `edge`'s body. Its
+    /// descendants' ids and every reference to any of them follow, and so do the ids the text
+    /// derives from them, as for change_element_id. It leaves the group block it was declared in.
+    /// `moved` is its id afterwards. Nullopt when `parent` is its parent already; an error when
+    /// either is not found, `parent` is the element or inside it, the element is not declared in
+    /// its parent's body (an id that does not follow its parent's), or the new id is taken by an
+    /// element, a line or a scenario.
+    Result<std::optional<Operation>> move_element(const ElementId& id,
+        const std::optional<ElementId>& parent, ElementId* moved = nullptr) const;
+
+    /// The element name, or a line's name, at byte `offset` (touching it counts), from the parse's
+    /// source map; nothing on anything else, a port included.
+    [[nodiscard]] std::optional<RenameTarget> target(std::size_t offset) const;
+
+private:
+    /// The ids that follow element `id` when it becomes `to`: those of its descendants (an error
+    /// when one is taken), the ids of lines without a name that the text derives from their ends,
+    /// and group ids, in declaration order as reading the text back gives them. Groups declared
+    /// inside the element follow its path, and any group may renumber (`#2`) as the text numbers
+    /// repeats.
+    [[nodiscard]] std::optional<Error> follow_ids(const ElementId& id, const ElementId& to,
+        std::map<RelationshipId, RelationshipId>& relationships,
+        std::map<GroupId, GroupId>& groups_out) const;
+
+    const dsl::ParseResult& parsed_;
+};
 
 /// A rename of an element written into the text.
 struct ElementRename {
@@ -288,7 +336,7 @@ struct ElementRename {
     op::ChangeElementId operation;
     dsl::SourceUpdate update;
 };
-/// Renames element `id` in `source` (`parsed` is its parse), as change_element_id_operation
+/// Renames element `id` in `source` (`parsed` is its parse), as IdRename::change_element_id
 /// describes, patching the declaration and every reference where they are written. An error when
 /// the patched text would not read back as the renamed model: a name the grammar reads as a
 /// keyword there, or one that a reference elsewhere would then resolve to instead. Nullopt when
@@ -350,9 +398,6 @@ std::vector<FieldProblem> relationship_problems(
 /// element's removal takes the decorations attached to it, which would renumber them).
 std::optional<Operation> delete_operation(
     const Model& model, const Selection& selection, std::string_view view = { });
-
-/// An id for a new view that no view of `model` has yet: `view1`, `view2`, …
-ViewId fresh_view_id(const Model& model);
 
 /// Adds `view id { include * }` (`of scope` when set) after the other views. `declared` is the
 /// model as the text has it: when the text declares no view, the view the document is drawn in
@@ -433,7 +478,7 @@ struct DrawnDecoration {
     Box box;
     /// A note, text or legend, drawn over the nodes; a box is drawn behind them.
     bool front = false;
-    /// Not a box drawn `around` elements, which goes with them (move_decoration_operation).
+    /// Not a box drawn `around` elements, which goes with them (ViewEdit::move_decoration).
     bool movable = false;
     /// What a screen reader calls it: its text, else its name, else what it is (`Legend`).
     std::string name;
@@ -570,10 +615,10 @@ public:
     /// Deletes a selection (delete_operation); its decorations are view `view`'s.
     Result<std::optional<dsl::SourceUpdate>> remove(
         const Selection& selection, std::string_view view = { });
-    /// Several elements dragged together by `offset`, one change (see move_operation).
+    /// Several elements dragged together by `offset`, one change (see ViewEdit::move).
     Result<std::optional<dsl::SourceUpdate>> move(
         std::string_view view_id, const std::vector<ElementId>& ids, Point offset);
-    /// A note, text, box or legend dragged on the canvas (move_decoration_operation).
+    /// A note, text, box or legend dragged on the canvas (ViewEdit::move_decoration).
     Result<std::optional<dsl::SourceUpdate>> move_decoration(
         std::string_view view_id, std::size_t index, Point at);
     /// A resize. In a `layout fixed` view it pins `id` at `box`, size included
@@ -581,17 +626,17 @@ public:
     /// gives the element (`size id W, H`) and the layout places it.
     Result<std::optional<dsl::SourceUpdate>> resize(
         std::string_view view_id, const ElementId& id, const Box& box);
-    /// Sizes elements to fit their content (see `fit_operation`).
+    /// Sizes elements to fit their content (see `ViewEdit::fit`).
     Result<std::optional<dsl::SourceUpdate>> fit(
         std::string_view view_id, const std::vector<ElementId>& ids);
     /// Turns `id` by `degrees` clockwise in any view (`rotate id D`; 0 removes it).
     Result<std::optional<dsl::SourceUpdate>> rotate(
         std::string_view view_id, const ElementId& id, double degrees);
     /// Dragged bend points in a `layout fixed` view: `route name via …` or `route a -> b via …`
-    /// (see `route_operation`).
+    /// (see `ViewEdit::route`).
     Result<std::optional<dsl::SourceUpdate>> reroute(std::string_view view_id,
         const RelationshipId& relationship, const std::vector<Point>& points);
-    /// Draws a line as connectors labelled `label`, or as a line again (see `connector_operation`).
+    /// Draws a line as connectors labelled `label`, or as a line again (see `ViewEdit::connector`).
     Result<std::optional<dsl::SourceUpdate>> set_connector(std::string_view view_id,
         const RelationshipId& relationship, const std::optional<std::string>& label);
     struct Reconnected {
@@ -599,7 +644,7 @@ public:
         RelationshipId id;
         dsl::SourceUpdate update;
     };
-    /// Moves one end of a relationship to another element or port (see reconnect_operation).
+    /// Moves one end of a relationship to another element or port (see IdRename::reconnect).
     Result<std::optional<Reconnected>> reconnect(
         const RelationshipId& id, End end, const Endpoint& to);
     struct Reparented {
@@ -608,7 +653,7 @@ public:
         dsl::SourceUpdate update;
     };
     /// Moves an element into another one, or with no `parent` to the top level (see
-    /// move_element_operation), as one change. Where it was `dropped` (diagram units), it is also
+    /// IdRename::move_element), as one change. Where it was `dropped` (diagram units), it is also
     /// pinned there (`pin … at`), as a plain drop is; not when the drop is not `freeform` (placed
     /// by its neighbours) and the view is laid out automatically, where only the move is written
     /// and the view's hints for it stay; nor when the text cannot write the pin in place, where the

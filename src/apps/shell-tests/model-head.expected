@@ -1,0 +1,22 @@
+ok   styles
+ok   set title Order system
+ok   set description How orders flow.\nFrom the web to the warehouse.
+ok   set title
+--- text
+// a comment that must survive
+model description """
+  How orders flow.
+  From the web to the warehouse.
+""" {
+  user = person "Customer"
+  shop = system "Shop"
+  db = database "Orders"
+  user -> shop "browses"
+}
+
+view main {
+  include *
+  layout layered direction down
+}
+--- status
+

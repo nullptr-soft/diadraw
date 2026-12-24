@@ -386,6 +386,7 @@ namespace lowering {
             }
         }
         for (const Node* block : top.all(NodeType::ModelBlock)) {
+            model_head(*block);
             const Node* body = block->child(NodeType::ModelBody);
             if (!body) {
                 continue;
@@ -503,7 +504,7 @@ namespace lowering {
     const NameSet& Lowering::kinds_in_use()
     {
         if (!kinds_in_use_) {
-            kinds_in_use_ = dd::kinds_in_use(result_.model);
+            kinds_in_use_ = result_.model.kinds_in_use();
         }
         return *kinds_in_use_;
     }
@@ -569,8 +570,7 @@ namespace {
         }
         // Ids are never kind names, so a kind cannot be a fact's value here.
         const std::size_t dot = value.find(':');
-        const bool kind
-            = (in_use ? is_kind_name(model, value, *in_use) : is_kind_name(model, value))
+        const bool kind = (in_use ? model.is_kind_name(value, *in_use) : model.is_kind_name(value))
             || (dot != std::string_view::npos && model.libraries
                 && std::ranges::any_of(*model.libraries,
                     [&](const LibraryUse& use) { return use.alias == value.substr(0, dot); }));

@@ -6,13 +6,15 @@ import { BUILT_IN_THEMES } from './style-fields';
 import './controls';
 import { styleId } from './automation-ids';
 import { LightElement, typingIn } from './lit-field';
+import { workspaceField } from './editor-dialog';
+import { i } from './menu-bar';
 import { section } from './sections';
 
 const FIELDS: readonly {
   key: keyof DocumentFields;
   label: string;
-  /** The control: a theme name to type or pick, unless given. */
-  control?: 'dd-style-blocks' | 'dd-theme-keys';
+  /** The control: a theme name to type or pick, unless given; `text` and `area` are plain text. */
+  control?: 'dd-style-blocks' | 'dd-theme-keys' | 'text' | 'area';
   hint?: string;
   /** The suggestions a name field offers: the themes unless given. */
   list?: 'dd-notations';
@@ -22,9 +24,17 @@ const FIELDS: readonly {
   dsl: string;
 }[] = [
   {
+    key: 'title',
+    label: 'Title',
+    control: 'text',
+    hint: 'what the model is called',
+    dsl: 'model "…"',
+  },
+  { key: 'description', label: 'Description', control: 'area', dsl: 'model … description "…"' },
+  {
     key: 'theme',
-    label: 'Document theme',
-    hint: 'a built-in theme such as dark or ocean, or a new name',
+    label: 'Theme',
+    hint: 'Default',
     dsl: 'theme, at the top level',
   },
   {
@@ -65,18 +75,12 @@ const SECTIONS: readonly {
   open: boolean;
   keys: readonly (keyof DocumentFields)[];
 }[] = [
-  {
-    id: 'document.appearance',
-    title: 'Appearance',
-    open: true,
-    keys: ['theme', 'viewTheme', 'viewNotation'],
-  },
   { id: 'document.styles', title: 'Styles', open: false, keys: ['styles'] },
   {
     id: 'document.advanced',
     title: 'Advanced',
     open: false,
-    keys: ['extends', 'themeKeys', 'themeRules'],
+    keys: ['viewTheme', 'viewNotation', 'extends', 'themeKeys', 'themeRules'],
   },
 ];
 
@@ -102,8 +106,8 @@ export function layoutSummary(view: ViewSummary): string {
 }
 
 /**
- * `<dd-style-panel>`: the document's theme and `style` blocks as fields, in the inspector's place
- * while nothing is selected and the Styles button is on. Committing a field (Enter, leaving it
+ * `<dd-style-panel>`: the model's title and description, and the document's theme and `style`
+ * blocks, as fields, in the inspector's place while nothing is selected. Committing a field (Enter, leaving it
  * after a change, or a change in one of its controls) fires `dd-document-update` with all the
  * fields as typed; Escape puts the field back. Set `fields` to show them, or undefined to hide the
  * panel.
@@ -115,14 +119,16 @@ export function layoutSummary(view: ViewSummary): string {
 export class StylePanel extends LightElement {
   static override properties: PropertyDeclarations = {
     shown: { state: true },
+    backdrop: { attribute: false },
+    diagram: { attribute: false },
     themes: { attribute: false },
     notations: { attribute: false },
     selectors: { attribute: false },
-    view: { attribute: false },
   };
 
-  /** The view shown, for the View section; set before `fields`. */
-  declare view: ViewSummary | undefined;
+  /** The editor background and document name are independent of diagram style. */
+  declare backdrop: string;
+  declare diagram: string;
   /** The fields shown, or undefined while the panel is hidden. */
   declare private shown: DocumentFields | undefined;
   /** Theme names to suggest besides the built-in ones. */
@@ -142,7 +148,8 @@ export class StylePanel extends LightElement {
     this.themes = [];
     this.notations = [];
     this.selectors = [];
-    this.view = undefined;
+    this.diagram = 'Untitled';
+    this.backdrop = 'Follow editor';
     this.addEventListener('change', (e) => this.#changed(e));
     this.addEventListener('keydown', (e) => this.#keydown(e));
   }
@@ -154,7 +161,7 @@ export class StylePanel extends LightElement {
     }
     this.classList.add('inspector', 'style-panel');
     this.setAttribute('role', 'complementary');
-    this.setAttribute('aria-label', 'Theme and styles');
+    this.setAttribute('aria-label', 'Document');
     this.hidden = this.shown === undefined;
   }
 
@@ -177,14 +184,15 @@ export class StylePanel extends LightElement {
     if (!fields) {
       return html``;
     }
-    const declared = !!fields.declared;
-    /** A name field's value; one being typed in keeps its text. */
+    /** A text field's value; one being typed in keeps its text. */
     const typed = (f: (typeof FIELDS)[number]) => {
-      const input = this.querySelector<HTMLInputElement>(`input[data-field="${f.key}"]`);
+      const input = this.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        `input[data-field="${f.key}"], textarea[data-field="${f.key}"]`,
+      );
       const keep = input && typingIn(input) && !(f.declared && this.#newTheme);
       return keep ? input.value : fields[f.key];
     };
-    const view = this.view;
+    const field = (key: keyof DocumentFields) => this.#field(key, fields, typed);
     return html`<datalist id="dd-themes">
         ${[...new Set([...BUILT_IN_THEMES, ...this.themes])].map(
           (n) => html`<option value=${n}></option>`,
@@ -193,50 +201,73 @@ export class StylePanel extends LightElement {
       <datalist id="dd-notations">
         ${this.notations.map((n) => html`<option value=${n.ref} label=${n.label}></option>`)}
       </datalist>
-      ${
-        view
-          ? section(
-              'document.view',
-              'View',
-              true,
-              html`<label
-                  ><span title="In the text: view NAME">Name</span
-                  ><input
-                    data-view-name
-                    id=${styleId('view-name')}
-                    spellcheck="false"
-                    .value=${live(view.id)}
-                /></label>
-                <div class="field">
-                  <span title="In the text: layout, in the view">Layout</span>
-                  <span class="view-layout">${layoutSummary(view)}</span>
-                </div>`,
-            )
-          : ''
-      }
-      ${SECTIONS.map((s) =>
-        section(s.id, s.title, s.open, [
-          s.id === 'document.advanced'
-            ? html`<p class="properties-note" ?hidden=${declared}>
-                  The view uses a built-in theme. Declare a theme in the text to change its keys.
-                </p>
-                <div class="inspector-head" data-declared ?hidden=${!declared}>
-                  <strong class="theme-title">Theme ${fields.declared}</strong>
-                </div>`
-            : '',
-          ...s.keys.map((key) => this.#field(FIELDS.find((f) => f.key === key)!, fields, typed)),
-        ]),
-      )}`;
+      <div class="subject">
+        ${i('shapes')}
+        <div>${this.diagram}<small>Diagram</small></div>
+      </div>
+      ${section('document.general', 'General', true, html`${field('title')}${field('description')}${field('theme')}<button class="tool" data-action="rename-diagram">Rename diagram…</button>`)}
+      ${section(
+        'document.appearance',
+        'Appearance',
+        true,
+        html`${workspaceField(this.backdrop)}
+          <div class="workspace-sample" data-tone=${this.backdrop}>
+            <span>${fields.theme || 'Default'}</span>
+          </div>
+          <button class="tool" data-action="export">Preview export</button>`,
+      )}
+      ${SECTIONS.map((s) => this.#section(s, fields, typed))}`;
   }
 
-  /** One field of the panel. */
-  #field(
-    f: (typeof FIELDS)[number],
+  /** One section of the panel, its fields folded into it. */
+  #section(
+    s: (typeof SECTIONS)[number],
     fields: DocumentFields,
     typed: (f: (typeof FIELDS)[number]) => string,
   ) {
     const declared = !!fields.declared;
+    return section(s.id, s.title, s.open, [
+      s.id === 'document.advanced'
+        ? html`<p class="properties-note" ?hidden=${declared}>
+              The view uses a built-in theme. Declare a theme in the text to change its keys.
+            </p>
+            <div class="inspector-head" data-declared ?hidden=${!declared}>
+              <strong class="theme-title">Theme ${fields.declared}</strong>
+            </div>`
+        : '',
+      ...s.keys.map((key) => this.#field(key, fields, typed)),
+    ]);
+  }
+
+  /** One field of the panel. */
+  #field(
+    key: keyof DocumentFields,
+    fields: DocumentFields,
+    typed: (f: (typeof FIELDS)[number]) => string,
+  ) {
+    const f = FIELDS.find((field) => field.key === key)!;
+    const declared = !!fields.declared;
     const label = html`<span title="In the text: ${f.dsl}">${f.label}</span>`;
+    if (f.control === 'text') {
+      return html`<label
+        >${label}<input
+          data-field=${f.key}
+          id=${styleId(f.key)}
+          placeholder=${f.hint ?? ''}
+          .value=${live(typed(f))}
+      /></label>`;
+    }
+    if (f.control === 'area') {
+      return html`<label
+        >${label}<textarea
+          data-field=${f.key}
+          id=${styleId(f.key)}
+          rows="3"
+          class="grow"
+          .value=${live(typed(f))}
+        ></textarea>
+      </label>`;
+    }
     return f.control === 'dd-style-blocks'
       ? html`<div class="field" ?data-declared=${f.declared} ?hidden=${f.declared && !declared}>
           ${label}<dd-style-blocks
@@ -272,33 +303,11 @@ export class StylePanel extends LightElement {
     }
     if (target.dataset.field) {
       this.#commit();
-    } else if (target.hasAttribute('data-view-name')) {
-      this.#renameView(target as HTMLInputElement);
     }
-  }
-
-  /** Fires `dd-rename-view` with the name typed, when it is another one. */
-  #renameView(input: HTMLInputElement): void {
-    const to = input.value.trim();
-    if (!to || to === this.view?.id) {
-      return;
-    }
-    this.dispatchEvent(new CustomEvent('dd-rename-view', { detail: { to }, bubbles: true }));
   }
 
   #keydown(e: KeyboardEvent): void {
     const field = e.target as HTMLElement;
-    if (field.hasAttribute('data-view-name')) {
-      const input = field as HTMLInputElement;
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        this.#renameView(input);
-      } else if (e.key === 'Escape') {
-        input.value = this.view?.id ?? '';
-        input.blur();
-      }
-      return;
-    }
     if (!field.dataset.field) {
       return;
     }

@@ -2,8 +2,10 @@ import { html } from 'lit';
 import type { PropertyDeclarations } from 'lit';
 import { createRef, ref } from 'lit/directives/ref.js';
 import { COPYRIGHT, CREDITS_URL, LICENSE, LICENSE_URL, creditsFor } from './credits';
+import logo from '../../icons/diadraw.svg';
 import { closeOnBackdrop } from './help';
 import { LightElement } from './lit-field';
+import { i } from './menu-bar';
 
 // Help › About in the web and desktop apps: the version, DiaDraw's licence and the open-source
 // software the app ships (credits.ts), like the native apps' About dialogs.
@@ -30,38 +32,50 @@ export class AboutDialog extends LightElement {
   protected override render() {
     return html`<dialog
       ${ref(this.#dialog)}
+      class="editor-dialog"
       aria-labelledby="dd-about-title"
       @click=${closeOnBackdrop}
     >
-      <form method="dialog" class="about-head">
+      <form method="dialog" class="modal-head">
         <h2 id="dd-about-title">About DiaDraw</h2>
-        <button type="submit" aria-label="Close">✕</button>
+        <button type="submit" class="tool" aria-label="Close">${i('close')}</button>
       </form>
-      <p class="about-version">${this.version ? `Version ${this.version}` : ''}</p>
-      <p>Diagrams as text, with a canvas that writes the text back.</p>
-      <p>
-        <span class="about-copyright">${COPYRIGHT}</span>. Free software under the
-        <a class="about-license" href=${LICENSE_URL} target="_blank" rel="noopener">${LICENSE}</a>.
-      </p>
-      <h3>Open-source software</h3>
-      <ul class="about-credits">
-        ${
-          this.app
-            ? creditsFor(this.app).map(
+      <div class="about-body">
+        <div class="about-brand">
+          <img src=${logo} width="29" height="29" alt="" />
+          <strong>DiaDraw</strong>
+          <span class="about-version">${this.version ? `Version ${this.version}` : ''}</span>
+        </div>
+        <p>
+          <span class="about-copyright">${COPYRIGHT}</span> ·
+          <a class="about-license" href=${LICENSE_URL} target="_blank" rel="noopener">${LICENSE}</a>
+        </p>
+        <h3 id="dd-credits-title">Open-source software and assets</h3>
+        <div class="about-credits" tabindex="0" role="region" aria-labelledby="dd-credits-title">
+          <table aria-labelledby="dd-credits-title">
+            <thead>
+              <tr>
+                <th scope="col">Library or asset</th>
+                <th scope="col">Version</th>
+                <th scope="col">Licence or terms</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${creditsFor(this.app).map(
                 (c) =>
-                  html`<li>
-                    <a href=${c.url} target="_blank" rel="noopener">${c.name}</a> ${c.version}
-                    (${c.license})
-                  </li>`,
-              )
-            : ''
-        }
-      </ul>
-      <p>
+                  html`<tr>
+                    <td><a href=${c.url} target="_blank" rel="noopener">${c.name}</a></td>
+                    <td>${c.version}</td>
+                    <td>${c.license}</td>
+                  </tr>`,
+              )}
+            </tbody>
+          </table>
+        </div>
         <a class="about-all" href=${CREDITS_URL} target="_blank" rel="noopener"
-          >Everything DiaDraw uses, and what for</a
+          >Full credits and usage details ↗</a
         >
-      </p>
+      </div>
     </dialog>`;
   }
 
@@ -72,6 +86,7 @@ export class AboutDialog extends LightElement {
     const dialog = this.#dialog.value;
     if (dialog && !dialog.open) {
       dialog.showModal();
+      dialog.querySelector('.about-credits')!.scrollTop = 0;
     }
   }
 }

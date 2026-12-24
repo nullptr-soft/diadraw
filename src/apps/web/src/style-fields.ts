@@ -167,7 +167,7 @@ export function parseStyleLines(text: string): StyleRule[] {
       throw new Error(`Line ${i + 1}: ${(e as Error).message}`);
     }
     const parsed = { ...rule, style: parseStyleText(line.slice(colon + 1).trim()) };
-    // As adding the block would refuse it (the core's style_rule_problem), so the line is named.
+    // As adding the block would refuse it (the core's StyleRule::problem), so the line is named.
     const problem = ruleProblem(parsed);
     if (problem) {
       throw new Error(`Line ${i + 1}: ${problem}`);
@@ -397,6 +397,24 @@ export function stylesFor(model: Model, element: Element): number[] {
   );
 }
 
+/** Origins for inherited values. Only explicit rules and kind definitions can
+ * identify the provider more precisely than the active theme. */
+export function styleOrigins(model: Model, element: Element, view: string | undefined) {
+  const origins: Record<string, string> = {};
+  const kind = model.kinds?.find((k) => k.name === element.kind);
+  for (const key of Object.keys(kind?.style ?? {})) {
+    origins[key] = 'Kind';
+  }
+  for (const index of stylesFor(model, element)) {
+    const rule = model.styles![index]!;
+    for (const key of Object.keys(rule.style)) {
+      origins[key] = rule.tag ? 'Tag' : rule.kind === element.kind ? 'Kind' : 'Shared';
+    }
+  }
+  origins.default = view && model.views[view]?.theme ? 'View' : 'Theme';
+  return origins;
+}
+
 /** The element inspector's Shared styles field. */
 export function sharedStyles(model: Model, element: Element): string {
   return styleLines(model.styles ?? [], stylesFor(model, element));
@@ -421,6 +439,10 @@ export function sharedStylesOperation(
 
 /** The document inspector's fields, as text. */
 export interface DocumentFields {
+  /** The model's title (`model "Shop"`). */
+  readonly title: string;
+  /** The model's description, its lines as they are. */
+  readonly description: string;
   /** The document's `theme`. */
   readonly theme: string;
   /** The current view's own `theme`. */
@@ -461,6 +483,8 @@ export function documentFields(model: Model, view: string | undefined): Document
   const name = viewTheme(model, view);
   const declared = (model.themes ?? []).find((t) => t.name === name);
   return {
+    title: model.title ?? '',
+    description: model.description ?? '',
     theme: model.theme ?? '',
     viewTheme: (view !== undefined ? model.views[view]?.theme : undefined) ?? '',
     viewNotation: (view !== undefined ? model.views[view]?.notation : undefined) ?? '',
@@ -496,8 +520,9 @@ function knownTheme(model: Model, name: string): boolean {
 }
 
 /**
- * The operation for typed document fields (compared with the model's). A theme name that is
- * neither built in, declared nor a library's declares a new theme extending the one it replaces.
+ * The operation for typed document fields (compared with the model's). A title or description
+ * typed empty, or with blanks only, clears it. A theme name that is neither built in, declared nor
+ * a library's declares a new theme extending the one it replaces.
  */
 export function documentOperation(
   model: Model,
@@ -507,6 +532,22 @@ export function documentOperation(
   const now = documentFields(model, view);
   const ops: Operation[] = [];
   const declaring: string[] = [];
+  // The title and the description, trimmed: a blank field clears its part.
+  // A field not typed in keeps the model's own value, blanks and all.
+  if (typed.title !== now.title || typed.description !== now.description) {
+    const title = typed.title === now.title ? model.title : typed.title.trim() || undefined;
+    const description =
+      typed.description === now.description
+        ? model.description
+        : typed.description.trim() || undefined;
+    if (title !== model.title || description !== model.description) {
+      ops.push({
+        type: 'describeModel',
+        ...(title !== undefined && { title }),
+        ...(description !== undefined && { description }),
+      });
+    }
+  }
   const pick = (target: string | undefined, typedName: string, was: string) => {
     const name = typedName.trim();
     if (name === was) {

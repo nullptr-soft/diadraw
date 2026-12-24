@@ -87,6 +87,16 @@ public:
 
     /// Object member, or nullptr when this is not an object or the key is absent.
     [[nodiscard]] const Json* get(std::string_view key) const;
+    /// The string member `key`, or "" when it is missing or not a string.
+    [[nodiscard]] std::string string_at(std::string_view key) const;
+
+    /// JavaScript's `String(v)`: `null`, `true`, numbers as JavaScript prints them, arrays joined
+    /// by commas (null items empty), objects as `[object Object]`.
+    [[nodiscard]] std::string js_string() const;
+    /// JavaScript's `Number(v)`.
+    [[nodiscard]] double js_number() const;
+    /// JavaScript's truthiness: false for null, false, 0, NaN and "".
+    [[nodiscard]] bool js_truthy() const;
     /// Sets an object member (this must be an object).
     Json& set(std::string key, Json value);
     /// Appends an object member without looking for an existing one: for keys known to be unique,
@@ -113,6 +123,18 @@ private:
         std::shared_ptr<Object>>
         v_;
 };
+
+/// `v->js_string()`, or `undefined` for a missing value.
+[[nodiscard]] std::string js_string(const Json* v);
+/// `v->js_number()`, or NaN for a missing value.
+[[nodiscard]] double js_number(const Json* v);
+/// `v->js_truthy()`, or false for a missing value.
+[[nodiscard]] bool js_truthy(const Json* v);
+/// The string a value holds, or nullptr when it is missing or not a string.
+[[nodiscard]] inline const std::string* string_of(const Json* v)
+{
+    return v && v->is_string() ? &v->as_string() : nullptr;
+}
 
 /// Writes a JSON string literal (with quotes) for `s`.
 void append_json_string(std::string& out, std::string_view s);

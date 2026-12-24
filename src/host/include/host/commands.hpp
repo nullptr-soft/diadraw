@@ -43,6 +43,23 @@ using AppSet = std::uint8_t;
 inline constexpr AppSet kAllApps = static_cast<AppSet>(App::mac) | static_cast<AppSet>(App::gtk)
     | static_cast<AppSet>(App::windows) | static_cast<AppSet>(App::web);
 
+/// A shortcut's keys: the modifiers held and the key pressed.
+struct ShortcutKeys {
+    bool primary = false; ///< ⌘ on a Mac, Ctrl elsewhere
+    bool shift = false;
+    bool alt = false; ///< ⌥ on a Mac
+    bool ctrl = false; ///< the Control key, on a Mac too
+    std::string key; ///< `Z`, `0`, `F2`, `=`, `'`, `Plus`, `Minus` or `?`
+    bool operator==(const ShortcutKeys&) const = default;
+};
+
+/// How a shortcut is written for the people who press it.
+enum class ShortcutStyle {
+    mac, ///< `⇧⌘Z`, from the Mac's shortcut when it has its own
+    windows, ///< `Ctrl+Shift+Z`, from Windows's shortcut when it has its own
+    gtk, ///< `<Primary><Shift>z`, the accelerator GTK parses
+};
+
 /// One command of the menus.
 struct Command {
     std::string id; ///< `add-port`: the name each app maps to a handler, and `action.<id>`
@@ -56,6 +73,16 @@ struct Command {
     AppSet apps = kAllApps; ///< the apps that have it today
     std::string tip; ///< the tooltip, or empty
     bool operator==(const Command&) const = default;
+
+    /// Whether `app` has this today.
+    [[nodiscard]] constexpr bool available_in(App app) const
+    {
+        return (apps & static_cast<AppSet>(app)) != 0;
+    }
+    /// Its shortcut in `app` (the app's own when it has one), or nothing when it has none.
+    [[nodiscard]] std::optional<ShortcutKeys> shortcut_keys(App app) const;
+    /// Its shortcut in `style`, or empty when it has none there.
+    [[nodiscard]] std::string shortcut_text(ShortcutStyle style) const;
 };
 
 /// A run of commands between separators.
@@ -83,12 +110,6 @@ struct CommandMenu {
 /// The command `id` in the built-in menus, or null.
 [[nodiscard]] const Command* find_command(std::string_view id);
 
-/// Whether `app` has `command` today.
-[[nodiscard]] constexpr bool available_in(const Command& command, App app)
-{
-    return (command.apps & static_cast<AppSet>(app)) != 0;
-}
-
 /// The group of the menus that holds the command `id` (the menu beside the native apps' view
 /// picker shows the one with `new-view`), or null when no command has that id.
 [[nodiscard]] const CommandGroup* command_group_of(std::string_view id);
@@ -108,32 +129,9 @@ struct CommandState {
 /// Whether `when` holds in `state`.
 [[nodiscard]] bool command_enabled(CommandWhen when, const CommandState& state);
 
-/// A shortcut's keys: the modifiers held and the key pressed.
-struct ShortcutKeys {
-    bool primary = false; ///< ⌘ on a Mac, Ctrl elsewhere
-    bool shift = false;
-    bool alt = false; ///< ⌥ on a Mac
-    bool ctrl = false; ///< the Control key, on a Mac too
-    std::string key; ///< `Z`, `0`, `F2`, `=`, `'`, `Plus`, `Minus` or `?`
-    bool operator==(const ShortcutKeys&) const = default;
-};
-
 /// The number of the function key `key` names, F1 to F12 written without a leading 0 (`F2` is 2),
 /// or nothing for any other key.
 [[nodiscard]] std::optional<int> function_key(std::string_view key);
-
-/// `command`'s shortcut in `app` (the app's own when it has one), or nothing when it has none.
-[[nodiscard]] std::optional<ShortcutKeys> shortcut_keys(const Command& command, App app);
-
-/// How a shortcut is written for the people who press it.
-enum class ShortcutStyle {
-    mac, ///< `⇧⌘Z`, from the Mac's shortcut when it has its own
-    windows, ///< `Ctrl+Shift+Z`, from Windows's shortcut when it has its own
-    gtk, ///< `<Primary><Shift>z`, the accelerator GTK parses
-};
-
-/// `command`'s shortcut in `style`, or empty when it has none there.
-[[nodiscard]] std::string shortcut_text(const Command& command, ShortcutStyle style);
 
 /// `label` in sentence case, as the web app shows it: each word after the first that is in Title
 /// Case (a capital, then no other) starts with a small letter instead. Words with no capital

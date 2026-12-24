@@ -85,16 +85,6 @@ namespace {
         return f;
     }
 
-    const std::string* string_of(const Json* v)
-    {
-        return v && v->is_string() ? &v->as_string() : nullptr;
-    }
-    std::string str(const Json& j, const char* key)
-    {
-        const std::string* s = string_of(j.get(key));
-        return s ? *s : "";
-    }
-
     // ── draw.io stencil sets
     // ───────────────────────────────────────────────────────────────────────
 
@@ -297,22 +287,22 @@ namespace {
 
     std::string write_to_cache(const Json& bundle, const std::string& dir)
     {
-        fs::path file
-            = fs::path(dir) / folder(str(bundle, "name")) / (str(bundle, "version") + ".json");
+        fs::path file = fs::path(dir) / folder(bundle.string_at("name"))
+            / (bundle.string_at("version") + ".json");
         write_text(file, library::serialize_bundle(bundle));
         return file.string();
     }
 
     std::string pack_file_name(const Json& bundle)
     {
-        std::string name = str(bundle, "name");
+        std::string name = bundle.string_at("name");
         if (!name.empty() && name[0] == '@') {
             name.erase(0, 1);
         }
         if (auto slash = name.find('/'); slash != std::string::npos) {
             name[slash] = '-';
         }
-        return name + "-" + str(bundle, "version") + ".ddlib";
+        return name + "-" + bundle.string_at("version") + ".ddlib";
     }
 
     std::vector<std::string> init_library(const fs::path& dir, const std::string& name)
@@ -541,9 +531,9 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options)
         }
         fs::path out = options.output ? cwd / *options.output : built.dir / "dist" / "library.json";
         write_text(out, library::serialize_bundle(*built.result.bundle));
-        std::cout << str(*built.result.bundle, "name") << "@"
-                  << str(*built.result.bundle, "version") << ": " << counts(*built.result.bundle)
-                  << " → " << out.string() << "\n";
+        std::cout << built.result.bundle->string_at("name") << "@"
+                  << built.result.bundle->string_at("version") << ": "
+                  << counts(*built.result.bundle) << " → " << out.string() << "\n";
         return 0;
     }
     if (sub == "pack") {
@@ -588,12 +578,12 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options)
                 bundle = std::make_shared<const Json>(*hit);
                 auto builtin_versions = builtin.versions(name);
                 resolved = std::find(builtin_versions.begin(), builtin_versions.end(),
-                               str(*hit, "version"))
+                               hit->string_at("version"))
                         != builtin_versions.end()
                     ? "builtin"
-                    : "cache:" + name + "@" + str(*hit, "version");
+                    : "cache:" + name + "@" + hit->string_at("version");
                 if (!range) {
-                    range = wanted == "*" ? "^" + str(*hit, "version") : wanted;
+                    range = wanted == "*" ? "^" + hit->string_at("version") : wanted;
                 }
             } else {
                 bundle = std::make_shared<const Json>(load_source((cwd / *target).string(), cwd));
@@ -603,13 +593,14 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options)
                 resolved = rel.empty() ? "." : rel;
             }
             write_to_cache(*bundle, cache_dir());
-            std::string spec
-                = str(*bundle, "name") + "@" + (range ? *range : "^" + str(*bundle, "version"));
+            std::string spec = bundle->string_at("name") + "@"
+                + (range ? *range : "^" + bundle->string_at("version"));
             library::Lockfile lock = read_lockfile(lockfile).value_or(library::Lockfile { });
-            lock.libraries[spec] = { str(*bundle, "version"), resolved, integrity_of(*bundle) };
+            lock.libraries[spec]
+                = { bundle->string_at("version"), resolved, integrity_of(*bundle) };
             write_lockfile(lockfile, lock);
             static const Regex kNonId("[^A-Za-z0-9_]+", "g");
-            std::string name = str(*bundle, "name");
+            std::string name = bundle->string_at("name");
             std::string alias = kNonId.replace(
                 name.substr(name.find('/') == std::string::npos ? 0 : name.rfind('/') + 1), "_",
                 true);
@@ -618,7 +609,7 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options)
                 std::cerr << "warning: licence " << library::to_string(license.status) << ": "
                           << license.reason << "\n";
             }
-            std::cout << "added " << name << "@" << str(*bundle, "version") << " as " << spec
+            std::cout << "added " << name << "@" << bundle->string_at("version") << " as " << spec
                       << " (" << lockfile << ")\n"
                       << "use it with: use \"" << spec << "\" as " << alias << "\n";
             return 0;
@@ -656,9 +647,9 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options)
                 if (!bundle) {
                     throw std::runtime_error(entry.resolved + " is not available");
                 }
-                if (str(*bundle, "version") != entry.version) {
-                    throw std::runtime_error(entry.resolved + " holds " + str(*bundle, "version")
-                        + ", the lockfile pins " + entry.version);
+                if (bundle->string_at("version") != entry.version) {
+                    throw std::runtime_error(entry.resolved + " holds "
+                        + bundle->string_at("version") + ", the lockfile pins " + entry.version);
                 }
                 if (entry.integrity && integrity_of(*bundle) != *entry.integrity) {
                     throw std::runtime_error("Integrity check failed for " + spec);
@@ -692,7 +683,8 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options)
         }
         if (const Json* index = drawio_index()) {
             const Json* drawio = index->get("drawio");
-            std::cout << "draw.io stencils (draw.io " << (drawio ? str(*drawio, "version") : "")
+            std::cout << "draw.io stencils (draw.io "
+                      << (drawio ? drawio->string_at("version") : "")
                       << "; RESTRICTED: Apache-2.0, not for use in or with Atlassian products "
                          "without permission; vendor icons "
                          "are subject to the vendors' trademark terms; see assets/NOTICE):\n";
@@ -700,7 +692,8 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options)
                 for (const auto& s : sets->as_array()) {
                     const Json* shapes = s.get("shapes");
                     const Json* vendor = s.get("vendor");
-                    std::cout << "  " << str(s, "name") << "@" << str(s, "version") << "  "
+                    std::cout << "  " << s.string_at("name") << "@" << s.string_at("version")
+                              << "  "
                               << (shapes && shapes->is_number()
                                          ? js_number_string(shapes->as_number())
                                          : "0")

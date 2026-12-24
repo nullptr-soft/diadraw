@@ -25,10 +25,10 @@ namespace {
 
     TEST(HelpPages, AnAddressIsTheWebsitesAndThePagesPath)
     {
-        EXPECT_TRUE(help_page_url(kHelpPages[0]).starts_with(DIADRAW_WEBSITE_URL));
-        EXPECT_EQ(help_page_url(kHelpPages[0]), website() + "concepts/");
+        EXPECT_TRUE(kHelpPages[0].url().starts_with(DIADRAW_WEBSITE_URL));
+        EXPECT_EQ(kHelpPages[0].url(), website() + "concepts/");
         for (const auto& page : kHelpPages) {
-            EXPECT_EQ(help_page_url(page), website() + std::string(page.path));
+            EXPECT_EQ(page.url(), website() + std::string(page.path));
         }
     }
 

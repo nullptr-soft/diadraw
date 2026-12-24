@@ -129,7 +129,7 @@ bool handled(SEL action)
 /// The item's key and modifiers for `command`'s shortcut on a Mac (host/commands.hpp).
 void set_shortcut(NSMenuItem* entry, const dd::host::Command& command)
 {
-    auto keys = dd::host::shortcut_keys(command, dd::host::App::mac);
+    auto keys = command.shortcut_keys(dd::host::App::mac);
     if (!keys) {
         return;
     }
@@ -344,7 +344,7 @@ NSMenu* build_menu()
     };
     for (auto& anchor : anchors) {
         const dd::host::Command* command = dd::host::find_command(anchor.id);
-        if (command && dd::host::available_in(*command, dd::host::App::mac)) {
+        if (command && command->available_in(dd::host::App::mac)) {
             anchor.menu = dd::host::command_menu_of(anchor.id);
         }
     }
@@ -372,7 +372,7 @@ NSMenu* build_menu()
         for (const auto& group : m.groups) {
             separate(menu);
             for (const auto& command : group.commands) {
-                if (!dd::host::available_in(command, dd::host::App::mac)) {
+                if (!command.available_in(dd::host::App::mac)) {
                     continue;
                 }
                 if (command.id == "about") {
@@ -462,7 +462,7 @@ NSMenu* build_menu()
     append(credits, @".\n\n", body);
     append(credits, @"Open-source software\n", heading);
     for (const auto& credit : dd::host::credits_for("macos")) {
-        link(credits, ns(dd::host::credit_label(credit)), ns(credit.url));
+        link(credits, ns(credit.label()), ns(credit.url));
         append(credits, @"\n", body);
     }
     append(credits, @"\n", body);
@@ -574,8 +574,7 @@ NSMenu* build_menu()
     if (sender.tag < 0 || static_cast<std::size_t>(sender.tag) >= dd::host::kHelpPages.size()) {
         return;
     }
-    [self openAddress:dd::host::help_page_url(
-                          dd::host::kHelpPages[static_cast<std::size_t>(sender.tag)])
+    [self openAddress:dd::host::kHelpPages[static_cast<std::size_t>(sender.tag)].url()
                   why:@"Open this address to read it:"];
 }
 

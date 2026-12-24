@@ -26,6 +26,7 @@ export type DiagramSummary = Omit<StoredDiagram, 'text'> & { readonly size: numb
 
 /** The working copy: the editor's text and where it came from. */
 export interface Draft {
+  readonly title?: string;
   readonly text: string;
   /** The file or library name the text came from, if any. */
   readonly name?: string;

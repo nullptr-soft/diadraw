@@ -329,7 +329,7 @@ struct DelayGeometry {
     std::optional<std::string> label;
 };
 
-/// One line of a scenario's steps as print writes them (dsl::print_scenario), without the
+/// One line of a scenario's steps as print writes them (dsl::Printer::scenario), without the
 /// scenario's own head and closing brace: a step, the head of a frame or coregion, a frame's
 /// further section (`} else "x" {`) or a closing brace. A canvas moves steps by these lines.
 struct StepLine {

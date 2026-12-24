@@ -91,7 +91,7 @@ namespace {
     /// Gives `item` `command`'s shortcut on Windows, and shows it as the other platforms write it.
     void add_shortcut(MenuFlyoutItem const& item, const dd::host::Command& command)
     {
-        auto keys = dd::host::shortcut_keys(command, dd::host::App::windows);
+        auto keys = command.shortcut_keys(dd::host::App::windows);
         if (!keys) {
             return;
         }
@@ -112,7 +112,7 @@ namespace {
             item.KeyboardAccelerators().Append(accelerator);
         }
         item.KeyboardAcceleratorTextOverride(
-            wide(dd::host::shortcut_text(command, dd::host::ShortcutStyle::windows)));
+            wide(command.shortcut_text(dd::host::ShortcutStyle::windows)));
     }
 
     /// "Windows 11 (build 26100)": RtlGetVersion, since GetVersionEx reports what the manifest asks
@@ -168,7 +168,7 @@ namespace {
             + "\n\n" + dd::host::kProjectUrl + "\n\n" + dd::host::kCopyright
             + "\nFree software under the " + dd::host::kLicense + ".\n\nOpen-source software:\n";
         for (const auto& credit : dd::host::credits_for("winui")) {
-            text += "  " + dd::host::credit_label(credit) + "\n";
+            text += "  " + credit.label() + "\n";
         }
         text += std::string("\nEverything DiaDraw uses, and what for:\n") + dd::host::kCreditsUrl;
         auto wtext = wide(text);
@@ -313,76 +313,75 @@ UIElement DocumentWindow::build_toolbar()
     };
 
     // Adds `command` to `items` as Windows shows it; `remove_view` gets Remove View's item.
-    auto add =
-        [&](winrt::Windows::Foundation::Collections::IVector<MenuFlyoutItemBase> const& items,
-            const dd::host::Command& command, MenuFlyoutItem& remove_view) {
-            winrt::hstring label = wide(command.label);
-            winrt::hstring tip = wide(command.tip);
-            MenuFlyoutItemBase added { nullptr };
-            switch (command.kind) {
-            case dd::host::CommandKind::run: {
-                auto run = runs.find(command.id);
-                if (run == runs.end()) {
-                    return missing_commands_.push_back(command.id);
-                }
-                MenuFlyoutItem item = menu_item(label.c_str(), run->second);
-                // The text box undoes and redoes itself (window.cpp), so these two only name their
-                // keys.
-                if (command.id == "undo" || command.id == "redo") {
-                    item.KeyboardAcceleratorTextOverride(
-                        wide(dd::host::shortcut_text(command, dd::host::ShortcutStyle::windows)));
-                } else {
-                    add_shortcut(item, command);
-                }
-                if (command.id == "remove-view") {
-                    remove_view = item;
-                }
-                added = item;
-                break;
-            }
-            case dd::host::CommandKind::toggle: {
-                auto toggle = toggles.find(command.id);
-                if (toggle == toggles.end()) {
-                    return missing_commands_.push_back(command.id);
-                }
-                ToggleMenuFlyoutItem& item = *toggle->second;
-                item.Text(label);
-                add_shortcut(item, command);
-                added = item;
-                break;
-            }
-            case dd::host::CommandKind::submenu: {
-                auto sub = submenu(command.id);
-                if (!sub) {
-                    return missing_commands_.push_back(command.id);
-                }
-                sub->Text(label);
-                added = *sub;
-                break;
-            }
-            case dd::host::CommandKind::inline_list: {
-                if (command.id != "help-pages") {
-                    return missing_commands_.push_back(command.id);
-                }
-                // Help's pages on the website (host/help_pages.hpp), in the browser.
-                for (const auto& page : dd::host::kHelpPages) {
-                    auto title = wide(std::string(page.title));
-                    auto item = menu_item(
-                        title.c_str(), [this, url = dd::host::help_page_url(page)] {
-                            open_address(url, L"Open this address to read it:", handle_of(window_));
-                        });
-                    ToolTipService::SetToolTip(
-                        item, winrt::box_value(wide(std::string(page.about))));
-                    items.Append(item);
-                }
-                return;
-            }
-            }
-            if (!tip.empty()) {
-                ToolTipService::SetToolTip(added, winrt::box_value(tip));
-            }
-            items.Append(added);
-        };
+    auto add
+        = [&](winrt::Windows::Foundation::Collections::IVector<MenuFlyoutItemBase> const& items,
+              const dd::host::Command& command, MenuFlyoutItem& remove_view) {
+              winrt::hstring label = wide(command.label);
+              winrt::hstring tip = wide(command.tip);
+              MenuFlyoutItemBase added { nullptr };
+              switch (command.kind) {
+              case dd::host::CommandKind::run: {
+                  auto run = runs.find(command.id);
+                  if (run == runs.end()) {
+                      return missing_commands_.push_back(command.id);
+                  }
+                  MenuFlyoutItem item = menu_item(label.c_str(), run->second);
+                  // The text box undoes and redoes itself (window.cpp), so these two only name
+                  // their keys.
+                  if (command.id == "undo" || command.id == "redo") {
+                      item.KeyboardAcceleratorTextOverride(
+                          wide(command.shortcut_text(dd::host::ShortcutStyle::windows)));
+                  } else {
+                      add_shortcut(item, command);
+                  }
+                  if (command.id == "remove-view") {
+                      remove_view = item;
+                  }
+                  added = item;
+                  break;
+              }
+              case dd::host::CommandKind::toggle: {
+                  auto toggle = toggles.find(command.id);
+                  if (toggle == toggles.end()) {
+                      return missing_commands_.push_back(command.id);
+                  }
+                  ToggleMenuFlyoutItem& item = *toggle->second;
+                  item.Text(label);
+                  add_shortcut(item, command);
+                  added = item;
+                  break;
+              }
+              case dd::host::CommandKind::submenu: {
+                  auto sub = submenu(command.id);
+                  if (!sub) {
+                      return missing_commands_.push_back(command.id);
+                  }
+                  sub->Text(label);
+                  added = *sub;
+                  break;
+              }
+              case dd::host::CommandKind::inline_list: {
+                  if (command.id != "help-pages") {
+                      return missing_commands_.push_back(command.id);
+                  }
+                  // Help's pages on the website (host/help_pages.hpp), in the browser.
+                  for (const auto& page : dd::host::kHelpPages) {
+                      auto title = wide(std::string(page.title));
+                      auto item = menu_item(title.c_str(), [this, url = page.url()] {
+                          open_address(url, L"Open this address to read it:", handle_of(window_));
+                      });
+                      ToolTipService::SetToolTip(
+                          item, winrt::box_value(wide(std::string(page.about))));
+                      items.Append(item);
+                  }
+                  return;
+              }
+              }
+              if (!tip.empty()) {
+                  ToolTipService::SetToolTip(added, winrt::box_value(tip));
+              }
+              items.Append(added);
+          };
 
     // The menus, from the table; Windows adds Delete beside Undo and Redo, and Close and Quit at
     // the end of the menu with Save (File).
@@ -397,7 +396,7 @@ UIElement DocumentWindow::build_toolbar()
         for (const auto& group : m.groups) {
             bool first = true;
             for (const auto& command : group.commands) {
-                if (!dd::host::available_in(command, dd::host::App::windows)) {
+                if (!command.available_in(dd::host::App::windows)) {
                     continue;
                 }
                 if (first && bar.Items().Size() > 0) {
@@ -440,7 +439,7 @@ UIElement DocumentWindow::build_toolbar()
     MenuFlyout view_actions;
     if (const auto* group = dd::host::command_group_of(kViewMenuCommand)) {
         for (const auto& command : group->commands) {
-            if (dd::host::available_in(command, dd::host::App::windows)
+            if (command.available_in(dd::host::App::windows)
                 && command.kind == dd::host::CommandKind::run) {
                 add(view_actions.Items(), command, remove_view_button_item_);
             }

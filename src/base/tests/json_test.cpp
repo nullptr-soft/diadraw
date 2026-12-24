@@ -9,6 +9,28 @@ namespace base_json_test {
 
 using namespace dd;
 
+TEST(Json, ConvertsAsJavaScriptDoes)
+{
+    auto j = Json::parse(R"({"list":[1,null,[2,3]],"empty":[],"one":[5],"obj":{},"name":"x",)"
+                         R"("n":0,"no":false})");
+    ASSERT_TRUE(j.ok());
+    EXPECT_EQ(j->get("list")->js_string(), "1,,2,3");
+    EXPECT_EQ(j->get("obj")->js_string(), "[object Object]");
+    EXPECT_EQ(js_string(j->get("missing")), "undefined");
+    EXPECT_EQ(j->get("empty")->js_number(), 0);
+    EXPECT_EQ(j->get("one")->js_number(), 5);
+    EXPECT_TRUE(std::isnan(j->get("obj")->js_number()));
+    EXPECT_TRUE(std::isnan(js_number(j->get("missing"))));
+    EXPECT_FALSE(j->get("n")->js_truthy());
+    EXPECT_FALSE(j->get("no")->js_truthy());
+    EXPECT_FALSE(Json(std::nan("")).js_truthy());
+    EXPECT_TRUE(j->get("obj")->js_truthy());
+    EXPECT_FALSE(js_truthy(j->get("missing")));
+    EXPECT_EQ(j->string_at("name"), "x");
+    EXPECT_EQ(j->string_at("n"), "");
+    EXPECT_EQ(j->string_at("missing"), "");
+}
+
 TEST(Json, ParsesAndPrintsKeepingMemberOrder)
 {
     auto j = Json::parse(R"({"b":1,"a":[true,false,null,"x\né"],"c":{"z":0.5,"y":-2}})");

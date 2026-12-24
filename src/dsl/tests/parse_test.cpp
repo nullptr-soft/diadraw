@@ -578,8 +578,8 @@ view w {
     ASSERT_EQ(w->hints.size(), 1u);
     EXPECT_EQ(w->hints[0], (LayoutHint { RotateHint { "size", 90 } }));
     EXPECT_TRUE((summary(r) == Ids { "17:13 error A size must be wider and taller than 0" }));
-    EXPECT_EQ(print_hint(v->hints[0], r.model), "size shop.web 200, 90");
-    EXPECT_EQ(print_hint(v->hints[1], r.model), "rotate shop.web -30.5");
+    EXPECT_EQ(Printer(r.model).hint(v->hints[0]), "size shop.web 200, 90");
+    EXPECT_EQ(Printer(r.model).hint(v->hints[1]), "rotate shop.web -30.5");
     auto again = parse(print(r.model));
     EXPECT_EQ(again.model.views.find("v")->hints, v->hints);
 }

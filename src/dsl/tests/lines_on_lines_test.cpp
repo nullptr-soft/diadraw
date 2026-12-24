@@ -380,15 +380,16 @@ TEST(LinesOnLines, RenameFindAndDescribeALineWhereItIsNamed)
 {
     const std::string source = kSource;
     ParseResult parsed = parse(source);
+    const editor::IdRename ids(parsed);
     const std::size_t on = source.find("on enrol") + 4;
-    auto target = editor::rename_target(parsed, on);
+    auto target = ids.target(on);
     ASSERT_TRUE(target);
     EXPECT_EQ(target->relationship, std::optional<std::string>("enrol"));
     EXPECT_TRUE(target->element.empty());
-    auto end = editor::rename_target(parsed, source.find("rule -> enrol") + 9);
+    auto end = ids.target(source.find("rule -> enrol") + 9);
     ASSERT_TRUE(end);
     EXPECT_EQ(end->relationship, std::optional<std::string>("enrol"));
-    auto decl = editor::rename_target(parsed, source.find("enrol = ") + 1);
+    auto decl = ids.target(source.find("enrol = ") + 1);
     ASSERT_TRUE(decl);
     EXPECT_EQ(decl->relationship, std::optional<std::string>("enrol"));
     auto renamed = test::ok(editor::rename_line(source, parsed, "enrol", "takes"));
@@ -442,7 +443,7 @@ TEST(LinesOnLines, TheEndThatResolvedIsStillAReference)
 {
     const std::string source = "model {\n  a = class\n  a -> nowhere\n}\n";
     ParseResult parsed = parse(source);
-    auto target = editor::rename_target(parsed, source.find("a -> nowhere"));
+    auto target = editor::IdRename(parsed).target(source.find("a -> nowhere"));
     ASSERT_TRUE(target);
     EXPECT_EQ(target->element, "a");
 }
@@ -461,8 +462,8 @@ TEST(LinesOnLines, AttachmentsTravelInGeometryJson)
 TEST(LinesOnLines, ARingFromJsonIsRefusedAndEndsTerminate)
 {
     Model model = parse("model {\n  a = class\n  l = a -> m\n  m = a -> a\n}\n").model;
-    EXPECT_TRUE(ends_on(model, "l", "m"));
-    EXPECT_FALSE(ends_on(model, "m", "l"));
+    EXPECT_TRUE(model.ends_on("l", "m"));
+    EXPECT_FALSE(model.ends_on("m", "l"));
     Relationship m = *model.relationships.find("m");
     m.target = Endpoint { "", "l" };
     const std::string why

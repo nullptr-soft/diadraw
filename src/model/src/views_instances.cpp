@@ -42,7 +42,7 @@ namespace {
 void add_instance_lines(const Model& model, const ViewMembers& members, ResolvedView& out)
 {
     // A scenario's view draws its steps; only a document that uses c4 has instances.
-    if (out.view.scenario || model.relationships.empty() || !uses_c4(model)) {
+    if (out.view.scenario || model.relationships.empty() || !model.uses_c4()) {
         return;
     }
     // A model read from JSON may have parents in a cycle: no walk up takes more steps than there
@@ -152,7 +152,7 @@ void add_instance_lines(const Model& model, const ViewMembers& members, Resolved
     auto name_copy = [&](const Relationship& r, const std::string& id) {
         const std::size_t count = out.styles.size();
         for (std::size_t i = 0; i < count; ++i) {
-            if (names_by_id(out.styles[i]) && *out.styles[i].kind == r.id) {
+            if (out.styles[i].names_by_id() && *out.styles[i].kind == r.id) {
                 StyleRule rule = out.styles[i];
                 rule.kind = id;
                 out.styles.push_back(std::move(rule));

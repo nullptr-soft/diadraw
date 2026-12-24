@@ -41,6 +41,10 @@ void Lowering::view_block(const Node& node)
         // `view … of login`: a scenario's view, else a view of an element's children.
         if (!model().scenarios.empty()) {
             if (auto path = qualified(scope_node); path && !library_spelled(*scope_node)) {
+                // `of .shop.buy` is read from the top level, as `of` always is.
+                if (is_root_anchored(*path)) {
+                    path->erase(path->begin());
+                }
                 scenario = model().scenarios.find(join(*path, "."));
             }
         }
@@ -429,8 +433,8 @@ void Lowering::check_scenario_on_boxes(
     if (!kind_bases_) {
         kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
     }
-    const ScenarioLines drawn
-        = scenario_message_lines(model(), view_members(model(), *view, *kind_bases_), *scenario);
+    const ScenarioLines drawn = scenario_message_lines(
+        model(), ViewResolver(model(), *view, *kind_bases_).members(), *scenario);
     for (const auto& u : drawn.undrawn) {
         report(Severity::Warning, at,
             "Message " + u.number
@@ -494,7 +498,7 @@ void Lowering::check_connectors_drawn(const std::string& view_id, const ViewSour
     }
     // Which elements the view draws decides most cases, as resolve_view does: an end is drawn at
     // its nearest drawn ancestor, and not at all where that is only an outline (`include **`).
-    const ViewMembers members = view_members(model(), *view, *kind_bases_);
+    const ViewMembers members = ViewResolver(model(), *view, *kind_bases_).members();
     auto visible_ancestor = [&](const ElementId& id) { return dd::drawn_at(model(), members, id); };
     // The connector that wins for each line (the last one), and where it is drawn.
     struct Cut {
@@ -592,7 +596,7 @@ std::optional<std::string> Lowering::element_or_kind(
     }
     std::string kind = written(node);
     if (known_kind(kind)) {
-        return make_selector({ kind, std::nullopt });
+        return KindSelector { kind, std::nullopt }.text();
     }
     if (library_spelled(node)) {
         // An element's id written with a colon.
@@ -602,7 +606,7 @@ std::optional<std::string> Lowering::element_or_kind(
         // A library's kind, as in a style block: its library is not used.
         report(Severity::Warning, span(node),
             "No library is used as \"" + kind.substr(0, kind.find(':')) + "\"; add `use` for it");
-        return make_selector({ kind, std::nullopt });
+        return KindSelector { kind, std::nullopt }.text();
     }
     return resolve_element(node, scope); // reports it
 }
@@ -648,7 +652,7 @@ std::optional<std::string> Lowering::kind_selector(
     if (!selector.kind && !selector.tag) {
         return std::nullopt;
     }
-    return make_selector(selector);
+    return selector.text();
 }
 
 bool Lowering::selects(
@@ -666,7 +670,7 @@ bool Lowering::selects(
         if (by->kind && !lineage) {
             lineage = kind_lineage(result_.model.kinds, e.kind, bases);
         }
-        if (matches(*by, e,
+        if (by->matches(e,
                 lineage ? std::span<const std::string>(*lineage)
                         : std::span<const std::string>())) {
             return true;
@@ -685,13 +689,13 @@ void Lowering::check_sequence_lists(
     if (!kind_bases_) {
         kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
     }
-    const ViewMembers members = view_members(result_.model, view, *kind_bases_);
+    const ViewMembers members = ViewResolver(result_.model, view, *kind_bases_).members();
     // What `include` picks before `exclude` takes any: with no `exclude`, what the view draws.
     std::optional<ViewMembers> picked;
     if (!view.exclude.empty() && !view.include.empty()) {
         View unexcluded = view;
         unexcluded.exclude.clear();
-        picked = view_members(result_.model, unexcluded, *kind_bases_);
+        picked = ViewResolver(result_.model, unexcluded, *kind_bases_).members();
     }
     // At the first `include`, which a fix changes or removes.
     const auto first = std::ranges::find_if(src.selectors, &SelectorSource::include);
@@ -868,9 +872,9 @@ void Lowering::check_lines_into_loops()
         if (!from_loop && !to_loop) {
             continue;
         }
-        const bool down = from_loop && is_inside(result_.model, r.target.element, r.source.element);
+        const bool down = from_loop && result_.model.is_inside(r.target.element, r.source.element);
         const bool up
-            = !down && to_loop && is_inside(result_.model, r.source.element, r.target.element);
+            = !down && to_loop && result_.model.is_inside(r.source.element, r.target.element);
         if (!down && !up) {
             continue;
         }
@@ -902,8 +906,8 @@ void Lowering::check_idle_selectors(const View& view, const ViewSource& src)
     if (!kind_bases_) {
         kind_bases_ = library::builtin_kind_bases(uses);
     }
-    const auto idle
-        = idle_selectors(result_.model, view, *kind_bases_, &scope_children(view.scope));
+    const auto idle = ViewResolver(result_.model, view, *kind_bases_)
+                          .idle_selectors(&scope_children(view.scope));
     if (idle.empty()) {
         return;
     }
@@ -979,7 +983,8 @@ const std::vector<const Element*>& Lowering::scope_children(const std::optional<
     if (!children_) {
         children_.emplace();
         for (const auto& e : result_.model.elements) {
-            // As view_members has them: a scope's ports are on its edge, not among its children.
+            // As ViewResolver::members has them: a scope's ports are on its edge, not among its
+            // children.
             if (e.parent && !is_port(e.kind)) {
                 (*children_)[*e.parent].push_back(&e);
             }
@@ -987,7 +992,8 @@ const std::vector<const Element*>& Lowering::scope_children(const std::optional<
         if (!kind_bases_) {
             kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
         }
-        all_elements_ = selector_candidates(result_.model, View { }, *kind_bases_);
+        const View everything;
+        all_elements_ = ViewResolver(result_.model, everything, *kind_bases_).selector_candidates();
     }
     if (!scope) {
         return all_elements_;
@@ -1262,12 +1268,10 @@ const std::string& Lowering::suggested_name(const Relationship& line)
     if (auto it = suggested_.find(line.id); it != suggested_.end()) {
         return it->second;
     }
-    if (!suggest_taken_) {
-        suggest_taken_ = taken_line_names(model());
+    if (!namer_) {
+        namer_.emplace(model());
     }
-    std::string name = routed_line_name(model(), line, *suggest_taken_);
-    suggest_taken_->insert(name);
-    return suggested_.emplace(line.id, std::move(name)).first->second;
+    return suggested_.emplace(line.id, namer_->routed(line)).first->second;
 }
 
 std::size_t Lowering::lines_between(const Relationship& line)
@@ -1292,7 +1296,8 @@ std::optional<RelationshipId> Lowering::route_target(const Node& item,
                     + ") and write route name");
         } else if (line) {
             report(Severity::Error, span(*id_node),
-                "A route names its line, not its id: write route " + route_reference(model(), rel));
+                "A route names its line, not its id: write route "
+                    + Printer(model()).route_reference(rel));
         } else {
             report(Severity::Error, span(*id_node),
                 "A route names its line by its name or its ends: write route a -> b, or route "

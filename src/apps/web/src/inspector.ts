@@ -13,7 +13,8 @@ import {
   withFact,
 } from './element-fields';
 import type { Choice, FieldChoices } from './field-editors';
-import { fieldChoices, multiplicityChoices } from './field-editors';
+import { i } from './menu-bar';
+import { fieldChoices, multiplicityChoices, styleValue } from './field-editors';
 import type { StyleEditor } from './controls';
 import './controls';
 import './tags-control';
@@ -80,15 +81,15 @@ const GROUPS: readonly Group<keyof ElementFields>[] = [
     id: 'element.general',
     title: 'General',
     open: true,
-    keys: ['name', 'kind', 'id', 'shape', 'classifiers', 'description'],
+    keys: ['name', 'kind', 'shape'],
   },
   { id: 'element.appearance', title: 'Appearance', open: true, keys: ['style'] },
-  { id: 'element.layout', title: 'Layout', open: true, keys: ['on', 'in'] },
+  { id: 'element.layout', title: 'Layout', open: false, keys: ['on', 'in'] },
   {
     id: 'element.advanced',
     title: 'Advanced',
     open: false,
-    keys: ['tags', 'facts', 'compartments', 'props'],
+    keys: ['id', 'classifiers', 'description', 'tags', 'facts', 'compartments', 'props'],
   },
 ];
 
@@ -139,9 +140,9 @@ const RELATIONSHIP_GROUPS: readonly Group<keyof RelationshipFields>[] = [
     id: 'relationship.general',
     title: 'General',
     open: true,
-    keys: ['label', 'kind', 'name'],
+    keys: ['label'],
   },
-  { id: 'relationship.appearance', title: 'Appearance', open: true, keys: ['style'] },
+  { id: 'relationship.appearance', title: 'Connection style', open: true, keys: ['style'] },
   {
     id: 'relationship.ends',
     title: 'Ends',
@@ -154,7 +155,7 @@ const RELATIONSHIP_GROUPS: readonly Group<keyof RelationshipFields>[] = [
     id: 'relationship.advanced',
     title: 'Advanced',
     open: false,
-    keys: ['in', 'classifiers', 'tags', 'facts', 'props'],
+    keys: ['kind', 'name', 'in', 'classifiers', 'tags', 'facts', 'props'],
   },
 ];
 
@@ -208,6 +209,7 @@ function hexColour(value: string): string | undefined {
 export class ElementInspector extends LightElement {
   static override properties: PropertyDeclarations = {
     shownElement: { state: true },
+    direction: { attribute: false },
     shownRelationship: { state: true },
     choices: { attribute: false },
     sharedStyles: { attribute: false },
@@ -216,10 +218,14 @@ export class ElementInspector extends LightElement {
     factsHint: { attribute: false },
     factPickers: { attribute: false },
     drawn: { attribute: false },
+    origins: { attribute: false },
     swatches: { attribute: false },
     problems: { state: true },
   };
 
+  declare direction: string;
+  declare origins: Record<string, string>;
+  resetValue: ((key: string) => string | undefined) | undefined;
   declare private shownElement: Element | undefined;
   declare private shownRelationship: Relationship | undefined;
   /** What Kind, Shape, Tech and Tags suggest. */
@@ -348,12 +354,14 @@ export class ElementInspector extends LightElement {
     const element = this.shownElement;
     const relationship = this.shownRelationship;
     const relationshipFields = relationship ? relationshipFieldsOf(relationship) : undefined;
-    return html`<div class="inspector-head">
-        <span class="inspector-id"
-          >${element ? element.id : relationship ? relationshipTitle(relationship) : ''}</span
-        >
+    return html`<div class="subject">
+        ${i(element ? 'shapes' : 'connect')}
+        <div>
+          ${element?.name || (relationship ? relationship.label || relationshipTitle(relationship) : '')}<small
+            >${element ? html`${element.kind} · <span class="inspector-id">${element.id}</span>` : 'Connection'}</small
+          >
+        </div>
       </div>
-      ${this.#swatches()}
       <datalist id="dd-kinds">${options(this.choices.kinds)}</datalist>
       <datalist id="dd-shapes">${options(this.choices.shapes)}</datalist>
       <datalist id="dd-relationship-kinds">${options(this.choices.relationshipKinds)}</datalist>
@@ -441,9 +449,45 @@ export class ElementInspector extends LightElement {
   ) {
     return groups.map((g, i) =>
       section(g.id, g.title, g.open, [
+        g.id === 'element.layout'
+          ? html`<label
+              ><span>Direction</span
+              ><select name="direction" title="Flow of the entire view">
+                ${['down', 'right', 'up', 'left'].map((d) => html`<option value=${d} ?selected=${this.direction === d}>${d[0]!.toUpperCase() + d.slice(1)}</option>`)}
+              </select></label
+            >`
+          : nothing,
+        g.id === 'relationship.general' && this.shownRelationship
+          ? html`<div>
+                From &nbsp;
+                ${this.shownRelationship.source.element || this.shownRelationship.source.relationship}
+              </div>
+              <div>
+                To &nbsp;
+                ${this.shownRelationship.target.element || this.shownRelationship.target.relationship}
+              </div>`
+          : nothing,
+        g.id.endsWith('.advanced') ? this.#swatches() : nothing,
         ...g.keys.flatMap((key) => {
           const f = specs.find((s) => s.key === key);
-          return f ? [this.#field(panel, f, values[key])] : [];
+          if (!f) {
+            return [];
+          }
+          const field = this.#field(panel, f, values[key]);
+          if ((key === 'sourceRole' || key === 'targetRole') && this.shownRelationship) {
+            const side = key === 'sourceRole' ? 'source' : 'target';
+            const marker = side === 'source' ? 'startArrow' : 'endArrow';
+            const override = styleValue(relationshipFieldsOf(this.shownRelationship).style, marker);
+            return [
+              html`<strong
+                  >${side === 'source' ? 'Source' : 'Target'} ·
+                  ${this.shownRelationship[side].element}</strong
+                >
+                ${override ? html`<div class="marker-warning">Marker overridden by ${override}. <button type="button" class="tool" @click=${() => this.querySelector<StyleEditor>('[data-panel="relationship"] dd-style-editor')?.setKey(marker, '')}>Use automatic marker</button></div>` : nothing}`,
+              field,
+            ];
+          }
+          return [field];
         }),
         i === groups.length - 1 ? extra : '',
       ]),
@@ -490,6 +534,8 @@ export class ElementInspector extends LightElement {
             id=${fieldId(panel, f.key)}
             target=${panel === 'relationship' ? 'relationships' : 'elements'}
             .inherited=${this.drawn}
+            .origins=${this.origins}
+            .resetValue=${this.resetValue}
             .value=${shown}
             aria-invalid=${invalid}
             title=${title}

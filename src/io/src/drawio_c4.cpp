@@ -373,11 +373,7 @@ std::vector<int> enclosing(std::span<const PageBox> boxes)
     auto area = [&](std::size_t k) { return boxes[k].box.area(); };
     // A box of no finite size (`width="Infinity"` in a broken file) holds nothing and is in
     // nothing: its area would not order, and two such boundaries would hold each other.
-    auto finite = [&](std::size_t k) {
-        const Box& b = boxes[k].box;
-        return std::isfinite(b.x) && std::isfinite(b.y) && std::isfinite(b.width)
-            && std::isfinite(b.height) && std::isfinite(area(k));
-    };
+    auto finite = [&](std::size_t k) { return boxes[k].box.finite() && std::isfinite(area(k)); };
     // Only a boundary holds, so the inner loop runs over the boundaries, smallest first (stable, so
     // of two of one size the first written): the first that holds a box is its smallest.
     std::vector<std::size_t> bounds;

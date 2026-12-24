@@ -21,16 +21,6 @@
 
 namespace dd::editor {
 
-ViewId fresh_view_id(const Model& model)
-{
-    for (int n = 1;; ++n) {
-        std::string id = "view" + std::to_string(n);
-        if (!model.views.contains(id)) {
-            return id;
-        }
-    }
-}
-
 namespace {
 
     /// Why `id` cannot name a new view of `model`, or nothing when it can.
@@ -97,7 +87,7 @@ namespace {
             return fail("\"", id,
                 "\" is not a scenario name: use letters, digits and _, not starting with a digit");
         }
-        if (detail::id_taken(declared, id)) {
+        if (declared.id_taken(id)) {
             return fail("\"", id, "\" is taken: pick another name");
         }
         // The scenario is drawn in a view of its own name, which another view would have taken.

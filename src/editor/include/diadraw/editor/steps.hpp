@@ -47,7 +47,8 @@ struct StepRow {
 };
 
 /// The rows of scenario `id`'s steps, top to bottom; empty when there is no such scenario or it has
-/// no steps. Element names are written as the scenario's steps write them (dsl::step_name).
+/// no steps. Element names are written as the scenario's steps write them
+/// (dsl::Printer::step_name).
 [[nodiscard]] std::vector<StepRow> scenario_steps(const Model& model, std::string_view id);
 
 /// What a steps panel does to its rows.

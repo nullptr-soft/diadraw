@@ -73,7 +73,7 @@ std::optional<Lockfile> parse_lockfile(std::string_view text)
     }
     const Json* version = json->get("lockfileVersion");
     const Json* libraries = json->get("libraries");
-    if (!version || !version->is_number() || version->as_number() != 1 || !truthy(libraries)) {
+    if (!version || !version->is_number() || version->as_number() != 1 || !js_truthy(libraries)) {
         return std::nullopt;
     }
     Lockfile lock;
@@ -113,7 +113,7 @@ Resolution resolve_uses(const std::vector<LibraryUse>& uses,
     std::vector<ResolvedLibrary> resolved;
     std::vector<UnresolvedLibrary> unresolved;
     for (const auto& use : uses) {
-        std::string spec = library_spec(use);
+        std::string spec = use.spec();
         std::shared_ptr<const Json> found;
         if (lock) {
             if (auto it = lock->libraries.find(spec); it != lock->libraries.end()

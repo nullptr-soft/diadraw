@@ -149,6 +149,86 @@ std::string format_number(double d)
     return js_number_string(d);
 }
 
+std::string Json::string_at(std::string_view key) const
+{
+    const std::string* s = string_of(get(key));
+    return s ? *s : std::string();
+}
+
+std::string Json::js_string() const
+{
+    if (is_null()) {
+        return "null";
+    }
+    if (is_bool()) {
+        return as_bool() ? "true" : "false";
+    }
+    if (is_number()) {
+        return js_number_string(as_number());
+    }
+    if (is_string()) {
+        return as_string();
+    }
+    if (is_array()) {
+        std::string out;
+        bool first = true;
+        for (const Json& x : as_array()) {
+            if (!first) {
+                out += ",";
+            }
+            first = false;
+            if (!x.is_null()) {
+                out += x.js_string();
+            }
+        }
+        return out;
+    }
+    return "[object Object]";
+}
+
+double Json::js_number() const
+{
+    if (is_null()) {
+        return 0;
+    }
+    if (is_bool()) {
+        return as_bool() ? 1 : 0;
+    }
+    if (is_number()) {
+        return as_number();
+    }
+    if (is_string()) {
+        return js_to_number(as_string());
+    }
+    if (is_array()) {
+        return js_to_number(js_string());
+    }
+    return std::nan("");
+}
+
+bool Json::js_truthy() const
+{
+    if (is_null()) {
+        return false;
+    }
+    if (is_bool()) {
+        return as_bool();
+    }
+    if (is_number()) {
+        return as_number() != 0 && !std::isnan(as_number());
+    }
+    if (is_string()) {
+        return !as_string().empty();
+    }
+    return true;
+}
+
+std::string js_string(const Json* v) { return v ? v->js_string() : "undefined"; }
+
+double js_number(const Json* v) { return v ? v->js_number() : std::nan(""); }
+
+bool js_truthy(const Json* v) { return v && v->js_truthy(); }
+
 std::string js_number_string(double d)
 {
     if (std::isnan(d)) {

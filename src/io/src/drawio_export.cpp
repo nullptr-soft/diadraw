@@ -326,46 +326,47 @@ namespace {
         std::vector<Line> lines;
         std::unordered_map<std::string_view, std::string_view>
             plain; // line → its end mark, or none
+
+        /// The side a ball's socket faces, and the mark of each line the import would not read as
+        /// its kind from the shape alone: a line with a «keyword» (only a plain line takes the
+        /// shape's kind), and a ball in a socket's line from a side that reads as the other kind
+        /// (drawio_uml::reads_provides). The mark is draw.io's socket or hollow ball at its end.
+        void settle(Point centre);
+        /// The draw.io cell of a ball with lines to it, in `box` round the ball: draw.io's
+        /// `lollipop` with no stick (a ball only provided), `requiredInterface` (a socket alone) or
+        /// `providedRequiredInterface` (a ball in a socket), the last two turned (`direction`) to
+        /// the side settle_ball chose. Its paint (`style`'s other keys) stays; the bounds of a
+        /// socket alone are its half of the box. None when no line provides or requires it.
+        [[nodiscard]] std::optional<std::string> style(std::string_view style, Box& box) const;
     };
 
-    /// The side a ball's socket faces, and the mark of each line the import would not read as its
-    /// kind from the shape alone: a line with a «keyword» (only a plain line takes the shape's
-    /// kind), and a ball in a socket's line from a side that reads as the other kind
-    /// (drawio_uml::reads_provides). The mark is draw.io's socket or hollow ball at its end.
-    void settle_ball(BallLines& ball, Point centre)
+    void BallLines::settle(Point centre)
     {
-        ball.side
-            = static_cast<BallSide>(std::ranges::max_element(ball.votes) - ball.votes.begin());
-        const std::string_view d = kBallDirection[static_cast<std::size_t>(ball.side)];
-        for (const auto& line : ball.lines) {
+        side = static_cast<BallSide>(std::ranges::max_element(votes) - votes.begin());
+        const std::string_view d = kBallDirection[static_cast<std::size_t>(side)];
+        for (const auto& line : lines) {
             bool misread = line.keyword;
-            if (!misread && ball.provided && ball.required) {
+            if (!misread && provided && required) {
                 misread = !line.from
                     || drawio_uml::reads_provides(
                            d, line.from->x - centre.x, line.from->y - centre.y)
                         != line.provides;
             }
-            ball.plain.emplace(
+            plain.emplace(
                 line.id, misread ? (line.provides ? "oval" : "halfCircle") : std::string_view());
         }
     }
 
-    /// The draw.io cell of a ball with lines to it, in `box` round the ball: draw.io's `lollipop`
-    /// with no stick (a ball only provided), `requiredInterface` (a socket alone) or
-    /// `providedRequiredInterface` (a ball in a socket), the last two turned (`direction`) to the
-    /// side settle_ball chose. Its paint (`style`'s other keys) stays; the bounds of a socket alone
-    /// are its half of the box. None when no line provides or requires it.
-    std::optional<std::string> ball_style(const BallLines& lines, std::string_view style, Box& box)
+    std::optional<std::string> BallLines::style(std::string_view style, Box& box) const
     {
-        if (!lines.required && !lines.provided) {
+        if (!required && !provided) {
             return std::nullopt;
         }
-        const BallSide side = lines.side;
         std::string out;
-        if (!lines.required) {
+        if (!required) {
             out = "shape=lollipop;size=" + num(std::min(box.width, box.height)) + ";";
         } else {
-            out = lines.provided ? "shape=providedRequiredInterface;" : "shape=requiredInterface;";
+            out = provided ? "shape=providedRequiredInterface;" : "shape=requiredInterface;";
             if (side != BallSide::East) {
                 out.append("direction=")
                     .append(kBallDirection[static_cast<std::size_t>(side)])
@@ -379,7 +380,7 @@ namespace {
                 out.append(part).push_back(';');
             }
         });
-        if (!lines.provided) {
+        if (!provided) {
             const double cx = box.x + box.width / 2, cy = box.y + box.height / 2;
             if (side == BallSide::East || side == BallSide::West) {
                 box.width /= 2;
@@ -1412,7 +1413,7 @@ std::string export_drawio(
                 }
                 for (auto& [id, lines] : balls) {
                     const Box& b = *page.nodes.find(id);
-                    settle_ball(lines, Point { b.x + b.width / 2, b.y + b.height / 2 });
+                    lines.settle(Point { b.x + b.width / 2, b.y + b.height / 2 });
                 }
             }
         }
@@ -1612,7 +1613,7 @@ std::string export_drawio(
                 = uml_rows ? *uml_members : kAttributesAndMethods;
             auto lines_of_compartment
                 = [&](const std::string& name) -> const std::vector<std::string>& {
-                const std::vector<std::string>* lines = compartment_lines(e, name);
+                const std::vector<std::string>* lines = e.compartment_lines(name);
                 return lines ? *lines : kNoLines;
             };
             const std::vector<std::string>& above = lines_of_compartment(where.attributes);
@@ -1660,7 +1661,7 @@ std::string export_drawio(
             // it (its kind hides only the name it does not have); a kind that draws no name (a UML
             // initial node) exports none either.
             const Element* of
-                = label_prop || !written_without_name(e) ? nullptr : c4_instance_target(model, e);
+                = label_prop || !e.written_without_name() ? nullptr : model.c4_instance_target(e);
             if (of) {
                 label = of->name;
             } else if (!label_prop && !named) {
@@ -1693,7 +1694,7 @@ std::string export_drawio(
             // A ball that lines require is a socket, or a ball in one.
             Box cell_box = box;
             if (const auto ball = balls.find(e.id); ball != balls.end()) {
-                if (auto socket = ball_style(ball->second, style, cell_box)) {
+                if (auto socket = ball->second.style(style, cell_box)) {
                     style = std::move(*socket);
                 }
             }
@@ -2127,7 +2128,7 @@ std::string export_drawio(
         };
         // Lines after the lines they end on, which the model allows in either order.
         const std::vector<const Relationship*> lines
-            = ends_first(model, [](std::string_view) { return true; });
+            = model.ends_first([](std::string_view) { return true; });
         for (const Relationship* rp : lines) {
             const Relationship& r = *rp;
             const EdgeRoute* route = page.edges.find(r.id);
@@ -2192,7 +2193,7 @@ std::string export_drawio(
                 if (auto loop = loop_limits_of.find(end.element); loop != loop_limits_of.end()) {
                     const bool source = std::string_view(as) == "source";
                     const std::string& other = source ? r.target.element : r.source.element;
-                    const bool body = is_inside(model, other, end.element);
+                    const bool body = model.is_inside(other, end.element);
                     return std::string(" ") + as + "=\""
                         + attr(source != body ? loop->second.second : loop->second.first) + "\"";
                 }

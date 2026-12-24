@@ -1,6 +1,7 @@
 #import "DDStylePanel.h"
 
 #import "DDAutomation.h"
+#import "DDPropertiesTable.h"
 #import "DDThemeEditors.h"
 
 #include <string>
@@ -16,6 +17,8 @@ NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_s
 std::string str(NSString* s) { return s.UTF8String ?: ""; }
 
 enum class Control {
+    Line, ///< a text field
+    Area, ///< a DDTextArea: Return starts a new line
     Theme, ///< a combo box of the themes
     Notation, ///< a combo box of the libraries' notations
     Blocks, ///< DDStyleBlocks
@@ -34,6 +37,8 @@ struct Field {
 const std::vector<Field>& fields()
 {
     static const std::vector<Field> all {
+        { @"title", @"Title", @"what the model is called", &Fields::title, Control::Line, false },
+        { @"description", @"Description", nil, &Fields::description, Control::Area, false },
         { @"theme", @"Theme", @"a built-in theme such as dark or ocean, or a new name",
             &Fields::theme, Control::Theme, false },
         { @"view-theme", @"This view's theme", @"the document's", &Fields::view_theme,
@@ -61,8 +66,8 @@ BOOL typing(NSView* view)
 
 @implementation DDStylePanel {
     NSTextField* _themeTitle;
-    /// One control per field, in the order of fields(): an NSComboBox or an editor of
-    /// DDThemeEditors.h.
+    /// One control per field, in the order of fields(): an NSTextField, a DDTextArea, an
+    /// NSComboBox or an editor of DDThemeEditors.h.
     NSMutableArray<NSView*>* _inputs;
     NSMutableArray<NSTextField*>* _labels;
     std::optional<Fields> _shown;
@@ -83,7 +88,7 @@ BOOL typing(NSView* view)
     stack.edgeInsets = NSEdgeInsetsMake(10, 10, 10, 10);
     stack.translatesAutoresizingMaskIntoConstraints = NO;
 
-    NSTextField* title = [NSTextField labelWithString:@"Theme and styles"];
+    NSTextField* title = [NSTextField labelWithString:@"Document"];
     title.font = [NSFont boldSystemFontOfSize:12];
     [stack addArrangedSubview:title];
     [stack setCustomSpacing:8 afterView:title];
@@ -101,6 +106,22 @@ BOOL typing(NSView* view)
         label.textColor = NSColor.secondaryLabelColor;
         NSView* input;
         switch (f.control) {
+        case Control::Line: {
+            NSTextField* line = [NSTextField textFieldWithString:@""];
+            line.placeholderString = f.placeholder;
+            line.font = [NSFont systemFontOfSize:12];
+            line.delegate = self;
+            line.target = self;
+            line.action = @selector(commit:);
+            input = line;
+            break;
+        }
+        case Control::Area: {
+            DDTextArea* area = [[DDTextArea alloc] initWithFrame:NSZeroRect];
+            area.onCommit = ^{ [weakSelf commit:nil]; };
+            input = area;
+            break;
+        }
         case Control::Theme:
         case Control::Notation: {
             NSComboBox* combo = [[NSComboBox alloc] initWithFrame:NSZeroRect];
@@ -130,6 +151,9 @@ BOOL typing(NSView* view)
         if (f.control == Control::Blocks || f.control == Control::Keys) {
             dd::mac::set_group_automation_id(
                 input, dd::host::automation_id::style(f.key.UTF8String), f.label);
+        } else if (f.control == Control::Area) {
+            dd::mac::set_automation_id(
+                ((DDTextArea*)input).textView, dd::host::automation_id::style(f.key.UTF8String));
         } else {
             dd::mac::set_automation_id(input, dd::host::automation_id::style(f.key.UTF8String));
         }
@@ -163,7 +187,7 @@ BOOL typing(NSView* view)
         [notations addObject:ns(c.value)];
     }
     NSMutableArray<NSString*>* selectors = [NSMutableArray array];
-    for (const auto& s : dd::host::selector_choices(choices)) {
+    for (const auto& s : choices.selectors()) {
         [selectors addObject:ns(s)];
     }
     _filling = YES;
@@ -215,8 +239,12 @@ BOOL typing(NSView* view)
         NSString* text = ns((*shown).*(fields()[i].member));
         if ([input conformsToProtocol:@protocol(DDTextEditor)]) {
             [(id<DDTextEditor>)input showText:text keepTyping:keep];
-        } else if (!(keep && typing(input))) {
-            ((NSComboBox*)input).stringValue = text;
+        } else if (keep && typing(input)) {
+            continue;
+        } else if ([input isKindOfClass:DDTextArea.class]) {
+            ((DDTextArea*)input).text = text;
+        } else {
+            ((NSTextField*)input).stringValue = text; // a combo box too
         }
     }
     _filling = NO;
@@ -227,7 +255,10 @@ BOOL typing(NSView* view)
     if ([input conformsToProtocol:@protocol(DDTextEditor)]) {
         return ((id<DDTextEditor>)input).text;
     }
-    return ((NSComboBox*)input).stringValue;
+    if ([input isKindOfClass:DDTextArea.class]) {
+        return ((DDTextArea*)input).text;
+    }
+    return ((NSTextField*)input).stringValue;
 }
 
 - (void)commit:(id)sender
@@ -259,7 +290,8 @@ BOOL typing(NSView* view)
     [self commit:combo];
 }
 
-/// Leaving a field after typing commits it, as Return does; Escape puts it back.
+/// Leaving a field after typing commits it, as Return does (but in the description, where Return
+/// starts a line); Escape puts it back.
 - (void)controlTextDidEndEditing:(NSNotification*)note
 {
     [self commit:note.object];
@@ -293,8 +325,10 @@ BOOL typing(NSView* view)
         }
         if ([input conformsToProtocol:@protocol(DDTextEditor)]) {
             [(id<DDTextEditor>)input showText:value keepTyping:NO];
+        } else if ([input isKindOfClass:DDTextArea.class]) {
+            ((DDTextArea*)input).text = value;
         } else {
-            ((NSComboBox*)input).stringValue = value;
+            ((NSTextField*)input).stringValue = value;
         }
         [self commit:input];
         return YES;

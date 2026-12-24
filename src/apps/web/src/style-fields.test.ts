@@ -228,6 +228,8 @@ describe('document fields', () => {
   it('show the themes, every block and the declared theme', () => {
     const f = documentFields(model, 'checkout');
     expect(f).toEqual({
+      title: '',
+      description: '',
       theme: 'brand',
       viewTheme: '',
       viewNotation: '',
@@ -256,6 +258,35 @@ describe('document fields', () => {
       ],
     });
     expect(documentOperation(model, 'checkout', { ...f, theme: '' })).toEqual({ type: 'setTheme' });
+  });
+
+  it('give the model a title and a description, or clear them', () => {
+    const f = documentFields(model, 'checkout');
+    expect(
+      documentOperation(model, 'checkout', { ...f, title: ' Shop ', description: 'About\n' }),
+    ).toEqual({ type: 'describeModel', title: 'Shop', description: 'About' });
+    const described = { ...model, title: 'Shop', description: 'About' };
+    const g = documentFields(described, 'checkout');
+    expect(g.title).toBe('Shop');
+    expect(g.description).toBe('About');
+    expect(documentOperation(described, 'checkout', { ...g, title: 'Shop ' })).toBeUndefined();
+    expect(documentOperation(described, 'checkout', { ...g, title: '', description: ' ' })).toEqual(
+      {
+        type: 'describeModel',
+      },
+    );
+    // A field not typed in keeps the model's own value, blanks and all.
+    const spaced = { ...model, title: ' Shop ' };
+    const h = documentFields(spaced, 'checkout');
+    expect(documentOperation(spaced, 'checkout', { ...h, theme: 'dark' })).toEqual({
+      type: 'setTheme',
+      theme: 'dark',
+    });
+    expect(documentOperation(spaced, 'checkout', { ...h, description: 'About' })).toEqual({
+      type: 'describeModel',
+      title: ' Shop ',
+      description: 'About',
+    });
   });
 
   it("pick or clear the view's notation", () => {

@@ -93,7 +93,8 @@ export class ColorControl extends LitFieldControl {
         aria-label="${this.getAttribute('aria-label') ?? 'Colour'}: ${title}"
         @click=${() => this.#popup.value?.togglePopover()}
       ></button
-      ><span class="dd-inherited" ?hidden=${!!this.text} aria-hidden="true">Inherited</span
+      ><span class="dd-inherited" ?hidden=${!!this.text} aria-hidden="true"
+        >${inherited ?? 'Inherited'}</span
       ><button
         type="button"
         class="dd-clear"
@@ -401,11 +402,14 @@ export class StyleEditor extends LitFieldControl {
     target: {},
     portKeys: { state: true },
     bodyKeys: { state: true },
+    origins: { attribute: false },
     inherited: { attribute: false },
   };
 
   /** What the style is for, as the attribute says: `relationships`, or elements. */
   declare target: string;
+  declare origins: Record<string, string> | undefined;
+  resetValue: ((key: string) => string | undefined) | undefined;
   /**
    * What is drawn for unset keys, by key: colours (`fill`, `stroke`, `fontColor`) and sizes
    * (`strokeWidth`, `fontSize`). A size is an empty number field's hint, and its arrows step from it.
@@ -460,6 +464,14 @@ export class StyleEditor extends LitFieldControl {
     const rows: unknown[] = [];
     let section = '';
     for (const k of styleKeys(this.#target)) {
+      const marker =
+        k.key === 'startFill' ? 'startArrow' : k.key === 'endFill' ? 'endArrow' : undefined;
+      const shape = marker ? styleValue(this.text, marker) : undefined;
+      const own = styleControlValue(this.text, k);
+      // An existing fill override must remain accessible for reset, even on an open marker.
+      if (marker && !own && (!shape || ['none', 'open', 'openAsync', 'async'].includes(shape))) {
+        continue;
+      }
       const hidden = (k.portOnly && !this.portKeys) || (k.bodyOnly && !this.bodyKeys);
       if (k.section !== section) {
         section = k.section;
@@ -476,9 +488,52 @@ export class StyleEditor extends LitFieldControl {
           ?data-port-only=${k.portOnly}
           ?data-body-only=${k.bodyOnly}
           ?hidden=${hidden}
-          >${k.label}</span
+          >${k.label}${this.#target === 'elements' ? html`<small>${own ? 'Override' : (this.origins?.[k.key] ?? this.origins?.default ?? 'Inherited')}</small>` : nothing}</span
         >`,
       );
+      if (this.#target === 'elements') {
+        rows.push(
+          html`<div
+            class="style-value"
+            ?data-body-only=${k.bodyOnly}
+            ?data-port-only=${k.portOnly}
+            ?hidden=${hidden}
+          >
+            ${this.#control(k)}
+            <button
+              type="button"
+              title=${own ? 'Reset to inherited value' : 'Override ' + k.label}
+              @pointerenter=${(e: Event) => {
+                if (!own) {
+                  return;
+                }
+                const reset = this.resetValue?.(k.key);
+                (e.currentTarget as HTMLButtonElement).title = reset
+                  ? 'Reset to ' + reset
+                  : 'Reset to inherited value';
+              }}
+              @click=${(e: Event) => {
+                if (own) {
+                  this.setKey(k.key, '');
+                } else {
+                  const control = (
+                    e.currentTarget as HTMLElement
+                  ).parentElement?.querySelector<HTMLElement>('input,select,button');
+                  control?.focus();
+                  if (control instanceof HTMLSelectElement && control.showPicker) {
+                    control.showPicker();
+                  } else if (control?.matches('button,input[type=checkbox]')) {
+                    control.click();
+                  }
+                }
+              }}
+            >
+              ${own ? '↶' : '+'}
+            </button>
+          </div>`,
+        );
+        continue;
+      }
       rows.push(
         k.portOnly || k.bodyOnly
           ? html`<span

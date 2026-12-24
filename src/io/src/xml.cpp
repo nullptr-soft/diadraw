@@ -117,6 +117,42 @@ namespace {
 
 } // namespace
 
+std::string_view local_name(std::string_view name)
+{
+    const auto colon = name.find(':');
+    return colon == std::string_view::npos ? name : name.substr(colon + 1);
+}
+
+std::vector<const XmlNode*> XmlNode::local_children(std::string_view local) const
+{
+    std::vector<const XmlNode*> out;
+    for (const auto& c : children) {
+        if (local_name(c->name) == local) {
+            out.push_back(c.get());
+        }
+    }
+    return out;
+}
+
+const XmlNode* XmlNode::local_child(std::string_view local) const
+{
+    for (const auto& c : children) {
+        if (local_name(c->name) == local) {
+            return c.get();
+        }
+    }
+    return nullptr;
+}
+
+std::string XmlNode::text_content() const
+{
+    std::string out = text;
+    for (const auto& c : children) {
+        out += c->text_content();
+    }
+    return out;
+}
+
 std::unique_ptr<XmlNode> parse_xml(std::string_view xml)
 {
     auto root = std::make_unique<XmlNode>();

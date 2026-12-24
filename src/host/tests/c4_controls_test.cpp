@@ -100,7 +100,7 @@ TEST(C4Controls, EveryC4KindButTheInstanceAddsWithoutAProblem)
         ASSERT_TRUE(model.libraries) << id;
         EXPECT_TRUE(doc.session().parsed().diagnostics.empty()) << id << "\n" << text;
         const auto set = library::resolve_uses(*model.libraries, { library::builtin_source() }).set;
-        const auto problems = library::unknown_references(model, set);
+        const auto problems = library::LibraryCheck(model, set).unknown_references();
         if (id != "instance") {
             EXPECT_TRUE(problems.empty()) << id << "\n" << text;
             continue;

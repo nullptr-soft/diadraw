@@ -49,6 +49,50 @@ namespace {
 
 } // namespace
 
+void Lowering::model_head(const Node& block)
+{
+    ModelSource src { span(block), { }, std::nullopt, clauses(block), std::nullopt };
+    if (const Node* keyword = block.first_child()) {
+        src.keyword = span(*keyword);
+    }
+    if (const Node* body = block.child(NodeType::ModelBody)) {
+        src.body = span(*body);
+    }
+    bool gives = false;
+    if (const Node* label = block.child(NodeType::Label)) {
+        if (const Node* value = label->child(NodeType::String)) {
+            if (model().title) {
+                report(Severity::Warning, span(*label),
+                    "The model's title is already set; the last one wins");
+            }
+            model().title = unquote(text(*value));
+            src.label = span(*label);
+            gives = true;
+        }
+    }
+    for (const auto& c : block.children) {
+        const Node* value = c.last_child();
+        // A description still being typed (its value an error) gives nothing.
+        if (c.type != NodeType::Description || !value || value == c.first_child()
+            || value->type == NodeType::Error) {
+            continue;
+        }
+        if (model().description) {
+            report(Severity::Warning, span(c),
+                "The model's description is already set; the last one wins");
+        }
+        model().description = unquote(text(*value));
+        gives = true;
+    }
+    auto& map = result_.source_map;
+    if (gives) {
+        ++map.model_heads;
+    }
+    if (gives || !map.model_head) {
+        map.model_head = std::move(src);
+    }
+}
+
 void Lowering::model_body(
     const Node& body, const std::vector<std::string>& scope, const std::optional<GroupId>& group)
 {
@@ -295,7 +339,7 @@ void Lowering::element(
                 report(Severity::Error, span(*c.first_child()), *problem);
                 break;
             }
-            add_compartment_line(e, word, unquote(text(*value)));
+            e.add_compartment_line(word, unquote(text(*value)));
             break;
         }
         // Every `on` and `in` is checked once the elements are declared; the last valid one counts.
@@ -505,7 +549,7 @@ std::string Lowering::unknown_kind_message(const std::string& kind) const
             // Asked once the model is lowered, so that every name is known (unknown-kind warnings
             // wait for it).
             const LibraryUse use = library::new_library_use(result_.model, libraries[i]);
-            fixes += std::string(i == 0 ? "" : ", or ") + "add use \"" + library_spec(use) + "\""
+            fixes += std::string(i == 0 ? "" : ", or ") + "add use \"" + use.spec() + "\""
                 + (use.alias == default_library_alias(use.name) ? "" : " as " + use.alias)
                 + " and write " + use.alias + ':' + kind;
         }
@@ -760,7 +804,7 @@ void Lowering::check_names_are_not_kinds(const NameSet& in_use)
 {
     // What the word is, for the message; nothing when it is no kind's name (is_kind_name).
     auto kind_of = [&](std::string_view name) -> std::optional<std::string> {
-        if (!is_kind_name(result_.model, name, in_use)) {
+        if (!result_.model.is_kind_name(name, in_use)) {
             return std::nullopt;
         }
         if (name == kTagKeyword) {

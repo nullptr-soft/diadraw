@@ -39,7 +39,8 @@ fragment writes its fields, and the first one is selected for you to type over.
   document uses (`uml:class`, `aws:lambda`), each with what it is drawn as.
 - **After a declaration's kind**: the clauses not written yet (`description`, `tag`, `in`, …).
 - **After an arrow**: the elements a line can reach, by the shortest name that reaches them from
-  where the line is.
+  where the line is. After a `.` that starts a name, the top-level elements, named from the top
+  level (`.db`).
 - **In a view**: the elements and kinds `include` and `exclude` take, the layouts and their
   options, the themes and the notations.
 - **In a style block**: the keys the block styles (`side` only where ports are styled) and, after a

@@ -171,9 +171,9 @@ TEST(FactPicker, APickIsWrittenAsTheShortestNameThatReachesIt)
 
 TEST(FactPicker, AnUpdateMarksOnlyFactsWhoseValuesAreElements)
 {
-    // library::mark_element_facts, through the inspector's update: `party` names several elements,
-    // `initiator` here none. The pools are inside a lane, so a marked value is written by its
-    // shortest name and a word by its full id.
+    // library::LibraryCheck::mark_element_facts, through the inspector's update: `party` names
+    // several elements, `initiator` here none. The pools are inside a lane, so a marked value is
+    // written by its shortest name and a word by its full id.
     const std::string source
         = "use \"bpmn@^1\" as b\n\nmodel {\n  c = b:pool {\n"
           "    buyer = b:pool \"Buyer\"\n    seller = b:pool\n"

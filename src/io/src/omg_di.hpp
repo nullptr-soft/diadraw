@@ -1,7 +1,7 @@
 #pragma once
 
-// What the DMN and CMMN importers share: reading their XML without namespace prefixes, and
-// turning their diagram interchange (OMG's DI: shapes with bounds, edges with waypoints) into
+// What the DMN and CMMN importers share: reading ids and names out of their XML, and turning
+// their diagram interchange (OMG's DI: shapes with bounds, edges with waypoints) into
 // fixed views, as the BPMN importer does with its own. BPMN keeps its own fixed views, as it also
 // routes a line one of whose ends its plane does not draw, where these draw both ends or no route.
 
@@ -11,7 +11,6 @@
 #include <string_view>
 #include <vector>
 
-#include "diadraw/io/bpmn.hpp"
 #include "diadraw/io/builder.hpp"
 #include "diadraw/io/xml.hpp"
 
@@ -19,22 +18,10 @@ namespace dd::io::omg {
 
 using Nodes = std::vector<const XmlNode*>;
 
-/// The local part of a qualified name: `dmn:decision` → `decision`.
-using bpmn::local;
-/// Child elements by local name.
-Nodes kids(const XmlNode& n, std::string_view name);
-const XmlNode* kid(const XmlNode& n, std::string_view name);
-/// The element's text and its descendants', joined.
-std::string text_of(const XmlNode* n);
-/// An attribute, or "" when it is missing.
-std::string attr_or(const XmlNode& n, std::string_view key);
 /// The id an `href="#id"` (or `href="other.dmn#id"`) points to: what follows the `#`.
 std::string href_id(std::string_view href);
 /// A name as a label: trimmed, with runs of white space, line breaks too, made one space.
 std::string label_of(std::string_view name);
-
-/// The first child of `parent` whose local name is `name`: the root element of a document.
-const XmlNode* root_named(const XmlNode& document, std::string_view name);
 
 struct DiShape {
     /// The element it draws.

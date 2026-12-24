@@ -15,12 +15,14 @@ presentation only (principle 1): nothing is added to the model or to what a user
   turns off to, so a line leaving towards the top is drawn on the top side. Where two lines must
   cross (each turns across the other's run), they now cross visibly instead of hiding the crossing
   in a shared run.
-- **Ends stay on their boxes**: an end moves along a side of its box, and only while it stays on
-  it. An end at a port or a table's row, or on a round, diamond or turned shape (whose line ends
-  on the outline), does not move, and the other runs of its bundle are spread beside it; a bundle
-  with two such ends is left as routed. A run moves only as far as the runs before and after it
-  keep their direction, and a line an exclusive arc crosses stays as routed. A label on a moved
-  run moves with it.
+- **Ends stay on their boxes**: an end moves along a side of its box, and only while it stays on it
+  and its run leaves the box across that side. An end at a port moves the same way along the port's
+  outer side, so lines out of one port leave it side by side; a port too small for its bundle (a 14
+  px port holds four lines) leaves the bundle as routed. An end at a table's row, or on a round,
+  diamond or turned shape (whose line ends on the outline), does not move, and the other runs of its
+  bundle are spread beside it; a bundle with two such ends is left as routed. A run moves only as
+  far as the runs before and after it keep their direction, and a line an exclusive arc crosses
+  stays as routed. A label on a moved run moves with it.
 - **Fewest crossings first, then narrowest**: each run takes the lowest slot clear of the runs it
   overlaps and on its side of them. On a long track where each line is better below the one
   before, that steps the lines down across the track; where that is wider than the runs around

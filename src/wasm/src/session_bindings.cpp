@@ -83,7 +83,7 @@ std::optional<std::vector<dd::Compartment>> typed_compartments(const dd::Json& l
             if (!line.is_string()) {
                 return std::nullopt;
             }
-            dd::add_compartment_line(scratch, name->as_string(), line.as_string());
+            scratch.add_compartment_line(name->as_string(), line.as_string());
         }
     }
     return std::move(scratch.compartments);
@@ -408,7 +408,7 @@ public:
     }
 
     /// Several elements dragged together by (`dx`, `dy`) (`ids_json`: `["id", …]`), as one change
-    /// (see `move_operation`): the text update, or `null` when nothing changed. A non-finite offset
+    /// (see `ViewEdit::move`): the text update, or `null` when nothing changed. A non-finite offset
     /// is an error.
     std::string move(const std::string& view_id, const std::string& ids_json, double dx, double dy)
     {
@@ -475,13 +475,13 @@ public:
     [[nodiscard]] std::string connectorLabel(
         const std::string& view_id, const std::string& id) const
     {
-        auto label = dd::editor::connector_label(s_.model(), view_id, id);
+        auto label = dd::editor::ViewEdit(s_.model(), view_id).connector_label(id);
         return label ? dd::Json(*label).dump() : "null";
     }
     /// A label no connector in the view has yet (A, B, … then A1, …).
     [[nodiscard]] std::string freeConnectorLabel(const std::string& view_id) const
     {
-        return dd::editor::free_connector_label(s_.model(), view_id);
+        return dd::editor::ViewEdit(s_.model(), view_id).free_connector_label();
     }
 
     /// Bend points dragged in a fixed view (`[{ x, y }, …]`): the text update, or `null`.
@@ -718,16 +718,14 @@ public:
     // Views (see dd::editor::add_view_operation and friends). Names are trimmed as typed.
 
     /// A free id for a new view: `view1`, `view2`, …
-    std::string freshViewId() const { return dd::editor::fresh_view_id(s_.model()); }
+    std::string freshViewId() const { return s_.model().fresh_view_id(); }
     /// The name a line without one gets when it is given a style, as a route gets one: from its
     /// label, else its ends (`a_b`), not taken yet. Empty for no such line. For a line with no name
     /// only: a named line's own name counts as taken.
     [[nodiscard]] std::string lineName(const std::string& id) const
     {
         const auto* line = s_.model().relationships.find(id);
-        return line
-            ? dd::dsl::routed_line_name(s_.model(), *line, dd::dsl::taken_line_names(s_.model()))
-            : std::string();
+        return line ? dd::dsl::LineNamer(s_.model()).routed(*line) : std::string();
     }
     /// Whether element `id` is a port: its kind is `port`, or built on it here or in a library.
     [[nodiscard]] bool isPort(const std::string& id) const { return s_.is_port(id); }
@@ -994,8 +992,8 @@ public:
 
     /// The element an inspector's edit wrote (`element_json`), with its facts that name elements by
     /// their ids marked as naming them when its facts differ from the element's now
-    /// (dd::library::mark_element_facts), as the native apps' Document::update_fields does, so the
-    /// text writes the shortest name that reaches each.
+    /// (dd::library::LibraryCheck::mark_element_facts), as the native apps' Document::update_fields
+    /// does, so the text writes the shortest name that reaches each.
     [[nodiscard]] std::string markElementFacts(const std::string& element_json) const
     {
         auto json = dd::Json::parse(element_json);
@@ -1007,7 +1005,8 @@ public:
             return error_json(element.error().message);
         }
         if (const dd::Element* existing = s_.model().elements.find(element->id)) {
-            dd::library::mark_element_facts(s_.model(), *existing, *element, libraries());
+            dd::library::LibraryCheck(s_.model(), libraries())
+                .mark_element_facts(*existing, *element);
         }
         return dd::to_json(*element).dump();
     }
@@ -1026,7 +1025,7 @@ public:
     }
 
     /// The facts of element `id`'s kind that name an element, each with the elements its picker
-    /// offers (dd::library::element_fact_choices), unsaid (`""`) first:
+    /// offers (dd::library::LibraryCheck::element_fact_choices), unsaid (`""`) first:
     /// `[{ fact, description, choices: [{ value, label }] }]`.
     [[nodiscard]] std::string elementFactPickers(const std::string& id) const
     {
@@ -1035,7 +1034,8 @@ public:
         if (!e) {
             return out.dump();
         }
-        for (const auto& found : dd::library::element_fact_choices(s_.model(), *e, libraries())) {
+        for (const auto& found :
+            dd::library::LibraryCheck(s_.model(), libraries()).element_fact_choices(*e)) {
             // First, unsaid, as the native apps' pickers list it (dd::host::FactPicker).
             dd::Json choices = dd::Json::array();
             choices.as_array().emplace_back(
@@ -1168,8 +1168,8 @@ public:
         // UTF-16 units never outnumber UTF-8 bytes; clamped, the cast below is defined (Infinity
         // too).
         offset = std::min(offset, static_cast<double>(text.size()));
-        auto target = dd::editor::rename_target(
-            s_.parsed(), dd::byte_offset(text, static_cast<std::size_t>(offset)));
+        auto target = dd::editor::IdRename(s_.parsed())
+                          .target(dd::byte_offset(text, static_cast<std::size_t>(offset)));
         return target && !target->relationship ? target->element : "";
     }
 
@@ -1295,7 +1295,8 @@ private:
         if (!existing || existing->facts == edited.facts) {
             return;
         }
-        auto facts = dd::library::edited_fact_problems(s_.model(), edited, libraries());
+        auto facts
+            = dd::library::LibraryCheck(s_.model(), libraries()).edited_fact_problems(edited);
         if (!facts.empty()) {
             problems.push_back({ "facts", std::move(facts.front().message) });
         }

@@ -12,7 +12,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "diadraw/base/text.hpp"
@@ -24,70 +23,6 @@
 #include "editor_detail.hpp"
 
 namespace dd::editor {
-
-namespace {
-
-    /// Whether a step of `steps` (frames and coregions included) is a message named `name`.
-    bool names_message(const std::vector<SequenceItem>& steps, std::string_view name)
-    {
-        return std::any_of(steps.begin(), steps.end(), [&](const SequenceItem& item) {
-            if (const auto* m = std::get_if<SequenceMessage>(&item)) {
-                return m->name && *m->name == name;
-            }
-            if (const auto* f = std::get_if<SequenceFrame>(&item)) {
-                return std::any_of(f->sections.begin(), f->sections.end(),
-                    [&](const FrameSection& s) { return names_message(s.items, name); });
-            }
-            if (const auto* c = std::get_if<SequenceCoregion>(&item)) {
-                return names_message(c->items, name);
-            }
-            return false;
-        });
-    }
-
-} // namespace
-
-namespace detail {
-
-    bool id_taken(const Model& model, std::string_view id)
-    {
-        const std::string_view name = last_name(id);
-        // The text refuses a kind's name at any level, judged on the last part of the id.
-        if (model.elements.contains(id) || model.scenarios.contains(id)
-            || model.relationships.contains(id) || is_kind_name(model, name)) {
-            return true;
-        }
-        if (std::any_of(model.styles.begin(), model.styles.end(),
-                [&](const StyleRule& r) { return r.kind == id; })) {
-            return true;
-        }
-        return std::any_of(model.scenarios.begin(), model.scenarios.end(),
-            [&](const Scenario& sc) { return names_message(sc.steps, name); });
-    }
-
-} // namespace detail
-
-ElementId fresh_element_id(
-    const Model& model, std::string_view base, const std::optional<ElementId>& parent)
-{
-    std::string local;
-    for (char c : base) {
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-            || c == '_') {
-            local.push_back(c);
-        }
-    }
-    if (local.empty()) {
-        local = "node";
-    }
-    std::string prefix = parent ? *parent + "." : "";
-    for (int n = 1;; ++n) {
-        std::string id = prefix + local + std::to_string(n);
-        if (!detail::id_taken(model, id)) {
-            return id;
-        }
-    }
-}
 
 std::string new_element_name(const ElementId& id, std::string_view kind_label, bool hide_name)
 {
@@ -144,7 +79,7 @@ Created create_operation(const Model& model, const std::string& kind,
 {
     // A library kind (`alias:kind`) names its elements after the kind, not the alias.
     std::string base(kind_name(kind));
-    ElementId id = fresh_element_id(model, base, parent);
+    ElementId id = model.fresh_element_id(base, parent);
     Element e = make_element(id, kind, name.value_or("New " + base), parent);
     if (!shape) {
         return { id, op::AddElement { std::move(e) } };
@@ -231,12 +166,12 @@ std::optional<Error> relationship_name_problem(
 {
     // A line that a line ends on, or that an element is on, is written there by its name.
     if (!name && name_of(existing)) {
-        if (auto by = named_by(model, existing.id)) {
+        if (auto by = model.named_by(existing.id)) {
             return Error { "\"" + *by + "\" names this line, so it keeps a name" };
         }
     }
     // A route or a connector finds a line by its ends only when no other line joins them.
-    if (!name && name_of(existing) && dsl::lines_between(model, existing) > 1) {
+    if (!name && name_of(existing) && dsl::LineNamer(model).lines_between(existing) > 1) {
         for (const auto& view : model.views) {
             for (const auto& hint : view.hints) {
                 if (const RelationshipId* line = hint_line(hint); line && *line == existing.id) {
@@ -265,7 +200,7 @@ std::optional<Error> relationship_name_problem(
     if (*name == kTagKeyword) {
         return Error { "\"tag\" starts a tag in a selector: name the line otherwise" };
     }
-    if (is_kind_name(model, *name)) {
+    if (model.is_kind_name(*name)) {
         return Error { "\"" + *name + "\" is a kind's name: name the line otherwise" };
     }
     return std::nullopt;
@@ -297,8 +232,8 @@ Result<std::optional<Operation>> update_relationship_operation(const Model& mode
         }
         // Ids as reading the text back gives them: names stay, derived ids count the lines between
         // the same ends declared before them.
-        rename = dsl::rederive_relationship_ids(
-            model, { { relationship.id, name.value_or(std::string()) } });
+        rename = dsl::LineNamer(model).rederive_ids(
+            { { relationship.id, name.value_or(std::string()) } });
         for (const auto& r : rename.renames) {
             if (r.from == relationship.id) {
                 id = r.to;
@@ -406,7 +341,7 @@ std::vector<FieldProblem> element_problems(std::string_view source, const dsl::P
     if (styled != edited.compartments.end()) {
         out.push_back({ "compartments",
             "\"" + styled->name + "\" is a style key: an element's look goes in its Style field" });
-    } else if (auto why = compartments_problem(edited)) {
+    } else if (auto why = edited.compartments_problem()) {
         out.push_back({ "compartments", std::move(*why) });
     } else if (const Element* was = parsed.model.elements.find(edited.id);
         was && (was->compartments != edited.compartments || was->kind != edited.kind)) {
@@ -459,10 +394,10 @@ std::vector<FieldProblem> relationship_problems(
     return out;
 }
 
-Result<std::optional<Operation>> reconnect_operation(
-    const dsl::ParseResult& parsed, const RelationshipId& id, End end, const Endpoint& to)
+Result<std::optional<Operation>> IdRename::reconnect(
+    const RelationshipId& id, End end, const Endpoint& to) const
 {
-    const Model& model = parsed.model;
+    const Model& model = parsed_.model;
     const Relationship* existing = model.relationships.find(id);
     if (!existing) {
         return Error { "Relationship \"" + id + "\" not found" };
@@ -475,8 +410,8 @@ Result<std::optional<Operation>> reconnect_operation(
     // Derive every unnamed id again in declaration order, as reading the text back will: the moved
     // line takes its new endpoints' id, and parallel lines on either pair may renumber.
     auto named = [&](const RelationshipId& rid) {
-        auto source = parsed.source_map.relationships.find(rid);
-        return source == parsed.source_map.relationships.end() || source->second.id.has_value();
+        auto source = parsed_.source_map.relationships.find(rid);
+        return source == parsed_.source_map.relationships.end() || source->second.id.has_value();
     };
     std::set<std::string, std::less<>> taken;
     for (const auto& r : model.relationships) {
@@ -484,12 +419,12 @@ Result<std::optional<Operation>> reconnect_operation(
             continue;
         }
         const Endpoint& source = r.id == id ? op.source : r.source;
-        const Endpoint& target = r.id == id ? op.target : r.target;
+        const Endpoint& target_end = r.id == id ? op.target : r.target;
         int index = 1;
-        while (taken.count(dsl::relationship_id(source, target, index))) {
+        while (taken.count(dsl::relationship_id(source, target_end, index))) {
             ++index;
         }
-        std::string derived = dsl::relationship_id(source, target, index);
+        std::string derived = dsl::relationship_id(source, target_end, index);
         taken.insert(derived);
         if (derived != r.id) {
             op.renames[r.id] = derived;
@@ -575,7 +510,7 @@ std::optional<Operation> delete_operation(
             continue;
         }
         removed_roots.push_back(root);
-        for (auto& id : removed_with(model, root)) {
+        for (auto& id : model.removed_with(root)) {
             doomed.insert(std::move(id));
         }
     }
@@ -602,7 +537,7 @@ std::optional<Operation> delete_operation(
         }
         return std::any_of(selection.relationships.begin(), selection.relationships.end(),
             [&](const RelationshipId& other) {
-                return other != r.id && ends_on(model, r.id, other);
+                return other != r.id && model.ends_on(r.id, other);
             });
     };
     for (const auto& rid : selection.relationships) {

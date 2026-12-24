@@ -53,20 +53,22 @@ struct FieldChoices {
     /// `er:relates`, each a crow's foot), for a library's kind and a declared kind standing for
     /// one. Other kinds offer none.
     std::vector<std::pair<std::string, std::vector<Choice>>> end_multiplicities;
-};
 
-/// What an end of a line of `kind` offers as its multiplicity (FieldChoices::end_multiplicities);
-/// empty for a kind that offers none.
-[[nodiscard]] const std::vector<Choice>& multiplicity_choices(
-    const FieldChoices& choices, std::string_view kind);
+    /// What an end of a line of `kind` offers as its multiplicity (end_multiplicities); empty
+    /// for a kind that offers none.
+    [[nodiscard]] const std::vector<Choice>& multiplicities_for(std::string_view kind) const;
+    /// Adds what a model uses: its tags, classifiers and kinds no entry has yet.
+    void add_model(const Model& model);
+    /// The selectors a block picker offers: `*`, `relationship`, every kind, and `tag "…"` and
+    /// `relationship tag "…"` for every tag the document uses.
+    [[nodiscard]] std::vector<std::string> selectors() const;
+};
 
 // The built-in kinds and the base shapes are dd::builtin_kinds() and dd::base_shapes()
 // (diadraw/render/svg.hpp), the lists the parser and the renderer use.
 /// The built-in kinds and shapes, and the libraries' (no tags or classifiers).
 FieldChoices library_choices(const library::LibrarySet& libraries);
-/// Adds what a model uses: its tags, classifiers and kinds no entry has yet.
-void add_model_choices(FieldChoices& choices, const Model& model);
-/// The choices for a document's inspector: both of the above.
+/// The choices for a document's inspector: library_choices, then FieldChoices::add_model.
 FieldChoices field_choices(const Model& model, const library::LibrarySet& libraries);
 
 /// A Tags field (`external, legacy`) as a list, trimmed, without empty entries.
@@ -136,11 +138,12 @@ struct BlockRow {
     /// adding a block in steps writes no empty one (`style relationship {}`).
     bool fresh = false;
     bool operator==(const BlockRow&) const = default;
+
+    /// Whether block_text writes this: it has a selector and, when fresh, a key.
+    [[nodiscard]] bool written() const;
 };
 std::vector<BlockRow> block_rows(std::string_view text);
-/// Whether block_text writes `row`: it has a selector and, when fresh, a key.
-[[nodiscard]] bool block_written(const BlockRow& row);
-/// The other way, one `selector: style` per line; rows that block_written rejects are skipped.
+/// The other way, one `selector: style` per line; rows that BlockRow::written rejects are skipped.
 [[nodiscard]] std::string block_text(const std::vector<BlockRow>& rows);
 /// block_text for a block list writing its rows: the rows it writes are no longer fresh, so
 /// emptying the keys of a block once written leaves the block, as for one read from the text.
@@ -152,9 +155,6 @@ std::vector<BlockRow> block_rows(std::string_view text);
     const std::vector<BlockRow>& shown, std::string_view text, bool keep_typing);
 /// Whether a style block's selector picks relationships (`relationship`, `relationship tag "…"`).
 StyleTarget selector_target(std::string_view selector);
-/// The selectors a block picker offers: `*`, `relationship`, every kind, and `tag "…"` and
-/// `relationship tag "…"` for every tag the document uses.
-std::vector<std::string> selector_choices(const FieldChoices& choices);
 
 /// Whether a theme-wide key (`background`, `fontFamily`, …) holds a colour.
 bool is_color_key(std::string_view key);
@@ -192,6 +192,15 @@ struct StyleKey {
     /// Shown only for an element drawn with a body apart from its header or tab (`bodyFill`): a
     /// frame, a swimlane, a UML container that holds others.
     bool body_only = false;
+
+    /// Whether the control for this edits the style key `style_key`, so Other leaves it out.
+    [[nodiscard]] bool covers(std::string_view style_key) const;
+    /// What a control for this sets the key to: nothing when `value` is the key's fallback (or, for
+    /// a choice, its first value), so returning a control to its default removes the key.
+    [[nodiscard]] std::optional<std::string> setting(std::string_view value) const;
+    /// The line a pop-up entry previews (draw it with LinePreview): one with that end, or in
+    /// that line style; nothing for keys whose entries have no preview.
+    [[nodiscard]] std::optional<Style> sample(std::string_view value) const;
 };
 
 /// The key of the Line style pop-up, which stands for two style keys: `dashed` and
@@ -219,22 +228,13 @@ std::string with_style_value(
 /// What the control for `key` shows for `style`: the key's value, or for the Line style pop-up the
 /// value its `dashed` and `dashPattern` add up to; nothing when the key is absent (solid).
 std::optional<std::string> style_control_value(std::string_view style, const StyleKey& key);
-/// Whether the control for `key` edits the style key `style_key`, so Other leaves it out.
-bool style_key_covers(const StyleKey& key, std::string_view style_key);
-/// What a control for `key` sets the key to: nothing when `value` is the key's fallback (or, for
-/// a choice, its first value), so returning a control to its default removes the key.
-std::optional<std::string> style_setting(const StyleKey& key, std::string_view value);
-/// `style` with `key` set as its control sets it to `value` (see style_setting). The Line style
+/// `style` with `key` set as its control sets it to `value` (see StyleKey::setting). The Line style
 /// pop-up sets `dashed` and `dashPattern` together: solid removes both, a pattern sets both.
 std::string with_style_setting(std::string_view style, const StyleKey& key, std::string_view value);
 
-/// The line a pop-up entry previews (draw it with LinePreview): one with that end, or in
-/// that line style; nothing for keys whose entries have no preview.
-std::optional<Style> style_sample(const StyleKey& key, std::string_view value);
-
-/// A pop-up entry's preview (see style_sample), drawn in the shell's colours. It is rendered when
-/// first asked for and again only when the colours or the size change, not on every redraw. Not
-/// safe to use from two threads at once.
+/// A pop-up entry's preview (see StyleKey::sample), drawn in the shell's colours. It is rendered
+/// when first asked for and again only when the colours or the size change, not on every redraw.
+/// Not safe to use from two threads at once.
 class LinePreview {
 public:
     explicit LinePreview(Style sample)

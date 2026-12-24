@@ -25,7 +25,16 @@ id that is a name as `name = …`; ids that are not names (from JSON, say) canno
 come back derived.
 
 A dotted reference resolves from the innermost scope outwards: inside `shop { … }`, `web` means
-`shop.web`, and `shop.web` works anywhere. View selectors and hints resolve against the view's
+`shop.web`, and `shop.web` works anywhere that no nearer element takes that path. A reference
+that starts with a `.` is an element's whole id read from the top level, wherever it is written:
+inside `shop { … }`, where `db` means `shop.db`, `.db` is the top-level `db`, and `.shop.db` is
+`shop.db` from anywhere. The `.` touches the name, and no name comes right before it (`g.db` is
+one name, `g .db` two, as in `in g .db`), and a statement starts with one only at the start of a line or right after a body's `{`: `web -> g .db` is an error that shows `g.db`. It works wherever an element is named: a line's ends,
+`on`, `in`, a fact's element, a scenario's steps and a view's selectors, hints, routes and
+decorations. `print`, imports and canvas edits write it only where no shorter name reaches the
+element: a canvas edit that would otherwise make a reference read another element (a reconnect,
+a rename, a move into a container, a new element that takes the name) writes that reference this
+way, in place, instead of printing the file. View selectors and hints resolve against the view's
 scope the same way, so `view checkout of shop { pin db below web }` and
 `view checkout of shop { route web -> db … }` are valid. A port is a child, so `api.http`
 names the port `http` of `api` as it names any child.
@@ -44,7 +53,9 @@ after =, such as container, found "}"`), with skipped input quoted once and whol
 from other languages get a hint: a colon before a label, `#` comments, `fill #fff` and `fill:` in
 style blocks, commas in lists, `person a "A"` for `a = person "A"`, `tech` or `technology` for `classifier`, a
 hyphen in a name, `<-` and `--` arrows, `a -> b -> c`, `a -> b` outside `model`, a view title,
-`layout layered right`, `end`-terminated frames, and a look written in an element's body
+`layout layered right`, `end`-terminated frames, a clause other than the title and `description`
+in the head of `model` (`model "Shop" tag "x" {`), a second string there
+(`model "Shop" "About" {`, which shows the `description` to write), and a look written in an element's body
 (`a = process { fill "#f00" }`), which points to a style rule.
 
 A `shape` or `style "…"` on a declaration that is not a draw.io import is an error that names the
@@ -75,7 +86,8 @@ Warnings, for lines that would otherwise do nothing or something else than they 
   [A clause written twice](semantics.md#a-clause-written-twice)): `description`, `shape`, `style`, `on`, `in`
   or a `prop` key on one declaration, a fact of one value, a key in one block, `layout`, `theme`,
   `notation` or `autonumber` in one view, a view's `pin … at`, `size`, `rotate` or `layout of`
-  for one element, and its `route` for one line;
+  for one element, its `route` for one line, and the model's title or `description` given again,
+  in the same `model` head or in another `model` block;
 - a `layout of` that moves nothing: in a view whose layout is not `layered`, for the view's own
   scope (with the `layout` line to write instead), for an element the view does not draw or
   draws nothing inside, and with a `spacing`, which is the view's;
@@ -107,7 +119,8 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
 1. **Lossless parse.** The tree keeps comments and whitespace.
 2. **Semantic edits become text patches.** A canvas add/rename/reconnect changes the smallest span
    of text at the right place. Reconnecting rewrites only the moved endpoint, written as the
-   shortest reference that resolves to the new element from where the relationship is declared,
+   shortest reference that resolves to the new element from where the relationship is declared
+   (from the top level, `.db`, when no other does),
    plus every `route` of the line, written by its new ends (a named relationship keeps its id and
    its `route name`; derived ids are derived again, so parallel relationships may renumber; see
    [the user guide](../guide/relationships.md#reconnecting-a-line)). Editing an element's
@@ -134,10 +147,11 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
    at the end of its line and the comment lines (or block comment) right above it, and writes it
    last in the new container's body (or the model block); every reference that names it or
    something inside it, or that is written inside it, or that its name would now hide, is written
-   again as the shortest reference that resolves from where it stands, and references that still
-   resolve stay as written. When the text cannot be changed in place this way (a reference
-   written there could not name what it names, or a view names a scenario inside it), the move is
-   refused, as a rename is, rather than printing the whole file (see
+   again as the shortest reference that resolves from where it stands (from the top level when no
+   other does), and references that still resolve stay as written. A rename and a new element
+   write the references their name would hide the same way. When the text cannot be changed in
+   place this way (a view names a scenario inside it), the move is refused rather than printing
+   the whole file (see
    [the guide](../guide/moving.md#moving-a-box-into-a-container)).
 3. **Geometric edits become hints, not coordinates.** A drag writes `pin`, `align` or `order`.
    A drag along a box's own layer writes `order` with the boxes it passed and the one it now lies

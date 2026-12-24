@@ -59,8 +59,8 @@ namespace {
             }
             // A line between a box and itself, or one inside it, says nothing at this level, as a
             // written one.
-            if (*source == *target || is_inside(model_, *target, *source)
-                || is_inside(model_, *source, *target)) {
+            if (*source == *target || model_.is_inside(*target, *source)
+                || model_.is_inside(*source, *target)) {
                 return;
             }
             Relationship line;

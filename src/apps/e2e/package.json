@@ -1,6 +1,6 @@
 {
   "name": "@diadraw/e2e",
-  "version": "0.0.23",
+  "version": "0.0.24",
   "description": "End-to-end tests: runs the shared shell-tests scenarios against every DiaDraw app as a person would use it.",
   "type": "module",
   "private": true,

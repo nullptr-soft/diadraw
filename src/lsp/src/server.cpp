@@ -266,7 +266,8 @@ void Server::publish(const std::string& uri, Document& doc)
             }
         }
     }
-    for (const auto& u : library::unknown_references(result.model, doc.libraries->set)) {
+    for (const auto& u :
+        library::LibraryCheck(result.model, doc.libraries->set).unknown_references()) {
         if (dsl::reported_by_parse(result, u)) {
             continue; // a built-in library's kind, said above
         }
@@ -280,8 +281,8 @@ void Server::publish(const std::string& uri, Document& doc)
     // checks the built-in libraries' itself, and those it was given).
     const auto fact_problems = doc.options
         ? std::vector<library::FactProblem> { }
-        : library::fact_problems(result.model, doc.libraries->set);
-    const NameSet in_use = fact_problems.empty() ? NameSet { } : kinds_in_use(result.model);
+        : library::LibraryCheck(result.model, doc.libraries->set).fact_problems();
+    const NameSet in_use = fact_problems.empty() ? NameSet { } : result.model.kinds_in_use();
     for (const auto& problem : fact_problems) {
         if (auto at = dsl::fact_clause_span(
                 result, problem.owner, problem.relationship, problem.fact, problem.value)) {
@@ -472,8 +473,8 @@ void Server::handle(const Json& msg)
         auto [uri, doc] = doc_of(params);
         std::optional<editor::RenameTarget> target;
         if (doc) {
-            target
-                = editor::rename_target(doc->parsed, offset_at(doc->text, params->get("position")));
+            target = editor::IdRename(doc->parsed)
+                         .target(offset_at(doc->text, params->get("position")));
         }
         if (!target) {
             respond_error(*id, -32803, "Only an element's or a named line's name can be renamed");
@@ -488,8 +489,8 @@ void Server::handle(const Json& msg)
         auto [uri, doc] = doc_of(params);
         std::optional<editor::RenameTarget> target;
         if (doc) {
-            target
-                = editor::rename_target(doc->parsed, offset_at(doc->text, params->get("position")));
+            target = editor::IdRename(doc->parsed)
+                         .target(offset_at(doc->text, params->get("position")));
         }
         if (!target) {
             respond_error(*id, -32803, "Only an element's or a named line's name can be renamed");

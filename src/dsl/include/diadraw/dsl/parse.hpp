@@ -76,6 +76,18 @@ struct ClauseSource {
     std::string compartment { };
 };
 
+/// The head of a `model` block: `model "Shop" description "…"` before its body.
+struct ModelSource {
+    Span decl;
+    /// The `model` keyword; a new title goes after it.
+    Span keyword;
+    std::optional<Span> label;
+    /// The `description` clauses, in source order (complete ones only).
+    std::vector<ClauseSource> clauses;
+    /// The `{ … }` body.
+    std::optional<Span> body;
+};
+
 struct ElementSource {
     Span decl;
     Span name;
@@ -230,7 +242,16 @@ struct ReferenceSource {
     std::uint32_t count = 0;
     /// What it names.
     Endpoint target;
+    /// Where its `.` is when it is anchored at the top level (`.shop.db`): its parts are then the
+    /// target's whole path.
+    std::optional<std::uint32_t> anchor;
 
+    /// Where the whole reference is written, its leading `.` included, given its parts
+    /// (SourceMap::parts), which must not be empty.
+    [[nodiscard]] Span whole(std::span<const Span> parts) const
+    {
+        return { anchor.value_or(parts.front().from), parts.back().to };
+    }
     /// How many parts the target's whole path has: the element's dotted parts.
     [[nodiscard]] std::size_t path_length() const
     {
@@ -247,6 +268,11 @@ struct ReferenceSource {
 struct SourceMap {
     /// Body of the first `model { … }` block.
     std::optional<Span> model;
+    /// The `model` block whose head gives the title or the description (the last that gives one),
+    /// else the first `model` block: where a new title and description are written.
+    std::optional<ModelSource> model_head;
+    /// How many `model` blocks give a title or a description.
+    std::size_t model_heads = 0;
     std::map<ElementId, ElementSource, std::less<>> elements;
     std::map<RelationshipId, RelationshipSource, std::less<>> relationships;
     std::map<GroupId, GroupSource, std::less<>> groups;
@@ -331,8 +357,8 @@ std::optional<Span> fact_clause_span(const ParseResult& parsed, std::string_view
 std::optional<Span> reference_span(const ParseResult& parsed, const library::UnknownReference& u);
 /// Whether `parsed` reports `u` already: lowering checks the element kinds of the built-in
 /// libraries (an element's kind, a `kind` declaration's base) and says what
-/// library::unknown_references says of them, where reference_span places it. A host that reports
-/// unknown references of a parsed text leaves these out, so none is said twice.
+/// library::LibraryCheck::unknown_references says of them, where reference_span places it. A host
+/// that reports unknown references of a parsed text leaves these out, so none is said twice.
 [[nodiscard]] bool reported_by_parse(const ParseResult& parsed, const library::UnknownReference& u);
 
 /// A library::FactProblem as a diagnostic at its clause `at` says it: a fact its kind does not

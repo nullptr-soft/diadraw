@@ -20,7 +20,7 @@ namespace {
 
 void c4_problems(const Model& model, const LibrarySet& set, std::vector<UnknownReference>& out)
 {
-    if (!uses_c4(model)) {
+    if (!model.uses_c4()) {
         return;
     }
     const KindBaseResolver bases = set.kind_bases();
@@ -30,7 +30,7 @@ void c4_problems(const Model& model, const LibrarySet& set, std::vector<UnknownR
         out.push_back(std::move(u));
     };
     for (const auto& e : model.elements) {
-        if (!is_c4_instance(model, e.kind)) {
+        if (!model.is_c4_instance(e.kind)) {
             continue;
         }
         const Fact* of = find_fact(e.facts, "of");
@@ -62,7 +62,7 @@ bool c4_deployable(const Model& model, const KindBaseResolver& bases, const Elem
 
 bool c4_offers_deployed_only(const Model& model, const Element& owner, std::string_view fact)
 {
-    return fact == "of" && is_c4_instance(model, owner.kind);
+    return fact == "of" && model.is_c4_instance(owner.kind);
 }
 
 } // namespace dd::library

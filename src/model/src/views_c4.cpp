@@ -11,41 +11,37 @@
 
 namespace dd {
 
-bool uses_c4(const Model& model)
+bool Model::uses_c4() const
 {
-    return model.libraries && std::ranges::any_of(*model.libraries, [](const LibraryUse& u) {
-        return u.name == "c4";
-    });
+    return libraries
+        && std::ranges::any_of(*libraries, [](const LibraryUse& u) { return u.name == "c4"; });
 }
 
-bool is_c4_instance(const Model& model, std::string_view kind)
+bool Model::is_c4_instance(std::string_view kind) const
 {
-    return library_named(model.libraries, kind_root(model.kinds, kind)) == kC4Instance;
+    return library_named(libraries, kind_root(kinds, kind)) == kC4Instance;
 }
 
-const Element* c4_instance_target(const Model& model, const Element& instance)
+const Element* Model::c4_instance_target(const Element& instance) const
 {
-    if (!is_c4_instance(model, instance.kind)) {
+    if (!is_c4_instance(instance.kind)) {
         return nullptr;
     }
     const Fact* of = find_fact(instance.facts, "of");
     if (!of || of->values.empty()) {
         return nullptr;
     }
-    const Element* target = model.elements.find(of->values.back());
+    const Element* target = elements.find(of->values.back());
     // An instance of an instance (itself included) is drawn as it is.
-    return target && !is_c4_instance(model, target->kind) ? target : nullptr;
+    return target && !is_c4_instance(target->kind) ? target : nullptr;
 }
 
-bool written_without_name(const Element& element)
-{
-    return element.name.empty() || element.name == last_name(element.id);
-}
+bool Element::written_without_name() const { return name.empty() || name == last_name(id); }
 
 bool draw_as_its_instance(
     const Model& model, const RuleIndex* rules, InstanceTargets& targets, Element& element)
 {
-    const Element* target = c4_instance_target(model, element);
+    const Element* target = model.c4_instance_target(element);
     if (!target) {
         return false;
     }
@@ -77,12 +73,12 @@ bool draw_as_its_instance(
     look->declared = declared_kind_style(model.kinds, written.declared_kinds);
     // Its compartments are its own kind's words, in that kind's order.
     if (!written.declared_kinds.empty() && element.compartments.size() > 1) {
-        order_compartments(
-            element, declared_compartments(model.kinds, written.declared_kinds.front()));
+        element.order_compartments(
+            declared_compartments(model.kinds, written.declared_kinds.front()));
     }
     element.kind = drawn.kind;
     element.declared_kinds = drawn.declared_kinds;
-    if (written_without_name(element)) {
+    if (element.written_without_name()) {
         element.name = target->name;
     }
     if (element.classifiers.empty()) {

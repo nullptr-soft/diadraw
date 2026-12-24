@@ -169,12 +169,6 @@ std::vector<Point> simplify(const std::vector<Point>& points)
 
 namespace {
 
-    /// Whether `p` lies strictly inside `b`, off its outline.
-    bool strictly_inside(const Box& b, Point p)
-    {
-        return p.x > b.x && p.x < b.x + b.width && p.y > b.y && p.y < b.y + b.height;
-    }
-
     /// A box the search keeps `clearance` clear of, in place of the common margin.
     struct EndBlock {
         Box box;
@@ -348,12 +342,12 @@ namespace {
                         // The other end boxes a stub in as much as any shape does, when the line
                         // keeps clear of it (at the cost of searching the narrower margins too).
                         if (keep_ends
-                            && (strictly_inside(source_margin, p)
-                                || strictly_inside(target_margin, p))) {
+                            && (source_margin.contains_strictly(p)
+                                || target_margin.contains_strictly(p))) {
                             return true;
                         }
                         for (const auto& o : obstacles) {
-                            if (strictly_inside(o.inflated(kRouteMargin - 1), p)) {
+                            if (o.inflated(kRouteMargin - 1).contains_strictly(p)) {
                                 return true;
                             }
                         }
@@ -388,7 +382,7 @@ namespace {
                         std::size_t n = 0;
                         auto keep_clear = [&](const Box& end, Point other_stub) {
                             for (double c : { margin, margin / 2, margin / 4, 0.0 }) {
-                                if (!strictly_inside(block_of(end, c), other_stub)) {
+                                if (!block_of(end, c).contains_strictly(other_stub)) {
                                     ends[n++] = { end, c };
                                     return;
                                 }

@@ -331,19 +331,20 @@ TEST(LanguageFeatures, RenameTargetsAreElementNamesAndPorts)
     const std::string text
         = "model {\n  a = process {\n    out = port\n  }\n  b = process\n  a.out -> b\n}\n";
     auto parsed = dsl::parse(text);
+    const editor::IdRename ids(parsed);
     auto at
         = [&](std::string_view needle, std::size_t skip = 0) { return text.find(needle) + skip; };
-    auto decl = editor::rename_target(parsed, at("a = "));
+    auto decl = ids.target(at("a = "));
     ASSERT_TRUE(decl.has_value());
     EXPECT_EQ(decl->element, "a");
-    auto ref = editor::rename_target(parsed, at("a.out", 1)); // the end of `a` touches it
+    auto ref = ids.target(at("a.out", 1)); // the end of `a` touches it
     ASSERT_TRUE(ref.has_value());
     EXPECT_EQ(ref->element, "a");
-    auto port = editor::rename_target(parsed, at("a.out", 3)); // a port is a child like any other
+    auto port = ids.target(at("a.out", 3)); // a port is a child like any other
     ASSERT_TRUE(port.has_value());
     EXPECT_EQ(port->element, "a.out");
-    EXPECT_FALSE(editor::rename_target(parsed, at("process")).has_value());
-    auto target = editor::rename_target(parsed, at("-> b", 3));
+    EXPECT_FALSE(ids.target(at("process")).has_value());
+    auto target = ids.target(at("-> b", 3));
     ASSERT_TRUE(target.has_value());
     EXPECT_EQ(target->element, "b");
 }
@@ -354,12 +355,13 @@ TEST(LanguageFeatures, AScenarioInAViewsPathIsNotARenameTarget)
     const std::string text
         = "model {\n  shop = system {\n    buy = scenario\n  }\n}\nview b of shop.buy {\n}\n";
     auto parsed = dsl::parse(text);
+    const editor::IdRename ids(parsed);
     auto at
         = [&](std::string_view needle, std::size_t skip = 0) { return text.find(needle) + skip; };
-    auto shop = editor::rename_target(parsed, at("of shop", 3));
+    auto shop = ids.target(at("of shop", 3));
     ASSERT_TRUE(shop.has_value());
     EXPECT_EQ(shop->element, "shop");
-    EXPECT_FALSE(editor::rename_target(parsed, at("shop.buy {", 6)).has_value());
+    EXPECT_FALSE(ids.target(at("shop.buy {", 6)).has_value());
 }
 
 TEST(LanguageFeatures, KnowScenarios)

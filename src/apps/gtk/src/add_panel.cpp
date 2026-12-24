@@ -44,8 +44,8 @@ AddPanel::AddPanel()
     std::string heading;
     for (std::size_t i = 0; i < choices.size(); ++i) {
         const auto& choice = choices[i];
-        if (sections_.empty() || dd::host::add_choice_heading(choice) != heading) {
-            heading = dd::host::add_choice_heading(choice);
+        if (sections_.empty() || choice.heading() != heading) {
+            heading = choice.heading();
             auto* label = Gtk::make_managed<Gtk::Label>(heading);
             label->set_xalign(0);
             label->set_margin_top(sections_.empty() ? 0 : 8);
@@ -124,7 +124,7 @@ void AddPanel::filter()
     for (auto& section : sections_) {
         bool shown = false;
         for (auto& entry : section.entries) {
-            bool match = dd::host::add_choice_matches(choices[entry.choice], query);
+            bool match = choices[entry.choice].matches(query);
             entry.child->set_visible(match);
             shown = shown || match;
         }

@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <set>
+#include <type_traits>
 
 #include "diadraw/base/text.hpp"
 
@@ -513,10 +514,45 @@ namespace {
         std::vector<std::pair<std::size_t, const Vertex*>> above, below; // (line index, box)
     };
 
-    /// The specialization `circle` draws (is_er_page says what one is), given the indices of its
-    /// lines.
-    std::optional<Specialization> specialization(const Tree& tree, const Vertex& circle,
-        const std::vector<Line>& lines, const std::vector<std::size_t>& at)
+    /// One page's vertices and lines, read as an ER diagram: whether it is one, and what it says.
+    /// Holds the two by reference, and the tree of the vertices, built once.
+    struct PageReader {
+        const std::vector<Vertex>& vertices;
+        const std::vector<Line>& lines;
+        const Tree tree;
+
+        PageReader(const std::vector<Vertex>& vertices_in, const std::vector<Line>& lines_in)
+            : vertices(vertices_in)
+            , lines(lines_in)
+            , tree(vertices_in)
+        {
+        }
+        /// A temporary vector, const or not, would dangle.
+        template <class V, class L>
+            requires(!std::is_lvalue_reference_v<V> || !std::is_lvalue_reference_v<L>)
+        PageReader(V&&, L&&) = delete;
+
+        /// Whether the page is an ER diagram (see drawio_er::is_er_page).
+        [[nodiscard]] bool is_er_page(bool flowchart_symbols) const;
+        /// What the page says, read as an ER diagram (see drawio_er::read_page).
+        [[nodiscard]] Reading read() const;
+        /// The specialization `circle` draws (is_er_page says what one is), given the indices of
+        /// its lines.
+        [[nodiscard]] std::optional<Specialization> specialization(
+            const Vertex& circle, const std::vector<std::size_t>& at) const;
+        /// The anchor of a box that may be Barker's supertype: an unlabelled box holding one
+        /// labelled `mxgraph.er.anchor` (the supertype's name) with nothing inside it; or null.
+        [[nodiscard]] const Vertex* anchor_of(const Vertex& box) const;
+        /// Barker's supertypes with their subtypes inside them, as draw.io's ER palette draws them,
+        /// by the box's id, with their anchors: a box with an anchor (anchor_of) and at least one
+        /// subtype besides it, each a labelled box with nothing inside it or such a supertype in
+        /// turn. Worked out inside out, without recursion.
+        [[nodiscard]] std::map<std::string_view, const Vertex*, std::less<>>
+        barker_supertypes() const;
+    };
+
+    std::optional<Specialization> PageReader::specialization(
+        const Vertex& circle, const std::vector<std::size_t>& at) const
     {
         const auto mark = circle_mark(circle);
         if (!mark || !tree.kids(circle.id).empty()) {
@@ -571,9 +607,7 @@ namespace {
         return out;
     }
 
-    /// The anchor of a box that may be Barker's supertype: an unlabelled box holding one labelled
-    /// `mxgraph.er.anchor` (the supertype's name) with nothing inside it; or null.
-    const Vertex* anchor_of(const Tree& tree, const Vertex& box)
+    const Vertex* PageReader::anchor_of(const Vertex& box) const
     {
         if (!is_box(box) || !box.label.empty()) {
             return nullptr;
@@ -590,12 +624,7 @@ namespace {
         return anchor;
     }
 
-    /// Barker's supertypes with their subtypes inside them, as draw.io's ER palette draws them, by
-    /// the box's id, with their anchors: a box with an anchor (anchor_of) and at least one subtype
-    /// besides it, each a labelled box with nothing inside it or such a supertype in turn. Worked
-    /// out inside out, without recursion.
-    std::map<std::string_view, const Vertex*, std::less<>> barker_supertypes(
-        const Tree& tree, const std::vector<Vertex>& vertices)
+    std::map<std::string_view, const Vertex*, std::less<>> PageReader::barker_supertypes() const
     {
         std::map<std::string_view, const Vertex*, std::less<>> out;
         std::map<std::string_view, bool, std::less<>> known;
@@ -608,7 +637,7 @@ namespace {
             if (tree.by_id.at(root.id) != &root || known.count(root.id)) {
                 continue;
             }
-            const Vertex* root_anchor = anchor_of(tree, root);
+            const Vertex* root_anchor = anchor_of(root);
             if (!root_anchor) {
                 continue;
             }
@@ -625,7 +654,7 @@ namespace {
                     open.insert(v->id);
                     for (const Vertex* k : tree.kids(v->id)) {
                         if (k != anchor && !known.count(k->id) && !open.count(k->id)) {
-                            if (const Vertex* a = anchor_of(tree, *k)) {
+                            if (const Vertex* a = anchor_of(*k)) {
                                 stack.push_back({ k, a });
                             }
                         }
@@ -656,8 +685,7 @@ namespace {
         return out;
     }
 
-    bool is_er_page(const Tree& tree, const std::vector<Vertex>& vertices,
-        const std::vector<Line>& lines, bool flowchart_symbols)
+    bool PageReader::is_er_page(bool flowchart_symbols) const
     {
         auto certain = [&](const Vertex& v) {
             return is_er_vertex(*v.names, *v.style)
@@ -725,8 +753,7 @@ namespace {
                 }
             }
             for (const auto& [id, circle] : circles) {
-                if (!circle.second.empty()
-                    && specialization(tree, *circle.first, lines, circle.second)) {
+                if (!circle.second.empty() && specialization(*circle.first, circle.second)) {
                     return true;
                 }
             }
@@ -776,9 +803,6 @@ namespace {
         return false;
     }
 
-    Reading read_page(
-        const Tree& tree, const std::vector<Vertex>& vertices, const std::vector<Line>& lines);
-
 } // namespace
 
 bool is_subset_mark(std::string_view label)
@@ -806,22 +830,22 @@ bool may_be_er(const std::vector<std::string>& names, const Values& style, std::
 bool is_er_page(
     const std::vector<Vertex>& vertices, const std::vector<Line>& lines, bool flowchart_symbols)
 {
-    return is_er_page(Tree(vertices), vertices, lines, flowchart_symbols);
+    return PageReader(vertices, lines).is_er_page(flowchart_symbols);
 }
 
 Reading read_page(const std::vector<Vertex>& vertices, const std::vector<Line>& lines)
 {
-    return read_page(Tree(vertices), vertices, lines);
+    return PageReader(vertices, lines).read();
 }
 
 std::optional<Reading> read_er_page(
     const std::vector<Vertex>& vertices, const std::vector<Line>& lines)
 {
-    const Tree tree(vertices);
-    if (!is_er_page(tree, vertices, lines, false)) {
+    const PageReader reader(vertices, lines);
+    if (!reader.is_er_page(false)) {
         return std::nullopt;
     }
-    return read_page(tree, vertices, lines);
+    return reader.read();
 }
 
 std::string_view Reading::end_of(std::string_view id) const
@@ -839,8 +863,7 @@ std::string_view Reading::end_of(std::string_view id) const
 
 namespace {
 
-    Reading read_page(
-        const Tree& tree, const std::vector<Vertex>& vertices, const std::vector<Line>& lines)
+    Reading PageReader::read() const
     {
         const auto& by_id = tree.by_id;
         // Each vertex's lines, by index.
@@ -1024,7 +1047,7 @@ namespace {
         // its supertype in the model with a subtype line to it.
         std::vector<std::pair<std::string_view, const Vertex*>>
             barker; // the supertypes read, with their anchors
-        for (const auto& [box, anchor] : barker_supertypes(tree, vertices)) {
+        for (const auto& [box, anchor] : barker_supertypes()) {
             if (!taken(box)) {
                 barker.emplace_back(box, anchor);
             }
@@ -1085,7 +1108,7 @@ namespace {
             if (here == lines_at.end()) {
                 continue;
             }
-            auto spec = specialization(tree, v, lines, here->second);
+            auto spec = specialization(v, here->second);
             auto entity = [&](const std::pair<std::size_t, const Vertex*>& end) {
                 auto it = r.shapes.find(end.second->id);
                 return it != r.shapes.end() && it->second.kind == "entity"

@@ -119,16 +119,16 @@ std::string ends_name(const Endpoint& source, const Endpoint& target)
     return out;
 }
 
-std::string unique_line_name(const Model& model, std::string_view text, const NameSet* kinds_in_use,
-    const NameSet& taken, std::string_view fallback)
+std::string LineNamer::unique(std::string_view text, const NameSet* kinds_in_use,
+    const NameSet& taken, std::string_view fallback) const
 {
     const std::string base
         = to_identifier(text, fallback.empty() ? std::string_view("line") : fallback);
     std::string name = base;
     auto kind = [&](const std::string& n) {
-        return kinds_in_use ? is_kind_name(model, n, *kinds_in_use) : is_kind_name(model, n);
+        return kinds_in_use ? model_.is_kind_name(n, *kinds_in_use) : model_.is_kind_name(n);
     };
-    for (int n = 2; model.relationships.contains(name) || model.elements.contains(name)
+    for (int n = 2; model_.relationships.contains(name) || model_.elements.contains(name)
         || taken.contains(name) || kind(name);
         ++n) {
         name = base + std::to_string(n);
@@ -136,22 +136,25 @@ std::string unique_line_name(const Model& model, std::string_view text, const Na
     return name;
 }
 
-NameSet taken_line_names(const Model& model)
+NameSet& LineNamer::reserved()
 {
-    NameSet taken;
-    for (const auto& e : model.elements) {
-        taken.emplace(last_name(e.id));
-    }
-    for (const auto& rule : model.styles) {
-        if (rule.kind) {
-            taken.insert(*rule.kind);
+    if (!reserved_) {
+        NameSet& taken = reserved_.emplace();
+        for (const auto& e : model_.elements) {
+            taken.emplace(last_name(e.id));
+        }
+        for (const auto& rule : model_.styles) {
+            if (rule.kind) {
+                taken.insert(*rule.kind);
+            }
         }
     }
-    return taken;
+    return *reserved_;
 }
 
-std::string routed_line_name(const Model& model, const Relationship& line, const NameSet& taken)
+std::string LineNamer::routed(const Relationship& line)
 {
+    NameSet& taken = reserved();
     const std::string ends = to_identifier(ends_name(line.source, line.target), "line");
     // At most four words of the label: the name is written again in every route that uses it.
     std::string label;
@@ -163,21 +166,21 @@ std::string routed_line_name(const Model& model, const Relationship& line, const
         }
         label = whole.substr(0, at);
     }
-    std::string name = unique_line_name(model, label.empty() ? ends : label, nullptr, taken, ends);
+    std::string name = unique(label.empty() ? ends : label, nullptr, taken, ends);
     // Nor a word of a statement or a value (`use`, `true`), which a reader would take for one.
     for (int n = 2; is_statement_word(name); ++n) {
-        name = unique_line_name(
-            model, (label.empty() ? ends : label) + std::to_string(n), nullptr, taken, ends);
+        name = unique((label.empty() ? ends : label) + std::to_string(n), nullptr, taken, ends);
     }
+    taken.insert(name);
     return name;
 }
 
-op::RenameRelationships rederive_relationship_ids(
-    const Model& model, const std::map<std::string, std::string, std::less<>>& names)
+op::RenameRelationships LineNamer::rederive_ids(
+    const std::map<std::string, std::string, std::less<>>& names) const
 {
     op::RenameRelationships out;
     std::set<std::string, std::less<>> assigned;
-    for (const auto& r : model.relationships) {
+    for (const auto& r : model_.relationships) {
         std::string now;
         auto it = names.find(r.id);
         if (it != names.end() && !it->second.empty()) {
@@ -197,6 +200,64 @@ op::RenameRelationships rederive_relationship_ids(
         }
     }
     return out;
+}
+
+std::size_t LineNamer::lines_between(const Relationship& line) const
+{
+    std::size_t n = 0;
+    for (const auto& r : model_.relationships) {
+        if ((r.source == line.source && r.target == line.target)
+            || (r.bidirectional && r.source == line.target && r.target == line.source)) {
+            ++n;
+        }
+    }
+    return n;
+}
+
+op::RenameRelationships LineNamer::name_routed_lines() const
+{
+    // The unnamed lines a view's hint names, first: most models have none, and need no count.
+    std::set<std::string, std::less<>> hinted;
+    for (const auto& view : model_.views) {
+        for (const auto& hint : view.hints) {
+            if (const RelationshipId* line = hint_line(hint); line && !is_identifier(*line)) {
+                hinted.insert(*line);
+            }
+        }
+    }
+    if (hinted.empty()) {
+        return { };
+    }
+    // How many lines a route by its ends finds, by its ends, as RouteNumbers counts them.
+    std::unordered_map<std::string, int> count;
+    for (const auto& r : model_.relationships) {
+        ++count[route_ends_key(r.source, r.target)];
+        if (r.bidirectional && !(r.source == r.target)) {
+            ++count[route_ends_key(r.target, r.source)];
+        }
+    }
+    std::set<std::string, std::less<>> need_names;
+    for (const auto& id : hinted) {
+        if (const Relationship* r = model_.relationships.find(id);
+            r && count[route_ends_key(r->source, r->target)] > 1) {
+            need_names.insert(id);
+        }
+    }
+    if (need_names.empty()) {
+        return { };
+    }
+
+    LineNamer fresh(model_); // the names print gives, whatever this namer gave before
+    std::map<std::string, std::string, std::less<>> names;
+    for (const auto& r : model_.relationships) {
+        if (!need_names.contains(r.id)) {
+            continue;
+        }
+        // From the label, else the ends, and not a name given here already; an accented label
+        // folds its accents (`Prüfen` is `Prufen`).
+        names.emplace(r.id, fresh.routed(r));
+    }
+    return rederive_ids(names);
 }
 
 } // namespace dd::dsl

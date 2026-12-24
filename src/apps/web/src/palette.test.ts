@@ -73,23 +73,26 @@ const settle = (el: ShapePalette) =>
 afterEach(() => document.body.replaceChildren());
 
 describe('<dd-palette>', () => {
-  it('lists Common shapes and each library, in the menu order, in a closed pop-up', async () => {
+  it('lists Common shapes and each library, in the menu order, in a closed dialog', async () => {
     const { el } = await palette();
     const tabs = [...el.querySelectorAll<HTMLElement>('.palette-libraries [data-gallery]')];
     expect(tabs.map((b) => b.textContent!.trim())).toEqual(['Common shapes', 'Flowchart', 'UML']);
-    expect(el.querySelector<HTMLElement>('.palette-popup')!.hidden).toBe(true);
+    expect(el.querySelector('dialog')!.open).toBe(false);
     // Common shapes shows first.
     expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
-    expect(gallery(el).querySelector('h2')!.textContent).toBe('Common shapes');
+    expect(gallery(el).querySelector('h2')!.textContent).toContain('Common shapes');
   });
 
   it("shows a library's items by category when its tab is chosen", async () => {
     const { el } = await palette();
+    el.querySelector<HTMLButtonElement>('.add-shape')!.click();
+    expect(el.querySelector('dialog')!.open).toBe(true);
     const flowchart = el.querySelector<HTMLElement>('[data-gallery="flowchart"]')!;
     flowchart.click();
     await settle(el);
     expect(flowchart.getAttribute('aria-selected')).toBe('true');
-    expect(gallery(el).querySelector('h2')!.textContent).toBe('Basic shapes');
+    expect(gallery(el).querySelector('h2')!.textContent).toBe('Basic shapes 2');
+    expect(gallery(el).querySelector('h2 span')!.textContent).toBe('2');
     const labels = [...gallery(el).querySelectorAll('.palette-item span')].map(
       (s) => s.textContent,
     );
@@ -100,9 +103,13 @@ describe('<dd-palette>', () => {
 
   it('fires dd-insert for a library item and dd-add for a Basic kind', async () => {
     const { el, events } = await palette();
+    el.open();
     el.querySelector<HTMLElement>('[data-gallery="uml"]')!.click();
     await settle(el);
+    expect(gallery(el).querySelector('svg.palette-icon path')).not.toBeNull();
     gallery(el).querySelector<HTMLElement>('[data-ref="kind:uml:class"]')!.click();
+    expect(el.querySelector('dialog')!.open).toBe(false);
+    el.open();
     el.querySelector<HTMLElement>('[data-gallery=":basic"]')!.click();
     await settle(el);
     gallery(el).querySelector<HTMLElement>('[data-add="process"]')!.click();
@@ -114,21 +121,26 @@ describe('<dd-palette>', () => {
 
   it('searches every library at once, Common shapes first, and Enter adds the first match', async () => {
     const { el, events } = await palette();
+    el.open();
     const search = el.querySelector<HTMLInputElement>('#add-search')!;
     search.value = 'CLASS';
     search.dispatchEvent(new Event('input'));
     await settle(el);
-    expect([...gallery(el).querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['UML']);
+    expect([...gallery(el).querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['UML 1']);
     search.value = 'process';
     search.dispatchEvent(new Event('input'));
     await settle(el);
-    expect(gallery(el).querySelector('h2')!.textContent).toBe('Common shapes');
+    expect(gallery(el).querySelector('h2')!.textContent).toContain('Common shapes');
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     expect(events).toEqual([['add', { kind: 'process' }]]);
+    expect(el.querySelector('dialog')!.open).toBe(false);
+    el.open();
     search.value = 'nothing like it';
     search.dispatchEvent(new Event('input'));
     await settle(el);
     expect(gallery(el).querySelector('.palette-empty')).not.toBeNull();
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(el.querySelector('dialog')!.open).toBe(false);
   });
 });
 

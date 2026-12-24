@@ -205,17 +205,24 @@ AdornmentMove adornment_move(
     return { true, Operation { op::UpdateElement { std::move(changed) } } };
 }
 
-Result<std::optional<Operation>> move_decoration_operation(
-    const Model& model, std::string_view view_id, std::size_t index, Point at)
+ViewEdit::ViewEdit(const Model& model, std::string_view view_id)
+    : model_(model)
+    , view_id_(view_id)
+    , view_(model.views.find(view_id))
 {
-    const View* view = model.views.find(view_id);
-    if (!view) {
-        return fail("View \"", view_id, "\" not found");
+}
+
+Error ViewEdit::missing() const { return fail("View \"", view_id_, "\" not found"); }
+
+Result<std::optional<Operation>> ViewEdit::move_decoration(std::size_t index, Point at) const
+{
+    if (!view_) {
+        return missing();
     }
-    if (index >= view->decorations.size()) {
+    if (index >= view_->decorations.size()) {
         return fail("The view has no decoration ", std::to_string(index));
     }
-    const Decoration& d = view->decorations[index];
+    const Decoration& d = view_->decorations[index];
     if (!std::isfinite(at.x) || !std::isfinite(at.y)) {
         return fail("A decoration cannot move to a point that is not finite");
     }
@@ -229,7 +236,8 @@ Result<std::optional<Operation>> move_decoration_operation(
     if (moved == d) {
         return std::optional<Operation> { };
     }
-    return std::optional<Operation> { op::ReplaceDecoration { view->id, index, std::move(moved) } };
+    return std::optional<Operation> { op::ReplaceDecoration {
+        view_->id, index, std::move(moved) } };
 }
 
 namespace {
@@ -300,7 +308,7 @@ namespace {
         return false;
     }
 
-    /// place_operation for an `order` along a layer: `placing` are the view's hints that place
+    /// ViewEdit::place for an `order` along a layer: `placing` are the view's hints that place
     /// `id`.
     Operation row_order_operation(const View& view, std::string_view view_id, const ElementId& id,
         OrderHint order, const std::vector<std::size_t>& placing)
@@ -375,22 +383,20 @@ namespace {
 
 } // namespace
 
-Result<Operation> place_operation(
-    const Model& model, std::string_view view_id, const ElementId& id, LayoutHint hint)
+Result<Operation> ViewEdit::place(const ElementId& id, LayoutHint hint) const
 {
-    const View* view = model.views.find(view_id);
-    if (!view) {
-        return fail("View \"", view_id, "\" not found");
+    if (!view_) {
+        return missing();
     }
     std::vector<std::size_t> placing;
-    for (std::size_t i = 0; i < view->hints.size(); ++i) {
-        if (hint_places(view->hints[i], id)) {
+    for (std::size_t i = 0; i < view_->hints.size(); ++i) {
+        if (hint_places(view_->hints[i], id)) {
             placing.push_back(i);
         }
     }
     if (auto* at = std::get_if<PinAtHint>(&hint); at && !at->width) {
         for (std::size_t i : placing) {
-            if (const auto* was = std::get_if<PinAtHint>(&view->hints[i]);
+            if (const auto* was = std::get_if<PinAtHint>(&view_->hints[i]);
                 was && was->width && was->height) {
                 at->width = was->width;
                 at->height = was->height;
@@ -398,73 +404,67 @@ Result<Operation> place_operation(
         }
     }
     if (auto* order = std::get_if<OrderHint>(&hint)) {
-        return row_order_operation(*view, view_id, id, std::move(*order), placing);
+        return row_order_operation(*view_, view_id_, id, std::move(*order), placing);
     }
     op::Batch batch;
     // A hint of the same sort (a `pin … at` moved or resized) is rewritten where it stands; the
     // others are removed, last first so the indices hold, and a new sort of hint is appended.
-    bool in_place = !placing.empty() && view->hints[placing.back()].index() == hint.index();
+    bool in_place = !placing.empty() && view_->hints[placing.back()].index() == hint.index();
     if (in_place) {
-        batch.operations.emplace_back(
-            op::ReplaceHint { std::string(view_id), placing.back(), hint });
+        batch.operations.emplace_back(op::ReplaceHint { view_id_, placing.back(), hint });
     }
     for (std::size_t i = placing.size() - (in_place ? 1 : 0); i-- > 0;) {
-        batch.operations.emplace_back(op::RemoveHint { std::string(view_id), placing[i] });
+        batch.operations.emplace_back(op::RemoveHint { view_id_, placing[i] });
     }
     if (!in_place) {
-        batch.operations.emplace_back(
-            op::AddHint { std::string(view_id), std::move(hint), std::nullopt });
+        batch.operations.emplace_back(op::AddHint { view_id_, std::move(hint), std::nullopt });
     }
     return Operation { std::move(batch) };
 }
 
-Result<Operation> order_operation(const Model& model, std::string_view view_id, LayoutHint order)
+Result<Operation> ViewEdit::order(LayoutHint hint) const
 {
-    const View* view = model.views.find(view_id);
-    if (!view) {
-        return fail("View \"", view_id, "\" not found");
+    if (!view_) {
+        return missing();
     }
     // The view's first `order` becomes the new one where it stands; any others go, last first.
     std::vector<std::size_t> orders;
-    for (std::size_t i = 0; i < view->hints.size(); ++i) {
-        if (std::holds_alternative<OrderHint>(view->hints[i])) {
+    for (std::size_t i = 0; i < view_->hints.size(); ++i) {
+        if (std::holds_alternative<OrderHint>(view_->hints[i])) {
             orders.push_back(i);
         }
     }
     op::Batch batch;
     if (orders.empty()) {
-        batch.operations.emplace_back(
-            op::AddHint { std::string(view_id), std::move(order), std::nullopt });
+        batch.operations.emplace_back(op::AddHint { view_id_, std::move(hint), std::nullopt });
         return Operation { std::move(batch) };
     }
-    batch.operations.emplace_back(
-        op::ReplaceHint { std::string(view_id), orders.front(), std::move(order) });
+    batch.operations.emplace_back(op::ReplaceHint { view_id_, orders.front(), std::move(hint) });
     for (std::size_t i = orders.size(); i-- > 1;) {
-        batch.operations.emplace_back(op::RemoveHint { std::string(view_id), orders[i] });
+        batch.operations.emplace_back(op::RemoveHint { view_id_, orders[i] });
     }
     return Operation { std::move(batch) };
 }
 
-Result<std::optional<Operation>> route_operation(const Model& model, std::string_view view_id,
-    const RelationshipId& relationship, const std::vector<Point>& points)
+Result<std::optional<Operation>> ViewEdit::route(
+    const RelationshipId& relationship, const std::vector<Point>& points) const
 {
-    const View* view = model.views.find(view_id);
-    if (!view) {
-        return fail("View \"", view_id, "\" not found");
+    if (!view_) {
+        return missing();
     }
-    if (!model.relationships.contains(relationship)) {
+    if (!model_.relationships.contains(relationship)) {
         return fail("Relationship \"", relationship, "\" not found");
     }
     std::vector<std::size_t> routes;
-    for (std::size_t i = 0; i < view->hints.size(); ++i) {
-        if (const auto* r = std::get_if<RouteHint>(&view->hints[i]);
+    for (std::size_t i = 0; i < view_->hints.size(); ++i) {
+        if (const auto* r = std::get_if<RouteHint>(&view_->hints[i]);
             r && r->relationship == relationship) {
             routes.push_back(i);
         }
     }
     // The last route wins in a fixed layout, so it is the one whose `from` and `to` stay.
     const RouteHint* was
-        = routes.empty() ? nullptr : &std::get<RouteHint>(view->hints[routes.back()]);
+        = routes.empty() ? nullptr : &std::get<RouteHint>(view_->hints[routes.back()]);
     RouteHint route { relationship, { }, was ? was->exit : std::nullopt,
         was ? was->entry : std::nullopt };
     for (const auto& p : points) {
@@ -481,15 +481,14 @@ Result<std::optional<Operation>> route_operation(const Model& model, std::string
     if (!empty) {
         if (was) {
             batch.operations.emplace_back(
-                op::ReplaceHint { std::string(view_id), routes.back(), std::move(route) });
+                op::ReplaceHint { view_id_, routes.back(), std::move(route) });
         } else {
-            batch.operations.emplace_back(
-                op::AddHint { std::string(view_id), std::move(route), std::nullopt });
+            batch.operations.emplace_back(op::AddHint { view_id_, std::move(route), std::nullopt });
         }
     }
     for (std::size_t i = routes.size(); i-- > 0;) {
         if (empty || i + 1 < routes.size()) {
-            batch.operations.emplace_back(op::RemoveHint { std::string(view_id), routes[i] });
+            batch.operations.emplace_back(op::RemoveHint { view_id_, routes[i] });
         }
     }
     if (batch.operations.size() == 1) {
@@ -498,12 +497,11 @@ Result<std::optional<Operation>> route_operation(const Model& model, std::string
     return std::optional<Operation> { Operation { std::move(batch) } };
 }
 
-Result<std::optional<Operation>> move_operation(const Model& model, std::string_view view_id,
-    const Geometry& geometry, const std::vector<ElementId>& ids, Point offset)
+Result<std::optional<Operation>> ViewEdit::move(
+    const Geometry& geometry, const std::vector<ElementId>& ids, Point offset) const
 {
-    const View* view = model.views.find(view_id);
-    if (!view) {
-        return fail("View \"", view_id, "\" not found");
+    if (!view_) {
+        return missing();
     }
     // A NaN or infinite offset would be printed into the text as `null`.
     if (!std::isfinite(offset.x) || !std::isfinite(offset.y)) {
@@ -512,7 +510,7 @@ Result<std::optional<Operation>> move_operation(const Model& model, std::string_
     if (offset.x == 0 && offset.y == 0) {
         return std::optional<Operation> { };
     }
-    const auto& hints = view->hints;
+    const auto& hints = view_->hints;
     // What places each element, found in one pass (an `align` places all of its elements).
     std::map<std::string_view, std::vector<std::size_t>, std::less<>> placing;
     for (std::size_t i = 0; i < hints.size(); ++i) {
@@ -526,29 +524,29 @@ Result<std::optional<Operation>> move_operation(const Model& model, std::string_
             }
         }
     }
-    // The same hints `place_operation` would leave, planned against the view as it stands: every
+    // The same hints `ViewEdit::place` would leave, planned against the view as it stands: every
     // rewrite first (a rewrite keeps every index), then the removals last first, then the new
     // hints. A run of rewrites patches the text in one pass.
     std::vector<Operation> replaced, added;
     std::set<std::size_t, std::greater<>> removed;
     std::set<std::string_view, std::less<>> moving;
     for (const auto& id : ids) {
-        if (geometry.nodes.contains(id) && model.elements.contains(id)) {
+        if (geometry.nodes.contains(id) && model_.elements.contains(id)) {
             moving.insert(id);
         }
     }
     // The drawn children of each container (only a fixed view wraps unpinned containers round
     // them).
-    bool fixed = view->layout.algorithm == "fixed";
+    bool fixed = view_->layout.algorithm == "fixed";
     std::map<std::string_view, std::vector<std::string_view>, std::less<>> children;
     // Adornments ride on their parents and do not count: they neither make nor size a container.
     // Nor do ports, which sit on their owner's edge and follow it.
     if (fixed) {
-        const KindBaseResolver library = library::builtin_kind_bases(model.libraries);
-        for (const auto& e : model.elements) {
+        const KindBaseResolver library = library::builtin_kind_bases(model_.libraries);
+        for (const auto& e : model_.elements) {
             if (e.parent && !anchor_of(e) && geometry.nodes.contains(e.id)
                 && geometry.nodes.contains(*e.parent)
-                && !is_port_kind(model.kinds, e.kind, library)) {
+                && !is_port_kind(model_.kinds, e.kind, library)) {
                 children[*e.parent].push_back(e.id);
             }
         }
@@ -563,10 +561,10 @@ Result<std::optional<Operation>> move_operation(const Model& model, std::string_
             // An adornment rides on its parent: moved with it, it needs nothing; moved alone, it
             // keeps its parent and its spot on it, offset to where it was dropped.
             AdornmentMove adorned
-                = adornment_move(model, geometry, id, { box->x + offset.x, box->y + offset.y });
+                = adornment_move(model_, geometry, id, { box->x + offset.x, box->y + offset.y });
             if (adorned.adornment) {
                 // An adornment exists and has a drawn parent.
-                const Element* e = model.elements.find(id);
+                const Element* e = model_.elements.find(id);
                 if (!moving.count(*e->parent) && adorned.change) {
                     added.push_back(std::move(*adorned.change));
                 }
@@ -604,18 +602,17 @@ Result<std::optional<Operation>> move_operation(const Model& model, std::string_
             // A move that rounds to nothing (a fraction of a unit at a high zoom) leaves its pin
             // alone.
             if (!(own.size() == 1 && std::get<PinAtHint>(hints[own.back()]) == pin)) {
-                replaced.emplace_back(
-                    op::ReplaceHint { std::string(view_id), own.back(), std::move(pin) });
+                replaced.emplace_back(op::ReplaceHint { view_id_, own.back(), std::move(pin) });
             }
             own.pop_back();
         } else {
-            added.emplace_back(op::AddHint { std::string(view_id), std::move(pin), std::nullopt });
+            added.emplace_back(op::AddHint { view_id_, std::move(pin), std::nullopt });
         }
         removed.insert(own.begin(), own.end());
     }
     if (fixed) {
         // A line whose two ends both move keeps its shape: its bend points move with them. Its last
-        // route is the one a fixed layout draws; earlier ones go, as `route_operation` leaves them.
+        // route is the one a fixed layout draws; earlier ones go, as `ViewEdit::route` leaves them.
         std::map<std::string_view, std::vector<std::size_t>, std::less<>> routes;
         for (std::size_t i = 0; i < hints.size(); ++i) {
             if (const auto* route = std::get_if<RouteHint>(&hints[i])) {
@@ -624,7 +621,7 @@ Result<std::optional<Operation>> move_operation(const Model& model, std::string_
         }
         for (const auto& [id, at] : routes) {
             const auto& last = std::get<RouteHint>(hints[at.back()]);
-            const Relationship* r = model.relationships.find(id);
+            const Relationship* r = model_.relationships.find(id);
             if (last.points.empty() || !r || !moving.count(r->source.element)
                 || !moving.count(r->target.element)) {
                 continue;
@@ -635,15 +632,14 @@ Result<std::optional<Operation>> move_operation(const Model& model, std::string_
                 shifted.points.push_back({ js_round(p.x + offset.x), js_round(p.y + offset.y) });
             }
             if (!(at.size() == 1 && shifted == last)) {
-                replaced.emplace_back(
-                    op::ReplaceHint { std::string(view_id), at.back(), std::move(shifted) });
+                replaced.emplace_back(op::ReplaceHint { view_id_, at.back(), std::move(shifted) });
             }
             removed.insert(at.begin(), at.end() - 1);
         }
     }
     std::vector<Operation> steps = std::move(replaced);
     for (std::size_t i : removed) {
-        steps.emplace_back(op::RemoveHint { std::string(view_id), i });
+        steps.emplace_back(op::RemoveHint { view_id_, i });
     }
     for (auto& step : added) {
         steps.push_back(std::move(step));
@@ -657,87 +653,75 @@ Result<std::optional<Operation>> move_operation(const Model& model, std::string_
     return std::optional<Operation> { Operation { op::Batch { std::move(steps) } } };
 }
 
-namespace {
-
-    /// Rewrites the last hint of `T`'s sort about `id` where it stands (or appends one), and
-    /// removes the earlier ones; with nullopt removes them all. Nothing when that is how the view
-    /// reads already.
-    template <class T>
-    Result<std::optional<Operation>> subject_operation(
-        const Model& model, std::string_view view_id, const ElementId& id, std::optional<T> hint)
-    {
-        const View* view = model.views.find(view_id);
-        if (!view) {
-            return fail("View \"", view_id, "\" not found");
-        }
-        if (!model.elements.contains(id)) {
-            return fail("Element \"", id, "\" not found");
-        }
-        std::vector<std::size_t> found;
-        for (std::size_t i = 0; i < view->hints.size(); ++i) {
-            if (const auto* h = std::get_if<T>(&view->hints[i]); h && h->element == id) {
-                found.push_back(i);
-            }
-        }
-        if (!hint && found.empty()) {
-            return std::optional<Operation> { };
-        }
-        if (hint && found.size() == 1 && std::get<T>(view->hints[found[0]]) == *hint) {
-            return std::optional<Operation> { };
-        }
-        op::Batch batch;
-        if (hint) {
-            if (!found.empty()) {
-                batch.operations.emplace_back(
-                    op::ReplaceHint { std::string(view_id), found.back(), *hint });
-            } else {
-                batch.operations.emplace_back(
-                    op::AddHint { std::string(view_id), *hint, std::nullopt });
-            }
-        }
-        // Last first, so the indices hold.
-        for (std::size_t i = found.size(); i-- > 0;) {
-            if (!hint || i + 1 < found.size()) {
-                batch.operations.emplace_back(op::RemoveHint { std::string(view_id), found[i] });
-            }
-        }
-        if (batch.operations.size() == 1) {
-            return std::optional<Operation> { std::move(batch.operations.front()) };
-        }
-        return std::optional<Operation> { Operation { std::move(batch) } };
-    }
-
-} // namespace
-
-Result<std::optional<Operation>> size_operation(
-    const Model& model, std::string_view view_id, const ElementId& id, std::optional<Size> size)
+template <class T>
+Result<std::optional<Operation>> ViewEdit::subject(const ElementId& id, std::optional<T> hint) const
 {
-    std::optional<SizeHint> hint;
-    if (size) {
-        hint = SizeHint { id, std::max(1.0, js_round(size->width)),
-            std::max(1.0, js_round(size->height)) };
+    if (!view_) {
+        return missing();
     }
-    return subject_operation(model, view_id, id, hint);
+    if (!model_.elements.contains(id)) {
+        return fail("Element \"", id, "\" not found");
+    }
+    std::vector<std::size_t> found;
+    for (std::size_t i = 0; i < view_->hints.size(); ++i) {
+        if (const auto* h = std::get_if<T>(&view_->hints[i]); h && h->element == id) {
+            found.push_back(i);
+        }
+    }
+    if (!hint && found.empty()) {
+        return std::optional<Operation> { };
+    }
+    if (hint && found.size() == 1 && std::get<T>(view_->hints[found[0]]) == *hint) {
+        return std::optional<Operation> { };
+    }
+    op::Batch batch;
+    if (hint) {
+        if (!found.empty()) {
+            batch.operations.emplace_back(op::ReplaceHint { view_id_, found.back(), *hint });
+        } else {
+            batch.operations.emplace_back(op::AddHint { view_id_, *hint, std::nullopt });
+        }
+    }
+    // Last first, so the indices hold.
+    for (std::size_t i = found.size(); i-- > 0;) {
+        if (!hint || i + 1 < found.size()) {
+            batch.operations.emplace_back(op::RemoveHint { view_id_, found[i] });
+        }
+    }
+    if (batch.operations.size() == 1) {
+        return std::optional<Operation> { std::move(batch.operations.front()) };
+    }
+    return std::optional<Operation> { Operation { std::move(batch) } };
 }
 
-Result<std::optional<Operation>> fit_operation(const Model& model, std::string_view view_id,
-    const std::vector<ElementId>& ids, const KindBaseResolver& library)
+Result<std::optional<Operation>> ViewEdit::size(
+    const ElementId& id, std::optional<Size> wanted) const
 {
-    const View* view = model.views.find(view_id);
-    if (!view) {
-        return fail("View \"", view_id, "\" not found");
+    std::optional<SizeHint> hint;
+    if (wanted) {
+        hint = SizeHint { id, std::max(1.0, js_round(wanted->width)),
+            std::max(1.0, js_round(wanted->height)) };
+    }
+    return subject(id, hint);
+}
+
+Result<std::optional<Operation>> ViewEdit::fit(
+    const std::vector<ElementId>& ids, const KindBaseResolver& library) const
+{
+    if (!view_) {
+        return missing();
     }
     for (const auto& id : ids) {
-        if (!model.elements.contains(id)) {
+        if (!model_.elements.contains(id)) {
             return fail("Element \"", id, "\" not found");
         }
     }
     const std::set<std::string_view> fitted(ids.begin(), ids.end());
     // In a fixed view a container without a pin wraps its children; with one it keeps its box.
     std::set<std::string, std::less<>> containers;
-    if (view->layout.algorithm == "fixed") {
+    if (view_->layout.algorithm == "fixed") {
         auto resolved = resolve_view(
-            model, view_id, library ? library : library::builtin_kind_bases(model.libraries));
+            model_, view_id_, library ? library : library::builtin_kind_bases(model_.libraries));
         if (!resolved) {
             return resolved.error();
         }
@@ -751,19 +735,18 @@ Result<std::optional<Operation>> fit_operation(const Model& model, std::string_v
     }
     op::Batch batch;
     // Last first, so the indices hold.
-    for (std::size_t i = view->hints.size(); i-- > 0;) {
-        const LayoutHint& hint = view->hints[i];
+    for (std::size_t i = view_->hints.size(); i-- > 0;) {
+        const LayoutHint& hint = view_->hints[i];
         if (const auto* size = std::get_if<SizeHint>(&hint);
             size && fitted.contains(size->element)) {
-            batch.operations.emplace_back(op::RemoveHint { std::string(view_id), i });
+            batch.operations.emplace_back(op::RemoveHint { view_id_, i });
         } else if (const auto* pin = std::get_if<PinAtHint>(&hint);
             pin && fitted.contains(pin->element)) {
             if (containers.contains(pin->element)) {
-                batch.operations.emplace_back(op::RemoveHint { std::string(view_id), i });
+                batch.operations.emplace_back(op::RemoveHint { view_id_, i });
             } else if (pin->width || pin->height) {
                 PinAtHint placed { pin->element, pin->x, pin->y, std::nullopt, std::nullopt };
-                batch.operations.emplace_back(
-                    op::ReplaceHint { std::string(view_id), i, std::move(placed) });
+                batch.operations.emplace_back(op::ReplaceHint { view_id_, i, std::move(placed) });
             }
         }
     }
@@ -776,32 +759,31 @@ Result<std::optional<Operation>> fit_operation(const Model& model, std::string_v
     return std::optional<Operation> { Operation { std::move(batch) } };
 }
 
-Result<std::optional<Operation>> connector_operation(const Model& model, std::string_view view_id,
-    const RelationshipId& relationship, const std::optional<std::string>& label)
+Result<std::optional<Operation>> ViewEdit::connector(
+    const RelationshipId& relationship, const std::optional<std::string>& label) const
 {
-    const View* view = model.views.find(view_id);
-    if (!view) {
-        return fail("View \"", view_id, "\" not found");
+    if (!view_) {
+        return missing();
     }
-    if (!model.relationships.contains(relationship)) {
+    if (!model_.relationships.contains(relationship)) {
         return fail("Relationship \"", relationship, "\" not found");
     }
     if (label && label->empty()) {
         return fail("A line's connectors are matched by their label; write one, such as \"A\"");
     }
-    if (label && view->layout.algorithm == "sequence") {
+    if (label && view_->layout.algorithm == "sequence") {
         return fail("A sequence view draws steps, not lines, so it draws no connectors");
     }
-    if (label && draws_scenario_on_boxes(model, *view)) {
+    if (label && draws_scenario_on_boxes(model_, *view_)) {
         return fail("A scenario drawn on the boxes draws its messages, not lines, so it draws no "
                     "connectors");
     }
     std::vector<std::size_t> connectors, routes;
-    for (std::size_t i = 0; i < view->hints.size(); ++i) {
-        if (const auto* c = std::get_if<ConnectorHint>(&view->hints[i]);
+    for (std::size_t i = 0; i < view_->hints.size(); ++i) {
+        if (const auto* c = std::get_if<ConnectorHint>(&view_->hints[i]);
             c && c->relationship == relationship) {
             connectors.push_back(i);
-        } else if (const auto* r = std::get_if<RouteHint>(&view->hints[i]);
+        } else if (const auto* r = std::get_if<RouteHint>(&view_->hints[i]);
             r && r->relationship == relationship) {
             routes.push_back(i);
         }
@@ -815,24 +797,23 @@ Result<std::optional<Operation>> connector_operation(const Model& model, std::st
             removed = routes;
         } else {
             // The last connector wins; the earlier ones and every route go.
-            if (std::get<ConnectorHint>(view->hints[connectors.back()]) != hint) {
+            if (std::get<ConnectorHint>(view_->hints[connectors.back()]) != hint) {
                 batch.operations.emplace_back(
-                    op::ReplaceHint { std::string(view_id), connectors.back(), hint });
+                    op::ReplaceHint { view_id_, connectors.back(), hint });
             }
             removed.assign(connectors.begin(), connectors.end() - 1);
             removed.insert(removed.end(), routes.begin(), routes.end());
         }
         std::sort(removed.begin(), removed.end());
         for (std::size_t i = removed.size(); i-- > 0;) {
-            batch.operations.emplace_back(op::RemoveHint { std::string(view_id), removed[i] });
+            batch.operations.emplace_back(op::RemoveHint { view_id_, removed[i] });
         }
         if (connectors.empty()) {
-            batch.operations.emplace_back(
-                op::AddHint { std::string(view_id), std::move(hint), std::nullopt });
+            batch.operations.emplace_back(op::AddHint { view_id_, std::move(hint), std::nullopt });
         }
     } else {
         for (std::size_t i = connectors.size(); i-- > 0;) {
-            batch.operations.emplace_back(op::RemoveHint { std::string(view_id), connectors[i] });
+            batch.operations.emplace_back(op::RemoveHint { view_id_, connectors[i] });
         }
     }
     if (batch.operations.empty()) {
@@ -844,15 +825,13 @@ Result<std::optional<Operation>> connector_operation(const Model& model, std::st
     return std::optional<Operation> { Operation { std::move(batch) } };
 }
 
-std::optional<std::string> connector_label(
-    const Model& model, std::string_view view_id, const RelationshipId& relationship)
+std::optional<std::string> ViewEdit::connector_label(const RelationshipId& relationship) const
 {
-    const View* view = model.views.find(view_id);
-    if (!view) {
+    if (!view_) {
         return std::nullopt;
     }
     // The last connector for the line wins, as it does when the view is drawn.
-    for (auto it = view->hints.rbegin(); it != view->hints.rend(); ++it) {
+    for (auto it = view_->hints.rbegin(); it != view_->hints.rend(); ++it) {
         if (const auto* c = std::get_if<ConnectorHint>(&*it);
             c && c->relationship == relationship) {
             return c->label;
@@ -861,11 +840,11 @@ std::optional<std::string> connector_label(
     return std::nullopt;
 }
 
-std::string free_connector_label(const Model& model, std::string_view view_id)
+std::string ViewEdit::free_connector_label() const
 {
     std::set<std::string_view, std::less<>> taken;
-    if (const View* view = model.views.find(view_id)) {
-        for (const auto& h : view->hints) {
+    if (view_) {
+        for (const auto& h : view_->hints) {
             if (const auto* c = std::get_if<ConnectorHint>(&h)) {
                 taken.insert(c->label);
             }
@@ -884,8 +863,7 @@ std::string free_connector_label(const Model& model, std::string_view view_id)
     }
 }
 
-Result<std::optional<Operation>> rotate_operation(
-    const Model& model, std::string_view view_id, const ElementId& id, double degrees)
+Result<std::optional<Operation>> ViewEdit::rotate(const ElementId& id, double degrees) const
 {
     double d = std::fmod(degrees, 360);
     if (d > 180) {
@@ -902,7 +880,7 @@ Result<std::optional<Operation>> rotate_operation(
     if (d != 0) {
         hint = RotateHint { id, d };
     }
-    return subject_operation(model, view_id, id, hint);
+    return subject(id, hint);
 }
 
 } // namespace dd::editor

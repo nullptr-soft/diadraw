@@ -64,4 +64,35 @@ Point Box::boundary_point(Point toward, double degrees) const
     return boundary_point_upright(*this, toward.rotated(c, -degrees)).rotated(c, degrees);
 }
 
+bool Box::crossed_by(Point a, Point b) const
+{
+    double t0 = 0, t1 = 1;
+    const double dx = b.x - a.x, dy = b.y - a.y;
+    auto clip = [&](double p, double q) {
+        if (p == 0) {
+            return q > 0;
+        }
+        const double r = q / p;
+        if (p < 0) {
+            if (r > t1) {
+                return false;
+            }
+            t0 = std::max(t0, r);
+        } else {
+            if (r < t0) {
+                return false;
+            }
+            t1 = std::min(t1, r);
+        }
+        return true;
+    };
+    return width > 0 && height > 0 && clip(-dx, a.x - x) && clip(dx, x + width - a.x)
+        && clip(-dy, a.y - y) && clip(dy, y + height - a.y) && t0 < t1;
+}
+
+bool Box::finite() const
+{
+    return std::isfinite(x) && std::isfinite(y) && std::isfinite(width) && std::isfinite(height);
+}
+
 } // namespace dd

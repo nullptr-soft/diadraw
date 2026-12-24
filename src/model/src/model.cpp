@@ -26,16 +26,34 @@ namespace {
 
     bool is_ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
+    /// Whether a step of `steps` (frames and coregions included) is a message named `name`.
+    bool names_message(const std::vector<SequenceItem>& steps, std::string_view name)
+    {
+        return std::any_of(steps.begin(), steps.end(), [&](const SequenceItem& item) {
+            if (const auto* m = std::get_if<SequenceMessage>(&item)) {
+                return m->name && *m->name == name;
+            }
+            if (const auto* f = std::get_if<SequenceFrame>(&item)) {
+                return std::any_of(f->sections.begin(), f->sections.end(),
+                    [&](const FrameSection& s) { return names_message(s.items, name); });
+            }
+            if (const auto* c = std::get_if<SequenceCoregion>(&item)) {
+                return names_message(c->items, name);
+            }
+            return false;
+        });
+    }
+
 } // namespace
 
-Selector make_selector(const KindSelector& selector)
+Selector KindSelector::text() const
 {
     std::string out;
-    if (selector.kind) {
-        out = "kind:" + *selector.kind;
+    if (kind) {
+        out = "kind:" + *kind;
     }
-    if (selector.tag) {
-        out += (out.empty() ? "tag:" : " tag:") + *selector.tag;
+    if (tag) {
+        out += (out.empty() ? "tag:" : " tag:") + *tag;
     }
     return out;
 }
@@ -84,12 +102,12 @@ namespace {
 
 } // namespace
 
-bool matches(const KindSelector& selector, const Element& e, std::span<const std::string> lineage)
+bool KindSelector::matches(const Element& e, std::span<const std::string> lineage) const
 {
-    if (selector.kind && !in_lineage(lineage, e.written_kind(), *selector.kind)) {
+    if (kind && !in_lineage(lineage, e.written_kind(), *kind)) {
         return false;
     }
-    return !selector.tag || std::find(e.tags.begin(), e.tags.end(), *selector.tag) != e.tags.end();
+    return !tag || std::find(e.tags.begin(), e.tags.end(), *tag) != e.tags.end();
 }
 
 LibrarySpec parse_library_spec(std::string_view spec)
@@ -143,17 +161,14 @@ std::optional<std::string> library_alias(const Model& model, std::string_view na
     return library_alias(model.libraries, name);
 }
 
-std::string library_spec(const LibraryUse& use)
-{
-    return use.range == "*" ? use.name : use.name + "@" + use.range;
-}
+std::string LibraryUse::spec() const { return range == "*" ? name : name + "@" + range; }
 
 std::string library_uses_key(const std::optional<std::vector<LibraryUse>>& uses)
 {
     std::string key;
     if (uses) {
         for (const auto& use : *uses) {
-            key += library_spec(use) + " as " + use.alias + "\n";
+            key += use.spec() + " as " + use.alias + "\n";
         }
     }
     return key;
@@ -239,7 +254,7 @@ FactValueKind fact_value_kind(FactType type)
     return FactValueKind::Word;
 }
 
-std::vector<ElementId> descendants_of(const Model& model, std::string_view id)
+std::vector<ElementId> Model::descendants_of(std::string_view id) const
 {
     std::vector<ElementId> result { std::string(id) };
     // A model read from JSON may have parents in a cycle: each id once, so the walk ends.
@@ -247,7 +262,7 @@ std::vector<ElementId> descendants_of(const Model& model, std::string_view id)
     for (std::size_t i = 0; i < result.size(); ++i) {
         // Copy: push_back below may reallocate `result`.
         const std::string current = result[i];
-        for (const auto& el : model.elements) {
+        for (const auto& el : elements) {
             if (el.parent && *el.parent == current && seen.insert(el.id).second) {
                 result.push_back(el.id);
             }
@@ -256,12 +271,12 @@ std::vector<ElementId> descendants_of(const Model& model, std::string_view id)
     return result;
 }
 
-std::vector<ElementId> removed_with(const Model& model, std::string_view id)
+std::vector<ElementId> Model::removed_with(std::string_view id) const
 {
-    std::vector<ElementId> result = descendants_of(model, id);
+    std::vector<ElementId> result = descendants_of(id);
     // What sits on each element. Most models have nothing on anything, and pay only this pass.
     std::map<std::string_view, std::vector<std::string_view>, std::less<>> sitting;
-    for (const auto& el : model.elements) {
+    for (const auto& el : elements) {
         if (el.on) {
             sitting[*el.on].push_back(el.id);
         }
@@ -280,7 +295,7 @@ std::vector<ElementId> removed_with(const Model& model, std::string_view id)
                 continue;
             }
             // `it` points into `sitting`, which does not change; `result` may reallocate here.
-            for (auto& d : descendants_of(model, on)) {
+            for (auto& d : descendants_of(on)) {
                 if (seen.insert(d).second) {
                     result.push_back(std::move(d));
                 }
@@ -290,13 +305,12 @@ std::vector<ElementId> removed_with(const Model& model, std::string_view id)
     return result;
 }
 
-std::vector<RelationshipId> lines_on(
-    const Model& model, const std::set<std::string, std::less<>>& ids)
+std::vector<RelationshipId> Model::lines_on(const std::set<std::string, std::less<>>& ids) const
 {
     std::vector<RelationshipId> result;
     // Most models have no line on a line, and pay only this pass.
     bool any = false;
-    for (const auto& r : model.relationships) {
+    for (const auto& r : relationships) {
         any = any || r.source.relationship || r.target.relationship;
     }
     if (!any) {
@@ -306,7 +320,7 @@ std::vector<RelationshipId> lines_on(
     // A pass per level of lines on lines; each pass adds at least one, or stops.
     for (bool added = true; added;) {
         added = false;
-        for (const auto& r : model.relationships) {
+        for (const auto& r : relationships) {
             if (gone.contains(r.id)) {
                 continue;
             }
@@ -319,7 +333,7 @@ std::vector<RelationshipId> lines_on(
             added = true;
         }
     }
-    for (const auto& r : model.relationships) {
+    for (const auto& r : relationships) {
         if (gone.contains(r.id) && !ids.contains(r.id)) {
             result.push_back(r.id);
         }
@@ -327,7 +341,7 @@ std::vector<RelationshipId> lines_on(
     return result;
 }
 
-bool ends_on(const Model& model, std::string_view id, std::string_view target)
+bool Model::ends_on(std::string_view id, std::string_view target) const
 {
     // Each line once, so a model read from JSON with a loop of its own still ends.
     std::set<std::string_view> seen;
@@ -341,7 +355,7 @@ bool ends_on(const Model& model, std::string_view id, std::string_view target)
         if (!seen.insert(at).second) {
             continue;
         }
-        const Relationship* r = model.relationships.find(at);
+        const Relationship* r = relationships.find(at);
         if (!r) {
             continue;
         }
@@ -359,23 +373,23 @@ bool is_within(std::string_view id, std::string_view ancestor)
     return id.starts_with(ancestor) && (id.size() == ancestor.size() || id[ancestor.size()] == '.');
 }
 
-bool is_inside(const Model& model, std::string_view inner, std::string_view outer)
+bool Model::is_inside(std::string_view inner, std::string_view outer) const
 {
-    const Element* at = model.elements.find(inner);
-    for (std::size_t step = 0; at && at->parent && step <= model.elements.size(); ++step) {
+    const Element* at = elements.find(inner);
+    for (std::size_t step = 0; at && at->parent && step <= elements.size(); ++step) {
         if (*at->parent == outer) {
             return true;
         }
-        at = model.elements.find(*at->parent);
+        at = elements.find(*at->parent);
     }
     return false;
 }
 
-std::map<ElementId, ElementId, std::less<>> renamed_ids(
-    const Model& model, std::string_view id, std::string_view to)
+std::map<ElementId, ElementId, std::less<>> Model::renamed_ids(
+    std::string_view id, std::string_view to) const
 {
     std::map<ElementId, ElementId, std::less<>> moved;
-    for (auto& e : descendants_of(model, id)) {
+    for (auto& e : descendants_of(id)) {
         std::string now = is_within(e, id) ? std::string(to).append(e, id.size()) : e;
         moved.emplace(std::move(e), std::move(now));
     }
@@ -445,7 +459,7 @@ namespace {
     }
     bool names(const StyleRule& rule, const Relationship& relationship)
     {
-        return names_by_id(rule) && *rule.kind == relationship.id;
+        return rule.names_by_id() && *rule.kind == relationship.id;
     }
     /// The levels above, then 4 for a rule that names the element and 5 for one with a tag too.
     int specificity(const StyleRule& rule, const Element& element)
@@ -497,7 +511,7 @@ namespace {
             for (std::size_t d = by_kind ? depth : 1; d-- > 0;) {
                 each_rule(rules, only, [&](const StyleRule& rule) {
                     if (specificity(rule) == level && !names(rule, item)
-                        && style_applies(rule, item, lineage)
+                        && rule.applies_to(item, lineage)
                         && (!by_kind || depth == 1 || distance(rule, lineage) == d)) {
                         apply(rule.style);
                     }
@@ -511,7 +525,7 @@ namespace {
             }
             each_rule(rules, only, [&](const StyleRule& rule) {
                 if (rule.tag.has_value() == with_tag && names(rule, item)
-                    && style_applies(rule, item, lineage)) {
+                    && rule.applies_to(item, lineage)) {
                     apply(rule.style);
                 }
             });
@@ -530,7 +544,7 @@ namespace {
         std::size_t nearest = 0;
         each_rule(rules, only, [&](const StyleRule& rule) {
             const std::string* s = rule.style.find("shape");
-            if (!s || !style_applies(rule, element, lineage)) {
+            if (!s || !rule.applies_to(element, lineage)) {
                 return;
             }
             // The most specific rule wins (of two kind rules, the nearer kind's), and the later one
@@ -596,10 +610,10 @@ const ElementId* common_end(const std::vector<const Relationship*>& lines)
     return nullptr;
 }
 
-bool line_in(const Relationship& r, std::string_view group)
+bool Relationship::line_in(std::string_view group) const
 {
-    return group != r.source.element && group != r.target.element
-        && std::ranges::find(r.member_of, group) != r.member_of.end();
+    return group != source.element && group != target.element
+        && std::ranges::find(member_of, group) != member_of.end();
 }
 
 bool is_name(std::string_view s)
@@ -685,11 +699,11 @@ std::vector<std::string_view> scope_prefixes(std::string_view scope)
     return prefixes;
 }
 
-std::string name_in_scope(const Model& model, const std::vector<std::string_view>& prefixes,
-    const ElementId& id, NameUse use)
+std::string Model::name_in_scope(
+    const std::vector<std::string_view>& prefixes, const ElementId& id, NameUse use) const
 {
     // Whether `full` names an element, which resolve would take first.
-    auto claims = [&](const std::string& full) { return model.elements.contains(full); };
+    auto claims = [&](const std::string& full) { return elements.contains(full); };
     for (std::size_t i = 0; i < prefixes.size(); ++i) {
         std::string_view p = prefixes[i];
         if (!p.empty() && !(id.size() > p.size() && id.starts_with(p) && id[p.size()] == '.')) {
@@ -709,29 +723,45 @@ std::string name_in_scope(const Model& model, const std::vector<std::string_view
             return rel;
         }
     }
-    return id;
+    return anchored_at_root(id);
 }
 
-std::optional<ElementId> resolve_in_scope(
-    const Model& model, const std::vector<std::string_view>& prefixes, std::string_view written)
+std::optional<std::string_view> root_anchored(std::string_view written)
 {
-    for (std::string_view p : prefixes) {
-        std::string full
-            = p.empty() ? std::string(written) : std::string(p) + "." + std::string(written);
-        if (model.elements.contains(full)) {
-            return full;
-        }
+    if (written.size() > 1 && written.front() == '.') {
+        return written.substr(1);
     }
     return std::nullopt;
 }
 
-void put_clause_word_first(std::vector<ElementId>& groups)
+bool is_root_anchored(const std::vector<std::string>& path)
 {
-    auto word = std::find_if(
-        groups.begin(), groups.end(), [](const ElementId& g) { return ends_a_group_list(g); });
-    if (word != groups.end()) {
-        std::rotate(groups.begin(), word, word + 1);
+    return path.size() > 1 && path.front().empty();
+}
+
+std::string anchored_at_root(std::string_view id)
+{
+    std::string out;
+    out.reserve(id.size() + 1);
+    out += '.';
+    out += id;
+    return out;
+}
+
+std::optional<ElementId> Model::resolve_in_scope(
+    const std::vector<std::string_view>& prefixes, std::string_view written) const
+{
+    if (auto full = root_anchored(written)) {
+        return elements.contains(*full) ? std::optional<ElementId>(*full) : std::nullopt;
     }
+    for (std::string_view p : prefixes) {
+        std::string full
+            = p.empty() ? std::string(written) : std::string(p) + "." + std::string(written);
+        if (elements.contains(full)) {
+            return full;
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<std::string> clause_meant(std::string_view word, bool near)
@@ -790,39 +820,39 @@ std::string no_compartment_message(std::string_view kind, std::string_view word,
     return "\"" + k + "\" has no compartment \"" + w + "\"; its compartments are " + list;
 }
 
-const std::vector<std::string>* compartment_lines(const Element& element, std::string_view name)
+const std::vector<std::string>* Element::compartment_lines(std::string_view compartment) const
 {
-    for (const auto& c : element.compartments) {
-        if (c.name == name) {
+    for (const auto& c : compartments) {
+        if (c.name == compartment) {
             return &c.lines;
         }
     }
     return nullptr;
 }
 
-void add_compartment_line(Element& element, std::string_view name, std::string line)
+void Element::add_compartment_line(std::string_view compartment, std::string line)
 {
-    for (auto& c : element.compartments) {
-        if (c.name == name) {
+    for (auto& c : compartments) {
+        if (c.name == compartment) {
             c.lines.push_back(std::move(line));
             return;
         }
     }
-    element.compartments.push_back({ std::string(name), { std::move(line) } });
+    compartments.push_back({ std::string(compartment), { std::move(line) } });
 }
 
-void set_compartment_lines(Element& element, std::string_view name, std::vector<std::string> lines)
+void Element::set_compartment_lines(std::string_view compartment, std::vector<std::string> lines)
 {
-    auto it = std::find_if(element.compartments.begin(), element.compartments.end(),
-        [&](const Compartment& c) { return c.name == name; });
+    auto it = std::find_if(compartments.begin(), compartments.end(),
+        [&](const Compartment& c) { return c.name == compartment; });
     if (lines.empty()) {
-        if (it != element.compartments.end()) {
-            element.compartments.erase(it);
+        if (it != compartments.end()) {
+            compartments.erase(it);
         }
-    } else if (it != element.compartments.end()) {
+    } else if (it != compartments.end()) {
         it->lines = std::move(lines);
     } else {
-        element.compartments.push_back({ std::string(name), std::move(lines) });
+        compartments.push_back({ std::string(compartment), std::move(lines) });
     }
 }
 
@@ -917,20 +947,20 @@ void apply_declared_kind(const std::vector<KindDef>& kinds, Element& element)
         element.shape = std::move(shape);
     }
     if (element.compartments.size() > 1) {
-        order_compartments(element, declared_compartments(kinds, element.declared_kinds.front()));
+        element.order_compartments(declared_compartments(kinds, element.declared_kinds.front()));
     }
 }
 
-void order_compartments(Element& element, const std::vector<std::string>& order)
+void Element::order_compartments(const std::vector<std::string>& order)
 {
-    if (element.compartments.size() < 2 || order.empty()) {
+    if (compartments.size() < 2 || order.empty()) {
         return;
     }
     auto rank = [&](const Compartment& c) {
         return static_cast<std::size_t>(
             std::find(order.begin(), order.end(), c.name) - order.begin());
     };
-    std::stable_sort(element.compartments.begin(), element.compartments.end(),
+    std::stable_sort(compartments.begin(), compartments.end(),
         [&](const Compartment& a, const Compartment& b) { return rank(a) < rank(b); });
 }
 
@@ -1005,31 +1035,28 @@ std::optional<Style> ImportedLooks::look(const Relationship& relationship, std::
         std::move(own));
 }
 
-bool style_applies(
-    const StyleRule& rule, const Element& element, std::span<const std::string> lineage)
+bool StyleRule::applies_to(const Element& element, std::span<const std::string> lineage) const
 {
     // A rule picks the elements of its kind and of every kind built on it, or the element by its
     // id. No id is a kind's name, so the two never meet.
-    return rule.target == StyleTarget::Elements
-        && (!rule.kind || *rule.kind == element.id
-            || in_lineage(lineage, element.written_kind(), *rule.kind))
-        && tagged(element.tags, rule.tag);
+    return target == StyleTarget::Elements
+        && (!kind || *kind == element.id || in_lineage(lineage, element.written_kind(), *kind))
+        && tagged(element.tags, tag);
 }
 
-bool style_applies(
-    const StyleRule& rule, const Relationship& relationship, std::span<const std::string> lineage)
+bool StyleRule::applies_to(
+    const Relationship& relationship, std::span<const std::string> lineage) const
 {
     // `style relationship async { … }` picks the relationships of that kind and of the kinds built
     // on it; a bare name picks the one relationship of that name (`style checkout { … }` for
     // `checkout = a -> b`); `style relationship` alone picks every relationship.
-    if (!tagged(relationship.tags, rule.tag)) {
+    if (!tagged(relationship.tags, tag)) {
         return false;
     }
-    if (rule.target == StyleTarget::Relationships) {
-        return !rule.kind
-            || (relationship.kind && in_lineage(lineage, *relationship.kind, *rule.kind));
+    if (target == StyleTarget::Relationships) {
+        return !kind || (relationship.kind && in_lineage(lineage, *relationship.kind, *kind));
     }
-    return names(rule, relationship);
+    return names(*this, relationship);
 }
 
 Style rule_style(const std::vector<StyleRule>& rules, const Element& element,
@@ -1293,14 +1320,14 @@ namespace {
 
 } // namespace
 
-bool is_kind_name(const Model& model, std::string_view name)
+bool Model::is_kind_name(std::string_view name) const
 {
-    return is_fixed_kind_name(model, name) || kind_in_use(model, name);
+    return is_fixed_kind_name(*this, name) || kind_in_use(name);
 }
 
-bool is_kind_name(const Model& model, std::string_view name, const NameSet& in_use)
+bool Model::is_kind_name(std::string_view name, const NameSet& in_use) const
 {
-    return is_fixed_kind_name(model, name) || in_use.contains(name);
+    return is_fixed_kind_name(*this, name) || in_use.contains(name);
 }
 
 bool is_relationship_kind(const std::vector<KindDef>& kinds, std::string_view name)
@@ -1378,24 +1405,24 @@ Style relationship_kind_style(const std::vector<KindDef>& kinds,
     return out;
 }
 
-RelationshipEnd end_over_preset(const RelationshipEnd& preset, const RelationshipEnd& end)
+RelationshipEnd RelationshipEnd::over_preset(const RelationshipEnd& preset) const
 {
     RelationshipEnd out = preset;
-    if (end.role) {
-        out.role = end.role;
+    if (role) {
+        out.role = role;
     }
-    if (end.multiplicity) {
-        out.multiplicity = end.multiplicity;
+    if (multiplicity) {
+        out.multiplicity = multiplicity;
     }
-    if (end.navigable) {
-        out.navigable = end.navigable;
+    if (navigable) {
+        out.navigable = navigable;
     }
-    if (end.aggregation != Aggregation::None) {
-        out.aggregation = end.aggregation;
+    if (aggregation != Aggregation::None) {
+        out.aggregation = aggregation;
     }
-    out.owned = out.owned || end.owned;
-    if (!end.qualifiers.empty()) {
-        out.qualifiers = end.qualifiers;
+    out.owned = out.owned || owned;
+    if (!qualifiers.empty()) {
+        out.qualifiers = qualifiers;
     }
     return out;
 }
@@ -1458,34 +1485,81 @@ std::pair<RelationshipEnd, RelationshipEnd> effective_ends(const std::vector<Kin
     if (!preset) {
         return { r.source_end, r.target_end };
     }
-    return { end_over_preset(preset->first, r.source_end),
-        end_over_preset(preset->second, r.target_end) };
+    return { r.source_end.over_preset(preset->first), r.target_end.over_preset(preset->second) };
 }
 
-bool kind_in_use(const Model& model, std::string_view name)
+bool Model::kind_in_use(std::string_view name) const
 {
-    return find_kind(model.kinds, name)
-        || std::any_of(model.elements.begin(), model.elements.end(),
-            [&](const Element& e) { return e.kind == name; })
-        || std::any_of(model.relationships.begin(), model.relationships.end(),
+    return find_kind(kinds, name)
+        || std::any_of(
+            elements.begin(), elements.end(), [&](const Element& e) { return e.kind == name; })
+        || std::any_of(relationships.begin(), relationships.end(),
             [&](const Relationship& r) { return r.kind == name; });
 }
 
-NameSet kinds_in_use(const Model& model)
+NameSet Model::kinds_in_use() const
 {
     NameSet out;
-    for (const auto& k : model.kinds) {
+    for (const auto& k : kinds) {
         out.insert(k.name);
     }
-    for (const auto& e : model.elements) {
+    for (const auto& e : elements) {
         out.insert(e.kind);
     }
-    for (const auto& r : model.relationships) {
+    for (const auto& r : relationships) {
         if (r.kind) {
             out.insert(*r.kind);
         }
     }
     return out;
+}
+
+bool Model::id_taken(std::string_view id) const
+{
+    const std::string_view name = last_name(id);
+    // The text refuses a kind's name at any level, judged on the last part of the id.
+    if (elements.contains(id) || scenarios.contains(id) || relationships.contains(id)
+        || is_kind_name(name)) {
+        return true;
+    }
+    if (std::any_of(
+            styles.begin(), styles.end(), [&](const StyleRule& r) { return r.kind == id; })) {
+        return true;
+    }
+    return std::any_of(scenarios.begin(), scenarios.end(),
+        [&](const Scenario& sc) { return names_message(sc.steps, name); });
+}
+
+ElementId Model::fresh_element_id(
+    std::string_view base, const std::optional<ElementId>& parent) const
+{
+    std::string local;
+    for (char c : base) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+            || c == '_') {
+            local.push_back(c);
+        }
+    }
+    if (local.empty()) {
+        local = "node";
+    }
+    std::string prefix = parent ? *parent + "." : "";
+    for (int n = 1;; ++n) {
+        std::string id = prefix + local + std::to_string(n);
+        if (!id_taken(id)) {
+            return id;
+        }
+    }
+}
+
+ViewId Model::fresh_view_id() const
+{
+    for (int n = 1;; ++n) {
+        std::string id = "view" + std::to_string(n);
+        if (!views.contains(id)) {
+            return id;
+        }
+    }
 }
 
 } // namespace dd

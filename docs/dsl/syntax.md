@@ -2,9 +2,12 @@
 
 ## Lexical rules
 
-- Whitespace is insignificant; statements need no separators.
+- Whitespace is insignificant, but for a `.` before a name: `g.db` is one name and `g .db` two
+  (the second read from the top level). Statements need no separators.
 - Comments: `// to end of line` and `/* block */`. Both are kept in the syntax tree.
 - Identifiers: `[A-Za-z_][A-Za-z0-9_]*`. Nested elements are referenced with dots: `shop.web`.
+  A `.` before a name reads it from the top level, wherever it is written: `.db` (see
+  [References](references-and-diagnostics.md#references)).
 - Strings: double-quoted, with `\` escapes (`\n` is a line break), on one line. A **block
   string** spans lines: it opens with `"""` and ends at the next `"""`, with the same escapes.
   The rest of the line after the opening `"""` and the line of the closing one are dropped when
@@ -52,7 +55,7 @@ StyleBlock   := "style" StyleSelector Look
 Look         := "{" (Name (String | Number | Ident | QName))* "}"
 StyleSelector:= ("*" | "relationship" | Kind | QName) ("tag" String)? | "tag" String   // QName: an element
 
-ModelBlock   := "model" ModelBody
+ModelBlock   := "model" Label? ("description" String)* ModelBody   // the model's title and description
 ModelBody    := "{" ModelItem* "}"
 ModelItem    := ElementDecl | Relationship | Scenario | Group
 

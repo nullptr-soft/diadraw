@@ -458,8 +458,8 @@ TEST(C4Kinds, AnInstancePrintsAndParsesBack)
 
 TEST(C4Kinds, AnInstancesOfOffersWhatC4Deploys)
 {
-    // As the inspector's pop-up does (library::element_fact_choices): not a person, a node or
-    // itself.
+    // As the inspector's pop-up does (library::LibraryCheck::element_fact_choices): not a person, a
+    // node or itself.
     const std::string doc = "use \"c4@^1\"\nmodel {\n  user = person\n  shop = system \"Shop\" {\n "
                             "   api = container\n  }\n"
                             "  n = c4:node \"N\" {\n    a = c4:instance of ";

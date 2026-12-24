@@ -33,6 +33,14 @@ export class HelpDialog extends LightElement {
               </dl>`,
         )}
       </div>
+      <button
+        type="button"
+        class="tool"
+        data-action="shortcuts"
+        @click=${() => this.#dialog.value?.close()}
+      >
+        Keyboard shortcuts…
+      </button>
     </dialog>`;
   }
 

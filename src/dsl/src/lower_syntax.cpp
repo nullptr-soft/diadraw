@@ -88,7 +88,35 @@ bool Lowering::is_body(NodeType t)
         || t == NodeType::StyleBody || t == NodeType::ThemeBody || t == NodeType::KindBody;
 }
 
-std::string Lowering::habit_hint(const Node& parent, const Lexeme* found) const
+std::string Lowering::split_name_hint(std::uint32_t dot)
+{
+    std::size_t end = dot;
+    while (end > 0 && (src_[end - 1] == ' ' || src_[end - 1] == '\t')) {
+        --end;
+    }
+    std::size_t start = end;
+    while (start > 0 && (is_ascii_word(src_[start - 1]) || src_[start - 1] == '.')) {
+        --start;
+    }
+    std::size_t after_end = dot + 1;
+    while (after_end < src_.size() && (is_ascii_word(src_[after_end]) || src_[after_end] == '.')) {
+        ++after_end;
+    }
+    if (end == dot || start == end || after_end == dot + 1) {
+        return { };
+    }
+    const std::string_view before = src_.substr(start, end - start);
+    const std::string_view after = src_.substr(dot + 1, after_end - dot - 1);
+    const std::string_view last = before.substr(before.rfind('.') + 1);
+    const std::string_view first = after.substr(0, after.find('.'));
+    if (!declared_names().nested.contains(std::string(last) + "." + std::string(first))) {
+        return { };
+    }
+    return "a space before a . starts a name from the top level: write " + std::string(before) + "."
+        + std::string(after) + " for one name";
+}
+
+std::string Lowering::habit_hint(const Node& parent, const Lexeme* found)
 {
     std::string_view t = token_text(found);
     bool in_style = parent.type == NodeType::StyleBody || parent.type == NodeType::ThemeBody
@@ -105,6 +133,39 @@ std::string Lowering::habit_hint(const Node& parent, const Lexeme* found) const
         }
         return in_style ? "write key value without a colon, as fill \"#ffffff\""
                         : "a label needs no colon: a -> b \"label\"";
+    }
+    if (t == ".") {
+        if (parent.type == NodeType::StyleBlock || parent.type == NodeType::StyleSelector) {
+            return "a style block names an element by its whole id, with no . before it";
+        }
+        if (in_style) {
+            return "a number starts with a digit, as 0.5, and a shape takes no . before it";
+        }
+        const bool names_no_element = parent.type == NodeType::ThemeDecl
+            || parent.type == NodeType::NotationDecl || parent.type == NodeType::ThemeBase
+            || parent.type == NodeType::Shape || parent.type == NodeType::Arrow;
+        if (names_no_element) {
+            return "a . before a name only names an element; a theme, a notation, a shape or a "
+                   "line's kind takes none";
+        }
+        if (std::string hint = split_name_hint(found->from); !hint.empty()) {
+            return hint; // `web -> g .db`, mid-line
+        }
+        // `.db` touching its name, mid-line, where a statement would start: it starts its line.
+        const auto next = static_cast<std::size_t>(found->to);
+        if ((parent.type == NodeType::ModelBody || parent.type == NodeType::SeqBody)
+            && next < src_.size() && is_ascii_word(src_[next])) {
+            return "a statement that starts with . starts its own line";
+        }
+        return "a . before a name reads an element's whole id from the top level and touches the "
+               "name, as in .db";
+    }
+    if (parent.type == NodeType::Relationship) {
+        const Node* first = parent.child(NodeType::QualifiedName);
+        if (first && root_anchor(*first) && t == "=") {
+            return "an element is declared by its name alone, as db = database; a . before a name "
+                   "only refers to one";
+        }
     }
     if (t.starts_with('#')) {
         return in_style ? "quote a colour, as fill \"#438dd5\"" : "comments start with // or /*";
@@ -277,6 +338,29 @@ std::string Lowering::missing_message(const Node& parent, std::size_t index, con
                 return "A view has no title; write it in the view as text " + std::string(word)
                     + " (expected {)";
             }
+            // The head of `model` itself, not a block inside the model, and a word or a string on
+            // its line: what starts the next line, or a `}`, is a missing { instead.
+            if (found && outer && outer->type == NodeType::ModelBlock
+                && line_of(found->from) == line_of(outer->from)
+                && (found->kind == Lexeme::Kind::String
+                    || found->kind == Lexeme::Kind::Identifier)) {
+                if (found->kind == Lexeme::Kind::String && outer->child(NodeType::Label)
+                    && !outer->child(NodeType::Description)) {
+                    return "The model has one title; say what it is about with description "
+                        + std::string(word);
+                }
+                if (found->kind == Lexeme::Kind::String && !outer->child(NodeType::Label)) {
+                    return "The model's title comes first, as model " + std::string(word)
+                        + " description \"…\"";
+                }
+                if (found->kind == Lexeme::Kind::String) {
+                    return "The model has one title and one description; add this text to the "
+                           "description";
+                }
+                return "Before its {, the model takes a title and a description only, as model "
+                       "\"Shop\" description \"…\"; found "
+                    + describe(found);
+            }
             return "Expected { to open the block, found " + describe(found);
         }
         std::string out = block_name(top) + " is not closed: add } "
@@ -346,15 +430,27 @@ const Lowering::DeclaredNames& Lowering::declared_names()
 {
     if (!declared_names_) {
         auto& names = declared_names_.emplace();
-        walk(result_.tree.root, [&](const Node& n) {
+        // `owner`: the name of the element whose body `n` is in, empty at the top level.
+        auto visit = [&](auto& self, const Node& n, std::string_view owner) -> void {
             if (n.type == NodeType::ElementDecl || n.type == NodeType::KindDef) {
                 if (const Node* name = n.child(NodeType::Name)) {
-                    (n.type == NodeType::KindDef ? names.kinds : names.elements)
-                        .insert(text(*name));
+                    const std::string_view local = text(*name);
+                    if (n.type == NodeType::KindDef) {
+                        names.kinds.insert(local);
+                    } else {
+                        names.elements.insert(local);
+                        if (!owner.empty()) {
+                            names.nested.insert(std::string(owner) + "." + std::string(local));
+                        }
+                        owner = local;
+                    }
                 }
             }
-            return true;
-        });
+            for (const Node& c : n.children) {
+                self(self, c, owner);
+            }
+        };
+        visit(visit, result_.tree.root, { });
     }
     return *declared_names_;
 }

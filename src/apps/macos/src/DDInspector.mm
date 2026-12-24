@@ -669,8 +669,8 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices)
 /// The ends' multiplicity lists: what the shown line's kind offers (er:relates' crow's feet).
 - (void)offerMultiplicities
 {
-    const auto& offered = dd::host::multiplicity_choices(
-        _choices, _relationship ? _relationship->kind : std::string());
+    const auto& offered
+        = _choices.multiplicities_for(_relationship ? _relationship->kind : std::string());
     for (NSView* input in _relationshipInputs) {
         if ([input isKindOfClass:NSComboBox.class] && !typing(input)
             && ([input.identifier isEqualToString:@"source-multiplicity"] ||
@@ -824,7 +824,7 @@ void set_items(NSComboBox* combo, const std::vector<dd::host::Choice>& choices)
         return;
     }
     _filling = YES;
-    std::string title = shown->source + " " + dd::host::written_arrow(*shown) + " " + shown->target;
+    std::string title = shown->source + " " + shown->written_arrow() + " " + shown->target;
     if (!shown->name.empty()) {
         title = shown->name + " = " + title;
     }

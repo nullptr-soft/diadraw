@@ -175,8 +175,11 @@ offline parallel bracket cardfile looplimit table row category arc`. `bar` is a
   Without `from`/`to` the line leaves towards its first bend point. On the canvas of a fixed
   view, moving or resizing a box rewrites its `pin … at … size`, and dragging bend points rewrites
   its `route` (see [Drawing by hand in fixed views](../guide/fixed-views.md)).
-- In every layout but `sequence` and `tree`, lines whose straight runs would lie on one another
-  for a stretch are drawn side by side, 4 pixels apart and centred on the track they were routed
-  on, a `route`'s too; an end moves along its box's side, and an end at a port or a table's row,
-  or on a round, diamond or turned shape, stays where it is. The canvas edits a `route` as it is
-  written, not as it is drawn (see [Lines on one track are drawn side by side](../decisions/lines-on-one-track-are-drawn-side-by-side.md)).
+- In every layout but `sequence` and `tree`, lines whose straight runs would lie on one another for
+  a stretch are drawn side by side, 4 pixels apart and centred on the track they were routed on, a
+  `route`'s too; an end moves along its box's side, and an end at a port along the port's outer
+  side, so a 14 px port holds four lines side by side (a larger `size` for the port holds more; a
+  bundle too wide for it is drawn as routed). An end at a table's row, or on a round, diamond or
+  turned shape, stays where it is. The canvas edits a `route` as it is written, not as it is drawn
+  (see [Lines on one track are drawn side by
+  side](../decisions/lines-on-one-track-are-drawn-side-by-side.md)).

@@ -1,6 +1,6 @@
-// The document's theme and `style` blocks as fields (see dd::host::DocumentFields), in place of
-// the inspector while nothing is selected and the Styles button is on. Committing a field (Enter,
-// leaving it after a change, or a change in one of its controls) hands every field to
+// The model's title and description, and the document's theme and `style` blocks, as fields (see
+// dd::host::DocumentFields), in place of the inspector while nothing is selected. Committing a
+// field (Enter, leaving it after a change, or a change in one of its controls) hands every field to
 // `committed`. The themes are entries that list the themes there are; the style blocks, a
 // declared theme's keys and its style rules are edited visually (field_controls.hpp).
 
@@ -31,9 +31,9 @@ public:
     void set_choices(const dd::host::FieldChoices& choices);
     /// Shows the fields; nothing hides the panel. A field being typed in keeps its text.
     void show_fields(const std::optional<dd::host::DocumentFields>& fields);
-    /// For scripted tests: sets the field `key` (theme, view-theme, view-notation, styles, extends,
-    /// theme-keys, theme-rules) to the whole text `value` and commits it. False when hidden or the
-    /// key is unknown.
+    /// For scripted tests: sets the field `key` (title, description, theme, view-theme,
+    /// view-notation, styles, extends, theme-keys, theme-rules) to the whole text `value` and
+    /// commits it. False when hidden or the key is unknown.
     bool set_field(const std::string& key, const std::string& value);
 
 private:

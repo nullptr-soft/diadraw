@@ -41,7 +41,7 @@ facts and an id that the lines name.
   on the shared element, an arc with one line or whose lines share no element, a line that ends
   on an arc, a line `in` the set it ends on, and a set or an arc with elements inside it, which is
   drawn as their container instead. The check needs the libraries (an `er.category` is a set
-  through its library's base), so it runs where the other library-aware checks do (`unknown_references`). It reads the
+  through its library's base), so it runs where the other library-aware checks do (`LibraryCheck::unknown_references`). It reads the
   library kinds as their libraries draw them, not through a view's `notation`: it checks the model,
   which has no view. A notation that draws a set's kind on another shape is not seen by it; no
   library declares one yet.

@@ -431,14 +431,34 @@ namespace {
             return at_library_colon(ahead) && at_ident(ahead + 1)
                 && tok(ahead + 1).from == tok(ahead).to;
         }
-        /// The index past a name that starts with a word at `i`: `a`, `a.b.c` or `alias:name`.
+        /// A `.` that anchors a name at the top level (`.db`): the name follows it with no space,
+        /// and no name comes right before it (`a.b` is one name).
+        [[nodiscard]] bool at_root_anchor(std::size_t ahead = 0) const
+        {
+            if (!at_punct(".", ahead) || !at_ident(ahead + 1)
+                || tok(ahead + 1).from != tok(ahead).to) {
+                return false;
+            }
+            const std::size_t at = pos_ + ahead;
+            return at == 0 || toks_[at - 1].to != tok(ahead).from
+                || toks_[at - 1].kind != Tok::Ident;
+        }
+        /// Whether a reference to an element starts at `ahead`: a name, or `.` and a name.
+        [[nodiscard]] bool at_reference(std::size_t ahead = 0) const
+        {
+            return at_ident(ahead) || at_root_anchor(ahead);
+        }
+        /// The index past a name that starts with a word (or a root anchor's `.`) at `i`: `a`,
+        /// `a.b.c`, `.a.b` or `alias:name`.
         [[nodiscard]] std::size_t past_name(std::size_t i) const
         {
-            if (at_library_name(i + 1)) {
+            if (at_root_anchor(i)) {
+                ++i;
+            } else if (at_library_name(i + 1)) {
                 return i + 3;
             }
             ++i;
-            while (at_punct(".", i) && at_ident(i + 1)) {
+            while (at_punct(".", i) && at_ident(i + 1) && !at_root_anchor(i)) {
                 i += 2;
             }
             return i;
@@ -714,7 +734,19 @@ namespace {
         bool model_block(Node& parent)
         {
             Node n = open(NodeType::ModelBlock);
-            bool ok = keyword(n, "model") && model_body(n);
+            bool ok = keyword(n, "model");
+            // `model "Shop" description "…" {`: the model's title and description, as an
+            // element's label and description are written.
+            if (ok) {
+                label_opt(n);
+                // A description still being typed (`model description {`) keeps the body read,
+                // so the model does not vanish while its value is missing.
+                bool head = true;
+                while (at_kw("description")) {
+                    head = property(n) && head;
+                }
+                ok = model_body(n) && head;
+            }
             close(parent, std::move(n));
             return ok;
         }
@@ -737,7 +769,7 @@ namespace {
         bool theme_decl(Node& parent)
         {
             Node n = open(NodeType::ThemeDecl);
-            bool ok = keyword(n, "theme") && qualified_name(n);
+            bool ok = keyword(n, "theme") && library_name(n);
             close(parent, std::move(n));
             return ok;
         }
@@ -745,7 +777,7 @@ namespace {
         bool notation_decl(Node& parent)
         {
             Node n = open(NodeType::NotationDecl);
-            bool ok = keyword(n, "notation") && qualified_name(n);
+            bool ok = keyword(n, "notation") && library_name(n);
             close(parent, std::move(n));
             return ok;
         }
@@ -767,7 +799,7 @@ namespace {
             if (ok && at_kw("extends")) {
                 Node base = open(NodeType::ThemeBase);
                 leaf(base, NodeType::Keyword);
-                ok = qualified_name(base);
+                ok = library_name(base);
                 close(n, std::move(base));
             }
             ok = ok
@@ -835,7 +867,7 @@ namespace {
             if (at_kw("shape") && at_ident(1)) {
                 Node n = open(NodeType::Shape);
                 leaf(n, NodeType::Keyword);
-                bool ok = qualified_name(n);
+                bool ok = library_name(n);
                 close(parent, std::move(n));
                 return ok;
             }
@@ -906,7 +938,7 @@ namespace {
             } else if (at_number()) {
                 leaf(n, NodeType::Number);
             } else if (at_ident() && past_name(0) > 1) {
-                ok = qualified_name(n); // `shape c4:database`
+                ok = library_name(n); // `shape c4:database`
             } else if (at_ident()) {
                 leaf(n, NodeType::Identifier);
             } else {
@@ -939,18 +971,33 @@ namespace {
         /// `name`, `a.b.c` or a library's `alias:name`, as a node of `type`: a QualifiedName, or
         /// the ElementKind a style selector names a kind or an element's id with (told apart once
         /// the model is known).
-        bool qualified_name(Node& parent, NodeType type = NodeType::QualifiedName)
+        /// The same where no element is named (a theme, a notation, a shape, a line's kind): no
+        /// `.` before it, which lowering explains (habit_hint).
+        bool library_name(Node& parent)
         {
-            if (!at_ident()) {
+            return qualified_name(parent, NodeType::QualifiedName, false);
+        }
+
+        bool qualified_name(
+            Node& parent, NodeType type = NodeType::QualifiedName, bool element = true)
+        {
+            // `.db`: an element's full id from the top level, wherever it is written.
+            const bool anchored = element && type == NodeType::QualifiedName && at_root_anchor();
+            if (!anchored && !at_ident()) {
                 return missing(parent);
             }
             Node n = open(type);
+            if (anchored) {
+                leaf(n, NodeType::Punct);
+            }
             leaf(n, NodeType::Identifier);
             bool ok = true;
-            if (at_library_name()) {
+            if (!anchored && at_library_name()) {
                 return library_name_rest(parent, std::move(n));
             }
-            while (at_punct(".")) {
+            // A `.` after a space that a name follows with none starts the next name, anchored at
+            // the top level (`in g .db`).
+            while (at_punct(".") && !at_root_anchor()) {
                 leaf(n, NodeType::Punct);
                 if (!at_ident()) {
                     ok = missing(n);
@@ -1036,8 +1083,21 @@ namespace {
             return ok;
         }
 
+        /// Whether a statement may start at the `.` of an anchored name: at a line's start or
+        /// right after a body's `{`. Mid-line, `web -> g .db` is a name split by a space, and
+        /// reading `.db` as a statement of its own would hide that.
+        [[nodiscard]] bool starts_an_anchored_statement() const
+        {
+            return at_line_start()
+                || (pos_ > 0 && toks_[pos_ - 1].kind == Tok::Punct && text(toks_[pos_ - 1]) == "{");
+        }
+
         bool model_item(Node& parent)
         {
+            if (at_root_anchor()) { // `.db -> web`
+                return starts_an_anchored_statement()
+                    && statement(parent, { &Parser::relationship });
+            }
             if (!at_ident()) {
                 return false;
             }
@@ -1105,7 +1165,7 @@ namespace {
             if (at_library_name()) {
                 return library_name_rest(parent, std::move(n));
             }
-            if (at_punct(".")) {
+            if (at_punct(".") && !at_root_anchor()) { // `.db` on the next line starts a statement
                 leaf(n, NodeType::Punct);
                 if (at_ident()) {
                     leaf(n, NodeType::Identifier);
@@ -1120,14 +1180,10 @@ namespace {
         /// `name = a.b -> c`: a relationship with an explicit id, not an element whose kind is `a`.
         [[nodiscard]] bool at_named_relationship() const
         {
-            if (!at_ident() || !at_punct("=", 1) || !at_ident(2)) {
+            if (!at_ident() || !at_punct("=", 1) || !at_reference(2)) {
                 return false;
             }
-            std::size_t i = 3;
-            while (at_punct(".", i) && at_ident(i + 1)) {
-                i += 2;
-            }
-            return at_arrow(i);
+            return at_arrow(past_name(2));
         }
 
         /// A relationship's arrow at token `ahead`: `->`, `->>`, `<->`, `-[kind]->`, `<-[kind]->`,
@@ -1149,7 +1205,7 @@ namespace {
             }
             Node n = open(NodeType::Arrow);
             leaf(n, NodeType::Punct);
-            bool ok = qualified_name(n) && punct(n, "]->");
+            bool ok = library_name(n) && punct(n, "]->");
             close(parent, std::move(n));
             return ok;
         }
@@ -1283,7 +1339,7 @@ namespace {
         /// `=`, reported as one).
         [[nodiscard]] bool at_fact_clause() const
         {
-            if (!at_ident() || !(at_ident(1) || at_string(1))) {
+            if (!at_ident() || !(at_reference(1) || at_string(1))) {
                 return false;
             }
             if (break_between(tok(), tok(1))) {
@@ -1296,7 +1352,9 @@ namespace {
                 return false;
             }
             std::size_t end = 2; // past the value, a qualified name whole
-            if (at_ident(1) && at_library_name(2)) {
+            if (at_root_anchor(1)) {
+                end = past_name(1);
+            } else if (at_ident(1) && at_library_name(2)) {
                 end = 4;
             } else if (at_ident(1)) {
                 while (at_punct(".", end) && at_ident(end + 1) && same_line(end + 1)) {
@@ -1358,7 +1416,8 @@ namespace {
             if (!at_line_start()) {
                 return true;
             }
-            return !at_punct("=", 1) && !at_punct(".", 1) && !at_arrow(1);
+            // `on .db` names an element from the top level: the clause, not a path from `on`.
+            return !at_punct("=", 1) && !(at_punct(".", 1) && !at_root_anchor(1)) && !at_arrow(1);
         }
 
         /// A line of a compartment: its word and a string (`attribute "id: UUID"`, `literal
@@ -1393,7 +1452,9 @@ namespace {
                 ok = true;
             } else if (type == NodeType::In) {
                 ok = group_names(n);
-            } else if (type == NodeType::Shape || type == NodeType::On) {
+            } else if (type == NodeType::Shape) {
+                ok = library_name(n);
+            } else if (type == NodeType::On) {
                 ok = qualified_name(n);
             } else if (type == NodeType::Multiplicity) {
                 // The old spelling, with any of its values: lowering shows the ends to write.
@@ -1418,8 +1479,10 @@ namespace {
             // A clause's word or an end's fact ends the list (the printer writes a top-level such
             // group first, a nested one by a longer path), unless a `.` follows: no clause goes on
             // with one, so `source.x` is a group's full id.
-            while (ok && at_ident() && !at_line_start()
-                && !(ends_a_group_list(text(tok())) && !at_punct(".", 1)) && !at_member()) {
+            while (ok && !at_line_start()
+                && (at_root_anchor()
+                    || (at_ident() && !(ends_a_group_list(text(tok())) && !at_punct(".", 1))
+                        && !at_member()))) {
                 ok = qualified_name(n);
             }
             return ok;
@@ -1493,6 +1556,9 @@ namespace {
         bool list_continues(
             std::initializer_list<std::string_view> stop_words = { }, bool first = false)
         {
+            if (at_root_anchor()) {
+                return !at_line_start();
+            }
             if (!at_ident()) {
                 return false;
             }
@@ -1779,7 +1845,7 @@ namespace {
         /// (`a -> b #2`, the second line from a to b).
         bool line_ref(Node& n)
         {
-            if (!at_ident()) {
+            if (!at_reference()) {
                 return missing(n);
             }
             bool ok = qualified_name(n);
@@ -1992,7 +2058,8 @@ namespace {
         {
             // `[ -> web "call"`: a message through the scenario's frame. A `]` that starts one is
             // read as one too, so that lowering can say which side it belongs on.
-            if (at_punct("[") || at_punct("]")) {
+            if (at_punct("[") || at_punct("]")
+                || (at_root_anchor() && starts_an_anchored_statement())) {
                 return statement(parent, { &Parser::message });
             }
             if (!at_ident()) {
@@ -2056,7 +2123,7 @@ namespace {
             }
             // `-> new session`: the message creates its target (`-> new` alone sends to an element
             // `new`).
-            if (ok && at_kw("new") && at_ident(1) && !break_between(tok(), tok(1))) {
+            if (ok && at_kw("new") && at_reference(1) && !break_between(tok(), tok(1))) {
                 leaf(n, NodeType::Keyword);
             }
             ok = ok && message_end(n);
@@ -2177,7 +2244,7 @@ namespace {
         bool participants(Node& n)
         {
             bool ok = qualified_name(n);
-            while (ok && at_ident() && !at_line_start()) {
+            while (ok && at_reference() && !at_line_start()) {
                 ok = qualified_name(n);
             }
             return ok;

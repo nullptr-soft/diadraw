@@ -5,7 +5,7 @@
 import { SignInRequired, browserClouds } from './cloud';
 import { examples } from './examples';
 import type { FileHandle } from './files';
-import { openFile, saveFileAs } from './files';
+import { isPickerAvailable, openFile, saveFileAs } from './files';
 import { FIRST_RUN_EXAMPLE, welcome } from './first-run';
 import type { Draft } from './library';
 import { DiagramLibrary } from './library';
@@ -69,6 +69,9 @@ export class AppStorage {
     this.#wire();
   }
 
+  /** A title edited before Save as, independent of the current handle. */
+  title: string | undefined;
+
   /** The file being edited, if any. */
   get file(): OpenDocument | undefined {
     return this.#file;
@@ -76,6 +79,7 @@ export class AppStorage {
 
   /** Makes `file` the one being edited (a new document has none), and watches it on disk. */
   set file(file: OpenDocument | undefined) {
+    this.title = undefined;
     this.#file = file;
     this.#watchFile();
   }
@@ -111,7 +115,7 @@ export class AppStorage {
     this.#host.open(opened.text);
   }
 
-  async save(as = false): Promise<void> {
+  async save(as = false, suggested?: string): Promise<void> {
     const text = this.#host.text();
     const file = this.#file;
     if (file?.handle && !as) {
@@ -121,7 +125,7 @@ export class AppStorage {
         const stored = (file.handle as StoredHandle).stored;
         // A cloud save after the sign-in ran out: sign in from the dialog (popups need a click).
         if (error instanceof SignInRequired && stored) {
-          await this.showStorage(stored.location, `${error.message}, then press ⌘S again.`);
+          await this.showStorage('save', plainName(file.name), error.message);
         } else {
           this.#host.flash(
             `Could not save ${file.name}: ${error instanceof Error ? error.message : String(error)}`,
@@ -132,9 +136,12 @@ export class AppStorage {
       this.#file = { ...file, saved: text };
       this.#host.flash(`Saved ${file.name}`);
     } else {
-      const handle = await saveFileAs(text, file?.name ?? 'diagram.draw');
+      const handle = await saveFileAs(text, suggested ?? file?.name ?? 'diagram.draw');
+      if (!handle && isPickerAvailable()) {
+        return;
+      }
       this.#file = {
-        name: handle?.name ?? file?.name ?? 'diagram.draw',
+        name: handle?.name ?? suggested ?? file?.name ?? 'diagram.draw',
         saved: text,
         ...(handle && { handle }),
       };
@@ -221,6 +228,14 @@ export class AppStorage {
 
   #wire(): void {
     const panel = this.#panel;
+    panel.addEventListener('dd-storage-device', (e) => {
+      const name = (e as CustomEvent<string | undefined>).detail;
+      if (name) {
+        void this.save(true, editorFileName(name));
+      } else {
+        void this.open();
+      }
+    });
     const on = <T extends { location: LocationId }>(
       type: string,
       handler: (detail: T, location: StorageLocation) => void | Promise<void>,
@@ -238,7 +253,7 @@ export class AppStorage {
           }
           const message = error instanceof Error ? error.message : String(error);
           if (panel.isOpen) {
-            await panel.show(plainName(this.#file?.name ?? 'Untitled'), location.id, message);
+            await panel.showError(message);
           } else {
             this.#host.flash(`${location.label}: ${message}`);
           }
@@ -308,14 +323,10 @@ export class AppStorage {
     });
   }
 
-  async showStorage(location?: LocationId, message?: string): Promise<void> {
+  async showStorage(mode: 'open' | 'save', name = '', message?: string): Promise<void> {
     const panel = this.#panel;
     panel.editing = this.#stored;
-    await panel.show(
-      plainName(this.#file?.name ?? 'Untitled'),
-      location ?? this.#stored?.location,
-      message,
-    );
+    await panel.show(mode, name, mode === 'save' ? this.#stored?.location : undefined, message);
   }
 
   /** Picks up the working copy saved by the last visit. */
@@ -342,6 +353,7 @@ export class AppStorage {
       file = { name: draft.name, saved: draft.saved ?? '' };
     }
     this.#file = file;
+    this.title = draft.title;
     this.#host.load(draft.text);
     if (file || draft.text !== FALLBACK) {
       this.#host.flash('Restored your last diagram');
@@ -366,6 +378,7 @@ export class AppStorage {
     const stored = this.#stored;
     const draft: Draft = {
       text: this.#host.text(),
+      ...(this.title && { title: this.title }),
       ...(file && { name: file.name, saved: file.saved }),
       ...(stored && { location: stored.location, fileId: stored.id }),
     };

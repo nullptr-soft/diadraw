@@ -56,6 +56,10 @@ Result<std::optional<Operation>> shared_styles_operation(const Model& model, con
 
 /// The document inspector's fields, as text.
 struct DocumentFields {
+    /// The model's title (`model "Shop"`); empty when it has none.
+    std::string title;
+    /// The model's description, its lines as they are; empty when it has none.
+    std::string description;
     /// The document's `theme`; empty when it has none.
     std::string theme;
     /// The current view's own `theme`; empty when it uses the document's.
@@ -80,8 +84,9 @@ struct DocumentFields {
 /// The theme a view is drawn with: its own, else the document's; nothing for `default`.
 std::optional<std::string> view_theme(const Model& model, const std::string& view);
 DocumentFields document_fields(const Model& model, const std::string& view);
-/// The operation for typed document fields (compared with the model's). A theme name that is
-/// neither built in, declared nor a library's declares a new theme extending the one it replaces.
+/// The operation for typed document fields (compared with the model's). A title or description
+/// typed empty, or with blanks only, clears it. A theme name that is neither built in, declared
+/// nor a library's declares a new theme extending the one it replaces.
 Result<std::optional<Operation>> document_operation(
     const Model& model, const std::string& view, const DocumentFields& typed);
 

@@ -58,12 +58,6 @@ bool is_flow(std::string_view t)
             "dataOutputAssociation", "conversationLink" });
 }
 
-std::string_view local(std::string_view name)
-{
-    auto colon = name.find(':');
-    return colon == std::string_view::npos ? name : name.substr(colon + 1);
-}
-
 std::string escape_attr(std::string_view v)
 {
     std::string out;

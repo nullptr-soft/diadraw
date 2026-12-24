@@ -3,6 +3,8 @@
 // Plane geometry shared by every module: points, sizes and axis-aligned boxes. Coordinates are
 // diagram (SVG user) units with y down, as on screen; a box is its top-left corner and its size.
 
+#include <array>
+
 namespace dd {
 
 /// A point, or a vector between two points (an offset, a fraction of a box).
@@ -54,6 +56,32 @@ struct Box {
     {
         return p.x >= x && p.x <= x + width && p.y >= y && p.y <= y + height;
     }
+
+    /// Whether `p` lies strictly inside the box, off its outline.
+    [[nodiscard]] constexpr bool contains_strictly(Point p) const
+    {
+        return p.x > x && p.x < x + width && p.y > y && p.y < y + height;
+    }
+    /// Whether `p` lies in the box turned `degrees` clockwise about its centre, edges included.
+    [[nodiscard]] bool contains_turned(Point p, double degrees) const
+    {
+        return contains(p.rotated(center(), -degrees));
+    }
+    /// Whether `px` lies between the box's left and right edges, edges included.
+    [[nodiscard]] constexpr bool spans_x(double px) const { return px >= x && px <= x + width; }
+    /// Whether `py` lies between the box's top and bottom edges, edges included.
+    [[nodiscard]] constexpr bool spans_y(double py) const { return py >= y && py <= y + height; }
+    /// Whether the segment from `a` to `b` passes through the inside of the box (Liang-Barsky
+    /// clipping); a box with no area has no inside.
+    [[nodiscard]] bool crossed_by(Point a, Point b) const;
+
+    /// The box's corners, clockwise from the top left.
+    [[nodiscard]] constexpr std::array<Point, 4> corners() const
+    {
+        return { { { x, y }, { x + width, y }, { x + width, y + height }, { x, y + height } } };
+    }
+    /// Whether its position and size are all finite numbers.
+    [[nodiscard]] bool finite() const;
 
     /// Whether this box lies within `outer`, edges included.
     [[nodiscard]] constexpr bool within(const Box& outer) const

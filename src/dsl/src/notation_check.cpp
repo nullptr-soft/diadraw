@@ -200,7 +200,7 @@ namespace {
         for (const std::size_t i : candidates | std::views::reverse) {
             const StyleRule& rule = rules.rules()[i];
             const std::string* given = rule.style.find("shape");
-            if (!given || *given != shape || !style_applies(rule, element, lineage)
+            if (!given || *given != shape || !rule.applies_to(element, lineage)
                 || i >= map.styles.size()) {
                 continue;
             }
@@ -313,7 +313,7 @@ std::vector<Diagnostic> notation_warnings(const ParseResult& parsed, std::string
             drawn_in.emplace_back();
             continue;
         }
-        const ViewMembers members = view_members(model, view, bases);
+        const ViewMembers members = ViewResolver(model, view, bases).members();
         // The boxes it draws, outlines left out: an outline is a neighbour's parent, drawn round
         // it.
         ids.clear();

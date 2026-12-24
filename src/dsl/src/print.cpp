@@ -6,7 +6,6 @@
 #include <functional>
 #include <map>
 #include <set>
-#include <unordered_map>
 
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
@@ -29,19 +28,21 @@ namespace {
         return out;
     }
 
+    std::string num(double d) { return format_number(d); }
+
     /// The part of an item's style it writes inline: for one imported from draw.io, what the blocks
     /// ImportedLooks folds under it (tag, kind-and-tag and naming blocks) do not already say, with
-    /// the libraries' kinds as a view resolves them. `looks` is the model's, made here when the
-    /// caller has none.
+    /// the libraries' kinds as a view resolves them. `looks` is the model's, made here on first
+    /// use.
     template <class T>
-    std::optional<Style> own_style(const T& item, const Model* model, ImportedLooks* looks)
+    std::optional<Style> own_style(
+        const T& item, const Model* model, std::optional<ImportedLooks>& looks)
     {
         if (!item.style || !model || !keeps_inline_look(item.properties)) {
             return item.style;
         }
-        std::optional<ImportedLooks> made;
         if (!looks) {
-            looks = &made.emplace(
+            looks.emplace(
                 model->styles, model->kinds, library::builtin_kind_bases(model->libraries));
         }
         const std::optional<Style> shared = looks->look(item, std::nullopt);
@@ -62,7 +63,7 @@ namespace {
 
     /// ` style "…"` and one ` prop "key" "value"` per property.
     template <class T>
-    std::string print_extras(const T& item, const Model* model, ImportedLooks* looks)
+    std::string extras(const T& item, const Model* model, std::optional<ImportedLooks>& looks)
     {
         std::string out;
         // An empty style still marks the item as styled (drawn as its own shape), so it is printed,
@@ -75,8 +76,6 @@ namespace {
         }
         return out;
     }
-
-    std::string num(double d) { return format_number(d); }
 
 } // namespace
 
@@ -93,10 +92,28 @@ std::string local_name(const Element& element)
     return dot == std::string::npos ? element.id : element.id.substr(dot + 1);
 }
 
+namespace {
+
+    /// The head of the `model` block: `model`, then the model's title and description when it
+    /// has them (`model "Shop" description "…"`).
+    std::string print_model_head(const Model& model)
+    {
+        std::string head = "model";
+        if (model.title) {
+            head += " " + quote(*model.title);
+        }
+        if (model.description) {
+            head += " description " + quote_lines(*model.description, { });
+        }
+        return head;
+    }
+
+} // namespace
+
 std::string print_use(const LibraryUse& use)
 {
     std::string alias = use.alias == default_library_alias(use.name) ? "" : " as " + use.alias;
-    return "use " + quote(library_spec(use)) + alias;
+    return "use " + quote(use.spec()) + alias;
 }
 
 std::string print_endpoint(const Endpoint& e)
@@ -104,137 +121,127 @@ std::string print_endpoint(const Endpoint& e)
     return e.relationship ? *e.relationship : e.element; // a line on a line names the line
 }
 
-namespace {
-
-    std::string element_head(
-        const Element& element, std::string_view indent, const Model* model, ImportedLooks* looks);
-    std::string relationship_line(
-        const Relationship& r, std::string_view indent, const Model* model, ImportedLooks* looks);
-
-} // namespace
-
-std::string print_element_head(const Element& element, std::string_view indent, const Model* model)
+std::string Printer::element_head(const Element& element, std::string_view indent)
 {
-    return element_head(element, indent, model, nullptr);
+    std::string local = local_name(element);
+    std::string line = local + " = " + element.kind;
+    if (element.name != local) {
+        line += " " + quote(element.name);
+    }
+    for (const auto& c : element.classifiers) {
+        line += " classifier " + quote(c);
+    }
+    if (element.shape) {
+        line += " shape " + *element.shape;
+    }
+    if (element.on) {
+        line += " on "
+            + (model_ ? model_->name_in_scope(scope_prefixes(element.parent.value_or("")),
+                            *element.on, NameUse::Reference)
+                      : *element.on);
+    }
+    if (element.on_relationship) {
+        line += " on " + *element.on_relationship;
+    }
+    // Before `in`, whose list of groups goes on to the line's next words.
+    for (const auto& fact : element.facts) {
+        line += this->fact(fact, element.parent.value_or(""));
+    }
+    if (auto in = this->in(element.member_of,
+            element.parent ? std::string_view(*element.parent) : std::string_view())) {
+        line += " " + *in;
+    }
+    for (const auto& tag : element.tags) {
+        line += " tag " + quote(tag);
+    }
+    if (element.description) {
+        line += " description " + quote_lines(*element.description, indent);
+    }
+    line += extras(element, model_, looks_);
+    // A compartment's lines go one to a line under the head, as its box shows them.
+    for (const auto& c : element.compartments) {
+        for (const auto& text : c.lines) {
+            line += '\n';
+            line += indent;
+            line += kIndent;
+            line += c.name;
+            line += ' ';
+            line += quote(text);
+        }
+    }
+    return line;
 }
 
-std::string print_relationship(const Relationship& r, std::string_view indent, const Model* model)
-{
-    return relationship_line(r, indent, model, nullptr);
-}
-
 namespace {
 
-    std::string element_head(
-        const Element& element, std::string_view indent, const Model* model, ImportedLooks* looks)
+    std::string fact_text(const Model* model, const Fact& fact, std::string_view scope)
     {
-        std::string local = local_name(element);
-        std::string line = local + " = " + element.kind;
-        if (element.name != local) {
-            line += " " + quote(element.name);
-        }
-        for (const auto& c : element.classifiers) {
-            line += " classifier " + quote(c);
-        }
-        if (element.shape) {
-            line += " shape " + *element.shape;
-        }
-        if (element.on) {
-            line += " on "
-                + (model ? name_in_scope(*model, scope_prefixes(element.parent.value_or("")),
-                               *element.on, NameUse::Reference)
-                         : *element.on);
-        }
-        if (element.on_relationship) {
-            line += " on " + *element.on_relationship;
-        }
-        // Before `in`, whose list of groups goes on to the line's next words.
-        for (const auto& fact : element.facts) {
-            line += print_fact(fact, model, element.parent.value_or(""));
-        }
-        if (auto in = print_in(element.member_of, model,
-                element.parent ? std::string_view(*element.parent) : std::string_view())) {
-            line += " " + *in;
-        }
-        for (const auto& tag : element.tags) {
-            line += " tag " + quote(tag);
-        }
-        if (element.description) {
-            line += " description " + quote_lines(*element.description, indent);
-        }
-        line += print_extras(element, model, looks);
-        // A compartment's lines go one to a line under the head, as its box shows them.
-        for (const auto& c : element.compartments) {
-            for (const auto& text : c.lines) {
-                line += '\n';
-                line += indent;
-                line += kIndent;
-                line += c.name;
-                line += ' ';
-                line += quote(text);
+        std::string out;
+        for (const auto& value : fact.values) {
+            out += ' ';
+            out += fact.name;
+            out += ' ';
+            // Bare only what reads back as the one value; anything else as a text, which the check
+            // reports.
+            if (fact.value_kind == FactValueKind::Element && model) {
+                std::string bare
+                    = model->name_in_scope(scope_prefixes(scope), value, NameUse::Reference);
+                // `.db` (root_anchored) reads back as the element too.
+                const auto anchored = root_anchored(bare);
+                out += is_word_name(anchored.value_or(bare)) ? bare : quote(value);
+            } else if (fact.value_kind != FactValueKind::Text && is_word_name(value)) {
+                out += value;
+            } else {
+                out += quote(value);
             }
         }
-        return line;
+        return out;
+    }
+
+    std::optional<std::string> in_text(
+        const Model* model, const std::vector<ElementId>& groups, std::string_view scope)
+    {
+        if (groups.empty()) {
+            return std::nullopt;
+        }
+        std::vector<std::pair<std::string, const ElementId*>>
+            names; // as written, and the group's id
+        names.reserve(groups.size());
+        std::vector<std::string_view> prefixes;
+        if (model) {
+            prefixes = scope_prefixes(scope);
+        }
+        for (const auto& g : groups) {
+            names.emplace_back(
+                model ? model->name_in_scope(prefixes, g, NameUse::Reference) : g, &g);
+        }
+        std::string out = "in";
+        // After the first group a clause's word would end the list, so a group written like one
+        // is written by a longer path there, or from the top level (`.source`).
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            out += ' ';
+            if (i == 0 || !ends_a_group_list(names[i].first)) {
+                out += names[i].first;
+            } else if (model) {
+                out += model->name_in_scope(prefixes, *names[i].second, NameUse::LaterGroup);
+            } else {
+                out += anchored_at_root(*names[i].second); // a whole id that is a clause's word
+            }
+        }
+        return out;
     }
 
 } // namespace
 
-std::string print_fact(const Fact& fact, const Model* model, std::string_view scope)
+std::string Printer::fact(const Fact& fact, std::string_view scope) const
 {
-    std::string out;
-    for (const auto& value : fact.values) {
-        out += ' ';
-        out += fact.name;
-        out += ' ';
-        // Bare only what reads back as the one value; anything else as a text, which the check
-        // reports.
-        if (fact.value_kind == FactValueKind::Element && model) {
-            std::string bare
-                = name_in_scope(*model, scope_prefixes(scope), value, NameUse::Reference);
-            out += is_word_name(bare) ? bare : quote(value);
-        } else if (fact.value_kind != FactValueKind::Text && is_word_name(value)) {
-            out += value;
-        } else {
-            out += quote(value);
-        }
-    }
-    return out;
+    return fact_text(model_, fact, scope);
 }
 
-std::optional<std::string> print_in(
-    const std::vector<ElementId>& groups, const Model* model, std::string_view scope)
+std::optional<std::string> Printer::in(
+    const std::vector<ElementId>& groups, std::string_view scope) const
 {
-    if (groups.empty()) {
-        return std::nullopt;
-    }
-    std::vector<std::pair<std::string, const ElementId*>> names; // as written, and the group's id
-    names.reserve(groups.size());
-    std::vector<std::string_view> prefixes;
-    if (model) {
-        prefixes = scope_prefixes(scope);
-    }
-    for (const auto& g : groups) {
-        names.emplace_back(model ? name_in_scope(*model, prefixes, g, NameUse::Reference) : g, &g);
-    }
-    // After the first group a clause's word would end the list, so a group whose full id is such a
-    // word goes first (put_clause_word_first) and any other written like one by a longer path.
-    if (auto word = std::find_if(
-            names.begin(), names.end(), [](const auto& n) { return ends_a_group_list(*n.second); });
-        word != names.end()) {
-        std::rotate(names.begin(), word, word + 1);
-    }
-    std::string out = "in";
-    for (std::size_t i = 0; i < names.size(); ++i) {
-        out += ' ';
-        if (i == 0 || !ends_a_group_list(names[i].first)) {
-            out += names[i].first;
-        } else if (model) {
-            out += name_in_scope(*model, prefixes, *names[i].second, NameUse::LaterGroup);
-        } else {
-            out += *names[i].second;
-        }
-    }
-    return out;
+    return in_text(model_, groups, scope);
 }
 
 std::optional<std::string> print_end(std::string_view keyword, const RelationshipEnd& end)
@@ -278,86 +285,88 @@ std::string print_arrow(const Relationship& r)
     return (r.bidirectional ? "<-[" : "-[") + *r.kind + "]->";
 }
 
-namespace {
-
-    std::string relationship_line(
-        const Relationship& r, std::string_view indent, const Model* model, ImportedLooks* looks)
-    {
-        std::string line
-            = print_endpoint(r.source) + " " + print_arrow(r) + " " + print_endpoint(r.target);
-        // A derived id (`a->b`, `a->b#2`) is never a name, so a name is always an explicit id.
-        // Other ids that are not names cannot be written and come back derived.
-        if (is_identifier(r.id)) {
-            line = r.id + " = " + line;
-        }
-        if (r.label) {
-            line += " " + quote(*r.label);
-        }
-        for (const auto& c : r.classifiers) {
-            line += " classifier " + quote(c);
-        }
-        for (const auto& fact : r.facts) {
-            line += print_fact(fact);
-        }
-        for (const auto& tag : r.tags) {
-            line += " tag " + quote(tag);
-        }
-        if (auto in = print_in(r.member_of)) {
-            line += " " + *in;
-        }
-        line += print_extras(r, model, looks);
-        // Each end goes on a line of its own under the head, as the two ends of the line are drawn.
-        for (const auto& end :
-            { print_end("source", r.source_end), print_end("target", r.target_end) }) {
-            if (!end) {
-                continue;
-            }
-            line += '\n';
-            line += indent;
-            line += kIndent;
-            line += *end;
-        }
-        return line;
-    }
-
-} // namespace
-
-std::string route_ends(const Model& model, const Relationship& r)
+std::string Printer::relationship(const Relationship& r, std::string_view indent)
 {
-    // As RouteNumbers counts, for one line: up to it, with nothing to allocate.
-    int n = 0;
-    for (const auto& other : model.relationships) {
-        if ((other.source == r.source && other.target == r.target)
-            || (other.bidirectional && other.source == r.target && other.target == r.source)) {
-            ++n;
+    std::string line
+        = print_endpoint(r.source) + " " + print_arrow(r) + " " + print_endpoint(r.target);
+    // A derived id (`a->b`, `a->b#2`) is never a name, so a name is always an explicit id.
+    // Other ids that are not names cannot be written and come back derived.
+    if (is_identifier(r.id)) {
+        line = r.id + " = " + line;
+    }
+    if (r.label) {
+        line += " " + quote(*r.label);
+    }
+    for (const auto& c : r.classifiers) {
+        line += " classifier " + quote(c);
+    }
+    // A line's facts and groups name elements by their whole ids.
+    for (const auto& fact : r.facts) {
+        line += fact_text(nullptr, fact, { });
+    }
+    for (const auto& tag : r.tags) {
+        line += " tag " + quote(tag);
+    }
+    if (auto in = in_text(nullptr, r.member_of, { })) {
+        line += " " + *in;
+    }
+    line += extras(r, model_, looks_);
+    // Each end goes on a line of its own under the head, as the two ends of the line are drawn.
+    for (const auto& end :
+        { print_end("source", r.source_end), print_end("target", r.target_end) }) {
+        if (!end) {
+            continue;
         }
-        if (other.id == r.id) {
-            break;
+        line += '\n';
+        line += indent;
+        line += kIndent;
+        line += *end;
+    }
+    return line;
+}
+
+std::string Printer::route_ends(const Relationship& r, std::string_view scope) const
+{
+    int n = 1;
+    if (numbers_) {
+        n = numbers_->of(r.id);
+    } else if (model_) {
+        // As RouteNumbers counts, for one line: up to it, with nothing to allocate.
+        n = 0;
+        for (const auto& other : model_->relationships) {
+            if ((other.source == r.source && other.target == r.target)
+                || (other.bidirectional && other.source == r.target && other.target == r.source)) {
+                ++n;
+            }
+            if (other.id == r.id) {
+                break;
+            }
         }
     }
-    std::string out = print_endpoint(r.source) + " -> " + print_endpoint(r.target);
+    auto end = [&](const Endpoint& e) {
+        return e.relationship ? print_endpoint(e) : view_name(scope, e.element);
+    };
+    std::string out = end(r.source) + " -> " + end(r.target);
     if (n > 1) {
         out += " #" + std::to_string(n);
     }
     return out;
 }
 
-std::string route_ends(const Relationship& r, const RouteNumbers& numbers)
-{
-    std::string out = print_endpoint(r.source) + " -> " + print_endpoint(r.target);
-    if (int n = numbers.of(r.id); n > 1) {
-        out += " #" + std::to_string(n);
-    }
-    return out;
-}
-
-std::string route_reference(const Model& model, const RelationshipId& id)
+std::string Printer::route_reference(const RelationshipId& id, std::string_view scope) const
 {
     if (is_identifier(id)) {
         return id;
     }
-    const Relationship* r = model.relationships.find(id);
-    return r ? route_ends(model, *r) : quote(id);
+    const Relationship* r = model_ ? model_->relationships.find(id) : nullptr;
+    return r ? route_ends(*r, scope) : quote(id);
+}
+
+void Printer::count_lines()
+{
+    if (model_ && !numbers_) {
+        numbers_.emplace(*model_);
+    }
 }
 
 std::string route_ends_key(const Endpoint& from, const Endpoint& to)
@@ -375,67 +384,6 @@ std::string route_ends_key(const Endpoint& from, const Endpoint& to)
     key += '\0';
     put(to);
     return key;
-}
-
-std::size_t lines_between(const Model& model, const Relationship& line)
-{
-    std::size_t n = 0;
-    for (const auto& r : model.relationships) {
-        if ((r.source == line.source && r.target == line.target)
-            || (r.bidirectional && r.source == line.target && r.target == line.source)) {
-            ++n;
-        }
-    }
-    return n;
-}
-
-op::RenameRelationships name_routed_lines(const Model& model)
-{
-    // The unnamed lines a view's hint names, first: most models have none, and need no count.
-    std::set<std::string, std::less<>> hinted;
-    for (const auto& view : model.views) {
-        for (const auto& hint : view.hints) {
-            if (const RelationshipId* line = hint_line(hint); line && !is_identifier(*line)) {
-                hinted.insert(*line);
-            }
-        }
-    }
-    if (hinted.empty()) {
-        return { };
-    }
-    // How many lines a route by its ends finds, by its ends, as RouteNumbers counts them.
-    std::unordered_map<std::string, int> count;
-    for (const auto& r : model.relationships) {
-        ++count[route_ends_key(r.source, r.target)];
-        if (r.bidirectional && !(r.source == r.target)) {
-            ++count[route_ends_key(r.target, r.source)];
-        }
-    }
-    std::set<std::string, std::less<>> routed;
-    for (const auto& id : hinted) {
-        if (const Relationship* r = model.relationships.find(id);
-            r && count[route_ends_key(r->source, r->target)] > 1) {
-            routed.insert(id);
-        }
-    }
-    if (routed.empty()) {
-        return { };
-    }
-
-    // Nor a name given here already.
-    NameSet taken = taken_line_names(model);
-    std::map<std::string, std::string, std::less<>> names;
-    for (const auto& r : model.relationships) {
-        if (!routed.contains(r.id)) {
-            continue;
-        }
-        // From the label, else the ends; an accented label folds its accents (`Prüfen` is
-        // `Prufen`).
-        std::string name = routed_line_name(model, r, taken);
-        taken.insert(name);
-        names.emplace(r.id, std::move(name));
-    }
-    return rederive_relationship_ids(model, names);
 }
 
 namespace {
@@ -479,88 +427,80 @@ int RouteNumbers::back(std::string_view id) const
     return it == number_.end() ? 1 : it->second.back;
 }
 
-std::string route_reference(
-    const Model& model, const RelationshipId& id, const RouteNumbers& numbers)
+std::string Printer::view_name(std::string_view scope, const ElementId& id) const
 {
-    if (is_identifier(id)) {
+    if (!model_ || scope.empty() || !model_->elements.contains(id)) {
         return id;
     }
-    const Relationship* r = model.relationships.find(id);
-    return r ? route_ends(*r, numbers) : quote(id);
+    const auto prefixes = scope_prefixes(scope);
+    return model_->resolve_in_scope(prefixes, id) == id ? id : anchored_at_root(id);
 }
 
-namespace {
-    /// A layout hint; a route by its ends counted with `numbers`, or alone without them.
-    std::string hint_text(const LayoutHint& hint, const Model& model, const RouteNumbers* numbers)
-    {
-        if (const auto* h = std::get_if<PinHint>(&hint)) {
-            std::string_view placement = h->placement == Placement::Below ? "below"
-                : h->placement == Placement::Above                        ? "above"
-                : h->placement == Placement::LeftOf                       ? "left of"
-                                                                          : "right of";
-            return "pin " + h->element + " " + std::string(placement) + " " + h->reference;
+std::string Printer::hint(const LayoutHint& hint, std::string_view scope) const
+{
+    auto name = [&](const ElementId& id) { return view_name(scope, id); };
+    auto names = [&](const std::vector<ElementId>& ids) {
+        std::string out;
+        for (const auto& id : ids) {
+            out += (out.empty() ? "" : " ") + name(id);
         }
-        if (const auto* h = std::get_if<PinAtHint>(&hint)) {
-            std::string out = "pin " + h->element + " at " + num(h->x) + ", " + num(h->y);
-            if (h->width && h->height) {
-                out += " size " + num(*h->width) + ", " + num(*h->height);
-            }
-            return out;
-        }
-        if (const auto* h = std::get_if<RouteHint>(&hint)) {
-            std::string line = "route "
-                + (numbers ? route_reference(model, h->relationship, *numbers)
-                           : route_reference(model, h->relationship));
-            if (!h->points.empty()) {
-                std::vector<std::string> pts;
-                for (const auto& p : h->points) {
-                    pts.push_back(num(p.x) + ", " + num(p.y));
-                }
-                line += " via " + join(pts, " ");
-            }
-            if (h->exit) {
-                line += " from " + num(h->exit->x) + ", " + num(h->exit->y);
-            }
-            if (h->entry) {
-                line += " to " + num(h->entry->x) + ", " + num(h->entry->y);
-            }
-            return line;
-        }
-        if (const auto* h = std::get_if<AlignHint>(&hint)) {
-            return "align " + join(h->elements, " ") + " "
-                + (h->axis == Axis::Vertical ? "vertically" : "horizontally");
-        }
-        if (const auto* h = std::get_if<SizeHint>(&hint)) {
-            return "size " + h->element + " " + num(h->width) + ", " + num(h->height);
-        }
-        if (const auto* h = std::get_if<RotateHint>(&hint)) {
-            return "rotate " + h->element + " " + num(h->degrees);
-        }
-        if (const auto* h = std::get_if<DirectionHint>(&hint)) {
-            return "layout of " + h->element + " direction "
-                + std::string(direction_name(h->direction));
-        }
-        if (const auto* h = std::get_if<ConnectorHint>(&hint)) {
-            return "connector " + quote(h->label) + " "
-                + (numbers ? route_reference(model, h->relationship, *numbers)
-                           : route_reference(model, h->relationship));
-        }
-        return "order " + join(std::get<OrderHint>(hint).elements, " ");
+        return out;
+    };
+    if (const auto* h = std::get_if<PinHint>(&hint)) {
+        std::string_view placement = h->placement == Placement::Below ? "below"
+            : h->placement == Placement::Above                        ? "above"
+            : h->placement == Placement::LeftOf                       ? "left of"
+                                                                      : "right of";
+        return "pin " + name(h->element) + " " + std::string(placement) + " " + name(h->reference);
     }
-} // namespace
-
-std::string print_hint(const LayoutHint& hint, const Model& model)
-{
-    return hint_text(hint, model, nullptr);
+    if (const auto* h = std::get_if<PinAtHint>(&hint)) {
+        std::string out = "pin " + name(h->element) + " at " + num(h->x) + ", " + num(h->y);
+        if (h->width && h->height) {
+            out += " size " + num(*h->width) + ", " + num(*h->height);
+        }
+        return out;
+    }
+    if (const auto* h = std::get_if<RouteHint>(&hint)) {
+        std::string line = "route " + route_reference(h->relationship, scope);
+        if (!h->points.empty()) {
+            std::vector<std::string> pts;
+            for (const auto& p : h->points) {
+                pts.push_back(num(p.x) + ", " + num(p.y));
+            }
+            line += " via " + join(pts, " ");
+        }
+        if (h->exit) {
+            line += " from " + num(h->exit->x) + ", " + num(h->exit->y);
+        }
+        if (h->entry) {
+            line += " to " + num(h->entry->x) + ", " + num(h->entry->y);
+        }
+        return line;
+    }
+    if (const auto* h = std::get_if<AlignHint>(&hint)) {
+        return "align " + names(h->elements) + " "
+            + (h->axis == Axis::Vertical ? "vertically" : "horizontally");
+    }
+    if (const auto* h = std::get_if<SizeHint>(&hint)) {
+        return "size " + name(h->element) + " " + num(h->width) + ", " + num(h->height);
+    }
+    if (const auto* h = std::get_if<RotateHint>(&hint)) {
+        return "rotate " + name(h->element) + " " + num(h->degrees);
+    }
+    if (const auto* h = std::get_if<DirectionHint>(&hint)) {
+        return "layout of " + name(h->element) + " direction "
+            + std::string(direction_name(h->direction));
+    }
+    if (const auto* h = std::get_if<ConnectorHint>(&hint)) {
+        return "connector " + quote(h->label) + " " + route_reference(h->relationship, scope);
+    }
+    return "order " + names(std::get<OrderHint>(hint).elements);
 }
 
-std::string print_hint(const LayoutHint& hint, const Model& model, const RouteNumbers& numbers)
+std::string print_decoration(
+    const Decoration& d, const std::function<std::string(const std::string&)>& name_of)
 {
-    return hint_text(hint, model, &numbers);
-}
-
-std::string print_decoration(const Decoration& d)
-{
+    auto name = [&](const std::string& id) { return name_of ? name_of(id) : id; };
     std::string out(decoration_word(d.kind));
     if (d.name) {
         out += " " + *d.name;
@@ -573,9 +513,12 @@ std::string print_decoration(const Decoration& d)
             : *d.placement == Placement::Above                        ? "above"
             : *d.placement == Placement::LeftOf                       ? "left of"
                                                                       : "right of";
-        out += " " + std::string(placement) + " " + *d.reference;
+        out += " " + std::string(placement) + " " + name(*d.reference);
     } else if (!d.around.empty()) {
-        out += " around " + join(d.around, " ");
+        out += " around";
+        for (const auto& id : d.around) {
+            out += " " + name(id);
+        }
     } else if (d.at) {
         out += " at " + num(d.at->x) + ", " + num(d.at->y);
         if (d.width && d.height) {
@@ -599,9 +542,9 @@ std::string print_decoration(const Decoration& d)
     return out;
 }
 
-std::string step_name(const Model& model, std::string_view scope, const ElementId& id)
+std::string Printer::step_name(std::string_view scope, const ElementId& id) const
 {
-    return name_in_scope(model, scope_prefixes(scope), id, NameUse::Step);
+    return model_ ? model_->name_in_scope(scope_prefixes(scope), id, NameUse::Step) : id;
 }
 
 void print_sequence(const std::vector<SequenceItem>& items, int depth,
@@ -689,7 +632,7 @@ void print_sequence(const std::vector<SequenceItem>& items, int depth,
     }
 }
 
-std::string print_scenario(const Scenario& scenario, int depth, const Model* model)
+std::string Printer::scenario(const Scenario& scenario, int depth) const
 {
     std::string pad = indent(depth);
     auto dot = scenario.id.rfind('.');
@@ -706,11 +649,11 @@ std::string print_scenario(const Scenario& scenario, int depth, const Model* mod
         : std::string_view(scenario.id).substr(0, dot);
     std::vector<std::string_view> prefixes; // outlives print_sequence below
     std::function<std::string(const std::string&)> name;
-    if (model && !scope.empty() && model->elements.contains(scope)) {
+    if (model_ && !scope.empty() && model_->elements.contains(scope)) {
         prefixes = scope_prefixes(scope);
         // Two references fit std::function's own buffer: no allocation.
-        name = [&m = *model, &prefixes](
-                   const std::string& id) { return name_in_scope(m, prefixes, id, NameUse::Step); };
+        name = [&m = *model_, &prefixes](
+                   const std::string& id) { return m.name_in_scope(prefixes, id, NameUse::Step); };
     }
     print_sequence(scenario.steps, depth + 1, lines, name);
     lines.push_back(pad + "}");
@@ -743,34 +686,37 @@ std::string print_selector(const Selector& selector)
 
 namespace {
 
-    std::string print_selectors(const std::vector<Selector>& selectors)
+    std::string print_selectors(const std::vector<Selector>& selectors,
+        const std::function<std::string(const std::string&)>& name)
     {
         std::string out;
         for (const auto& s : selectors) {
-            out += (out.empty() ? "" : " ") + print_selector(s);
+            // An element is named for the view; a kind or a tag is no element's name.
+            out += (out.empty() ? "" : " ")
+                + (parse_kind_selector(s) ? print_selector(s) : name(s));
         }
         return out;
     }
 
 } // namespace
 
-std::string print_view(const View& view, const Model& model)
+std::string Printer::view(const View& view)
 {
-    return print_view(view, model, routes_by_ends(view) ? RouteNumbers(model) : RouteNumbers());
-}
-
-std::string print_view(const View& view, const Model& model, const RouteNumbers& numbers)
-{
+    if (routes_by_ends(view)) {
+        count_lines();
+    }
     std::vector<std::string> lines;
     const std::optional<ElementId>& of = view.scenario ? view.scenario : view.scope;
     lines.push_back("view " + view.id + (of ? " of " + *of : "") + " {");
-    std::string include = print_selectors(view.include);
+    const std::string_view scope = view.names_from();
+    auto name = [&](const std::string& id) { return view_name(scope, id); };
+    std::string include = print_selectors(view.include, name);
     // A scenario's view shows the participants without one; another view needs it to show anything.
     if (!include.empty() || !view.scenario) {
         lines.push_back(std::string(kIndent) + "include " + (include.empty() ? "*" : include));
     }
     if (!view.exclude.empty()) {
-        lines.push_back(std::string(kIndent) + "exclude " + print_selectors(view.exclude));
+        lines.push_back(std::string(kIndent) + "exclude " + print_selectors(view.exclude, name));
     }
     // A scenario's view without `layout` is a sequence, so its layout is always written.
     bool is_default = !view.scenario && view.layout.algorithm == "layered"
@@ -785,10 +731,10 @@ std::string print_view(const View& view, const Model& model, const RouteNumbers&
         lines.push_back(std::string(kIndent) + "notation " + *view.notation);
     }
     for (const auto& hint : view.hints) {
-        lines.push_back(std::string(kIndent) + print_hint(hint, model, numbers));
+        lines.push_back(std::string(kIndent) + this->hint(hint, scope));
     }
     for (const auto& d : view.decorations) {
-        lines.push_back(std::string(kIndent) + print_decoration(d));
+        lines.push_back(std::string(kIndent) + print_decoration(d, name));
     }
     if (view.autonumber.value_or(false)) {
         lines.push_back(std::string(kIndent) + "autonumber");
@@ -869,7 +815,7 @@ std::string print_kind_def(const KindDef& kind)
 std::string print(const Model& model, const PrintOptions& options)
 {
     // A route or a connector names a line that shares its ends with another by the line's name.
-    if (auto names = name_routed_lines(model); !names.renames.empty()) {
+    if (auto names = LineNamer(model).name_routed_lines(); !names.renames.empty()) {
         Model named = model;
         if (apply_in_place(named, names, Inverse::Discarded)) {
             return print(named, options);
@@ -883,6 +829,12 @@ std::string print(const Model& model, const PrintOptions& options)
             return print(named, options);
         }
     }
+    return Printer(model).document(options);
+}
+
+std::string Printer::document(const PrintOptions& options)
+{
+    const Model& model = *model_;
     // Children by parent id ("" for top level), in model order.
     std::map<std::string, std::vector<const Element*>, std::less<>> children;
     for (const auto& e : model.elements) {
@@ -895,8 +847,6 @@ std::string print(const Model& model, const PrintOptions& options)
         return it == children.end() ? kNone : it->second;
     };
 
-    // What each imported item's blocks say, merged once per look.
-    ImportedLooks looks(model.styles, model.kinds, library::builtin_kind_bases(model.libraries));
     std::vector<std::string> out;
     if (model.libraries) {
         for (const auto& use : *model.libraries) {
@@ -943,7 +893,7 @@ std::string print(const Model& model, const PrintOptions& options)
             return;
         }
         for (const Scenario* s : it->second) {
-            out.push_back(print_scenario(*s, depth, &model));
+            out.push_back(scenario(*s, depth));
         }
     };
 
@@ -951,10 +901,10 @@ std::string print(const Model& model, const PrintOptions& options)
         std::string pad = indent(depth);
         const auto& kids = kids_of(e.id);
         if (kids.empty() && !scenarios.count(e.id)) {
-            out.push_back(pad + element_head(e, pad, &model, &looks));
+            out.push_back(pad + element_head(e, pad));
             return;
         }
-        out.push_back(pad + element_head(e, pad, &model, &looks) + " {");
+        out.push_back(pad + element_head(e, pad) + " {");
         emit_context(kids, depth + 1);
         emit_scenarios(e.id, depth + 1);
         out.push_back(pad + "}");
@@ -1008,13 +958,13 @@ std::string print(const Model& model, const PrintOptions& options)
         }
     };
 
-    out.emplace_back("model {");
+    out.push_back(print_model_head(model) + " {");
     emit_context(kids_of(""), 1);
     if (!model.relationships.empty() && !model.elements.empty()) {
         out.emplace_back();
     }
     for (const auto& r : model.relationships) {
-        out.push_back(std::string(kIndent) + relationship_line(r, kIndent, &model, &looks));
+        out.push_back(std::string(kIndent) + relationship(r, kIndent));
     }
     if (scenarios.count("") && (!model.elements.empty() || !model.relationships.empty())) {
         out.emplace_back();
@@ -1022,12 +972,10 @@ std::string print(const Model& model, const PrintOptions& options)
     emit_scenarios("", 1);
     out.emplace_back("}");
 
-    // Worked out once for every view's routes by their ends.
-    const bool by_ends = std::any_of(model.views.begin(), model.views.end(), routes_by_ends);
-    const RouteNumbers numbers = by_ends ? RouteNumbers(model) : RouteNumbers();
+    // The lines are counted once, for the first view with a route by its ends.
     for (const auto& view : model.views) {
         out.emplace_back();
-        out.push_back(print_view(view, model, numbers));
+        out.push_back(this->view(view));
     }
     if (options.styles_last && !model.styles.empty()) {
         out.emplace_back();

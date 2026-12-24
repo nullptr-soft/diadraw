@@ -97,9 +97,9 @@ web -> api "REST" classifier "HTTPS"  // being migrated
 
 The label, classifiers, tags, comments and the arrow stay as they were. The new end is written the
 shortest way that reaches the element from where the line is declared: `api` inside
-`shop { … }`, `shop.api` outside it. In the rare case that no name works from there (inside
-`shop`, a top-level `db` is hidden by `shop.db`), the file is reformatted instead, and the
-status line says so.
+`shop { … }`, `shop.api` outside it. When no such name works from there (inside `shop`, a
+top-level `db` is hidden by `shop.db`), it is written from the top level, `.db` (see
+[References](../dsl/references-and-diagnostics.md#references)).
 
 Some things to know:
 

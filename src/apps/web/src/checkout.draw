@@ -1,0 +1,46 @@
+model {
+  shop = system "Storefront"
+  api = process "Checkout API" {
+    auth = component "Auth"
+    cart = component "Cart"
+    route = component "Router"
+    auth -> cart
+    cart -> route
+  }
+
+  group "Services" {
+    stock = process "Inventory"
+    orders = process "Orders"
+    pay = process "Payments"
+  }
+  data = database "Orders DB"
+
+  shop -> api "Checkout"
+  api -> stock "Reserve"
+  api -> orders "Create"
+  api -> pay "Charge"
+  orders -> data "Write"
+}
+
+view Overview {
+  include shop api stock orders pay data
+  layout fixed
+  pin shop at 224, 0 size 184, 70
+  pin api at 216, 166 size 200, 80
+  pin stock at 0, 350 size 184, 76
+  pin orders at 224, 350 size 184, 76
+  pin pay at 448, 350 size 184, 76
+  pin data at 224, 506 size 184, 80
+}
+
+view Components of api {
+  include *
+  layout layered direction right
+}
+
+style shop { fill "#eef4fe" stroke "#96b3dd" fontColor "#183862" }
+style api { fill "#eaf2ff" stroke "#6691e7" strokeWidth 2 }
+style stock { fill "#e8f7f1" stroke "#67b89e" }
+style orders { fill "#f3efff" stroke "#ae99dc" }
+style pay { fill "#fff5e8" stroke "#dfab5b" }
+style data { fill "#f2efff" stroke "#a095e5" fontColor "#47348e" }

@@ -21,12 +21,6 @@ namespace {
         return f;
     }
 
-    std::string str(const Json& j, const char* key)
-    {
-        const Json* v = j.get(key);
-        return v && v->is_string() ? v->as_string() : "";
-    }
-
     std::optional<Json> gzip_json(const std::optional<std::string>& bytes)
     {
         if (!bytes) {
@@ -116,8 +110,8 @@ LibrarySource DiskLibraries::builtin_source() const
         if (const Json* index = self->drawio_index()) {
             if (const Json* sets = index->get("sets"); sets && sets->is_array()) {
                 for (const auto& set : sets->as_array()) {
-                    if (str(set, "name") == name) {
-                        out.push_back(str(set, "version"));
+                    if (set.string_at("name") == name) {
+                        out.push_back(set.string_at("version"));
                     }
                 }
             }
@@ -151,7 +145,7 @@ LibrarySource DiskLibraries::builtin_source() const
             std::lock_guard lock(state.sets_mutex);
             state.sets[name] = bundle;
         }
-        return str(*bundle, "version") == version ? bundle : nullptr;
+        return bundle->string_at("version") == version ? bundle : nullptr;
     };
     return s;
 }

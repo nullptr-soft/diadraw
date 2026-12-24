@@ -119,10 +119,10 @@ void AddPanel::fill()
     std::string heading;
     StackPanel row { nullptr };
     for (const auto& choice : dd::host::add_choices()) {
-        if (!dd::host::add_choice_matches(choice, query)) {
+        if (!choice.matches(query)) {
             continue;
         }
-        std::string next = dd::host::add_choice_heading(choice);
+        std::string next = choice.heading();
         if (!row || next != heading) {
             heading = next;
             TextBlock label;

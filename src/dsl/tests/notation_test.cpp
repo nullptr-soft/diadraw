@@ -626,7 +626,7 @@ TEST(NotationKinds, LibraryReferencesInDeclarationsAreChecked)
 kind good = acme:service { shape acme:gear }
 kind bad = acme:missing { shape acme:nope }
 )");
-    auto unknown = library::unknown_references(r.model, lib);
+    auto unknown = library::LibraryCheck(r.model, lib).unknown_references();
     ASSERT_EQ(unknown.size(), 2u);
     EXPECT_EQ(unknown[0].declared_kind, "bad");
     EXPECT_TRUE(unknown[0].kind);
@@ -718,7 +718,7 @@ TEST(NotationKinds, ALibraryShapeThatNamesItsKindIsAKind)
 
     auto r = parse("use \"acme@^1\"\nmodel {\n  check = acme:user_task \"Check order\"\n}\n");
     EXPECT_TRUE(r.diagnostics.empty()) << testing::PrintToString(summary(r));
-    EXPECT_TRUE(library::unknown_references(r.model, lib).empty());
+    EXPECT_TRUE(library::LibraryCheck(r.model, lib).unknown_references().empty());
 }
 
 TEST(NotationKinds, AShapeUsedAsAKindTakesTheColoursAndStereotypeOfItsKind)

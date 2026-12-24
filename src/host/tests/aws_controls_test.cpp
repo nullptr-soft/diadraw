@@ -80,7 +80,7 @@ TEST(AwsControls, SearchFindsAServiceByItsNameIdOrCategory)
     auto found = [&](std::string_view query) {
         std::vector<std::string> out;
         for (const auto* c : aws.entries) {
-            if (add_choice_matches(*c, query)) {
+            if (c->matches(query)) {
                 out.push_back(c->value);
             }
         }

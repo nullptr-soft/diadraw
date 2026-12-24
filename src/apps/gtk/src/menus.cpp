@@ -110,7 +110,7 @@ namespace {
     {
         Glib::RefPtr<Gio::Menu> section;
         for (const host::Command& command : group.commands) {
-            if (!host::available_in(command, host::App::gtk)) {
+            if (!command.available_in(host::App::gtk)) {
                 continue;
             }
             if (!section) {
@@ -127,7 +127,7 @@ namespace {
         for (const auto& menu : host::command_menus()) {
             for (const auto& group : menu.groups) {
                 for (const host::Command& command : group.commands) {
-                    if (host::available_in(command, host::App::gtk)) {
+                    if (command.available_in(host::App::gtk)) {
                         f(command);
                     }
                 }
@@ -182,7 +182,7 @@ Glib::RefPtr<Gio::Menu> view_menu(const Gio::ActionMap& app)
 void set_shortcuts(Gtk::Application& app)
 {
     for_each_gtk_command([&app](const host::Command& command) {
-        std::string keys = host::shortcut_text(command, host::ShortcutStyle::gtk);
+        std::string keys = command.shortcut_text(host::ShortcutStyle::gtk);
         if (keys.empty() || command.kind == host::CommandKind::submenu
             || command.kind == host::CommandKind::inline_list) {
             return;

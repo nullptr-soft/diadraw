@@ -2,6 +2,7 @@
 
 | Syntax                                | Model                                                                                                    |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `model "Shop" description "…"`        | `model.title` and `model.description`: what the model is called and what it is about                     |
 | `web = container "Web app"` in `shop` | element `shop.web`, kind `container`, label `Web app` (the `name` field), parent `shop`                  |
 | no label                              | the label is the element's name, `web`                                                                   |
 | `shape`, `description`                | element / relationship fields of the same name                                                           |
@@ -199,6 +200,7 @@ value wins. The rule is the same everywhere:
   its facts to the end's);
 - a fact its library kind gives one value (all but `elements`);
 - a key a `style` block, a kind's body, a theme or a decoration's look sets twice;
+- the model's title and `description`, in one `model` head or across `model` blocks;
 - the document's `theme`, and a view's `layout`, `theme`, `notation` and `autonumber`, and
   `direction` or `spacing` in one `layout`;
 - in a view, a `pin … at`, `size`, `rotate` or `layout of` for one element, and a `route` or

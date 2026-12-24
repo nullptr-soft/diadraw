@@ -1,5 +1,8 @@
 import { loadDiaDraw } from '@diadraw/wasm';
+import logo from '../../icons/diadraw.svg';
 import './app';
+
+document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = logo;
 
 // The C++ core loads once; the app starts when it is ready.
 const app = document.querySelector('dd-app')!;

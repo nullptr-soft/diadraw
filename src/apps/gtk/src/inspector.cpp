@@ -466,7 +466,7 @@ void Inspector::set_choices(const dd::host::FieldChoices& choices)
             if (field.list == "multiplicities") {
                 const auto& shown = relationship_.shown;
                 choice->set_choices(
-                    dd::host::multiplicity_choices(choices, shown ? shown->kind : std::string()));
+                    choices.multiplicities_for(shown ? shown->kind : std::string()));
                 continue;
             }
             choice->set_choices(field.list == "kinds"    ? choices.kinds
@@ -503,7 +503,7 @@ void Inspector::show_fields(const std::optional<RelationshipFields>& fields)
     show<ElementFields>(element_, std::nullopt, "");
     std::string title;
     if (fields) {
-        title = fields->source + " " + dd::host::written_arrow(*fields) + " " + fields->target;
+        title = fields->source + " " + fields->written_arrow() + " " + fields->target;
         if (!fields->name.empty()) {
             title = fields->name + " = " + title;
         }
@@ -517,7 +517,7 @@ void Inspector::show_fields(const std::optional<RelationshipFields>& fields)
         // An end offers the multiplicities its line's kind draws (er:relates' crow's feet).
         if (field.list == "multiplicities" && fields) {
             if (auto* choice = dynamic_cast<ChoiceEntry*>(field.control)) {
-                choice->set_choices(dd::host::multiplicity_choices(choices_, fields->kind));
+                choice->set_choices(choices_.multiplicities_for(fields->kind));
             }
         }
     }

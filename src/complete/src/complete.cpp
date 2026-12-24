@@ -443,6 +443,11 @@ namespace {
             while (from < offset_ && !is_ascii_word(text_[from])) {
                 ++from;
             }
+            // Except one `.` after no name: it anchors the name at the top level (`.db`).
+            if (from > 0 && text_[from - 1] == '.'
+                && (from == 1 || (!is_ascii_word(text_[from - 2]) && text_[from - 2] != '.'))) {
+                --from;
+            }
             std::size_t to = offset_;
             while (to < text_.size() && is_ascii_word(text_[to])) {
                 ++to;
@@ -917,6 +922,15 @@ namespace {
                     add("as", ItemKind::Keyword, "", kLanguageTier);
                 }
                 return;
+            case NodeType::ModelBlock:
+                // `model "Shop" description "…" {`: after the word or the title, the description.
+                if (last
+                    && (last->type == NodeType::Label
+                        || (last->type == NodeType::Keyword && node_text(*last) == "model"))
+                    && !current->child(NodeType::Description)) { // one is enough
+                    add("description", ItemKind::Keyword, "what the model is about", kLanguageTier);
+                }
+                return;
             case NodeType::ViewBlock:
                 if (last && last->type == NodeType::Name) {
                     add("of", ItemKind::Keyword, "", kLanguageTier);
@@ -1358,7 +1372,7 @@ namespace {
             if (spec->type == FactType::Element && element) {
                 // What the inspector's pop-up offers (a c4 instance's `of`: what C4 deploys).
                 for (const auto& found :
-                    library::element_fact_choices(model_, *element, libs_->set)) {
+                    library::LibraryCheck(model_, libs_->set).element_fact_choices(*element)) {
                     if (found.fact == spec->name) {
                         for (const auto& option : found.elements) {
                             if (option.offered) {
@@ -1561,11 +1575,11 @@ namespace {
             if (!first) {
                 return;
             }
-            // Detail: the line's ends, without the number a route never writes.
-            const dsl::RouteNumbers none;
+            // Detail: the line's ends, without the number a route never writes (no model).
+            const dsl::Printer no_model;
             for (const auto& r : model_.relationships) {
                 if (dsl::is_identifier(r.id)) {
-                    add(r.id, ItemKind::Line, "line " + dsl::route_ends(r, none), kDocumentTier);
+                    add(r.id, ItemKind::Line, "line " + no_model.route_ends(r), kDocumentTier);
                 }
             }
         }
@@ -1797,7 +1811,7 @@ namespace {
                 if (node_text(*last) == "new") {
                     std::unordered_set<std::string> above;
                     if (drawn_source) {
-                        if (auto id = resolve_in_scope(model_, prefixes(), from)) {
+                        if (auto id = model_.resolve_in_scope(prefixes(), from)) {
                             above.insert(*id);
                         }
                     }
@@ -1861,8 +1875,8 @@ namespace {
                     if (c.to > before) {
                         return;
                     }
-                    if (auto id = resolve_in_scope(
-                            model_, prefixes(), text.substr(c.from, c.to - c.from))) {
+                    if (auto id
+                        = model_.resolve_in_scope(prefixes(), text.substr(c.from, c.to - c.from))) {
                         out.insert(*id);
                     }
                 } else {
@@ -1915,16 +1929,20 @@ namespace {
 
         std::vector<std::string_view> prefixes() const { return scope_prefixes(scope_); }
 
+        /// Whether the slot takes `e`: not what it skips or excludes.
+        [[nodiscard]] bool offered(const Element& e) const
+        {
+            return (skip_.empty() || !is_within(e.id, skip_))
+                && !(excluded_ && excluded_->contains(e.id));
+        }
+
         void element_item(const Element& e, const std::vector<std::string_view>& prefixes,
             NameUse use = NameUse::Reference)
         {
-            if (!skip_.empty() && is_within(e.id, skip_)) {
+            if (!offered(e)) {
                 return;
             }
-            if (excluded_ && excluded_->contains(e.id)) {
-                return;
-            }
-            std::string label = name_in_scope(model_, prefixes, e.id, use);
+            std::string label = model_.name_in_scope(prefixes, e.id, use);
             if (!match(label, query_)) {
                 return; // before the detail is built: most names do not match
             }
@@ -1942,12 +1960,22 @@ namespace {
         }
 
         /// The elements, each by the shortest name that reaches it from the scope; after `shop.`,
-        /// shop's children.
+        /// shop's children, and after a leading `.`, the top-level elements.
         void elements(const std::vector<std::string_view>& prefixes, NameUse use)
         {
             if (const auto dot = query_.rfind('.'); dot != std::string_view::npos) {
                 const std::string_view base = query_.substr(0, dot);
-                const auto parent = resolve_in_scope(model_, prefixes, base);
+                if (base.empty()) {
+                    for (const auto& e : model_.elements) {
+                        if (e.parent || !offered(e)) {
+                            continue;
+                        }
+                        add(anchored_at_root(e.id), ItemKind::Element, e.kind + " — " + e.name,
+                            kDocumentTier, { }, 0);
+                    }
+                    return;
+                }
+                const auto parent = model_.resolve_in_scope(prefixes, base);
                 if (!parent) {
                     return;
                 }
@@ -1992,7 +2020,7 @@ namespace {
             // The groups the clause names already: a second time warns.
             std::unordered_set<std::string> named;
             for (const Node* g : in.all(NodeType::QualifiedName)) {
-                if (auto id = resolve_in_scope(model_, p, node_text(*g))) {
+                if (auto id = model_.resolve_in_scope(p, node_text(*g))) {
                     named.insert(std::move(*id));
                 }
             }

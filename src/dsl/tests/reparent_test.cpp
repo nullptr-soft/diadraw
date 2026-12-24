@@ -24,7 +24,7 @@ namespace {
         const std::optional<ElementId>& parent, ElementId* moved = nullptr, bool minimal = true)
     {
         ParseResult parsed = parse(source);
-        auto op = test::ok(editor::move_element_operation(parsed, id, parent, moved));
+        auto op = test::ok(editor::IdRename(parsed).move_element(id, parent, moved));
         if (!op) {
             test::stop("nothing to move");
         }
@@ -146,11 +146,10 @@ view all {
         EXPECT_TRUE(r.model.relationships.contains("b.x.y->a.z"));
     }
 
-    TEST(Reparent, PrintsTheFileWhenTheMovedNameHidesAReference)
+    TEST(Reparent, WritesAReferenceTheMovedNameHidesFromTheTopLevel)
     {
         // Inside `b`, `web` named the top-level web; once shop.web moves in, it would name b.web,
-        // and no reference written in `b` can name the top-level one: the file is printed again, as
-        // a reconnect does (a root-anchored reference is in the backlog).
+        // so the reference is written from the top level, `.web`, and the rest stays as written.
         const std::string source = R"(model {
   web = system "Site"
   shop = system "Shop" {
@@ -162,7 +161,8 @@ view all {
   }
 }
 )";
-        auto r = moved_into(source, "shop.web", "b", nullptr, false);
+        auto r = moved_into(source, "shop.web", "b");
+        EXPECT_NE(r.source.find("    api -> .web\n"), std::string::npos) << r.source;
         EXPECT_TRUE(r.model.relationships.contains("b.api->web"));
         EXPECT_TRUE(r.model.elements.contains("b.web"));
     }
@@ -233,7 +233,7 @@ view all {
 }
 )";
         ParseResult parsed = parse(source);
-        auto op = test::ok(editor::move_element_operation(parsed, "shop.web", "edge"));
+        auto op = test::ok(editor::IdRename(parsed).move_element("shop.web", "edge"));
         ASSERT_TRUE(op);
         auto there = test::ok(update_source(source, *op, &parsed));
         auto inverse = test::ok(apply_operation(parsed.model, *op)).inverse;
@@ -266,7 +266,7 @@ model {
         for (const auto& parent :
             { std::optional<ElementId> { "edge" }, std::optional<ElementId> { } }) {
             ParseResult parsed = parse(source);
-            auto op = test::ok(editor::move_element_operation(parsed, "shop.db", parent));
+            auto op = test::ok(editor::IdRename(parsed).move_element("shop.db", parent));
             ASSERT_TRUE(op);
             auto there = test::ok(update_source(source, *op, &parsed));
             EXPECT_TRUE(there.minimal) << there.source;
@@ -300,7 +300,7 @@ model {
 }
 )";
         ParseResult parsed = parse(source);
-        auto op = test::ok(editor::move_element_operation(parsed, "shop.web", "edge"));
+        auto op = test::ok(editor::IdRename(parsed).move_element("shop.web", "edge"));
         ASSERT_TRUE(op);
         auto there = test::ok(update_source(source, *op, &parsed));
         auto applied = test::ok(apply_operation(parsed.model, *op));
@@ -344,7 +344,7 @@ model {
 )" }) {
             ParseResult parsed = parse(source);
             const ElementId id = parsed.model.elements.contains("web") ? "web" : "shop.web";
-            auto op = test::ok(editor::move_element_operation(parsed, id, "edge"));
+            auto op = test::ok(editor::IdRename(parsed).move_element(id, "edge"));
             ASSERT_TRUE(op);
             auto there = test::ok(update_source(source, *op, &parsed));
             auto applied = test::ok(apply_operation(parsed.model, *op));
@@ -453,10 +453,11 @@ model {
     TEST(Reparent, RefusesAndDoesNothingWhereItCannotGo)
     {
         ParseResult parsed = parse(kShop);
-        EXPECT_FALSE(editor::move_element_operation(parsed, "shop", "shop.web")); // into itself
-        EXPECT_FALSE(editor::move_element_operation(parsed, "nope", "shop"));
-        EXPECT_FALSE(editor::move_element_operation(parsed, "shop.web", "nope"));
-        auto same = editor::move_element_operation(parsed, "shop.web", "shop");
+        const editor::IdRename ids(parsed);
+        EXPECT_FALSE(ids.move_element("shop", "shop.web")); // into itself
+        EXPECT_FALSE(ids.move_element("nope", "shop"));
+        EXPECT_FALSE(ids.move_element("shop.web", "nope"));
+        auto same = ids.move_element("shop.web", "shop");
         ASSERT_TRUE(same);
         EXPECT_FALSE(*same);
         // A taken name in the new parent.
@@ -465,13 +466,13 @@ model {
   b = system "B" { x = container "X" }
 }
 )");
-        EXPECT_FALSE(editor::move_element_operation(clash, "a.x", "b"));
+        EXPECT_FALSE(editor::IdRename(clash).move_element("a.x", "b"));
     }
 
     TEST(Reparent, TheInverseMovesItBackInPlace)
     {
         ParseResult parsed = parse(kShop);
-        auto op = test::ok(editor::move_element_operation(parsed, "shop.web", "edge"));
+        auto op = test::ok(editor::IdRename(parsed).move_element("shop.web", "edge"));
         ASSERT_TRUE(op);
         auto applied = test::ok(apply_operation(parsed.model, *op));
         auto back = test::ok(apply_operation(applied.model, applied.inverse));
@@ -541,7 +542,7 @@ view v {
             << laid.source();
         EXPECT_NE(laid.source().find("pin edge.web at 300, 40"), std::string::npos)
             << laid.source();
-        // A move the text cannot write where it is written is refused, and nothing changes.
+        // A reference the moved name would hide is written from the top level, in place.
         editor::Session hidden(R"(model {
   web = system "Site"
   shop = system "Shop" {
@@ -553,9 +554,12 @@ view v {
   }
 }
 )");
-        const std::string before = hidden.source();
-        EXPECT_FALSE(hidden.reparent("default", "shop.web", ElementId("b")));
-        EXPECT_EQ(hidden.source(), before);
+        auto anchored = test::ok(hidden.reparent("default", "shop.web", ElementId("b")));
+        ASSERT_TRUE(anchored);
+        EXPECT_TRUE(anchored->update.minimal);
+        EXPECT_NE(hidden.source().find("    api -> .web\n    web = container \"Web app\"\n"),
+            std::string::npos)
+            << hidden.source();
         // Ports stay on their elements.
         editor::Session ports(R"(model {
   a = system "A" {

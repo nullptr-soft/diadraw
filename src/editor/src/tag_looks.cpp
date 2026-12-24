@@ -60,6 +60,9 @@ namespace {
         std::vector<const Element*> elements;
         std::vector<const Relationship*> lines;
         [[nodiscard]] bool empty() const { return elements.empty() && lines.empty(); }
+
+        /// Whether every item has the tag.
+        [[nodiscard]] bool all_tagged(std::string_view tag) const;
     };
     Result<StyledItems> styled_items(const Model& model, const Selection& selection)
     {
@@ -109,13 +112,12 @@ namespace {
         return std::ranges::find(tags, tag) != tags.end();
     }
 
-    /// Whether every item has the tag.
-    bool all_tagged(const StyledItems& items, std::string_view tag)
+    bool StyledItems::all_tagged(std::string_view tag) const
     {
         return std::ranges::all_of(
-                   items.elements, [&](const Element* e) { return has_tag(e->tags, tag); })
+                   elements, [&](const Element* e) { return has_tag(e->tags, tag); })
             && std::ranges::all_of(
-                items.lines, [&](const Relationship* r) { return has_tag(r->tags, tag); });
+                lines, [&](const Relationship* r) { return has_tag(r->tags, tag); });
     }
 
 } // namespace
@@ -141,7 +143,7 @@ std::vector<StyleSwatch> style_swatches(
             return v ? *v : std::string();
         };
         out.push_back({ look.tag, colour("fill"), colour("stroke"), colour("fontColor"),
-            all_tagged(*items, look.tag) });
+            items->all_tagged(look.tag) });
     }
     return out;
 }
@@ -171,7 +173,7 @@ Result<std::optional<Operation>> tag_look_operation(const Model& model, const Se
             + (clicked->line.empty() ? "elements" : "lines") };
     }
     // A second click on the style every item has takes it off.
-    const bool all_have = all_tagged(*items, tag);
+    const bool all_have = items->all_tagged(tag);
     // Another look the item keeps (a tag with a meaning) that sets the same keys may hide the
     // clicked one, as the theme's later rule wins; the click says so rather than maybe doing
     // nothing visible.

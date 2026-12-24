@@ -11,7 +11,9 @@
 //   The colour button opens the preset swatches (host/swatches.hpp), Custom… and Default.
 // - StyleEditor: an inline style as a control per key the renderer knows, and an Other entry.
 //
-// And for the Theme and styles panel:
+// And for the document panel:
+// - TextField: plain text, on one line or on several (the model's title and description); it
+//   reports a change on Enter (one line) or when the focus leaves it after a change.
 // - StyleBlocks: the Style blocks field (`selector: k=v;…` per line) as a list of blocks, each a
 //   selector entry and, when opened, the style editor; a declared theme's Rules field too.
 // - ThemeKeys: a declared theme's keys (`key=value` per line), a colour button per colour key and
@@ -72,6 +74,26 @@ private:
     Gtk::Popover popover_;
     Gtk::ScrolledWindow scroll_;
     Gtk::ListBox list_;
+};
+
+/// Plain text: an entry, or with `multiline` a text view that wraps. Escape puts the shown text
+/// back.
+class TextField : public FieldControl {
+public:
+    explicit TextField(bool multiline, const std::string& placeholder = { });
+    [[nodiscard]] std::string text() const override;
+    void show_text(const std::string& text, bool keep_typing) override;
+    /// The widget typed into, which carries the field's automation id.
+    [[nodiscard]] Gtk::Widget& input();
+
+private:
+    /// Reports a change when the text differs from the one shown.
+    void settle();
+
+    std::string shown_;
+    /// One of the two, by `multiline`.
+    Gtk::Entry* entry_ = nullptr;
+    Gtk::TextView* view_ = nullptr;
 };
 
 class TagsField : public FieldControl {
@@ -184,7 +206,7 @@ private:
 class StyleBlocks : public FieldControl {
 public:
     StyleBlocks();
-    /// What the selector lists offer (dd::host::selector_choices).
+    /// What the selector lists offer (dd::host::FieldChoices::selectors).
     void set_selectors(const std::vector<std::string>& selectors);
     [[nodiscard]] std::string text() const override { return text_; }
     void show_text(const std::string& text, bool keep_typing) override;

@@ -29,7 +29,7 @@ namespace {
 
 } // namespace
 
-void read_mindmap(const Doc& doc, ModelBuilder& b)
+void Reader::read_mindmap()
 {
     struct Delimiters {
         std::string_view open, close, shape;
@@ -104,7 +104,7 @@ void read_mindmap(const Doc& doc, ModelBuilder& b)
     b.add_view(doc.title.value_or("mindmap"), std::move(view));
 }
 
-void read_requirement(const Doc& doc, ModelBuilder& b)
+void Reader::read_requirement()
 {
     static const std::string kName = R"re("[^"]*"|[^\s{}"<>-]+)re";
     static const Regex kBlock(
@@ -178,7 +178,7 @@ void read_requirement(const Doc& doc, ModelBuilder& b)
             }
             if (!twice && !fields.empty()) {
                 b.patch(key,
-                    [&](Element& e) { set_compartment_lines(e, "attribute", std::move(fields)); });
+                    [&](Element& e) { e.set_compartment_lines("attribute", std::move(fields)); });
             }
             continue;
         }
@@ -212,7 +212,7 @@ void read_requirement(const Doc& doc, ModelBuilder& b)
             b.add_relationship(from, to, std::move(init), line.line);
             continue;
         }
-        if (styling(b, line, "requirement")) {
+        if (styling(line, "requirement")) {
             continue;
         }
         b.drop("Could not read: " + t, line.line, "requirement:line");
@@ -226,7 +226,7 @@ void read_requirement(const Doc& doc, ModelBuilder& b)
     b.add_view(doc.title.value_or("requirements"), std::move(view));
 }
 
-void read_architecture(const Doc& doc, ModelBuilder& b)
+void Reader::read_architecture()
 {
     static const std::string kId = R"re([\w-]+)re";
     static const std::string kDecl

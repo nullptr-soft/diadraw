@@ -70,7 +70,7 @@ namespace {
                 out.push_back({ "facts", "Give \"" + fact + "\" a value: " + fact + " value" });
             }
         }
-        for (auto& p : library::edited_fact_problems(model, edited, set)) {
+        for (auto& p : library::LibraryCheck(model, set).edited_fact_problems(edited)) {
             out.push_back({ "facts", std::move(p.message) });
         }
         return out;
@@ -401,7 +401,7 @@ Result<std::optional<Change>> Document::set_connector(
 
 std::optional<std::string> Document::connector_label(const std::string& relationship) const
 {
-    return editor::connector_label(session_.model(), view_, relationship);
+    return editor::ViewEdit(session_.model(), view_).connector_label(relationship);
 }
 
 std::string Document::suggested_connector_label(const std::string& relationship) const
@@ -409,7 +409,7 @@ std::string Document::suggested_connector_label(const std::string& relationship)
     if (auto label = connector_label(relationship)) {
         return *label;
     }
-    return editor::free_connector_label(session_.model(), view_);
+    return editor::ViewEdit(session_.model(), view_).free_connector_label();
 }
 
 Result<std::optional<Change>> Document::connect(
@@ -524,9 +524,8 @@ Result<std::optional<Change>> Document::add(
     // Named after the manifest's label, or not at all for a kind that hides its name (a UML
     // initial node's dot), as Session::create names a kind whose library the document uses.
     const auto named = library::builtin_kind_name(name, id);
-    const std::string element_name
-        = editor::new_element_name(editor::fresh_element_id(model, id, into),
-            named ? named->label : std::string(id), named && named->hide_name);
+    const std::string element_name = editor::new_element_name(model.fresh_element_id(id, into),
+        named ? named->label : std::string(id), named && named->hide_name);
     editor::Created c = editor::create_operation(model, written, into, element_name);
     operations.push_back(std::move(c.operation));
     auto update = session_.apply(operations.size() == 1
@@ -700,7 +699,7 @@ Result<std::optional<Change>> Document::edit_steps_on_canvas(
     return changed(std::move((*change)->update), before);
 }
 
-std::string Document::fresh_view() const { return editor::fresh_view_id(session_.model()); }
+std::string Document::fresh_view() const { return session_.model().fresh_view_id(); }
 
 Result<std::optional<Change>> Document::add_view(const std::string& id_typed)
 {
@@ -822,7 +821,7 @@ Result<std::optional<Change>> Document::rename_element(
 
 std::optional<std::string> Document::element_at(std::size_t offset) const
 {
-    auto target = editor::rename_target(session_.parsed(), offset);
+    auto target = editor::IdRename(session_.parsed()).target(offset);
     if (!target || target->relationship) {
         return std::nullopt; // a line is renamed in its inspector
     }
@@ -908,7 +907,7 @@ Result<std::optional<Change>> Document::update_fields(const ElementFields& field
         return Error { "Element \"" + fields.id + "\" not found" };
     }
     Element updated = apply_fields(*existing, fields, &session_.model());
-    library::mark_element_facts(session_.model(), *existing, updated, libraries().set);
+    library::LibraryCheck(session_.model(), libraries().set).mark_element_facts(*existing, updated);
     // Outside a draw.io import the Shape and Style fields are the element's own style block: only
     // when one of them was edited, as for Shared styles below.
     std::optional<Style> look;
@@ -1069,8 +1068,7 @@ Result<std::optional<Change>> Document::update(
                     "A styled line keeps its name: its look is the style block that names it"
                 };
             }
-            name = dsl::routed_line_name(
-                session_.model(), *existing, dsl::taken_line_names(session_.model()));
+            name = dsl::LineNamer(session_.model()).routed(*existing);
         }
     }
     std::string id = fields.id;
@@ -1155,7 +1153,7 @@ std::optional<ElementFields> Document::fields(const std::string& element) const
     const auto& set = libraries().set;
     f.facts_hint = library::facts_hint(library::element_fact_specs(
         session_.model().kinds, e->written_kind(), set.lookup(), set.kind_bases()));
-    for (auto& found : library::element_fact_choices(session_.model(), *e, set)) {
+    for (auto& found : library::LibraryCheck(session_.model(), set).element_fact_choices(*e)) {
         FactPicker& picker = f.fact_pickers.emplace_back();
         picker.fact = std::move(found.fact);
         picker.description = std::move(found.description);
@@ -1221,7 +1219,7 @@ const std::vector<Choice>& Document::notations() const { return libraries().choi
 FieldChoices Document::choices() const
 {
     FieldChoices out = libraries().choices;
-    add_model_choices(out, session_.model());
+    out.add_model(session_.model());
     return out;
 }
 

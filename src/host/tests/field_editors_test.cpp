@@ -107,13 +107,13 @@ TEST(RelationshipFields, TheKindIsAFieldOfItsOwnAndPartOfTheArrow)
     RelationshipFields f = fields_of(r);
     EXPECT_EQ(f.arrow, "->");
     EXPECT_EQ(f.kind, "uml:inherits");
-    EXPECT_EQ(written_arrow(f), "-[uml:inherits]->");
+    EXPECT_EQ(f.written_arrow(), "-[uml:inherits]->");
     f.kind = "async";
-    EXPECT_EQ(written_arrow(f), "->>");
+    EXPECT_EQ(f.written_arrow(), "->>");
     f.arrow = "<->";
-    EXPECT_EQ(written_arrow(f), "<-[async]->");
+    EXPECT_EQ(f.written_arrow(), "<-[async]->");
     f.kind = "  ";
-    EXPECT_EQ(written_arrow(f), "<->");
+    EXPECT_EQ(f.written_arrow(), "<->");
     Relationship back = apply_fields(r, f);
     EXPECT_FALSE(back.kind);
     EXPECT_TRUE(back.bidirectional);
@@ -156,19 +156,19 @@ TEST(StyleEditor, ControlsBackAtTheirDefaultRemoveTheKey)
         return *std::find_if(
             keys.begin(), keys.end(), [&](const StyleKey& k) { return k.key == name; });
     };
-    EXPECT_EQ(style_setting(key("rounded"), "0"), std::nullopt);
-    EXPECT_EQ(style_setting(key("rounded"), "1"), std::optional<std::string>("1"));
-    EXPECT_EQ(style_setting(key("align"), ""), std::nullopt);
-    EXPECT_EQ(style_setting(key("align"), "left"), std::optional<std::string>("left"));
-    EXPECT_EQ(style_setting(key("fontStyle"), "0"), std::nullopt);
-    EXPECT_EQ(style_setting(key("fill"), ""), std::nullopt);
-    EXPECT_EQ(style_setting(key("fontSize"), "14"), std::optional<std::string>("14"));
+    EXPECT_EQ(key("rounded").setting("0"), std::nullopt);
+    EXPECT_EQ(key("rounded").setting("1"), std::optional<std::string>("1"));
+    EXPECT_EQ(key("align").setting(""), std::nullopt);
+    EXPECT_EQ(key("align").setting("left"), std::optional<std::string>("left"));
+    EXPECT_EQ(key("fontStyle").setting("0"), std::nullopt);
+    EXPECT_EQ(key("fill").setting(""), std::nullopt);
+    EXPECT_EQ(key("fontSize").setting("14"), std::optional<std::string>("14"));
 
     const auto& edge = style_keys(StyleTarget::Relationships);
     auto end_fill = *std::find_if(
         edge.begin(), edge.end(), [](const StyleKey& k) { return k.key == "endFill"; });
-    EXPECT_EQ(style_setting(end_fill, "1"), std::nullopt); // filled is the default
-    EXPECT_EQ(style_setting(end_fill, "0"), std::optional<std::string>("0"));
+    EXPECT_EQ(end_fill.setting("1"), std::nullopt); // filled is the default
+    EXPECT_EQ(end_fill.setting("0"), std::optional<std::string>("0"));
 }
 
 TEST(StyleEditor, APortsSideIsAPopUpOfItsOwn)
@@ -195,7 +195,7 @@ TEST(StyleEditor, APortsSideIsAPopUpOfItsOwn)
         values.push_back(c.value);
     }
     EXPECT_EQ(values, (std::vector<std::string> { "", "north", "south", "east", "west" }));
-    EXPECT_EQ(style_setting(*side, ""), std::nullopt); // from its line: no key
+    EXPECT_EQ(side->setting(""), std::nullopt); // from its line: no key
     // The editor writes it into the port's own style block, as the text spells it.
     Document doc("model {\n  api = component \"API\" {\n    http = port \"HTTP\"\n  }\n}\n",
         "/nonexistent/x.draw");
@@ -375,23 +375,23 @@ TEST(StyleEditor, EndsAreGroupedAndUseDrawIoNames)
     EXPECT_EQ(end.choices[1].value, "none");
     EXPECT_EQ(end.choices[1].group, "");
     // Each end previews as a line with that end; Default as the arrow it draws.
-    EXPECT_EQ(style_sample(end, ""), (Style { { "endArrow", "classic" } }));
-    EXPECT_EQ(style_sample(end, "ERmany"), (Style { { "endArrow", "ERmany" } }));
+    EXPECT_EQ(end.sample(""), (Style { { "endArrow", "classic" } }));
+    EXPECT_EQ(end.sample("ERmany"), (Style { { "endArrow", "ERmany" } }));
     auto start = *std::find_if(
         edge.begin(), edge.end(), [](const StyleKey& k) { return k.key == "startArrow"; });
+    EXPECT_EQ(start.sample(""), (Style { { "startArrow", "none" }, { "endArrow", "none" } }));
     EXPECT_EQ(
-        style_sample(start, ""), (Style { { "startArrow", "none" }, { "endArrow", "none" } }));
-    EXPECT_EQ(style_sample(start, "diamond"),
-        (Style { { "startArrow", "diamond" }, { "endArrow", "none" } }));
+        start.sample("diamond"), (Style { { "startArrow", "diamond" }, { "endArrow", "none" } }));
     auto line = *std::find_if(
         edge.begin(), edge.end(), [](const StyleKey& k) { return k.key == kLineStyleKey; });
-    EXPECT_EQ(style_sample(line, ""), (Style { { "endArrow", "none" } }));
-    EXPECT_EQ(style_sample(line, "dashed"), (Style { { "endArrow", "none" }, { "dashed", "1" } }));
-    EXPECT_EQ(style_sample(line, "1 3"),
+    EXPECT_EQ(line.sample(""), (Style { { "endArrow", "none" } }));
+    EXPECT_EQ(line.sample("dashed"), (Style { { "endArrow", "none" }, { "dashed", "1" } }));
+    EXPECT_EQ(line.sample("1 3"),
         (Style { { "endArrow", "none" }, { "dashed", "1" }, { "dashPattern", "1 3" } }));
-    EXPECT_FALSE(style_sample(*std::find_if(edge.begin(), edge.end(),
-                                  [](const StyleKey& k) { return k.key == "stroke"; }),
-        "#000"));
+    const auto stroke = std::find_if(
+        edge.begin(), edge.end(), [](const StyleKey& k) { return k.key == "stroke"; });
+    ASSERT_NE(stroke, edge.end());
+    EXPECT_FALSE(stroke->sample("#000"));
 }
 
 TEST(StyleEditor, APreviewIsRenderedAgainOnlyWhenItsColoursOrSizeChange)
@@ -550,9 +550,9 @@ TEST(StyleBlocks, SplitAtTheFirstColonOutsideQuotes)
     // A block just added is written once it has a key; one read from the text is written without.
     EXPECT_EQ(block_text({ { "relationship", "", true }, { "person", "" } }), "person: ");
     EXPECT_EQ(block_text({ { "relationship", "dashed=1", true } }), "relationship: dashed=1");
-    EXPECT_FALSE(block_written({ "relationship", " ", true }));
-    EXPECT_FALSE(block_written({ "", "dashed=1", true }));
-    EXPECT_TRUE(block_written({ "relationship", "dashed=1", true }));
+    EXPECT_FALSE((BlockRow { "relationship", " ", true }).written());
+    EXPECT_FALSE((BlockRow { "", "dashed=1", true }).written());
+    EXPECT_TRUE((BlockRow { "relationship", "dashed=1", true }).written());
 }
 
 TEST(StyleBlocks, ABlockOnceWrittenIsNoLongerFresh)
@@ -595,7 +595,7 @@ TEST(StyleBlocks, KnowWhatTheyStyle)
     c.kinds = { { "container", "container", "" } };
     c.relationship_kinds = { { "async", "Asynchronous", "" } };
     c.tags = { "a\"b" };
-    EXPECT_EQ(selector_choices(c),
+    EXPECT_EQ(c.selectors(),
         (std::vector<std::string> { "*", "relationship", "container", "relationship async",
             "tag \"a\\\"b\"", "relationship tag \"a\\\"b\"" }));
     EXPECT_EQ(selector_target("relationship async"), StyleTarget::Relationships);

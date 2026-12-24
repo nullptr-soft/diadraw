@@ -266,15 +266,17 @@ TEST(ClosedKinds, AKindPicksNothingInsideAClosedElement)
     View v = make_view("decisions");
     v.include = { "kind:decision" };
     m.views.set("decisions", v);
-    auto r = dd::test::ok(resolve_view(m, "decisions", flowchart_kinds()));
+    const KindBaseResolver kinds = flowchart_kinds();
+    auto r = dd::test::ok(resolve_view(m, "decisions", kinds));
     EXPECT_TRUE(r.elements.empty());
-    const auto idle = idle_selectors(m, v, flowchart_kinds());
+    const auto idle = ViewResolver(m, v, kinds).idle_selectors();
     ASSERT_EQ(idle.size(), 1U);
     EXPECT_EQ(idle[0].selector, "kind:decision");
-    // And when the caller hands over the candidates, as selector_candidates finds them.
-    const auto candidates = selector_candidates(m, v, flowchart_kinds());
+    // And when the caller hands over the candidates, as ViewResolver::selector_candidates finds
+    // them.
+    const auto candidates = ViewResolver(m, v, kinds).selector_candidates();
     EXPECT_EQ(candidates.size(), m.elements.size() - 2); // without the definition's two steps
-    EXPECT_EQ(idle_selectors(m, v, flowchart_kinds(), &candidates).size(), 1U);
+    EXPECT_EQ(ViewResolver(m, v, kinds).idle_selectors(&candidates).size(), 1U);
 }
 
 TEST(ClosedKinds, AKindBuiltOnAClosedKindIsClosed)

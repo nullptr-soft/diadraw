@@ -192,6 +192,45 @@ TEST(DocumentFields, ShowThemesStylesAndTheDeclaredTheme)
     EXPECT_FALSE(document_operation(model, "checkout", f)->has_value());
 }
 
+TEST(DocumentFields, GiveTheModelATitleAndADescription)
+{
+    Model model = dsl::parse(kSource).model;
+    DocumentFields f = document_fields(model, "checkout");
+    EXPECT_EQ(f.title, "");
+    EXPECT_EQ(f.description, "");
+    f.title = "  Shop  ";
+    f.description = "Orders, from the web\nto the warehouse.\n";
+    auto text = commit(kSource, document_operation(model, "checkout", f));
+    EXPECT_NE(text.find("model \"Shop\" description \"\"\"\n  Orders, from the web\n  to the "
+                        "warehouse.\n\"\"\" {\n  shop = system"),
+        std::string::npos)
+        << text;
+
+    Model described = dsl::parse(text).model;
+    f = document_fields(described, "checkout");
+    EXPECT_EQ(f.title, "Shop");
+    EXPECT_EQ(f.description, "Orders, from the web\nto the warehouse.");
+    f.title = "Shop ";
+    EXPECT_FALSE(document_operation(described, "checkout", f)->has_value()); // blanks only
+    f.title = "";
+    f.description = " ";
+    text = commit(text, document_operation(described, "checkout", f));
+    EXPECT_NE(text.find("\nmodel {\n"), std::string::npos) << text;
+
+    // A field not typed in keeps the model's own value, blanks and all.
+    Model spaced = dsl::parse("model \" Shop \" {\n}\n").model;
+    DocumentFields h = document_fields(spaced, "");
+    h.description = "About";
+    auto op = document_operation(spaced, "", h);
+    ASSERT_TRUE(op.ok() && op->has_value());
+    EXPECT_EQ(std::get<op::DescribeModel>(**op).title, " Shop ");
+    h = document_fields(spaced, "");
+    h.theme = "dark";
+    op = document_operation(spaced, "", h);
+    ASSERT_TRUE(op.ok() && op->has_value());
+    EXPECT_FALSE(std::holds_alternative<op::DescribeModel>(**op));
+}
+
 TEST(DocumentFields, PickABuiltInThemeForTheDocumentOrTheView)
 {
     Model model = dsl::parse(kSource).model;

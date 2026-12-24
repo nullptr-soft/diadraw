@@ -49,7 +49,7 @@ view inside of shop {
     EXPECT_EQ(all->layout.direction, Direction::Down);
     ASSERT_EQ(all->hints.size(), 1u);
     EXPECT_EQ(all->hints[0], (LayoutHint { DirectionHint { "shop", Direction::Right } }));
-    EXPECT_EQ(print_hint(all->hints[0], r.model), "layout of shop direction right");
+    EXPECT_EQ(Printer(r.model).hint(all->hints[0]), "layout of shop direction right");
     auto again = parse(print(r.model));
     ASSERT_TRUE(again.model.views.find("all") && again.model.views.find("inside")
         && r.model.views.find("inside"));
