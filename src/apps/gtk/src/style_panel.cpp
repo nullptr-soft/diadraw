@@ -9,7 +9,7 @@ namespace {
 
     using Fields = dd::host::DocumentFields;
 
-    enum class Kind { Theme, Notation, Blocks, Keys };
+    enum class Kind { Line, Lines, Theme, Notation, Blocks, Keys };
 
     struct FieldSpec {
         const char* key;
@@ -21,6 +21,8 @@ namespace {
     };
 
     const FieldSpec kFields[] = {
+        { "title", "Title", "what the model is called", &Fields::title, Kind::Line, false },
+        { "description", "Description", "", &Fields::description, Kind::Lines, false },
         { "theme", "Theme", "a built-in theme such as dark or ocean, or a new name", &Fields::theme,
             Kind::Theme, false },
         { "view-theme", "This view's theme", "the document's", &Fields::view_theme, Kind::Theme,
@@ -53,7 +55,7 @@ StylePanel::StylePanel()
     set_margin_top(8);
     set_margin_bottom(8);
     set_size_request(240, -1);
-    title_.set_text("Theme and styles");
+    title_.set_text("Document");
     title_.set_xalign(0);
     title_.add_css_class("heading");
     title_.set_margin_bottom(6);
@@ -71,6 +73,13 @@ StylePanel::StylePanel()
         append(*label);
         row.widgets.push_back(label);
         switch (f.kind) {
+        case Kind::Line:
+        case Kind::Lines: {
+            auto text = Gtk::make_managed<TextField>(f.kind == Kind::Lines, f.placeholder);
+            set_automation_id(text->input(), dd::host::automation_id::style(f.key));
+            row.control = text;
+            break;
+        }
         case Kind::Theme:
         case Kind::Notation: {
             auto choice = Gtk::make_managed<ChoiceEntry>();
@@ -124,7 +133,7 @@ bool StylePanel::has_focus_in(const Row& row) const { return row.control->editin
 
 void StylePanel::set_choices(const dd::host::FieldChoices& choices)
 {
-    std::vector<std::string> selectors = dd::host::selector_choices(choices);
+    std::vector<std::string> selectors = choices.selectors();
     for (std::size_t i = 0; i < rows_.size(); ++i) {
         auto& row = rows_[i];
         if (auto* names = dynamic_cast<ChoiceEntry*>(row.control)) {

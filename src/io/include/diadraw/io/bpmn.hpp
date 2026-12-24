@@ -38,8 +38,6 @@ std::vector<BpmnPage> fixed_pages(const Model& model);
 
 namespace bpmn {
 
-    /// The local part of a qualified XML name.
-    std::string_view local(std::string_view name);
     /// Serialises an XML node back to text (extension elements kept as passthrough).
     std::string serialize_xml(const XmlNode& node);
     std::string escape_attr(std::string_view v);

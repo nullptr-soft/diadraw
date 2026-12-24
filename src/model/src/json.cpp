@@ -498,7 +498,7 @@ Result<Element> element_from_json(const Json& j)
             }
             // Each compartment once, so a model read from JSON is one the DSL can write.
             for (auto& line : compartment.lines) {
-                add_compartment_line(e, compartment.name, std::move(line));
+                e.add_compartment_line(compartment.name, std::move(line));
             }
         }
     }
@@ -1181,6 +1181,8 @@ Json to_json(const Model& m)
     }
     Json j(Json::Object { { "elements", elements }, { "relationships", relationships },
         { "groups", groups }, { "views", views } });
+    set_opt(j, "title", m.title);
+    set_opt(j, "description", m.description);
     if (m.libraries) {
         Json libs = Json::array();
         for (const auto& u : *m.libraries) {
@@ -1302,6 +1304,8 @@ Result<Model> model_from_json(const Json& j)
             }
         }
     }
+    m.title = r.opt_str("title");
+    m.description = r.opt_str("description");
     m.theme = r.opt_str("theme");
     if (const Json* styles = r.array("styles")) {
         for (const auto& sj : styles->as_array()) {
@@ -1540,6 +1544,12 @@ Json to_json(const Operation& operation)
                 Json j(Json::Object { { "type", "setTheme" } });
                 set_opt(j, "view", o.view);
                 set_opt(j, "theme", o.theme);
+                return j;
+            },
+            [](const op::DescribeModel& o) {
+                Json j(Json::Object { { "type", "describeModel" } });
+                set_opt(j, "title", o.title);
+                set_opt(j, "description", o.description);
                 return j;
             },
             [](const op::SetNotation& o) {
@@ -1891,6 +1901,13 @@ Result<Operation> operation_from_json(const Json& j)
     }
     if (type == "setTheme") {
         op::SetTheme o { r.opt_str("view"), r.opt_str("theme") };
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { std::move(o) };
+    }
+    if (type == "describeModel") {
+        op::DescribeModel o { r.opt_str("title"), r.opt_str("description") };
         if (!r.ok()) {
             return r.error();
         }

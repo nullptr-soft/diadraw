@@ -142,10 +142,10 @@ FieldChoices library_choices(const library::LibrarySet& libraries)
     return out;
 }
 
-const std::vector<Choice>& multiplicity_choices(const FieldChoices& choices, std::string_view kind)
+const std::vector<Choice>& FieldChoices::multiplicities_for(std::string_view kind) const
 {
     static const std::vector<Choice> none;
-    for (const auto& [k, ends] : choices.end_multiplicities) {
+    for (const auto& [k, ends] : end_multiplicities) {
         if (k == kind) {
             return ends;
         }
@@ -153,18 +153,18 @@ const std::vector<Choice>& multiplicity_choices(const FieldChoices& choices, std
     return none;
 }
 
-void add_model_choices(FieldChoices& out, const Model& model)
+void FieldChoices::add_model(const Model& model)
 {
-    std::set<std::string, std::less<>> tags(out.tags.begin(), out.tags.end());
-    std::set<std::string, std::less<>> classifiers(out.classifiers.begin(), out.classifiers.end());
+    std::set<std::string, std::less<>> seen_tags(tags.begin(), tags.end());
+    std::set<std::string, std::less<>> seen_classifiers(classifiers.begin(), classifiers.end());
     // Kinds used in the model that no picker entry has (a typo, or a library not resolved), so
     // the picker can still show what the element is.
-    std::set<std::string, std::less<>> kinds;
-    for (const auto& c : out.kinds) {
-        kinds.insert(c.value);
+    std::set<std::string, std::less<>> seen_kinds;
+    for (const auto& c : kinds) {
+        seen_kinds.insert(c.value);
     }
     std::set<std::string, std::less<>> line_kinds;
-    for (const auto& c : out.relationship_kinds) {
+    for (const auto& c : relationship_kinds) {
         line_kinds.insert(c.value);
     }
     // The kinds the document declares (`kind state = process { … }`), a relationship kind's
@@ -175,39 +175,39 @@ void add_model_choices(FieldChoices& out, const Model& model)
         const std::string root = relationship_kind_root(model.kinds, k.name);
         if (is_relationship_kind(model.kinds, k.name) || line_kinds.contains(root)) {
             if (line_kinds.insert(k.name).second) {
-                out.relationship_kinds.push_back({ k.name, k.name, "Declared" });
+                relationship_kinds.push_back({ k.name, k.name, "Declared" });
             }
             // A kind standing for a library's offers its multiplicities (`kind fk = er:relates`).
             // A copy: `ends` is in the vector the new entry goes into.
-            if (std::vector<Choice> ends = multiplicity_choices(out, root);
-                !ends.empty() && multiplicity_choices(out, k.name).empty()) {
-                out.end_multiplicities.emplace_back(k.name, std::move(ends));
+            if (std::vector<Choice> ends = multiplicities_for(root);
+                !ends.empty() && multiplicities_for(k.name).empty()) {
+                end_multiplicities.emplace_back(k.name, std::move(ends));
             }
-        } else if (kinds.insert(k.name).second) {
-            out.kinds.push_back({ k.name, k.name, "Declared" });
+        } else if (seen_kinds.insert(k.name).second) {
+            kinds.push_back({ k.name, k.name, "Declared" });
         }
     }
     for (const auto& e : model.elements) {
-        tags.insert(e.tags.begin(), e.tags.end());
-        classifiers.insert(e.classifiers.begin(), e.classifiers.end());
-        if (!e.kind.empty() && kinds.insert(e.kind).second) {
-            out.kinds.push_back({ e.kind, e.kind, "Used" });
+        seen_tags.insert(e.tags.begin(), e.tags.end());
+        seen_classifiers.insert(e.classifiers.begin(), e.classifiers.end());
+        if (!e.kind.empty() && seen_kinds.insert(e.kind).second) {
+            kinds.push_back({ e.kind, e.kind, "Used" });
         }
     }
     for (const auto& r : model.relationships) {
         if (r.kind && line_kinds.insert(*r.kind).second) {
-            out.relationship_kinds.push_back({ *r.kind, *r.kind, "Used" });
+            relationship_kinds.push_back({ *r.kind, *r.kind, "Used" });
         }
-        tags.insert(r.tags.begin(), r.tags.end());
-        classifiers.insert(r.classifiers.begin(), r.classifiers.end());
+        seen_tags.insert(r.tags.begin(), r.tags.end());
+        seen_classifiers.insert(r.classifiers.begin(), r.classifiers.end());
     }
-    classifiers.erase(std::string()); // `classifier ""` is nothing to pick
-    out.tags.assign(tags.begin(), tags.end());
-    out.classifiers.assign(classifiers.begin(), classifiers.end());
+    seen_classifiers.erase(std::string()); // `classifier ""` is nothing to pick
+    tags.assign(seen_tags.begin(), seen_tags.end());
+    classifiers.assign(seen_classifiers.begin(), seen_classifiers.end());
     for (const auto& t : model.themes) {
-        if (std::none_of(out.themes.begin(), out.themes.end(),
-                [&](const Choice& c) { return c.value == t.name; })) {
-            out.themes.push_back({ t.name, t.name, "Declared" });
+        if (std::none_of(
+                themes.begin(), themes.end(), [&](const Choice& c) { return c.value == t.name; })) {
+            themes.push_back({ t.name, t.name, "Declared" });
         }
     }
 }
@@ -215,7 +215,7 @@ void add_model_choices(FieldChoices& out, const Model& model)
 FieldChoices field_choices(const Model& model, const library::LibrarySet& libraries)
 {
     FieldChoices out = library_choices(libraries);
-    add_model_choices(out, model);
+    out.add_model(model);
     return out;
 }
 
@@ -438,16 +438,16 @@ std::vector<BlockRow> block_rows(std::string_view text)
     return out;
 }
 
-bool block_written(const BlockRow& row)
+bool BlockRow::written() const
 {
-    return !trim_ascii(row.selector).empty() && !(row.fresh && trim_ascii(row.style).empty());
+    return !trim_ascii(selector).empty() && !(fresh && trim_ascii(style).empty());
 }
 
 std::string block_text(const std::vector<BlockRow>& rows)
 {
     std::string out;
     for (const auto& r : rows) {
-        if (!block_written(r)) {
+        if (!r.written()) {
             continue;
         }
         auto selector = trim_ascii(r.selector);
@@ -462,7 +462,7 @@ std::string block_text(const std::vector<BlockRow>& rows)
 std::string write_blocks(std::vector<BlockRow>& rows)
 {
     for (auto& r : rows) {
-        if (block_written(r)) {
+        if (r.written()) {
             r.fresh = false;
         }
     }
@@ -471,7 +471,7 @@ std::string write_blocks(std::vector<BlockRow>& rows)
 
 bool keeps_unwritten(const std::vector<BlockRow>& shown, std::string_view text, bool keep_typing)
 {
-    if (!keep_typing || std::ranges::all_of(shown, block_written)) {
+    if (!keep_typing || std::ranges::all_of(shown, &BlockRow::written)) {
         return false;
     }
     return text == block_text(shown);
@@ -485,13 +485,13 @@ StyleTarget selector_target(std::string_view selector)
     return rel ? StyleTarget::Relationships : StyleTarget::Elements;
 }
 
-std::vector<std::string> selector_choices(const FieldChoices& choices)
+std::vector<std::string> FieldChoices::selectors() const
 {
     std::vector<std::string> out { "*", "relationship" };
-    for (const auto& k : choices.kinds) {
+    for (const auto& k : kinds) {
         out.push_back(k.value);
     }
-    for (const auto& k : choices.relationship_kinds) {
+    for (const auto& k : relationship_kinds) {
         out.push_back("relationship " + k.value);
     }
     auto quoted = [](const std::string& tag) {
@@ -504,10 +504,10 @@ std::vector<std::string> selector_choices(const FieldChoices& choices)
         }
         return q + "\"";
     };
-    for (const auto& t : choices.tags) {
+    for (const auto& t : tags) {
         out.push_back("tag " + quoted(t));
     }
-    for (const auto& t : choices.tags) {
+    for (const auto& t : tags) {
         out.push_back("relationship tag " + quoted(t));
     }
     return out;
@@ -692,28 +692,28 @@ std::optional<std::string> style_control_value(std::string_view style, const Sty
     return pattern && !pattern->empty() ? std::move(*pattern) : std::string(kPlainDashes);
 }
 
-bool style_key_covers(const StyleKey& key, std::string_view style_key)
+bool StyleKey::covers(std::string_view style_key) const
 {
-    if (is_line_style(key)) {
+    if (is_line_style(*this)) {
         return style_key == "dashed" || style_key == "dashPattern";
     }
-    if (is_corners(key)) {
+    if (is_corners(*this)) {
         return style_key == "rounded" || style_key == "curved";
     }
-    return key.key == style_key;
+    return key == style_key;
 }
 
-std::optional<std::string> style_setting(const StyleKey& key, std::string_view value)
+std::optional<std::string> StyleKey::setting(std::string_view value) const
 {
-    switch (key.control) {
+    switch (control) {
     case StyleControl::Choice:
-        if (value.empty() || (!key.choices.empty() && value == key.choices.front().value)) {
+        if (value.empty() || (!choices.empty() && value == choices.front().value)) {
             return std::nullopt;
         }
         break;
     case StyleControl::Flag:
     case StyleControl::FontStyle:
-        if (value == key.fallback) {
+        if (value == fallback) {
             return std::nullopt;
         }
         break;
@@ -737,7 +737,7 @@ std::string with_style_setting(std::string_view style, const StyleKey& key, std:
         return with_style_value(out, "curved", on(value == "curved"));
     }
     if (!is_line_style(key)) {
-        return with_style_value(style, key.key, style_setting(key, value));
+        return with_style_value(style, key.key, key.setting(value));
     }
     // Solid removes both keys; the plain dashes keep no pattern; a pattern turns dashing on.
     bool dashed = !value.empty();
@@ -748,16 +748,16 @@ std::string with_style_setting(std::string_view style, const StyleKey& key, std:
         out, "dashPattern", patterned ? std::optional<std::string>(value) : std::nullopt);
 }
 
-std::optional<Style> style_sample(const StyleKey& key, std::string_view value)
+std::optional<Style> StyleKey::sample(std::string_view value) const
 {
     std::string v(value);
-    if (key.key == "endArrow") {
+    if (key == "endArrow") {
         return Style { { "endArrow", v.empty() ? "classic" : v } };
     }
-    if (key.key == "startArrow") {
+    if (key == "startArrow") {
         return Style { { "startArrow", v.empty() ? "none" : v }, { "endArrow", "none" } };
     }
-    if (is_line_style(key)) {
+    if (is_line_style(*this)) {
         Style style { { "endArrow", "none" } };
         if (!v.empty()) {
             style.set("dashed", "1");
@@ -797,7 +797,7 @@ std::string other_style(std::string_view style, StyleTarget target)
     std::vector<std::pair<std::string, std::string>> other;
     for (auto& entry : style_entries(style)) {
         if (std::none_of(keys.begin(), keys.end(),
-                [&](const StyleKey& k) { return style_key_covers(k, entry.first); })) {
+                [&](const StyleKey& k) { return k.covers(entry.first); })) {
             other.push_back(std::move(entry));
         }
     }
@@ -809,7 +809,7 @@ std::string with_other_style(std::string_view style, StyleTarget target, std::st
     const auto& keys = style_keys(target);
     auto known = [&](const std::string& key) {
         return std::any_of(
-            keys.begin(), keys.end(), [&](const StyleKey& k) { return style_key_covers(k, key); });
+            keys.begin(), keys.end(), [&](const StyleKey& k) { return k.covers(key); });
     };
     // Typed text: spaces around keys and values are not meant.
     std::vector<std::pair<std::string, std::string>> typed;

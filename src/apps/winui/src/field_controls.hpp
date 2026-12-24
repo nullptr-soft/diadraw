@@ -12,6 +12,8 @@
 // - StyleBlocks: `selector: style` lines as a selector box per block, with a StyleEditor that
 //   opens below it, + and − (the theme and styles panel's Style blocks and Rules).
 // - ThemeKeys: a theme's `key=value` lines as a colour button or a text box per theme key.
+// - TextField: plain text on one line or on several (the model's title and description), which
+//   reports a change on Enter (one line) or as the focus leaves it after a change.
 //
 // The controls are code only (no XAML), like the rest of the app. A control's XAML elements hold
 // handlers that call back into it, so it lives as long as the window that shows it.
@@ -121,6 +123,20 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::TextBox entry_;
     winrt::Microsoft::UI::Xaml::Controls::DropDownButton button_;
     winrt::Microsoft::UI::Xaml::Controls::MenuFlyout menu_;
+};
+
+/// Plain text: a text box, which with `multiline` takes Enter as a line break and wraps. Escape
+/// puts the shown text back.
+class TextField : public FieldControl {
+public:
+    explicit TextField(bool multiline, const std::string& placeholder = { });
+    [[nodiscard]] std::string text() const override { return text_of(box_); }
+    void show_text(const std::string& text, bool keep_typing) override;
+    [[nodiscard]] winrt::Microsoft::UI::Xaml::Controls::TextBox const& box() const { return box_; }
+
+private:
+    std::string shown_;
+    winrt::Microsoft::UI::Xaml::Controls::TextBox box_;
 };
 
 class TagsField : public FieldControl {
@@ -256,7 +272,7 @@ private:
 class StyleBlocks : public FieldControl {
 public:
     StyleBlocks();
-    /// What the selector lists offer (dd::host::selector_choices).
+    /// What the selector lists offer (dd::host::FieldChoices::selectors).
     void set_selectors(const std::vector<std::string>& selectors);
     [[nodiscard]] std::string text() const override { return text_; }
     void show_text(const std::string& text, bool keep_typing) override;

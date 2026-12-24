@@ -86,11 +86,6 @@ namespace {
             number_at(j, "height") }
                  : Box { };
     }
-    std::string string_at(const Json& j, std::string_view key)
-    {
-        const Json* v = j.get(key);
-        return v && v->is_string() ? v->as_string() : std::string();
-    }
     std::optional<std::string> optional_string_at(const Json& j, std::string_view key)
     {
         const Json* v = j.get(key);
@@ -197,18 +192,18 @@ SequenceGeometry sequence_from_json(const Json& json)
         }
     }
     each(json, "activations", [&](const Json& a) {
-        seq.activations.emplace_back(string_at(a, "element"), box_at(a.get("box")));
+        seq.activations.emplace_back(a.string_at("element"), box_at(a.get("box")));
     });
     each(json, "messages", [&](const Json& m) {
         SequenceMessageGeometry g;
-        g.from = string_at(m, "from");
-        g.to = string_at(m, "to");
-        g.style = static_cast<MessageStyle>(index_of(kMessageStyleNames, string_at(m, "style")));
+        g.from = m.string_at("from");
+        g.to = m.string_at("to");
+        g.style = static_cast<MessageStyle>(index_of(kMessageStyleNames, m.string_at("style")));
         each(m, "points",
             [&](const Json& p) { g.points.push_back({ number_at(&p, "x"), number_at(&p, "y") }); });
         g.text = optional_string_at(m, "text");
-        g.from_end = static_cast<MessageEnd>(index_of(kMessageEndNames, string_at(m, "fromEnd")));
-        g.to_end = static_cast<MessageEnd>(index_of(kMessageEndNames, string_at(m, "toEnd")));
+        g.from_end = static_cast<MessageEnd>(index_of(kMessageEndNames, m.string_at("fromEnd")));
+        g.to_end = static_cast<MessageEnd>(index_of(kMessageEndNames, m.string_at("toEnd")));
         const Json* create = m.get("create");
         g.create = create && create->is_bool() && create->as_bool();
         seq.messages.push_back(std::move(g));
@@ -217,7 +212,7 @@ SequenceGeometry sequence_from_json(const Json& json)
         [&](const Json& p) { seq.destroys.push_back({ number_at(&p, "x"), number_at(&p, "y") }); });
     each(json, "frames", [&](const Json& f) {
         FrameGeometry g;
-        g.frame = static_cast<FrameKind>(index_of(kFrameKindNames, string_at(f, "frame")));
+        g.frame = static_cast<FrameKind>(index_of(kFrameKindNames, f.string_at("frame")));
         g.box = box_at(f.get("box"));
         g.label = optional_string_at(f, "label");
         each(f, "separators", [&](const Json& s) {
@@ -226,9 +221,9 @@ SequenceGeometry sequence_from_json(const Json& json)
         seq.frames.push_back(std::move(g));
     });
     each(json, "notes",
-        [&](const Json& n) { seq.notes.emplace_back(box_at(n.get("box")), string_at(n, "text")); });
+        [&](const Json& n) { seq.notes.emplace_back(box_at(n.get("box")), n.string_at("text")); });
     each(json, "refs",
-        [&](const Json& r) { seq.refs.emplace_back(box_at(r.get("box")), string_at(r, "label")); });
+        [&](const Json& r) { seq.refs.emplace_back(box_at(r.get("box")), r.string_at("label")); });
     return seq;
 }
 

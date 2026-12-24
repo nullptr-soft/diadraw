@@ -24,34 +24,6 @@ namespace dd {
 
 namespace {
 
-    /// Whether the segment from `a` to `b` passes through `box` (Liang-Barsky clipping).
-    bool segment_crosses(const Box& box, Point a, Point b)
-    {
-        double t0 = 0, t1 = 1;
-        const double dx = b.x - a.x, dy = b.y - a.y;
-        auto clip = [&](double p, double q) {
-            if (p == 0) {
-                return q > 0;
-            }
-            const double r = q / p;
-            if (p < 0) {
-                if (r > t1) {
-                    return false;
-                }
-                t0 = std::max(t0, r);
-            } else {
-                if (r < t0) {
-                    return false;
-                }
-                t1 = std::min(t1, r);
-            }
-            return true;
-        };
-        return box.width > 0 && box.height > 0 && clip(-dx, a.x - box.x)
-            && clip(dx, box.x + box.width - a.x) && clip(-dy, a.y - box.y)
-            && clip(dy, box.y + box.height - a.y) && t0 < t1;
-    }
-
     /// Room between two ports on one side.
     constexpr double kPortGap = 4;
 
@@ -332,7 +304,7 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
             const Box inner { end->owner.x + 1, end->owner.y + 1, end->owner.width - 2,
                 end->owner.height - 2 };
             for (std::size_t i = 1; i < points.size(); ++i) {
-                if (segment_crosses(inner, points[i - 1], points[i])) {
+                if (inner.crossed_by(points[i - 1], points[i])) {
                     return true;
                 }
             }

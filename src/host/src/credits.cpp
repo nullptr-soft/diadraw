@@ -66,16 +66,16 @@ std::vector<Credit> credits_for(std::string_view app)
     return out;
 }
 
-std::string credit_label(const Credit& credit)
+std::string Credit::label() const
 {
-    std::string label = credit.name;
-    if (!credit.version.empty()) {
-        label += " " + credit.version;
+    std::string out = name;
+    if (!version.empty()) {
+        out += " " + version;
     }
-    if (!credit.license.empty()) {
-        label += " (" + credit.license + ")";
+    if (!license.empty()) {
+        out += " (" + license + ")";
     }
-    return label;
+    return out;
 }
 
 } // namespace dd::host

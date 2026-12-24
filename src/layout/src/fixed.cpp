@@ -163,9 +163,6 @@ namespace {
         return simplify(points);
     }
 
-    bool spans_x(const Box& b, double x) { return x >= b.x && x <= b.x + b.width; }
-    bool spans_y(const Box& b, double y) { return y >= b.y && y <= b.y + b.height; }
-
     /// The bends of a right-angled line through waypoints, as draw.io's SegmentConnector puts them
     /// (orthogonalEdgeStyle with waypoints): each waypoint sets the position of one segment, the
     /// segments turn alternately, and whether the first runs horizontally or vertically comes from
@@ -214,8 +211,8 @@ namespace {
             for (int i = 0; i < 2; ++i) {
                 const bool fixed_vert = fixed && fixed->x == current.x;
                 const bool fixed_hoz = fixed && fixed->y == current.y;
-                const bool in_hoz = term && spans_y(*term, current.y);
-                const bool in_vert = term && spans_x(*term, current.x);
+                const bool in_hoz = term && term->spans_y(current.y);
+                const bool in_vert = term && term->spans_x(current.x);
                 const bool hoz_chan = fixed_hoz || (!fixed && in_hoz);
                 const bool vert_chan = fixed_vert || (!fixed && in_vert);
                 // A waypoint in both channels of a floating end, or on a fixed end, says nothing:
@@ -242,9 +239,9 @@ namespace {
                 }
             }
         }
-        if (horizontal && ((p0 && p0->y != hint.y) || (!p0 && !spans_y(source, hint.y)))) {
+        if (horizontal && ((p0 && p0->y != hint.y) || (!p0 && !source.spans_y(hint.y)))) {
             push({ pt.x, hint.y });
-        } else if (!horizontal && ((p0 && p0->x != hint.x) || (!p0 && !spans_x(source, hint.x)))) {
+        } else if (!horizontal && ((p0 && p0->x != hint.x) || (!p0 && !source.spans_x(hint.x)))) {
             push({ hint.x, pt.y });
         }
         auto take = [&](const Point& h) {
@@ -262,9 +259,9 @@ namespace {
             push(pt);
         }
         const Point end = pe ? *pe : target.center();
-        if (horizontal && ((pe && pe->y != hint.y) || (!pe && !spans_y(target, hint.y)))) {
+        if (horizontal && ((pe && pe->y != hint.y) || (!pe && !target.spans_y(hint.y)))) {
             push({ end.x, hint.y });
-        } else if (!horizontal && ((pe && pe->x != hint.x) || (!pe && !spans_x(target, hint.x)))) {
+        } else if (!horizontal && ((pe && pe->x != hint.x) || (!pe && !target.spans_x(hint.x)))) {
             push({ hint.x, end.y });
         }
         // Bends inside a floating end's box are dropped, all but the first and the last, as draw.io
@@ -302,10 +299,10 @@ namespace {
     Point orthogonal_end(const Box& b, Point next)
     {
         const Point c = b.center();
-        if (spans_x(b, next.x) && !spans_y(b, next.y)) {
+        if (b.spans_x(next.x) && !b.spans_y(next.y)) {
             return { next.x, next.y < c.y ? b.y : b.y + b.height };
         }
-        if (spans_y(b, next.y) && !spans_x(b, next.x)) {
+        if (b.spans_y(next.y) && !b.spans_x(next.x)) {
             return { next.x < c.x ? b.x : b.x + b.width, next.y };
         }
         return b.boundary_point(next);
@@ -315,6 +312,9 @@ namespace {
     struct SideExit {
         Point at;
         Point out; ///< a unit vector square to the side, away from the box
+
+        /// The end of the stub that leaves the side at `at`, kPerpendicularStub out.
+        [[nodiscard]] Point stub_tip() const;
     };
 
     /// The middle of the side of `b` (turned `degrees` about its centre) that a line from its
@@ -345,9 +345,9 @@ namespace {
         return { at, outward(nearest_side(b, local)).rotated({ 0, 0 }, degrees) };
     }
 
-    Point stub_tip(const SideExit& e)
+    Point SideExit::stub_tip() const
     {
-        return { e.at.x + e.out.x * kPerpendicularStub, e.at.y + e.out.y * kPerpendicularStub };
+        return { at.x + out.x * kPerpendicularStub, at.y + out.y * kPerpendicularStub };
     }
 
 } // namespace
@@ -364,9 +364,9 @@ std::vector<Point> perpendicular_route(const Box& s, double ts, const Box& t, do
     std::vector<Point> points;
     points.reserve(via.size() + 4);
     points.push_back(a.at);
-    points.push_back(stub_tip(a));
+    points.push_back(a.stub_tip());
     points.insert(points.end(), via.begin(), via.end());
-    points.push_back(stub_tip(b));
+    points.push_back(b.stub_tip());
     points.push_back(b.at);
     return points;
 }

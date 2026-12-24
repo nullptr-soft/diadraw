@@ -33,8 +33,9 @@ struct SourceUpdate {
     /// False when the operation could not be patched in place and the file was reprinted.
     bool minimal = true;
     /// Lines that took a name so that a route or a connector could refer to them, and the derived
-    /// ids that moved with it (name_routed_lines): old id → new, all at once. What holds a line by
-    /// its id (a selection, a layout) follows these; the operation's own ids are those before.
+    /// ids that moved with it (LineNamer::name_routed_lines): old id → new, all at once. What holds
+    /// a line by its id (a selection, a layout) follows these; the operation's own ids are those
+    /// before.
     std::vector<op::RenameRelationships::Rename> renamed_lines;
 };
 

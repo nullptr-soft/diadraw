@@ -570,12 +570,12 @@ Result<std::optional<dsl::SourceUpdate>> Session::drop(
         return std::optional<dsl::SourceUpdate> { };
     }
     // A lifeline's `order` lists every lifeline and is the view's one `order`; an `order` along a
-    // layer goes in as place_operation says.
+    // layer goes in as ViewEdit::place says.
     const auto drawn = last_.find(view_id);
     const bool lifeline = drawn != last_.end() && drawn->second.sequence
         && std::holds_alternative<OrderHint>(**hint);
-    Result<Operation> op = lifeline ? order_operation(model_, view_id, std::move(**hint))
-                                    : place_operation(model_, view_id, id, std::move(**hint));
+    Result<Operation> op = lifeline ? ViewEdit(model_, view_id).order(std::move(**hint))
+                                    : ViewEdit(model_, view_id).place(id, std::move(**hint));
     if (!op) {
         return op.error();
     }
@@ -689,7 +689,7 @@ Result<std::pair<ElementId, dsl::SourceUpdate>> Session::create(const std::strin
     if (!named && art_.kinds && kind.find(':') != std::string::npos) {
         if (auto art = art_.kinds(kind)) {
             named = new_element_name(
-                fresh_element_id(model_, kind_name(kind), parent), art->label, art->hide_name);
+                model_.fresh_element_id(kind_name(kind), parent), art->label, art->hide_name);
         }
     }
     Created c = create_operation(model_, kind, parent, named, shape);
@@ -722,7 +722,7 @@ Result<std::pair<ElementId, dsl::SourceUpdate>> Session::add_interface(
         operations.emplace_back(op::UseLibrary { std::move(use), std::nullopt });
     }
     const auto named = library::builtin_kind_name("uml", "interface");
-    const std::string name = new_element_name(fresh_element_id(model_, "interface", parent),
+    const std::string name = new_element_name(model_.fresh_element_id("interface", parent),
         named ? std::string_view(named->label) : std::string_view("Interface"),
         named && named->hide_name);
     Created c = create_operation(model_, *alias + ":interface", parent, name);
@@ -814,7 +814,7 @@ namespace {
                 model.relationships, [&](const Relationship& r) { return in_facts(r.facts); })) {
             return false;
         }
-        if (removed_with(model, id).size() != 1) {
+        if (model.removed_with(id).size() != 1) {
             return false;
         }
         for (const auto& other : model.elements) {
@@ -968,7 +968,7 @@ Result<dsl::SourceUpdate> Session::join_interfaces(
         if (repeated) {
             op = delete_operation(model, Selection { { }, { line->id } });
         } else {
-            auto moved = reconnect_operation(parsed, line->id, End::Target, Endpoint { onto });
+            auto moved = IdRename(parsed).reconnect(line->id, End::Target, Endpoint { onto });
             if (!moved) {
                 return moved.error();
             }
@@ -1001,7 +1001,7 @@ Result<dsl::SourceUpdate> Session::join_interfaces(
 Result<std::optional<dsl::SourceUpdate>> Session::move_decoration(
     std::string_view view_id, std::size_t index, Point at)
 {
-    auto op = move_decoration_operation(model_, view_id, index, at);
+    auto op = ViewEdit(model_, view_id).move_decoration(index, at);
     if (!op) {
         return op.error();
     }
@@ -1032,7 +1032,7 @@ Result<std::optional<dsl::SourceUpdate>> Session::move(
     if (moved.empty()) {
         return std::optional<dsl::SourceUpdate> { };
     }
-    auto op = move_operation(model_, view_id, **last, moved, offset);
+    auto op = ViewEdit(model_, view_id).move(**last, moved, offset);
     if (!op) {
         return op.error();
     }
@@ -1095,7 +1095,7 @@ Result<std::optional<dsl::SourceUpdate>> Session::resize(
         return std::optional<dsl::SourceUpdate> { }; // its table sizes it
     }
     if (found->layout.algorithm != "fixed") {
-        auto op = size_operation(model_, view_id, id, Size { box.width, box.height });
+        auto op = ViewEdit(model_, view_id).size(id, Size { box.width, box.height });
         if (!op) {
             return op.error();
         }
@@ -1121,7 +1121,7 @@ Result<std::optional<dsl::SourceUpdate>> Session::resize(
         }
         if (AdornmentMove adorned = adornment_move(model_, **last, id, { box.x, box.y });
             adorned.adornment) {
-            auto sized = size_operation(model_, view_id, id, Size { box.width, box.height });
+            auto sized = ViewEdit(model_, view_id).size(id, Size { box.width, box.height });
             if (!sized) {
                 return sized.error();
             }
@@ -1154,7 +1154,7 @@ Result<std::optional<dsl::SourceUpdate>> Session::resize(
             break;
         }
     }
-    auto op = place_operation(model_, view_id, id, std::move(pin));
+    auto op = ViewEdit(model_, view_id).place(id, std::move(pin));
     if (!op) {
         return op.error();
     }
@@ -1177,7 +1177,7 @@ Result<std::optional<dsl::SourceUpdate>> Session::fit(
     if (written.empty()) {
         return std::optional<dsl::SourceUpdate> { };
     }
-    auto op = fit_operation(model_, view_id, written, kind_bases(art_.kinds));
+    auto op = ViewEdit(model_, view_id).fit(written, kind_bases(art_.kinds));
     if (!op) {
         return op.error();
     }
@@ -1197,7 +1197,7 @@ Result<std::optional<dsl::SourceUpdate>> Session::rotate(
     if (drawn_only(id) || placed_row(view_id, id)) {
         return std::optional<dsl::SourceUpdate> { };
     }
-    auto op = rotate_operation(model_, view_id, id, degrees);
+    auto op = ViewEdit(model_, view_id).rotate(id, degrees);
     if (!op) {
         return op.error();
     }
@@ -1227,7 +1227,7 @@ Result<std::optional<dsl::SourceUpdate>> Session::reroute(
         && (placed_row(view_id, r->source.element) || placed_row(view_id, r->target.element))) {
         return std::optional<dsl::SourceUpdate> { };
     }
-    auto op = route_operation(model_, view_id, relationship, points);
+    auto op = ViewEdit(model_, view_id).route(relationship, points);
     if (!op) {
         return op.error();
     }
@@ -1244,7 +1244,7 @@ Result<std::optional<dsl::SourceUpdate>> Session::reroute(
 Result<std::optional<dsl::SourceUpdate>> Session::set_connector(std::string_view view_id,
     const RelationshipId& relationship, const std::optional<std::string>& label)
 {
-    auto op = connector_operation(model_, view_id, relationship, label);
+    auto op = ViewEdit(model_, view_id).connector(relationship, label);
     if (!op) {
         return op.error();
     }
@@ -1265,7 +1265,7 @@ Result<std::optional<Session::Reconnected>> Session::reconnect(
         || (to.relationship && drawn_only(*to.relationship))) {
         return std::optional<Reconnected> { };
     }
-    auto op = reconnect_operation(parsed_, id, end, to);
+    auto op = IdRename(parsed_).reconnect(id, end, to);
     if (!op) {
         return op.error();
     }
@@ -1331,7 +1331,7 @@ void Session::follow_in_layouts(const ElementId& id, const ElementId& to,
     const std::map<GroupId, GroupId>& groups)
 {
     std::vector<std::pair<std::string, std::string>> nodes;
-    for (auto& [from, now] : renamed_ids(parsed_.model, id, to)) {
+    for (auto& [from, now] : parsed_.model.renamed_ids(id, to)) {
         nodes.emplace_back(from, std::move(now));
     }
     for (const auto& [from, now] : groups) {
@@ -1390,7 +1390,7 @@ Result<std::optional<Session::Reparented>> Session::reparent(std::string_view vi
         return Error { "A port holds nothing: drop it on an element" };
     }
     ElementId to;
-    auto op = move_element_operation(parsed_, id, parent, &to);
+    auto op = IdRename(parsed_).move_element(id, parent, &to);
     if (!op) {
         return op.error();
     }
@@ -1408,9 +1408,10 @@ Result<std::optional<Session::Reparented>> Session::reparent(std::string_view vi
         if (!moved) {
             return moved.error();
         }
-        auto place = place_operation(moved->model, view_id, to,
-            PinAtHint {
-                to, js_round(dropped->x), js_round(dropped->y), std::nullopt, std::nullopt });
+        auto place = ViewEdit(moved->model, view_id)
+                         .place(to,
+                             PinAtHint { to, js_round(dropped->x), js_round(dropped->y),
+                                 std::nullopt, std::nullopt });
         if (!place) {
             return place.error();
         }

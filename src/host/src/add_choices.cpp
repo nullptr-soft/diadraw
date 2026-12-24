@@ -172,20 +172,20 @@ namespace {
 
 } // namespace
 
-std::string add_choice_heading(const AddChoice& choice)
+std::string AddChoice::heading() const
 {
-    if (choice.group.empty()) {
+    if (group.empty()) {
         return "Basic";
     }
-    return choice.section.empty() ? choice.group : choice.group + " · " + choice.section;
+    return section.empty() ? group : group + " · " + section;
 }
 
-bool add_choice_matches(const AddChoice& choice, std::string_view query)
+bool AddChoice::matches(std::string_view query) const
 {
     std::string lower(detail::trim_ascii(query));
     std::ranges::transform(lower, lower.begin(), ascii_lower);
-    return holds_lowercase(choice.label, lower) || holds_lowercase(choice.value, lower)
-        || holds_lowercase(add_choice_heading(choice), lower);
+    return holds_lowercase(label, lower) || holds_lowercase(value, lower)
+        || holds_lowercase(heading(), lower);
 }
 
 std::shared_ptr<const draw::DisplayList> add_choice_icon(std::string_view value, double size)

@@ -56,12 +56,12 @@ namespace {
                   "functionDefinition", "conditional", "filter", "for", "every", "some" };
         const XmlNode* holder = &n;
         // A business knowledge model's logic is the body of its encapsulated function.
-        if (const XmlNode* fn = kid(n, "encapsulatedLogic")) {
+        if (const XmlNode* fn = n.local_child("encapsulatedLogic")) {
             holder = fn;
         }
         for (const auto& c : holder->children) {
-            if (std::ranges::find(kLogic, local(c->name)) != std::ranges::end(kLogic)) {
-                return std::string(local(c->name));
+            if (std::ranges::find(kLogic, local_name(c->name)) != std::ranges::end(kLogic)) {
+                return std::string(local_name(c->name));
             }
         }
         return holder == &n ? std::string() : "encapsulatedLogic";
@@ -110,7 +110,7 @@ ImportResult read(std::string_view xml, bool keep_geometry)
     };
 
     const auto doc = parse_xml(xml);
-    const XmlNode* definitions = root_named(*doc, "definitions");
+    const XmlNode* definitions = doc->local_child("definitions");
     if (!definitions) {
         b.drop("Not a DMN file: no <definitions>", std::nullopt, "definitions");
         return finish();
@@ -131,7 +131,7 @@ ImportResult read(std::string_view xml, bool keep_geometry)
     std::vector<const XmlNode*> services;
     for (const auto& child : definitions->children) {
         const XmlNode& n = *child;
-        const std::string type(local(n.name));
+        const std::string type(local_name(n.name));
         if (is_non_visual(type) || type == "association") {
             continue;
         }
@@ -140,19 +140,20 @@ ImportResult read(std::string_view xml, bool keep_geometry)
             b.drop("<" + type + "> is not imported", std::nullopt, "element " + type);
             continue;
         }
-        const std::string id = attr_or(n, "id");
+        const std::string id = n.attr_or("id");
         if (id.empty()) {
             b.drop("<" + type + "> without an id", std::nullopt, "element " + type);
             continue;
         }
         ElementInit init;
         init.kind = "dmn:" + std::string(*kind);
-        init.name
-            = label_of(type == "textAnnotation" ? text_of(kid(n, "text")) : attr_or(n, "name"));
+        init.name = label_of(
+            type == "textAnnotation" ? text_of(n.local_child("text")) : n.attr_or("name"));
         if (type == "group" && init.name.empty()) {
-            init.name = label_of(attr_or(n, "label"));
+            init.name = label_of(n.attr_or("label"));
         }
-        if (const std::string description = std::string(js_trim(text_of(kid(n, "description"))));
+        if (const std::string description
+            = std::string(js_trim(text_of(n.local_child("description"))));
             !description.empty()) {
             init.description = description;
         }
@@ -160,11 +161,12 @@ ImportResult read(std::string_view xml, bool keep_geometry)
         props.set("dmn.id", id);
         init.properties = std::move(props);
         if (type == "decision") {
-            if (const std::string q = std::string(js_trim(text_of(kid(n, "question"))));
+            if (const std::string q = std::string(js_trim(text_of(n.local_child("question"))));
                 !q.empty()) {
                 init.facts.push_back(Fact { "question", { q }, FactValueKind::Text });
             }
-            if (const std::string a = std::string(js_trim(text_of(kid(n, "allowedAnswers"))));
+            if (const std::string a
+                = std::string(js_trim(text_of(n.local_child("allowedAnswers"))));
                 !a.empty()) {
                 init.facts.push_back(Fact { "answers", { a }, FactValueKind::Text });
             }
@@ -190,8 +192,8 @@ ImportResult read(std::string_view xml, bool keep_geometry)
     // decisions bring, checked once the requirements are drawn.
     const auto refs = [&](const XmlNode& service, std::string_view element) {
         std::vector<std::string> out;
-        for (const XmlNode* r : kids(service, element)) {
-            out.push_back(href_id(attr_or(*r, "href")));
+        for (const XmlNode* r : service.local_children(element)) {
+            out.push_back(href_id(r->attr_or("href")));
         }
         return out;
     };
@@ -205,7 +207,7 @@ ImportResult read(std::string_view xml, bool keep_geometry)
     std::vector<Roles> roles; // in the order the file first names each decision
     std::map<std::string, std::size_t, std::less<>> roles_of;
     for (const XmlNode* service : services) {
-        const std::string id = attr_or(*service, "id");
+        const std::string id = service->attr_or("id");
         if (!b.id(id)) {
             continue;
         }
@@ -263,21 +265,21 @@ ImportResult read(std::string_view xml, bool keep_geometry)
     std::map<std::pair<std::string, std::string>, RelationshipId> lines_between;
     const auto add_line = [&](const XmlNode& n, const std::string& from, const std::string& to,
                               const std::string& kind) {
-        const std::string type(local(n.name));
+        const std::string type(local_name(n.name));
         if (from.empty() || !b.has(from) || !b.has(to)) {
-            b.drop(type + " " + attr_or(n, "id") + " connects " + (from.empty() ? "?" : from)
-                    + " → " + to + ", which are not both drawn elements",
+            b.drop(type + " " + n.attr_or("id") + " connects " + (from.empty() ? "?" : from) + " → "
+                    + to + ", which are not both drawn elements",
                 std::nullopt, "requirement " + type);
             return;
         }
         RelationshipInit init;
         init.kind = kind;
         Properties props;
-        if (const std::string id = attr_or(n, "id"); !id.empty()) {
+        if (const std::string id = n.attr_or("id"); !id.empty()) {
             props.set("dmn.id", id);
         }
         init.properties = std::move(props);
-        const std::string label = label_of(attr_or(n, "name"));
+        const std::string label = label_of(n.attr_or("name"));
         if (!label.empty()) {
             init.label = label;
         }
@@ -285,7 +287,7 @@ ImportResult read(std::string_view xml, bool keep_geometry)
         if (!rel) {
             return;
         }
-        if (const std::string id = attr_or(n, "id"); !id.empty()) {
+        if (const std::string id = n.attr_or("id"); !id.empty()) {
             line_ids[id] = *rel;
         }
         lines_between.emplace(std::pair { from, to }, *rel);
@@ -294,31 +296,30 @@ ImportResult read(std::string_view xml, bool keep_geometry)
     };
     for (const auto& child : definitions->children) {
         const XmlNode& n = *child;
-        const std::string target = attr_or(n, "id");
+        const std::string target = n.attr_or("id");
         for (const Requirement& req : kRequirements) {
-            for (const XmlNode* r : kids(n, req.element)) {
+            for (const XmlNode* r : n.local_children(req.element)) {
                 std::string source;
                 for (std::string_view ref : req.refs) {
                     if (!ref.empty()) {
-                        if (const XmlNode* to = kid(*r, ref)) {
-                            source = href_id(attr_or(*to, "href"));
+                        if (const XmlNode* to = r->local_child(ref)) {
+                            source = href_id(to->attr_or("href"));
                         }
                     }
                 }
                 add_line(*r, source, target, std::string(req.kind));
             }
         }
-        if (local(n.name) == "association") {
-            const XmlNode* s = kid(n, "sourceRef");
-            const XmlNode* t = kid(n, "targetRef");
-            if (const std::string dir = attr_or(n, "associationDirection");
+        if (local_name(n.name) == "association") {
+            const XmlNode* s = n.local_child("sourceRef");
+            const XmlNode* t = n.local_child("targetRef");
+            if (const std::string dir = n.attr_or("associationDirection");
                 !dir.empty() && dir != "None") {
-                b.drop(
-                    "Association " + attr_or(n, "id") + "'s direction (" + dir + ") is not drawn",
+                b.drop("Association " + n.attr_or("id") + "'s direction (" + dir + ") is not drawn",
                     std::nullopt, "associationDirection");
             }
-            add_line(n, s ? href_id(attr_or(*s, "href")) : std::string(),
-                t ? href_id(attr_or(*t, "href")) : std::string(), "dmn:association");
+            add_line(n, s ? href_id(s->attr_or("href")) : std::string(),
+                t ? href_id(t->attr_or("href")) : std::string(), "dmn:association");
         }
     }
 
@@ -335,7 +336,7 @@ ImportResult read(std::string_view xml, bool keep_geometry)
         }
     }
     for (const XmlNode* service : services) {
-        const auto service_id = b.id(attr_or(*service, "id"));
+        const auto service_id = b.id(service->attr_or("id"));
         if (!service_id) {
             continue;
         }
@@ -346,8 +347,8 @@ ImportResult read(std::string_view xml, bool keep_geometry)
                 if (from && brought.contains({ *from, *service_id })) {
                     continue;
                 }
-                b.drop("Decision service " + attr_or(*service, "id") + " takes " + what + " "
-                        + input + " as an input, which no requirement brings to its decisions",
+                b.drop("Decision service " + service->attr_or("id") + " takes " + what + " " + input
+                        + " as an input, which no requirement brings to its decisions",
                     std::nullopt, "decisionService input");
             }
         }
@@ -356,20 +357,20 @@ ImportResult read(std::string_view xml, bool keep_geometry)
     // ---------------------------------------------------------------- diagram interchange
     std::vector<DiDiagram> diagrams;
     bool divider = false;
-    for (const XmlNode* dmndi : kids(*definitions, "DMNDI")) {
-        for (const XmlNode* diagram : kids(*dmndi, "DMNDiagram")) {
+    for (const XmlNode* dmndi : definitions->local_children("DMNDI")) {
+        for (const XmlNode* diagram : dmndi->local_children("DMNDiagram")) {
             DiDiagram d;
-            d.name = label_of(attr_or(*diagram, "name"));
+            d.name = label_of(diagram->attr_or("name"));
             if (d.name.empty()) {
-                d.name = attr_or(*diagram, "id");
+                d.name = diagram->attr_or("id");
             }
             if (d.name.empty()) {
                 d.name = "DRD";
             }
-            for (const XmlNode* s : kids(*diagram, "DMNShape")) {
+            for (const XmlNode* s : diagram->local_children("DMNShape")) {
                 auto bounds = bounds_of(*s);
                 // An element of an imported model is named with its prefix (`include1:decision`).
-                const std::string written = attr_or(*s, "dmnElementRef");
+                const std::string written = s->attr_or("dmnElementRef");
                 const std::string ref = own_ref(*definitions, written);
                 if (ref.empty() && !written.empty()) {
                     b.drop("Diagram \"" + d.name + "\" draws " + written
@@ -381,10 +382,10 @@ ImportResult read(std::string_view xml, bool keep_geometry)
                 if (bounds && !ref.empty()) {
                     d.shapes.push_back({ ref, *bounds });
                 }
-                divider = divider || kid(*s, "DMNDecisionServiceDividerLine");
+                divider = divider || s->local_child("DMNDecisionServiceDividerLine");
             }
-            for (const XmlNode* e : kids(*diagram, "DMNEdge")) {
-                if (std::string ref = own_ref(*definitions, attr_or(*e, "dmnElementRef"));
+            for (const XmlNode* e : diagram->local_children("DMNEdge")) {
+                if (std::string ref = own_ref(*definitions, e->attr_or("dmnElementRef"));
                     !ref.empty()) {
                     d.edges.push_back({ std::move(ref), { }, { }, waypoints_of(*e) });
                 }
@@ -396,26 +397,25 @@ ImportResult read(std::string_view xml, bool keep_geometry)
     // waypoints of the requirements into it, in its extension elements.
     if (diagrams.empty()) {
         DiDiagram d;
-        d.name = label_of(attr_or(*definitions, "name"));
+        d.name = label_of(definitions->attr_or("name"));
         if (d.name.empty()) {
             d.name = "DRD";
         }
         for (const auto& child : definitions->children) {
-            const XmlNode* ext = kid(*child, "extensionElements");
+            const XmlNode* ext = child->local_child("extensionElements");
             if (!ext) {
                 continue;
             }
-            const std::string id = attr_or(*child, "id");
-            if (const XmlNode* bounds = kid(*ext, "bounds"); bounds && !id.empty()) {
+            const std::string id = child->attr_or("id");
+            if (const XmlNode* bounds = ext->local_child("bounds"); bounds && !id.empty()) {
                 d.shapes.push_back({ id, bounds_in(*bounds) });
             }
-            for (const XmlNode* edge : kids(*ext, "edge")) {
+            for (const XmlNode* edge : ext->local_children("edge")) {
                 std::vector<Point> points;
-                for (const XmlNode* w : kids(*edge, "waypoints")) {
+                for (const XmlNode* w : edge->local_children("waypoints")) {
                     points.push_back(point_in(*w));
                 }
-                d.edges.push_back(
-                    { { }, href_id(attr_or(*edge, "source")), id, std::move(points) });
+                d.edges.push_back({ { }, href_id(edge->attr_or("source")), id, std::move(points) });
             }
         }
         if (!d.shapes.empty()) {

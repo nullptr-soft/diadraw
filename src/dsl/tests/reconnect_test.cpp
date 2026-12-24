@@ -30,7 +30,7 @@ namespace {
         const std::string& source, const RelationshipId& id, End end, Endpoint to)
     {
         ParseResult parsed = parse(source);
-        auto op = editor::reconnect_operation(parsed, id, end, to);
+        auto op = editor::IdRename(parsed).reconnect(id, end, to);
         EXPECT_TRUE(op.ok()) << (op.ok() ? "" : op.error().message);
         EXPECT_TRUE(op->has_value());
         auto r = update_source(source, **op, &parsed);
@@ -223,9 +223,9 @@ TEST(Reconnect, WritesTheShortestReferenceFromWhereTheLineIsDeclared)
     EXPECT_TRUE(port.result.model.relationships.contains("shop.web->shop.api.http"));
 }
 
-TEST(Reconnect, ReprintsWhenNoReferenceReachesTheElement)
+TEST(Reconnect, WritesAnEndNoRelativeNameReachesFromTheTopLevel)
 {
-    // Inside `shop`, `db` means shop.db, so the top-level db cannot be written from there.
+    // Inside `shop`, `db` means shop.db, so the top-level db is written `.db` from there.
     const std::string src = R"(model {
   db = database
   shop = system {
@@ -236,7 +236,8 @@ TEST(Reconnect, ReprintsWhenNoReferenceReachesTheElement)
 }
 )";
     auto r = reconnect(src, "shop.web->shop.db", End::Target, to("db"));
-    EXPECT_FALSE(r.minimal);
+    EXPECT_TRUE(r.minimal);
+    EXPECT_NE(r.source.find("    web -> .db\n"), std::string::npos) << r.source;
     EXPECT_EQ(rel(r, "shop.web->db").target.element, "db");
 }
 
@@ -256,7 +257,7 @@ view main {
 }
 )";
     ParseResult parsed = parse(src);
-    auto op = editor::reconnect_operation(parsed, "order->billing", End::Target, to("ledger"));
+    auto op = editor::IdRename(parsed).reconnect("order->billing", End::Target, to("ledger"));
     ASSERT_TRUE(op.ok() && op->has_value());
     auto applied = apply_operation(parsed.model, **op);
     ASSERT_TRUE(applied.ok());
@@ -352,7 +353,7 @@ TEST(Reconnect, RandomReconnectsOverTheCorpusPatchInPlaceAndKeepEveryRoute)
             if (element == r.source.element || element == r.target.element) {
                 continue;
             }
-            auto op = editor::reconnect_operation(parsed, id, end, { element });
+            auto op = editor::IdRename(parsed).reconnect(id, end, { element });
             ASSERT_TRUE(op.ok() && op->has_value()) << file << " " << id;
             auto result = update_source(source, **op, &parsed);
             ASSERT_TRUE(result.ok()) << file << " " << id << ": " << result.error().message;

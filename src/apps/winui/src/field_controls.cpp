@@ -285,6 +285,44 @@ void ChoiceEntry::show_text(const std::string& text, bool keep_typing)
     entry_.Text(wide(text));
 }
 
+// ── TextField ────────────────────────────────────────────────────────────────────────────────
+
+TextField::TextField(bool multiline, const std::string& placeholder)
+{
+    set_root(box_);
+    box_.PlaceholderText(wide(placeholder));
+    if (multiline) {
+        box_.AcceptsReturn(true);
+        box_.TextWrapping(TextWrapping::Wrap);
+        box_.MinHeight(72);
+    }
+    box_.PreviewKeyDown([this, multiline](IInspectable const&, KeyRoutedEventArgs const& e) {
+        if (e.Key() == VirtualKey::Escape) {
+            box_.Text(wide(shown_)); // Escape puts the field back
+            e.Handled(true);
+        } else if (e.Key() == VirtualKey::Enter && !multiline) {
+            if (text() != shown_) {
+                notify();
+            }
+            e.Handled(true);
+        }
+    });
+    on_leaving(box_, [this] {
+        if (text() != shown_) {
+            notify();
+        }
+    });
+}
+
+void TextField::show_text(const std::string& text, bool keep_typing)
+{
+    shown_ = text; // what Escape puts back, also while the box keeps what is typed
+    if (keep_typing && editing()) {
+        return;
+    }
+    box_.Text(wide(text));
+}
+
 // ── TagsField ────────────────────────────────────────────────────────────────────────────────
 
 TagsField::TagsField()
@@ -839,7 +877,7 @@ StyleEditor::StyleEditor(dd::StyleTarget target)
             c.choice = ComboBox();
             c.choice.MinWidth(120);
             // Ends and dash patterns show a preview of the line beside their name.
-            bool previews = dd::host::style_sample(k, "").has_value();
+            bool previews = k.sample("").has_value();
             for (const auto& choice : k.choices) {
                 ComboBoxItem item;
                 if (previews) {
@@ -950,7 +988,7 @@ void StyleEditor::draw_preview(Control& control, std::size_t i)
         return;
     }
     control.drawn[i] = true;
-    auto sample = dd::host::style_sample(*control.key, control.key->choices[i].value);
+    auto sample = control.key->sample(control.key->choices[i].value);
     if (!sample) {
         return;
     }

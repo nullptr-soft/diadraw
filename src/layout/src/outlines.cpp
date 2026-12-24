@@ -92,8 +92,7 @@ namespace {
 
 /// The elements drawn smaller than their boxes (diamonds, ellipses, circles), whose lines end on
 /// their outlines.
-std::set<std::string, std::less<>> outlined_elements(
-    const ResolvedView& view, const Measure& measure)
+std::set<std::string, std::less<>> LayoutFinish::outlined_elements() const
 {
     std::set<std::string, std::less<>> out;
     for (const auto& e : view.elements) {

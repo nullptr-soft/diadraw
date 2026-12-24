@@ -1,9 +1,9 @@
-// The document's theme and `style` blocks as fields (see dd::host::DocumentFields), in place of
-// the inspector while nothing is selected, as in the macOS and gtkmm apps. Committing a field
-// (Enter, leaving it after a change, or a change in one of its controls) hands every field to
-// `committed`. The themes and the view's notation are text boxes with a list to pick from; the
-// style blocks, a declared theme's keys and its style rules are edited visually
-// (field_controls.hpp).
+// The model's title and description, and the document's theme and `style` blocks, as fields (see
+// dd::host::DocumentFields), in place of the inspector while nothing is selected, as in the macOS
+// and gtkmm apps. Committing a field (Enter, leaving it after a change, or a change in one of its
+// controls) hands every field to `committed`. The title and description are text boxes, the
+// themes and the view's notation text boxes with a list to pick from; the style blocks, a
+// declared theme's keys and its style rules are edited visually (field_controls.hpp).
 
 #pragma once
 
@@ -42,15 +42,16 @@ public:
     void set_choices(const dd::host::FieldChoices& choices);
     /// Shows the fields; nothing hides the panel. A field being typed in keeps its text.
     void show_fields(const std::optional<dd::host::DocumentFields>& fields);
-    /// For scripted tests: sets the field `key` (theme, view-theme, view-notation, styles, extends,
-    /// theme-keys, theme-rules) to the whole text `value` and commits it. False when hidden, the
-    /// key is unknown or its field is hidden (the declared theme's, with no theme declared).
+    /// For scripted tests: sets the field `key` (title, description, theme, view-theme,
+    /// view-notation, styles, extends, theme-keys, theme-rules) to the whole text `value` and
+    /// commits it. False when hidden, the key is unknown or its field is hidden (the declared
+    /// theme's, with no theme declared).
     bool set_field(const std::string& key, const std::string& value);
 
 private:
     struct Row {
         const StyleFieldSpec* spec;
-        /// A ChoiceEntry of themes or notations, StyleBlocks or ThemeKeys.
+        /// A TextField, a ChoiceEntry of themes or notations, StyleBlocks or ThemeKeys.
         std::unique_ptr<FieldControl> control;
         /// The caption and the control, hidden with the declared theme's section.
         std::vector<winrt::Microsoft::UI::Xaml::FrameworkElement> widgets;

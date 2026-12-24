@@ -92,8 +92,7 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
 
     const std::string* string_arg(const Json& args, std::string_view key)
     {
-        const Json* v = args.get(key);
-        return v && v->is_string() ? &v->as_string() : nullptr;
+        return string_of(args.get(key));
     }
 
     /// A JSON Schema property.

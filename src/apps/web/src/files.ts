@@ -128,6 +128,8 @@ export async function openFile(extensions: readonly string[]): Promise<OpenedFil
   });
 }
 
+export const isPickerAvailable = () => isTauri() || !!fsWindow().showSaveFilePicker;
+
 /** Asks where to save; resolves to a handle for later saves, or undefined if cancelled. */
 export async function saveFileAs(
   text: string,
@@ -163,6 +165,26 @@ export async function saveFileAs(
   }
   download(new Blob([text], { type: 'text/plain' }), suggestedName);
   return undefined;
+}
+
+/** Read a public, CORS-enabled diagram without sharing the editor's session. */
+export async function readDiagramUrl(url: URL): Promise<string> {
+  const worker = new Worker(new URL('./open-url-worker.ts', import.meta.url), { type: 'module' });
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      worker.onerror = () => reject(new Error('Could not start the URL reader'));
+      worker.onmessage = (e: MessageEvent<{ text: string } | { error: string }>) => {
+        if ('error' in e.data) {
+          reject(new Error(e.data.error));
+        } else {
+          resolve(e.data.text);
+        }
+      };
+      worker.postMessage(url.href);
+    });
+  } finally {
+    worker.terminate();
+  }
 }
 
 export function download(blob: Blob, name: string): void {

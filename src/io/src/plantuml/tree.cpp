@@ -7,17 +7,15 @@ namespace dd::io::plantuml {
 
 using js::Regex;
 
-void parse_tree(Ctx& ctx, const std::string& kind)
+void Parser::parse_tree()
 {
-    ModelBuilder& b = ctx.b;
     std::vector<std::optional<std::string>> parents;
     int count = 0;
     static const Regex kNode(R"re(^([*+-]+|#+)(?:\[#?[\w#]+\])?(_)?\s*(:)?(.*)$)re");
     static const Regex kArrowPrefix("^[<>]\\s*");
     static const Regex kSemicolonEnd(";\\s*$");
-    const auto& lines = ctx.lines;
     for (std::size_t i = 0; i < lines.size(); ++i) {
-        std::size_t used = common(ctx, lines, i);
+        std::size_t used = common(i);
         if (used > 0) {
             i += used - 1;
             continue;
@@ -27,7 +25,7 @@ void parse_tree(Ctx& ctx, const std::string& kind)
         auto m = kNode.exec(t);
         if (!m) {
             std::string word = js::to_lower(first_word(t));
-            ctx.drop(line, word.empty() ? "line" : word, t);
+            drop(line, word.empty() ? "line" : word, t);
             continue;
         }
         std::size_t depth = utf16_length(m->view(1));
@@ -44,7 +42,7 @@ void parse_tree(Ctx& ctx, const std::string& kind)
             }
             text = kSemicolonEnd.replace(text, "", false);
         }
-        std::string key = ctx.key("n" + std::to_string(++count));
+        std::string key = this->key("n" + std::to_string(++count));
         std::string label = plain_label(text);
         ElementInit init;
         init.kind = "process";
@@ -53,7 +51,7 @@ void parse_tree(Ctx& ctx, const std::string& kind)
         init.local = first.empty() ? "node" : first;
         init.shape = m->has(2) ? "text" : "rounded";
         b.add_element(key, std::move(init));
-        ctx.include.push_back(key);
+        include.push_back(key);
         parents.resize(depth - 1);
         std::optional<std::string> parent
             = depth >= 2 && depth - 2 < parents.size() ? parents[depth - 2] : std::nullopt;
@@ -65,7 +63,7 @@ void parse_tree(Ctx& ctx, const std::string& kind)
         parents.resize(depth);
         parents[depth - 1] = key;
     }
-    ctx.direction = kind == "mindmap" ? Direction::Right : Direction::Down;
+    direction = type == "mindmap" ? Direction::Right : Direction::Down;
 }
 
 } // namespace dd::io::plantuml

@@ -118,7 +118,7 @@ TEST(Neighbours, ANeighboursParentIsOnlyAnOutline)
         EXPECT_NE(r.target.element, "bank");
     }
     auto r = parsed("view v of shop {\n  include **\n}\n");
-    auto members = view_members(r.model, *r.model.views.find("v"));
+    auto members = ViewResolver(r.model, *r.model.views.find("v")).members();
     EXPECT_TRUE(members.outlines.contains("bank"));
     EXPECT_FALSE(members.outlines.contains("shop"));
 }
@@ -232,7 +232,7 @@ TEST(Neighbours, AScopeAncestorComesInAsANeighboursParent)
     // The web app is a neighbour of the API, and the shop, its parent, is the outline round it,
     // so it holds the API's outline too.
     auto r = parsed("view v of shop.api {\n  include **\n}\n");
-    auto members = view_members(r.model, *r.model.views.find("v"));
+    auto members = ViewResolver(r.model, *r.model.views.find("v")).members();
     EXPECT_TRUE(members.outlines.contains("shop"));
     auto v = test::ok(resolve_view(r.model, "v"));
     EXPECT_EQ(ids(v),
@@ -343,8 +343,8 @@ TEST(IdleSelectors, TheQuickCheckAgreesWithTheWholeView)
             "include **\n  exclude tag \"partner\"" }) {
         auto r = parsed(std::string("view v of shop {\n  ") + body + "\n}\n");
         const View& view = *r.model.views.find("v");
-        auto quick = idle_selectors(r.model, view);
-        auto whole = view_members(r.model, view).idle;
+        auto quick = ViewResolver(r.model, view).idle_selectors();
+        auto whole = ViewResolver(r.model, view).members().idle;
         ASSERT_EQ(quick.size(), whole.size()) << body;
         for (std::size_t i = 0; i < quick.size(); ++i) {
             EXPECT_EQ(quick[i].include, whole[i].include) << body;
@@ -362,8 +362,8 @@ TEST(IdleSelectors, TheQuickCheckAgreesOnAScenariosView)
         { "exclude person", "exclude system", "include shop.api\n  exclude person container" }) {
         auto r = dsl::parse(model + "view v of buy {\n  " + body + "\n}\n");
         const View& view = *r.model.views.find("v");
-        auto quick = idle_selectors(r.model, view);
-        auto whole = view_members(r.model, view).idle;
+        auto quick = ViewResolver(r.model, view).idle_selectors();
+        auto whole = ViewResolver(r.model, view).members().idle;
         ASSERT_EQ(quick.size(), whole.size()) << body;
         for (std::size_t i = 0; i < quick.size(); ++i) {
             EXPECT_EQ(quick[i].include, whole[i].include) << body;
@@ -375,7 +375,7 @@ TEST(IdleSelectors, TheQuickCheckAgreesOnAScenariosView)
 TEST(Neighbours, ANeighbourTheViewNamesKeepsItsParentsOutline)
 {
     auto r = dsl::parse(std::string(kShop) + "view w of shop { include * ** bank.gateway }\n");
-    auto members = view_members(r.model, *r.model.views.find("w"));
+    auto members = ViewResolver(r.model, *r.model.views.find("w")).members();
     EXPECT_TRUE(members.outlines.contains("bank"));
 }
 

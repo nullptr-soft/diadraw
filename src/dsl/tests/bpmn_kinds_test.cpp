@@ -75,7 +75,7 @@ namespace {
     std::vector<library::UnknownReference> unknown_in(const std::string& source)
     {
         auto r = dsl::parse(source);
-        return library::unknown_references(r.model, bpmn_set());
+        return library::LibraryCheck(r.model, bpmn_set()).unknown_references();
     }
 
 } // namespace
@@ -236,7 +236,7 @@ TEST(BpmnKinds, AnElementsShapeThatIsAKindNowSaysSo)
     Element x = *r.model.elements.find("x");
     x.shape = "b:task";
     r.model.elements.set("x", std::move(x));
-    auto unknown = library::unknown_references(r.model, bpmn_set());
+    auto unknown = library::LibraryCheck(r.model, bpmn_set()).unknown_references();
     ASSERT_EQ(unknown.size(), 1u);
     EXPECT_EQ(unknown.back().message(),
         "\"b:task\" is a kind, not a shape: write it as the element's kind");

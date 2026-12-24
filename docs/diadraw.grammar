@@ -43,7 +43,8 @@ StyleDecl { Name (String | Number | Identifier | QualifiedName) }
 
 // ---------------------------------------------------------------- model
 
-ModelBlock { kw<"model"> ModelBody }
+// `model "Shop" description "…" { … }`: the model's title and description, then its items.
+ModelBlock { kw<"model"> Label? Description* ModelBody }
 
 ModelBody { "{" modelItem* "}" }
 
@@ -134,8 +135,13 @@ ElementKind { Identifier (":" Identifier)? }
 Label { String }
 
 // An element's id, `a.b.c`, or a library's name, `alias:name` (a kind, a shape, a theme or a
-// notation).
-QualifiedName { Identifier (":" Identifier | ("." Identifier)*) }
+// notation). Where an element is named, a `.` before the first name reads the id from the top
+// level (`.db`); it touches the name, and no name comes right before it (syntax.cpp checks the
+// spacing: `g .db` is two names). A theme, a notation, a shape and a line's kind take none
+// (syntax.cpp's library_name), which this grammar does not tell apart. A model item or a step
+// that starts with a `.` starts its line or follows a body's `{` (syntax.cpp's
+// starts_an_anchored_statement), so that `web -> g .db` is an error and not two statements.
+QualifiedName { ("." Identifier ("." Identifier)* | Identifier (":" Identifier | ("." Identifier)*)) }
 
 // ---------------------------------------------------------------- views
 

@@ -35,12 +35,6 @@ namespace {
     /// `value || fallback` for numbers: NaN and 0 take the fallback.
     double or_else(double v, double fallback) { return std::isnan(v) || v == 0 ? fallback : v; }
 
-    std::string attr_or(const XmlNode& node, std::string_view attr, std::string_view fallback)
-    {
-        const std::string* v = node.attr(attr);
-        return v ? *v : std::string(fallback);
-    }
-
     std::string shape_id(const std::string& name)
     {
         // name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
@@ -315,7 +309,7 @@ namespace {
             if (shape.name != "shape") {
                 continue;
             }
-            std::string label = attr_or(shape, "name", "shape");
+            std::string label = shape.attr_or("name", "shape");
             Drawn svg = stencil_to_svg(shape);
             if (!svg.error.empty()) {
                 set.skipped.push_back({ label, svg.error });

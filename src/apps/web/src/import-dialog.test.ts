@@ -33,6 +33,21 @@ describe('<dd-import>', () => {
     el.addEventListener('dd-import-choose', (e) =>
       chosen.push((e as CustomEvent<{ drawioProperties: string }>).detail.drawioProperties),
     );
+    const tiles = el.querySelectorAll<HTMLButtonElement>('.tiles button');
+    expect([...tiles].map((tile) => tile.value)).toEqual([
+      'Mermaid',
+      'PlantUML',
+      'Structurizr',
+      'draw.io',
+      'BPMN',
+      'DMN',
+      'CMMN',
+    ]);
+    expect(el.querySelector<HTMLButtonElement>('#import-choose')!.disabled).toBe(true);
+    expect(el.querySelector<HTMLElement>('.import-option')!.hidden).toBe(true);
+    el.querySelector<HTMLButtonElement>('[value="draw.io"]')!.click();
+    await el.updateComplete;
+    expect(el.querySelector<HTMLElement>('.import-option')!.hidden).toBe(false);
     const keep = el.querySelector<HTMLInputElement>('#import-keep-drawio')!;
     expect(keep.checked).toBe(true);
     keep.checked = false;

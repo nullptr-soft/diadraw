@@ -242,7 +242,7 @@ Result<std::vector<StyleRule>> parse_style_lines(std::string_view text)
         }
         rule->style = dsl::parse_style_text(trim_ascii(line.substr(colon + 1)));
         // As adding the block would refuse it, so an inspector can say which line.
-        if (auto problem = style_rule_problem(*rule)) {
+        if (auto problem = rule->problem()) {
             return Error { "Line " + std::to_string(number) + ": " + problem->message };
         }
         out.push_back(std::move(*rule));
@@ -358,7 +358,7 @@ std::optional<Operation> style_operation(const std::vector<StyleRule>& rules,
 
 std::optional<std::size_t> own_style(const Model& model, std::string_view id)
 {
-    if (kind_in_use(model, id)) {
+    if (model.kind_in_use(id)) {
         return std::nullopt;
     }
     for (std::size_t i = 0; i < model.styles.size(); ++i) {
@@ -381,7 +381,7 @@ Result<std::optional<Operation>> own_style_operation(
         }
         return Out { op::RemoveStyleRule { *own } };
     }
-    if (kind_in_use(model, id)) {
+    if (model.kind_in_use(id)) {
         return Error { "\"" + std::string(id)
             + "\" is also a kind: a style block of that name styles every " + std::string(id)
             + ", so it cannot have a look of its own" };
@@ -416,7 +416,7 @@ std::vector<std::size_t> styles_for(
     auto own = own_style(model, element.id);
     const auto lineage = lineage_of(model, element, library);
     for (std::size_t i = 0; i < model.styles.size(); ++i) {
-        if (i != own && style_applies(model.styles[i], element, lineage)) {
+        if (i != own && model.styles[i].applies_to(element, lineage)) {
             out.push_back(i);
         }
     }
@@ -438,7 +438,7 @@ Result<std::optional<Operation>> shared_styles_operation(const Model& model, con
     }
     const auto lineage = lineage_of(model, element, library);
     for (const auto& rule : *wanted) {
-        if (!style_applies(rule, element, lineage)) {
+        if (!rule.applies_to(element, lineage)) {
             return Error { "style " + selector_of(rule) + " does not apply to " + element.id
                 + "; edit it with nothing selected" };
         }
@@ -457,6 +457,8 @@ std::optional<std::string> view_theme(const Model& model, const std::string& vie
 DocumentFields document_fields(const Model& model, const std::string& view)
 {
     DocumentFields f;
+    f.title = model.title.value_or("");
+    f.description = model.description.value_or("");
     f.theme = model.theme.value_or("");
     if (const View* v = model.views.find(view)) {
         f.view_theme = v->theme.value_or("");
@@ -484,6 +486,22 @@ Result<std::optional<Operation>> document_operation(
     DocumentFields now = document_fields(model, view);
     std::vector<Operation> ops;
     std::vector<std::string> declaring;
+
+    // The title and the description, trimmed: a blank field clears its part.
+    auto said = [](std::string_view text) {
+        std::string_view t = trim_ascii(text);
+        return t.empty() ? std::nullopt : std::optional<std::string>(t);
+    };
+    if (typed.title != now.title || typed.description != now.description) {
+        // A field not typed in keeps the model's own value, blanks and all.
+        op::DescribeModel describe {
+            typed.title == now.title ? model.title : said(typed.title),
+            typed.description == now.description ? model.description : said(typed.description),
+        };
+        if (describe.title != model.title || describe.description != model.description) {
+            ops.push_back(std::move(describe));
+        }
+    }
 
     // A theme name nobody knows starts a new theme from the one it replaces.
     auto pick = [&](std::optional<ViewId> target, std::string_view typed_name,

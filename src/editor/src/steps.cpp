@@ -75,7 +75,7 @@ namespace {
     std::vector<std::string> scenario_lines(const Model& model, const Scenario& scenario)
     {
         std::vector<std::string> lines;
-        for (const auto& line : split_lines(dsl::print_scenario(scenario, 0, &model))) {
+        for (const auto& line : split_lines(dsl::Printer(model).scenario(scenario, 0))) {
             lines.emplace_back(trim(line));
         }
         if (scenario.steps.empty()) { // printed without braces
@@ -305,6 +305,9 @@ namespace {
         std::vector<std::string> comments;
         std::string line;
         std::vector<std::string> blanks;
+
+        /// Sets a slot's indentation to `to`, and that of its comment lines indented as it is.
+        void reindent(const std::string& to);
     };
 
     /// The scenario's declaration as the text writes it, one slot per printed line. It is there
@@ -318,6 +321,10 @@ namespace {
         std::string unit; ///< one level deeper, as its steps are indented
         std::string cr; ///< "\r" when the text's lines end in \r\n: new lines end so too
         std::vector<Slot> slots;
+
+        /// The indentation of a row `level` frames deep: the scenario body's, then a unit per
+        /// level.
+        [[nodiscard]] std::string indent_for(int level) const;
     };
 
     std::optional<SourceLines> source_lines(std::string_view source, const dsl::ScenarioSource& at,
@@ -398,23 +405,22 @@ namespace {
         return out;
     }
 
-    std::string indent_for(const SourceLines& s, int level)
+    std::string SourceLines::indent_for(int level) const
     {
-        std::string out = s.indent;
+        std::string out = indent;
         for (int i = 0; i < level; ++i) {
-            out += s.unit;
+            out += unit;
         }
         return out;
     }
 
-    /// Sets a slot's indentation to `to`, and that of its comment lines indented as it is.
-    void reindent(Slot& slot, const std::string& to)
+    void Slot::reindent(const std::string& to)
     {
-        std::string from = leading_space(slot.line);
-        slot.line = to + slot.line.substr(from.size());
-        for (auto& line : slot.comments) {
-            if (!trim(line).empty() && leading_space(line) == from) {
-                line = to + line.substr(from.size());
+        std::string from = leading_space(line);
+        line = to + line.substr(from.size());
+        for (auto& comment : comments) {
+            if (!trim(comment).empty() && leading_space(comment) == from) {
+                comment = to + comment.substr(from.size());
             }
         }
     }
@@ -515,12 +521,30 @@ std::vector<StepRow> scenario_steps(const Model& model, std::string_view id)
 
 namespace {
 
+    /// What an edit did to the prepared lines.
+    struct Edited {
+        std::size_t selected = 0; ///< the line of the row to select afterwards
+        std::size_t placed_from = 0; ///< the lines [placed_from, placed_to) take the indentation of
+        std::size_t placed_to = 0; ///< their new depth
+        /// For a removal: the row removed, so the row now in its place is selected.
+        std::optional<std::size_t> removed;
+    };
+
     /// A scenario about to be edited: its printed lines, and the text's own lines when they match.
     struct Prepared {
         const Scenario* scenario = nullptr;
         dsl::Span decl;
         std::vector<std::string> lines;
         std::optional<SourceLines> src;
+
+        /// Adds `typed`'s lines before printed line `at`.
+        [[nodiscard]] Result<Edited> insert_at(std::size_t at, const std::string& typed);
+        /// Sets the text of the row on printed line `line`.
+        [[nodiscard]] Result<std::optional<Edited>> replace_at(
+            std::size_t line, const std::string& typed);
+        /// Moves printed lines [line, end] so that they start at index `at` of what is left without
+        /// them.
+        [[nodiscard]] Edited move_lines(std::size_t line, std::size_t end, std::size_t at);
     };
 
     Result<Prepared> prepare(
@@ -551,15 +575,6 @@ namespace {
         return out;
     }
 
-    /// What an edit did to the prepared lines.
-    struct Edited {
-        std::size_t selected = 0; ///< the line of the row to select afterwards
-        std::size_t placed_from = 0; ///< the lines [placed_from, placed_to) take the indentation of
-        std::size_t placed_to = 0; ///< their new depth
-        /// For a removal: the row removed, so the row now in its place is selected.
-        std::optional<std::size_t> removed;
-    };
-
     /// Reads the edited lines back and makes the change: the text's own lines when they still read
     /// back as the printed ones do, else the declaration printed afresh.
     Result<std::optional<StepChange>> finish(std::string_view source,
@@ -580,7 +595,7 @@ namespace {
         if (p.src) {
             auto level = levels(p.lines);
             for (std::size_t i = e.placed_from; i < e.placed_to; ++i) {
-                reindent(p.src->slots[i], indent_for(*p.src, level[i]));
+                p.src->slots[i].reindent(p.src->indent_for(level[i]));
             }
             auto edited = read_back(source, p.src->from, p.src->to, join_slots(p.src->slots), id);
             if (edited && edited->parsed.model.scenarios.find(id)->steps == made.steps) {
@@ -591,7 +606,7 @@ namespace {
         if (!written) {
             // Printed afresh at the declaration's indentation, as the patcher prints a scenario.
             const std::string indent = line_indent_at(source, p.decl.from);
-            auto fresh = split_lines(dsl::print_scenario(made, 0, &parsed.model));
+            auto fresh = split_lines(dsl::Printer(parsed.model).scenario(made, 0));
             for (std::size_t i = 1; i < fresh.size(); ++i) {
                 if (!fresh[i].empty()) {
                     fresh[i] = indent + fresh[i];
@@ -623,68 +638,62 @@ namespace {
         return std::optional<StepChange>(std::move(change));
     }
 
-    /// Adds `typed`'s lines before printed line `at`.
-    Result<Edited> insert_at(Prepared& p, std::size_t at, const std::string& typed)
+    Result<Edited> Prepared::insert_at(std::size_t at, const std::string& typed)
     {
         if (auto problem = text_problem(typed)) {
             return fail(*problem);
         }
-        if (kind_of_text(typed) == StepRow::Kind::Section && !inside_frame(p.lines, at)) {
+        if (kind_of_text(typed) == StepRow::Kind::Section && !inside_frame(lines, at)) {
             return fail(
                 "An else section goes inside a frame: select the frame's row or a step in it");
         }
         auto added = lines_of_text(typed);
-        p.lines.insert(
-            p.lines.begin() + static_cast<std::ptrdiff_t>(at), added.begin(), added.end());
-        if (p.src) {
+        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), added.begin(), added.end());
+        if (src) {
             std::vector<Slot> slots;
             for (const auto& a : added) {
-                slots.push_back({ { }, a + p.src->cr, { } });
+                slots.push_back({ { }, a + src->cr, { } });
             }
             // Right below the line before: the blank lines under it go under the new lines.
-            std::swap(slots.back().blanks, p.src->slots[at - 1].blanks);
-            p.src->slots.insert(
-                p.src->slots.begin() + static_cast<std::ptrdiff_t>(at), slots.begin(), slots.end());
+            std::swap(slots.back().blanks, src->slots[at - 1].blanks);
+            src->slots.insert(
+                src->slots.begin() + static_cast<std::ptrdiff_t>(at), slots.begin(), slots.end());
         }
         return Edited { at, at, at + added.size(), std::nullopt };
     }
 
-    /// Sets the text of the row on printed line `line`.
-    Result<std::optional<Edited>> replace_at(
-        Prepared& p, std::size_t line, const std::string& typed)
+    Result<std::optional<Edited>> Prepared::replace_at(std::size_t line, const std::string& typed)
     {
         if (auto problem = text_problem(typed)) {
             return fail(*problem);
         }
-        auto current = row_of_line(p.lines[line]);
+        auto current = row_of_line(lines[line]);
         if (auto problem = kind_problem(current->kind, typed)) {
             return fail(*problem);
         }
         std::string replaced = lines_of_text(typed).front();
-        if (replaced == p.lines[line]) {
+        if (replaced == lines[line]) {
             return std::optional<Edited>();
         }
-        p.lines[line] = replaced;
-        if (p.src) {
-            auto split = split_source_line(p.src->slots[line].line);
-            p.src->slots[line].line = split->indent + replaced + split->tail;
+        lines[line] = replaced;
+        if (src) {
+            auto split = split_source_line(src->slots[line].line);
+            src->slots[line].line = split->indent + replaced + split->tail;
         }
         return std::optional<Edited>(Edited { line, 0, 0, std::nullopt });
     }
 
-    /// Moves printed lines [line, end] so that they start at index `at` of what is left without
-    /// them.
-    Edited move_lines(Prepared& p, std::size_t line, std::size_t end, std::size_t at)
+    Edited Prepared::move_lines(std::size_t line, std::size_t end, std::size_t at)
     {
         const std::size_t was = line;
-        move_block(p.lines, line, end, at);
-        if (p.src) {
+        move_block(lines, line, end, at);
+        if (src) {
             // The block takes the comments above it along; the blank lines below it stay.
-            auto& kept = p.src->slots[end].blanks;
-            auto& before = p.src->slots[line - 1].blanks;
+            auto& kept = src->slots[end].blanks;
+            auto& before = src->slots[line - 1].blanks;
             before.insert(before.end(), kept.begin(), kept.end());
             kept.clear();
-            move_block(p.src->slots, line, end, at);
+            move_block(src->slots, line, end, at);
         }
         // The lines it passed change depth when it is a brace or a section, so all of them from
         // where it was to where it went take their new indentation.
@@ -766,7 +775,7 @@ namespace {
         if (dot == std::string_view::npos || !model.elements.contains(id.substr(0, dot))) {
             return element;
         }
-        return dsl::step_name(model, id.substr(0, dot), element);
+        return dsl::Printer(model).step_name(id.substr(0, dot), element);
     }
 
 } // namespace
@@ -793,7 +802,7 @@ Result<std::optional<StepChange>> edit_scenario_steps(std::string_view source,
     Edited e;
     switch (edit) {
     case StepEdit::Insert: {
-        auto inserted = insert_at(p, row ? line + 1 : p.lines.size() - 1, typed);
+        auto inserted = p.insert_at(row ? line + 1 : p.lines.size() - 1, typed);
         if (!inserted) {
             return inserted.error();
         }
@@ -801,7 +810,7 @@ Result<std::optional<StepChange>> edit_scenario_steps(std::string_view source,
         break;
     }
     case StepEdit::Replace: {
-        auto replaced = replace_at(p, line, typed);
+        auto replaced = p.replace_at(line, typed);
         if (!replaced) {
             return replaced.error();
         }
@@ -855,7 +864,7 @@ Result<std::optional<StepChange>> edit_scenario_steps(std::string_view source,
             }
             at = line + 1; // past the line below, which moves up by the block's length
         }
-        e = move_lines(p, line, end, at);
+        e = p.move_lines(line, end, at);
         // Only the block changes depth: the line it passed keeps its own.
         e.placed_from = at;
         e.placed_to = at + (end - line + 1);
@@ -900,7 +909,7 @@ Result<std::optional<StepChange>> move_scenario_line(std::string_view source,
     // Printed lines are one on from step lines (the scenario's head comes first).
     const std::size_t from = line + 1, to = end + 1;
     const std::size_t at = gap + 1 > to ? gap + 1 - (to - from + 1) : gap + 1;
-    Edited e = move_lines(p, from, to, at);
+    Edited e = p.move_lines(from, to, at);
     // A brace selects its block's head, which stays where it was.
     if (lines[line].kind == StepLine::Kind::Close) {
         for (std::size_t i = 0; i < line; ++i) {
@@ -923,7 +932,7 @@ Result<std::optional<StepChange>> insert_scenario_step(std::string_view source,
     if (gap + 2 > p.lines.size()) {
         return fail("There is no such place in the scenario");
     }
-    auto inserted = insert_at(p, gap + 1, std::string(trim(text)));
+    auto inserted = p.insert_at(gap + 1, std::string(trim(text)));
     if (!inserted) {
         return inserted.error();
     }
@@ -966,7 +975,7 @@ Result<std::optional<StepChange>> reconnect_scenario_message(std::string_view so
     if (row >= rows.size() || out.size() != 1) {
         return fail("Step ", std::to_string(row + 1), " is not a message");
     }
-    auto replaced = replace_at(p, rows[row], std::string(trim(out.front())));
+    auto replaced = p.replace_at(rows[row], std::string(trim(out.front())));
     if (!replaced) {
         return replaced.error();
     }
@@ -1031,8 +1040,9 @@ std::vector<StepTemplate> step_templates(const Model& model, std::string_view id
             ids.push_back(e.id);
         }
     }
-    auto name_of
-        = [&](const ElementId& e) { return scope.empty() ? e : dsl::step_name(model, scope, e); };
+    auto name_of = [&](const ElementId& e) {
+        return scope.empty() ? e : dsl::Printer(model).step_name(scope, e);
+    };
     // An element on its own sends to itself; with none, only steps that name no participant.
     bool frames = std::any_of(scenario->steps.begin(), scenario->steps.end(),
         [](const SequenceItem& s) { return std::holds_alternative<SequenceFrame>(s); });

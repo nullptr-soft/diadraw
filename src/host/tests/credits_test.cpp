@@ -91,8 +91,8 @@ TEST(Credits, CopyrightAndLicenceMatchTheLicenseFile)
 TEST(Credits, LabelsNameVersionAndLicence)
 {
     EXPECT_EQ(
-        credit_label({ "miniz", "3.0.2", "MIT", "https://x", { "gtk" } }), "miniz 3.0.2 (MIT)");
-    EXPECT_EQ(credit_label({ "Thing", "", "", "https://x", { "gtk" } }), "Thing");
+        (Credit { "miniz", "3.0.2", "MIT", "https://x", { "gtk" } }).label(), "miniz 3.0.2 (MIT)");
+    EXPECT_EQ((Credit { "Thing", "", "", "https://x", { "gtk" } }).label(), "Thing");
 }
 
 TEST(Credits, EachNativeAppCreditsWhatItShips)

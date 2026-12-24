@@ -49,8 +49,8 @@ TEST(Ports, AnExcludeByKindTakesThem)
     auto v = test::ok(resolve_view(r.model, "v"));
     EXPECT_EQ(ids(v), (Ids { "user", "api" }));
     EXPECT_TRUE(v.ports.empty());
-    EXPECT_TRUE(view_members(r.model, *r.model.views.find("v")).idle.empty());
-    EXPECT_TRUE(idle_selectors(r.model, *r.model.views.find("v")).empty());
+    EXPECT_TRUE(ViewResolver(r.model, *r.model.views.find("v")).members().idle.empty());
+    EXPECT_TRUE(ViewResolver(r.model, *r.model.views.find("v")).idle_selectors().empty());
 }
 
 TEST(Ports, ANeighbourPortStandsForItsOwner)
@@ -103,7 +103,7 @@ TEST(Ports, AnExcludeByKindTakesANeighboursPorts)
     auto r = parse_clean(std::string(kModel) + "view v of shop { include * **\n exclude port }\n");
     auto v = test::ok(resolve_view(r.model, "v"));
     EXPECT_TRUE(v.ports.empty());
-    EXPECT_TRUE(idle_selectors(r.model, *r.model.views.find("v")).empty());
+    EXPECT_TRUE(ViewResolver(r.model, *r.model.views.find("v")).idle_selectors().empty());
 }
 
 TEST(Ports, AnExcludeByKindThatTakesNoneSaysSo)
@@ -196,6 +196,37 @@ view v { include *
     EXPECT_GT(right, out.x + out.width + 150);
 }
 
+TEST(Ports, TheirNamesStayClearOfLinesSpreadAcrossThem)
+{
+    // Both lines leave the port side by side and turn right, so its name goes on its left,
+    // whichever of them is first and whichever slot it takes.
+    for (const char* lines : { "c.p -> i1\n  c.p -> i2", "c.p -> i2\n  c.p -> i1" }) {
+        auto r
+            = parse_clean(std::string(R"(model {
+  c = process "C" { p = port "Port name" }
+  i1 = process "I1"
+  i2 = process "I2"
+  )") + lines + R"(
+}
+style c.p { side south }
+view v { include *
+  size c 260, 80
+  pin c at 0, 0
+  pin i1 at 300, 200
+  pin i2 at 300, 300 }
+)");
+        auto v = test::ok(resolve_view(r.model, "v"));
+        Geometry g = test::ok(layout(v, create_measure()));
+        EXPECT_NE(
+            g.edges.find("c.p->i1")->points.front().x, g.edges.find("c.p->i2")->points.front().x)
+            << lines;
+        const std::string svg = render_svg(v, g);
+        EXPECT_TRUE(std::regex_search(svg, std::regex(R"re(text-anchor="end"[^>]*>Port name)re")))
+            << lines << "\n"
+            << svg;
+    }
+}
+
 TEST(Ports, DoNotMakeTheirOwnerAContainerToFitOrExport)
 {
     auto r = parse_clean(R"(model {
@@ -206,7 +237,7 @@ view v { include *
   pin b at 10, 20 size 300, 200 }
 )");
     // Fitting the owner keeps its place and drops only its size.
-    auto op = test::ok(editor::fit_operation(r.model, "v", { "b" }));
+    auto op = test::ok(editor::ViewEdit(r.model, "v").fit({ "b" }));
     ASSERT_TRUE(op.has_value());
     Model fitted = test::ok(apply_operation(r.model, *op)).model;
     const auto& hints = fitted.views.find("v")->hints;
@@ -234,7 +265,7 @@ view v { include *
     auto v = test::ok(resolve_view(r.model, "v"));
     Geometry g = test::ok(layout(v, create_measure()));
     // The owner is a leaf: its pin says where, not how big.
-    auto op = test::ok(editor::move_operation(r.model, "v", g, { "b" }, { 10, 0 }));
+    auto op = test::ok(editor::ViewEdit(r.model, "v").move(g, { "b" }, { 10, 0 }));
     ASSERT_TRUE(op.has_value());
     Model moved = test::ok(apply_operation(r.model, *op)).model;
     const auto& hints = moved.views.find("v")->hints;
@@ -398,7 +429,7 @@ TEST(Ports, AnExcludeByKindTakesTheScopesOwnPorts)
 {
     auto r = parse_clean(std::string(kModel) + "view v of api { include * **\n exclude port }\n");
     EXPECT_TRUE(test::ok(resolve_view(r.model, "v")).ports.empty());
-    EXPECT_TRUE(idle_selectors(r.model, *r.model.views.find("v")).empty());
+    EXPECT_TRUE(ViewResolver(r.model, *r.model.views.find("v")).idle_selectors().empty());
 }
 
 TEST(Ports, AKindIsAPortThroughDeclaredKindsAndLibraries)

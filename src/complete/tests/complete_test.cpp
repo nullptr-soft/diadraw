@@ -515,6 +515,13 @@ namespace {
         EXPECT_FALSE(labels("model {\n  /* a note */ a = |\n}\n").empty());
     }
 
+    TEST(Complete, OffersTheModelsDescriptionInItsHead)
+    {
+        EXPECT_TRUE(has(labels("model \"Shop\" |"), "description"));
+        EXPECT_TRUE(has(labels("model |"), "description"));
+        EXPECT_FALSE(has(labels("model \"Shop\" description \"About\" |"), "description"));
+    }
+
     TEST(Complete, OffersNothingForANameBeingDeclared)
     {
         EXPECT_TRUE(labels("view |").empty());

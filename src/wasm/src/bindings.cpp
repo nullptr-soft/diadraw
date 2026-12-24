@@ -214,7 +214,7 @@ dd::Json unresolved_json(const std::vector<dd::library::UnresolvedLibrary>& unre
     dd::Json::Array out;
     for (const auto& u : unresolved) {
         out.emplace_back(dd::Json::Object {
-            { "spec", dd::Json(dd::library_spec(u.use)) }, { "message", dd::Json(u.message) } });
+            { "spec", dd::Json(u.use.spec()) }, { "message", dd::Json(u.message) } });
     }
     return dd::Json(std::move(out));
 }

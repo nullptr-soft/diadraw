@@ -492,7 +492,7 @@ model {
   worse = a -[task2]-> b
 }
 )");
-    auto unknown = library::unknown_references(r.model, builtin(*r.model.libraries));
+    auto unknown = library::LibraryCheck(r.model, builtin(*r.model.libraries)).unknown_references();
     ASSERT_EQ(unknown.size(), 2u);
     for (const auto& u : unknown) {
         EXPECT_NE(u.element, "") << u.message();
@@ -518,7 +518,7 @@ model {
   b -[mine]-> a
 }
 )");
-    auto unknown = library::unknown_references(r.model, builtin(*r.model.libraries));
+    auto unknown = library::LibraryCheck(r.model, builtin(*r.model.libraries)).unknown_references();
     ASSERT_EQ(unknown.size(), 2u);
     EXPECT_EQ(unknown[0].declared_kind, "mine");
     EXPECT_EQ(unknown[0].message(), "No kind \"uml:dpends\" in its library");

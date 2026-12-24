@@ -18,6 +18,11 @@ struct HelpPage {
     std::string_view title; ///< `Language Reference`: the item in the native Help menus
     std::string_view path; ///< `reference/dsl/`: where the page is, under the website's address
     std::string_view about; ///< what the page is for: the item's tooltip
+
+    /// The address of this page on the website: the website's address, set at build time
+    /// (DIADRAW_WEBSITE_URL, by default `https://nullptr-soft.github.io/diadraw/`), then the page's
+    /// path.
+    [[nodiscard]] std::string url() const;
 };
 
 /// The pages, in the Help menus' order.
@@ -36,10 +41,5 @@ inline constexpr std::array<HelpPage, 5> kHelpPages { {
 
 /// The page called `id`, or nothing.
 [[nodiscard]] const HelpPage* find_help_page(std::string_view id);
-
-/// The address of `page` on the website: the website's address, set at build time
-/// (DIADRAW_WEBSITE_URL, by default `https://nullptr-soft.github.io/diadraw/`), then the page's
-/// path.
-[[nodiscard]] std::string help_page_url(const HelpPage& page);
 
 } // namespace dd::host

@@ -147,9 +147,10 @@ model {
   On a line it goes on the head, before the `source` and `target` lines (written on an end's
   line, it ends that end's facts). After the first group, another clause's word or an end's fact
   (`tag`, `source`, `shared` …) or a compartment's line (or a text fact) ends the list; a fact
-  with a word or a name does not, so facts go before `in` ([Kind facts](libraries-and-facts.md#kind-facts)). A top-level group with such a name goes first
-  and a nested one is written by a path with a `.` (`p.source`), or goes first when an element
-  there takes every such path.
+  with a word or a name does not, so facts go before `in` ([Kind facts](libraries-and-facts.md#kind-facts)). A group with such a name is
+  written there by a path with a `.` (`p.source`), or from the top level (`.source`; see
+  [References](references-and-diagnostics.md#references)) when it is top-level or an element there
+  takes every such path.
 - A group is any element but a port, and a line is never one. It cannot be the element itself,
   what contains it, or what it contains; naming one twice is a warning. A port is in no group
   either: it sits on its owner's edge, so `in` goes on its owner. Removing a group takes it off

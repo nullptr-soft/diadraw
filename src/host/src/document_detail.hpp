@@ -20,7 +20,7 @@ namespace dd::host::detail {
 /// Splits on `separator`, trimming each part and dropping empty ones.
 [[nodiscard]] std::vector<std::string> split_trimmed(std::string_view s, char separator);
 
-/// One `name value` clause per line, as print_fact writes it without a model: a text in quotes,
+/// One `name value` clause per line, as Printer::fact writes it without a model: a text in quotes,
 /// an element by its full id.
 [[nodiscard]] std::string facts_text(const Facts& facts);
 

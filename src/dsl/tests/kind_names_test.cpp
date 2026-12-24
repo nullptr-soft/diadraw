@@ -210,7 +210,7 @@ TEST(KindNames, TheEditorRefusesAKindsNameForAnElementOrALine)
 {
     std::string source = "model {\n  a = process\n  b = process\n  pay = a -> b\n}\n";
     auto parsed = parse(source);
-    auto renamed = editor::change_element_id_operation(parsed, "a", "database");
+    auto renamed = editor::IdRename(parsed).change_element_id("a", "database");
     ASSERT_FALSE(renamed.ok());
     EXPECT_NE(renamed.error().message.find("is a kind's name"), std::string::npos)
         << renamed.error().message;
@@ -330,7 +330,7 @@ model {
 TEST(KindNames, TheEditorRefusesARenameOntoALinesName)
 {
     auto parsed = parse("model {\n  a = process\n  b = process\n  pay = a -> b\n}\n");
-    auto renamed = editor::change_element_id_operation(parsed, "a", "pay");
+    auto renamed = editor::IdRename(parsed).change_element_id("a", "pay");
     ASSERT_FALSE(renamed.ok());
     EXPECT_NE(renamed.error().message.find("already names a line"), std::string::npos)
         << renamed.error().message;

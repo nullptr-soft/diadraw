@@ -77,9 +77,9 @@ namespace {
 
 } // namespace
 
-bool plantuml::gcp_kind(Ctx& ctx, const std::string& key, std::string_view macro)
+bool plantuml::gcp_kind(Parser& parser, const std::string& key, std::string_view macro)
 {
-    if (!ctx.has_library(kGcpLibrary)) {
+    if (!parser.has_library(kGcpLibrary)) {
         return false;
     }
     const GcpName* name = icon_kinds::find_macro<GcpName>(kGcpPlantUmlNames, macro);
@@ -87,8 +87,8 @@ bool plantuml::gcp_kind(Ctx& ctx, const std::string& key, std::string_view macro
         return false;
     }
     const std::string library(kGcpLibrary);
-    const std::string alias = ctx.b.use_library(library, "^1", library);
-    ctx.b.patch(key, [&](Element& e) {
+    const std::string alias = parser.b.use_library(library, "^1", library);
+    parser.b.patch(key, [&](Element& e) {
         make_kind(*name, alias, e.kind, e.classifiers, e.facts);
         e.shape.reset();
         e.properties.erase("icon");

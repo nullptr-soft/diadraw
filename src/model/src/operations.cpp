@@ -594,7 +594,7 @@ namespace {
             if (auto why = membership_problem(m_, e.id, e.member_of, Member::Element)) {
                 return fail(*why);
             }
-            if (auto why = compartments_problem(e)) {
+            if (auto why = e.compartments_problem()) {
                 return fail(*why);
             }
             if (auto why = port_problem(e, false)) {
@@ -602,9 +602,7 @@ namespace {
             }
             // Removing the element takes the blocks that name it, so undo puts back those that were
             // already there.
-            Element stored = e;
-            put_clause_word_first(stored.member_of); // where the text writes it
-            m_.elements.set(e.id, std::move(stored));
+            m_.elements.set(e.id, e);
             if (inverse_ == Inverse::Discarded) {
                 return Operation { op::RemoveElement { e.id } };
             }
@@ -619,7 +617,7 @@ namespace {
             }
             // Removing an element removes its descendants, what sits on them, and every
             // relationship touching them.
-            auto ids = removed_with(m_, o.id);
+            auto ids = m_.removed_with(o.id);
             IdSet id_set(ids.begin(), ids.end());
             // The relationships touching them go, and the lines that end on those.
             std::set<std::string, std::less<>> touching_ids;
@@ -628,7 +626,7 @@ namespace {
                     touching_ids.insert(r.id);
                 }
             }
-            for (auto& id : lines_on(m_, touching_ids)) {
+            for (auto& id : m_.lines_on(touching_ids)) {
                 touching_ids.insert(std::move(id));
             }
             IdSet rel_ids(touching_ids.begin(), touching_ids.end());
@@ -927,7 +925,7 @@ namespace {
                 if (!m_.elements.contains(*o.parent)) {
                     return fail("Element ", quoted(*o.parent), " not found");
                 }
-                if (is_within(*o.parent, o.id) || is_inside(m_, *o.parent, o.id)) {
+                if (is_within(*o.parent, o.id) || m_.is_inside(*o.parent, o.id)) {
                     return fail(quoted(o.id), " cannot move into itself");
                 }
             }
@@ -985,12 +983,12 @@ namespace {
                         past = true;
                         continue;
                     }
-                    if (!past || is_within(e.id, o.id) || is_inside(m_, e.id, o.id)) {
+                    if (!past || is_within(e.id, o.id) || m_.is_inside(e.id, o.id)) {
                         continue;
                     }
                     if (element->parent && e.id != *element->parent
                         && !is_within(e.id, *element->parent)
-                        && !is_inside(m_, e.id, *element->parent)) {
+                        && !m_.is_inside(e.id, *element->parent)) {
                         break; // out of its parent's subtree
                     }
                     if (e.parent == element->parent && e.group == element->group) {
@@ -1000,7 +998,7 @@ namespace {
                 }
             }
             op::MoveElement inverse { to, element->parent, std::nullopt, element->group, { }, { } };
-            auto moved = renamed_ids(m_, o.id, to);
+            auto moved = m_.renamed_ids(o.id, to);
             inverse.before = next; // never inside the element, so its id stays
             // The renames first (they check every new id), then the parent, group and place change.
             std::optional<ElementId> before = o.before;
@@ -1028,7 +1026,7 @@ namespace {
             std::vector<ElementId> subtree;
             std::vector<ElementId> rest;
             for (const auto& e : m_.elements) {
-                (e.id == to || is_within(e.id, to) || is_inside(m_, e.id, to) ? subtree : rest)
+                (e.id == to || is_within(e.id, to) || m_.is_inside(e.id, to) ? subtree : rest)
                     .push_back(e.id);
             }
             std::size_t at = rest.size();
@@ -1044,7 +1042,7 @@ namespace {
                     }
                     if (last
                         && (rest[i] == *last || is_within(rest[i], *last)
-                            || is_inside(m_, rest[i], *last))) {
+                            || m_.is_inside(rest[i], *last))) {
                         group_end = i + 1;
                     }
                 }
@@ -1057,7 +1055,7 @@ namespace {
             } else if (o.parent) {
                 for (std::size_t i = 0; i < rest.size(); ++i) {
                     if (rest[i] == *o.parent || is_within(rest[i], *o.parent)
-                        || is_inside(m_, rest[i], *o.parent)) {
+                        || m_.is_inside(rest[i], *o.parent)) {
                         at = i + 1;
                     }
                 }
@@ -1139,7 +1137,7 @@ namespace {
             }
 
             // The element and its descendants, each with its new id.
-            auto moved = renamed_ids(m_, o.id, o.to);
+            auto moved = m_.renamed_ids(o.id, o.to);
             for (const auto& [from, now] : moved) {
                 if (now != from && m_.elements.contains(now) && !moved.count(now)) {
                     return fail("Element ", quoted(now), " already exists");
@@ -1178,10 +1176,10 @@ namespace {
                 if (now == from || moved.count(now)) {
                     continue;
                 }
-                const bool now_is_kind = kind_in_use(m_, now);
-                const bool from_is_kind = kind_in_use(m_, from);
+                const bool now_is_kind = m_.kind_in_use(now);
+                const bool from_is_kind = m_.kind_in_use(from);
                 for (const auto& rule : m_.styles) {
-                    if (!names_by_id(rule)) {
+                    if (!rule.names_by_id()) {
                         continue;
                     }
                     // A block of the new name would start naming the element, and leave with it on
@@ -1272,22 +1270,6 @@ namespace {
                 }
                 groups.set(id, std::move(copy));
             }
-            // A top-level group renamed to a clause's word (`source`) after the first group of an
-            // `in` would end the list there, and only that name can write it: the rename is
-            // refused. A nested one is written by a longer path there instead (print_in, and the
-            // patcher).
-            auto renamed_like_a_clause
-                = [](std::string_view shown, const std::vector<ElementId>& before,
-                      const std::vector<ElementId>& after) -> std::optional<std::string> {
-                for (std::size_t i = 1; i < after.size(); ++i) {
-                    if (after[i] != before[i] && ends_a_group_list(after[i])) {
-                        return "Renaming a group to " + quoted(after[i])
-                            + " would make it read as a clause in the `in` of " + quoted(shown)
-                            + ", after its first group";
-                    }
-                }
-                return std::nullopt;
-            };
             OrderedMap<Relationship> relationships;
             for (const auto& r : m_.relationships) {
                 const RelationshipId& id = renamed(o.relationships, r.id);
@@ -1312,9 +1294,6 @@ namespace {
                 copy.target.element = element(r.target.element);
                 fact_elements(copy.facts);
                 elements(copy.member_of);
-                if (auto why = renamed_like_a_clause(copy.id, r.member_of, copy.member_of)) {
-                    return fail(*why);
-                }
                 for (Endpoint* end : { &copy.source, &copy.target }) {
                     if (end->relationship) {
                         end->relationship = renamed(o.relationships, *end->relationship);
@@ -1343,9 +1322,6 @@ namespace {
                 element_opt(copy.on);
                 fact_elements(copy.facts);
                 elements(copy.member_of);
-                if (auto why = renamed_like_a_clause(copy.id, e.member_of, copy.member_of)) {
-                    return fail(*why);
-                }
                 if (copy.on_relationship) {
                     copy.on_relationship = renamed(o.relationships, *copy.on_relationship);
                 }
@@ -1402,7 +1378,7 @@ namespace {
             // also a kind in use: the block stays with the kind. Nothing fails from here on, so the
             // rules change in place, and only when one names a moved element.
             for (auto& rule : m_.styles) {
-                if (names_by_id(rule) && moved.count(*rule.kind) && !kind_in_use(m_, *rule.kind)) {
+                if (rule.names_by_id() && moved.count(*rule.kind) && !m_.kind_in_use(*rule.kind)) {
                     rule.kind = element(*rule.kind);
                 }
             }
@@ -1482,7 +1458,7 @@ namespace {
             if (auto why = membership_problem(m_, e.id, e.member_of, Member::Element)) {
                 return fail(*why);
             }
-            if (auto why = compartments_problem(e)) {
+            if (auto why = e.compartments_problem()) {
                 return fail(*why);
             }
             if (e.kind != existing->kind || e.member_of != existing->member_of) {
@@ -1491,9 +1467,7 @@ namespace {
                 }
             }
             Operation inverse = op::UpdateElement { *existing };
-            Element stored = e;
-            put_clause_word_first(stored.member_of); // where the text writes it
-            m_.elements.set(e.id, std::move(stored));
+            m_.elements.set(e.id, e);
             return inverse;
         }
 
@@ -1520,9 +1494,7 @@ namespace {
             if (auto why = membership_problem(m_, r.id, r.member_of, Member::Line)) {
                 return fail(*why);
             }
-            Relationship stored = r;
-            put_clause_word_first(stored.member_of); // where the text writes it
-            m_.relationships.set(r.id, std::move(stored));
+            m_.relationships.set(r.id, r);
             if (inverse_ == Inverse::Discarded) {
                 return Operation { op::RemoveRelationship { r.id } };
             }
@@ -1620,7 +1592,7 @@ namespace {
             // attached.
             IdSet none;
             IdSet rel { o.id };
-            for (auto& id : lines_on(m_, { o.id })) {
+            for (auto& id : m_.lines_on({ o.id })) {
                 rel.insert(std::move(id));
             }
             std::vector<Operation> restore;
@@ -1704,9 +1676,7 @@ namespace {
                 return fail(*why);
             }
             Operation inverse = op::UpdateRelationship { *existing };
-            Relationship stored = r;
-            put_clause_word_first(stored.member_of); // where the text writes it
-            m_.relationships.set(r.id, std::move(stored));
+            m_.relationships.set(r.id, r);
             return inverse;
         }
 
@@ -1732,7 +1702,7 @@ namespace {
                         " is an element's id, so it cannot name a line: name the line otherwise");
                 }
                 if (!is_name(now)) {
-                    if (auto by = named_by(m_, from)) {
+                    if (auto by = m_.named_by(from)) {
                         return fail("Relationship ", quoted(from), " is named by ", quoted(*by),
                             ": the line keeps a name while something names it");
                     }
@@ -1743,7 +1713,7 @@ namespace {
             for (const auto& e : m_.elements) {
                 if (e.on_relationship) {
                     if (auto it = renamed.find(*e.on_relationship); it != renamed.end()) {
-                        if (auto other = element_named_instead(m_, e.id, it->second)) {
+                        if (auto other = m_.element_named_instead(e.id, it->second)) {
                             return fail("Element ", quoted(e.id), " is on ", quoted(it->first),
                                 ", and in its block ", quoted(it->second), " names ",
                                 quoted(*other), ": name the line otherwise");
@@ -1763,12 +1733,12 @@ namespace {
             // no item uses as a kind).
             for (const auto& [from, now] : renamed) {
                 // A block of a name an element has too stays with the element.
-                const bool from_is_kind = kind_in_use(m_, from) || m_.elements.contains(from);
+                const bool from_is_kind = m_.kind_in_use(from) || m_.elements.contains(from);
                 // A block landing on a kind in use would style that too, and stay with it on the
                 // way back. (No line takes an element's id: refused above.)
-                const bool now_is_kind = kind_in_use(m_, now);
+                const bool now_is_kind = m_.kind_in_use(now);
                 for (const auto& rule : m_.styles) {
-                    if (!names_by_id(rule)) {
+                    if (!rule.names_by_id()) {
                         continue;
                     }
                     if (*rule.kind == now && !renamed.count(now) && !now_is_kind) {
@@ -1790,9 +1760,9 @@ namespace {
                 }
             }
             for (auto& rule : m_.styles) {
-                if (names_by_id(rule)) {
+                if (rule.names_by_id()) {
                     if (auto it = renamed.find(*rule.kind); it != renamed.end()
-                        && !m_.elements.contains(*rule.kind) && !kind_in_use(m_, *rule.kind)) {
+                        && !m_.elements.contains(*rule.kind) && !m_.kind_in_use(*rule.kind)) {
                         rule.kind = it->second;
                     }
                 }
@@ -2154,6 +2124,14 @@ namespace {
             return inverse;
         }
 
+        Result<Operation> operator()(const op::DescribeModel& o)
+        {
+            Operation inverse = op::DescribeModel { m_.title, m_.description };
+            m_.title = o.title;
+            m_.description = o.description;
+            return inverse;
+        }
+
         Result<Operation> operator()(const op::SetNotation& o)
         {
             if (o.notation && !is_library_ref(*o.notation)) {
@@ -2301,10 +2279,7 @@ namespace {
             return it == m_.themes.end() ? nullptr : &*it;
         }
 
-        static std::optional<Error> check(const StyleRule& rule)
-        {
-            return style_rule_problem(rule);
-        }
+        static std::optional<Error> check(const StyleRule& rule) { return rule.problem(); }
 
         static std::optional<Error> check(const ThemeDef& theme)
         {
@@ -2323,7 +2298,7 @@ namespace {
                 return err;
             }
             for (const auto& rule : theme.rules) {
-                if (auto err = style_rule_problem(rule)) {
+                if (auto err = rule.problem()) {
                     return err;
                 }
                 // A theme colours what a document draws; the shape is the document's.
@@ -2410,7 +2385,7 @@ namespace {
         /// `ids` in the model's order, each after the relationships it ends on.
         std::vector<const Relationship*> ends_first(const IdSet& ids) const
         {
-            return dd::ends_first(m_, [&](std::string_view id) { return has(ids, id); });
+            return m_.ends_first([&](std::string_view id) { return has(ids, id); });
         }
 
         /// The elements attached to one of the relationships `ids`, other than those in `removed`.
@@ -2467,7 +2442,7 @@ namespace {
                             " is an element's id, so it cannot name a line at an end of ",
                             quoted(id));
                     }
-                    if (existing && ends_on(m_, *end->relationship, id)) {
+                    if (existing && m_.ends_on(*end->relationship, id)) {
                         return fail("Relationship ", quoted(id),
                             " cannot end on itself or on a line that ends on it");
                     }
@@ -2490,10 +2465,10 @@ namespace {
             for (std::size_t i = 0; i < m_.styles.size(); ++i) {
                 const auto& kind = m_.styles[i].kind;
                 // A line's name that an element has too names the element: the block stays with it.
-                if (names_by_id(m_.styles[i])
+                if (m_.styles[i].names_by_id()
                     && (has(elements, *kind)
                         || (has(relationships, *kind) && !m_.elements.contains(*kind)))
-                    && !kind_in_use(m_, *kind)) {
+                    && !m_.kind_in_use(*kind)) {
                     out.push_back(i);
                 }
             }
@@ -2508,11 +2483,11 @@ namespace {
                 return out;
             }
             for (std::size_t i = 0; i < m_.styles.size(); ++i) {
-                if (names_by_id(m_.styles[i]) && m_.styles[i].kind == id) {
+                if (m_.styles[i].names_by_id() && m_.styles[i].kind == id) {
                     out.push_back(i);
                 }
             }
-            if (!out.empty() && kind_in_use(m_, id)) {
+            if (!out.empty() && m_.kind_in_use(id)) {
                 out.clear();
             }
             return out;
@@ -2602,27 +2577,19 @@ std::optional<std::string> inline_style_problem(const Style& style)
     return std::nullopt;
 }
 
-std::optional<Error> style_rule_problem(const StyleRule& rule)
+std::optional<Error> StyleRule::problem() const
 {
-    if (rule.kind
-        && (!is_word_name(*rule.kind) || *rule.kind == kRelationshipBase
-            || *rule.kind == kTagKeyword)) {
-        return Error { "Kind " + quoted(*rule.kind) + " of a style block is not a name" };
+    if (kind && (!is_word_name(*kind) || *kind == kRelationshipBase || *kind == kTagKeyword)) {
+        return Error { "Kind " + quoted(*kind) + " of a style block is not a name" };
     }
-    if (const std::string* shape = rule.style.find("shape"); shape && !is_qualified_name(*shape)) {
+    if (const std::string* shape = style.find("shape"); shape && !is_qualified_name(*shape)) {
         return Error { "Shape " + quoted(*shape) + " of a style block is not a name" };
     }
-    if (rule.tag && rule.tag->empty()) {
+    if (tag && tag->empty()) {
         return Error { "A style block has an empty tag" };
     }
-    return check_keys(rule.style, "a style block");
+    return check_keys(style, "a style block");
 }
-
-namespace {
-    /// A group the printer moves first (put_clause_word_first): a top-level one named like a
-    /// clause.
-    bool is_top_level_clause_word(const ElementId& group) { return ends_a_group_list(group); }
-} // namespace
 
 std::optional<std::string> membership_problem(
     const Model& model, std::string_view id, const std::vector<ElementId>& member_of, Member member)
@@ -2647,71 +2614,24 @@ std::optional<std::string> membership_problem(
         if (std::find(member_of.begin(), it, group) != it) {
             return quoted(id) + " is in " + quoted(group) + " twice";
         }
-        // After the first group, one written like a clause is written by a longer path (print_in):
-        // only two whose full ids are such words (top-level groups) cannot both be written.
-        if (is_top_level_clause_word(group)) {
-            if (auto first = std::find_if(member_of.begin(), it, is_top_level_clause_word);
-                first != it) {
-                return "Only one of " + quoted(*first) + " and " + quoted(group)
-                    + " can be written in the `in` of " + quoted(id)
-                    + ": the other would read as a clause";
-            }
-        }
-        // A nested one whose every longer path an element in the member's scope takes cannot be
-        // written after the first group either (`p.source` from a block holding a `p.source` of its
-        // own). The first group is the top-level clause-word one when there is one (print_in).
-        if (element && !is_top_level_clause_word(group) && ends_a_group_list(last_name(group))) {
-            const auto member_dot = id.rfind('.');
-            const auto prefixes
-                = scope_prefixes(member_dot == std::string_view::npos ? std::string_view()
-                                                                      : id.substr(0, member_dot));
-            // No name at all reads back to it: no order helps.
-            if (resolve_in_scope(
-                    model, prefixes, name_in_scope(model, prefixes, group, NameUse::Reference))
-                != group) {
-                return quoted(group) + " cannot be written in the `in` of " + quoted(id)
-                    + ": no name reads back to it there, so rename it or what takes its name";
-            }
-            const auto top
-                = std::find_if(member_of.begin(), member_of.end(), is_top_level_clause_word);
-            if (it != member_of.begin() || top != member_of.end()) {
-                const auto written = name_in_scope(model, prefixes, group, NameUse::LaterGroup);
-                // The group exists, so its full id reads as some element at the latest.
-                if (auto taker = resolve_in_scope(model, prefixes, written);
-                    taker && *taker != group) {
-                    const std::string why
-                        = quoted(*taker) + " takes the longer name of " + quoted(group) + " there";
-                    // With a top-level one, that one goes first: only one of the two can be
-                    // written.
-                    if (top != member_of.end()) {
-                        return "Only one of " + quoted(*top) + " and " + quoted(group)
-                            + " can be written in the `in` of " + quoted(id) + ": " + why
-                            + ", so rename one of them";
-                    }
-                    return quoted(group)
-                        + " cannot be written after the first group of the `in` of " + quoted(id)
-                        + ": " + why + ", so write it first";
-                }
-            }
-        }
     }
     return std::nullopt;
 }
 
-std::optional<std::string> compartments_problem(const Element& e)
+std::optional<std::string> Element::compartments_problem() const
 {
-    for (std::size_t i = 0; i < e.compartments.size(); ++i) {
-        const Compartment& c = e.compartments[i];
+    for (std::size_t i = 0; i < compartments.size(); ++i) {
+        const Compartment& c = compartments[i];
         if (!is_compartment_name(c.name)) {
-            return "Element " + quoted(e.id) + " has a compartment named " + quoted(c.name)
+            return "Element " + quoted(id) + " has a compartment named " + quoted(c.name)
                 + ", which is not a compartment's name";
         }
         if (c.lines.empty()) {
-            return "Element " + quoted(e.id) + " has an empty compartment " + quoted(c.name);
+            return "Element " + quoted(id) + " has an empty compartment " + quoted(c.name);
         }
         for (std::size_t j = 0; j < i; ++j) {
-            if (e.compartments[j].name == c.name) {
-                return "Element " + quoted(e.id) + " has the compartment " + quoted(c.name)
+            if (compartments[j].name == c.name) {
+                return "Element " + quoted(id) + " has the compartment " + quoted(c.name)
                     + " twice";
             }
         }
@@ -2737,7 +2657,7 @@ std::optional<std::string> attachment_problem(const Model& model, const Element&
             return quoted(*e.on_relationship) + " is an element's id, so it cannot name the line "
                 + quoted(e.id) + " is on";
         }
-        if (auto other = element_named_instead(model, e.id, *e.on_relationship)) {
+        if (auto other = model.element_named_instead(e.id, *e.on_relationship)) {
             return "Element " + quoted(e.id) + " cannot be on the line "
                 + quoted(*e.on_relationship) + ": " + quoted(*other)
                 + " takes that name where it is declared";

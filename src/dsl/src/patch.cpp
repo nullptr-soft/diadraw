@@ -21,6 +21,7 @@
 
 #include "diadraw/base/overloaded.hpp"
 #include "diadraw/base/text.hpp"
+#include "diadraw/dsl/names.hpp"
 #include "diadraw/dsl/print.hpp"
 
 #include "patching.hpp"
@@ -230,9 +231,23 @@ namespace patching {
 
     namespace {
 
+        /// The scope a view's names resolve from (View::names_from).
+        std::string_view scope_of_view(const Model& model, std::string_view view)
+        {
+            const View* v = model.views.find(view);
+            return v ? v->names_from() : std::string_view();
+        }
+
         Plan plan(std::string_view src, const ParseResult& parsed, const Operation& operation)
         {
             const auto& map = parsed.source_map;
+            auto view_scope
+                = [&](std::string_view view) { return scope_of_view(parsed.model, view); };
+            // How a view's decoration names an element (Printer::view_name).
+            auto view_names = [&](std::string_view view) {
+                return [printer = Printer(parsed.model), scope = std::string(view_scope(view))](
+                           const std::string& id) { return printer.view_name(scope, id); };
+            };
             using Edits = std::vector<TextEdit>;
             return std::visit(
                 overloaded {
@@ -266,7 +281,7 @@ namespace patching {
                     [&](const op::AddRelationship& o) -> Plan {
                         return Edits {
                             insert_top_level(
-                                src, parsed, print_relationship(o.relationship, "", &parsed.model))
+                                src, parsed, Printer(parsed.model).relationship(o.relationship))
                         }; // re-indented there
                     },
                     [&](const op::RemoveRelationship& o) -> Plan {
@@ -275,7 +290,7 @@ namespace patching {
                             return std::nullopt;
                         }
                         // The lines on it go too, and what hangs from it stays: printed again.
-                        if (named_by(parsed.model, o.id)) {
+                        if (parsed.model.named_by(o.id)) {
                             return std::nullopt;
                         }
                         std::vector<TextEdit> edits { deletion(src, r->second.decl) };
@@ -299,13 +314,17 @@ namespace patching {
                             }
                         }
                         // The lines after it between the same ends move up a number.
-                        if (!renumber_routes_by_ends(parsed, nullptr, o.id, edits)) {
+                        if (!SourcePatcher(parsed, edits).renumber_routes_by_ends(nullptr, o.id)) {
                             return std::nullopt;
                         }
                         return merge_edits(std::move(edits));
                     },
                     [&](const op::ReconnectRelationship& o) -> Plan {
-                        return plan_reconnect(parsed, o);
+                        Edits edits;
+                        if (!SourcePatcher(parsed, edits).reconnect(o)) {
+                            return std::nullopt;
+                        }
+                        return merge_edits(std::move(edits));
                     },
                     [&](const op::SetRelationshipLabel& o) -> Plan {
                         auto r = map.relationships.find(o.id);
@@ -328,12 +347,16 @@ namespace patching {
                         return plan_update_relationship(src, parsed, o.relationship);
                     },
                     [&](const op::RenameRelationships& o) -> Plan {
-                        return plan_rename_relationships(parsed, o);
+                        Edits edits;
+                        if (!SourcePatcher(parsed, edits).rename_relationships(o)) {
+                            return std::nullopt;
+                        }
+                        return merge_edits(std::move(edits));
                     },
                     [&](const op::AddView& o) -> Plan {
                         auto trimmed = trim_end(src);
                         return Edits { { u32(trimmed.size()), u32(src.size()),
-                            "\n\n" + print_view(o.view, parsed.model) + "\n" } };
+                            "\n\n" + Printer(parsed.model).view(o.view) + "\n" } };
                     },
                     [&](const op::RemoveView& o) -> Plan {
                         auto v = map.views.find(o.id);
@@ -355,7 +378,7 @@ namespace patching {
                             return std::nullopt;
                         }
                         return Edits { { v->second.decl.from, v->second.decl.to,
-                            print_view(o.view, parsed.model) } };
+                            Printer(parsed.model).view(o.view) } };
                     },
                     [&](const op::AddScenario& o) -> Plan {
                         // A top-level one goes at the end of the model block; one in an element is
@@ -368,7 +391,7 @@ namespace patching {
                             return std::nullopt;
                         }
                         return Edits { insert_into_body(
-                            src, *map.model, print_scenario(o.scenario, 0)) };
+                            src, *map.model, Printer().scenario(o.scenario, 0)) };
                     },
                     [&](const op::RemoveScenario& o) -> Plan {
                         auto s = map.scenarios.find(o.id);
@@ -395,7 +418,7 @@ namespace patching {
                         // Printed flush left, then each further line at the declaration's own
                         // indent.
                         std::string indent = indent_of(src, s->second.decl.from);
-                        auto lines = split_lines(print_scenario(o.scenario, 0, &parsed.model));
+                        auto lines = split_lines(Printer(parsed.model).scenario(o.scenario, 0));
                         for (std::size_t i = 1; i < lines.size(); ++i) {
                             if (!lines[i].empty()) {
                                 lines[i] = indent + lines[i];
@@ -424,7 +447,7 @@ namespace patching {
                             return std::nullopt;
                         }
                         const auto& vs = v->second;
-                        std::string text = print_hint(o.hint, parsed.model);
+                        std::string text = Printer(parsed.model).hint(o.hint, view_scope(o.view));
                         std::size_t index = o.index.value_or(vs.hints.size());
                         if (index >= vs.hints.size()) {
                             return Edits { insert_into_body(src, vs.body, text) };
@@ -457,8 +480,8 @@ namespace patching {
                             ? std::nullopt
                             : std::optional<Span>(ref->second.ref);
                         return Edits { { span.from, span.to,
-                            replacement_hint(
-                                src, span, view->hints[o.index], o.hint, parsed.model, written) } };
+                            replacement_hint(src, span, view->hints[o.index], o.hint, parsed.model,
+                                view_scope(o.view), written) } };
                     },
                     [&](const op::AddDecoration& o) -> Plan {
                         auto v = map.views.find(o.view);
@@ -466,7 +489,7 @@ namespace patching {
                             return std::nullopt;
                         }
                         const auto& vs = v->second;
-                        std::string text = print_decoration(o.decoration);
+                        std::string text = print_decoration(o.decoration, view_names(o.view));
                         std::size_t index = o.index.value_or(vs.decorations.size());
                         if (index >= vs.decorations.size()) {
                             return Edits { insert_into_body(src, vs.body, text) };
@@ -506,7 +529,9 @@ namespace patching {
                         }
                         Decoration bare = after;
                         bare.style.reset();
-                        const std::string bare_text = print_decoration(bare);
+                        const std::function<std::string(const std::string&)> name
+                            = view_names(o.view);
+                        const std::string bare_text = print_decoration(bare, name);
                         std::string head = bare_text;
                         // An anchor that stays is kept as written (`below db` in a view of `shop`
                         // is not rewritten `below shop.db`): the part after the name and text,
@@ -528,10 +553,10 @@ namespace patching {
                         if (same_anchor && (before.reference || !before.around.empty())) {
                             const std::string_view written = trim(
                                 src.substr(span.from, (look ? look->from : span.to) - span.from));
-                            const std::string prefix = print_decoration(anchorless(before));
+                            const std::string prefix = print_decoration(anchorless(before), name);
                             if (written.starts_with(prefix) && written.size() > prefix.size()
                                 && written[prefix.size()] == ' ') {
-                                head = print_decoration(anchorless(after))
+                                head = print_decoration(anchorless(after), name)
                                     + std::string(written.substr(prefix.size()));
                             }
                         }
@@ -543,7 +568,7 @@ namespace patching {
                         // The printer writes a decoration's head, then its look: the look is what
                         // follows the look-less print. (Were that ever not so, the decoration is
                         // printed whole.)
-                        const std::string whole = print_decoration(after);
+                        const std::string whole = print_decoration(after, name);
                         if (!whole.starts_with(bare_text)) {
                             return Edits { { span.from, span.to, whole } };
                         }
@@ -590,6 +615,9 @@ namespace patching {
                         return plan_update_style(src, parsed, o.index, o.rule);
                     },
                     [&](const op::SetTheme& o) -> Plan { return plan_set_theme(src, parsed, o); },
+                    [&](const op::DescribeModel& o) -> Plan {
+                        return plan_describe_model(src, parsed, o);
+                    },
                     [&](const op::SetNotation& o) -> Plan {
                         return plan_set_notation(src, parsed, o);
                     },
@@ -761,10 +789,13 @@ namespace patching {
                     const RelationshipId* line = hint_line(std::get<op::AddHint>(steps[s]).hint);
                     by_ends = line && !is_identifier(*line);
                 }
-                const RouteNumbers numbers = by_ends ? RouteNumbers(parsed.model) : RouteNumbers();
+                Printer printer(parsed.model);
+                if (by_ends) {
+                    printer.count_lines();
+                }
                 for (std::size_t s = i; s < end; ++s) {
-                    lines.push_back(
-                        print_hint(std::get<op::AddHint>(steps[s]).hint, parsed.model, numbers));
+                    lines.push_back(printer.hint(std::get<op::AddHint>(steps[s]).hint,
+                        scope_of_view(parsed.model, add->view)));
                 }
                 return std::vector<TextEdit> { insert_into_body(
                     src, v->second.body, join(lines, "\n")) };
@@ -811,68 +842,6 @@ namespace patching {
                     static_cast<std::uint32_t>(s.to + delta) });
             }
             return out;
-        }
-
-        /// Edits that let every route and connector of a line `routed` find it, where a step left
-        /// its ends joining other lines too (`a -> b #2`, as a step writes it, or `a -> b` that
-        /// another line joined): a line `names` gives a name gets it in front of its declaration
-        /// and in each such route; another, which its ends from its source single out, gets those
-        /// (a two-way line's route written from its far end). Routes of lines the edit does not
-        /// route are the text's own errors and stay. Nullopt when a line to name has no declaration
-        /// in the text, or its ends cannot be written from the view.
-        std::optional<std::vector<TextEdit>> name_lines_by_ends(const ParseResult& parsed,
-            const op::RenameRelationships& names, const std::set<std::string, std::less<>>& routed,
-            std::span<const Span> own)
-        {
-            std::map<std::string_view, std::string_view, std::less<>> name_of;
-            for (const auto& r : names.renames) {
-                if (is_identifier(r.to)) {
-                    name_of.emplace(r.from, r.to);
-                }
-            }
-            std::vector<TextEdit> edits;
-            std::set<std::string_view, std::less<>> declared;
-            for (const UnnamedLineRef& ref : parsed.source_map.unnamed_line_refs) {
-                // An error the text had before the edit stays the text's own.
-                if (std::binary_search(
-                        own.begin(), own.end(), ref.ref, [](const Span& a, const Span& b) {
-                            return a.from != b.from ? a.from < b.from : a.to < b.to;
-                        })) {
-                    continue;
-                }
-                auto it = name_of.find(ref.line);
-                if (it == name_of.end()) {
-                    if (!routed.contains(ref.line)) {
-                        continue; // not a line this edit routes: the text's own error
-                    }
-                    if (is_identifier(ref.line)) { // a named line, by its name
-                        edits.push_back({ ref.ref.from, ref.ref.to, ref.line });
-                        continue;
-                    }
-                    const Relationship* line = parsed.model.relationships.find(ref.line);
-                    if (!line || lines_between(parsed.model, *line) != 1) {
-                        return std::nullopt;
-                    }
-                    auto from = reference_to(parsed.model, ref.scope, line->source);
-                    auto to = reference_to(parsed.model, ref.scope, line->target);
-                    if (!from || !to) {
-                        return std::nullopt;
-                    }
-                    edits.push_back({ ref.ref.from, ref.ref.to, *from + " -> " + *to });
-                    continue;
-                }
-                edits.push_back({ ref.ref.from, ref.ref.to, std::string(it->second) });
-                if (!declared.insert(it->first).second) {
-                    continue;
-                }
-                auto decl = parsed.source_map.relationships.find(it->first);
-                if (decl == parsed.source_map.relationships.end() || decl->second.id) {
-                    return std::nullopt;
-                }
-                edits.push_back({ decl->second.source.from, decl->second.source.from,
-                    std::string(it->second) + " = " });
-            }
-            return merge_edits(std::move(edits));
         }
 
         bool is_continuation(char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
@@ -940,7 +909,7 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
     Model expected = std::move(applied->model);
     // A route or a connector that names a line among others between the same ends names it by its
     // name: the lines take one, in the model and, after the steps, in the text.
-    op::RenameRelationships names = name_routed_lines(expected);
+    op::RenameRelationships names = LineNamer(expected).name_routed_lines();
     if (!names.renames.empty() && !apply_in_place(expected, names, Inverse::Discarded)) {
         names.renames.clear();
     }
@@ -950,7 +919,7 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
         // there, after the steps before it. One scan first: when the model has no line on a line
         // and nothing on one (most), and no step puts one there, no step has steps, and no model is
         // kept.
-        if (!named_by(parsed.model, [](std::string_view) { return true; })
+        if (!parsed.model.named_by([](std::string_view) { return true; })
             && !patching::puts_on_a_line(op)) {
             steps = batch->operations;
         } else {
@@ -1029,11 +998,11 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
                 }
             }
         }
-        auto naming = patching::name_lines_by_ends(stepped, names, routed, own_refs);
-        if (!naming) {
+        std::vector<TextEdit> naming;
+        if (!patching::SourcePatcher(stepped, naming).name_lines_by_ends(names, routed, own_refs)) {
             minimal = false;
-        } else if (!naming->empty()) {
-            current = apply_edits(current, std::move(*naming));
+        } else if (!naming.empty()) {
+            current = apply_edits(current, patching::merge_edits(std::move(naming)));
             current_parse = parse(current, options);
             named = true;
         }

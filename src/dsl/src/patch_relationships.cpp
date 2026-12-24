@@ -10,6 +10,8 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -18,12 +20,14 @@
 #include <vector>
 
 #include "diadraw/base/text.hpp"
+#include "diadraw/dsl/names.hpp"
 #include "diadraw/dsl/print.hpp"
 
 namespace dd::dsl::patching {
 
 std::string replacement_hint(std::string_view src, Span span, const LayoutHint& before,
-    const LayoutHint& after, const Model& model, std::optional<Span> route_ref)
+    const LayoutHint& after, const Model& model, std::string_view scope,
+    std::optional<Span> route_ref)
 {
     const auto* route_before = std::get_if<RouteHint>(&before);
     const auto* route_after = std::get_if<RouteHint>(&after);
@@ -32,11 +36,11 @@ std::string replacement_hint(std::string_view src, Span span, const LayoutHint& 
         RouteHint coordinates = *route_after;
         coordinates.relationship = "x";
         const std::string tail
-            = print_hint(coordinates, model).substr(std::string_view("route x").size());
+            = Printer(model).hint(coordinates).substr(std::string_view("route x").size());
         if (route_ref && route_ref->from >= span.from && route_ref->to <= span.to) {
             return std::string(src.substr(span.from, route_ref->to - span.from)) + tail;
         }
-        return "route " + route_reference(model, route_after->relationship) + tail;
+        return "route " + Printer(model).route_reference(route_after->relationship, scope) + tail;
     }
     // A connector for the same line keeps the line as written; only its label is new.
     const auto* cut_before = std::get_if<ConnectorHint>(&before);
@@ -47,7 +51,7 @@ std::string replacement_hint(std::string_view src, Span span, const LayoutHint& 
             + std::string(src.substr(route_ref->from, route_ref->to - route_ref->from))
             + std::string(src.substr(route_ref->to, span.to - route_ref->to));
     }
-    std::string text = print_hint(after, model);
+    std::string text = Printer(model).hint(after, scope);
     std::string_view written = src.substr(span.from, span.to - span.from);
     // An `order` or an `align` rewritten (a drag reordered or took out one of its elements) keeps
     // each name it already had as written (`web` in a scoped view, not `shop.web`), and an `align`
@@ -303,7 +307,7 @@ Plan plan_update_relationship(
     if (after.bidirectional != before->bidirectional) {
         Relationship turned = *before;
         turned.bidirectional = after.bidirectional;
-        if (!renumber_routes_by_ends(parsed, &turned, { }, edits)) {
+        if (!SourcePatcher(parsed, edits).renumber_routes_by_ends(&turned, { })) {
             return std::nullopt;
         }
     }
@@ -311,29 +315,28 @@ Plan plan_update_relationship(
     return merge_edits(std::move(edits));
 }
 
-Plan plan_rename_relationships(const ParseResult& parsed, const op::RenameRelationships& o)
+bool SourcePatcher::rename_relationships(const op::RenameRelationships& o)
 {
-    const auto& map = parsed.source_map;
+    const auto& map = parsed_.source_map;
     std::map<std::string, std::string, std::less<>> renamed;
-    std::vector<TextEdit> edits;
     for (const auto& r : o.renames) {
         auto found = map.relationships.find(r.from);
         if (found == map.relationships.end()) {
-            return std::nullopt;
+            return false;
         }
         const RelationshipSource& rs = found->second;
         renamed.emplace(r.from, r.to);
         bool named = is_identifier(r.to);
         if (rs.id && named) {
-            edits.push_back({ rs.id->from, rs.id->to, r.to });
+            edits_.push_back({ rs.id->from, rs.id->to, r.to });
         } else if (rs.id) {
-            edits.push_back({ rs.id->from, rs.source.from, "" }); // `name = ` up to the source
+            edits_.push_back({ rs.id->from, rs.source.from, "" }); // `name = ` up to the source
         } else if (named) {
-            edits.push_back({ rs.source.from, rs.source.from, r.to + " = " });
+            edits_.push_back({ rs.source.from, rs.source.from, r.to + " = " });
         }
     }
-    if (!rewrite_routes(parsed, renamed, edits, RouteEnds::Kept)) {
-        return std::nullopt;
+    if (!rewrite_routes(renamed, RouteEnds::Kept)) {
+        return false;
     }
     // An end or an `on` that names a renamed line names it by its new name, which it can only
     // while the line has one.
@@ -346,34 +349,39 @@ Plan plan_rename_relationships(const ParseResult& parsed, const op::RenameRelati
             continue;
         }
         if (!is_identifier(it->second) || ref.count != 1) {
-            return std::nullopt;
+            return false;
         }
         const Span& part = map.parts(ref)[0];
-        edits.push_back({ part.from, part.to, it->second });
+        edits_.push_back({ part.from, part.to, it->second });
     }
     // A style block that names a renamed relationship follows it.
-    const auto& rules = parsed.model.styles;
+    const auto& rules = parsed_.model.styles;
     for (std::size_t i = 0; i < rules.size() && i < map.styles.size(); ++i) {
         const auto& kind = rules[i].kind;
-        if (!names_by_id(rules[i])) {
+        if (!rules[i].names_by_id()) {
             continue;
         }
         auto it = renamed.find(*kind);
-        if (it == renamed.end() || parsed.model.elements.contains(*kind)
-            || kind_in_use(parsed.model, *kind)) {
+        if (it == renamed.end() || parsed_.model.elements.contains(*kind)
+            || parsed_.model.kind_in_use(*kind)) {
             continue;
         }
         if (!map.styles[i].kind || !is_identifier(it->second)) {
-            return std::nullopt;
+            return false;
         }
-        edits.push_back({ map.styles[i].kind->from, map.styles[i].kind->to, it->second });
+        edits_.push_back({ map.styles[i].kind->from, map.styles[i].kind->to, it->second });
     }
-    return merge_edits(std::move(edits));
+    return true;
 }
 
 std::optional<Endpoint> resolve_reference(
     const Model& model, const std::vector<std::string>& path, const std::vector<std::string>& scope)
 {
+    if (is_root_anchored(path)) {
+        std::string id = join(std::vector<std::string>(path.begin() + 1, path.end()), ".");
+        return model.elements.contains(id) ? std::optional(Endpoint { std::move(id) })
+                                           : std::nullopt;
+    }
     for (std::size_t i = scope.size() + 1; i-- > 0;) {
         std::vector<std::string> full(
             scope.begin(), scope.begin() + static_cast<std::ptrdiff_t>(i));
@@ -396,21 +404,24 @@ std::optional<std::string> reference_to(
             return join(path, ".");
         }
     }
+    // Every name is hidden by an element nearer the scope: from the top level.
+    if (model.elements.contains(end.element)) {
+        return anchored_at_root(end.element);
+    }
     return std::nullopt;
 }
 
-bool renumber_routes_by_ends(const ParseResult& parsed, const Relationship* changed,
-    std::string_view removed, std::vector<TextEdit>& edits)
+bool SourcePatcher::renumber_routes_by_ends(const Relationship* changed, std::string_view removed)
 {
     RouteNumbers numbers;
-    for (const auto& line : parsed.model.relationships) {
+    for (const auto& line : parsed_.model.relationships) {
         if (line.id == removed) {
             continue;
         }
         numbers.add(changed && line.id == changed->id ? *changed : line);
     }
-    for (const auto& [view_id, vs] : parsed.source_map.views) {
-        const View* view = parsed.model.views.find(view_id);
+    for (const auto& [view_id, vs] : parsed_.source_map.views) {
+        const View* view = parsed_.model.views.find(view_id);
         if (!view) {
             continue;
         }
@@ -428,7 +439,7 @@ bool renumber_routes_by_ends(const ParseResult& parsed, const Relationship* chan
             if (!rs.ends) {
                 continue; // by its name
             }
-            const Relationship* before = parsed.model.relationships.find(*line);
+            const Relationship* before = parsed_.model.relationships.find(*line);
             if (!before) {
                 continue;
             }
@@ -443,24 +454,25 @@ bool renumber_routes_by_ends(const ParseResult& parsed, const Relationship* chan
                     continue;
                 }
                 if (n == 1) {
-                    edits.push_back({ rs.ends->to, rs.number ? rs.number->to : rs.ends->to,
+                    edits_.push_back({ rs.ends->to, rs.number ? rs.number->to : rs.ends->to,
                         "" }); // the `#n` goes
                 } else if (rs.number) {
-                    edits.push_back({ rs.number->from, rs.number->to, "#" + std::to_string(n) });
+                    edits_.push_back({ rs.number->from, rs.number->to, "#" + std::to_string(n) });
                 } else {
-                    edits.push_back({ rs.ends->to, rs.ends->to, " #" + std::to_string(n) });
+                    edits_.push_back({ rs.ends->to, rs.ends->to, " #" + std::to_string(n) });
                 }
                 continue;
             }
             if (is_identifier(now.id)) { // a named line: by its name, as print writes it
-                edits.push_back({ rs.ref.from, rs.ref.to, now.id });
+                edits_.push_back({ rs.ref.from, rs.ref.to, now.id });
                 continue;
             }
             if (!scope) {
-                scope = view->scope ? split_dots(*view->scope) : std::vector<std::string> { };
+                const std::string_view names_from = view->names_from();
+                scope = names_from.empty() ? std::vector<std::string> { } : split_dots(names_from);
             }
-            auto from = reference_to(parsed.model, *scope, now.source);
-            auto to = reference_to(parsed.model, *scope, now.target);
+            auto from = reference_to(parsed_.model, *scope, now.source);
+            auto to = reference_to(parsed_.model, *scope, now.target);
             if (!from || !to) {
                 return false;
             }
@@ -468,32 +480,31 @@ bool renumber_routes_by_ends(const ParseResult& parsed, const Relationship* chan
             if (int n = numbers.of(now.id); n > 1) {
                 text += " #" + std::to_string(n);
             }
-            edits.push_back({ rs.ref.from, rs.ref.to, std::move(text) });
+            edits_.push_back({ rs.ref.from, rs.ref.to, std::move(text) });
         }
     }
     return true;
 }
 
-Plan plan_reconnect(const ParseResult& parsed, const op::ReconnectRelationship& o)
+bool SourcePatcher::reconnect(const op::ReconnectRelationship& o)
 {
-    const auto& map = parsed.source_map;
+    const auto& map = parsed_.source_map;
     auto found = map.relationships.find(o.id);
-    const Relationship* before = parsed.model.relationships.find(o.id);
+    const Relationship* before = parsed_.model.relationships.find(o.id);
     if (found == map.relationships.end() || !before) {
-        return std::nullopt;
+        return false;
     }
     const RelationshipSource& rs = found->second;
-    std::vector<TextEdit> edits;
     for (auto [was, now, span] : { std::tuple { &before->source, &o.source, rs.source },
              std::tuple { &before->target, &o.target, rs.target } }) {
         if (*was == *now) {
             continue;
         }
-        auto ref = reference_to(parsed.model, rs.scope, *now);
+        auto ref = reference_to(parsed_.model, rs.scope, *now);
         if (!ref) {
-            return std::nullopt;
+            return false;
         }
-        edits.push_back({ span.from, span.to, *ref });
+        edits_.push_back({ span.from, span.to, *ref });
     }
     for (const auto& [from, to] : o.renames) {
         if (from == to) {
@@ -501,13 +512,13 @@ Plan plan_reconnect(const ParseResult& parsed, const op::ReconnectRelationship& 
         }
         auto r = map.relationships.find(from);
         if (r == map.relationships.end()) {
-            return std::nullopt;
+            return false;
         }
         if (r->second.id) {
             if (!is_identifier(to)) {
-                return std::nullopt;
+                return false;
             }
-            edits.push_back({ r->second.id->from, r->second.id->to, to });
+            edits_.push_back({ r->second.id->from, r->second.id->to, to });
         }
     }
     // The routes by their ends: the moved line's, and those whose number the move shifts. A route
@@ -515,10 +526,59 @@ Plan plan_reconnect(const ParseResult& parsed, const op::ReconnectRelationship& 
     Relationship moved = *before;
     moved.source = o.source;
     moved.target = o.target;
-    if (!renumber_routes_by_ends(parsed, &moved, { }, edits)) {
-        return std::nullopt;
+    return renumber_routes_by_ends(&moved, { });
+}
+
+bool SourcePatcher::name_lines_by_ends(const op::RenameRelationships& names,
+    const std::set<std::string, std::less<>>& routed, std::span<const Span> own)
+{
+    std::map<std::string_view, std::string_view, std::less<>> name_of;
+    for (const auto& r : names.renames) {
+        if (is_identifier(r.to)) {
+            name_of.emplace(r.from, r.to);
+        }
     }
-    return merge_edits(std::move(edits));
+    std::set<std::string_view, std::less<>> declared;
+    for (const UnnamedLineRef& ref : parsed_.source_map.unnamed_line_refs) {
+        // An error the text had before the edit stays the text's own.
+        if (std::binary_search(own.begin(), own.end(), ref.ref, [](const Span& a, const Span& b) {
+                return a.from != b.from ? a.from < b.from : a.to < b.to;
+            })) {
+            continue;
+        }
+        auto it = name_of.find(ref.line);
+        if (it == name_of.end()) {
+            if (!routed.contains(ref.line)) {
+                continue; // not a line this edit routes: the text's own error
+            }
+            if (is_identifier(ref.line)) { // a named line, by its name
+                edits_.push_back({ ref.ref.from, ref.ref.to, ref.line });
+                continue;
+            }
+            const Relationship* line = parsed_.model.relationships.find(ref.line);
+            if (!line || LineNamer(parsed_.model).lines_between(*line) != 1) {
+                return false;
+            }
+            auto from = reference_to(parsed_.model, ref.scope, line->source);
+            auto to = reference_to(parsed_.model, ref.scope, line->target);
+            if (!from || !to) {
+                return false;
+            }
+            edits_.push_back({ ref.ref.from, ref.ref.to, *from + " -> " + *to });
+            continue;
+        }
+        edits_.push_back({ ref.ref.from, ref.ref.to, std::string(it->second) });
+        if (!declared.insert(it->first).second) {
+            continue;
+        }
+        auto decl = parsed_.source_map.relationships.find(it->first);
+        if (decl == parsed_.source_map.relationships.end() || decl->second.id) {
+            return false;
+        }
+        edits_.push_back({ decl->second.source.from, decl->second.source.from,
+            std::string(it->second) + " = " });
+    }
+    return true;
 }
 
 } // namespace dd::dsl::patching

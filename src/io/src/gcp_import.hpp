@@ -18,12 +18,12 @@ namespace dd::io {
 inline constexpr std::string_view kGcpLibrary = "gcp";
 
 namespace plantuml {
-    struct Ctx;
+    struct Parser;
     /// Makes the element `key`, imported from the icon macro `macro`, the gcp kind the macro names,
     /// when the diagram includes a Google Cloud set and the macro is one of its icons: the kind
     /// draws the icon, so the element's shape and icon properties go, and a classifier that only
     /// repeats the product's name goes too. Whether it did; anything else is left as it is.
-    bool gcp_kind(Ctx& ctx, const std::string& key, std::string_view macro);
+    bool gcp_kind(Parser& parser, const std::string& key, std::string_view macro);
 } // namespace plantuml
 
 namespace structurizr {

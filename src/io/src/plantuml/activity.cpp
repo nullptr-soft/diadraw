@@ -38,9 +38,8 @@ namespace {
 
 } // namespace
 
-void parse_activity(Ctx& ctx)
+void Parser::parse_activity()
 {
-    ModelBuilder& b = ctx.b;
     int count = 0;
     std::vector<End> frontier;
     std::optional<std::string> pending;
@@ -59,7 +58,7 @@ void parse_activity(Ctx& ctx)
 
     auto node = [&](const std::string& kind, const std::string& name,
                     const std::string& shape) -> std::string {
-        std::string key = ctx.key("n" + std::to_string(++count));
+        std::string key = this->key("n" + std::to_string(++count));
         std::optional<GroupId> g = !groups.empty() && groups.back() ? groups.back() : lane;
         ElementInit init;
         init.kind = kind;
@@ -73,7 +72,7 @@ void parse_activity(Ctx& ctx)
         uml_node(b, init);
         init.group = g;
         b.add_element(key, std::move(init));
-        ctx.include.push_back(key);
+        include.push_back(key);
         for (auto& r : repeat_starts) {
             if (!*r) {
                 *r = key;
@@ -142,9 +141,8 @@ void parse_activity(Ctx& ctx)
         R"re(^(detach|break|backward\s*:.*|\(\w\)|label\s+\w+|goto\s+\w+)\s*;?$)re", "i");
     static const Regex kConnectorWord(R"re([\s:(])re");
 
-    const auto& lines = ctx.lines;
     for (std::size_t i = 0; i < lines.size(); ++i) {
-        std::size_t used = common(ctx, lines, i);
+        std::size_t used = common(i);
         if (used > 0) {
             i += used - 1;
             continue;
@@ -209,7 +207,7 @@ void parse_activity(Ctx& ctx)
         }
         if (auto m = kElseIf.exec(t)) {
             if (frames.empty() || frames.back().kind != "if") {
-                ctx.drop(line, "elseif");
+                drop(line, "elseif");
                 continue;
             }
             Frame& f = frames.back();
@@ -382,16 +380,15 @@ void parse_activity(Ctx& ctx)
         }
         if (kConnector.test(t)) {
             std::string word = js::to_lower(kConnectorWord.split(t)[0]);
-            ctx.drop(line, word.empty() ? "connector" : word);
+            drop(line, word.empty() ? "connector" : word);
             continue;
         }
-        ctx.drop(line, unsupported_construct(t), t);
+        drop(line, unsupported_construct(t), t);
     }
 }
 
-void parse_legacy_activity(Ctx& ctx)
+void Parser::parse_legacy_activity()
 {
-    ModelBuilder& b = ctx.b;
     std::map<std::string, std::string, std::less<>> names;
     std::optional<std::string> last;
     struct If {
@@ -412,7 +409,7 @@ void parse_legacy_activity(Ctx& ctx)
         if (kStartEnd.test(t)) {
             std::string id = source ? "(*)start" : "(*)end";
             if (!names.count(id)) {
-                std::string key = ctx.key(id);
+                std::string key = this->key(id);
                 ElementInit init;
                 init.kind = source ? "initial" : "final";
                 init.name = "";
@@ -421,7 +418,7 @@ void parse_legacy_activity(Ctx& ctx)
                 uml_node(b, init);
                 b.add_element(key, std::move(init));
                 names[id] = key;
-                ctx.include.push_back(key);
+                include.push_back(key);
             }
             return names[id];
         }
@@ -432,7 +429,7 @@ void parse_legacy_activity(Ctx& ctx)
             : alias             ? plain_label(unquote(alias->view(1)))
                                 : plain_label(unquote(t));
         if (!names.count(name)) {
-            std::string key = ctx.key("a" + std::to_string(++count));
+            std::string key = this->key("a" + std::to_string(++count));
             ElementInit init;
             // A synchronisation bar both forks and joins; it draws as UML's fork.
             init.kind = bar ? "fork" : "process";
@@ -445,7 +442,7 @@ void parse_legacy_activity(Ctx& ctx)
             }
             b.add_element(key, std::move(init));
             names[name] = key;
-            ctx.include.push_back(key);
+            include.push_back(key);
         }
         return names[name];
     };
@@ -460,9 +457,8 @@ void parse_legacy_activity(Ctx& ctx)
     static const Regex kNote("^note\\b", "i");
     static const Regex kEndNote("^end\\s*note$", "i");
 
-    const auto& lines = ctx.lines;
     for (std::size_t i = 0; i < lines.size(); ++i) {
-        std::size_t used = common(ctx, lines, i);
+        std::size_t used = common(i);
         if (used > 0) {
             i += used - 1;
             continue;
@@ -492,14 +488,14 @@ void parse_legacy_activity(Ctx& ctx)
             continue;
         }
         if (auto m = kIf.exec(t)) {
-            std::string key = ctx.key("d" + std::to_string(++count));
+            std::string key = this->key("d" + std::to_string(++count));
             ElementInit init;
             init.kind = "decision";
             init.name = plain_label(m->view(1));
             init.local = "decision";
             init.shape = "rhombus";
             b.add_element(key, std::move(init));
-            ctx.include.push_back(key);
+            include.push_back(key);
             if (last) {
                 b.add_relationship(*last, key);
             }
@@ -546,10 +542,10 @@ void parse_legacy_activity(Ctx& ctx)
             if (t.find(':') == std::string::npos) {
                 while (++i < lines.size() && !kEndNote.test(trim(lines[i].text))) { }
             }
-            ctx.drop(line, "note");
+            drop(line, "note");
             continue;
         }
-        ctx.drop(line, unsupported_construct(t), t);
+        drop(line, unsupported_construct(t), t);
     }
 }
 

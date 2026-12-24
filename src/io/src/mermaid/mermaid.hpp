@@ -43,19 +43,29 @@ struct Doc {
 /// `TB`, `TD`, `BT`, `LR` or `RL` as a direction.
 [[nodiscard]] std::optional<Direction> direction_of(std::string_view word);
 
-/// Reports a statement that styles or links an element (`classDef`, `style`, `click`, …) and
-/// returns true, or returns false for any other line.
-bool styling(ModelBuilder& b, const SourceLine& line, std::string_view type);
+/// Reads one Mermaid diagram into a builder: a read_* member per diagram type, each adding what
+/// it reads and one view.
+struct Reader {
+    const Doc& doc;
+    ModelBuilder& b;
 
-// The diagram readers: each adds what it reads and one view to the builder.
-void read_flowchart(const Doc& doc, ModelBuilder& b);
-void read_sequence(const Doc& doc, ModelBuilder& b);
-void read_class(const Doc& doc, ModelBuilder& b);
-void read_state(const Doc& doc, ModelBuilder& b);
-void read_er(const Doc& doc, ModelBuilder& b);
-void read_c4(const Doc& doc, ModelBuilder& b);
-void read_mindmap(const Doc& doc, ModelBuilder& b);
-void read_requirement(const Doc& doc, ModelBuilder& b);
-void read_architecture(const Doc& doc, ModelBuilder& b);
+    void read_flowchart();
+    void read_sequence();
+    void read_class();
+    void read_state();
+    void read_er();
+    void read_c4();
+    void read_mindmap();
+    void read_requirement();
+    void read_architecture();
+
+    /// Reports a statement that styles or links an element (`classDef`, `style`, `click`, …) and
+    /// returns true, or returns false for any other line.
+    bool styling(const SourceLine& line, std::string_view type);
+    /// Runs a PlantUML parser on rewritten lines and adds its view, as the PlantUML import does.
+    void run_plantuml(std::vector<SourceLine> lines, const std::string& type,
+        std::vector<std::string> libraries, Direction direction, bool c4_dynamic,
+        void (*parse)(plantuml::Parser&));
+};
 
 } // namespace dd::io::mermaid

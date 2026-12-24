@@ -5,6 +5,8 @@ import { layoutSummary, type StylePanel } from './style-panel';
 import './style-panel';
 
 const FIELDS: DocumentFields = {
+  title: '',
+  description: '',
   theme: '',
   viewTheme: '',
   viewNotation: '',
@@ -55,6 +57,20 @@ describe('<dd-style-panel>', () => {
     expect(updates).toEqual([{ ...FIELDS, theme: 'dark' }]);
   });
 
+  it("edits the model's title on a line and its description in an area", async () => {
+    const { el, updates } = await panel({ ...FIELDS, title: 'Shop', description: 'One\nTwo' });
+    const title = field(el, 'title') as HTMLInputElement;
+    const description = field(el, 'description') as HTMLTextAreaElement;
+    expect(title.tagName).toBe('INPUT');
+    expect(title.value).toBe('Shop');
+    expect(description.tagName).toBe('TEXTAREA');
+    expect(description.value).toBe('One\nTwo');
+    expect(el.querySelector('details')!.textContent).toContain('Title');
+    description.value = 'One\nTwo\nThree';
+    description.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(updates).toEqual([{ ...FIELDS, title: 'Shop', description: 'One\nTwo\nThree' }]);
+  });
+
   it('suggests the built-in and the document themes, and passes the selectors on', async () => {
     const { el } = await panel();
     el.themes = ['corporate'];
@@ -70,28 +86,22 @@ describe('<dd-style-panel>', () => {
     ).toEqual(['container']);
   });
 
-  it('shows the view in sections, and renames it when another name is committed', async () => {
-    const el = document.createElement('dd-style-panel') as StylePanel;
-    const renames: string[] = [];
-    el.addEventListener('dd-rename-view', (e) =>
-      renames.push((e as CustomEvent<{ to: string }>).detail.to),
-    );
-    document.body.append(el);
-    el.view = { id: 'overview', layout: 'layered', direction: 'right' };
-    el.fields = FIELDS;
+  it('keeps diagram appearance inline and view management in Diagram', async () => {
+    const { el } = await panel();
+    el.diagram = 'Checkout';
+    el.backdrop = 'Dark';
     await el.updateComplete;
     expect([...el.querySelectorAll('.panel-section > summary')].map((s) => s.textContent)).toEqual([
-      'View',
+      'General',
       'Appearance',
       'Styles',
       'Advanced',
     ]);
-    expect(el.querySelector('.view-layout')!.textContent).toBe('Layered, left to right');
-    const name = el.querySelector<HTMLInputElement>('[data-view-name]')!;
-    name.dispatchEvent(new Event('change', { bubbles: true }));
-    name.value = ' checkout ';
-    name.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(renames).toEqual(['checkout']);
+    expect(el.querySelector('.subject')!.textContent).toContain('Checkout');
+    expect(el.querySelector('[data-view-name]')).toBeNull();
+    expect(el.querySelector<HTMLSelectElement>('[name=backdrop]')!.value).toBe('Dark');
+    expect(el.querySelector('[data-action=export]')).not.toBeNull();
+    expect(el.querySelector('[data-action=rename-diagram]')).not.toBeNull();
   });
 });
 

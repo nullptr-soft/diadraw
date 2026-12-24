@@ -26,6 +26,7 @@
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/ordered_map.hpp"
 #include "diadraw/base/text.hpp"
+#include "diadraw/dsl/names.hpp"
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/syntax.hpp"
 #include "diadraw/library/library.hpp"
@@ -135,7 +136,11 @@ private:
     static bool is_body(NodeType t);
 
     /// A hint for a habit from another language, by the token it stumbles on; empty when none fits.
-    [[nodiscard]] std::string habit_hint(const Node& parent, const Lexeme* found) const;
+    [[nodiscard]] std::string habit_hint(const Node& parent, const Lexeme* found);
+    /// For a `.` at `dot` that a blank parts from the name before it (`web -> g .db`): the hint to
+    /// join them, when the name after it starts with an element declared in the body of one the
+    /// name before it ends with; empty otherwise.
+    [[nodiscard]] std::string split_name_hint(std::uint32_t dot);
 
     /// What a statement cut short at child `index` of `parent` still needs; empty when unknown.
     [[nodiscard]] std::string expected(
@@ -151,6 +156,8 @@ private:
     /// hint: syntax errors come before the model is lowered.
     struct DeclaredNames {
         std::unordered_set<std::string_view> elements, kinds;
+        /// `parent.child` for each element declared directly in another's body, by local names.
+        std::unordered_set<std::string> nested;
     };
     const DeclaredNames& declared_names();
     std::optional<DeclaredNames> declared_names_;
@@ -177,6 +184,11 @@ private:
     std::optional<std::string> look_owner(const std::vector<std::string>& scope,
         const std::vector<NodeType>& owners, const Node& stmt, const Node* body);
 
+    /// The `.` a name starts with when it is anchored at the top level (`.db`), else nothing.
+    [[nodiscard]] const Node* root_anchor(const Node& node) const;
+
+    /// A name's dotted parts; one anchored at the top level has an empty part first (`.db` →
+    /// "", "db"), as is_root_anchored reads it.
     std::optional<std::vector<std::string>> qualified(const Node* node) const;
 
     /// Resolves a dotted reference from the innermost scope outwards.
@@ -600,6 +612,9 @@ private:
 
     // ── Model (lower_model.cpp) ──
 
+    /// The title and description a `model` block's head gives (`model "Shop" description "…"`).
+    /// Each `model` block may give them; the last one written wins, with a warning.
+    void model_head(const Node& block);
     void model_body(const Node& body, const std::vector<std::string>& scope,
         const std::optional<GroupId>& group);
 
@@ -1002,13 +1017,14 @@ private:
     void check_lines_into_loops();
 
     /// Warns about each kind or tag in `include` or `exclude` that picks nothing in the view
-    /// (idle_selectors). A kind nothing has is reported where it is read (kind_selector), and one
-    /// of a library on disk may be built on another of its kinds, which only the library knows.
+    /// (ViewResolver::idle_selectors). A kind nothing has is reported where it is read
+    /// (kind_selector), and one of a library on disk may be built on another of its kinds, which
+    /// only the library knows.
     void check_idle_selectors(const View& view, const ViewSource& src);
 
-    /// The elements a view of `scope` picks its selectors from (selector_candidates): the scope's
-    /// children, or for a view of everything every element not inside a closed one. Gathered once
-    /// per lowering, after the model is read.
+    /// The elements a view of `scope` picks its selectors from (ViewResolver::selector_candidates):
+    /// the scope's children, or for a view of everything every element not inside a closed one.
+    /// Gathered once per lowering, after the model is read.
     const std::vector<const Element*>& scope_children(const std::optional<ElementId>& scope);
 
     /// Warns about a scoped view that can show nothing: its scope has no children and it names no
@@ -1055,13 +1071,14 @@ private:
     const std::unordered_map<std::string, std::vector<RelationshipId>>& lines_by_ends();
     std::optional<std::unordered_map<std::string, std::vector<RelationshipId>>> lines_by_ends_;
 
-    /// The name print would give `line` for a route (name_routed_lines), for a message to suggest:
-    /// one per line, and no two lines the same.
+    /// The name print would give `line` for a route (LineNamer::name_routed_lines), for a message
+    /// to suggest: one per line, and no two lines the same.
     const std::string& suggested_name(const Relationship& line);
-    std::optional<NameSet> suggest_taken_;
+    std::optional<LineNamer> namer_; // keeps the names suggested, so no two are the same
     std::map<RelationshipId, std::string, std::less<>> suggested_;
 
-    /// How many lines a route by the ends of `line` finds (from its source to its target).
+    /// How many lines a route by the ends of `line` finds (from its source to its target): the
+    /// cached form of LineNamer::lines_between.
     std::size_t lines_between(const Relationship& line);
 
     /// The relationship a `route` or a `connector` names: a relationship's name, or `a -> b` when

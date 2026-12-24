@@ -525,7 +525,7 @@ TEST(Members, AnInspectorEditChangesOnlyItsClause)
 {
     Element order = *parse(kSource).model.elements.find("order");
     order.compartments[0].lines[1] = "- total: Decimal";
-    add_compartment_line(order, "method", "+ cancel()");
+    order.add_compartment_line("method", "+ cancel()");
     auto r = patched(kSource, op::UpdateElement { order });
     EXPECT_TRUE(r.minimal);
     EXPECT_NE(r.source.find(
@@ -566,7 +566,7 @@ TEST(Members, ANewClauseGoesOnTheHeadAndANewMemberUnderTheLast)
 {
     Element order = *parse(kSource).model.elements.find("order");
     order.tags.push_back("core");
-    add_compartment_line(order, "attribute", "- note: String");
+    order.add_compartment_line("attribute", "- note: String");
     auto r = patched(kSource, op::UpdateElement { order });
     EXPECT_NE(
         r.source.find(
@@ -580,7 +580,7 @@ TEST(Members, ANewClauseGoesOnTheHeadAndANewMemberUnderTheLast)
 TEST(Members, RenamingTheHostRewritesOn)
 {
     ParseResult parsed = parse(kSource);
-    auto op = test::ok(editor::change_element_id_operation(parsed, "flow.ship", "send"));
+    auto op = test::ok(editor::IdRename(parsed).change_element_id("flow.ship", "send"));
     ASSERT_TRUE(op);
     auto r = patched(kSource, *op);
     EXPECT_NE(r.source.find("late = event \"2 days\" on send"), std::string::npos) << r.source;
@@ -592,7 +592,7 @@ TEST(Members, RemovingTheHostRemovesWhatSitsOnIt)
     auto r = patched(kSource, op::RemoveElement { "flow.ship" });
     EXPECT_FALSE(r.model.elements.contains("flow.late"));
     EXPECT_EQ(r.source.find("late"), std::string::npos) << r.source;
-    EXPECT_EQ(removed_with(parse(kSource).model, "flow"),
+    EXPECT_EQ(parse(kSource).model.removed_with("flow"),
         (std::vector<ElementId> { "flow", "flow.late", "flow.ship" }));
 }
 
@@ -601,13 +601,13 @@ TEST(Members, ANewMemberLeavesALineCommentWhereItWas)
     const std::string commented
         = "model {\n  a = class \"A\"  // c\n    attribute \"x\"  // the key\n}\n";
     Element a = *parse(commented).model.elements.find("a");
-    add_compartment_line(a, "attribute", "y");
+    a.add_compartment_line("attribute", "y");
     EXPECT_EQ(patched(commented, op::UpdateElement { a }).source,
         "model {\n  a = class \"A\"  // c\n    attribute \"x\"  // the key\n    attribute "
         "\"y\"\n}\n");
     const std::string bare = "model {\n  a = class \"A\"  // c\n}\n";
     a = *parse(bare).model.elements.find("a");
-    set_compartment_lines(a, "method", { "m()" });
+    a.set_compartment_lines("method", { "m()" });
     EXPECT_EQ(patched(bare, op::UpdateElement { a }).source,
         "model {\n  a = class \"A\"  // c\n    method \"m()\"\n}\n");
 }
@@ -618,8 +618,8 @@ TEST(Members, MemberEditsWithBodiesAndLineEndings)
     auto members = [](const std::string& source, std::vector<std::string> attributes,
                        std::vector<std::string> methods) {
         Element a = *parse(source).model.elements.find("a");
-        set_compartment_lines(a, "attribute", std::move(attributes));
-        set_compartment_lines(a, "method", std::move(methods));
+        a.set_compartment_lines("attribute", std::move(attributes));
+        a.set_compartment_lines("method", std::move(methods));
         return patched(source, op::UpdateElement { a }).source;
     };
     EXPECT_EQ(members("model {\n  a = class \"A\"\n    attribute \"x\"\n    attribute \"z\"\n  b = "
@@ -684,7 +684,7 @@ TEST(Members, MemberEditsWithBodiesAndLineEndings)
 TEST(Members, RemovingAMemberTakesItsLine)
 {
     Element order = *parse(kSource).model.elements.find("order");
-    set_compartment_lines(order, "method", { });
+    order.set_compartment_lines("method", { });
     auto r = patched(kSource, op::UpdateElement { order });
     EXPECT_NE(r.source.find("    attribute \"- total: Money\"\n  line = class"), std::string::npos)
         << r.source;
@@ -758,7 +758,7 @@ TEST(Members, RemovedWithEndsOnALoopReadFromJson)
     b.on = "a"; // no operation allows this; JSON can say it
     model.elements.set("a", a);
     model.elements.set("b", b);
-    EXPECT_EQ(removed_with(model, "a"), (std::vector<ElementId> { "a", "b" }));
+    EXPECT_EQ(model.removed_with("a"), (std::vector<ElementId> { "a", "b" }));
 }
 
 TEST(Members, UndoReportsAParentLoopReadFromJson)

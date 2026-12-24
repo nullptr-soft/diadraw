@@ -545,8 +545,8 @@ TEST(ErLibrary, AFixedViewsConnectorLeavesFromTheRowsSide)
 
 TEST(ErLibrary, CheckRefusesALineOnATableKindOfALibraryOnDisk)
 {
-    // Lowering does not check a library on disk's tables; `diadraw check` (unknown_references)
-    // refuses the line.
+    // Lowering does not check a library on disk's tables; `diadraw check`
+    // (LibraryCheck::unknown_references) refuses the line.
     const char* const bundle
         = R"({"format":"diadraw-library","formatVersion":1,"name":"disk","version":"1.0.0",
     "license":"MIT","kinds":{"tab":{"base":"table","compartments":["notes"]},"col":{"base":"row"}}})";
@@ -568,7 +568,7 @@ model {
         *options);
     ASSERT_TRUE(test::errors(r).empty()) << test::errors(r)[0];
     std::vector<library::UnknownReference> refused;
-    for (auto& u : library::unknown_references(r.model, resolved.set)) {
+    for (auto& u : library::LibraryCheck(r.model, resolved.set).unknown_references()) {
         if (u.error) {
             refused.push_back(std::move(u));
         }

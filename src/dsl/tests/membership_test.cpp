@@ -918,7 +918,7 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     ASSERT_TRUE(errors(again).empty()) << errors(again)[0];
     EXPECT_EQ(again.model.elements.find("p.a")->member_of, ids({ "p.g", "p.source" }));
 
-    // A second one is written by its full id; two top-level ones cannot both be written.
+    // A later top-level one is written from the top level, so any two can be written.
     ParseResult declared
         = parse("model {\n  p = system {\n    on = group \"O\"\n  }\n  source = group \"S\"\n"
                 "  shared = group \"Sh\"\n  a = process \"A\"\n}\n");
@@ -927,16 +927,16 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     Element b = *top.elements.find("a");
     b.member_of = { "p.on", "source" };
     std::string both = print(test::apply_ok(top, op::UpdateElement { b }).model);
-    EXPECT_NE(both.find("a = process \"A\" in source p.on\n"), std::string::npos) << both;
+    EXPECT_NE(both.find("a = process \"A\" in p.on .source\n"), std::string::npos) << both;
     ParseResult reread_both = parse(both);
     ASSERT_TRUE(errors(reread_both).empty()) << both;
-    EXPECT_EQ(reread_both.model.elements.find("a")->member_of, ids({ "source", "p.on" }));
+    EXPECT_EQ(reread_both.model.elements.find("a")->member_of, ids({ "p.on", "source" }));
     b.member_of = { "source", "shared" };
-    auto two = apply_operation(top, op::UpdateElement { b });
-    ASSERT_FALSE(two.ok());
-    EXPECT_EQ(two.error().message,
-        "Only one of \"source\" and \"shared\" can be written in the `in` of \"a\": the other "
-        "would read as a clause");
+    std::string two = print(test::apply_ok(top, op::UpdateElement { b }).model);
+    EXPECT_NE(two.find("a = process \"A\" in source .shared\n"), std::string::npos) << two;
+    ParseResult reread_two = parse(two);
+    ASSERT_TRUE(errors(reread_two).empty()) << two;
+    EXPECT_EQ(reread_two.model.elements.find("a")->member_of, ids({ "source", "shared" }));
 
     // A full id that starts with such a word reads back too: no clause goes on with a `.`.
     ParseResult dotted
@@ -945,17 +945,17 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     ASSERT_TRUE(errors(dotted).empty()) << errors(dotted)[0];
     EXPECT_EQ(dotted.model.elements.find("a")->member_of, ids({ "g", "source.x" }));
 
-    // Renaming a group to such a name after the first group is refused: the text could not keep it.
+    // Renaming a top-level group to such a name writes it from the top level after the first group.
     const char* named_source
         = "model {\n  // keep me\n  g = group \"G\"\n  x = group \"X\"\n  y = group \"Y\"\n"
           "  a = process \"A\" in g x\n  b = process \"B\" in y g\n}\n";
     ParseResult named = parse(named_source);
-    auto refused
-        = apply_operation(named.model, op::ChangeElementId { "x", "source", { }, { }, { } });
-    ASSERT_FALSE(refused.ok());
-    EXPECT_EQ(refused.error().message,
-        "Renaming a group to \"source\" would make it read as a clause in the `in` of \"a\", after "
-        "its first group");
+    auto named_text = test::ok(
+        update_source(named_source, op::ChangeElementId { "x", "source", { }, { }, { } }, &named));
+    EXPECT_TRUE(named_text.minimal) << named_text.source;
+    EXPECT_NE(named_text.source.find("a = process \"A\" in g .source\n"), std::string::npos)
+        << named_text.source;
+    EXPECT_EQ(parse(named_text.source).model.elements.find("a")->member_of, ids({ "g", "source" }));
     // A nested one is written by its full id there instead, by an element or a line in its block.
     const char* nested_source
         = "model {\n  // keep me\n  p = system {\n    g = group \"G\"\n    x = group \"X\"\n"
@@ -988,7 +988,7 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     EXPECT_TRUE(dotted_text.minimal) << dotted_text.source;
     EXPECT_NE(dotted_text.source.find("a = process in g source.y\n"), std::string::npos)
         << dotted_text.source;
-    // A longer path an inner element hides cannot be written after the first group: it goes first.
+    // A longer path an inner element hides is written from the top level after the first group.
     const char* shadow_source
         = "model {\n  g = group \"G\"\n  p = system {\n    source = group \"S\"\n    s = system {\n"
           "      p = system {\n        source = process\n      }\n      a = process in g\n    }\n  "
@@ -996,13 +996,12 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     ParseResult shadow = parse(shadow_source);
     Element shadowed = *shadow.model.elements.find("p.s.a");
     shadowed.member_of = { "g", "p.source" };
-    auto hidden_refused = apply_operation(shadow.model, op::UpdateElement { shadowed });
-    ASSERT_FALSE(hidden_refused.ok());
-    EXPECT_EQ(hidden_refused.error().message,
-        "\"p.source\" cannot be written after the first group of the `in` of \"p.s.a\": "
-        "\"p.s.p.source\" takes "
-        "the longer name of \"p.source\" there, so write it first");
-    // With a top-level group named like a clause, that one goes first: only one can be written.
+    auto hidden_text
+        = test::ok(update_source(shadow_source, op::UpdateElement { shadowed }, &shadow));
+    EXPECT_TRUE(hidden_text.minimal) << hidden_text.source;
+    EXPECT_NE(hidden_text.source.find("a = process in g .p.source\n"), std::string::npos)
+        << hidden_text.source;
+    // So is one beside a top-level group named like a clause.
     Model with_top = parse(
         "model {\n  source = group \"S\"\n  p = system {\n    target = group \"T\"\n    s = system "
         "{\n"
@@ -1010,12 +1009,10 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
                          .model;
     Element top_a = *with_top.elements.find("p.s.a");
     top_a.member_of = { "p.target", "source" };
-    auto top_refused = apply_operation(with_top, op::UpdateElement { top_a });
-    ASSERT_FALSE(top_refused.ok());
-    EXPECT_EQ(top_refused.error().message,
-        "Only one of \"source\" and \"p.target\" can be written in the `in` of \"p.s.a\": "
-        "\"p.s.p.target\" takes "
-        "the longer name of \"p.target\" there, so rename one of them");
+    std::string top_text = print(test::apply_ok(with_top, op::UpdateElement { top_a }).model);
+    EXPECT_NE(top_text.find("a = process in target .source\n"), std::string::npos) << top_text;
+    EXPECT_EQ(
+        parse(top_text).model.elements.find("p.s.a")->member_of, ids({ "p.target", "source" }));
     shadowed.member_of = { "p.source", "g" };
     auto shadow_text
         = test::ok(update_source(shadow_source, op::UpdateElement { shadowed }, &shadow));
@@ -1035,21 +1032,19 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     EXPECT_TRUE(deep_text.minimal) << deep_text.source;
     EXPECT_EQ(parse(print(deep_text.model)).model.elements.find("p.a")->member_of,
         ids({ "p.x", "p.g.source" }));
-    // An edit elsewhere that would make the text read another group is refused when it is written.
+    // A rename that would make the text read another group writes it from the top level.
     const char* taken_source
         = "model {\n  g = group \"G\"\n  p = system {\n    y = group \"Y\"\n    s = system {\n"
           "      p = system {\n        source = process\n      }\n      a = process in g y\n    "
           "}\n  }\n}\n";
     ParseResult taken = parse(taken_source);
     ASSERT_TRUE(errors(taken).empty()) << errors(taken)[0];
-    auto taken_text = update_source(
-        taken_source, op::ChangeElementId { "p.y", "p.source", { }, { }, { } }, &taken);
-    ASSERT_FALSE(taken_text.ok());
-    EXPECT_EQ(taken_text.error().message,
-        "The text could not keep this edit: \"p.source\" in the `in` of \"p.s.a\" would read as "
-        "\"p.s.p.source\" where "
-        "it is written");
-    // So is an added element that takes its name.
+    auto taken_text = test::ok(update_source(
+        taken_source, op::ChangeElementId { "p.y", "p.source", { }, { }, { } }, &taken));
+    EXPECT_TRUE(taken_text.minimal) << taken_text.source;
+    EXPECT_NE(taken_text.source.find("a = process in g .p.source\n"), std::string::npos)
+        << taken_text.source;
+    // So does an added element that takes its name.
     const char* adds_source
         = "model {\n  g = group \"G\"\n  p = system {\n    source = group \"S\"\n    s = system {\n"
           "      p = system {\n        x = process\n      }\n      a = process in g p.source\n    "
@@ -1060,10 +1055,10 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     hider.id = "p.s.p.source";
     hider.kind = "process";
     hider.parent = "p.s.p";
-    auto added = update_source(adds_source, op::AddElement { hider }, &adds);
-    ASSERT_FALSE(added.ok());
-    EXPECT_NE(added.error().message.find("would read as \"p.s.p.source\""), std::string::npos)
-        << added.error().message;
+    hider.name = "Hider";
+    auto added = test::ok(update_source(adds_source, op::AddElement { hider }, &adds));
+    EXPECT_TRUE(added.minimal) << added.source;
+    EXPECT_NE(added.source.find("a = process in g .p.source\n"), std::string::npos) << added.source;
     // A group named `new` is written bare in an `in` list: only a scenario step keeps such a word
     // longer.
     const char* new_source
@@ -1079,7 +1074,7 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     EXPECT_TRUE(
         update_source(new_source, op::ChangeElementId { "y", "yy", { }, { }, { } }, &with_new)
             .ok());
-    // No name reads back to a group when its short and longer names are both taken: no order helps.
+    // A group whose short and longer names are both taken is written from the top level.
     Model none = parse(
         "model {\n  g = group \"G\"\n  p = system {\n    source = group \"S\"\n    s = system {\n"
         "      source = process\n      p = system {\n        source = process\n      }\n      a = "
@@ -1090,15 +1085,11 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     for (const auto& order : { std::vector<ElementId> { "g", "p.source" },
              std::vector<ElementId> { "p.source", "g" } }) {
         none_a.member_of = order;
-        auto none_refused = apply_operation(none, op::UpdateElement { none_a });
-        ASSERT_FALSE(none_refused.ok());
-        EXPECT_EQ(none_refused.error().message,
-            "\"p.source\" cannot be written in the `in` of \"p.s.a\": no name reads back to it "
-            "there, so rename it or "
-            "what takes its name");
+        std::string none_text = print(test::apply_ok(none, op::UpdateElement { none_a }).model);
+        EXPECT_NE(none_text.find(".p.source"), std::string::npos) << none_text;
+        EXPECT_EQ(parse(none_text).model.elements.find("p.s.a")->member_of, order) << none_text;
     }
-    // An added element that would make an `on` read another element is refused when the text is
-    // written.
+    // An added element that would make an `on` read another element writes it from the top level.
     const char* on_source
         = "model {\n  p = system {\n    x = system\n    s = system {\n      p = system {\n"
           "        x = process\n      }\n      n = note \"hi\" on x\n    }\n  }\n}\n";
@@ -1109,12 +1100,10 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     taker.id = "p.s.x";
     taker.kind = "process";
     taker.parent = "p.s";
-    auto on_refused = update_source(on_source, op::AddElement { taker }, &on_hidden);
-    ASSERT_FALSE(on_refused.ok());
-    EXPECT_EQ(on_refused.error().message,
-        "The text could not keep this edit: \"p.x\" in the `on` of \"p.s.n\" would read as "
-        "\"p.s.p.x\" where it is "
-        "written, so rename it or what takes its name");
+    auto on_kept = test::ok(update_source(on_source, op::AddElement { taker }, &on_hidden));
+    EXPECT_TRUE(on_kept.minimal) << on_kept.source;
+    EXPECT_NE(on_kept.source.find("n = note \"hi\" on .p.x\n"), std::string::npos)
+        << on_kept.source;
 
     // So does `on`: only a message end reads such a word.
     const char* on_new
@@ -1136,19 +1125,20 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     Model line = parse("model {\n  g = group \"G\"\n  x = group \"X\"\n  m = process\n  n = "
                        "process\n  l = m -> n in g x\n}\n")
                      .model;
-    EXPECT_FALSE(apply_operation(line, op::ChangeElementId { "x", "shared", { }, { }, { } }).ok());
+    std::string line_text
+        = print(test::apply_ok(line, op::ChangeElementId { "x", "shared", { }, { }, { } }).model);
+    EXPECT_NE(line_text.find("l = m -> n in g .shared\n"), std::string::npos) << line_text;
 
-    // The model keeps a group named like a clause first, where the text writes it, so renames and
-    // their undo agree with the text.
+    // The model keeps the groups in the order given, which the text writes as it is: a later group
+    // named like a clause from the top level. Renames and their undo agree with the text.
     Model stored
         = test::apply_ok(named.model, op::ChangeElementId { "y", "source", { }, { }, { } }).model;
     EXPECT_EQ(stored.elements.find("b")->member_of, ids({ "source", "g" }));
     Element c = *stored.elements.find("a");
     c.member_of = { "g", "source" };
     EXPECT_EQ(test::apply_ok(stored, op::UpdateElement { c }).model.elements.find("a")->member_of,
-        ids({ "source", "g" }));
-    EXPECT_FALSE(
-        apply_operation(stored, op::ChangeElementId { "g", "shared", { }, { }, { } }).ok());
+        ids({ "g", "source" }));
+    EXPECT_TRUE(apply_operation(stored, op::ChangeElementId { "g", "shared", { }, { }, { } }).ok());
     auto [renamed_back, back]
         = test::apply_ok(stored, op::ChangeElementId { "source", "z", { }, { }, { } });
     EXPECT_TRUE(apply_operation(renamed_back, back).ok());
@@ -1322,25 +1312,24 @@ TEST(Membership, EveryWordThatEndsTheListReadsBackAsAGroup)
     }
 }
 
-TEST(Membership, AGroupNamedLikeAClauseWrittenSecondSaysToWriteItFirst)
+TEST(Membership, AGroupNamedLikeAClauseWrittenSecondSaysToWriteItFromTheTopLevel)
 {
     EXPECT_EQ(first_error("model {\n  g = group \"G\"\n  source = group \"S\"\n  a = process \"A\" "
                           "in g source\n}\n"),
-        "`source` after the first group of `in` starts a clause: write the group `source` first "
-        "(`in source …`)");
+        "`source` after the first group of `in` starts a clause: write the group from the top "
+        "level, `.source`");
     EXPECT_EQ(first_error("model {\n  g = group \"G\"\n  p = system {\n    shared = group \"S\"\n  "
                           "}\n  x = process\n"
                           "  y = process\n  l = x -> y in g shared\n}\n"),
-        "`shared` after the first group of `in` starts a clause: write the group `shared` first "
-        "(`in shared …`) or "
-        "by a longer path with a `.`");
+        "`shared` after the first group of `in` starts a clause: write the group by a longer path "
+        "with a `.`, or from the top level by its whole id, as `.p.shared`");
     // On a line, `source` alone after the groups, with a group of that name.
     EXPECT_EQ(
         first_error(
             "model {\n  g = group \"G\"\n  source = group \"S\"\n  x = process\n  y = process\n"
             "  l = x -> y in g source\n}\n"),
-        "`source` after the first group of `in` starts a clause: write the group `source` first "
-        "(`in source …`)");
+        "`source` after the first group of `in` starts a clause: write the group from the top "
+        "level, `.source`");
     // With no group of that name, the mistake is more likely the clause's own.
     EXPECT_EQ(first_error("model {\n  g = group \"G\"\n  a = process \"A\" in g composite\n}\n"),
         "\"composite\" says what a line says about its end; an element has none");

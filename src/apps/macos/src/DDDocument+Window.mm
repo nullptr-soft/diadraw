@@ -320,7 +320,7 @@ using dd::mac::shown_grid_step;
     dd::mac::set_automation_id(_textView, ids::kTextPane);
     dd::mac::set_automation_id(_status, ids::kStatus);
     dd::mac::set_group_automation_id(_inspector, ids::kInspector, @"Properties");
-    dd::mac::set_group_automation_id(_stylePanel, ids::kStyles, @"Theme and styles");
+    dd::mac::set_group_automation_id(_stylePanel, ids::kStyles, @"Document");
     dd::mac::set_group_automation_id(_steps, ids::kSteps, @"Steps");
     _status.lineBreakMode = NSLineBreakByTruncatingTail;
     [root addSubview:_status];

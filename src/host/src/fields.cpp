@@ -61,12 +61,12 @@ namespace detail {
         for (const auto& fact : facts) {
             for (const auto& value : fact.values) {
                 std::string clause
-                    = dsl::print_fact(Fact { fact.name, { value }, fact.value_kind });
+                    = dsl::Printer().fact(Fact { fact.name, { value }, fact.value_kind });
                 if (!out.empty()) {
                     out += '\n';
                 }
                 out += std::string_view(clause).substr(
-                    1); // print_fact starts each clause with a blank
+                    1); // Printer::fact starts each clause with a blank
             }
         }
         return out;
@@ -243,11 +243,11 @@ std::string arrow_of(const Relationship& relationship)
     return relationship.bidirectional ? "<->" : "->";
 }
 
-std::string written_arrow(const RelationshipFields& fields)
+std::string RelationshipFields::written_arrow() const
 {
     Relationship r;
-    r.bidirectional = trimmed(fields.arrow) == "<->";
-    r.kind = optional_text(fields.kind);
+    r.bidirectional = trimmed(arrow) == "<->";
+    r.kind = optional_text(kind);
     return dsl::print_arrow(r);
 }
 
@@ -377,7 +377,7 @@ std::vector<Compartment> compartments_from_text(std::string_view text)
         auto end = std::find_if(
             written.begin(), written.end(), [](char c) { return c == ' ' || c == '\t'; });
         std::string word(written.begin(), end);
-        add_compartment_line(lines, word, trimmed(std::string(end, written.end())));
+        lines.add_compartment_line(word, trimmed(std::string(end, written.end())));
     }
     return std::move(lines.compartments);
 }

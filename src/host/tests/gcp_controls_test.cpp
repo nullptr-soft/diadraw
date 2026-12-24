@@ -48,7 +48,7 @@ TEST(GcpControls, SearchFindsAProductByItsNameOrCategory)
     auto found = [&](std::string_view query) {
         std::vector<std::string> out;
         for (const auto* c : gcp.entries) {
-            if (add_choice_matches(*c, query)) {
+            if (c->matches(query)) {
                 out.push_back(c->value);
             }
         }

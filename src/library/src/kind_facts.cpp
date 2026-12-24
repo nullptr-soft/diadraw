@@ -591,39 +591,38 @@ std::optional<dsl::ParseOptions> parse_options(std::shared_ptr<const LibrarySet>
     return options;
 }
 
-std::vector<FactProblem> fact_problems(const Model& model, const LibrarySet& set)
+std::vector<FactProblem> LibraryCheck::fact_problems() const
 {
-    return fact_problems(model, set.lookup(), set.kind_bases(), [&](std::string_view alias) {
-        for (const auto& l : set.libraries()) {
-            if (l.use.alias == alias) {
-                return builtin_bundle(l.use.name) != nullptr;
+    return library::fact_problems(
+        model_, set_.lookup(), set_.kind_bases(), [&](std::string_view alias) {
+            for (const auto& l : set_.libraries()) {
+                if (l.use.alias == alias) {
+                    return builtin_bundle(l.use.name) != nullptr;
+                }
             }
-        }
-        return false;
-    });
+            return false;
+        });
 }
 
 // The edited item keeps its id, and the kinds and the elements its facts may name are the
 // model's: checking it alone against the model as it is gives the answer, without a copy.
-std::vector<FactProblem> edited_fact_problems(
-    const Model& model, const Element& edited, const LibrarySet& set)
+std::vector<FactProblem> LibraryCheck::edited_fact_problems(const Element& edited) const
 {
     std::vector<FactProblem> out;
-    const auto lookup = set.lookup();
-    const auto bases = set.kind_bases();
+    const auto lookup = set_.lookup();
+    const auto bases = set_.kind_bases();
     const std::function<bool(std::string_view)> none;
-    FactChecker(model, lookup, bases, none, out).reporting_looks().element(edited);
+    FactChecker(model_, lookup, bases, none, out).reporting_looks().element(edited);
     return out;
 }
 
-std::vector<FactProblem> edited_fact_problems(
-    const Model& model, const Relationship& edited, const LibrarySet& set)
+std::vector<FactProblem> LibraryCheck::edited_fact_problems(const Relationship& edited) const
 {
     std::vector<FactProblem> out;
-    const auto lookup = set.lookup();
-    const auto bases = set.kind_bases();
+    const auto lookup = set_.lookup();
+    const auto bases = set_.kind_bases();
     const std::function<bool(std::string_view)> none;
-    FactChecker(model, lookup, bases, none, out).reporting_looks().relationship(edited);
+    FactChecker(model_, lookup, bases, none, out).reporting_looks().relationship(edited);
     return out;
 }
 
@@ -654,26 +653,25 @@ std::string facts_hint(std::span<const FactSpec> specs)
     return out;
 }
 
-std::vector<ElementFactChoices> element_fact_choices(
-    const Model& model, const Element& element, const LibrarySet& set)
+std::vector<ElementFactChoices> LibraryCheck::element_fact_choices(const Element& element) const
 {
     std::vector<ElementFactChoices> out;
-    const KindBaseResolver bases = set.kind_bases();
+    const KindBaseResolver bases = set_.kind_bases();
     auto label = [](const Element& e) {
         const bool named = !e.name.empty() && e.name != last_name(e.id);
         return named ? e.name + " (" + e.id + ")" : e.id;
     };
     for (const auto& spec :
-        element_fact_specs(model.kinds, element.written_kind(), set.lookup(), bases)) {
+        element_fact_specs(model_.kinds, element.written_kind(), set_.lookup(), bases)) {
         if (spec.type != FactType::Element) {
             continue;
         }
         ElementFactChoices& choices = out.emplace_back();
         choices.fact = spec.name;
         choices.description = spec.description;
-        const bool deployed_only = c4_offers_deployed_only(model, element, spec.name);
-        for (const auto& e : model.elements) {
-            if (e.id != element.id && (!deployed_only || c4_deployable(model, bases, e))) {
+        const bool deployed_only = c4_offers_deployed_only(model_, element, spec.name);
+        for (const auto& e : model_.elements) {
+            if (e.id != element.id && (!deployed_only || c4_deployable(model_, bases, e))) {
                 choices.elements.push_back({ e.id, label(e) });
             }
         }
@@ -687,20 +685,19 @@ std::vector<ElementFactChoices> element_fact_choices(
             != choices.elements.end()) {
             continue;
         }
-        const Element* named = model.elements.find(value);
+        const Element* named = model_.elements.find(value);
         choices.elements.push_back({ value, named ? label(*named) : value, false });
     }
     return out;
 }
 
-void mark_element_facts(
-    const Model& model, const Element& existing, Element& updated, const LibrarySet& set)
+void LibraryCheck::mark_element_facts(const Element& existing, Element& updated) const
 {
     if (updated.facts == existing.facts) {
         return;
     }
-    const auto specs
-        = element_fact_specs(model.kinds, updated.written_kind(), set.lookup(), set.kind_bases());
+    const auto specs = element_fact_specs(
+        model_.kinds, updated.written_kind(), set_.lookup(), set_.kind_bases());
     for (auto& fact : updated.facts) {
         const FactSpec* spec = find_fact_spec(specs, fact.name);
         if (!spec || (spec->type != FactType::Element && spec->type != FactType::Elements)) {
@@ -710,7 +707,7 @@ void mark_element_facts(
             continue;
         }
         if (std::ranges::all_of(
-                fact.values, [&](const std::string& v) { return model.elements.contains(v); })) {
+                fact.values, [&](const std::string& v) { return model_.elements.contains(v); })) {
             fact.value_kind = FactValueKind::Element;
         }
     }

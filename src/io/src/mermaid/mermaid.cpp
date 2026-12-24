@@ -315,7 +315,7 @@ namespace mermaid {
         return std::nullopt;
     }
 
-    bool styling(ModelBuilder& b, const SourceLine& line, std::string_view type)
+    bool Reader::styling(const SourceLine& line, std::string_view type)
     {
         static constexpr std::array<std::string_view, 9> kWords { "classDef", "class", "cssClass",
             "style", "linkStyle", "click", "callback", "link", "links" };
@@ -390,33 +390,34 @@ ImportResult import_mermaid(std::string_view source)
         doc.lines.push_back(std::move(body[k]));
         doc.indents.push_back(indents[k]);
     }
+    Reader reader { .doc = doc, .b = b };
     switch (type->type) {
     case Type::Flowchart:
-        read_flowchart(doc, b);
+        reader.read_flowchart();
         break;
     case Type::Sequence:
-        read_sequence(doc, b);
+        reader.read_sequence();
         break;
     case Type::Class:
-        read_class(doc, b);
+        reader.read_class();
         break;
     case Type::State:
-        read_state(doc, b);
+        reader.read_state();
         break;
     case Type::Er:
-        read_er(doc, b);
+        reader.read_er();
         break;
     case Type::C4:
-        read_c4(doc, b);
+        reader.read_c4();
         break;
     case Type::Mindmap:
-        read_mindmap(doc, b);
+        reader.read_mindmap();
         break;
     case Type::Requirement:
-        read_requirement(doc, b);
+        reader.read_requirement();
         break;
     case Type::Architecture:
-        read_architecture(doc, b);
+        reader.read_architecture();
         break;
     case Type::Unsupported:
         break;

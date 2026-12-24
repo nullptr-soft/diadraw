@@ -162,6 +162,10 @@ struct RelationshipFields {
     std::string facts_hint;
     /// The full ids of the groups this line is in, comma-separated, as for elements.
     std::string in;
+
+    /// The arrow as the text writes it, the kind in it: `->`, `->>`, `-[uml:inherits]->`, `<->`, …,
+    /// for an inspector's title.
+    [[nodiscard]] std::string written_arrow() const;
 };
 
 /// The relationship with `fields` applied to it (its id and ends stay; `name` is applied by
@@ -170,9 +174,6 @@ Relationship apply_fields(Relationship relationship, const RelationshipFields& f
 RelationshipFields fields_of(const Relationship& relationship);
 /// Which way a relationship points: `->`, or `<->` both ways. Its kind is apart (`kind`).
 std::string arrow_of(const Relationship& relationship);
-/// The arrow as the text writes it, the kind in it: `->`, `->>`, `-[uml:inherits]->`, `<->`, …,
-/// for an inspector's title.
-std::string written_arrow(const RelationshipFields& fields);
 
 class Document {
 public:
@@ -210,11 +211,11 @@ public:
     Result<std::optional<Change>> move(
         const std::vector<std::string>& elements, const Point& offset);
     /// A note, text, box or legend of the view dragged so its top-left corner is at `at` (diagram
-    /// units): `at X, Y` in place of its anchor (editor::move_decoration_operation).
+    /// units): `at X, Y` in place of its anchor (editor::ViewEdit::move_decoration).
     Result<std::optional<Change>> move_decoration(std::size_t index, const Point& at);
     /// A node resized on the canvas: `pin … size` in a fixed view, `size …` in the others.
     Result<std::optional<Change>> resize(const std::string& element, const Box& box);
-    /// Sizes elements to fit their content in the current view (see editor::fit_operation).
+    /// Sizes elements to fit their content in the current view (see editor::ViewEdit::fit).
     Result<std::optional<Change>> fit(const std::vector<std::string>& elements);
     /// A node turned on the canvas (`rotate … degrees`; 0 removes it).
     Result<std::optional<Change>> rotate(const std::string& element, double degrees);
@@ -223,7 +224,7 @@ public:
         const std::string& relationship, const std::vector<Point>& points);
     Result<std::optional<Change>> connect(const std::string& source, const std::string& target);
     /// Draws a line as a pair of connectors labelled `label` in the current view, or with nullopt
-    /// as a line again (see editor::connector_operation). The label is trimmed. Drawing as a line
+    /// as a line again (see editor::ViewEdit::connector). The label is trimmed. Drawing as a line
     /// a line without connectors in the view is an error, so the menu item says so.
     Result<std::optional<Change>> set_connector(
         const std::string& relationship, std::optional<std::string> label);
@@ -465,19 +466,20 @@ struct AddChoice {
     /// The section of the group (`Operations`, `Data and media`), as the library groups its kinds.
     std::string section;
     bool operator==(const AddChoice&) const = default;
+
+    /// The heading the Add panel shows an entry under: `Basic` for the built-in kinds, else its
+    /// group and section (`Flowchart · Operations`). Entries that follow each other share their
+    /// heading.
+    [[nodiscard]] std::string heading() const;
+    /// Whether the Add panel's search finds this: its label, value or heading holds `query` without
+    /// its outer spaces, letter case aside (ASCII). Every entry matches an empty query.
+    [[nodiscard]] bool matches(std::string_view query) const;
 };
 /// What the toolbar's Add offers: the built-in kinds, then the flowchart and uml libraries' kinds,
 /// each library's by category (in the order its manifest first names them).
 [[nodiscard]] const std::vector<AddChoice>& add_choices();
 /// Whether `value` is one of add_choices()' entries (`process`, `flowchart:loop`).
 [[nodiscard]] bool is_add_choice(std::string_view value);
-/// The heading the Add panel shows an entry under: `Basic` for the built-in kinds, else its group
-/// and section (`Flowchart · Operations`). Entries that follow each other share their heading.
-[[nodiscard]] std::string add_choice_heading(const AddChoice& choice);
-/// Whether the Add panel's search finds `choice`: its label, value or heading (add_choice_heading)
-/// holds `query` without its outer spaces, letter case aside (ASCII). Every entry matches an empty
-/// query.
-[[nodiscard]] bool add_choice_matches(const AddChoice& choice, std::string_view query);
 /// An Add entry's picture in the Add panel: an element of its kind, unnamed, as the canvas draws it
 /// in the default theme, scaled to fit a `size` × `size` page and centred on it. Each picture is
 /// drawn once per size and kept, so a panel can ask again whenever it paints (pass a fixed size,

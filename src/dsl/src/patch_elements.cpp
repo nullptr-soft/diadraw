@@ -27,7 +27,7 @@ namespace {
     /// The declaration of a new element.
     std::string element_text(const Element& element, const Model& model)
     {
-        return print_element_head(element, { }, &model);
+        return Printer(model).element_head(element);
     }
 
 } // namespace
@@ -41,13 +41,31 @@ Plan plan_add_element(std::string_view src, const ParseResult& parsed, const Ele
     if (!element.parent && element.id.find('.') != std::string::npos) {
         return std::nullopt;
     }
+    // A reference the new element's name would hide is written again so it still reaches what it
+    // names (`.db` inside a `shop` that gets a `db`).
+    std::vector<TextEdit> edits;
+    if (const std::string local = local_name(element); writes_word(src, map, local)) {
+        auto after = apply_operation(parsed.model, op::AddElement { element });
+        if (!after) {
+            return std::nullopt;
+        }
+        auto hidden = hidden_references(src, parsed, after->model, local);
+        if (!hidden) {
+            return std::nullopt;
+        }
+        edits = std::move(*hidden);
+    }
+    auto with = [&](TextEdit insertion) -> Plan {
+        edits.push_back(std::move(insertion));
+        return merge_edits(std::move(edits));
+    };
     std::string text = element_text(element, parsed.model);
     if (element.group) {
         auto g = map.groups.find(*element.group);
         if (g == map.groups.end()) {
             return std::nullopt;
         }
-        return std::vector<TextEdit> { insert_into_body(src, g->second.body, text) };
+        return with(insert_into_body(src, g->second.body, text));
     }
     if (element.parent) {
         auto p = map.elements.find(*element.parent);
@@ -56,7 +74,7 @@ Plan plan_add_element(std::string_view src, const ParseResult& parsed, const Ele
         }
         const auto& parent = p->second;
         if (parent.body) {
-            return std::vector<TextEdit> { insert_into_body(src, *parent.body, text) };
+            return with(insert_into_body(src, *parent.body, text));
         }
         std::string indent = indent_of(src, parent.decl.from);
         auto lines = split_lines(text);
@@ -65,10 +83,10 @@ Plan plan_add_element(std::string_view src, const ParseResult& parsed, const Ele
                 l = indent + std::string(kBodyIndent) + l;
             }
         }
-        return std::vector<TextEdit> { { parent.decl.to, parent.decl.to,
-            " {\n" + join(lines, "\n") + "\n" + indent + "}" } };
+        return with(
+            { parent.decl.to, parent.decl.to, " {\n" + join(lines, "\n") + "\n" + indent + "}" });
     }
-    return std::vector<TextEdit> { insert_top_level(src, parsed, text) };
+    return with(insert_top_level(src, parsed, text));
 }
 
 namespace {
@@ -110,8 +128,8 @@ std::vector<Span> rules_naming(const ParseResult& parsed, const std::vector<std:
     const auto& rules = parsed.model.styles;
     for (std::size_t i = 0; i < rules.size() && i < parsed.source_map.styles.size(); ++i) {
         const auto& kind = rules[i].kind;
-        if (names_by_id(rules[i]) && std::find(ids.begin(), ids.end(), *kind) != ids.end()
-            && !kind_in_use(parsed.model, *kind)) {
+        if (rules[i].names_by_id() && std::find(ids.begin(), ids.end(), *kind) != ids.end()
+            && !parsed.model.kind_in_use(*kind)) {
             out.push_back(parsed.source_map.styles[i].decl);
         }
     }
@@ -123,7 +141,7 @@ namespace {
     /// Whether a line ends on one of the lines `ids`, or an element is attached to one.
     bool touches_lines_on(const Model& model, const std::set<std::string, std::less<>>& ids)
     {
-        return named_by(model, [&](std::string_view id) { return ids.contains(id); }).has_value();
+        return model.named_by([&](std::string_view id) { return ids.contains(id); }).has_value();
     }
 
 } // namespace
@@ -208,7 +226,7 @@ std::optional<std::vector<Operation>> cascade_steps(const Model& model, const Op
         return std::nullopt;
     }
     // Most models have no line on a line and nothing on one: one pass, no allocation.
-    if (!named_by(model, [](std::string_view) { return true; })) {
+    if (!model.named_by([](std::string_view) { return true; })) {
         return std::nullopt;
     }
     std::set<std::string, std::less<>> lines; // the lines the removal takes
@@ -216,7 +234,7 @@ std::optional<std::vector<Operation>> cascade_steps(const Model& model, const Op
     if (const auto* o = std::get_if<op::RemoveRelationship>(&op)) {
         lines.insert(o->id);
     } else if (const auto* e = std::get_if<op::RemoveElement>(&op)) {
-        for (auto& id : removed_with(model, e->id)) {
+        for (auto& id : model.removed_with(e->id)) {
             removed.insert(std::move(id));
         }
         for (const auto& r : model.relationships) {
@@ -230,7 +248,7 @@ std::optional<std::vector<Operation>> cascade_steps(const Model& model, const Op
     if (lines.empty() || !touches_lines_on(model, lines)) {
         return std::nullopt;
     }
-    std::vector<RelationshipId> on = lines_on(model, lines);
+    std::vector<RelationshipId> on = model.lines_on(lines);
     lines.insert(on.begin(), on.end());
     std::vector<Operation> steps;
     for (const auto& e : model.elements) {
@@ -242,7 +260,7 @@ std::optional<std::vector<Operation>> cascade_steps(const Model& model, const Op
     }
     // The lines on lines, each before the lines it ends on.
     const std::set<std::string, std::less<>> on_set(on.begin(), on.end());
-    const auto order = ends_first(model, [&](std::string_view id) { return on_set.contains(id); });
+    const auto order = model.ends_first([&](std::string_view id) { return on_set.contains(id); });
     for (auto it = order.rbegin(); it != order.rend(); ++it) {
         steps.emplace_back(op::RemoveRelationship { (*it)->id });
     }
@@ -254,7 +272,7 @@ Plan plan_remove_element(std::string_view src, const ParseResult& parsed, const 
 {
     const auto& model = parsed.model;
     const auto& map = parsed.source_map;
-    auto ids = removed_with(model, id);
+    auto ids = model.removed_with(id);
     const std::set<std::string_view, std::less<>> removed(ids.begin(), ids.end());
     auto has = [&](std::string_view x) { return removed.contains(x); };
     std::vector<Span> spans;
@@ -477,6 +495,52 @@ Plan plan_update_element(std::string_view src, const ParseResult& parsed, const 
         edits.push_back({ members_end, members_end, appended_members });
     }
     settle_edits(src, parsed.tree.comments, indent_of(src, es.kind.from), edits);
+    return merge_edits(std::move(edits));
+}
+
+Plan plan_describe_model(
+    std::string_view src, const ParseResult& parsed, const op::DescribeModel& o)
+{
+    const auto& map = parsed.source_map;
+    if (!map.model_head || map.model_heads > 1) {
+        return std::nullopt;
+    }
+    const ModelSource& ms = *map.model_head;
+    const Model& before = parsed.model;
+    std::vector<TextEdit> edits;
+    // The title goes right after `model`, before any description.
+    std::string title;
+    if (o.title != before.title) {
+        if (ms.label && o.title) {
+            edits.push_back({ ms.label->from, ms.label->to, quote(*o.title) });
+        } else if (ms.label) {
+            edits.push_back(clause_deletion(src, *ms.label));
+        } else {
+            title = " " + quote(*o.title);
+        }
+    }
+    ClauseValues was;
+    was.description = before.description;
+    ClauseValues now;
+    now.description = o.description;
+    std::string appended;
+    const std::string indent = indent_of(src, ms.keyword.from);
+    clause_edits(src, ms.clauses, was, now, edits, appended, indent);
+    std::uint32_t head_end = ms.label ? ms.label->to : ms.keyword.to;
+    for (const auto& c : ms.clauses) {
+        if (!removed_by(src, edits, c.span)) {
+            head_end = std::max(head_end, c.span.to);
+        }
+    }
+    if (!title.empty() && head_end == ms.keyword.to) {
+        appended = title + appended;
+    } else if (!title.empty()) {
+        edits.push_back({ ms.keyword.to, ms.keyword.to, title });
+    }
+    if (!appended.empty()) {
+        edits.push_back({ head_end, head_end, appended });
+    }
+    settle_edits(src, parsed.tree.comments, indent, edits);
     return merge_edits(std::move(edits));
 }
 

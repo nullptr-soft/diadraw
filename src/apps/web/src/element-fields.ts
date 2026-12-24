@@ -44,7 +44,7 @@ const quote = (text: string): string =>
 const bare = (value: string): boolean =>
   /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(value);
 
-/** One `name value` clause per line, as the core prints them (`print_fact`). */
+/** One `name value` clause per line, as the core prints them (`Printer::fact`). */
 export function factsText(facts: readonly Fact[] | undefined): string {
   return (facts ?? [])
     .flatMap((f) =>

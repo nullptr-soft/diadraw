@@ -85,7 +85,7 @@ ImportResult read(std::string_view xml, bool keep_geometry)
     };
 
     const auto doc = parse_xml(xml);
-    const XmlNode* definitions = root_named(*doc, "definitions");
+    const XmlNode* definitions = doc->local_child("definitions");
     if (!definitions) {
         b.drop("Not a CMMN file: no <definitions>", std::nullopt, "definitions");
         return finish();
@@ -112,7 +112,8 @@ ImportResult read(std::string_view xml, bool keep_geometry)
         init.name = std::move(name);
         init.parent = parent;
         init.facts = std::move(facts);
-        if (const std::string d = std::string(js_trim(text_of(kid(source, "documentation"))));
+        if (const std::string d
+            = std::string(js_trim(text_of(source.local_child("documentation"))));
             !d.empty()) {
             init.description = d;
         }
@@ -135,21 +136,21 @@ ImportResult read(std::string_view xml, bool keep_geometry)
 
     /// The decorators of a plan item: its own item control, else its definition's default control.
     const auto rules_of = [&](const XmlNode& item, const XmlNode& definition) {
-        const XmlNode* control = kid(item, "itemControl");
+        const XmlNode* control = item.local_child("itemControl");
         if (!control) {
-            control = kid(definition, "defaultControl");
+            control = definition.local_child("defaultControl");
         }
         Facts facts;
         if (!control) {
             return facts;
         }
-        if (kid(*control, "requiredRule")) {
+        if (control->local_child("requiredRule")) {
             facts.push_back(word("required", "true"));
         }
-        if (kid(*control, "repetitionRule")) {
+        if (control->local_child("repetitionRule")) {
             facts.push_back(word("repetition", "true"));
         }
-        if (kid(*control, "manualActivationRule")) {
+        if (control->local_child("manualActivationRule")) {
             facts.push_back(word("manual", "true"));
         }
         return facts;
@@ -175,7 +176,7 @@ ImportResult read(std::string_view xml, bool keep_geometry)
     const auto add_criteria = [&](const XmlNode& item, const std::string& on,
                                   const std::optional<std::string>& parent) {
         for (const auto& c : item.children) {
-            if (const std::string_view t = local(c->name);
+            if (const std::string_view t = local_name(c->name);
                 t == "entryCriterion" || t == "exitCriterion") {
                 criteria.push_back({ c.get(), on, parent });
             }
@@ -188,12 +189,13 @@ ImportResult read(std::string_view xml, bool keep_geometry)
         = [&](auto& self, const XmlNode& stage, const std::string& parent) -> void {
         const auto add_item = [&](const XmlNode& item, bool discretionary,
                                   const std::string& owner) {
-            const std::string id = attr_or(item, "id");
-            const XmlNode* definition = lookup(attr_or(item, "definitionRef"));
-            const std::string_view type = definition ? local(definition->name) : std::string_view();
+            const std::string id = item.attr_or("id");
+            const XmlNode* definition = lookup(item.attr_or("definitionRef"));
+            const std::string_view type
+                = definition ? local_name(definition->name) : std::string_view();
             const auto kind = kind_for(type);
             if (id.empty() || !definition || !kind) {
-                b.drop("<" + std::string(local(item.name)) + " id=\"" + id + "\"> "
+                b.drop("<" + std::string(local_name(item.name)) + " id=\"" + id + "\"> "
                         + (definition ? "is a <" + std::string(type) + ">, which is not imported"
                                       : "names no definition the file has"),
                     std::nullopt, "plan item " + std::string(definition ? type : "definitionRef"));
@@ -211,80 +213,80 @@ ImportResult read(std::string_view xml, bool keep_geometry)
                     }
                 }
             }
-            if (type == "humanTask" && attr_or(*definition, "isBlocking") == "false") {
+            if (type == "humanTask" && definition->attr_or("isBlocking") == "false") {
                 facts.push_back(word("blocking", "false"));
             }
-            if (type == "stage" && attr_or(*definition, "autoComplete") == "true") {
+            if (type == "stage" && definition->attr_or("autoComplete") == "true") {
                 facts.push_back(word("autocomplete", "true"));
             }
-            std::string name = label_of(attr_or(item, "name"));
+            std::string name = label_of(item.attr_or("name"));
             if (name.empty()) {
-                name = label_of(attr_or(*definition, "name"));
+                name = label_of(definition->attr_or("name"));
             }
             add(id, *kind, std::move(name), owner, std::move(facts), *definition, type);
             add_criteria(item, id, owner);
             if (type == "humanTask") {
-                items_of_definition[attr_or(*definition, "id")].push_back(id);
+                items_of_definition[definition->attr_or("id")].push_back(id);
             }
             if (type == "stage" || type == "planFragment") {
                 if (walked.insert(definition).second) {
                     self(self, *definition, id);
                 } else {
                     b.drop("Plan item " + id + " uses " + std::string(type) + " "
-                            + attr_or(*definition, "id")
+                            + definition->attr_or("id")
                             + ", whose items are drawn in the first plan item that uses it",
                         std::nullopt, "plan item definition reused");
                 }
             }
         };
-        for (const XmlNode* item : kids(stage, "planItem")) {
+        for (const XmlNode* item : stage.local_children("planItem")) {
             add_item(*item, false, parent);
         }
         // A planning table, and the tables in it, offer their discretionary items to the case
         // worker.
         const auto add_table = [&](auto& table_self, const XmlNode& table, const std::string& owner,
                                    const std::string& planner) -> void {
-            for (const XmlNode* item : kids(table, "discretionaryItem")) {
+            for (const XmlNode* item : table.local_children("discretionaryItem")) {
                 add_item(*item, true, owner);
                 if (!planner.empty()) {
-                    planned_by_definition[planner].push_back(attr_or(*item, "id"));
+                    planned_by_definition[planner].push_back(item->attr_or("id"));
                 }
             }
-            for (const XmlNode* inner : kids(table, "planningTable")) {
+            for (const XmlNode* inner : table.local_children("planningTable")) {
                 table_self(table_self, *inner, owner, planner);
             }
         };
-        if (const XmlNode* table = kid(stage, "planningTable")) {
+        if (const XmlNode* table = stage.local_child("planningTable")) {
             add_table(add_table, *table, parent, "");
         }
         // A human task's own planning table: its items sit in the stage that holds the task.
         for (const auto& c : stage.children) {
-            if (local(c->name) == "humanTask") {
-                if (const XmlNode* table = kid(*c, "planningTable")) {
-                    add_table(add_table, *table, parent, attr_or(*c, "id"));
+            if (local_name(c->name) == "humanTask") {
+                if (const XmlNode* table = c->local_child("planningTable")) {
+                    add_table(add_table, *table, parent, c->attr_or("id"));
                 }
             }
         }
     };
 
-    const Nodes cases = kids(*definitions, "case");
+    const Nodes cases = definitions->local_children("case");
     for (const XmlNode* c : cases) {
-        const XmlNode* plan = kid(*c, "casePlanModel");
+        const XmlNode* plan = c->local_child("casePlanModel");
         if (!plan) {
-            b.drop("Case " + attr_or(*c, "id") + " has no case plan model", std::nullopt, "case");
+            b.drop("Case " + c->attr_or("id") + " has no case plan model", std::nullopt, "case");
             continue;
         }
-        const std::string id = attr_or(*plan, "id");
+        const std::string id = plan->attr_or("id");
         if (id.empty()) {
             b.drop("<casePlanModel> without an id", std::nullopt, "casePlanModel");
             continue;
         }
-        std::string name = label_of(attr_or(*plan, "name"));
+        std::string name = label_of(plan->attr_or("name"));
         if (name.empty()) {
-            name = label_of(attr_or(*c, "name"));
+            name = label_of(c->attr_or("name"));
         }
         Facts facts;
-        if (attr_or(*plan, "autoComplete") == "true") {
+        if (plan->attr_or("autoComplete") == "true") {
             facts.push_back(word("autocomplete", "true"));
         }
         add(id, "caseplan", std::move(name), std::nullopt, std::move(facts), *plan,
@@ -294,16 +296,16 @@ ImportResult read(std::string_view xml, bool keep_geometry)
         add_stage(add_stage, *plan, id);
         // The case file's items, which the plan's sentries can listen to; at the top, as they are
         // the case's, not its plan's.
-        if (const XmlNode* file = kid(*c, "caseFileModel")) {
+        if (const XmlNode* file = c->local_child("caseFileModel")) {
             const auto add_items = [&](auto& self, const XmlNode& holder) -> void {
-                for (const XmlNode* item : kids(holder, "caseFileItem")) {
-                    const std::string item_id = attr_or(*item, "id");
+                for (const XmlNode* item : holder.local_children("caseFileItem")) {
+                    const std::string item_id = item->attr_or("id");
                     if (item_id.empty()) {
                         continue;
                     }
-                    add(item_id, "casefileitem", label_of(attr_or(*item, "name")), std::nullopt,
-                        { }, *item, "caseFileItem");
-                    if (const XmlNode* children = kid(*item, "children")) {
+                    add(item_id, "casefileitem", label_of(item->attr_or("name")), std::nullopt, { },
+                        *item, "caseFileItem");
+                    if (const XmlNode* children = item->local_child("children")) {
                         self(self, *children);
                     }
                 }
@@ -356,33 +358,33 @@ ImportResult read(std::string_view xml, bool keep_geometry)
     std::vector<OnPart> on_parts;
     for (const Criterion& c : criteria) {
         const XmlNode& n = *c.node;
-        const std::string id = attr_or(n, "id");
-        const bool entry = local(n.name) == "entryCriterion";
+        const std::string id = n.attr_or("id");
+        const bool entry = local_name(n.name) == "entryCriterion";
         if (id.empty()) {
-            b.drop("<" + std::string(local(n.name)) + "> without an id", std::nullopt,
-                std::string(local(n.name)));
+            b.drop("<" + std::string(local_name(n.name)) + "> without an id", std::nullopt,
+                std::string(local_name(n.name)));
             continue;
         }
-        const XmlNode* sentry = lookup(attr_or(n, "sentryRef"));
+        const XmlNode* sentry = lookup(n.attr_or("sentryRef"));
         Facts facts;
         if (sentry) {
-            if (const XmlNode* if_part = kid(*sentry, "ifPart")) {
+            if (const XmlNode* if_part = sentry->local_child("ifPart")) {
                 if (const std::string condition
-                    = std::string(js_trim(text_of(kid(*if_part, "condition"))));
+                    = std::string(js_trim(text_of(if_part->local_child("condition"))));
                     !condition.empty()) {
                     facts.push_back(Fact { "condition", { condition }, FactValueKind::Text });
                 }
             }
         }
-        add(id, entry ? "entrycriterion" : "exitcriterion", label_of(attr_or(n, "name")), c.parent,
-            std::move(facts), n, local(n.name));
+        add(id, entry ? "entrycriterion" : "exitcriterion", label_of(n.attr_or("name")), c.parent,
+            std::move(facts), n, local_name(n.name));
         if (const auto on = b.id(c.on)) {
             b.patch(id, [&](Element& e) { e.on = *on; });
         }
         if (!sentry) {
             // A criterion may wait for a sentry to be written; one that names a missing one is
             // reported.
-            if (const std::string ref = attr_or(n, "sentryRef"); !ref.empty()) {
+            if (const std::string ref = n.attr_or("sentryRef"); !ref.empty()) {
                 b.drop(
                     "Criterion " + id + " names sentry " + ref + ", which the file does not have",
                     std::nullopt, "sentryRef");
@@ -390,30 +392,30 @@ ImportResult read(std::string_view xml, bool keep_geometry)
             continue;
         }
         for (const auto& part : sentry->children) {
-            const std::string_view type = local(part->name);
+            const std::string_view type = local_name(part->name);
             if (type != "planItemOnPart" && type != "caseFileItemOnPart") {
                 continue;
             }
             Facts line_facts;
-            const std::string event = text_of(kid(*part, "standardEvent"));
+            const std::string event = text_of(part->local_child("standardEvent"));
             if (auto w = event_word(event)) {
                 line_facts.push_back(word("event", *w));
             } else if (!js_trim(event).empty()) {
-                b.drop("On part " + attr_or(*part, "id") + " listens for \""
+                b.drop("On part " + part->attr_or("id") + " listens for \""
                         + std::string(js_trim(event)) + "\", which is no standard event",
                     std::nullopt, "standardEvent");
             }
             // An on part can listen to an exit criterion of its plan item rather than to the item.
-            std::string source = attr_or(*part, "exitCriterionRef");
+            std::string source = part->attr_or("exitCriterionRef");
             if (source.empty()) {
-                source = attr_or(*part, "sourceRef");
+                source = part->attr_or("sourceRef");
             }
             on_parts.push_back({ std::move(source), id, part.get(), std::move(line_facts) });
         }
     }
     for (auto& [source, target, node, facts] : on_parts) {
-        add_line(source, target, "cmmn:onpart", attr_or(*node, "id"), std::move(facts),
-            local(node->name));
+        add_line(source, target, "cmmn:onpart", node->attr_or("id"), std::move(facts),
+            local_name(node->name));
     }
 
     // A human task's planning table: a line from each plan item of the task to each item it offers.
@@ -430,29 +432,29 @@ ImportResult read(std::string_view xml, bool keep_geometry)
     // ---------------------------------------------------------------- artifacts
     for (const auto& child : definitions->children) {
         const XmlNode& n = *child;
-        const std::string_view type = local(n.name);
+        const std::string_view type = local_name(n.name);
         if (type == "textAnnotation") {
-            const std::string id = attr_or(n, "id");
+            const std::string id = n.attr_or("id");
             if (!id.empty()) {
-                add(id, "annotation", label_of(text_of(kid(n, "text"))), std::nullopt, { }, n,
-                    type);
+                add(id, "annotation", label_of(text_of(n.local_child("text"))), std::nullopt, { },
+                    n, type);
             }
         }
     }
     for (const auto& child : definitions->children) {
-        if (local(child->name) == "association") {
-            if (const std::string direction = attr_or(*child, "associationDirection");
+        if (local_name(child->name) == "association") {
+            if (const std::string direction = child->attr_or("associationDirection");
                 !direction.empty() && direction != "None") {
-                b.drop("Association " + attr_or(*child, "id") + " points " + direction
+                b.drop("Association " + child->attr_or("id") + " points " + direction
                         + ", which the cmmn library's association does not draw",
                     std::nullopt, "associationDirection");
             }
-            add_line(attr_or(*child, "sourceRef"), attr_or(*child, "targetRef"), "cmmn:association",
-                attr_or(*child, "id"), { }, "association");
+            add_line(child->attr_or("sourceRef"), child->attr_or("targetRef"), "cmmn:association",
+                child->attr_or("id"), { }, "association");
         }
     }
     for (const auto& child : definitions->children) {
-        const std::string_view type = local(child->name);
+        const std::string_view type = local_name(child->name);
         static constexpr std::string_view kQuiet[] = { "case", "textAnnotation", "association",
             "CMMNDI", "extensionElements", "documentation", "import", "caseFileItemDefinition",
             "process", "decision", "relationship" };
@@ -464,25 +466,25 @@ ImportResult read(std::string_view xml, bool keep_geometry)
 
     // ---------------------------------------------------------------- diagram interchange
     std::vector<DiDiagram> diagrams;
-    for (const XmlNode* cmmndi : kids(*definitions, "CMMNDI")) {
-        for (const XmlNode* diagram : kids(*cmmndi, "CMMNDiagram")) {
+    for (const XmlNode* cmmndi : definitions->local_children("CMMNDI")) {
+        for (const XmlNode* diagram : cmmndi->local_children("CMMNDiagram")) {
             DiDiagram d;
-            d.name = label_of(attr_or(*diagram, "name"));
+            d.name = label_of(diagram->attr_or("name"));
             if (d.name.empty()) {
-                d.name = attr_or(*diagram, "id");
+                d.name = diagram->attr_or("id");
             }
             if (d.name.empty()) {
                 d.name = "Case";
             }
-            for (const XmlNode* s : kids(*diagram, "CMMNShape")) {
+            for (const XmlNode* s : diagram->local_children("CMMNShape")) {
                 if (auto bounds = bounds_of(*s)) {
-                    d.shapes.push_back({ attr_or(*s, "cmmnElementRef"), *bounds });
+                    d.shapes.push_back({ s->attr_or("cmmnElementRef"), *bounds });
                 }
             }
-            for (const XmlNode* e : kids(*diagram, "CMMNEdge")) {
+            for (const XmlNode* e : diagram->local_children("CMMNEdge")) {
                 d.edges.push_back(
-                    { attr_or(*e, "cmmnElementRef"), attr_or(*e, "sourceCMMNElementRef"),
-                        attr_or(*e, "targetCMMNElementRef"), waypoints_of(*e) });
+                    { e->attr_or("cmmnElementRef"), e->attr_or("sourceCMMNElementRef"),
+                        e->attr_or("targetCMMNElementRef"), waypoints_of(*e) });
             }
             diagrams.push_back(std::move(d));
         }

@@ -165,7 +165,7 @@ namespace {
 
     std::vector<LayoutHint> placed(const Model& m, const ElementId& id, OrderHint order)
     {
-        auto op = dd::test::ok(place_operation(m, "v", id, LayoutHint { std::move(order) }));
+        auto op = dd::test::ok(ViewEdit(m, "v").place(id, LayoutHint { std::move(order) }));
         return dd::test::apply_ok(m, op).model.views.find("v")->hints;
     }
 
@@ -231,10 +231,24 @@ TEST(Gestures, AnOrderTakesTheElementOutOfTheOtherOrdersAndReplacesItsPins)
             OrderHint { { "x", "y" } }, OrderHint { { "a", "b", "c", "d" } } }));
 }
 
+TEST(Gestures, AnEditToAViewTheModelLacksSaysSo)
+{
+    Model m = sample_model();
+    const ViewEdit edit(m, "nope");
+    auto placed = edit.place("c", PinHint { "c", Placement::RightOf, "b" });
+    ASSERT_FALSE(placed.ok());
+    EXPECT_EQ(placed.error().message, "View \"nope\" not found");
+    auto sized = edit.size("c", Size { 10, 10 });
+    ASSERT_FALSE(sized.ok());
+    EXPECT_EQ(sized.error().message, "View \"nope\" not found");
+    EXPECT_EQ(edit.connector_label("a->b"), std::nullopt);
+    EXPECT_EQ(edit.free_connector_label(), "A");
+}
+
 TEST(Gestures, ReplaceTheHintsThatPlaceTheDraggedElement)
 {
     Model m = sample_model();
-    auto op = dd::test::ok(place_operation(m, "v", "c", PinHint { "c", Placement::RightOf, "b" }));
+    auto op = dd::test::ok(ViewEdit(m, "v").place("c", PinHint { "c", Placement::RightOf, "b" }));
     Model after = dd::test::apply_ok(m, op).model;
     EXPECT_EQ(after.views.find("v")->hints,
         (std::vector<LayoutHint> {
@@ -244,7 +258,7 @@ TEST(Gestures, ReplaceTheHintsThatPlaceTheDraggedElement)
 TEST(Gestures, CreateElementsWithFreshIds)
 {
     Model m = sample_model();
-    EXPECT_EQ(fresh_element_id(m, "process"), "process1");
+    EXPECT_EQ(m.fresh_element_id("process"), "process1");
     EXPECT_EQ(create_operation(m, "container", std::string("s")).id, "s.container1");
 }
 
@@ -264,7 +278,7 @@ model {
   }
 }
 )");
-    EXPECT_EQ(fresh_element_id(parsed.model, "c", std::string("s")), "s.c6");
+    EXPECT_EQ(parsed.model.fresh_element_id("c", std::string("s")), "s.c6");
 }
 
 TEST(Gestures, ConnectWithTheIdTheTextWillProduce)
@@ -561,7 +575,7 @@ TEST(Session, ADragReplacesTheOldPinWithTheNewHint)
 {
     Session session(kSource);
     auto op = dd::test::ok(
-        place_operation(session.model(), "v", "c", AlignHint { { "b", "c" }, Axis::Vertical }));
+        ViewEdit(session.model(), "v").place("c", AlignHint { { "b", "c" }, Axis::Vertical }));
     auto r = dd::test::ok(session.apply(op));
     EXPECT_TRUE(r.minimal);
     EXPECT_TRUE(dd::test::contains(r.source, "  include *\n  align b c vertically\n}"));
@@ -774,8 +788,8 @@ view inside of shop {
   order web api db  // the row
 }
 )");
-    auto op = dd::test::ok(place_operation(
-        session.model(), "inside", "shop.db", OrderHint { { "shop.web", "shop.db", "shop.api" } }));
+    auto op = dd::test::ok(ViewEdit(session.model(), "inside")
+            .place("shop.db", OrderHint { { "shop.web", "shop.db", "shop.api" } }));
     ASSERT_TRUE(dd::test::ok(session.apply(op)).minimal);
     EXPECT_TRUE(dd::test::contains(session.source(), "  order web db api  // the row\n"))
         << session.source();
@@ -929,8 +943,8 @@ view inside of shop {
   align web api db vertically
 }
 )");
-    auto op = dd::test::ok(place_operation(
-        session.model(), "inside", "shop.db", OrderHint { { "shop.db", "shop.web" } }));
+    auto op = dd::test::ok(ViewEdit(session.model(), "inside")
+            .place("shop.db", OrderHint { { "shop.db", "shop.web" } }));
     ASSERT_TRUE(dd::test::ok(session.apply(op)).minimal);
     EXPECT_TRUE(dd::test::contains(session.source(), "  align web api vertically\n"))
         << session.source();
@@ -1562,7 +1576,7 @@ TEST(FixedView, AMoveThatRoundsToNothingChangesNothing)
 TEST(Views, AddRenameAndRemoveThroughTheText)
 {
     Session session(kSource);
-    EXPECT_TRUE(fresh_view_id(session.model()) == "view1");
+    EXPECT_TRUE(session.model().fresh_view_id() == "view1");
     auto added = dd::test::ok(add_view_operation(session.parsed().model, "inside", "b"));
     (void)dd::test::ok(session.apply(added));
     EXPECT_TRUE(dd::test::contains(session.source(), "\n\nview inside of b {\n  include *\n}\n"));
@@ -1918,13 +1932,13 @@ view s of login {
 TEST(ConnectorEdits, DrawingALineAsConnectorsReplacesItsRoutes)
 {
     Session session(kConnectors);
-    EXPECT_EQ(free_connector_label(session.model(), "v"), "B");
+    EXPECT_EQ(ViewEdit(session.model(), "v").free_connector_label(), "B");
     ASSERT_TRUE(dd::test::ok(session.set_connector("v", "read->post", "B")).has_value());
     EXPECT_FALSE(dd::test::contains(session.source(), "route read -> post"));
     EXPECT_TRUE(dd::test::contains(
         session.source(), "  connector \"A\" retry\n  connector \"B\" read -> post\n}"));
-    EXPECT_EQ(connector_label(session.model(), "v", "read->post"), "B");
-    EXPECT_EQ(free_connector_label(session.model(), "v"), "C");
+    EXPECT_EQ(ViewEdit(session.model(), "v").connector_label("read->post"), "B");
+    EXPECT_EQ(ViewEdit(session.model(), "v").free_connector_label(), "C");
     // Again with the same label: nothing to change.
     EXPECT_FALSE(dd::test::ok(session.set_connector("v", "read->post", "B")).has_value());
 }
@@ -1935,7 +1949,7 @@ TEST(ConnectorEdits, ANewLabelIsWrittenWhereTheConnectorStands)
     ASSERT_TRUE(dd::test::ok(session.set_connector("v", "retry", "R")).has_value());
     EXPECT_TRUE(dd::test::contains(
         session.source(), "  route read -> post via 10, 10\n  connector \"R\" retry\n}"));
-    EXPECT_EQ(free_connector_label(session.model(), "v"), "A");
+    EXPECT_EQ(ViewEdit(session.model(), "v").free_connector_label(), "A");
 }
 
 TEST(ConnectorEdits, DrawingItAsALineAgainRemovesEveryConnectorOfTheLine)
@@ -1943,7 +1957,7 @@ TEST(ConnectorEdits, DrawingItAsALineAgainRemovesEveryConnectorOfTheLine)
     Session session(kConnectors);
     ASSERT_TRUE(dd::test::ok(session.set_connector("v", "retry", std::nullopt)).has_value());
     EXPECT_FALSE(dd::test::contains(session.source(), "connector"));
-    EXPECT_EQ(connector_label(session.model(), "v", "retry"), std::nullopt);
+    EXPECT_EQ(ViewEdit(session.model(), "v").connector_label("retry"), std::nullopt);
     EXPECT_FALSE(dd::test::ok(session.set_connector("v", "retry", std::nullopt)).has_value());
     EXPECT_FALSE(dd::test::ok(session.set_connector("v", "read->post", std::nullopt)).has_value());
 }
@@ -1961,7 +1975,7 @@ view v {
   connector "B" a -> b
 }
 )");
-    EXPECT_EQ(connector_label(session.model(), "v", "a->b"), "B");
+    EXPECT_EQ(ViewEdit(session.model(), "v").connector_label("a->b"), "B");
     ASSERT_TRUE(dd::test::ok(session.set_connector("v", "a->b", "C")).has_value());
     EXPECT_EQ(session.model().views.find("v")->hints,
         (std::vector<LayoutHint> { ConnectorHint { "a->b", "C" } }));
@@ -1994,7 +2008,7 @@ TEST(ConnectorEdits, FreeLabelsGoOnPastZ)
     }
     source += "}\n";
     Session session(source);
-    EXPECT_EQ(free_connector_label(session.model(), "v"), "A1");
+    EXPECT_EQ(ViewEdit(session.model(), "v").free_connector_label(), "A1");
 }
 
 TEST(ConnectorEdits, ALabelIsQuotedAsTheTextNeeds)
@@ -2002,7 +2016,7 @@ TEST(ConnectorEdits, ALabelIsQuotedAsTheTextNeeds)
     Session session(kConnectors);
     const std::string label = "say \"hi\" \\ there";
     ASSERT_TRUE(dd::test::ok(session.set_connector("v", "read->post", label)).has_value());
-    EXPECT_EQ(connector_label(session.model(), "v", "read->post"), label);
+    EXPECT_EQ(ViewEdit(session.model(), "v").connector_label("read->post"), label);
     // Outside the macro: MSVC's preprocessor reads a \ before " in a raw string in a macro argument
     // as an escape (C2017).
     const std::string printed = R"(connector "say \"hi\" \\ there" read -> post)";
@@ -2010,15 +2024,15 @@ TEST(ConnectorEdits, ALabelIsQuotedAsTheTextNeeds)
     EXPECT_TRUE(session.parsed().diagnostics.empty());
     // Rewritten where it stands, quoted again.
     ASSERT_TRUE(dd::test::ok(session.set_connector("v", "retry", label + "!")).has_value());
-    EXPECT_EQ(connector_label(session.model(), "v", "retry"), label + "!");
+    EXPECT_EQ(ViewEdit(session.model(), "v").connector_label("retry"), label + "!");
     EXPECT_TRUE(session.parsed().diagnostics.empty());
 }
 
 TEST(ConnectorEdits, AViewThatIsNotThereHasNoConnectors)
 {
     Session session(kConnectors);
-    EXPECT_EQ(connector_label(session.model(), "nope", "retry"), std::nullopt);
-    EXPECT_EQ(free_connector_label(session.model(), "nope"), "A");
+    EXPECT_EQ(ViewEdit(session.model(), "nope").connector_label("retry"), std::nullopt);
+    EXPECT_EQ(ViewEdit(session.model(), "nope").free_connector_label(), "A");
 }
 
 // ── A port holds nothing ──

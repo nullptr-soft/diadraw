@@ -1,4 +1,7 @@
-/** The benchmark corpus doubles as the playground's examples. */
+// The playground uses the benchmark examples. The checkout walkthrough also
+// demonstrates a second view, so it has its own source in the web app.
+import checkout from './checkout.draw?raw';
+
 const files = import.meta.glob<string>('../../../../corpus/*.draw', {
   query: '?raw',
   import: 'default',
@@ -11,6 +14,6 @@ export const examples: { name: string; source: string }[] = Object.entries(files
       .split('/')
       .pop()!
       .replace(/\.draw$/, ''),
-    source,
+    source: path.endsWith('/c4-01-shop-checkout.draw') ? checkout : source,
   }))
   .sort((a, b) => a.name.localeCompare(b.name));

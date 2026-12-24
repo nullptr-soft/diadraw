@@ -56,7 +56,7 @@ inline std::vector<std::string> round_trip(const Model& model)
     for (const auto& u : resolved.unresolved) {
         out.push_back(u.message);
     }
-    for (const auto& u : library::unknown_references(parsed.model, resolved.set)) {
+    for (const auto& u : library::LibraryCheck(parsed.model, resolved.set).unknown_references()) {
         out.push_back(u.element + ": " + u.message());
     }
     return out;

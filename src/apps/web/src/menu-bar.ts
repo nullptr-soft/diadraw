@@ -1,16 +1,13 @@
 // The app's command bars: the menu bar with its menus, and presentation mode's bar. Each is a
-// template of the state it shows; the commands are \`data-action\` buttons that \`<dd-app>\` runs.
+// template of the state it shows; the commands are `data-action` buttons that `<dd-app>` runs.
 
 import { html, nothing } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
-import { actionId, GRID_SIZE_ID, STATUS_ID, tabId } from './automation-ids';
-import { isApple, platform } from './canvas-help';
-import type { Command, CommandMenu } from './commands';
-import { commandEnabled, menusOf, sentenceCase, shortcutText } from './commands';
-import { examples } from './examples';
+import { actionId, STATUS_ID, tabId } from './automation-ids';
+import logo from '../../icons/diadraw.svg';
+import { GRID_SIZES } from './grid-settings';
 import type { HelpPageId } from './help-pages';
 import { HELP_PAGES, helpPage } from './help-pages';
-import { GRID_SIZES } from './grid-settings';
 import { icon } from './menus';
 import { MAX_ZOOM, MIN_ZOOM } from './zoom';
 
@@ -34,7 +31,7 @@ interface ItemOptions {
   readonly id?: string | undefined;
   readonly value?: string;
   /** The shortcut shown at the right. */
-  readonly key?: string;
+  readonly key?: string | undefined;
   readonly title?: string | undefined;
   readonly disabled?: boolean;
   readonly icon?: string | undefined;
@@ -59,13 +56,13 @@ export const item = (action: string, label: string, o: ItemOptions = {}) =>
   </button>`;
 
 /** A menu's on-off command, ticked while on. */
-export const check = (action: string, label: string, on: boolean, key: string, title = '') =>
+export const check = (action: string, label: string, on: boolean, key: string, disabled = false) =>
   html`<button
     type="button"
     role="menuitemcheckbox"
+    ?disabled=${disabled}
     data-action=${action}
-    id=${actionId(action)}
-    title=${title || nothing}
+    id=${action === 'zoom-fit' ? nothing : actionId(action)}
     aria-checked=${String(on)}
   >
     <span class="check">${on ? i('check') : nothing}</span><span class="text">${label}</span
@@ -85,16 +82,17 @@ export const radio = (action: string, value: string, label: string, on: boolean)
   </button>`;
 
 /** A menu's item that opens the submenu `name` beside it. */
-export const submenuItem = (name: string, label: string, title = '') =>
+export const submenuItem = (name: string, label: string, current = '') =>
   html`<button
     type="button"
     role="menuitem"
     data-menu=${name}
-    title=${title || nothing}
+    title=${current || nothing}
     aria-haspopup="menu"
     aria-expanded="false"
   >
-    <span class="check"></span><span class="text">${label}</span><span class="key">›</span>
+    <span class="check"></span><span class="text">${label}</span>
+    <span class="key submenu-value">${current}</span>${i('chevron-right')}
   </button>`;
 
 /** A Help menu item that opens one of Help's pages on the website in a new tab. */
@@ -108,255 +106,221 @@ export const helpItem = (id: HelpPageId) => {
   });
 };
 
-/** The menus' commands, from the table every app shares (commands.ts), as the web app has them. */
-const MENUS = menusOf('web');
+export const modes = ['Source', 'Split', 'Canvas'] as const;
+export const themes = ['Dark', 'Light', 'System'] as const;
 
-/** Shortcuts the web app leaves to the browser: Ctrl+Shift+I opens its developer tools, F1 its help. */
-const BROWSER_KEYS = new Set(['import', 'help']);
+export type Workspace = (typeof modes)[number];
+export type Theme = (typeof themes)[number];
 
-/** Commands whose automation id is on a toolbar button rather than on their menu item. */
-const ID_ON_TOOLBAR = new Set([
-  'zoom-in',
-  'zoom-out',
-  'zoom-actual',
-  'zoom-fit',
-  'present',
-  'share',
-]);
-
-/** The icons beside some menu items. */
-const ICONS: Readonly<Record<string, string>> = { 'add-shape': 'plus', present: 'present' };
-
-/** The menus' keys are named as a Mac's or as a PC's, as Help's list is. */
-const KEY_STYLE = isApple(platform()) ? 'mac' : 'pc';
-
-/** The menu bar's name for a menu, in `data-menu` and its tab's automation id (`tab.file`). */
-const menuName = (menu: CommandMenu) => menu.title.toLowerCase();
-
-/** The grid sizes offered, with `size` among them when it is another (one stored before). */
-const gridSizes = (size: number): number[] =>
-  (GRID_SIZES as readonly number[]).includes(size) ? [...GRID_SIZES] : [...GRID_SIZES, size];
-
-/** What the menu bar shows. */
 export interface MenuBarState {
-  /** The core's version, beside the app's name. */
-  readonly version: string;
-  /** The file's name, where it is saved and whether it has changes, and its tooltip. */
-  readonly fileLabel: string;
-  readonly fileTitle: string;
-  /** A short message (\`#flash\`). */
-  readonly status: string;
-  readonly selection: { readonly elements: number; readonly relationships: number };
-  readonly grid: { readonly show: boolean; readonly size: number };
-  /** View › Snap to guides (see `guides` on the canvas). */
-  readonly guides: boolean;
-  readonly zoom: number;
-  readonly panes: { readonly text: boolean; readonly properties: boolean };
-  /** The document's views. */
-  readonly views: number;
+  version: string;
+  fileLabel: string;
+  fileTitle: string;
+  dirty: boolean;
+  status: string;
+  selection: { elements: number; relationships: number };
+  grid: { show: boolean; size: number };
+  zoom: number;
+  autoFit?: boolean;
+  panes: { properties: boolean };
+  views: readonly string[];
+  current: string;
+  mode: Workspace;
+  theme: Theme;
+  pinned: boolean;
+  history: { undo: boolean; redo: boolean };
+  source: boolean;
+  fix: boolean;
+  inside: boolean;
+  interfaceLine?: boolean;
+  paste: boolean;
+  keys: Record<string, string>;
 }
 
-/** Whether `id`'s on-off command is on. */
-const isOn = (id: string, state: MenuBarState): boolean => {
-  switch (id) {
-    case 'text-pane':
-      return state.panes.text;
-    case 'properties-panel':
-      return state.panes.properties;
-    case 'grid':
-      return state.grid.show;
-    case 'guides':
-      return state.guides;
-    default:
-      return false;
-  }
-};
-
-/** Whether the app can run `command` now: what the table asks, and the zoom's limits. */
-const enabled = (command: Command, state: MenuBarState): boolean =>
-  commandEnabled(command.when, {
-    elements: state.selection.elements,
-    lines: state.selection.relationships,
-    views: state.views,
-  }) &&
-  !(command.id === 'zoom-in' && state.zoom >= MAX_ZOOM) &&
-  !(command.id === 'zoom-out' && state.zoom <= MIN_ZOOM);
-
-/** The Grid size item: its submenu, with the size at the right. */
-const gridSizeItem = (label: string, title: string, size: number) =>
+export const tool = (action: string, label: string, name: string, on?: boolean, disabled = false) =>
   html`<button
     type="button"
-    role="menuitem"
-    id=${GRID_SIZE_ID}
-    data-menu="grid-sizes"
-    data-choice="grid-size"
-    data-value=${String(size)}
-    aria-haspopup="menu"
-    aria-expanded="false"
-    title=${title}
+    class="tool icon-only"
+    data-action=${action}
+    title=${label}
+    aria-label=${label}
+    ?disabled=${disabled}
+    aria-pressed=${on === undefined ? nothing : String(on)}
   >
-    <span class="check"></span><span class="text">${label}</span><span class="key">${size} ›</span>
+    ${i(name)}
   </button>`;
 
-/** A command as its menu shows it. */
-const commandItem = (command: Command, state: MenuBarState) => {
-  const label = sentenceCase(command.label);
-  const key = BROWSER_KEYS.has(command.id) ? '' : shortcutText(command, KEY_STYLE);
-  switch (command.kind) {
-    case 'toggle':
-      return check(command.id, label, isOn(command.id, state), key, command.tip);
-    case 'submenu':
-      return command.id === 'grid-size'
-        ? gridSizeItem(label, command.tip, state.grid.size)
-        : submenuItem(command.id, label, command.tip);
-    case 'list':
-      return command.id === 'help-pages' ? HELP_PAGES.map((page) => helpItem(page.id)) : nothing;
-    case 'run':
-      return item(command.id, label, {
-        id: ID_ON_TOOLBAR.has(command.id) ? undefined : command.id,
-        key,
-        title: command.tip || undefined,
-        disabled: !enabled(command, state),
-        icon: ICONS[command.id],
-      });
-  }
-};
+export const viewActions = (views: readonly string[], current: string) =>
+  html` ${item('view-action', 'New view…', { value: 'new', icon: 'plus' })}
+  ${item('view-action', 'New sequence diagram…', { value: 'scenario' })}
+  <hr />
+  ${item('view-action', `Rename “${current}”…`, { value: 'rename', disabled: !current })}
+  ${item('view-action', `Remove “${current}”`, { value: 'remove', disabled: views.length < 2, danger: true })}`;
 
-/** A menu of the menu bar, its groups between separators. */
-const commandMenu = (menu: CommandMenu, state: MenuBarState) =>
-  html`<div
-    class="menu"
-    role="menu"
-    data-menu-for=${menuName(menu)}
-    aria-label=${menu.title}
-    hidden
-  >
-    ${menu.groups.map(
-      (group, n) =>
-        html`${n > 0 ? html`<hr />` : nothing}${group.map((command) => commandItem(command, state))}`,
-    )}
-  </div>`;
-
-/** The menu bar: the File, Edit, View and Help menus, the file's name and the quick commands. */
-export const menuBar = (state: MenuBarState) =>
-  html`<header class="menubar">
-    <h1>DiaDraw<small class="app-version" title="DiaDraw version">${state.version}</small></h1>
-    <nav class="menus" aria-label="Menu">
-      ${MENUS.map((menu) => menuButton(menuName(menu), menu.title))}
-    </nav>
-    <span class="file-name" title=${state.fileTitle}>${state.fileLabel}</span>
-    <span class="status" role="status" id=${STATUS_ID}>${state.status}</span>
-    <span class="quick">
-      <button
-        type="button"
-        class="tool icon-only"
-        data-action="text-pane"
-        aria-pressed=${String(state.panes.text)}
-        title="Show or hide the source (⌘B)"
-        aria-label="Source pane"
-      >
-        ${i('source-pane')}
-      </button>
-      <button
-        type="button"
-        class="tool icon-only"
-        data-action="properties-panel"
-        aria-pressed=${String(state.panes.properties)}
-        title="Show or hide the properties (⌥⌘B)"
-        aria-label="Properties panel"
-      >
-        ${i('properties-pane')}
-      </button>
-      <button
-        type="button"
-        class="tool"
-        data-action="present"
-        id=${actionId('present')}
-        title="Present the diagram full screen; the arrows step through the views (⌥⌘P)"
-      >
-        ${i('present')}<span class="label">Present</span>
-      </button>
-      <button
-        type="button"
-        class="tool"
-        data-action="share"
-        id=${actionId('share')}
-        title="Copy a link that opens this diagram"
-      >
-        ${i('share')}<span class="label">Share link</span>
-      </button>
-      <button
-        type="button"
-        class="tool primary"
-        data-menu="export"
-        data-align="end"
-        aria-haspopup="menu"
-        aria-expanded="false"
-        title="Save the view as SVG or PNG, or every view as draw.io or BPMN"
-      >
-        ${i('export')}<span class="label">Export</span>
-      </button>
-    </span>
-    ${MENUS.map((menu) => commandMenu(menu, state))}
-    <div class="menu" role="menu" data-menu-for="export" aria-label="Export" hidden>
-      ${item('export', 'SVG', { value: 'svg', title: 'Export the view as SVG' })}
-      ${item('export', 'PNG', { value: 'png', title: 'Export the view as PNG' })}
-      ${item('export', 'draw.io', {
-        value: 'drawio',
-        title: 'Export all views as a draw.io file',
-      })}
-      ${item('export', 'BPMN', { value: 'bpmn', title: 'Export all views as BPMN 2.0' })}
-    </div>
-    <div class="menu" role="menu" data-menu-for="grid-sizes" aria-label="Grid size" hidden>
-      ${gridSizes(state.grid.size).map((n) =>
-        radio('grid-size', String(n), String(n), n === state.grid.size),
-      )}
-    </div>
-    <div
-      class="menu examples-menu"
-      role="menu"
-      data-role="examples"
-      data-menu-for="examples"
-      aria-label="Examples"
-      hidden
+const tabs = ['File', 'Edit', 'View', 'Diagram', 'Help'];
+const toolbarIds = ['present', 'share', 'zoom-in', 'zoom-out', 'zoom-fit', 'zoom-actual'];
+const menu = (name: string, body: unknown) =>
+  html`<div role="menu" class="menu" data-menu-for=${name} aria-label=${name} hidden>${body}</div>`;
+export const menuBar = (s: MenuBarState) => {
+  const shape = s.selection.elements === 1 && !s.selection.relationships;
+  const line = s.selection.relationships === 1 && !s.selection.elements;
+  const nodes = !!s.selection.elements;
+  const canvas = s.mode !== 'Source';
+  const cmd = (action: string, label: string, disabled = false, icon?: string) =>
+    item(action, label, {
+      key: s.keys[action],
+      disabled,
+      icon,
+      id: toolbarIds.includes(action) ? undefined : action,
+    });
+  return html`<header class="menubar">
+    <button
+      class="tool compact-menu"
+      type="button"
+      data-menu="main"
+      aria-label="Main menu"
+      aria-haspopup="menu"
+      aria-expanded="false"
     >
-      ${examples.map((e) => item('example', e.name, { value: e.name }))}
+      ${i('menu')}
+    </button>
+    <h1><img src=${logo} alt="" />DiaDraw<small class="app-version">${s.version}</small></h1>
+    <nav class="menus" aria-label="Menu">
+      ${tabs.map((label) => menuButton(label.toLowerCase(), label))}
+    </nav>
+    <label class="diagram-name" title=${s.fileTitle}>
+      <input
+        aria-label="Diagram title"
+        .value=${s.fileLabel}
+        @keydown=${(e: KeyboardEvent) => {
+          const input = e.target as HTMLInputElement;
+          if (e.key === 'Escape') {
+            input.value = s.fileLabel;
+          }
+          if (e.key === 'Enter' || e.key === 'Escape') {
+            input.blur();
+          }
+        }}
+      />
+      ${s.dirty ? html`<span title="Unsaved changes" aria-label="Unsaved changes">*</span>` : nothing}</label
+    >
+    <div class="workspace" role="group" aria-label="Workspace">
+      ${modes.map((m) => html`<button data-action="workspace" data-value=${m} aria-pressed=${String(s.mode === m)}>${m}</button>`)}
     </div>
+    <span class="quick"
+      >${['present', 'share', 'export'].map((action, n) => html`<button type="button" class="tool icon-only" data-action=${action} id=${actionId(action)} aria-label=${['Present', 'Share link', 'Export'][n]} title=${['Present', 'Share link', 'Export'][n]}>${i(action)}</button>`)}</span
+    >
+    <span class="status" role="status" id=${STATUS_ID}>${s.status}</span>
+    ${menu(
+      'main',
+      tabs.map((label) => submenuItem(label.toLowerCase(), label)),
+    )}
+    ${menu(
+      'file',
+      html`${cmd('new', 'New', false, 'plus')}${cmd('open', 'Open…', false, 'open')}${cmd('examples', 'Examples…', false, 'examples')}
+        <hr />
+        ${cmd('save', 'Save', false, 'save')}${cmd('save-as', 'Save as…')}
+        <hr />
+        ${cmd('import', 'Import…', false, 'import')}${item('export', 'Export…', { icon: 'export' })}
+        <hr />
+        ${cmd('share', 'Share link', false, 'share')}`,
+    )}
+    ${menu(
+      'edit',
+      html`${cmd('undo', 'Undo', !s.history.undo, 'undo')}${cmd('redo', 'Redo', !s.history.redo, 'redo')}
+        <hr />
+        ${cmd('cut', 'Cut', !s.source && !nodes)}${cmd('copy', 'Copy', !s.source && !nodes)}${cmd('paste', 'Paste', !s.source && !s.paste)}${cmd('duplicate', 'Duplicate', !s.source && !nodes)}${cmd('delete', 'Delete', !s.source && !nodes && !line)}
+        <hr />
+        ${cmd('select-all', 'Select all')}
+        <hr />
+        ${cmd('rename', 'Rename', !shape && !s.source)}${cmd('edit-label', 'Edit label', !shape && !line)}
+        <hr />
+        ${cmd('format', 'Format source', s.mode === 'Canvas')}${cmd('complete', 'Show completions', !s.source)}${cmd('check', 'Check notation')}${cmd('quick-fix', 'Quick fix…', !s.fix)}`,
+    )}
+    ${menu(
+      'view',
+      html`${submenuItem('workspace', 'Workspace', s.mode)}${check('properties-panel', 'Properties', s.panes.properties, s.keys['properties-panel'] ?? '')}
+        ${check('pin', 'Pin Properties', s.panes.properties && s.pinned, '', !s.panes.properties)}
+        <hr />
+        ${cmd('zoom-in', 'Zoom in', !canvas || s.zoom >= MAX_ZOOM, 'plus')}${cmd('zoom-out', 'Zoom out', !canvas || s.zoom <= MIN_ZOOM, 'minus')}${cmd('zoom-actual', 'Actual size', !canvas)}${canvas ? check('zoom-fit', 'Fit view', !!s.autoFit, s.keys['zoom-fit'] ?? '') : cmd('zoom-fit', 'Fit view', true)}
+        <hr />
+        ${submenuItem('theme', 'Theme', s.theme)}${cmd('appearance', 'Appearance…')}
+        <hr />
+        ${check('grid', 'Show grid', s.grid.show, s.keys.grid ?? '')}
+        ${submenuItem('grid-size', 'Grid spacing', `${s.grid.size} px`)}
+        <hr />
+        ${cmd('present', 'Present', false, 'present')}`,
+    )}
+    ${menu(
+      'diagram',
+      html`${cmd('add-shape', 'Add shape…', false, 'plus')}${cmd('add-port', 'Add port', !shape)}${cmd('add-provided-interface', 'Add provided interface', !shape)}${cmd('add-required-interface', 'Add required interface', !shape)}
+        <hr />
+        ${cmd('connect', 'Connect', !shape)}${cmd('draw-connectors', 'Draw connectors…', !line)}${cmd('reverse', 'Reverse connection', !line)}${cmd('style', 'Connection style', !line)}${cmd('switch-interface', 'Switch interface', !s.interfaceLine)}
+        <hr />
+        ${cmd('fit', 'Size to fit', !nodes)}${cmd('open-inside', 'Open inside', !s.inside)}${cmd('new-inside', 'New interior view', !shape || s.inside)}
+        <hr />
+        ${submenuItem('diagram-views', 'Views', s.current)}
+        <hr />
+        ${cmd('rename-diagram', 'Rename diagram…')}${cmd('diagram-properties', 'Properties')}${item('clear-canvas', 'Clear canvas…', { id: 'clear-canvas', danger: true })}`,
+    )}
+    ${menu(
+      'help',
+      html`${HELP_PAGES.map((page) => helpItem(page.id))}${cmd('help', 'Mouse and keyboard', false, 'keyboard')}
+        <hr />
+        ${cmd('report-bug', 'Report a bug…')}${cmd('send-feedback', 'Give feedback…')}
+        <hr />
+        ${cmd('about', 'About DiaDraw')}`,
+    )}
+    ${menu(
+      'workspace',
+      modes.map((m) => radio('workspace', m, m, s.mode === m)),
+    )}
+    ${menu(
+      'grid-size',
+      [...new Set([...GRID_SIZES, s.grid.size])].map((size) =>
+        radio('grid-size', String(size), `${size} px`, size === s.grid.size),
+      ),
+    )}
+    ${menu(
+      'theme',
+      themes.map((m) => radio('theme', m, m, s.theme === m)),
+    )}
+    ${menu(
+      'diagram-views',
+      html`${s.views.map((v) => radio('view', v, v, s.current === v))}
+        <hr />
+        ${viewActions(s.views, s.current)}`,
+    )}
   </header>`;
+};
 
 /** Presentation mode's bar: the view, steps through the views, and the way out. */
 export const presentationBar = (views: readonly string[], view: string | undefined) => {
   const at = views.indexOf(view ?? '');
   return html`<div class="presentation-bar" role="toolbar" aria-label="Presentation">
-    ${
-      views.length > 1
-        ? html`<button
-            type="button"
-            data-action="present-step"
-            data-value="-1"
-            title="Previous view (←)"
-            aria-label="Previous view"
-          >
-            ${i('chevron-left')}
-          </button>`
-        : nothing
-    }
+    <button
+      type="button"
+      data-action="present-step"
+      data-value="-1"
+      title="Previous view (←)"
+      aria-label="Previous view"
+      ?disabled=${views.length < 2}
+    >
+      ${i('chevron-left')}
+    </button>
     <span class="presentation-view"
       >${view ?? ''}${views.length > 1 ? html` <small>${at + 1} / ${views.length}</small>` : nothing}</span
     >
-    ${
-      views.length > 1
-        ? html`<button
-            type="button"
-            data-action="present-step"
-            data-value="1"
-            title="Next view (→)"
-            aria-label="Next view"
-          >
-            ${i('chevron-right')}
-          </button>`
-        : nothing
-    }
+    <button
+      type="button"
+      data-action="present-step"
+      data-value="1"
+      title="Next view (→)"
+      aria-label="Next view"
+      ?disabled=${views.length < 2}
+    >
+      ${i('chevron-right')}
+    </button>
     <button type="button" data-action="present" title="End the presentation (Esc)">
       ${i('close')}<span>Exit</span>
     </button>

@@ -49,7 +49,8 @@ namespace {
             if (!k.is_object()) {
                 continue;
             }
-            if (truthy(k.get("attached")) || truthy(k.get("hidden")) || truthy(k.get("keyArea"))) {
+            if (js_truthy(k.get("attached")) || js_truthy(k.get("hidden"))
+                || js_truthy(k.get("keyArea"))) {
                 return true;
             }
             for (const auto& [fact, look] : members(k.get("factStyles"))) {
@@ -59,7 +60,7 @@ namespace {
             }
         }
         for (const auto& [_, r] : members(notation.get("relationships"))) {
-            if (r.is_object() && (truthy(r.get("node")) || truthy(r.get("nest")))) {
+            if (r.is_object() && (js_truthy(r.get("node")) || js_truthy(r.get("nest")))) {
                 return true;
             }
         }
@@ -357,30 +358,30 @@ std::optional<Art> LibrarySet::art(std::string_view ref, int depth) const
         return std::nullopt;
     }
     const Json* shapes = lib->get("shapes");
-    if (const Json* shape = shapes ? shapes->get(id) : nullptr; truthy(shape)) {
+    if (const Json* shape = shapes ? shapes->get(id) : nullptr; js_truthy(shape)) {
         Art art;
-        if (truthy(shape->get("svg"))) {
+        if (js_truthy(shape->get("svg"))) {
             const std::string* svg = string_of(shape->get("svg"));
             std::string prefix = drawing_prefix(alias, id);
             art.shape.body = svg ? safe_drawing(*svg, prefix)
                                  : safe_drawing(js_string(shape->get("svg")), prefix);
         }
-        if (truthy(shape->get("viewBox"))) {
+        if (js_truthy(shape->get("viewBox"))) {
             art.shape.view_box = js_string(shape->get("viewBox"));
         }
-        if (truthy(shape->get("base"))) {
+        if (js_truthy(shape->get("base"))) {
             art.shape.base = js_string(shape->get("base"));
         }
-        if (truthy(shape->get("width"))) {
+        if (js_truthy(shape->get("width"))) {
             art.shape.width = js_number(shape->get("width"));
         }
-        if (truthy(shape->get("height"))) {
+        if (js_truthy(shape->get("height"))) {
             art.shape.height = js_number(shape->get("height"));
         }
         art.kind = kind_ref(*lib, alias, shape->get("kind"));
         const std::string* position = string_of(shape->get("labelPosition"));
         art.shape.label_inside = position && *position == "inside";
-        if (const Json* colors = lib->get("colors"); truthy(colors)) {
+        if (const Json* colors = lib->get("colors"); js_truthy(colors)) {
             for (const auto& c : colors->get("fill") && colors->get("fill")->is_array()
                     ? colors->get("fill")->as_array()
                     : Json::Array { }) {
@@ -401,7 +402,7 @@ std::optional<Art> LibrarySet::art(std::string_view ref, int depth) const
         return art;
     }
     const Json* composites = lib->get("composites");
-    if (const Json* composite = composites ? composites->get(id) : nullptr; truthy(composite)) {
+    if (const Json* composite = composites ? composites->get(id) : nullptr; js_truthy(composite)) {
         std::string body;
         const Json* parts = composite->get("parts");
         if (parts && parts->is_array()) {
@@ -436,7 +437,7 @@ std::optional<Art> LibrarySet::art(std::string_view ref, int depth) const
         out.label = label && !label->is_null() ? js_string(label) : title_case(id);
         return out;
     }
-    if (const Json* open = lib->get("open"); truthy(open)) {
+    if (const Json* open = lib->get("open"); js_truthy(open)) {
         Art out;
         const Json* base = open->get("base");
         out.shape.base = base && !base->is_null() ? js_string(base) : "image";
@@ -508,12 +509,12 @@ bool LibrarySet::has_kind(std::string_view ref) const
     }
     const std::string id(ref.substr(dot + 1));
     const Json* kinds = lib->get("kinds");
-    if (const Json* k = kinds ? kinds->get(id) : nullptr; truthy(k) && k->is_object()) {
+    if (const Json* k = kinds ? kinds->get(id) : nullptr; js_truthy(k) && k->is_object()) {
         return true;
     }
     const Json* shapes = lib->get("shapes");
     const Json* shape = shapes && shapes->is_object() ? shapes->get(id) : nullptr;
-    return shape && shape->is_object() && truthy(shape->get("kind"));
+    return shape && shape->is_object() && js_truthy(shape->get("kind"));
 }
 
 std::optional<std::string> LibrarySet::kind_base(std::string_view ref) const
@@ -529,7 +530,7 @@ std::optional<std::string> LibrarySet::kind_base(std::string_view ref) const
     }
     const std::string id(ref.substr(dot + 1));
     const Json* kinds = lib->get("kinds");
-    if (const Json* k = kinds ? kinds->get(id) : nullptr; truthy(k) && k->is_object()) {
+    if (const Json* k = kinds ? kinds->get(id) : nullptr; js_truthy(k) && k->is_object()) {
         auto base = kind_ref(*lib, alias, k->get("kind"));
         if (base && *base == ref) {
             return std::nullopt; // built on itself, as kind_entry reads it
@@ -538,7 +539,7 @@ std::optional<std::string> LibrarySet::kind_base(std::string_view ref) const
     }
     const Json* shapes = lib->get("shapes");
     const Json* shape = shapes && shapes->is_object() ? shapes->get(id) : nullptr;
-    if (!shape || !shape->is_object() || !truthy(shape->get("kind"))) {
+    if (!shape || !shape->is_object() || !js_truthy(shape->get("kind"))) {
         return std::nullopt;
     }
     return kind_ref(*lib, alias, shape->get("kind"));
@@ -582,12 +583,12 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
     };
     const Json* const own_entry = k; // the manifest's own, for telling a cycle
     k = drawn(k, id);
-    if (!truthy(k) || !k->is_object()) {
+    if (!js_truthy(k) || !k->is_object()) {
         // A shape that says which kind of element it draws is a kind too: `team.store "Orders"`
         // draws the shape, as `database "Orders" shape team.store` does.
         const Json* shapes = lib ? lib->get("shapes") : nullptr;
         const Json* shape = shapes && shapes->is_object() ? shapes->get(id) : nullptr;
-        if (!shape || !shape->is_object() || !truthy(shape->get("kind"))) {
+        if (!shape || !shape->is_object() || !js_truthy(shape->get("kind"))) {
             return std::nullopt;
         }
         KindArt out;
@@ -915,13 +916,13 @@ KindDrawing LibrarySet::kind_drawing(const Json& lib, const std::string& alias, 
 std::optional<std::string> LibrarySet::kind_ref(
     const Json& lib, const std::string& alias, const Json* kind) const
 {
-    if (!truthy(kind)) {
+    if (!js_truthy(kind)) {
         return std::nullopt;
     }
     std::string id = js_string(kind);
     const Json* kinds = lib.get("kinds");
     // A library's own kind wins over a built-in kind of the same name.
-    if (truthy(kinds ? kinds->get(id) : nullptr)) {
+    if (js_truthy(kinds ? kinds->get(id) : nullptr)) {
         return alias + ':' + id;
     }
     return id;
@@ -1508,7 +1509,7 @@ std::vector<PaletteItem> LibrarySet::palette() const
                     item.art = std::move(base);
                 }
             }
-            if (truthy(k.get("description"))) {
+            if (js_truthy(k.get("description"))) {
                 item.description = js_string(k.get("description"));
             }
             items.push_back(std::move(item));
@@ -1522,7 +1523,7 @@ std::vector<PaletteItem> LibrarySet::palette() const
             item.ref = use.alias + ':' + id;
             item.label = label_of(f, id);
             item.category = category_of(f, "Fragments");
-            if (truthy(f.get("description"))) {
+            if (js_truthy(f.get("description"))) {
                 item.description = js_string(f.get("description"));
             }
             items.push_back(std::move(item));
@@ -1542,7 +1543,7 @@ std::optional<std::string> LibrarySet::expand(std::string_view alias, std::strin
     const std::map<std::string, std::string, std::less<>>& values) const
 {
     const Json* f = fragment(alias, id);
-    if (!f || !truthy(f)) {
+    if (!f || !js_truthy(f)) {
         return std::nullopt;
     }
     return expand_fragment(*f, values, std::string(alias));

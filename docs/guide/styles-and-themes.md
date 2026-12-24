@@ -126,7 +126,8 @@ message in the status line. Edit those with nothing selected (below).
 ## Theme and styles of the document
 
 Click an empty part of the canvas. While nothing is selected, the properties panel beside the
-canvas shows the document:
+canvas shows the document: the model's [title and description](element-properties.md#the-models-title-and-description)
+first, then
 
 - **Theme**: the document's `theme` statement. Pick or type a [built-in theme](#built-in-themes), a theme you
   have declared, or a library theme (`acme:corporate`). Clearing it removes the statement.

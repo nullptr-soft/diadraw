@@ -108,7 +108,7 @@ TEST(Ends, PrintEachEndOnALineOfItsOwn)
 {
     Model model = parse(kSource).model;
     const Relationship& holds = *model.relationships.find("holds");
-    EXPECT_EQ(print_relationship(holds, "  "),
+    EXPECT_EQ(Printer().relationship(holds, "  "),
         "holds = order -[uml:associates]-> line \"holds\"\n"
         "    source \"order\" multiplicity \"1\" composite qualifier \"id: UUID\"\n"
         "    target \"lines\" multiplicity \"1..*\" navigable");

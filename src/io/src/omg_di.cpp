@@ -9,45 +9,6 @@
 
 namespace dd::io::omg {
 
-Nodes kids(const XmlNode& n, std::string_view name)
-{
-    Nodes out;
-    for (const auto& c : n.children) {
-        if (local(c->name) == name) {
-            out.push_back(c.get());
-        }
-    }
-    return out;
-}
-
-const XmlNode* kid(const XmlNode& n, std::string_view name)
-{
-    for (const auto& c : n.children) {
-        if (local(c->name) == name) {
-            return c.get();
-        }
-    }
-    return nullptr;
-}
-
-std::string text_of(const XmlNode* n)
-{
-    if (!n) {
-        return { };
-    }
-    std::string out = n->text;
-    for (const auto& c : n->children) {
-        out += text_of(c.get());
-    }
-    return out;
-}
-
-std::string attr_or(const XmlNode& n, std::string_view key)
-{
-    const std::string* v = n.attr(key);
-    return v ? *v : std::string();
-}
-
 std::string href_id(std::string_view href)
 {
     const auto hash = href.find('#');
@@ -57,16 +18,6 @@ std::string href_id(std::string_view href)
 std::string label_of(std::string_view name)
 {
     return std::string(js_trim(collapse_whitespace(name)));
-}
-
-const XmlNode* root_named(const XmlNode& document, std::string_view name)
-{
-    for (const auto& c : document.children) {
-        if (local(c->name) == name) {
-            return c.get();
-        }
-    }
-    return nullptr;
 }
 
 namespace {
@@ -103,7 +54,7 @@ Point point_in(const XmlNode& point)
 
 std::optional<Box> bounds_of(const XmlNode& shape)
 {
-    const XmlNode* bounds = kid(shape, "Bounds");
+    const XmlNode* bounds = shape.local_child("Bounds");
     if (!bounds) {
         return std::nullopt;
     }
@@ -113,7 +64,7 @@ std::optional<Box> bounds_of(const XmlNode& shape)
 std::vector<Point> waypoints_of(const XmlNode& edge)
 {
     std::vector<Point> points;
-    for (const XmlNode* w : kids(edge, "waypoint")) {
+    for (const XmlNode* w : edge.local_children("waypoint")) {
         points.push_back(point_in(*w));
     }
     return points;

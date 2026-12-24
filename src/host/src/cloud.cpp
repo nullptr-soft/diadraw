@@ -57,8 +57,7 @@ namespace {
 
     const std::string* string_member(const Json& json, std::string_view key)
     {
-        const Json* v = json.get(key);
-        return v && v->is_string() ? &v->as_string() : nullptr;
+        return string_of(json.get(key));
     }
 
     /// The service's own message from an error answer, or the status.

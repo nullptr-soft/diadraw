@@ -32,7 +32,7 @@
 @end
 
 @interface DDStyleBlocks : NSView <DDTextEditor>
-/// What the selector pickers list (dd::host::selector_choices).
+/// What the selector pickers list (dd::host::FieldChoices::selectors).
 - (void)setSelectors:(NSArray<NSString*>*)selectors;
 @end
 

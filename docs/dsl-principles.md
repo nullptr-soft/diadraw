@@ -230,12 +230,13 @@ classifier "device"`), or on a uml line that is a keyword dependency's keyword, 
 - **A library kind's `owns`, and whether the library has an element kind,** are checked for the
   built-in libraries only (`check_owned_kinds` in `src/dsl/src/lower_model.cpp` and
   `check_library_kind` in `src/dsl/src/lower_kinds.cpp`): the language reads their manifests, while a library on disk is known
-  only to the host, which checks its kinds (`library::unknown_references`).
+  only to the host, which checks its kinds (`library::LibraryCheck::unknown_references`).
 - **Ports:** an element of kind `port`, or of a kind built on it, is drawn on its owner's edge
   rather than inside it, and a line to it ends there (`place_ports` in
-  `src/layout/src/ports.cpp`; lines on one track are spread beside it, not off it, by
-  `separate_parallel_lines` in `src/layout/src/separate.cpp`). In a view (`view_members` and
-  `idle_selectors` in `src/model/src/views.cpp`): a view that draws the owner draws its ports too, so `include api`
+  `src/layout/src/ports.cpp`; lines on one track leave it side by side, along its outer side, by
+  `separate_parallel_lines` in `src/layout/src/separate.cpp`). In a view (`ViewResolver::members`
+  and `ViewResolver::idle_selectors` in `src/model/src/views.cpp`): a view that draws the owner
+  draws its ports too, so `include api`
   picks `api.http`; a port the view names, or reaches as a neighbour, brings its owner; `*` in a
   view of the owner does not pick its ports, nor do they count as what it holds for the "shows
   nothing" warning (`check_scope_has_children` in `src/dsl/src/lower_views.cpp`); and a sequence has a lifeline only for a port a step

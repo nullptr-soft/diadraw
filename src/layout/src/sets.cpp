@@ -134,7 +134,7 @@ namespace {
 /// Turns the route of each line laid out against the flow (`LayoutEdge::reversed`) back to run as
 /// written, from source to target, but for a category set's lines and stems, which place_sets
 /// carries on to their circles and turns back itself.
-void turn_lines_back(Geometry& geometry, const LayoutGraph& graph)
+void LayoutFinish::turn_lines_back()
 {
     std::set<std::string_view, std::less<>> categories;
     for (const auto& e : graph.edges) {
@@ -146,20 +146,20 @@ void turn_lines_back(Geometry& geometry, const LayoutGraph& graph)
         if (!e.reversed || e.stem || categories.count(e.source) || categories.count(e.target)) {
             continue;
         }
-        const EdgeRoute* found = geometry.edges.find(e.id);
+        const EdgeRoute* found = g.edges.find(e.id);
         if (!found || found->points.size() < 2) {
             continue;
         }
         EdgeRoute route = *found;
         std::reverse(route.points.begin(), route.points.end());
         std::reverse(route.routed.begin(), route.routed.end()); // as routed, the same way round
-        geometry.edges.set(e.id, std::move(route));
+        g.edges.set(e.id, std::move(route));
     }
 }
 
-/// Moves the stems of category sets out of the edges of `geometry` into its stems, carries the
+/// Moves the stems of category sets out of the edges of `g` into its stems, carries the
 /// sets' lines on to their circles, and places the exclusive arcs across their lines.
-void place_sets(Geometry& geometry, const LayoutGraph& graph, const ResolvedView& view)
+void LayoutFinish::place_sets()
 {
     // A category set's lines are carried on to its circle, each from its neighbouring point; its
     // stem is kept apart from the lines, running from the circle. Only these lines are reversed
@@ -171,7 +171,7 @@ void place_sets(Geometry& geometry, const LayoutGraph& graph, const ResolvedView
         }
     }
     auto onto_circle = [&](std::string_view id, Point& end, Point toward) {
-        const Box* b = geometry.nodes.find(id);
+        const Box* b = g.nodes.find(id);
         if (!b) {
             return;
         }
@@ -193,7 +193,7 @@ void place_sets(Geometry& geometry, const LayoutGraph& graph, const ResolvedView
             if (!at_start && !at_end) {
                 continue;
             }
-            const EdgeRoute* found = geometry.edges.find(e.id);
+            const EdgeRoute* found = g.edges.find(e.id);
             if (!found || found->points.size() < 2) {
                 continue;
             }
@@ -209,7 +209,7 @@ void place_sets(Geometry& geometry, const LayoutGraph& graph, const ResolvedView
                 onto_circle(target, pts.back(), pts[pts.size() - 2]);
             }
             if (!e.stem) {
-                geometry.edges.set(e.id, std::move(route));
+                g.edges.set(e.id, std::move(route));
                 continue;
             }
             // A union's stem is laid out from its subtype; it is drawn from the circle.
@@ -217,11 +217,11 @@ void place_sets(Geometry& geometry, const LayoutGraph& graph, const ResolvedView
             if (source != set_id) {
                 std::reverse(pts.begin(), pts.end());
             }
-            geometry.stems.set(std::string(set_id), std::move(route));
+            g.stems.set(std::string(set_id), std::move(route));
         }
         // The stems are no lines of the model: out of the edges in one pass (erase moves the rest).
         // Only the graph's stems: a relationship of the model may have an id that starts the same.
-        geometry.edges.erase_if([&](const std::string& id, const EdgeRoute&) {
+        g.edges.erase_if([&](const std::string& id, const EdgeRoute&) {
             return id.starts_with(kStemPrefix)
                 && categories.contains(std::string_view(id).substr(kStemPrefix.size()));
         });
@@ -234,14 +234,14 @@ void place_sets(Geometry& geometry, const LayoutGraph& graph, const ResolvedView
         lines[id];
     }
     for (const auto& r : view.relationships) {
-        for (const auto& g : r.member_of) {
-            if (auto it = lines.find(g); it != lines.end() && line_in(r, g)) {
+        for (const auto& set : r.member_of) {
+            if (auto it = lines.find(set); it != lines.end() && r.line_in(set)) {
                 it->second.push_back(&r);
             }
         }
     }
     for (const auto& [id, members] : lines) {
-        auto arc = arc_across(members, geometry);
+        auto arc = arc_across(members, g);
         if (!arc) {
             continue;
         }
@@ -253,9 +253,9 @@ void place_sets(Geometry& geometry, const LayoutGraph& graph, const ResolvedView
             x1 = std::max(x1, p.x);
             y1 = std::max(y1, p.y);
         }
-        geometry.nodes.set(
+        g.nodes.set(
             std::string(id), Box { x0 - kDot, y0 - kDot, x1 - x0 + 2 * kDot, y1 - y0 + 2 * kDot });
-        geometry.arcs.set(std::string(id), std::move(*arc));
+        g.arcs.set(std::string(id), std::move(*arc));
     }
 }
 

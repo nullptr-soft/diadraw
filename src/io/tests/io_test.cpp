@@ -22,6 +22,23 @@ using test::io_helpers::deflate_bomb;
 using test::io_helpers::deflate_raw;
 using test::io_helpers::own_rule;
 
+TEST(Xml, ReadsChildrenByLocalNameAndTextInOrder)
+{
+    auto doc = parse_xml(R"(<a:root k="v"><b:item>one<c:x>two</c:x></b:item><item/></a:root>)");
+    const XmlNode* root = doc->local_child("root");
+    ASSERT_TRUE(root);
+    EXPECT_EQ(root->local_children("item").size(), 2U);
+    EXPECT_EQ(text_of(root->local_child("item")), "onetwo");
+    EXPECT_EQ(text_of(root->local_child("missing")), "");
+    EXPECT_EQ(root->attr_or("k"), "v");
+    EXPECT_EQ(root->attr_or("missing"), "");
+    EXPECT_EQ(root->attr_or("missing", "fallback"), "fallback");
+    EXPECT_TRUE(root->attr_is("k", "v"));
+    EXPECT_FALSE(root->attr_is("missing", ""));
+    EXPECT_EQ(local_name("bpmn:task"), "task");
+    EXPECT_EQ(local_name("task"), "task");
+}
+
 TEST(Identifiers, FollowTheDslRules)
 {
     EXPECT_EQ(to_identifier("Order service"), "Order_service");

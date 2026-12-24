@@ -35,7 +35,7 @@ namespace {
             out.push_back(d.message);
         }
         // What a host adds: less what the text already says (a built-in library's kinds).
-        for (const auto& u : library::unknown_references(r.model, aws_set())) {
+        for (const auto& u : library::LibraryCheck(r.model, aws_set()).unknown_references()) {
             if (!dsl::reported_by_parse(r, u)) {
                 out.push_back((u.error ? "E " : "W ") + u.element + ": " + u.message());
             }

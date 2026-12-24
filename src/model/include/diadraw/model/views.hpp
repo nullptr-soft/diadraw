@@ -113,20 +113,6 @@ struct ViewMembers {
     std::vector<Idle> idle;
 };
 
-/// Works out what a view holds from its include and exclude selectors.
-///
-/// `*` means the direct children of the view's scope, or every element when the view has no
-/// scope; a kind or tag selector in `include` picks from the same elements, a kind those of every
-/// kind built on it (kind_lineage, through the declared kinds and `library`). `**` adds to `*`
-/// the scope itself and its neighbours: the elements outside it with a relationship to or from
-/// anything inside it, each with its parent as an outline; without a scope it is `*`. A view of a
-/// scenario with an empty `include` shows the participants its steps name (with one, what it
-/// picks, as any view): a sequence as lifelines, a box layout as boxes with their ports, as any
-/// element. `exclude` removes from all of that (a kind or tag from whatever the view would
-/// hold), and a parent it removes is not added for its neighbour.
-[[nodiscard]] ViewMembers view_members(
-    const Model& model, const View& view, const KindBaseResolver& library = { });
-
 /// Whether an element's kind, or a kind it is built on (kind_lineage), passes `test`; each kind's
 /// answer is worked out once. `model` and `library` must outlive it.
 class KindCheck {
@@ -147,14 +133,6 @@ private:
     std::function<bool(const std::string&)> test_;
     std::unordered_map<std::string, bool, StringHash, std::equal_to<>> kinds_;
 };
-
-/// What `*` and the kind and tag selectors of `view` pick from: the scope's direct children (as a
-/// C4 container view shows containers, not their components), or in a view of everything every
-/// element but those inside a closed one (a predefined process's definition, which a view of that
-/// element shows), in model order. A port is on its scope's edge, not in it, so a scope's ports
-/// are not among them.
-[[nodiscard]] std::vector<const Element*> selector_candidates(
-    const Model& model, const View& view, const KindBaseResolver& library = { });
 
 /// Where a view with these members draws element `id`: at `id` itself or its nearest drawn
 /// ancestor, as its lines are drawn. Nothing when neither is drawn, or the one that is is only an
@@ -179,14 +157,83 @@ struct DrawnLine {
 /// both its ends are shown.
 [[nodiscard]] std::vector<DrawnLine> drawn_lines(const Model& model, const ViewMembers& members);
 
-/// The kind or tag selectors of `include` and `exclude` that pick nothing, as view_members finds
-/// them (`idle`), without working out the whole view unless an exclude selector needs it.
-/// `candidates`, when given, is what the view's selectors pick from, and must be exactly that:
-/// selector_candidates of the view, in model order.
-[[nodiscard]] std::vector<ViewMembers::Idle> idle_selectors(const Model& model, const View& view,
-    const KindBaseResolver& library = { }, const std::vector<const Element*>* candidates = nullptr);
+/// Works out what one view of a model shows: which elements, what its selectors pick from, which
+/// of them pick nothing, and the whole resolved view. It holds the model, the view and how library
+/// kinds resolve (`library`, for kind_lineage), which all outlive it; it keeps nothing else, so
+/// each call works from the model as it is.
+class ViewResolver {
+public:
+    explicit ViewResolver(const Model& model, const View& view, const KindBaseResolver& library)
+        : model_(model)
+        , view_(view)
+        , library_(library)
+    {
+    }
+    /// Without library kinds.
+    explicit ViewResolver(const Model& model, const View& view)
+        : ViewResolver(model, view, no_library())
+    {
+    }
+    // A temporary would dangle (a lambda passed as `library` makes one too).
+    ViewResolver(Model&&, const View&, const KindBaseResolver&) = delete;
+    ViewResolver(const Model&, View&&, const KindBaseResolver&) = delete;
+    ViewResolver(const Model&, const View&, KindBaseResolver&&) = delete;
+    ViewResolver(Model&&, const View&) = delete;
+    ViewResolver(const Model&, View&&) = delete;
 
-/// Resolves a view's include/exclude selectors against the model (view_members).
+    /// What the view holds, from its include and exclude selectors.
+    ///
+    /// `*` means the direct children of the view's scope, or every element when the view has no
+    /// scope; a kind or tag selector in `include` picks from the same elements, a kind those of
+    /// every kind built on it (kind_lineage, through the declared kinds and `library`). `**` adds
+    /// to `*` the scope itself and its neighbours: the elements outside it with a relationship to
+    /// or from anything inside it, each with its parent as an outline; without a scope it is `*`. A
+    /// view of a scenario with an empty `include` shows the participants its steps name (with one,
+    /// what it picks, as any view): a sequence as lifelines, a box layout as boxes with their
+    /// ports, as any element. `exclude` removes from all of that (a kind or tag from whatever the
+    /// view would hold), and a parent it removes is not added for its neighbour.
+    [[nodiscard]] ViewMembers members() const;
+    /// What `*` and the kind and tag selectors of the view pick from: the scope's direct children
+    /// (as a C4 container view shows containers, not their components), or in a view of everything
+    /// every element but those inside a closed one (a predefined process's definition, which a view
+    /// of that element shows), in model order. A port is on its scope's edge, not in it, so a
+    /// scope's ports are not among them.
+    [[nodiscard]] std::vector<const Element*> selector_candidates() const;
+    /// The kind or tag selectors of `include` and `exclude` that pick nothing, as `members` finds
+    /// them (`idle`), without working out the whole view unless an exclude selector needs it.
+    /// `candidates`, when given, is what the view's selectors pick from, and must be exactly that:
+    /// selector_candidates(), in model order.
+    [[nodiscard]] std::vector<ViewMembers::Idle> idle_selectors(
+        const std::vector<const Element*>* candidates = nullptr) const;
+    /// The view resolved: see resolve_view, which fails only for a view the model lacks.
+    [[nodiscard]] ResolvedView resolve() const;
+
+private:
+    /// No library kinds, made on first use.
+    static const KindBaseResolver& no_library();
+
+    /// What stands for the neighbour `e` of `scope` in a view: its owner, when it is a port (it is
+    /// drawn on the owner's edge); nothing when that owner is the scope or holds it, since a port
+    /// of what holds the scope is no neighbour of it.
+    [[nodiscard]] const Element* neighbour_shown(const ElementId& scope, const Element& e) const;
+    /// Whether `include **` brings in the scope's neighbours.
+    [[nodiscard]] bool brings_neighbours() const;
+    /// The scenario whose participants the view shows, drawn as a sequence or on the boxes; else
+    /// null.
+    [[nodiscard]] const Scenario* viewed_scenario() const;
+    /// The scenario the view draws as a sequence, with a lifeline for each participant; else null.
+    [[nodiscard]] const Scenario* drawn_scenario() const;
+    /// Calls `visit` with each neighbour of `scope` once, in relationship order, until it returns
+    /// false: each element outside the scope with a relationship to or from the scope or anything
+    /// inside it. An ancestor of the scope holds it, so it is no neighbour.
+    template <class Visit> void for_each_neighbour(const ElementId& scope, Visit&& visit) const;
+
+    const Model& model_;
+    const View& view_;
+    const KindBaseResolver& library_;
+};
+
+/// Resolves a view's include/exclude selectors against the model (ViewResolver::members).
 ///
 /// Relationships are shown when both ends are visible; a relationship between hidden
 /// descendants is shown between their nearest visible ancestors (implied, as in C4). An element

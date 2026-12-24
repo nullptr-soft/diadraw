@@ -102,8 +102,8 @@ TEST(Connectors, ReadByNameOrEndsAndPrintedBack)
     ASSERT_EQ(v->hints.size(), 2u);
     EXPECT_EQ(v->hints[0], (LayoutHint { ConnectorHint { "retry", "A" } }));
     EXPECT_EQ(v->hints[1], (LayoutHint { ConnectorHint { "post->archive", "P2" } }));
-    EXPECT_EQ(print_hint(v->hints[0], r.model), "connector \"A\" retry");
-    EXPECT_EQ(print_hint(v->hints[1], r.model), "connector \"P2\" post -> archive");
+    EXPECT_EQ(Printer(r.model).hint(v->hints[0]), "connector \"A\" retry");
+    EXPECT_EQ(Printer(r.model).hint(v->hints[1]), "connector \"P2\" post -> archive");
     auto again = parse(print(r.model));
     EXPECT_EQ(again.model.views.find("main")->hints, v->hints);
     // Through JSON too.
@@ -134,7 +134,7 @@ view v {
         }));
     ASSERT_EQ(r.model.views.find("v")->hints.size(), 1u);
     EXPECT_EQ(r.model.views.find("v")->hints[0], (LayoutHint { ConnectorHint { "again", "X" } }));
-    EXPECT_EQ(print_hint(r.model.views.find("v")->hints[0], r.model), "connector \"X\" again");
+    EXPECT_EQ(Printer(r.model).hint(r.model.views.find("v")->hints[0]), "connector \"X\" again");
 }
 
 TEST(Connectors, PrintNamesAnUnnamedLineAmongOthers)

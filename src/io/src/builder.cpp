@@ -383,7 +383,7 @@ ElementId ModelBuilder::add_element(const std::string& source_id, ElementInit in
     // A kind's name is not an id, so `queue` imported as a queue becomes queue1 (or the source's
     // id with a number, whatever kind it is); a taken id gets the next number, from 2.
     kinds_in_use_.insert(init.kind);
-    const bool numbered = is_kind_name(model_, local, kinds_in_use_);
+    const bool numbered = model_.is_kind_name(local, kinds_in_use_);
     // A line keeps its name, which the text would give the element instead.
     // A nested one does not take a line's name either: in its block, `on` the line would name it.
     auto taken = [&](const std::string& id) {
@@ -492,7 +492,7 @@ std::optional<RelationshipId> ModelBuilder::add_relationship(Endpoint s, Endpoin
     }
     std::string rid = dsl::relationship_id(s, t, index);
     if (init.named) {
-        rid = dsl::unique_line_name(model_,
+        rid = dsl::LineNamer(model_).unique(
             init.label && !init.label->empty() ? *init.label : dsl::ends_name(s, t), &kinds_in_use_,
             nested_names_);
     } else if (init.style && !init.style->empty()
@@ -589,10 +589,10 @@ ImportResult ModelBuilder::result() const
             strip(name);
             continue;
         }
-        if (model.elements.contains(name) || is_kind_name(model, name, kinds)) {
+        if (model.elements.contains(name) || model.is_kind_name(name, kinds)) {
             std::string base = name;
             for (int n = 2; model.relationships.contains(name) || model.elements.contains(name)
-                || nested_names_.contains(name) || is_kind_name(model, name, kinds);
+                || nested_names_.contains(name) || model.is_kind_name(name, kinds);
                 ++n) {
                 name = base + std::to_string(n);
             }
@@ -679,7 +679,7 @@ ViewId ModelBuilder::add_view(const std::string& name, ViewInit init)
     if (init.sequence) {
         // The steps go into the model as a scenario, in the elements' namespace, which this view
         // draws.
-        std::string scenario_id = is_kind_name(model_, base, kinds_in_use_) ? base + "1" : base;
+        std::string scenario_id = model_.is_kind_name(base, kinds_in_use_) ? base + "1" : base;
         for (int n = 2;
             model_.elements.contains(scenario_id) || model_.scenarios.contains(scenario_id); ++n) {
             scenario_id = base + std::to_string(n);

@@ -230,6 +230,13 @@ namespace op {
         std::optional<std::string> theme;
         bool operator==(const SetTheme&) const = default;
     };
+    /// Sets the model's title and description (`model "Shop" description "…"`); a missing one is
+    /// cleared.
+    struct DescribeModel {
+        std::optional<std::string> title;
+        std::optional<std::string> description;
+        bool operator==(const DescribeModel&) const = default;
+    };
     /// Sets or clears a view's `notation` (`alias:name`).
     struct SetNotation {
         ViewId view;
@@ -283,8 +290,9 @@ struct Operation
           op::RenameView, op::ReplaceView, op::SetLayout, op::AddHint, op::RemoveHint,
           op::ReplaceHint, op::AddDecoration, op::RemoveDecoration, op::ReplaceDecoration,
           op::UseLibrary, op::UnuseLibrary, op::AddStyleRule, op::RemoveStyleRule,
-          op::UpdateStyleRule, op::SetTheme, op::SetNotation, op::AddTheme, op::RemoveTheme,
-          op::UpdateTheme, op::AddScenario, op::RemoveScenario, op::ReplaceScenario, op::Batch> {
+          op::UpdateStyleRule, op::SetTheme, op::DescribeModel, op::SetNotation, op::AddTheme,
+          op::RemoveTheme, op::UpdateTheme, op::AddScenario, op::RemoveScenario,
+          op::ReplaceScenario, op::Batch> {
     using variant::variant;
     bool operator==(const Operation& o) const
     {
@@ -313,26 +321,19 @@ bool is_line_name(std::string_view s);
 /// relationship requires (a key empty or holding `=` or `;`, a value holding `;`), or nothing.
 std::optional<std::string> inline_style_problem(const Style& style);
 
-/// Why a `style` block cannot be added as it is (a relationship block naming a kind, a kind or a
-/// key that is not a name, an empty tag), or nothing; adding or updating one checks this.
-std::optional<Error> style_rule_problem(const StyleRule& rule);
-
 /// Why `element` cannot be attached to what its `on` names in `model`: itself or what it
 /// contains, an element that does not exist, or one attached to `element` already. Nothing when
 /// it can, or when it has no `on`. Adding and updating an element refuse with this message.
 std::optional<std::string> attachment_problem(const Model& model, const Element& element);
-/// Why `element`'s compartments cannot be stored: one whose name is not a compartment's, one with
-/// no lines, or one named twice. Adding and updating an element refuse with this message.
-[[nodiscard]] std::optional<std::string> compartments_problem(const Element& element);
 
 /// What `membership_problem` checks the groups of: an element or a relationship.
 enum class Member { Element, Line };
 
 /// Why `member_of` cannot be the groups of the element or line `id` (`in finance europe`): a
 /// group that is not an element of `model`, the element itself or what it contains (when `member`
-/// is Member::Element), a port (which holds nothing), a group named twice, or two top-level groups
-/// named like clauses (`source`, `tag`), of which only one can be written. Nothing when every group
-/// is fine. Adding and updating an element or a relationship refuse with this message.
+/// is Member::Element), a port (which holds nothing) or a group named twice. Nothing when every
+/// group is fine: each can be written, by `.` and its id where nothing shorter reads back.
+/// Adding and updating an element or a relationship refuse with this message.
 [[nodiscard]] std::optional<std::string> membership_problem(const Model& model, std::string_view id,
     const std::vector<ElementId>& member_of, Member member);
 

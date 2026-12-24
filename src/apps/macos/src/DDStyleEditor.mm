@@ -234,7 +234,7 @@ NSColor* dd::mac::color_of(const std::string& value)
                                                               action:nil
                                                        keyEquivalent:@""];
                 item.tag = (NSInteger)c;
-                if (auto sample = dd::host::style_sample(k, choice.value)) {
+                if (auto sample = k.sample(choice.value)) {
                     item.image = sampleImage(*sample);
                 }
                 [popup.menu addItem:item];
@@ -373,7 +373,7 @@ NSColor* dd::mac::color_of(const std::string& value)
                                                                   action:nil
                                                            keyEquivalent:@""];
                     item.tag = extra;
-                    if (auto sample = dd::host::style_sample(k, *value)) {
+                    if (auto sample = k.sample(*value)) {
                         item.image = sampleImage(*sample);
                     }
                     [popup.menu addItem:item];

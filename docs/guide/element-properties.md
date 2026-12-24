@@ -18,8 +18,9 @@ line) and the inspector shows the relationship instead; see [Relationships](#rel
 
 The properties panel stays beside the canvas whatever is selected, so selecting never moves the
 diagram. It shows the inspector when exactly one element or one relationship is selected. With
-nothing selected it shows the document's [theme and styles](styles-and-themes.md#theme-and-styles-of-the-document),
-and with several items selected it says how many. For an element, the inspector's title is the
+nothing selected it shows the document: the model's [title and description](#the-models-title-and-description),
+then its [theme and styles](styles-and-themes.md#theme-and-styles-of-the-document); with several
+items selected it says how many. For an element, the inspector's title is the
 element's id.
 
 | Field         | Writes                         | How to fill it in                                                                    |
@@ -140,6 +141,34 @@ lines share is not part of the description (see the [DSL reference](../dsl/synta
 
 Each change is one undo step, shared with the text editor: ⌘Z on either side takes it back.
 
+## The model's title and description
+
+A model can say what it is called and what it is about. Both go in the head of the `model` block,
+written as an element's label and description are:
+
+```
+model "Order system" description """
+  How an order goes from the shop to the warehouse.
+
+  Owned by the checkout team.
+""" {
+  shop = system "Shop"
+}
+```
+
+Click an empty part of the canvas and the properties panel shows them as its first two fields,
+under **Model**:
+
+| Field       | Writes                            | How to fill it in                                    |
+| ----------- | --------------------------------- | ---------------------------------------------------- |
+| Title       | the label after `model`           | any text on one line; empty removes it               |
+| Description | `description "…"` after the title | any text; Return starts a new line, empty removes it |
+
+The title changes as you press Return or leave the field, and the description as you leave it.
+Escape puts the field back. A description of more than one line is written as a block string.
+Both belong to the model, not to a view: they say nothing about how the diagram is drawn, and no
+view draws them (a view's heading is a [`text`](../dsl/decorations-and-connectors.md) decoration).
+
 ## Relationships
 
 A relationship's inspector is titled with its line as you would write it, such as
@@ -245,8 +274,9 @@ becomes
   stay. Its children move with it, and an element without a label keeps showing its id. Use the
   Id field, or **Edit ▸ Rename Element…** (F2) on the selected element or, in the text, on the
   name under the caret; in VS Code, Rename Symbol (F2) does the same. A name another element
-  already has, or one that would make a reference point somewhere else, is refused and the status
-  line says why. To move an element into another parent, drag it there on the canvas (see
+  already has, or a keyword where the name is written, is refused and the status line says why.
+  A reference the new name would hide (inside `shop`, a top-level `db` once a child of `shop` is
+  renamed `db`) is written from the top level, `.db`. To move an element into another parent, drag it there on the canvas (see
   [Moving boxes](moving.md#moving-a-box-into-a-container)); adding ports is still done in the text.
 - **Relationships ignore `shape` and `description`.** The inspector does not offer them, and the
   text reports them with a warning.

@@ -35,11 +35,12 @@ const flush = async (el: StoragePanel) => {
   }
 };
 
-async function panel(files: StoredFile[]) {
+async function panel(files: StoredFile[], mode: 'open' | 'save' = 'open') {
   const el = document.createElement('dd-storage');
   const events: [string, unknown][] = [];
   for (const type of [
     'dd-storage-open',
+    'dd-storage-url',
     'dd-storage-save',
     'dd-storage-renamed',
     'dd-storage-removed',
@@ -48,7 +49,7 @@ async function panel(files: StoredFile[]) {
   }
   document.body.append(el);
   el.locations = [browserLocation(files)];
-  await el.show('Untitled');
+  await el.show(mode, 'Untitled', 'browser');
   await flush(el);
   return { el, events };
 }
@@ -78,12 +79,79 @@ describe('<dd-storage>', () => {
     expect(events).toEqual([['dd-storage-open', { location: 'browser', id: '1' }]]);
   });
 
-  it('says when there is nothing saved yet, and saves under the name typed', async () => {
+  it('shows the address field only when the fifth Open tile is selected', async () => {
     const { el, events } = await panel([]);
     expect(el.querySelector<HTMLElement>('.library-empty')!.hidden).toBe(false);
+    const tiles = el.querySelectorAll<HTMLButtonElement>('.tiles button');
+    expect(tiles).toHaveLength(5);
+    expect(tiles[4]!.value).toBe('url');
+    expect(el.querySelector('form.address')).toBeNull();
+    tiles[4]!.click();
+    await flush(el);
+    expect(tiles[4]!.getAttribute('aria-pressed')).toBe('true');
+    expect(el.querySelector('.library-empty')).toBeNull();
+    expect(document.activeElement).toBe(el.querySelector('input[type=url]'));
+    el.querySelector<HTMLButtonElement>('[value=browser]')!.click();
+    await flush(el);
+    expect(el.querySelector('form.address')).toBeNull();
+    expect(el.querySelector('.library-empty')).not.toBeNull();
+    expect(el.querySelector('[role=tablist]')).toBeNull();
+    expect(events).toEqual([]);
+  });
+
+  it('opens a valid web address from the URL tile', async () => {
+    const { el, events } = await panel([]);
+    el.querySelector<HTMLButtonElement>('.tiles [value=url]')!.click();
+    await flush(el);
+    const input = el.querySelector<HTMLInputElement>('input[type=url]')!;
+    const open = el.querySelector<HTMLButtonElement>('.address button')!;
+    expect(open.disabled).toBe(true);
+    input.value = 'file:///local.draw';
+    input.dispatchEvent(new Event('input'));
+    expect(open.disabled).toBe(true);
+    input.value = 'https://example.com/diagram.draw';
+    input.dispatchEvent(new Event('input'));
+    expect(open.disabled).toBe(false);
+    open.click();
+    expect(events).toEqual([['dd-storage-url', input.value]]);
+    expect(el.isOpen).toBe(false);
+  });
+
+  it('switches drives in place and opens a diagram from the selected drive', async () => {
+    const { el, events } = await panel([{ id: 'a', name: 'Local', updated: 0 }]);
+    const dialog = el.querySelector('dialog');
+    el.locations = [
+      ...el.locations,
+      {
+        ...browserLocation([{ id: 'b', name: 'Shared.draw', updated: 0 }]),
+        id: 'gdrive',
+        label: 'Google Drive',
+      },
+    ];
+    await el.updateComplete;
+    el.querySelector<HTMLButtonElement>('[value=gdrive]')!.click();
+    await flush(el);
+    expect(el.querySelector('dialog')).toBe(dialog);
+    expect(el.isOpen).toBe(true);
+    expect(rows(el)).toEqual(['Shared']);
+    el.querySelector<HTMLButtonElement>('.library-open')!.click();
+    expect(events).toEqual([['dd-storage-open', { location: 'gdrive', id: 'b' }]]);
+  });
+
+  it('keeps the name when switching Save as from device to browser', async () => {
+    const { el, events } = await panel([], 'save');
+    await el.show('save', 'Untitled');
+    const dialog = el.querySelector('dialog');
+    expect(el.querySelectorAll('.tiles button')).toHaveLength(4);
+    expect(el.querySelector('input[type=url]')).toBeNull();
     const name = el.querySelector<HTMLInputElement>('input[name="name"]')!;
     expect(name.value).toBe('Untitled');
     name.value = ' Orders ';
+    name.dispatchEvent(new Event('input'));
+    el.querySelector<HTMLButtonElement>('[value=browser]')!.click();
+    await flush(el);
+    expect(el.querySelector('dialog')).toBe(dialog);
+    expect(name.value).toBe(' Orders ');
     el.querySelector('form.library-save')!.dispatchEvent(
       new Event('submit', { bubbles: true, cancelable: true }),
     );
@@ -100,7 +168,7 @@ describe('<dd-storage>', () => {
   };
 
   it('asks before saving over a diagram with the same name, and replaces it when told to', async () => {
-    const { el, events } = await panel([{ id: '1', name: 'Orders', updated: 0 }]);
+    const { el, events } = await panel([{ id: '1', name: 'Orders', updated: 0 }], 'save');
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await submit(el, 'orders');
     expect(confirm).toHaveBeenCalledWith(
@@ -115,7 +183,7 @@ describe('<dd-storage>', () => {
   });
 
   it('does not ask when saving the diagram being edited under its own name', async () => {
-    const { el, events } = await panel([{ id: '1', name: 'Orders', updated: 0 }]);
+    const { el, events } = await panel([{ id: '1', name: 'Orders', updated: 0 }], 'save');
     el.editing = { location: 'browser', id: '1' };
     const confirm = vi.spyOn(window, 'confirm');
     await submit(el, 'Orders');

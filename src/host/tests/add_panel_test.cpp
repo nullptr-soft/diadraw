@@ -10,18 +10,16 @@
 
 namespace add_panel_test {
 
-using dd::host::add_choice_heading;
 using dd::host::add_choice_icon;
-using dd::host::add_choice_matches;
 using dd::host::add_choices;
 using dd::host::AddChoice;
 
 TEST(AddPanel, TheBuiltInKindsAreBasicAndALibrarysKindsUnderTheirGroupAndSection)
 {
-    EXPECT_EQ(add_choice_heading({ "process", "process", "", "" }), "Basic");
-    EXPECT_EQ(add_choice_heading({ "flowchart:loop", "Loop", "Flowchart", "Flow control" }),
+    EXPECT_EQ((AddChoice { "process", "process", "", "" }).heading(), "Basic");
+    EXPECT_EQ((AddChoice { "flowchart:loop", "Loop", "Flowchart", "Flow control" }).heading(),
         "Flowchart · Flow control");
-    EXPECT_EQ(add_choice_heading({ "x:y", "Y", "X", "" }), "X");
+    EXPECT_EQ((AddChoice { "x:y", "Y", "X", "" }).heading(), "X");
 }
 
 namespace {
@@ -88,19 +86,19 @@ TEST(AddPanel, OpeningThePanelParsesNoLibrary)
 TEST(AddPanel, SearchFindsAnEntryByItsLabelValueGroupOrSectionInAnyCase)
 {
     AddChoice loop { "flowchart:loop", "Loop", "Flowchart", "Flow control" };
-    EXPECT_TRUE(add_choice_matches(loop, ""));
-    EXPECT_TRUE(add_choice_matches(loop, "loop"));
-    EXPECT_TRUE(add_choice_matches(loop, "LOO"));
-    EXPECT_TRUE(add_choice_matches(loop, "flowchart:"));
-    EXPECT_TRUE(add_choice_matches(loop, "chart"));
-    EXPECT_TRUE(add_choice_matches(loop, "control"));
-    EXPECT_FALSE(add_choice_matches(loop, "database"));
-    EXPECT_TRUE(add_choice_matches({ "database", "database", "", "" }, "Data"));
+    EXPECT_TRUE(loop.matches(""));
+    EXPECT_TRUE(loop.matches("loop"));
+    EXPECT_TRUE(loop.matches("LOO"));
+    EXPECT_TRUE(loop.matches("flowchart:"));
+    EXPECT_TRUE(loop.matches("chart"));
+    EXPECT_TRUE(loop.matches("control"));
+    EXPECT_FALSE(loop.matches("database"));
+    EXPECT_TRUE((AddChoice { "database", "database", "", "" }).matches("Data"));
     // Spaces around what is typed are not meant; the heading as the panel shows it is searched too.
-    EXPECT_TRUE(add_choice_matches(loop, "  loop "));
-    EXPECT_TRUE(add_choice_matches(loop, "Flowchart · Flow"));
-    EXPECT_TRUE(add_choice_matches({ "database", "database", "", "" }, "basic"));
-    EXPECT_FALSE(add_choice_matches(loop, "lo op"));
+    EXPECT_TRUE(loop.matches("  loop "));
+    EXPECT_TRUE(loop.matches("Flowchart · Flow"));
+    EXPECT_TRUE((AddChoice { "database", "database", "", "" }).matches("basic"));
+    EXPECT_FALSE(loop.matches("lo op"));
 }
 
 TEST(AddPanel, EveryEntryHasAPictureThatFitsTheSizeAsked)

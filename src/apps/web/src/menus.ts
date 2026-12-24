@@ -10,6 +10,11 @@
 
 /** Icons drawn on a 20 × 20 grid with the current colour, for the menus and toolbars. */
 const PATHS: Record<string, string> = {
+  duplicate: 'M7 7h10v10H7zM4 13H3V3h10v1',
+  pin: 'M6 3h8M7 3v5l-3 4h12l-3-4V3M10 12v6',
+  rename: 'M3 17l1-5L14 2l4 4L8 16zM12 4l4 4',
+  reverse: 'M3 7h14l-4-4M17 13H3l4 4',
+  connect: 'M2 3h5v5H2zM13 12h5v5h-5zM7 6h3v9h3',
   undo: 'M7 5 3 9l4 4M3 9h9a5 5 0 0 1 0 10h-3',
   redo: 'm13 5 4 4-4 4m4-4H8a5 5 0 0 0 0 10h3',
   fit: 'M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M7 8h6v4H7z',
@@ -231,6 +236,7 @@ export function wireMenus(root: HTMLElement): void {
     if (e.key !== 'Escape' || !last) {
       return;
     }
+    e.preventDefault();
     closeFrom(openMenus.length - 1);
     last.anchor.focus();
   });

@@ -90,7 +90,8 @@ std::vector<Symbol> document_symbols(const dsl::ParseResult& result)
     }
     std::vector<Symbol> symbols;
     if (result.source_map.model) {
-        symbols.push_back({ "model", "", "model", *result.source_map.model,
+        // The model's title, when it has one, as the outline's detail.
+        symbols.push_back({ "model", model.title.value_or(""), "model", *result.source_map.model,
             *result.source_map.model, std::move(roots) });
     } else {
         symbols = std::move(roots);
@@ -127,6 +128,9 @@ std::optional<Reference> reference_at(std::string_view text, std::size_t offset)
     while (to < text.size() && in_name(text[to])) {
         ++to;
     }
+    // One `.` before the name anchors it at the top level (`.db`): it stays part of it.
+    const bool anchored
+        = from + 1 < to && text[from] == '.' && text[from + 1] != '.' && text[from + 1] != ':';
     while (from < to && (text[from] == '.' || text[from] == ':')) {
         ++from;
     }
@@ -141,6 +145,10 @@ std::optional<Reference> reference_at(std::string_view text, std::size_t offset)
         return std::nullopt;
     }
     char c = ref.front();
+    if (anchored) {
+        --from;
+        ref = text.substr(from, to - from);
+    }
     if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_')) {
         return std::nullopt;
     }
@@ -151,6 +159,20 @@ std::optional<Reference> reference_at(std::string_view text, std::size_t offset)
 const Element* resolve_reference(
     const dsl::ParseResult& result, const std::string& ref, std::size_t offset)
 {
+    // `.shop.db` names `shop.db` from wherever it is written.
+    if (auto full = root_anchored(ref)) {
+        for (std::string_view current = *full; !current.empty();) {
+            if (const Element* el = result.model.elements.find(current)) {
+                return el;
+            }
+            auto dot = current.rfind('.');
+            if (dot == std::string_view::npos) {
+                break;
+            }
+            current = current.substr(0, dot);
+        }
+        return nullptr;
+    }
     auto scope = scope_at(result, offset);
     std::vector<std::string> parts;
     if (!scope.empty()) {
@@ -194,6 +216,11 @@ namespace {
         if (result.model.scenarios.empty()) {
             return nullptr;
         }
+        // `.shop.buy` is the whole id, read from the top level.
+        if (auto full = root_anchored(ref)) {
+            return result.model.elements.contains(*full) ? nullptr
+                                                         : result.model.scenarios.find(*full);
+        }
         auto scope = scope_at(result, offset);
         std::string prefix = scope.empty() ? std::string() : scope.back();
         // One walk outwards, as Lowering::resolve does: at each scope an element is nearer than a
@@ -234,7 +261,9 @@ std::optional<dsl::Span> definition(
         return std::nullopt;
     }
     // Pointing at a dotted name resolves the prefix up to the cursor's segment.
-    std::size_t segment_end = text.find('.', offset);
+    // On an anchor's `.` (`.shop.db`), the first segment.
+    std::size_t segment_end
+        = text.find('.', offset == at->span.from && text[offset] == '.' ? offset + 1 : offset);
     std::string ref = segment_end != std::string_view::npos && segment_end < at->span.to
         ? std::string(text.substr(at->span.from, segment_end - at->span.from))
         : at->ref;

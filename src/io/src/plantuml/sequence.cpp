@@ -34,9 +34,8 @@ namespace {
 
 } // namespace
 
-void parse_sequence(Ctx& ctx)
+void Parser::parse_sequence()
 {
-    ModelBuilder& b = ctx.b;
     std::map<std::string, std::string, std::less<>> names;
     std::vector<std::string> name_order;
     // The stack points at item lists: the root, or a section of a frame still being built. Open
@@ -54,7 +53,7 @@ void parse_sequence(Ctx& ctx)
             return *b.id(it->second);
         }
         const KeywordSpec& spec = participant_spec(keyword);
-        std::string key = ctx.key(name);
+        std::string key = this->key(name);
         ElementInit init;
         init.kind = spec.kind;
         init.name = plain_label(label ? *label : name);
@@ -67,7 +66,7 @@ void parse_sequence(Ctx& ctx)
             name_order.push_back(name);
         }
         names[name] = key;
-        ctx.include.push_back(key);
+        include.push_back(key);
         return id;
     };
     auto resolve_name = [&](std::string_view raw) { return participant(raw); };
@@ -81,14 +80,14 @@ void parse_sequence(Ctx& ctx)
                      std::string_view t, const ElementId* creates = nullptr) {
         for (const auto& id : ids) {
             if (destroyed.contains(id)) {
-                ctx.drop(line, construct + " after destroy", std::string(t));
+                drop(line, construct + " after destroy", std::string(t));
                 return false;
             }
         }
         for (const auto& id : ids) {
             seen.insert(id);
             if (created.erase(id) && !(creates && *creates == id)) {
-                ctx.drop(
+                drop(
                     line, "create " + id + " (it takes part before it is created)", std::string(t));
             }
         }
@@ -153,16 +152,15 @@ void parse_sequence(Ctx& ctx)
         (*f.parent)[f.index] = SequenceItem(std::move(*f.frame));
     };
 
-    const auto& lines = ctx.lines;
     for (std::size_t i = 0; i < lines.size(); ++i) {
         const int line = lines[i].line;
         // Teoz: `& A -> B` runs in parallel with the previous message.
         std::string t = kAmp.replace(trim(lines[i].text), "", false);
         if (kHideFootbox.test(t)) {
-            ctx.style(line, js::to_lower(first_word(t)));
+            style(line, js::to_lower(first_word(t)));
             continue;
         }
-        std::size_t used = common(ctx, lines, i);
+        std::size_t used = common(i);
         if (used > 0) {
             i += used - 1;
             continue;
@@ -223,7 +221,7 @@ void parse_sequence(Ctx& ctx)
         }
         if (kAutonumber.test(t)) {
             if (!kStop.test(t)) {
-                ctx.autonumber = true;
+                autonumber = true;
             }
             continue;
         }
@@ -248,7 +246,7 @@ void parse_sequence(Ctx& ctx)
                 items().push_back(msg);
                 items().push_back(SequenceActivation { false, *from });
             } else {
-                ctx.drop(line, "return");
+                drop(line, "return");
             }
             continue;
         }
@@ -282,7 +280,7 @@ void parse_sequence(Ctx& ctx)
         if (auto m = kElse.exec(t)) {
             Level& top = stack.back();
             if (!top.frame) {
-                ctx.drop(line, "else");
+                drop(line, "else");
                 continue;
             }
             FrameSection section;
@@ -297,7 +295,7 @@ void parse_sequence(Ctx& ctx)
             if (stack.size() > 1) {
                 close_frame();
             } else {
-                ctx.drop(line, "end");
+                drop(line, "end");
             }
             continue;
         }
@@ -372,7 +370,7 @@ void parse_sequence(Ctx& ctx)
             continue;
         }
         if (kBox.test(t) || kEndBox.test(t)) {
-            ctx.style(line, "box");
+            style(line, "box");
             continue;
         }
 
@@ -395,7 +393,7 @@ void parse_sequence(Ctx& ctx)
                     p = right_raw;
                 }
                 if (!p) {
-                    ctx.drop(line, "message", t);
+                    drop(line, "message", t);
                     continue;
                 }
                 ElementId id = resolve_name(*p);
@@ -458,16 +456,16 @@ void parse_sequence(Ctx& ctx)
             continue;
         }
         if (kStyling.test(t)) {
-            ctx.style(line, js::to_lower(first_word(t)));
+            style(line, js::to_lower(first_word(t)));
             continue;
         }
-        ctx.drop(line, unsupported_construct(t), t);
+        drop(line, unsupported_construct(t), t);
     }
     // Frames still open at the end keep what they hold.
     while (!frames.empty()) {
         close_frame();
     }
-    ctx.sequence = std::move(*root);
+    sequence = std::move(*root);
 }
 
 } // namespace dd::io::plantuml

@@ -419,6 +419,16 @@ namespace {
         SvgAttributes attrs;
         std::list<Node>
             children; ///< a list: open elements are held by pointer while siblings are added
+
+        /// An attribute's value as written out, or nullopt to drop it.
+        [[nodiscard]] std::optional<std::string> clean_attribute(const std::string& attribute,
+            const std::string& value, const std::unordered_set<std::string>& ids,
+            std::string_view prefix) const;
+        /// Adds the ids of this node's descendant elements to `ids`.
+        void collect_child_ids(std::unordered_set<std::string>& ids) const;
+        /// Writes this node's children, not the node itself, to `out`.
+        void write_children(std::string& out, const std::unordered_set<std::string>& ids,
+            std::string_view prefix) const;
     };
 
     struct ParsedSvg {
@@ -815,15 +825,14 @@ namespace {
         return false;
     }
 
-    /// An attribute's value as written out, or nullopt to drop it.
-    std::optional<std::string> clean_attribute(const Node& element, const std::string& name,
+    std::optional<std::string> Node::clean_attribute(const std::string& attribute,
         const std::string& value, const std::unordered_set<std::string>& ids,
-        std::string_view prefix)
+        std::string_view prefix) const
     {
-        if (!allowed_attribute(name)) {
+        if (!allowed_attribute(attribute)) {
             return std::nullopt;
         }
-        if (name == "href" || name == "xlink:href") {
+        if (attribute == "href" || attribute == "xlink:href") {
             std::string_view url = trim_space(value);
             if (!url.empty() && url.front() == '#') {
                 std::string id(url.substr(1));
@@ -833,16 +842,16 @@ namespace {
                 }
                 return "#" + (own ? std::string(prefix) : std::string()) + id;
             }
-            if (element.name == "image" && is_embedded_image(url)) {
+            if (name == "image" && is_embedded_image(url)) {
                 return std::string(url);
             }
             return std::nullopt;
         }
-        if (name == "id") {
+        if (attribute == "id") {
             return value.empty() ? std::nullopt
                                  : std::optional<std::string>(std::string(prefix) + value);
         }
-        if (name == "style") {
+        if (attribute == "style") {
             std::string style = clean_style(value, ids, prefix);
             return style.empty() ? std::nullopt : std::optional<std::string>(std::move(style));
         }
@@ -850,15 +859,15 @@ namespace {
             return std::nullopt;
         }
         auto clean = rewrite_urls(value, ids, prefix);
-        if (!clean || !may_quote(name, *clean)) {
+        if (!clean || !may_quote(attribute, *clean)) {
             return std::nullopt;
         }
         return clean;
     }
 
-    void collect_ids(const Node& node, std::unordered_set<std::string>& ids)
+    void Node::collect_child_ids(std::unordered_set<std::string>& ids) const
     {
-        for (const auto& child : node.children) {
+        for (const auto& child : children) {
             if (child.text) {
                 continue;
             }
@@ -867,14 +876,14 @@ namespace {
                     ids.insert(v);
                 }
             }
-            collect_ids(child, ids);
+            child.collect_child_ids(ids);
         }
     }
 
-    void write(const Node& node, std::string& out, const std::unordered_set<std::string>& ids,
-        std::string_view prefix)
+    void Node::write_children(
+        std::string& out, const std::unordered_set<std::string>& ids, std::string_view prefix) const
     {
-        for (const auto& child : node.children) {
+        for (const auto& child : children) {
             if (child.text) {
                 escape_into(out, child.name, false);
                 continue;
@@ -887,7 +896,7 @@ namespace {
                 if (is_href && href) {
                     continue; // `href` and `xlink:href` both: the first one written wins
                 }
-                auto clean = clean_attribute(child, k, v, ids, prefix);
+                auto clean = child.clean_attribute(k, v, ids, prefix);
                 if (!clean) {
                     continue;
                 }
@@ -904,7 +913,7 @@ namespace {
                 continue;
             }
             out += '>';
-            write(child, out, ids, prefix);
+            child.write_children(out, ids, prefix);
             out += "</";
             out += child.name;
             out += '>';
@@ -915,10 +924,10 @@ namespace {
     {
         std::unordered_set<std::string> ids;
         if (!prefix.empty()) {
-            collect_ids(root, ids);
+            root.collect_child_ids(ids);
         }
         std::string out;
-        write(root, out, ids, prefix);
+        root.write_children(out, ids, prefix);
         // Bytes that are not UTF-8 would make an exported file unreadable.
         if (std::any_of(out.begin(), out.end(),
                 [](char c) { return static_cast<unsigned char>(c) >= 0x80; })) {

@@ -12,11 +12,11 @@ say, in one gesture).
   the one place facts are edited, so nothing new reaches the language or the model, and a value
   typed by hand shows in the pop-up. The text writes the picked element by the shortest name that
   reaches it, as it writes an element fact it already had: every app's update marks the value as
-  an element (`library::mark_element_facts`, which the native apps' `Document::update_fields` and
-  the web's `Session.markElementFacts` apply).
+  an element (`library::LibraryCheck::mark_element_facts`, which the native apps'
+  `Document::update_fields` and the web's `Session.markElementFacts` apply).
 - **What it offers comes from the kind's manifest**: a pop-up for each fact its `facts` declare
-  with `"type": "element"` (`library::element_fact_choices`), listing every other element by its
-  name and full id, in the model's order. A c4 instance's `of` lists only what the c4 library does
+  with `"type": "element"` (`library::LibraryCheck::element_fact_choices`), listing every other
+  element by its name and full id, in the model's order. A c4 instance's `of` lists only what the c4 library does
   not warn about, the systems, containers, databases and queues and kinds built on them, by the
   same check as its warning (`c4_offers_deployed_only`, within the C4 notation exception of
   principle 8). Completion after `of` (or another such fact's name) in the text offers the same

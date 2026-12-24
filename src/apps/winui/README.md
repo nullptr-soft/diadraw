@@ -4,18 +4,18 @@ A WinUI 3 shell over the C++ core, in C++/WinRT and code only (no XAML files, so
 step). It shares everything but widgets with the macOS and gtkmm apps: `dd::canvas::Canvas` for
 the canvas, `dd::host::Document` for the document, `dd::dsl::highlight` for syntax colours.
 
-| Piece                                        | Here                                                                |
-| -------------------------------------------- | ------------------------------------------------------------------- |
-| Canvas drawing                               | Win2D `CanvasControl` (Direct2D and DirectWrite), `src/painter.cpp` |
-| Canvas input, inline rename                  | `src/canvas_view.cpp`                                               |
-| Inspector (the selected item's properties)   | `src/inspector.cpp`, its controls in `src/field_controls.cpp`       |
-| Theme and styles (while nothing is selected) | `src/style_panel.cpp`, its controls in `src/field_controls.cpp`     |
-| Text pane, status, undo, panes               | `src/window.cpp` (RichEditBox; the window keeps the undo history)   |
-| Menus and toolbar                            | `src/window_toolbar.cpp`                                            |
-| Saving, the clouds, export                   | `src/window_files.cpp`                                              |
-| Test scripts                                 | `src/window_script.cpp`                                             |
-| App, runtime bootstrap, test hooks           | `src/main.cpp`                                                      |
-| Win2D registration, UTF-8 code page, DPI     | `app.manifest`                                                      |
+| Piece                                      | Here                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------- |
+| Canvas drawing                             | Win2D `CanvasControl` (Direct2D and DirectWrite), `src/painter.cpp` |
+| Canvas input, inline rename                | `src/canvas_view.cpp`                                               |
+| Inspector (the selected item's properties) | `src/inspector.cpp`, its controls in `src/field_controls.cpp`       |
+| Document panel (while nothing is selected) | `src/style_panel.cpp`, its controls in `src/field_controls.cpp`     |
+| Text pane, status, undo, panes             | `src/window.cpp` (RichEditBox; the window keeps the undo history)   |
+| Menus and toolbar                          | `src/window_toolbar.cpp`                                            |
+| Saving, the clouds, export                 | `src/window_files.cpp`                                              |
+| Test scripts                               | `src/window_script.cpp`                                             |
+| App, runtime bootstrap, test hooks         | `src/main.cpp`                                                      |
+| Win2D registration, UTF-8 code page, DPI   | `app.manifest`                                                      |
 
 ## Build
 

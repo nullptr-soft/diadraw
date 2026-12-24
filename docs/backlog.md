@@ -24,10 +24,6 @@ _In progress_ have an open pull request or a design under way.
       exports leave it out, routing it after the layout without moving elements, and drawing,
       reconnecting and deleting it on the canvas. BPMN's `note -[bpmn:association]-> pay` already
       covers a note element (kind `note`), not a decoration.
-- [ ] **Root-anchored references**, so an edit can always name an element. When a reconnected
-      end's target is hidden by a nested name (inside `shop { … }`, a top-level `db` is hidden by
-      `shop.db`), the file is reprinted instead of patched. A root-anchored form would keep that
-      edit a minimal patch (from the reconnect work, `c840ea5`).
 - [ ] **Compartments for `uml:component`**: its provided and required interfaces as `provided` and
       `required` lines, drawn for a component with children too (a component that holds others is
       drawn as a container today, which shows no compartments). Left out of #126 for that reason.

@@ -168,13 +168,13 @@ BuildResult build_bundle(const Json& manifest, const FileReader& read)
     for (const auto& [k, v] : manifest.as_object()) {
         bundle.set(k, v);
     }
-    if (truthy(manifest.get("shapes"))) {
+    if (js_truthy(manifest.get("shapes"))) {
         bundle.set("shapes", shapes);
     }
-    if (truthy(manifest.get("fragments"))) {
+    if (js_truthy(manifest.get("fragments"))) {
         bundle.set("fragments", fragments);
     }
-    if (truthy(manifest.get("parts"))) {
+    if (js_truthy(manifest.get("parts"))) {
         bundle.set("parts", parts);
     }
     for (auto& i : validate_fragments(bundle)) {

@@ -51,12 +51,21 @@ std::optional<std::string> Lowering::look_owner(const std::vector<std::string>& 
     return join(path, ".");
 }
 
+const Node* Lowering::root_anchor(const Node& node) const
+{
+    const Node* first = node.first_child();
+    return first && first->type == NodeType::Punct && text(*first) == "." ? first : nullptr;
+}
+
 std::optional<std::vector<std::string>> Lowering::qualified(const Node* node) const
 {
     if (!node) {
         return std::nullopt;
     }
     std::vector<std::string> out;
+    if (root_anchor(*node)) {
+        out.emplace_back(); // `.db`: from the top level (is_root_anchored)
+    }
     for (const Node* id : node->all(NodeType::Identifier)) {
         out.emplace_back(text(*id));
     }
@@ -66,6 +75,11 @@ std::optional<std::vector<std::string>> Lowering::qualified(const Node* node) co
 std::optional<Endpoint> Lowering::resolve(
     const std::vector<std::string>& path, const std::vector<std::string>& scope) const
 {
+    if (is_root_anchored(path)) {
+        std::string id = join(std::vector<std::string>(path.begin() + 1, path.end()), ".");
+        return result_.model.elements.contains(id) ? std::optional(Endpoint { std::move(id) })
+                                                   : std::nullopt;
+    }
     for (std::size_t i = scope.size() + 1; i-- > 0;) {
         std::vector<std::string> full(
             scope.begin(), scope.begin() + static_cast<std::ptrdiff_t>(i));
@@ -289,13 +303,13 @@ void Lowering::report_after_in(
 void Lowering::resolve_cut_short(const PendingCutShort& pending)
 {
     bool top_level = false;
-    bool nested = false;
+    const Element* nested = nullptr;
     for (const auto& e : model().elements) {
         if (e.id == pending.word) {
             top_level = true;
-        } else if (e.id.size() > pending.word.size() && e.id.ends_with(pending.word)
+        } else if (!nested && e.id.size() > pending.word.size() && e.id.ends_with(pending.word)
             && e.id[e.id.size() - pending.word.size() - 1] == '.') {
-            nested = true;
+            nested = &e;
         }
     }
     if (!top_level && !nested) {
@@ -303,9 +317,11 @@ void Lowering::resolve_cut_short(const PendingCutShort& pending)
         return;
     }
     report(Severity::Error, pending.at,
-        "`" + pending.word + "` after the first group of `in` starts a clause: write the group `"
-            + pending.word + "` first (`in " + pending.word + " …`)"
-            + (top_level ? "" : " or by a longer path with a `.`"));
+        "`" + pending.word + "` after the first group of `in` starts a clause: write the group "
+            + (top_level
+                    ? "from the top level, `" + anchored_at_root(pending.word) + "`"
+                    : "by a longer path with a `.`, or from the top level by its whole id, as `"
+                        + anchored_at_root(nested->id) + "`"));
 }
 
 void Lowering::resolve_in(const PendingIn& pending)
@@ -434,8 +450,12 @@ void Lowering::referenced(const Node& node, const Endpoint& target)
             map.reference_parts.push_back(span(c));
         }
     }
+    std::optional<std::uint32_t> anchor;
+    if (const Node* dot = root_anchor(node)) {
+        anchor = dot->from;
+    }
     map.references.push_back({ static_cast<std::uint32_t>(first),
-        static_cast<std::uint32_t>(map.reference_parts.size() - first), target });
+        static_cast<std::uint32_t>(map.reference_parts.size() - first), target, anchor });
 }
 
 } // namespace dd::dsl::lowering

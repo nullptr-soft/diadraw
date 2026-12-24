@@ -1,12 +1,16 @@
 #pragma once
 
 // What the files of the source patcher (patch.cpp and patch_*.cpp) share: the plan type, the
-// text helpers every plan uses, the clause edits of elements and lines, and each kind of
-// operation's plan, which patch.cpp's plan dispatches to. Private to them.
+// text helpers every plan uses, the clause edits of elements and lines, the SourcePatcher that
+// keeps routes and names following the lines, and each kind of operation's plan, which
+// patch.cpp's plan dispatches to. Private to them.
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -128,7 +132,7 @@ struct DD_HIDDEN ClauseValues {
     std::string on_text;
     /// The whole `in a b` clause of an element or a relationship.
     std::optional<std::string> in;
-    /// The facts, and where element values are written from (print_fact).
+    /// The facts, and where element values are written from (Printer::fact).
     Facts facts;
     const Model* model = nullptr;
     std::string scope;
@@ -146,6 +150,11 @@ struct DD_HIDDEN ClauseValues {
 DD_HIDDEN void clause_edits(std::string_view src, const std::vector<ClauseSource>& clauses,
     const ClauseValues& before, const ClauseValues& after, std::vector<TextEdit>& edits,
     std::string& appended, std::string_view indent, std::string* appended_members = nullptr);
+
+/// Edits that give the `model` block's head the title and description `o` sets; none (the printer
+/// writes the document) when there is no `model` block, or more than one gives them.
+[[nodiscard]] DD_HIDDEN Plan plan_describe_model(
+    std::string_view src, const ParseResult& parsed, const op::DescribeModel& o);
 
 /// Edits that turn an element's declaration into `after`'s, clause by clause (see clause_edits).
 [[nodiscard]] DD_HIDDEN Plan plan_update_element(
@@ -178,100 +187,149 @@ DD_HIDDEN void clause_edits(std::string_view src, const std::vector<ClauseSource
 
 /// The text of a hint that replaces `before`, written as `src[span]`. When both pin or route the
 /// same thing, the head is kept as written (`pin db` in a scoped view, a route by name or by its
-/// ends, which `route_ref` spans) and only the coordinates after it are new.
+/// ends, which `route_ref` spans) and only the coordinates after it are new. A name it writes is
+/// written for a view of `scope` (Printer::view_name).
 [[nodiscard]] DD_HIDDEN std::string replacement_hint(std::string_view src, Span span,
     const LayoutHint& before, const LayoutHint& after, const Model& model,
-    std::optional<Span> route_ref = std::nullopt);
+    std::string_view scope = { }, std::optional<Span> route_ref = std::nullopt);
 
 /// Edits that turn a relationship's declaration into `after`'s: the arrow and the label where
 /// they are written, the clauses as for elements (see clause_edits).
 [[nodiscard]] DD_HIDDEN Plan plan_update_relationship(
     std::string_view src, const ParseResult& parsed, const Relationship& after);
 
-/// What became of the ends of the lines a `rewrite_routes` renames.
+/// What became of the ends of the lines SourcePatcher::rewrite_routes renames.
 enum class RouteEnds {
     Kept, ///< the same ends, in the same order: a route by its ends still names its line
     Follow, ///< the caller rewrites the ends where they are written, routes' included
 };
 
-/// Appends an edit for every `route` or `connector` that names a relationship `renamed` gives a new
-/// id. A new id that is a name is written as the route's name. A route by its ends (`a -> b`) keeps
-/// its ends while they still name the line; a route by a name that goes, its line's ends (when they
-/// are kept). False when a route cannot be rewritten here, so the caller prints the document.
-template <class Renames>
-[[nodiscard]] DD_HIDDEN bool rewrite_routes(
-    const ParseResult& parsed, const Renames& renamed, std::vector<TextEdit>& edits, RouteEnds ends)
-{
-    if (renamed.empty()) {
-        return true;
-    }
-    for (const auto& [view_id, vs] : parsed.source_map.views) {
-        const View* view = parsed.model.views.find(view_id);
-        if (!view) {
-            continue;
-        }
-        for (std::size_t i = 0; i < view->hints.size() && i < vs.hints.size(); ++i) {
-            const RelationshipId* line = hint_line(view->hints[i]);
-            if (!line) {
-                continue;
-            }
-            auto it = renamed.find(*line);
-            if (it == renamed.end() || it->second == *line) {
-                continue;
-            }
-            auto ref = vs.routes.find(i);
-            if (ref == vs.routes.end()) {
-                return false;
-            }
-            const Span& written = ref->second.ref;
-            const bool by_ends = ref->second.ends.has_value();
-            if (is_identifier(it->second)) {
-                if (!(by_ends && ends == RouteEnds::Follow)) {
-                    edits.push_back({ written.from, written.to, it->second });
-                }
-            } else if (!by_ends) {
-                const Relationship* named = parsed.model.relationships.find(*line);
-                if (ends != RouteEnds::Kept || !named) {
-                    return false;
-                }
-                edits.push_back({ written.from, written.to, route_ends(parsed.model, *named) });
-            }
-        }
-    }
-    return true;
-}
-
-/// Edits that give relationships new ids: the `name =` in front of each line (written, rewritten
-/// or deleted; a derived id that only renumbers needs none) and the `route` hints that name them.
-[[nodiscard]] DD_HIDDEN Plan plan_rename_relationships(
-    const ParseResult& parsed, const op::RenameRelationships& o);
-
 /// What a dotted reference written in `scope` names, resolved as the lowering does: from the
-/// innermost scope outwards.
+/// innermost scope outwards, or (`.db`) from the top level.
 [[nodiscard]] DD_HIDDEN std::optional<Endpoint> resolve_reference(const Model& model,
     const std::vector<std::string>& path, const std::vector<std::string>& scope);
 
+/// Whether a reference written in `src` (not anchored at the top level) has a part spelled
+/// `local`, which an element of that name could hide.
+[[nodiscard]] DD_HIDDEN bool writes_word(
+    std::string_view src, const SourceMap& map, std::string_view local);
+
+/// The edits that write again, as one that still reaches what it names (reference_to), each
+/// reference of `parsed` that a name `local` would hide once the model is `after`: inside `shop`, a
+/// top-level `db` becomes `.db` when `shop` gets a `db` of its own. References to `skip` and inside
+/// it are left to the caller. Nothing when one cannot be written.
+[[nodiscard]] DD_HIDDEN std::optional<std::vector<TextEdit>> hidden_references(std::string_view src,
+    const ParseResult& parsed, const Model& after, std::string_view local,
+    std::string_view skip = { });
+
 /// How a declaration in `scope` refers to `end`: the shortest tail of its dotted id
-/// that resolves to it from there, so `api` inside `shop { … }` and `shop.api` outside it.
+/// that resolves to it from there, so `api` inside `shop { … }` and `shop.api` outside it; when an
+/// element nearer the scope hides every tail, the id anchored at the top level (`.db`).
+/// Nothing only for an element the model lacks.
 [[nodiscard]] DD_HIDDEN std::optional<std::string> reference_to(
     const Model& model, const std::vector<std::string>& scope, const Endpoint& end);
 
-/// Rewrites every route written by its ends (`route a -> b`) whose ends, or the `#n` that picks its
-/// line among others, change when the model's lines change (a `#n` reads as an error, but a step
-/// may write one for a moment: update_source names the line after the steps): `changed` takes the
-/// place of the line with its id (reconnected, or made one-way or two-way), and the line `removed`
-/// goes. Either shifts the number of the lines between the same ends, named or not. Ends that still
-/// find the line are kept as written, short in a scoped view and in the order written; others are
-/// written by the line's name, or from its source as the view's scope reaches them. The routes of
-/// `removed` are the caller's. False when a route cannot be rewritten here.
-[[nodiscard]] DD_HIDDEN bool renumber_routes_by_ends(const ParseResult& parsed,
-    const Relationship* changed, std::string_view removed, std::vector<TextEdit>& edits);
+/// The edits that keep a parsed text's routes and names following its lines when the lines are
+/// renamed, reconnected, made one-way or two-way, or removed: each member reads the one parse and
+/// appends to the one list of edits (unmerged; the caller merges them). A member that returns false
+/// could not write its part here, so the caller prints the document; what it appended before then
+/// is to be dropped.
+class DD_HIDDEN SourcePatcher {
+public:
+    /// `parsed` and `edits` outlive the patcher.
+    SourcePatcher(const ParseResult& parsed, std::vector<TextEdit>& edits)
+        : parsed_(parsed)
+        , edits_(edits)
+    {
+    }
 
-/// Rewrites the ends that moved, where they are written, and the ids that change: a name in
-/// `name = a -> b` in place, and every `route` naming a renamed relationship. Ids derived from
-/// endpoints are not written anywhere but in routes; reading the text back derives them anew.
-[[nodiscard]] DD_HIDDEN Plan plan_reconnect(
-    const ParseResult& parsed, const op::ReconnectRelationship& o);
+    /// An edit for each `route` or `connector` that names a relationship `renamed` gives a new
+    /// id, where it needs one. A new id that is a name is written as the route's name. A route by
+    /// its ends (`a -> b`) keeps its ends while they still name the line; a route by a name that
+    /// goes, its line's ends (when they are kept).
+    template <class Renames>
+    [[nodiscard]] bool rewrite_routes(const Renames& renamed, RouteEnds ends)
+    {
+        if (renamed.empty()) {
+            return true;
+        }
+        Printer printer(parsed_.model);
+        for (const auto& [view_id, vs] : parsed_.source_map.views) {
+            const View* view = parsed_.model.views.find(view_id);
+            if (!view) {
+                continue;
+            }
+            for (std::size_t i = 0; i < view->hints.size() && i < vs.hints.size(); ++i) {
+                const RelationshipId* line = hint_line(view->hints[i]);
+                if (!line) {
+                    continue;
+                }
+                auto it = renamed.find(*line);
+                if (it == renamed.end() || it->second == *line) {
+                    continue;
+                }
+                auto ref = vs.routes.find(i);
+                if (ref == vs.routes.end()) {
+                    return false;
+                }
+                const Span& written = ref->second.ref;
+                const bool by_ends = ref->second.ends.has_value();
+                if (is_identifier(it->second)) {
+                    if (!(by_ends && ends == RouteEnds::Follow)) {
+                        edits_.push_back({ written.from, written.to, it->second });
+                    }
+                } else if (!by_ends) {
+                    const Relationship* named = parsed_.model.relationships.find(*line);
+                    if (ends != RouteEnds::Kept || !named) {
+                        return false;
+                    }
+                    printer.count_lines(); // once, for every route rewritten after it
+                    // Its ends as the view reads them, from its scope.
+                    edits_.push_back({ written.from, written.to,
+                        printer.route_ends(*named, view->names_from()) });
+                }
+            }
+        }
+        return true;
+    }
+
+    /// Rewrites every route written by its ends (`route a -> b`) whose ends, or the `#n` that picks
+    /// its line among others, change when the model's lines change (a `#n` reads as an error, but
+    /// a step may write one for a moment: update_source names the line after the steps): `changed`
+    /// takes the place of the line with its id (reconnected, or made one-way or two-way), and the
+    /// line `removed` goes. Either shifts the number of the lines between the same ends, named or
+    /// not. Ends that still find the line are kept as written, short in a scoped view and in the
+    /// order written; others are written by the line's name, or from its source as the view's scope
+    /// reaches them. The routes of `removed` are the caller's.
+    [[nodiscard]] bool renumber_routes_by_ends(
+        const Relationship* changed, std::string_view removed);
+
+    /// Gives relationships new ids: the `name =` in front of each line (written, rewritten or
+    /// deleted; a derived id that only renumbers needs none), the `route` hints that name them, and
+    /// the ends, `on`s and style blocks that name them.
+    [[nodiscard]] bool rename_relationships(const op::RenameRelationships& o);
+
+    /// Rewrites the ends that moved, where they are written, and the ids that change: a name in
+    /// `name = a -> b` in place, and every `route` naming a renamed relationship. Ids derived from
+    /// endpoints are not written anywhere but in routes; reading the text back derives them anew.
+    /// The routes by their ends follow too: the moved line's, and those whose `#n` the move
+    /// shifts (renumber_routes_by_ends).
+    [[nodiscard]] bool reconnect(const op::ReconnectRelationship& o);
+
+    /// Lets every route and connector of a line `routed` find it, where a step left its ends
+    /// joining other lines too (`a -> b #2`, as a step writes it, or `a -> b` that another line
+    /// joined): a line `names` gives a name gets it in front of its declaration and in each such
+    /// route; another, which its ends from its source single out, gets those (a two-way line's
+    /// route written from its far end). Routes of lines the edit does not route are the text's own
+    /// errors and stay, as do those at `own` (sorted). False when a line to name has no
+    /// declaration in the text, or its ends cannot be written from the view.
+    [[nodiscard]] bool name_lines_by_ends(const op::RenameRelationships& names,
+        const std::set<std::string, std::less<>>& routed, std::span<const Span> own);
+
+private:
+    const ParseResult& parsed_;
+    std::vector<TextEdit>& edits_;
+};
 
 /// Edits that give an element a new id: its declaration's name, the part of every reference that
 /// names it or (in a descendant's dotted reference) its place, and every `route` naming a

@@ -5,11 +5,21 @@ import type { LocationId, StorageLocation, StoredFile } from './storage';
 import { plainName, sameName } from './storage';
 import { describeTime } from './library';
 import { closeOnBackdrop } from './help';
+import { fileTile } from './file-tile';
+import { i } from './menu-bar';
 import { LightElement } from './lit-field';
 
+const destinations = [
+  ['device', 'This device'],
+  ['gdrive', 'Google Drive'],
+  ['onedrive', 'OneDrive'],
+  ['browser', 'This browser'],
+] as const;
+
+type Destination = LocationId | 'device' | 'url';
+
 const NOTES: Record<LocationId, string> = {
-  browser:
-    "Diagrams saved here stay in this browser on this device. Clearing the site's data deletes them; save to a file or a cloud drive to keep a copy elsewhere.",
+  browser: 'Diagrams stay in this browser on this device. Clearing site data deletes them.',
   gdrive:
     'Diagrams are saved as .draw files in My Drive. DiaDraw can only see the files it saved there itself.',
   onedrive:
@@ -20,9 +30,8 @@ const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 /**
- * `<dd-storage>`: the diagrams kept in this browser, in Google Drive and in OneDrive, one tab
- * each, in a modal dialog. It signs in and out, lists, renames and deletes itself; opening a
- * diagram and saving the current one are the app's, through `dd-storage-open` ({ location, id })
+ * Open and Save as share a single location chooser. The app handles device files and URLs
+ * directly and opens or saves stored diagrams through `dd-storage-open` ({ location, id })
  * and `dd-storage-save` ({ location, name, replace? }), where `replace` is the id of a diagram
  * by that name that the user agreed to overwrite. Renaming and deleting fire `dd-storage-renamed`
  * ({ location, id, name }) and `dd-storage-removed` ({ location, id }) so the app can follow.
@@ -31,6 +40,7 @@ export class StoragePanel extends LightElement {
   static override properties: PropertyDeclarations = {
     shownLocations: { state: true },
     current: { state: true },
+    mode: { state: true },
     items: { state: true },
     error: { state: true },
     renaming: { state: true },
@@ -39,11 +49,12 @@ export class StoragePanel extends LightElement {
   /** The diagram being edited (where and which), highlighted in its list. */
   editing: { location: LocationId; id: string } | undefined;
   declare private shownLocations: StorageLocation[];
-  declare private current: LocationId;
+  declare private current: Destination;
   /** The current location's diagrams: undefined while they load, or with no list to show. */
   declare private items: readonly StoredFile[] | undefined;
   /** Whether the list is loading. */
   #loading = false;
+  declare private mode: 'open' | 'save';
   declare private error: string | undefined;
   /** The diagram whose name is a field, being renamed. */
   declare private renaming: string | undefined;
@@ -54,6 +65,7 @@ export class StoragePanel extends LightElement {
 
   constructor() {
     super();
+    this.mode = 'open';
     this.shownLocations = [];
     this.current = 'browser';
     this.items = undefined;
@@ -63,7 +75,11 @@ export class StoragePanel extends LightElement {
 
   set locations(locations: StorageLocation[]) {
     this.shownLocations = locations;
-    if (!locations.some((l) => l.id === this.current)) {
+    if (
+      this.current !== 'device' &&
+      this.current !== 'url' &&
+      !locations.some((l) => l.id === this.current)
+    ) {
       this.current = locations[0]?.id ?? 'browser';
     }
   }
@@ -80,36 +96,58 @@ export class StoragePanel extends LightElement {
     return this.shownLocations.find((l) => l.id === this.current);
   }
 
-  /** Shows the dialog on `location` (or the last one), with `suggestedName` in the name field. */
-  async show(suggestedName: string, location?: LocationId, message?: string): Promise<void> {
-    await this.updateComplete;
-    const input = this.#name.value!;
-    input.value = suggestedName;
-    if (location && this.shownLocations.some((l) => l.id === location)) {
-      this.current = location;
+  /** Open starts with the browser's saved diagrams. Save as keeps the current destination. */
+  async show(
+    mode: 'open' | 'save',
+    name = '',
+    location?: LocationId,
+    message?: string,
+  ): Promise<void> {
+    this.mode = mode;
+    this.current = mode === 'save' ? (location ?? 'device') : 'browser';
+    if (this.current !== 'device' && !this.#location) {
+      this.current = this.locations[0]?.id ?? 'device';
     }
+    const loading = this.refresh();
+    await this.updateComplete;
     const dialog = this.#dialog.value!;
+    const input = this.#name.value;
+    if (input) {
+      input.value = name;
+      this.requestUpdate();
+    }
     if (!dialog.open) {
       dialog.showModal();
     }
-    await this.refresh();
+    input?.select();
     if (message) {
       this.error = message;
     }
-    await this.updateComplete;
-    if (!input.closest('form')!.hidden) {
-      input.focus();
-      input.select();
-    }
+    await loading;
   }
 
   close(): void {
     this.#dialog.value?.close();
   }
 
-  async select(location: LocationId): Promise<void> {
-    this.current = location;
+  async showError(message: string): Promise<void> {
     await this.refresh();
+    this.error = message;
+  }
+
+  #select(destination: Destination): void {
+    if (destination === 'device' && this.mode === 'open') {
+      this.close();
+      this.#emit('dd-storage-device', undefined);
+      return;
+    }
+    this.current = destination;
+    void this.refresh();
+    if (destination === 'url') {
+      void this.updateComplete.then(() =>
+        this.querySelector<HTMLInputElement>('#dd-open-url')?.focus(),
+      );
+    }
   }
 
   async refresh(): Promise<void> {
@@ -152,77 +190,152 @@ export class StoragePanel extends LightElement {
     const location = this.#location;
     const account = location?.cloud?.account;
     const signedIn = !account || account.signedIn;
-    const items = this.items;
+    const save = this.mode === 'save';
+    const name = this.#name.value?.value.trim() ?? '';
+    const replace = this.items && sameName(this.items, name);
+    const ready = this.current === 'device' || (signedIn && !!this.items);
     return html`<dialog
       ${ref(this.#dialog)}
+      class="editor-dialog file-dialog"
       aria-labelledby="dd-storage-title"
       @click=${closeOnBackdrop}
     >
-      <form method="dialog" class="library-head">
-        <h2 id="dd-storage-title">Open or save</h2>
-        <button type="submit" aria-label="Close">✕</button>
+      <form method="dialog" class="modal-head">
+        <h2 id="dd-storage-title">${save ? 'Save as' : 'Open diagram'}</h2>
+        <button type="submit" class="tool" aria-label="Close">${i('close')}</button>
       </form>
-      <div class="storage-tabs" role="tablist" aria-label="Where" @keydown=${this.#tabKey}>
-        ${this.shownLocations.map((l) => {
-          const selected = l.id === this.current;
-          return html`<button
-            type="button"
-            role="tab"
-            data-location=${l.id}
-            aria-selected=${String(selected)}
-            tabindex=${selected ? 0 : -1}
-            @click=${() => void this.select(l.id)}
-          >
-            ${l.label}
-          </button>`;
-        })}
-      </div>
-      <div class="storage-account" ?hidden=${!account || !signedIn}>
-        <span>${account ? `Signed in to ${account.label}` : ''}</span>
-        <button type="button" data-op="sign-out" @click=${this.#signOut}>Sign out</button>
-      </div>
-      <div class="storage-sign-in" ?hidden=${!account || signedIn || !account.configured}>
-        <span>${account ? `Sign in to open and save diagrams in ${account.label}.` : ''}</span>
-        <button type="button" data-op="sign-in" @click=${() => void this.#signIn()}>
-          ${account ? `Sign in to ${account.label}` : ''}
-        </button>
-      </div>
-      <form class="library-save" ?hidden=${!location || !signedIn} @submit=${this.#save}>
-        <input ${ref(this.#name)} name="name" aria-label="Name" placeholder="Name" required />
-        <button
-          type="submit"
-          title=${
+      <div class="modal-body">
+        ${
+          save
+            ? html`<label
+                >Diagram name
+                <input
+                  ${ref(this.#name)}
+                  name="name"
+                  form="dd-save"
+                  required
+                  autofocus
+                  @input=${() => this.requestUpdate()}
+                />
+              </label>`
+            : nothing
+        }
+        <div>
+          ${save ? html`<div class="file-label">Save to</div>` : nothing}
+          <div class="tiles" role="group" aria-label=${save ? 'Save to' : 'Open from'}>
+            ${destinations.map(([id, label]) =>
+              fileTile(
+                id,
+                label,
+                !save && id === 'device' ? undefined : id === this.current,
+                () => this.#select(id),
+                id !== 'device' && !this.locations.some((l) => l.id === id),
+              ),
+            )}
+            ${save ? nothing : fileTile('url', 'URL', this.current === 'url', () => this.#select('url'))}
+          </div>
+          ${
             location
-              ? `Save a copy of the current diagram in ${location.id === 'browser' ? 'this browser' : location.label}`
-              : ''
+              ? html`<div class="location-details">
+                  ${
+                    account && signedIn
+                      ? html`<div class="storage-account">
+                          <span>Signed in to ${account.label}</span>
+                          <button
+                            type="button"
+                            class="tool"
+                            data-op="sign-out"
+                            @click=${this.#signOut}
+                          >
+                            Sign out
+                          </button>
+                        </div>`
+                      : nothing
+                  }
+                  ${
+                    account?.configured && !signedIn
+                      ? html`<div class="storage-sign-in">
+                          <button
+                            type="button"
+                            class="tool primary"
+                            data-op="sign-in"
+                            @click=${this.#signIn}
+                          >
+                            Sign in to ${account.label}
+                          </button>
+                        </div>`
+                      : nothing
+                  }
+                  ${!save && signedIn ? this.#list(location) : nothing}
+                  <p class="library-note">
+                    ${
+                      account && !account.configured
+                        ? `This copy of DiaDraw is not set up for ${account.label}.`
+                        : NOTES[location.id]
+                    }
+                  </p>
+                </div>`
+              : nothing
           }
-        >
-          Save current diagram
-        </button>
-      </form>
-      <p class="storage-error" role="alert" ?hidden=${!this.error}>${this.error ?? ''}</p>
-      <p class="library-empty" ?hidden=${!this.#loading && (!items || items.length > 0)}>
+          ${this.error ? html`<p class="storage-error" role="alert">${this.error}</p>` : nothing}
+        </div>
         ${
-          this.#loading
-            ? 'Loading…'
-            : location?.id === 'browser'
-              ? 'No diagrams saved in this browser yet.'
-              : `No diagrams saved in ${location?.label ?? ''} yet.`
+          save
+            ? html`<form id="dd-save" class="library-save file-actions" @submit=${this.#save}>
+                <button type="button" class="tool" @click=${this.close}>Cancel</button>
+                <button type="submit" class="tool primary" ?disabled=${!name || !ready}>
+                  ${replace ? 'Replace' : 'Save'}
+                </button>
+              </form>`
+            : this.current === 'url'
+              ? html`<form class="address" @submit=${this.#openUrl}>
+                  <label for="dd-open-url">Open from URL</label>
+                  <div>
+                    <input
+                      id="dd-open-url"
+                      name="url"
+                      type="url"
+                      required
+                      placeholder="https://example.com/diagram"
+                      @input=${(e: Event) => {
+                        const input = e.target as HTMLInputElement;
+                        input.form!.querySelector('button')!.disabled =
+                          !/^https?:\/\//i.test(input.value) || !input.validity.valid;
+                      }}
+                    />
+                    <button type="submit" class="tool primary" value="url" disabled>Open</button>
+                  </div>
+                </form>`
+              : nothing
         }
-      </p>
-      <ul class="library-list">
-        ${location && items ? items.map((item) => this.#row(location, item)) : ''}
-      </ul>
-      <p class="library-note">
-        ${
-          !location
-            ? ''
-            : account && !account.configured
-              ? `This copy of DiaDraw is not set up for ${account.label}: it was built without a ${account.label} client ID.`
-              : NOTES[location.id]
-        }
-      </p>
+      </div>
     </dialog>`;
+  }
+
+  #openUrl(e: SubmitEvent): void {
+    e.preventDefault();
+    const url = new FormData(e.target as HTMLFormElement).get('url');
+    if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+      this.close();
+      this.#emit('dd-storage-url', url);
+    }
+  }
+
+  #list(location: StorageLocation) {
+    if (this.#loading) {
+      return html`<p class="library-empty" role="status">Loading…</p>`;
+    }
+    if (!this.items?.length) {
+      return this.error
+        ? nothing
+        : html`<p class="library-empty" role="status">
+            No diagrams saved in ${location.id === 'browser' ? 'this browser' : location.label} yet.
+          </p>`;
+    }
+    return html`<h3 id="dd-saved-title">Saved diagrams <span>(${this.items.length})</span></h3>
+      <ul class="library-list" aria-labelledby="dd-saved-title">
+        ${this.items.map((item) => this.#row(location, item))}
+      </ul>`;
   }
 
   #row(location: StorageLocation, item: StoredFile) {
@@ -248,7 +361,7 @@ export class StoragePanel extends LightElement {
               title="Open ${item.name}"
               @click=${() => this.#emit('dd-storage-open', { location: location.id, id: item.id })}
             >
-              ${name}
+              ${i('examples')}<span>${name}</span>
             </button>`
       }
       <time datetime=${updated.toISOString()} title=${updated.toLocaleString()}
@@ -273,35 +386,32 @@ export class StoragePanel extends LightElement {
     </li>`;
   }
 
-  #tabKey(e: KeyboardEvent): void {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') {
-      return;
-    }
-    const ids = this.shownLocations.map((l) => l.id);
-    const step = e.key === 'ArrowRight' ? 1 : -1;
-    const next = ids[(ids.indexOf(this.current) + step + ids.length) % ids.length];
-    if (!next) {
-      return;
-    }
-    void this.select(next);
-    void this.updateComplete.then(() =>
-      this.querySelector<HTMLElement>(`[data-location="${next}"]`)?.focus(),
-    );
-  }
-
   async #save(e: SubmitEvent): Promise<void> {
     e.preventDefault();
     const name = this.#name.value!.value.trim();
     const location = this.#location;
+    if (name && this.current === 'device') {
+      this.close();
+      this.#emit('dd-storage-device', name);
+      return;
+    }
     if (!name || !location) {
       return;
     }
-    // Ask the location, not the list on screen, which may be older than another tab's save.
+    // Another tab may have saved a copy since the chooser opened.
+    const generation = this.#generation;
     let files: StoredFile[];
     try {
       files = await location.list();
     } catch (error) {
       this.error = errorMessage(error);
+      return;
+    }
+    if (
+      !this.isOpen ||
+      generation !== this.#generation ||
+      this.#name.value?.value.trim() !== name
+    ) {
       return;
     }
     const editing = this.editing?.location === location.id ? this.editing.id : undefined;

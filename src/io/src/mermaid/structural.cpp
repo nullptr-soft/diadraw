@@ -86,36 +86,6 @@ namespace {
         return t;
     }
 
-    /// Runs a PlantUML parser on rewritten lines and adds its view, as the PlantUML import does.
-    template <class Parse>
-    void run_plantuml(const Doc& doc, ModelBuilder& b, std::vector<SourceLine> lines,
-        const std::string& type, std::vector<std::string> libraries, Direction direction,
-        bool c4_dynamic, Parse&& parse)
-    {
-        plantuml::Counts stats, unknown_styles;
-        const std::vector<SourceLine> library_includes; // Mermaid includes no icon set
-        plantuml::Ctx ctx { .b = b,
-            .lines = lines,
-            .libraries = libraries,
-            .library_includes = library_includes,
-            .prefix = "",
-            .type = type,
-            .stats = stats,
-            .unknown_styles = unknown_styles,
-            .direction = direction,
-            .title = doc.title,
-            .c4_dynamic = c4_dynamic };
-        parse(ctx);
-        for (const auto& [what, n] : ctx.unknown_styles) {
-            b.drop("Styling is not imported: " + what
-                    + (n > 1 ? " (" + std::to_string(static_cast<int>(n)) + " times)" : ""),
-                std::nullopt, type + ":styling");
-        }
-        if (!plantuml::add_view(ctx, ctx.title.value_or(type))) {
-            b.note("The diagram has nothing to show");
-        }
-    }
-
     /// `direction LR`: the view's direction; true when the line was one.
     bool direction_line(std::string_view t, Direction& direction)
     {
@@ -183,7 +153,35 @@ namespace {
 
 } // namespace
 
-void read_class(const Doc& doc, ModelBuilder& b)
+void Reader::run_plantuml(std::vector<SourceLine> lines, const std::string& type,
+    std::vector<std::string> libraries, Direction direction, bool c4_dynamic,
+    void (*parse)(plantuml::Parser&))
+{
+    plantuml::Counts stats, unknown_styles;
+    const std::vector<SourceLine> library_includes; // Mermaid includes no icon set
+    plantuml::Parser parser { .b = b,
+        .lines = lines,
+        .libraries = libraries,
+        .library_includes = library_includes,
+        .prefix = "",
+        .type = type,
+        .stats = stats,
+        .unknown_styles = unknown_styles,
+        .direction = direction,
+        .title = doc.title,
+        .c4_dynamic = c4_dynamic };
+    parse(parser);
+    for (const auto& [what, n] : parser.unknown_styles) {
+        b.drop("Styling is not imported: " + what
+                + (n > 1 ? " (" + std::to_string(static_cast<int>(n)) + " times)" : ""),
+            std::nullopt, type + ":styling");
+    }
+    if (!parser.add_view(parser.title.value_or(type))) {
+        b.note("The diagram has nothing to show");
+    }
+}
+
+void Reader::read_class()
 {
     static const Regex kClassOpen(R"re(^class\s[^{]*\{$)re");
     static const Regex kNoteFor(R"re(^note\s+for\s+([\w.-]+)\s+"(.*)"$)re");
@@ -198,7 +196,7 @@ void read_class(const Doc& doc, ModelBuilder& b)
         if (direction_line(t, direction)) {
             continue;
         }
-        if (!t.starts_with("class ") && styling(b, line, "class")) {
+        if (!t.starts_with("class ") && styling(line, "class")) {
             continue;
         }
         // Notes first: their text is not a class's, so its `~` stays.
@@ -263,11 +261,11 @@ void read_class(const Doc& doc, ModelBuilder& b)
         }
         lines.push_back({ std::move(t), line.line });
     }
-    run_plantuml(doc, b, std::move(lines), "class", { }, direction, false,
-        [](plantuml::Ctx& ctx) { plantuml::parse_structural(ctx, "class"); });
+    run_plantuml(std::move(lines), "class", { }, direction, false,
+        [](plantuml::Parser& parser) { parser.parse_structural(); });
 }
 
-void read_state(const Doc& doc, ModelBuilder& b)
+void Reader::read_state()
 {
     static const Regex kDescription(R"re(^([\w.-]+)\s*:\s*(.+)$)re");
     static const Regex kArrow("-->");
@@ -278,7 +276,7 @@ void read_state(const Doc& doc, ModelBuilder& b)
         if (direction_line(t, direction)) {
             continue;
         }
-        if (styling(b, line, "state")) {
+        if (styling(line, "state")) {
             continue;
         }
         if (t == "--") {
@@ -292,13 +290,13 @@ void read_state(const Doc& doc, ModelBuilder& b)
         }
         lines.push_back({ std::move(t), line.line });
     }
-    run_plantuml(doc, b, std::move(lines), "state", { }, direction, false, [](plantuml::Ctx& ctx) {
-        plantuml::parse_structural(ctx, "state");
-        uml_state_kinds(ctx.b);
+    run_plantuml(std::move(lines), "state", { }, direction, false, [](plantuml::Parser& parser) {
+        parser.parse_structural();
+        uml_state_kinds(parser.b);
     });
 }
 
-void read_c4(const Doc& doc, ModelBuilder& b)
+void Reader::read_c4()
 {
     // `RelIndex(1, a, b, "label")`: the dynamic diagram's step, whose number is its place.
     static const Regex kRelIndex(R"re(^RelIndex\s*\(\s*[^,]*,\s*)re");
@@ -306,8 +304,8 @@ void read_c4(const Doc& doc, ModelBuilder& b)
     for (const auto& line : doc.lines) {
         lines.push_back({ kRelIndex.replace(line.text, "Rel(", false), line.line });
     }
-    run_plantuml(doc, b, std::move(lines), "c4", { "C4" }, Direction::Down, doc.type == "C4Dynamic",
-        [](plantuml::Ctx& ctx) { plantuml::parse_c4(ctx); });
+    run_plantuml(std::move(lines), "c4", { "C4" }, Direction::Down, doc.type == "C4Dynamic",
+        [](plantuml::Parser& parser) { parser.parse_c4(); });
 }
 
 } // namespace dd::io::mermaid

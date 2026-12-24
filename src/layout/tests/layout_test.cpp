@@ -200,7 +200,7 @@ TEST(ParallelLines, OrdersTheLinesSoTheyDoNotCrossWhereTheyLeaveTheTrack)
     EXPECT_EQ(points_of(g, "a->b")[1], (Point { 200, 102 }));
 }
 
-TEST(ParallelLines, KeepsAnEndAtAPortAndSpreadsTheOthersBesideIt)
+TEST(ParallelLines, KeepsAnEndAtAPortWithNoBoxAndSpreadsTheOthersBesideIt)
 {
     LayoutGraph graph;
     Geometry g = routed(graph,
@@ -461,8 +461,23 @@ TEST(ParallelLines, MovesTheStubsOfAPerpendicularLineSquareToItsTrackWithIt)
     EXPECT_EQ(ab[1].y, ab[2].y);
 }
 
-TEST(ParallelLines, LeavesABundleWithTwoEndsAtPortsAsRouted)
+TEST(ParallelLines, KeepsAnEndWhoseRunLiesAlongItsBoxsSide)
 {
+    // a->c leaves a's right side straight up along it: moved across its track, its end would go
+    // into a, so it stays, and d->c's run on the same track moves beside it.
+    LayoutGraph graph;
+    Geometry g = routed(graph,
+        { { "a->c", { { 0, 120 }, { 0, -80 }, { 250, -80 } } },
+            { "d->c", { { 400, 140 }, { 0, 140 }, { 0, -75 }, { 250, -75 } } } });
+    separate_parallel_lines(g, graph, { }, 4);
+    EXPECT_EQ(points_of(g, "a->c"), (std::vector<Point> { { 0, 120 }, { 0, -80 }, { 250, -80 } }));
+    EXPECT_NE(points_of(g, "d->c")[1].x, 0);
+}
+
+TEST(ParallelLines, KeepsEndsAtAPortWithNoBox)
+{
+    // A port the layout does not place (a loop's limits) has no box: its ends stay, and do not
+    // move along its owner's side instead.
     LayoutGraph graph;
     Geometry g = routed(graph,
         { { "a->d", { { 0, 100 }, { 400, 100 } } },
@@ -473,6 +488,38 @@ TEST(ParallelLines, LeavesABundleWithTwoEndsAtPortsAsRouted)
     EXPECT_EQ(points_of(g, "a->d"), (std::vector<Point> { { 0, 100 }, { 400, 100 } }));
     EXPECT_EQ(
         points_of(g, "a->b"), (std::vector<Point> { { 0, 100 }, { 200, 100 }, { 200, 200 } }));
+}
+
+TEST(ParallelLines, SpreadsLinesOutOfOnePortAcrossItsSide)
+{
+    // Both lines leave port "out", 14 px high on a's right side, from the middle of its outer side.
+    LayoutGraph graph;
+    Geometry g = routed(graph,
+        { { "a->d", { { 7, 100 }, { 400, 100 } } },
+            { "a->b", { { 7, 100 }, { 200, 100 }, { 200, 200 } } } });
+    g.nodes.set("out", box(-7, 93, 14, 14));
+    graph.edges[0].source_port = "out";
+    graph.edges[1].source_port = "out";
+    separate_parallel_lines(g, graph, { }, 4);
+    EXPECT_EQ(points_of(g, "a->d"), (std::vector<Point> { { 7, 98 }, { 400, 98 } }));
+    EXPECT_EQ(
+        points_of(g, "a->b"), (std::vector<Point> { { 7, 102 }, { 200, 102 }, { 200, 200 } }));
+}
+
+TEST(ParallelLines, LeavesABundleWithTwoEndsAtAPortTooSmallForItAsRouted)
+{
+    // 4 px apart, the two ends would lie on the corners of a port 4 px high, not on its side.
+    LayoutGraph graph;
+    Geometry g = routed(graph,
+        { { "a->d", { { 2, 100 }, { 400, 100 } } },
+            { "a->b", { { 2, 100 }, { 200, 100 }, { 200, 200 } } } });
+    g.nodes.set("out", box(-2, 98, 4, 4));
+    graph.edges[0].source_port = "out";
+    graph.edges[1].source_port = "out";
+    separate_parallel_lines(g, graph, { }, 4);
+    EXPECT_EQ(points_of(g, "a->d"), (std::vector<Point> { { 2, 100 }, { 400, 100 } }));
+    EXPECT_EQ(
+        points_of(g, "a->b"), (std::vector<Point> { { 2, 100 }, { 200, 100 }, { 200, 200 } }));
 }
 
 TEST(ParallelLines, LaysOutNoTwoLinesOnOneTrack)
@@ -495,6 +542,41 @@ view v { include * }
 )",
         "v");
     EXPECT_FALSE(any_shared_track(layered));
+    // Four lines out of one port, to boxes pinned on either side below it.
+    Geometry port = lay_out(R"(model {
+  c = process "C" {
+    p = port "P"
+  }
+  i1 = process "I1"
+  i2 = process "I2"
+  i3 = process "I3"
+  i4 = process "I4"
+  c.p -> i1
+  c.p -> i2
+  c.p -> i3
+  c.p -> i4
+}
+view v {
+  include *
+  size c 260, 80
+  pin c at 4, 80
+  pin i3 at -200, 220
+  pin i1 at 20, 260
+  pin i2 at 160, 260
+  pin i4 at 360, 220
+}
+)",
+        "v");
+    EXPECT_FALSE(any_shared_track(port));
+    // Each line leaves from the port's bottom side, within it.
+    const Box* p = port.nodes.find("c.p");
+    ASSERT_NE(p, nullptr);
+    for (const auto& id : port.edges.keys()) {
+        const Point end = port.edges.find(id)->points.front();
+        EXPECT_NEAR(end.y, p->y + p->height, 0.5) << id;
+        EXPECT_GT(end.x, p->x) << id;
+        EXPECT_LT(end.x, p->x + p->width) << id;
+    }
     Geometry fixed = lay_out(R"(model {
   a = process "A"
   b = process "B"

@@ -93,25 +93,25 @@ ImportResult import_plantuml(std::string_view source, const PlantUmlOptions& opt
             ? block.kind
             : detect_type(pre.lines, pre.libraries);
         ++count(stats, "type:" + type);
-        Ctx ctx { b, pre.lines, pre.libraries, pre.library_includes, prefix, type, stats,
+        Parser parser { b, pre.lines, pre.libraries, pre.library_includes, prefix, type, stats,
             unknown_styles, Direction::Down, std::nullopt, { }, { }, std::nullopt, false, { },
             type == "c4" && pre.c4_dynamic };
         if (type == "c4") {
-            parse_c4(ctx);
+            parser.parse_c4();
         } else if (type == "activity") {
-            parse_activity(ctx);
+            parser.parse_activity();
         } else if (type == "activity-legacy") {
-            parse_legacy_activity(ctx);
+            parser.parse_legacy_activity();
         } else if (type == "sequence") {
-            parse_sequence(ctx);
+            parser.parse_sequence();
         } else if (type == "mindmap" || type == "wbs") {
-            parse_tree(ctx, type);
+            parser.parse_tree();
         } else {
-            parse_structural(ctx, type);
+            parser.parse_structural();
         }
 
-        std::string name = block.name ? *block.name : ctx.title ? *ctx.title : type;
-        if (!add_view(ctx, name)) {
+        std::string name = block.name ? *block.name : parser.title ? *parser.title : type;
+        if (!parser.add_view(name)) {
             b.note("Diagram " + std::to_string(index + 1) + " has nothing to show");
         }
     }

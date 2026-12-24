@@ -220,6 +220,8 @@ const STYLE = `
   :host { display: flex; position: relative; overflow: auto; outline: none; padding: 1rem; box-sizing: border-box; }
   svg { display: block; flex: none; margin: auto; user-select: none; touch-action: none; overflow: visible; }
   svg.gridded .dd-background { visibility: hidden; }
+  :host([contrast]) svg.gridded .dd-background { visibility: visible; }
+  :host([blank]) .dd-background { display: none; }
   .backdrop { pointer-events: none; }
   svg .dd-node { cursor: grab; }
   svg.dragging, svg.dragging .dd-node { cursor: grabbing; }
@@ -242,6 +244,8 @@ const STYLE = `
   .overlay .stalk { stroke: #2563eb; stroke-width: 1.5; pointer-events: none; }
   .overlay .dd-bend { cursor: move; }
   .overlay .dd-bend.add { opacity: 0.6; }
+  .overlay .distance {font:600 11px Inter,sans-serif;fill:var(--accent,#2563eb);stroke:var(--bg,white);stroke-width:3;paint-order:stroke;text-anchor:middle;}
+  .overlay .gap {stroke:var(--accent,#2563eb);stroke-width:1;vector-effect:non-scaling-stroke;}
   .overlay .guide { stroke: #e11d48; stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
   .overlay .band { fill: #2563eb; fill-opacity: 0.08; stroke: #2563eb; stroke-opacity: 0.8; stroke-width: 1; pointer-events: none; }
   .overlay .bent { fill: none; stroke: #2563eb; stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
@@ -339,6 +343,16 @@ export class DiagramCanvas extends HTMLElement {
   set view(view: RenderedView | undefined) {
     const before = this.#view;
     this.#view = view;
+    // A blank drawing still has a minimum SVG page. Leave the workspace visible behind the prompt.
+    this.toggleAttribute(
+      'blank',
+      !!view &&
+        !view.sequence &&
+        !view.decorations.length &&
+        !view.groups.length &&
+        !Object.keys(view.nodes).length &&
+        !Object.keys(view.edges).length,
+    );
     this.#joinable = new Set(view?.joinable ?? []);
     this.#paths = undefined;
     if (!view) {
@@ -558,8 +572,8 @@ export class DiagramCanvas extends HTMLElement {
    * (`stroke`, `strokeWidth`), and its first text's colour and size (`fontColor`, `fontSize`).
    * What the properties show for a key the item does not set, as inherited.
    */
-  drawnStyle(id: string): Record<string, string> {
-    const item = this.#scene.querySelector(`[data-id="${CSS.escape(id)}"]`);
+  drawnStyle(id: string, scene: ParentNode = this.#scene): Record<string, string> {
+    const item = scene.querySelector(`[data-id="${CSS.escape(id)}"]`);
     if (!item) {
       return {};
     }
@@ -1852,17 +1866,21 @@ export class DiagramCanvas extends HTMLElement {
 
   // ── Inline rename ──
 
-  #startEditing(e: MouseEvent): void {
+  editLabel(): void {
+    this.#startEditing();
+  }
+
+  #startEditing(e?: MouseEvent): void {
     const view = this.#view;
     if (!view) {
       return;
     }
     // A double-click on a resize corner fits the node (told apart in #onPointerUp), never renames.
-    if (e.target instanceof Element && e.target.classList.contains('dd-resize')) {
+    if (e?.target instanceof Element && e.target.classList.contains('dd-resize')) {
       return;
     }
-    const node = DiagramCanvas.#hit(e.target, 'dd-node');
-    const edge = DiagramCanvas.#hit(e.target, 'dd-edge');
+    const node = e ? DiagramCanvas.#hit(e.target, 'dd-node') : this.#selection.elements[0];
+    const edge = e ? DiagramCanvas.#hit(e.target, 'dd-edge') : this.#selection.relationships[0];
     let at: Box | undefined;
     let value = '';
     let commit: (v: string) => void;
@@ -1893,8 +1911,7 @@ export class DiagramCanvas extends HTMLElement {
     } else {
       return;
     }
-    // A name may span lines (it is drawn with its line breaks): Enter starts a new one and
-    // Ctrl/⌘+Enter commits. A relationship's label is one line, committed by Enter.
+    // Enter commits either field. Shift+Enter inserts a line break in a shape's name.
     const input = multiline
       ? Object.assign(document.createElement('textarea'), {
           className: 'inline-edit',
@@ -1931,7 +1948,7 @@ export class DiagramCanvas extends HTMLElement {
     };
     input.onkeydown = (ev) => {
       ev.stopPropagation();
-      if (ev.key === 'Enter' && !ev.isComposing && (!multiline || ev.ctrlKey || ev.metaKey)) {
+      if (ev.key === 'Enter' && !ev.isComposing && !ev.shiftKey) {
         ev.preventDefault();
         finish(true);
       }
@@ -1960,7 +1977,7 @@ export class DiagramCanvas extends HTMLElement {
       this.#emit(e.shiftKey ? 'dd-redo' : 'dd-undo');
     } else if (mod && e.key.toLowerCase() === 'a') {
       e.preventDefault();
-      this.#selectAll();
+      this.selectAll();
     } else if (mod && e.key.toLowerCase() === 'y') {
       e.preventDefault();
       this.#emit('dd-redo');
@@ -2021,14 +2038,18 @@ export class DiagramCanvas extends HTMLElement {
     const px = this.#unitsPerPixel();
     const dots = gridDots(this.#grid, px);
     // On a dark background the dots are light; either way faint, so the drawing stays in front.
-    const dark = background !== undefined && background !== null && isDark(background);
+    const dark = this.classList.contains('night');
+    const pageDark = !!background && isDark(background);
+    this.toggleAttribute(
+      'contrast',
+      pageDark !== dark ||
+        (!!background && !['#fff', '#ffffff', 'white'].includes(background.toLowerCase())),
+    );
     const ink = dark ? '#ffffff' : '#94a3b8';
-    const fade = dark ? 0.5 : 1;
+    const fade = dark ? 0.4 : 0.84;
     const box = `x="${from.x}" y="${from.y}" width="${to.x - from.x}" height="${to.y - from.y}"`;
     const parts: string[] = [];
-    if (background) {
-      parts.push(`<rect ${box} fill="${escapeXml(background)}"/>`);
-    }
+
     // A pattern each: one dot per cell, on the cell's corner (the pattern starts half a cell back).
     const layer = (id: string, every: number, radius: number, opacity: number) => {
       if (!every) {
@@ -2044,11 +2065,8 @@ export class DiagramCanvas extends HTMLElement {
     this.#backdrop.innerHTML = parts.join('');
   }
 
-  /**
-   * Selects every node, relationship (implied lines excepted), group and decoration drawn in the
-   * view.
-   */
-  #selectAll(): void {
+  /** Select the shapes that are visible in this view. */
+  selectAll(): void {
     const view = this.#view;
     if (!view) {
       return;
@@ -2060,6 +2078,44 @@ export class DiagramCanvas extends HTMLElement {
       groups: view.groups.map((g) => g.id),
       decorations: view.decorations.map((d) => d.index),
     });
+  }
+
+  /** Find a place for the toolbar that leaves the drawing's text clickable. */
+  toolbarPosition(choices: DOMRect[]): DOMRect {
+    const labels = Array.from(this.#scene.querySelectorAll('text'), (el) =>
+      el.getBoundingClientRect(),
+    );
+    return (
+      choices.find(
+        (box) =>
+          !labels.some(
+            (label) =>
+              label.left < box.right &&
+              label.right > box.left &&
+              label.top < box.bottom &&
+              label.bottom > box.top,
+          ),
+      ) ?? choices[0]!
+    );
+  }
+
+  /** Bounds in screen coordinates for positioning the contextual toolbar. */
+  selectionBounds(): DOMRect | undefined {
+    const ids = new Set([...this.#selection.elements, ...this.#selection.relationships]);
+    const boxes = Array.from(this.#scene.querySelectorAll('.dd-node[data-id], .dd-edge[data-id]'))
+      .filter((el) => ids.has(el.getAttribute('data-id')!))
+      .map((el) => el.getBoundingClientRect());
+    if (!boxes.length) {
+      return undefined;
+    }
+    const x = Math.min(...boxes.map((b) => b.left));
+    const y = Math.min(...boxes.map((b) => b.top));
+    return new DOMRect(
+      x,
+      y,
+      Math.max(...boxes.map((b) => b.right)) - x,
+      Math.max(...boxes.map((b) => b.bottom)) - y,
+    );
   }
 
   // ── Overlay ──
@@ -2151,6 +2207,9 @@ export class DiagramCanvas extends HTMLElement {
       }
       for (const id of shown.relationships) {
         parts.push(...this.#lineMarks(view, id, 'sel-edge'));
+      }
+      if (g.kind === 'idle' && shown.elements.length > 1 && shown.elements.length <= 32) {
+        parts.push(...spacingGuides(shown.elements.flatMap((id) => view.nodes[id] ?? [])));
       }
       const turning = g.kind === 'rotate' ? this.#turned(g) : undefined;
       for (const id of shown.elements) {
@@ -2445,6 +2504,32 @@ function sequenceParts(
     for (const [end, p] of ends) {
       parts.push(
         `<circle class="dd-step-end" id="${end === 'source' ? SOURCE_END_ID : TARGET_END_ID}" data-end="${end}" cx="${p.x}" cy="${p.y}" r="6"><title>Drag to another lifeline</title></circle>`,
+      );
+    }
+  }
+  return parts;
+}
+
+/** Mark the gaps between neighbouring boxes that overlap on the other axis. */
+function spacingGuides(boxes: Box[]): string[] {
+  const parts: string[] = [];
+  for (const horizontal of [true, false]) {
+    const sorted = boxes
+      .map((b) => (horizontal ? b : { x: b.y, y: b.x, width: b.height, height: b.width }))
+      .sort((a, b) => a.x - b.x);
+    for (const [index, a] of sorted.entries()) {
+      const start = a.x + a.width;
+      const b = sorted
+        .slice(index + 1)
+        .find((next) => next.x >= start && next.y < a.y + a.height && next.y + next.height > a.y);
+      if (!b || b.x - start < 16) {
+        continue;
+      }
+      const at = (Math.max(a.y, b.y) + Math.min(a.y + a.height, b.y + b.height)) / 2;
+      const mid = (start + b.x) / 2;
+      const d = horizontal ? `M${start} ${at}H${b.x}` : `M${at} ${start}V${b.x}`;
+      parts.push(
+        `<path class="gap" d="${d}"/><text class="distance" x="${horizontal ? mid : at}" y="${(horizontal ? at : mid) + 4}">${Math.round(b.x - start)}</text>`,
       );
     }
   }

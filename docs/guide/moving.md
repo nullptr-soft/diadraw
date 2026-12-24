@@ -108,11 +108,11 @@ every view's `pin` and `route`, and in every other reference; what it holds move
 with any drop, it stays where you let go (a `pin … at` line); with Option (Alt) held, no new line
 is written and the layout places it in its new container, by the lines the view already has for
 it (a `layout fixed` view still pins it). A box cannot go into itself or into a box it holds, nor
-into a container that already holds a box of the same name. When the text cannot be changed in
-place, the move is refused, as such a rename is, rather than printing the whole file: when its
-name would hide another element from a line written in the new container (a `web` there meant
-the top-level `web`), or when a view names a scenario inside it (move it in the text then). The
-status line says why. Ports, a table's rows, adornments and boxes drawn on another box's edge stay
+into a container that already holds a box of the same name. When its name would hide another
+element from a line written in the new container (a `web` there meant the top-level `web`), that
+line names the other one from the top level instead, `.web`. When the text cannot be changed in
+place, the move is refused rather than printing the whole file: when a view names a scenario
+inside it (move it in the text then). The status line says why. Ports, a table's rows, adornments and boxes drawn on another box's edge stay
 where they are (a drag only moves them), several selected boxes move together without changing
 containers, and sequence views do not move boxes between containers. Undo puts it back.
 

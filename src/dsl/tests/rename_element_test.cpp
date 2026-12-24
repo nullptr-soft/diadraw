@@ -24,7 +24,7 @@ namespace {
     SourceUpdate rename(const std::string& source, const ElementId& id, std::string_view to)
     {
         ParseResult parsed = parse(source);
-        auto op = test::ok(editor::change_element_id_operation(parsed, id, to));
+        auto op = test::ok(editor::IdRename(parsed).change_element_id(id, to));
         if (!op) {
             test::stop("nothing to rename");
         }
@@ -161,17 +161,17 @@ view v {
 TEST(RenameElement, RefusesBadAndTakenNames)
 {
     ParseResult parsed = parse(kShop);
-    EXPECT_FALSE(editor::change_element_id_operation(parsed, "shop.web", "db").ok());
-    EXPECT_FALSE(editor::change_element_id_operation(parsed, "shop.web", "2nd").ok());
-    EXPECT_FALSE(editor::change_element_id_operation(parsed, "shop.web", "a.b").ok());
-    EXPECT_FALSE(editor::change_element_id_operation(parsed, "shop.web", "").ok());
-    EXPECT_FALSE(editor::change_element_id_operation(parsed, "nope", "x").ok());
-    EXPECT_FALSE(editor::change_element_id_operation(parsed, "shop", "customer").ok());
+    const editor::IdRename ids(parsed);
+    EXPECT_FALSE(ids.change_element_id("shop.web", "db").ok());
+    EXPECT_FALSE(ids.change_element_id("shop.web", "2nd").ok());
+    EXPECT_FALSE(ids.change_element_id("shop.web", "a.b").ok());
+    EXPECT_FALSE(ids.change_element_id("shop.web", "").ok());
+    EXPECT_FALSE(ids.change_element_id("nope", "x").ok());
+    EXPECT_FALSE(ids.change_element_id("shop", "customer").ok());
     // A name a top-level element has is free inside another element.
-    EXPECT_TRUE(editor::change_element_id_operation(parsed, "shop.web", "customer").ok());
+    EXPECT_TRUE(ids.change_element_id("shop.web", "customer").ok());
     // The same name changes nothing.
-    EXPECT_FALSE(
-        test::ok(editor::change_element_id_operation(parsed, "shop.web", "web")).has_value());
+    EXPECT_FALSE(test::ok(ids.change_element_id("shop.web", "web")).has_value());
 }
 
 TEST(RenameElement, TheModelOperationChecksAndUndoes)
@@ -198,7 +198,7 @@ TEST(RenameElement, TheModelOperationChecksAndUndoes)
         "already exists"));
 
     ParseResult parsed = parse(kShop);
-    auto op = test::ok(editor::change_element_id_operation(parsed, "shop", "store"));
+    auto op = test::ok(editor::IdRename(parsed).change_element_id("shop", "store"));
     ASSERT_TRUE(op.has_value());
     auto [renamed, inverse] = test::apply_ok(m, *op);
     EXPECT_EQ(std::get<op::ChangeElementId>(inverse).id, "store");
@@ -210,9 +210,10 @@ TEST(RenameElement, TheModelOperationChecksAndUndoes)
     EXPECT_TRUE(test::ok(operation_from_json(json)) == *op);
 }
 
-TEST(RenameElement, ANameThatWouldCaptureAnotherReferenceIsRefused)
+TEST(RenameElement, AReferenceTheNewNameWouldCaptureIsWrittenFromTheTopLevel)
 {
-    // Inside `shop`, `db` names the top-level `db`; a `shop.db` would capture that reference.
+    // Inside `shop`, `db` names the top-level `db`; a `shop.db` would capture that reference, so
+    // it is written `.db`.
     const std::string src = R"(model {
   db = container
   shop = system {
@@ -222,14 +223,12 @@ TEST(RenameElement, ANameThatWouldCaptureAnotherReferenceIsRefused)
 }
 )";
     editor::Session session(src);
-    auto r = session.rename_element("shop.web", "db");
-    ASSERT_FALSE(r.ok());
-    EXPECT_TRUE(test::contains(r.error().message, "cannot be used"));
-    EXPECT_EQ(session.source(), src);
-    // Elsewhere the name is free.
-    auto other = test::ok(session.rename_element("shop.web", "store"));
-    ASSERT_TRUE(other.has_value());
-    EXPECT_TRUE(test::contains(session.source(), "    store = container\n    store -> db\n"));
+    auto r = test::ok(session.rename_element("shop.web", "db"));
+    ASSERT_TRUE(r.has_value());
+    EXPECT_TRUE(r->update.minimal);
+    EXPECT_TRUE(test::contains(session.source(), "    db = container\n    db -> .db\n"))
+        << session.source();
+    EXPECT_TRUE(session.parsed().model.relationships.contains("shop.db->db"));
 }
 
 TEST(RenameElement, TheSessionKeepsTheDrawingWhereItWas)

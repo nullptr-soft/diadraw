@@ -121,7 +121,7 @@ namespace {
 
 } // namespace
 
-void read_er(const Doc& doc, ModelBuilder& b)
+void Reader::read_er()
 {
     static const std::string kEntity = R"re("[^"]*"|[\p{L}\p{N}_*][\p{L}\p{N}_*.-]*)re";
     static const std::string kCardinality
@@ -254,7 +254,7 @@ void read_er(const Doc& doc, ModelBuilder& b)
             }
             continue;
         }
-        if (styling(b, line, "er")) {
+        if (styling(line, "er")) {
             continue;
         }
         b.drop("Could not read: " + t, line.line, "er:line");

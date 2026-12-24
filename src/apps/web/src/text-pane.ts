@@ -1,3 +1,5 @@
+import { startCompletion } from '@codemirror/autocomplete';
+import { copyLineDown, deleteCharForward, selectAll } from '@codemirror/commands';
 import { isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
@@ -148,6 +150,18 @@ const PANE_CSS = `
     color: var(--muted, #64748b); font-size: 0.75rem; font-variant-numeric: tabular-nums; user-select: none;
   }
   .status .problems { margin-left: auto; border: none; background: transparent; padding: 0; font: inherit; color: inherit; cursor: default; }
+  .bar {height:var(--bar-height,50px);flex:none;padding-inline:16px;}
+  .bar h2 {font-size:13px;font-weight:600;}
+  .status {height:38px;box-sizing:border-box; flex-direction:row-reverse; padding:0 16px; background:var(--bg,#fff);}
+  .status .problems {margin:0 auto 0 0;color:var(--success,#087d68);}
+  .status .problems::before {content:'✓ '; }
+  .status .problems:enabled::before {content:'⚠ '; }
+  .cm-editor .cm-scroller {line-height:1.75;font-family:Consolas,monospace;}
+  .cm-editor .cm-gutters {background:var(--bg,#fff);border:none;color:var(--muted,#657492);}
+  .cm-editor .cm-content {padding-top:12px;}
+  .cm-editor .cm-lineNumbers .cm-gutterElement {min-width:32px;}
+  .cm-editor .cm-foldGutter .cm-gutterElement {padding-inline:6px;}
+  .cm-editor .cm-activeLine,.cm-editor .cm-activeLineGutter {background:var(--selected,#eaf1ff);}
   .status .problems[data-errors] { color: var(--error, #b91c1c); cursor: pointer; }
   .status .problems[data-warnings]:not([data-errors]) { color: var(--warning, #a16207); cursor: pointer; }
 `;
@@ -234,7 +248,7 @@ export class TextPane extends HTMLElement {
     super();
     const root = this.attachShadow({ mode: 'open' });
     root.innerHTML = `<div class="bar">
-      <h2>Source</h2>
+      <h2>&lt;/&gt; &nbsp;Source</h2>
       <button type="button" class="more" data-menu="source-settings" aria-haspopup="menu" aria-expanded="false" title="Formatting" aria-label="Source settings">${MORE_ICON}</button>
     </div>
     <div class="menu" role="menu" data-menu-for="source-settings" aria-label="Source settings" hidden>
@@ -434,6 +448,46 @@ export class TextPane extends HTMLElement {
   }
 
   /** Whether the pane draws in dark colours, for a host whose page is dark. Off by default. */
+  get caret(): number {
+    return this.#view?.state.selection.main.head ?? 0;
+  }
+
+  /** Run an Edit command in CodeMirror even if its menu has taken focus. */
+  async edit(action: string): Promise<void> {
+    const view = this.#view;
+    if (!view) {
+      return;
+    }
+    view.focus();
+    const { from, to } = view.state.selection.main;
+    if (action === 'complete') {
+      startCompletion(view);
+    }
+    if (action === 'select-all') {
+      selectAll(view);
+    }
+    if (action === 'delete') {
+      deleteCharForward(view);
+    }
+    if (action === 'duplicate') {
+      copyLineDown(view);
+    }
+    if (action === 'paste') {
+      const state = view.state;
+      const insert = await navigator.clipboard.readText();
+      if (view.state === state) {
+        view.dispatch(view.state.replaceSelection(insert));
+      }
+    }
+    if ((action === 'cut' || action === 'copy') && from !== to) {
+      const state = view.state;
+      await navigator.clipboard.writeText(state.sliceDoc(from, to));
+      if (action === 'cut' && view.state === state) {
+        view.dispatch(view.state.replaceSelection(''));
+      }
+    }
+  }
+
   get dark(): boolean {
     return this.#dark;
   }

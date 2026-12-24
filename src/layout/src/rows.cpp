@@ -21,7 +21,7 @@
 namespace dd {
 
 /// Places each table's rows in its box, and carries each line written on a row on to that row.
-void place_rows(Geometry& g, const LayoutGraph& graph, const std::vector<LayoutHint>& hints)
+void LayoutFinish::place_rows()
 {
     if (graph.rows.empty()) {
         return;
@@ -31,7 +31,7 @@ void place_rows(Geometry& g, const LayoutGraph& graph, const std::vector<LayoutH
     for (const auto& row : graph.rows) {
         rows.insert(row.id);
     }
-    for (const auto& h : hints) {
+    for (const auto& h : view.view.hints) {
         const ElementId* on = std::visit(
             [](const auto& hint) -> const ElementId* {
                 using H = std::decay_t<decltype(hint)>;
@@ -97,7 +97,7 @@ void place_rows(Geometry& g, const LayoutGraph& graph, const std::vector<LayoutH
         if (!near_row || !near || !far || (far_row && !far_row_box)) {
             continue;
         }
-        for (const auto& h : hints) {
+        for (const auto& h : view.view.hints) {
             if (const auto* route = std::get_if<RouteHint>(&h); route && route->relationship == e.id
                 && std::find(g.ignored_hints.begin(), g.ignored_hints.end(), h)
                     == g.ignored_hints.end()) {

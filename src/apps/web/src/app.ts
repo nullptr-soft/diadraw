@@ -26,15 +26,7 @@ import { DiaDrawError } from '@diadraw/wasm';
 import { insertion } from './library-insert';
 import { html, nothing } from 'lit';
 import type { PropertyDeclarations } from 'lit';
-import {
-  actionId,
-  VIEW_ACTIONS_ID,
-  CANVAS_ID,
-  INSPECTOR_ID,
-  STEPS_ID,
-  STYLES_ID,
-  VIEWS_ID,
-} from './automation-ids';
+import { actionId, CANVAS_ID, INSPECTOR_ID, STEPS_ID, STYLES_ID, VIEWS_ID } from './automation-ids';
 import { LightElement } from './lit-field';
 import { localId } from './element-fields';
 import type { AboutDialog } from './about';
@@ -47,7 +39,7 @@ import type { DiagramCanvas } from './canvas';
 import './canvas';
 import { clearAction, EMPTY_DIAGRAM } from './clear-canvas';
 import { examples } from './examples';
-import { download, isTauri, openFile, svgToPng } from './files';
+import { readDiagramUrl, download, isTauri, openFile, svgToPng } from './files';
 import type { FeedbackKind } from './feedback';
 import { describeSystem, feedbackUrl } from './feedback';
 import { helpPageUrl } from './help-pages';
@@ -66,6 +58,8 @@ import {
   keepsInlineLook,
   ownStyleOperation,
   sharedStyles,
+  styleOrigins,
+  ownStyle,
   sharedStylesOperation,
   wantedLook,
   withOwnLook,
@@ -79,9 +73,30 @@ import './palette';
 import { ADD_LIBRARIES, insideView } from './add-menu';
 import { decodeSource, encodeSource } from './share';
 import { attachSplitter } from './splitter';
-import { wireMenus } from './menus';
+import {
+  type EditorDialog,
+  exampleTitle,
+  exampleList,
+  exportOptions,
+  nameField,
+  appearanceOptions,
+} from './editor-dialog';
+import { bindings, chord, shortcuts } from './shortcuts';
+import { plainName, editorFileName } from './storage';
+import { type Clipboard, copyShapes, pasteShapes, reverseLine, fixes } from './selection-edits';
+import { showMenu, wireMenus } from './menus';
 import { commandsWithout } from './commands';
-import { i, item, menuBar, presentationBar, radio } from './menu-bar';
+import {
+  i,
+  item,
+  menuBar,
+  presentationBar,
+  radio,
+  tool,
+  viewActions,
+  type Theme,
+  type Workspace,
+} from './menu-bar';
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, zoomLabel } from './zoom';
 import { readGrid, readGuides, shownStep, writeGrid, writeGuides } from './grid-settings';
 import type { TextPane } from './text-pane';
@@ -182,6 +197,20 @@ export class DiaDrawApp extends LightElement {
   #files!: AppStorage;
   /** The next view drawn is fitted to the canvas (`#render`): a diagram opened, a view chosen. */
   #fitPending = false;
+  #autoFit = true;
+  #fitting = false;
+  #mode: Workspace = 'Split';
+  #pinned = false;
+  #source = false;
+  #dirty = false;
+  #initial = '';
+  #theme: Theme = 'System';
+  #backdrop = 'Follow editor';
+  #connecting: string | undefined;
+  #clip: Clipboard | undefined;
+  #keys = shortcuts();
+  #dialog!: EditorDialog;
+  #resize: ResizeObserver | undefined;
 
   constructor() {
     super();
@@ -197,7 +226,7 @@ export class DiaDrawApp extends LightElement {
     this.messages = { errors: [], layoutError: undefined, ignoredHints: 0 };
     this.report = undefined;
     this.note = undefined;
-    this.panes = { text: true, properties: true };
+    this.panes = { text: true, properties: false };
     this.history = { undo: false, redo: false };
     this.presenting = false;
   }
@@ -230,6 +259,9 @@ export class DiaDrawApp extends LightElement {
       'after',
       this.#canvas,
     );
+    this.#dialog = this.querySelector<EditorDialog>('dd-editor-dialog')!;
+    this.#pinned = matchMedia('(min-width: 1400px)').matches;
+    this.#togglePane('properties', this.#pinned);
     this.#wire();
   }
 
@@ -273,12 +305,12 @@ export class DiaDrawApp extends LightElement {
     } else if (draft) {
       await this.#files.restore(draft);
     } else {
-      this.#load(FALLBACK);
+      this.#load(FALLBACK, 'Welcome');
     }
     window.addEventListener('hashchange', async () => {
       const text = await decodeSource(location.hash.slice(1));
       if (text !== undefined) {
-        this.#load(text);
+        this.#fresh(text, 'Untitled');
       }
     });
   }
@@ -287,16 +319,109 @@ export class DiaDrawApp extends LightElement {
 
   #wire(): void {
     const actions: Record<string, (value: string) => void | Promise<void>> = {
-      open: () => this.#files.open(),
-      save: () => this.#files.save(),
-      cloud: () => this.#files.showStorage(),
+      new: () => {
+        if (this.#replaceable()) {
+          this.#fresh(EMPTY_DIAGRAM, 'Untitled');
+        }
+      },
+      open: () => {
+        if (this.#replaceable()) {
+          return this.#files.showStorage('open');
+        }
+      },
+      examples: () =>
+        this.#dialog.show('Examples', exampleList(), '', (value) => {
+          if (this.#replaceable()) {
+            this.#openExample(value);
+          }
+        }),
+      save: () =>
+        this.#files.file?.handle && !this.#files.title
+          ? this.#files.save()
+          : this.#files.showStorage('save', this.fileLabel),
+      'save-as': () => this.#files.showStorage('save', this.fileLabel),
+      'rename-diagram': () => this.querySelector<HTMLInputElement>('.diagram-name input')?.select(),
+      'diagram-properties': () => this.#properties(false),
+      style: () => this.#properties(true),
+      pin: () => {
+        this.#pinned = !this.#pinned;
+        this.requestUpdate();
+      },
+      workspace: (value) => this.#workspace(value as Workspace),
+      theme: (value) => {
+        this.#theme = value as Theme;
+        this.#appearance();
+      },
+      appearance: () => this.#appearanceDialog(),
+      shortcuts: () => this.#dialog.editKeys(this.#keys, () => this.requestUpdate()),
+      format: () => {
+        this.#text.format();
+      },
+      complete: () => this.#text.edit('complete'),
+      check: () => {
+        this.#session?.setCheckNotation(true);
+        if (this.#session) {
+          this.#adopt(this.#session.state());
+        }
+        this.#text.relint();
+        this.#flash(
+          this.#diagnostics.length
+            ? this.#diagnostics.map((d) => d.message).join(' · ')
+            : 'No problems',
+        );
+        this.#session?.setCheckNotation(this.#text.checkNotation);
+      },
+      'quick-fix': () => this.#quickFix(),
+      rename: () =>
+        this.#askRenameElement(
+          this.#source
+            ? this.#session?.elementAt(this.#text.caret)
+            : this.#canvas.selection.elements[0],
+        ),
+      'edit-label': () => this.#canvas.editLabel(),
+      connect: () => {
+        this.#connecting = this.#canvas.selection.elements[0];
+        if (this.#mode === 'Source') {
+          this.#workspace('Split');
+        }
+        this.requestUpdate();
+      },
+      cancel: () => {
+        this.#connecting = undefined;
+        this.requestUpdate();
+      },
+      reverse: () => {
+        const line = this.#model?.relationships[this.#canvas.selection.relationships[0] ?? ''];
+        if (line) {
+          const before = this.#model!.relationships;
+          this.#change(() => {
+            this.#session!.apply(reverseLine(line));
+            const id = Object.values(this.#model!.relationships).find(
+              (r) =>
+                r.source.element === line.target.element &&
+                r.target.element === line.source.element &&
+                (!before[r.id] || r.id === line.id),
+            )?.id;
+            if (id) {
+              this.#canvas.selection = { elements: [], relationships: [id] };
+            }
+            this.#inspect();
+          });
+        }
+      },
+      cloud: () => actions.open!(''),
       fit: () => this.#fit(),
       'draw-connectors': () => this.#askConnectors(),
       undo: () => this.#text.undo(),
       redo: () => this.#text.redo(),
       'clear-canvas': () => this.#clearCanvas(),
+      'sequence-steps': () => {
+        this.#togglePane('properties', true);
+        requestAnimationFrame(() => this.#steps.querySelector('select')?.focus());
+      },
       share: () => this.#share(),
       'open-inside': () => this.#openInside(),
+      'new-inside': () => this.#openInside(true),
       'add-port': () => this.#addPort(),
       'add-provided-interface': () => this.#addInterface(true),
       'add-required-interface': () => this.#addInterface(false),
@@ -308,25 +433,29 @@ export class DiaDrawApp extends LightElement {
         this.#canvas.zoom /= ZOOM_STEP;
       },
       'zoom-actual': () => {
+        this.#autoFit = false;
+        this.requestUpdate();
         this.#canvas.zoom = 1;
       },
-      'zoom-fit': () => this.#canvas.zoomToFit(),
+      'zoom-fit': (value) => {
+        this.#autoFit = value === 'once' || !this.#autoFit;
+        if (this.#autoFit) {
+          this.#fitView();
+        }
+        this.requestUpdate();
+      },
       import: (value) => {
         // With a value, imports at once, keeping or dropping the draw.io properties.
         if (value === 'keep' || value === 'drop') {
           void this.#import(value);
         } else {
-          this.querySelector<ImportDialog>('dd-import')!.show();
+          if (this.#replaceable()) {
+            this.querySelector<ImportDialog>('dd-import')!.show();
+          }
         }
       },
       // Choosing a format saves the diagram in it.
-      export: (value) => {
-        if (value === 'svg' || value === 'png') {
-          void this.#export(value);
-        } else if (value === 'drawio' || value === 'bpmn') {
-          this.#exportPages(value);
-        }
-      },
+      export: () => this.#exportDialog(),
       example: (value) => this.#openExample(value),
       view: (value) => this.#showView(value),
       'view-action': (value) => {
@@ -339,13 +468,17 @@ export class DiaDrawApp extends LightElement {
       'grid-size': (value) => this.#pickGridSize(value),
       present: () => this.#present(!this.presenting),
       'present-step': (value) => this.#stepView(Number(value)),
-      // After the click that chose it has closed the Edit menu.
-      'add-shape': () => void setTimeout(() => this.#palette.open()),
-      'text-pane': () => this.#togglePane('text'),
+      // Open after the Diagram menu closes and the canvas becomes visible.
+      'add-shape': () => {
+        if (this.#mode === 'Source') {
+          this.#workspace('Split');
+        }
+        setTimeout(() => this.#palette.open());
+      },
+      'text-pane': () => this.#workspace(this.panes.text ? 'Canvas' : 'Split'),
       'properties-panel': () => this.#togglePane('properties'),
       grid: () => {
-        const grid = readGrid();
-        this.#setGrid({ ...grid, show: !grid.show });
+        this.#setGrid({ ...this.grid, show: !this.grid.show });
       },
       guides: () => this.#setGuides(!readGuides()),
       'report-bug': () => this.#openFeedback('bug'),
@@ -370,22 +503,77 @@ export class DiaDrawApp extends LightElement {
       this.#addElement((e as CustomEvent<AddDetail>).detail.kind);
     });
     // Every command the table (commands.ts) gives the web app needs its action here.
+    for (const action of ['copy', 'cut', 'paste', 'delete', 'duplicate', 'select-all']) {
+      actions[action] = () => this.#edit(action);
+    }
     for (const id of commandsWithout('web', (id) => id in actions)) {
       reportError(new Error(`The menus' command ${id} has no action`));
     }
     wireMenus(this);
-    // The menu bar's, the toolbar's, the zoom control's and the presentation bar's commands; the
-    // panels' own buttons have none of these names.
-    for (const bar of this.querySelectorAll('header, .toolbar, .canvas-stage')) {
-      bar.addEventListener('click', (e) => {
-        const button = (e.target as Element).closest<HTMLButtonElement>('[data-action]');
-        const action = button?.dataset.action;
-        if (action && !button.disabled) {
-          void actions[action]?.(button.dataset.value ?? '');
+    this.addEventListener('click', (e) => {
+      const button = (e.target as Element).closest<HTMLButtonElement>('[data-action]');
+      const action = button?.dataset.action;
+      if (action && !button.disabled) {
+        void actions[action]?.(button.dataset.value ?? '');
+      }
+    });
+    this.addEventListener('focusin', (e) => {
+      const target = e.target as Element;
+      if (target.closest('dd-text,dd-canvas,.toolbar,.canvas-stage,.properties')) {
+        this.#source = target === this.#text;
+        this.requestUpdate();
+      }
+    });
+    this.querySelector<HTMLInputElement>('.diagram-name input')!.addEventListener('change', (e) => {
+      const input = e.target as HTMLInputElement;
+      const title = input.value.trim() || this.fileLabel;
+      input.value = title;
+      this.#files.title =
+        title === plainName(this.#files.file?.name ?? 'Untitled') ? undefined : title;
+      this.#updateTitle();
+    });
+    this.addEventListener('change', (e) => {
+      const el = e.target as HTMLSelectElement;
+      if (el.name === 'direction' && el.closest('.properties')) {
+        const view = this.#model?.views[this.#viewId ?? ''];
+        if (view) {
+          this.#apply({
+            type: 'setLayout',
+            view: view.id,
+            layout: { ...view.layout, direction: el.value as 'up' | 'down' | 'left' | 'right' },
+          });
         }
-      });
+      }
+      if (el.name === 'theme' && el.closest('.appearance-options') && this.#model) {
+        const fields = documentFields(this.#model, this.#viewId);
+        const op = documentOperation(this.#model, this.#viewId, { ...fields, theme: el.value });
+        if (op) {
+          this.#apply(op);
+        }
+      }
+      if (el.name === 'backdrop' && el.closest('.properties, .appearance-options')) {
+        this.#backdrop = el.value;
+        this.#appearance();
+      }
+    });
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.#appearance());
+    try {
+      this.#theme = (localStorage.getItem('diadraw.theme') as Theme) ?? 'System';
+      this.#backdrop = localStorage.getItem('diadraw.background') ?? 'Follow editor';
+    } catch {
+      /* Defaults work with storage blocked. */
     }
-    this.#setGrid(readGrid());
+    this.#appearance();
+    this.#canvasEvents();
+    let grid = readGrid();
+    try {
+      if (localStorage.getItem('diadraw.grid.show') === null) {
+        grid = { show: true, size: 20 };
+      }
+    } catch {
+      /* Optional. */
+    }
+    this.#setGrid(grid);
     this.#setGuides(readGuides());
 
     this.#text.addEventListener('dd-check-notation', (e) => {
@@ -420,10 +608,25 @@ export class DiaDrawApp extends LightElement {
     const on = <T>(type: string, handler: (detail: T) => void) =>
       canvas.addEventListener(type, (e) => handler((e as CustomEvent<T>).detail));
     on<{ selection: Selection }>('dd-select', ({ selection }) => {
+      // Redrawing after typing can prune a stale canvas selection.
+      if (document.activeElement === this.#text) {
+        this.#inspect();
+        return;
+      }
+      this.#source = false;
+      if (
+        !selection.elements.length &&
+        !selection.relationships.length &&
+        !this.#pinned &&
+        this.panes.properties
+      ) {
+        this.#togglePane('properties', false);
+      }
       this.#reveal(selection);
       this.#inspect();
     });
     // A name in the `on` field is a line's when no element has it and a named line does.
+    this.#inspector.resetValue = (key) => this.#resetValue(key);
     this.#inspector.isLine = (name) => {
       const model = this.#model;
       return (
@@ -507,15 +710,12 @@ export class DiaDrawApp extends LightElement {
       const name = element.name === was.name ? now.name : element.name;
       this.#updateElement({ ...element, id: now.id, name }, typed);
     });
-    this.#stylePanel.addEventListener('dd-rename-view', (e) => {
-      const { to } = (e as CustomEvent<{ to: string }>).detail;
-      if (to.trim() && to.trim() !== this.#viewId) {
-        this.#viewAction('rename', to);
-      }
-    });
+
     this.addEventListener('dd-import-choose', (e) => {
-      const { drawioProperties } = (e as CustomEvent<{ drawioProperties: 'keep' | 'drop' }>).detail;
-      void this.#import(drawioProperties);
+      const { drawioProperties, extensions } = (
+        e as CustomEvent<{ drawioProperties: 'keep' | 'drop'; extensions: string[] }>
+      ).detail;
+      void this.#import(drawioProperties, extensions);
     });
     this.#stylePanel.addEventListener('dd-document-update', (e) => {
       const model = this.#model;
@@ -686,6 +886,8 @@ export class DiaDrawApp extends LightElement {
     );
     // The text's cursor and pointer point at what they are on, on the canvas.
     this.#text.addEventListener('dd-caret', (e) => {
+      this.#source = true;
+      this.requestUpdate();
       const { line, element } = this.#declaredAt(
         (e as CustomEvent<{ offset: number }>).detail.offset,
       );
@@ -729,6 +931,62 @@ export class DiaDrawApp extends LightElement {
     on('dd-undo', () => this.#text.undo());
     on('dd-redo', () => this.#text.redo());
 
+    // Global commands that CodeMirror also binds (notably Ctrl+Enter)
+    // have to run before its own keymap. Leave normal text editing alone.
+    this.addEventListener(
+      'keydown',
+      (e) => {
+        if (
+          this.presenting ||
+          e.isComposing ||
+          (e.target !== this.#text && e.target !== this.#canvas)
+        ) {
+          return;
+        }
+        const key = chord(e);
+        if (!key) {
+          return;
+        }
+        // A reassigned key must not also run the built-in canvas or editor command.
+        const canvas = e.target === this.#canvas;
+        const defaults = canvas
+          ? ['rename', 'delete', 'undo', 'redo', 'select-all']
+          : ['format', 'rename', 'complete'];
+        if (
+          defaults.some((id) => bindings[id] === key && this.#keys[id] !== key) &&
+          (!canvas || !isTyping(e.composedPath()[0]))
+        ) {
+          e.stopPropagation();
+          e.preventDefault();
+          const assigned = Object.keys(this.#keys).find((id) => this.#keys[id] === key);
+          if (assigned) {
+            void actions[assigned]?.('');
+          }
+          return;
+        }
+        if (canvas) {
+          return;
+        }
+        const action = [
+          'present',
+          'save',
+          'save-as',
+          'format',
+          'complete',
+          'quick-fix',
+          'rename',
+          'properties-panel',
+          'text-pane',
+        ].find((id) => this.#keys[id] === key);
+        if (!action || (action === 'quick-fix' && !this.#fix())) {
+          return;
+        }
+        e.stopPropagation();
+        e.preventDefault();
+        void actions[action]?.('');
+      },
+      true,
+    );
     window.addEventListener('keydown', (e) => {
       if (this.presenting && !e.metaKey && !e.ctrlKey && !e.altKey) {
         // Presenting: Escape ends it; the arrows and Page Up and Down step through the views.
@@ -746,78 +1004,66 @@ export class DiaDrawApp extends LightElement {
         }
         return;
       }
+      if (e.defaultPrevented || this.presenting || this.querySelector('dialog[open]')) {
+        return;
+      }
       if (
-        e.key === 'A' &&
-        e.shiftKey &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        !isTyping(e.composedPath()[0])
+        e.key === 'Escape' &&
+        !this.#connecting &&
+        !isTyping(e.composedPath()[0]) &&
+        !this.querySelector('.menu.open')
       ) {
-        // ⇧A opens Add shape with the keyboard in its search, as in Blender.
-        e.preventDefault();
-        this.#palette.open();
+        this.#canvas.selection = { elements: [], relationships: [] };
+        this.#inspect();
+        this.#reveal(this.#canvas.selection);
+        this.#canvas.focus();
         return;
       }
-      if (!(e.metaKey || e.ctrlKey)) {
+      if (e.key === 'Escape' && this.#connecting) {
+        e.preventDefault();
+        actions.cancel!('');
         return;
       }
-      if (e.altKey && e.code === 'KeyP' && !e.getModifierState('AltGraph')) {
-        // ⌥⌘P / Ctrl+Alt+P starts or ends presentation mode.
-        e.preventDefault();
-        this.#present(!this.presenting);
+      const field = isTyping(e.composedPath()[0]);
+      const key = chord(e);
+      if (!key) {
         return;
       }
-      if (e.altKey && e.code === 'Equal') {
-        // ⌥⌘= / Ctrl+Alt+= sizes the selected elements to fit their content, as in the native apps.
-        e.preventDefault();
-        this.#fit();
+      const action =
+        Object.keys(this.#keys).find((id) => this.#keys[id] === key) ??
+        (key === 'Ctrl+Shift++' && this.#keys['zoom-in'] === 'Ctrl+=' ? 'zoom-in' : undefined);
+      if (!action) {
         return;
       }
-      // Not AltGr+B, which Windows reports as Ctrl+Alt and which types a character on some layouts.
-      if (e.code === 'KeyB' && !e.shiftKey && !e.getModifierState('AltGraph')) {
-        // ⌘B / Ctrl+B shows or hides the text pane, ⌥⌘B / Ctrl+Alt+B the properties panel, as
-        // VS Code does its side bars and as the native apps' View menus do.
-        e.preventDefault();
-        this.#togglePane(e.altKey ? 'properties' : 'text');
+      if (
+        field &&
+        !['save', 'save-as', 'open', 'help', 'present', 'format', 'quick-fix', 'complete'].includes(
+          action,
+        )
+      ) {
         return;
       }
-      // ⌘+ / ⌘- / ⌘0 (Ctrl elsewhere) zoom the canvas as the native apps' View menus do, not the page.
-      if (!e.altKey && (e.key === '+' || e.key === '=' || e.key === '-' || e.key === '0')) {
-        e.preventDefault();
-        const canvas = this.#canvas;
-        canvas.zoom =
-          e.key === '0' ? 1 : e.key === '-' ? canvas.zoom / ZOOM_STEP : canvas.zoom * ZOOM_STEP;
+      const command = this.querySelector<HTMLButtonElement>(
+        `header .menu [data-action="${action}"]`,
+      );
+      if (command?.disabled) {
         return;
       }
-      if (e.key === "'") {
-        // ⌘' / Ctrl+' shows or hides the grid, as in the native apps.
-        e.preventDefault();
-        const grid = readGrid();
-        this.#setGrid({ ...grid, show: !grid.show });
-        return;
-      }
-      if (e.shiftKey && !e.altKey && e.code === 'KeyH') {
-        // ⇧⌘H / Ctrl+Shift+H zooms so that the whole diagram shows, as in the native apps (and
-        // draw.io's Fit Window).
-        e.preventDefault();
-        this.#canvas.zoomToFit();
-        return;
-      }
-      if (e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        void this.#files.save(e.shiftKey);
-      } else if (e.key.toLowerCase() === 'o') {
-        e.preventDefault();
-        void this.#files.open();
-      }
+      e.preventDefault();
+      void actions[action]?.('');
     });
   }
 
   // ── Document ──
 
   /** Loads a new document: a fresh editor history, layouts and selection. */
-  #load(text: string): void {
+  #load(text: string, title?: string): void {
+    this.#initial = text;
+    this.#connecting = undefined;
+    this.#autoFit = true;
+    if (title) {
+      this.#files.file = { name: editorFileName(title), saved: text };
+    }
     this.#session?.dispose();
     const session = this.dd!.createSession(text);
     this.#session = session;
@@ -908,6 +1154,7 @@ export class DiaDrawApp extends LightElement {
    * styles; with several, a note saying so.
    */
   #inspect(): void {
+    this.requestUpdate();
     const { elements, relationships } = this.#canvas.selection;
     if (
       elements.length !== this.selection.elements ||
@@ -927,6 +1174,7 @@ export class DiaDrawApp extends LightElement {
     } else {
       const id = elements.length === 1 && relationships.length === 0 ? elements[0] : undefined;
       const element = id === undefined ? undefined : model?.elements[id];
+      this.#inspector.origins = model && element ? styleOrigins(model, element, this.#viewId) : {};
       this.#inspector.sharedStyles = model && element ? sharedStyles(model, element) : '';
       this.#inspector.factsHint = element
         ? (this.#session?.elementFactsHint(element.id) ?? '')
@@ -956,11 +1204,8 @@ export class DiaDrawApp extends LightElement {
     this.#stylePanel.notations = this.#libraryNotations;
     this.#stylePanel.selectors = selectorChoices(choices);
     const view = this.#viewId === undefined ? undefined : model?.views[this.#viewId];
-    this.#stylePanel.view = view && {
-      id: view.id,
-      layout: this.#rendered?.algorithm ?? view.layout.algorithm,
-      direction: view.layout.direction,
-    };
+    this.#inspector.direction = view?.layout.direction ?? 'down';
+
     this.#stylePanel.fields =
       model && selected === 0 ? documentFields(model, this.#viewId) : undefined;
     // A view of a scenario shows its steps below, whatever is selected.
@@ -1273,33 +1518,23 @@ export class DiaDrawApp extends LightElement {
     this.#addElement(`${alias}:${id}`);
   }
 
-  /**
-   * Open Inside: shows what the one selected element holds in a view of it, adding one when there
-   * is none, in which Add then makes children of it.
-   */
-  #openInside(): void {
-    const session = this.#session;
+  /** Open the existing view scoped to the selected element. */
+  #openInside(create = false): void {
     const { elements } = this.#canvas.selection;
     const element = elements.length === 1 ? elements[0] : undefined;
-    if (!session) {
-      return;
-    }
     if (element === undefined) {
       this.#flash('Select one element to open what it holds');
       return;
     }
     const { view, exists } = insideView(this.#model, element);
-    let opened = exists;
-    if (!exists) {
+    if (!exists && create) {
       this.#change(() => {
-        session.addView(view, element);
-        opened = true;
+        this.#session!.addView(view, element);
+        this.#showView(view);
       });
+    } else if (exists) {
+      this.#showView(view);
     }
-    if (opened) {
-      this.#viewId = view;
-    }
-    this.#render();
   }
 
   /**
@@ -1335,13 +1570,14 @@ export class DiaDrawApp extends LightElement {
       this.#flash("Put the cursor on an element's name, or select one element, to rename it");
       return;
     }
-    const to = prompt(
-      `Rename ${id} to (letters, digits and _):`,
-      id.slice(id.lastIndexOf('.') + 1),
+    this.#dialog.show(
+      'Rename',
+      nameField(localId(this.#model.elements[id]), 'Identifier'),
+      'Rename',
+      (_, data) => {
+        this.#renameElement(id, String(data.get('name')).trim());
+      },
     );
-    if (to !== null) {
-      this.#renameElement(id, to);
-    }
   }
 
   /** New, Rename or Remove View: asks for a name where one is needed, then edits the text. */
@@ -1351,16 +1587,27 @@ export class DiaDrawApp extends LightElement {
     if (!session || current === undefined) {
       return;
     }
-    let name: string | null = given ?? null;
-    if (action !== 'remove' && name === null) {
-      name = prompt(
-        action === 'new' ? 'New view name (letters, digits and _):' : 'Rename the view to:',
-        action === 'new' ? session.freshViewId() : current,
-      );
-      if (name === null) {
-        return;
+    if (given === undefined) {
+      if (action === 'remove') {
+        if (this.#views.length > 1) {
+          this.#dialog.show(
+            'Remove view',
+            html`Remove “${current}” from this diagram?`,
+            'Remove',
+            () => this.#viewAction(action, ''),
+          );
+        }
+      } else {
+        this.#dialog.show(
+          action === 'new' ? 'New view' : 'Rename view',
+          nameField(action === 'new' ? session.freshViewId() : current, 'View name'),
+          action === 'new' ? 'Create' : 'Rename',
+          (_, data) => this.#viewAction(action, String(data.get('name'))),
+        );
       }
+      return;
     }
+    const name = action === 'remove' ? null : given;
     let applied = false;
     this.#change(() => {
       const scope = this.#model?.views[current]?.scope;
@@ -1385,25 +1632,57 @@ export class DiaDrawApp extends LightElement {
    * New Sequence Diagram: asks for the scenario's name, adds it with a first message between two
    * elements of the current view, and shows the view that draws it.
    */
-  #newScenario(given?: string): void {
+  #newScenario(given?: string, starter = false): void {
     const session = this.#session;
     if (!session) {
       return;
     }
-    const name =
-      given ?? prompt('Scenario name (letters, digits and _):', session.freshScenarioId());
-    if (name === null) {
+    if (given === undefined) {
+      const empty = !Object.keys(this.#model?.elements ?? {}).length;
+      this.#dialog.show(
+        'New sequence diagram',
+        html`${nameField(session.freshScenarioId(), 'Scenario name')}
+        ${
+          empty
+            ? html`<label
+                >Participants
+                <select name="participants">
+                  <option value="starter">Add a person and a system with a first message</option>
+                  <option value="empty">Start with no participants</option>
+                </select>
+              </label>`
+            : nothing
+        }`,
+        'Create',
+        (_, data) =>
+          this.#newScenario(String(data.get('name')), data.get('participants') === 'starter'),
+      );
       return;
     }
-    let applied = false;
+    const name = given.trim();
     this.#change(() => {
-      session.addScenario(name, this.#viewId);
-      applied = true;
+      if (starter) {
+        // Prepare the participants and the scenario together so Undo removes all three.
+        const draft = this.dd!.createSession(this.#text.text);
+        try {
+          draft.create('person', { name: 'User' });
+          draft.create('system', { name: 'System' });
+          const update = draft.addScenario(name, this.#viewId);
+          this.#text.replace(update.source, 'input.sequence');
+        } finally {
+          draft.dispose();
+        }
+      } else {
+        session.addScenario(name, this.#viewId);
+      }
+      this.#canvas.selection = { elements: [], relationships: [] };
+      if (this.#mode === 'Source') {
+        this.#workspace('Split');
+      }
+      this.#showView(name);
+      this.#togglePane('properties', true);
+      requestAnimationFrame(() => this.#steps.scrollIntoView({ block: 'nearest' }));
     });
-    if (applied) {
-      this.#viewId = name.trim();
-    }
-    this.#render();
   }
 
   /** The source map of the current text, parsed once per text. */
@@ -1592,11 +1871,12 @@ export class DiaDrawApp extends LightElement {
       }
     }
     this.#canvas.view = this.#rendered;
+
     // A diagram just opened, or a view just chosen, shows whole: zoomed out when it is larger than
     // the canvas, at 100% otherwise (and centred, by the canvas).
-    if (this.#fitPending && this.#rendered) {
+    if ((this.#fitPending || this.#autoFit) && this.#rendered) {
       this.#fitPending = false;
-      requestAnimationFrame(() => this.#canvas.zoomToFit(this.presenting ? Infinity : 1));
+      requestAnimationFrame(() => this.#fitView());
     }
     this.#showMessages(layoutError);
     this.#inspect();
@@ -1664,12 +1944,29 @@ export class DiaDrawApp extends LightElement {
       status: this.status,
       selection: this.selection,
       grid: this.grid,
-      guides: this.guides,
+      dirty: this.#dirty,
+      mode: this.#mode,
+      pinned: this.#pinned,
+      theme: this.#theme,
+      history: this.history,
+      source: this.#source || this.#mode === 'Source',
+      fix: !!this.#fix(),
+      interfaceLine:
+        line && !!this.#session?.isInterfaceLine(this.#canvas.selection.relationships[0]!),
+      inside: one && insideView(this.#model, this.#canvas.selection.elements[0]!).exists,
+      paste: !!this.#clip,
+      keys: this.#keys,
       zoom: this.zoom,
+      autoFit: this.#autoFit,
       panes: this.panes,
-      views: this.views.length,
+      views: this.views,
+      current: view ?? '',
     })}
-      <section class="panes">
+      <section
+        class="panes"
+        data-mode=${this.presenting ? 'Canvas' : this.#mode}
+        ?data-properties=${this.panes.properties}
+      >
         <dd-text></dd-text>
         <div
           class="splitter"
@@ -1683,110 +1980,40 @@ export class DiaDrawApp extends LightElement {
           <div class="canvas-row">
             <div class="canvas-column">
               <div class="toolbar" role="toolbar" aria-label="Canvas">
-                <button
-                  type="button"
-                  class="tool"
-                  data-action="undo"
-                  title="Undo (⌘Z)"
-                  ?disabled=${!this.history.undo}
-                >
-                  ${i('undo')}<span class="label">Undo</span>
-                </button>
-                <button
-                  type="button"
-                  class="tool"
-                  data-action="redo"
-                  title="Redo (⇧⌘Z)"
-                  ?disabled=${!this.history.redo}
-                >
-                  ${i('redo')}<span class="label">Redo</span>
-                </button>
-                <span class="separator"></span>
+                ${tool('undo', 'Undo', 'undo', undefined, !this.history.undo)}
+                ${tool('redo', 'Redo', 'redo', undefined, !this.history.redo)}
                 <dd-palette></dd-palette>
-                <span class="contextual" ?hidden=${this.selection.elements === 0 && !line}>
-                  <span class="separator"></span>
-                  <button
-                    type="button"
-                    class="tool"
-                    data-action="fit"
-                    title="Size the selected elements to fit their content (⌥⌘=)"
-                    ?hidden=${this.selection.elements === 0}
-                  >
-                    ${i('fit')}<span class="label">Fit to content</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="tool"
-                    data-action="add-port"
-                    title="Add a port to the selected element, drawn on its edge"
-                    ?hidden=${!one}
-                  >
-                    ${i('port')}<span class="label">Add port</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="tool"
-                    data-action="draw-connectors"
-                    title="Draw the selected line as a pair of labelled connectors, or as a line again"
-                    ?hidden=${!line}
-                  >
-                    ${i('connectors')}<span class="label">Connectors…</span>
-                  </button>
-                </span>
-                <span class="spacer"></span>
-                <span class="view-picker">
-                  <button
-                    type="button"
-                    class="view-name"
-                    id=${VIEWS_ID}
-                    data-menu="views"
-                    data-align="end"
-                    data-choice="view"
-                    data-value=${view ?? ''}
-                    aria-haspopup="menu"
-                    aria-expanded="false"
-                    title="The view shown: pick another, or add, rename or remove one"
-                  >
-                    ${view ?? 'no view'}
-                  </button>
-                  <button
-                    type="button"
-                    class="view-more"
-                    id=${VIEW_ACTIONS_ID}
-                    data-menu="views"
-                    data-align="end"
-                    data-choice="view-action"
-                    aria-haspopup="menu"
-                    aria-expanded="false"
-                    aria-label="View actions"
-                    title="Add, rename or remove views, or add a sequence diagram"
-                  >
-                    ${i('chevron')}
-                  </button>
-                </span>
+                <button
+                  class="view-name"
+                  id=${VIEWS_ID}
+                  data-menu="views"
+                  data-align="end"
+                  data-choice="view"
+                  data-value=${view ?? ''}
+                  aria-haspopup="menu"
+                  aria-expanded="false"
+                >
+                  ${view ?? 'No view'}${i('chevron')}
+                </button>
+                ${tool('properties-panel', 'Properties', 'properties-pane', this.panes.properties)}
                 <div class="menu" role="menu" data-menu-for="views" aria-label="Views" hidden>
                   ${this.views.map((v) => radio('view', v, v, v === view))}
                   <hr />
-                  ${item('view-action', 'New view…', { value: 'new', icon: 'plus' })}
-                  ${item('view-action', 'New sequence diagram…', { value: 'scenario' })}
-                  ${item('view-action', 'Rename view…', { value: 'rename' })}
-                  ${item('view-action', 'Remove view', {
-                    value: 'remove',
-                    disabled: this.views.length <= 1,
-                    danger: true,
-                  })}
+                  ${viewActions(this.views, view ?? '')}
                 </div>
               </div>
               <div class="report-slot">${this.#reportTemplate()}</div>
               <div class="messages">${this.#messagesTemplate()}</div>
               <div class="canvas-stage">
                 <dd-canvas id=${CANVAS_ID}></dd-canvas>
+                ${this.presenting ? nothing : this.#context(one, line)}
+                <div class="grid-control">${tool('grid', 'Show grid', 'grid', this.grid.show)}</div>
                 <div class="zoom-control" role="group" aria-label="Zoom">
                   <button
                     type="button"
                     data-action="zoom-out"
                     id=${actionId('zoom-out')}
-                    title="Zoom out (⌘−)"
+                    title=${'Zoom out (' + this.#keys['zoom-out'] + ')'}
                     aria-label="Zoom out"
                     ?disabled=${this.zoom <= MIN_ZOOM}
                   >
@@ -1797,7 +2024,7 @@ export class DiaDrawApp extends LightElement {
                     class="zoom-level"
                     data-action="zoom-actual"
                     id=${actionId('zoom-actual')}
-                    title="Actual size (⌘0)"
+                    title=${'Actual size (' + this.#keys['zoom-actual'] + ')'}
                   >
                     ${zoomLabel(this.zoom)}
                   </button>
@@ -1805,7 +2032,7 @@ export class DiaDrawApp extends LightElement {
                     type="button"
                     data-action="zoom-in"
                     id=${actionId('zoom-in')}
-                    title="Zoom in (⌘+)"
+                    title=${'Zoom in (' + this.#keys['zoom-in'] + ')'}
                     aria-label="Zoom in"
                     ?disabled=${this.zoom >= MAX_ZOOM}
                   >
@@ -1814,11 +2041,12 @@ export class DiaDrawApp extends LightElement {
                   <button
                     type="button"
                     class="zoom-fit"
+                    aria-pressed=${String(this.#autoFit)}
                     data-action="zoom-fit"
                     id=${actionId('zoom-fit')}
-                    title="Zoom so the whole diagram shows (⇧⌘H)"
+                    title=${'Fit view (' + this.#keys['zoom-fit'] + ')'}
                   >
-                    Fit view
+                    ${i('zoom-fit')} Fit view
                   </button>
                 </div>
                 ${this.presenting ? presentationBar(this.views, this.#viewId) : nothing}
@@ -1833,16 +2061,23 @@ export class DiaDrawApp extends LightElement {
               data-splitter="properties"
             ></div>
             <aside class="properties">
+              <div class="panel-head">
+                <strong>Properties</strong
+                >${tool('pin', 'Pin Properties', 'pin', this.#pinned)}${tool('properties-panel', 'Close Properties', 'close')}
+              </div>
               <dd-inspector id=${INSPECTOR_ID}></dd-inspector>
               <dd-style-panel id=${STYLES_ID}></dd-style-panel>
               <p class="properties-note" ?hidden=${this.note === undefined}>${this.note}</p>
               <dd-steps hidden id=${STEPS_ID}></dd-steps>
             </aside>
           </div>
-          <dd-storage></dd-storage>
+          <dd-storage
+            @dd-storage-url=${(e: CustomEvent<string>) => this.#openUrl(e.detail)}
+          ></dd-storage>
           <dd-about></dd-about>
           <dd-import></dd-import>
           <dd-help></dd-help>
+          <dd-editor-dialog></dd-editor-dialog>
         </div>
       </section>`;
   }
@@ -1853,6 +2088,8 @@ export class DiaDrawApp extends LightElement {
       return;
     }
     this.#viewId = id;
+    this.#autoFit = true;
+    this.#connecting = undefined;
     this.#fitPending = true;
     this.#render();
   }
@@ -1876,8 +2113,10 @@ export class DiaDrawApp extends LightElement {
       return;
     }
     this.presenting = on;
+    this.#canvas.inert = on;
+    this.#connecting = undefined;
     this.classList.toggle('presenting', on);
-    const fit = () => this.#canvas.zoomToFit(on ? Infinity : 1);
+    const fit = () => this.#fitView();
     if (on) {
       this.#canvas.selection = { elements: [], relationships: [] };
       this.#inspect();
@@ -1891,7 +2130,9 @@ export class DiaDrawApp extends LightElement {
         this.#present(false);
       };
       document.addEventListener('fullscreenchange', ended);
-      this.#canvas.focus();
+      void this.updateComplete.then(() =>
+        this.querySelector<HTMLButtonElement>('.presentation-bar [data-action=present]')?.focus(),
+      );
     } else if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {});
     }
@@ -1909,13 +2150,12 @@ export class DiaDrawApp extends LightElement {
   #updateTitle(): void {
     this.history = this.#text.history;
     const file = this.#files.file;
-    const dirty = file !== undefined && this.#text.text !== file.saved;
-    const place = this.#files.place;
-    this.fileLabel = file
-      ? ` · ${file.name}${place ? ` (in ${place})` : ''}${dirty ? ' •' : ''}`
-      : '';
-    this.fileTitle = place ? `Saved in ${place}; ⌘S saves it there` : '';
-    // Every change of text or file ends here: keep the working copy for the next visit.
+    this.#dirty = this.#text.text !== (file?.saved ?? this.#initial) || !!this.#files.title;
+    this.fileLabel = this.#files.title ?? plainName(file?.name ?? 'Untitled');
+    this.#stylePanel.diagram = this.fileLabel;
+    this.fileTitle = this.#files.place || this.fileLabel;
+    document.title = `${this.fileLabel}${this.#dirty ? '*' : ''} · DiaDraw`;
+    this.requestUpdate();
     this.#files.scheduleDraft();
   }
 
@@ -1926,27 +2166,29 @@ export class DiaDrawApp extends LightElement {
   }
 
   /** Imports a file; `drawioProperties` `drop` leaves out the `drawio.*` properties but `drawio.id`. */
-  async #import(drawioProperties: 'keep' | 'drop'): Promise<void> {
+  async #import(drawioProperties: 'keep' | 'drop', extensions?: string[]): Promise<void> {
     const dd = this.dd;
     if (!dd) {
       return;
     }
-    const opened = await openFile([
-      '.mmd',
-      '.mermaid',
-      '.puml',
-      '.plantuml',
-      '.dsl',
-      '.json',
-      '.drawio',
-      '.xml',
-      '.svg',
-      '.png',
-      '.vsdx',
-      '.bpmn',
-      '.dmn',
-      '.cmmn',
-    ]);
+    const opened = await openFile(
+      extensions ?? [
+        '.mmd',
+        '.mermaid',
+        '.puml',
+        '.plantuml',
+        '.dsl',
+        '.json',
+        '.drawio',
+        '.xml',
+        '.svg',
+        '.png',
+        '.vsdx',
+        '.bpmn',
+        '.dmn',
+        '.cmmn',
+      ],
+    );
     if (!opened) {
       return;
     }
@@ -2014,6 +2256,9 @@ export class DiaDrawApp extends LightElement {
 
   /** Shows the zoom on the View tab, and which way it can still go. */
   #showZoom(zoom: number): void {
+    if (!this.#fitting) {
+      this.#autoFit = false;
+    }
     this.zoom = zoom;
   }
 
@@ -2026,7 +2271,7 @@ export class DiaDrawApp extends LightElement {
     this.#files.file = undefined;
     this.#viewId = undefined;
     history.replaceState(null, '', location.pathname);
-    this.#load(example.source);
+    this.#load(example.source, exampleTitle(name));
   }
 
   /** Adds a palette item: its library's `use` if missing, then the shape, the kind or the fragment's text. */
@@ -2098,7 +2343,7 @@ export class DiaDrawApp extends LightElement {
   }
 
   /** Every view as a page of a draw.io or BPMN file. */
-  #exportPages(format: 'drawio' | 'bpmn'): void {
+  #exportPages(format: 'drawio' | 'bpmn', views: readonly string[]): void {
     const dd = this.dd;
     const session = this.#session;
     const model = this.#model;
@@ -2106,7 +2351,7 @@ export class DiaDrawApp extends LightElement {
       return;
     }
     const pages: ExportPage[] = [];
-    for (const id of this.#views) {
+    for (const id of views) {
       try {
         pages.push(session.exportPage(id));
       } catch {
@@ -2120,6 +2365,7 @@ export class DiaDrawApp extends LightElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.#resize?.disconnect();
     this.#files.stop();
   }
 
@@ -2133,31 +2379,470 @@ export class DiaDrawApp extends LightElement {
         history.replaceState(null, '', location.pathname);
         this.#viewId = undefined;
         this.report = undefined;
+        this.#files.title = undefined;
         this.#load(text);
       },
       flash: (text) => this.#flash(text),
-      fileChanged: () => this.#updateTitle(),
+      fileChanged: () => {
+        this.#files.title = undefined;
+        this.#updateTitle();
+      },
     };
   }
 
   async #share(): Promise<void> {
-    history.replaceState(null, '', `#${await encodeSource(this.#text.text)}`);
-    try {
-      await navigator.clipboard.writeText(location.href);
-      this.#flash('Link copied');
-    } catch {
-      this.#flash('Link is in the address bar');
+    const url = new URL(location.href);
+    url.hash = await encodeSource(this.#text.text);
+    this.#dialog.show(
+      'Share link',
+      html`<strong>${this.fileLabel}</strong
+        ><label>Diagram link<input readonly autofocus .value=${url.href} /></label>`,
+      'Copy link',
+      () => {
+        void navigator.clipboard.writeText(url.href).then(
+          () => this.#flash('Link copied'),
+          () => {
+            history.replaceState(null, '', url);
+            this.#flash('Link is in the address bar');
+          },
+        );
+      },
+    );
+  }
+
+  #exportDialog(): void {
+    if (!this.#session || !this.#viewId) {
+      return;
+    }
+    this.#change(() =>
+      this.#dialog.show(
+        'Export diagram',
+        exportOptions(this.#session!.exportSvg(this.#viewId!)),
+        'Export',
+        (_, data) => {
+          const views = data.get('include') === 'All views' ? this.#views : [this.#viewId!];
+          void this.#export(String(data.get('format')).toLowerCase(), views).catch((e) =>
+            this.#flash(String(e)),
+          );
+        },
+      ),
+    );
+  }
+
+  async #export(format: string, views: readonly string[]): Promise<void> {
+    if (format === 'drawio' || format === 'bpmn') {
+      this.#exportPages(format, views);
+      return;
+    }
+    const pages = views.map((id) => ({ id, svg: this.#session!.exportSvg(id) }));
+    if (format === 'pdf') {
+      const print = document.createElement('div');
+      print.className = 'print-pages';
+      document.body.append(print);
+      try {
+        await Promise.all(
+          pages.map(({ svg }) => {
+            const image = new Image();
+            image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+            print.append(image);
+            return image.decode();
+          }),
+        );
+        window.print();
+      } finally {
+        print.remove();
+      }
+      return;
+    }
+    for (const { id, svg } of pages) {
+      const blob =
+        format === 'svg' ? new Blob([svg], { type: 'image/svg+xml' }) : await svgToPng(svg);
+      download(blob, `${id}.${format}`);
     }
   }
 
-  async #export(format: 'svg' | 'png'): Promise<void> {
-    if (!this.#session || this.#viewId === undefined) {
+  #replaceable(): boolean {
+    return !this.#dirty || confirm('Discard unsaved changes to ' + this.fileLabel + '?');
+  }
+
+  #fresh(text: string, title: string): void {
+    history.replaceState(null, '', location.pathname);
+    this.#viewId = undefined;
+    this.report = undefined;
+    this.#load(text, title);
+  }
+
+  async #openUrl(value: string): Promise<void> {
+    const original = this.#session;
+    const before = this.#text.text;
+    try {
+      const url = new URL(value);
+      if (!['http:', 'https:'].includes(url.protocol)) {
+        throw new Error('Use an HTTP or HTTPS address');
+      }
+      const linked =
+        url.hash && url.origin === location.origin
+          ? await decodeSource(url.hash.slice(1))
+          : undefined;
+      const text = linked ?? (await readDiagramUrl(url));
+      if (original === this.#session && before === this.#text.text) {
+        this.#fresh(
+          text,
+          linked === undefined
+            ? decodeURIComponent(url.pathname.split('/').pop() || 'Untitled')
+            : 'Untitled',
+        );
+      }
+    } catch (error) {
+      this.#flash('Could not open diagram. ' + String(error));
+    }
+  }
+
+  #workspace(mode: Workspace): void {
+    this.#mode = mode;
+    this.#togglePane('text', mode !== 'Canvas');
+    this.#source = mode === 'Source';
+    if (this.#source) {
+      this.#text.focus();
+    } else {
+      this.#canvas.focus();
+    }
+  }
+
+  #appearance(): void {
+    const dark =
+      this.#theme === 'Dark' ||
+      (this.#theme === 'System' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.classList.toggle('dark', dark);
+    this.#text.dark = dark;
+    const background = this.#backdrop === 'Follow editor' ? dark : this.#backdrop === 'Dark';
+    this.#canvas.classList.toggle('night', background);
+    this.#canvas.grid = shownStep(this.grid);
+    this.#stylePanel.backdrop = this.#backdrop;
+    try {
+      localStorage.setItem('diadraw.theme', this.#theme);
+      localStorage.setItem('diadraw.background', this.#backdrop);
+    } catch {
+      /* Changes still apply for this visit. */
+    }
+    this.requestUpdate();
+  }
+
+  #appearanceDialog(): void {
+    const model = this.#model;
+    if (!model) {
       return;
     }
-    const svg = this.#session.exportSvg(this.#viewId);
-    const blob =
-      format === 'svg' ? new Blob([svg], { type: 'image/svg+xml' }) : await svgToPng(svg);
-    download(blob, `${this.#viewId}.${format}`);
+    this.#dialog.show(
+      'Appearance',
+      appearanceOptions(this.#backdrop, model.theme, !!this.#viewId),
+      '',
+      (choice) => {
+        if (choice === 'export') {
+          this.#exportDialog();
+        }
+      },
+    );
+  }
+
+  /** Resolve the inherited colour or size on demand, without editing the session. */
+  #resetValue(key: string): string | undefined {
+    const model = this.#model;
+    const view = this.#viewId;
+    const id = this.#canvas.selection.elements[0];
+    if (!id || !model || !view || !this.dd) {
+      return;
+    }
+    const element = model.elements[id];
+    if (!element) {
+      return;
+    }
+    const own = ownStyle(model, id);
+    const { style, ...base } = element;
+    const inherited = {
+      ...model,
+      elements: { ...model.elements, [id]: base },
+      styles: (model.styles ?? []).filter((_, n) => n !== own),
+    };
+    try {
+      const svg = this.dd.renderSvg(inherited, view);
+      const drawing = new DOMParser().parseFromString(svg, 'image/svg+xml');
+      return this.#canvas.drawnStyle(id, drawing)[key];
+    } catch {
+      return undefined;
+    }
+  }
+
+  #properties(line: boolean): void {
+    if (!line) {
+      this.#canvas.selection = { elements: [], relationships: [] };
+      this.#reveal(this.#canvas.selection);
+      this.#inspect();
+    }
+    this.#togglePane('properties', true);
+    requestAnimationFrame(() => {
+      const field = this.querySelector<HTMLElement>(
+        line
+          ? 'dd-inspector [data-panel=relationship] dd-style-editor select'
+          : 'dd-style-panel [data-field=theme]',
+      );
+      const details = field?.closest('details');
+      if (details) {
+        details.open = true;
+      }
+      field?.focus();
+    });
+  }
+
+  #fix() {
+    if (!this.#source || !this.#text || !this.#diagnostics.length) {
+      return;
+    }
+    return fixes(
+      this.#text.text,
+      this.#text.caret,
+      this.#diagnostics,
+      Object.keys(this.#model?.elements ?? {}),
+    );
+  }
+
+  #quickFix(): void {
+    const fix = this.#fix();
+    if (!fix) {
+      return;
+    }
+    this.#dialog.show(
+      'Quick fix',
+      html`${fix.choices.map(({ name }) => html`<button class="tool" value=${name}>Replace “${fix.word}” with “${name}”</button>`)}`,
+      '',
+      (insert) => {
+        this.#text.applyEdits([{ from: fix.from, to: fix.to, insert }]);
+        this.#text.focus();
+      },
+    );
+  }
+
+  #edit(action: string): void {
+    if (this.#source || this.#mode === 'Source') {
+      void this.#text.edit(action).catch(() => this.#flash('Clipboard access unavailable'));
+      return;
+    }
+    const model = this.#model;
+    const view = model?.views[this.#viewId ?? ''];
+    if (!model || !view) {
+      return;
+    }
+    const selection = this.#canvas.selection;
+    if (action === 'select-all') {
+      this.#canvas.selectAll();
+      return;
+    }
+    if (action === 'copy' || action === 'cut') {
+      if (!selection.elements.length) {
+        return;
+      }
+      this.#clip = copyShapes(model, selection.elements);
+      this.requestUpdate();
+    }
+    if (action === 'cut' || action === 'delete') {
+      this.#change(() => {
+        this.#session!.remove(selection, this.#viewId);
+        this.#canvas.selection = { elements: [], relationships: [] };
+        this.#inspect();
+      });
+    } else if (action === 'paste' || action === 'duplicate') {
+      const copy = action === 'paste' ? this.#clip : copyShapes(model, selection.elements);
+      if (!copy?.elements.length) {
+        return;
+      }
+      const result = pasteShapes(model, view, copy);
+      this.#change(() => {
+        this.#session!.apply({ type: 'batch', operations: result.operations });
+        this.#canvas.selection = { elements: result.selection, relationships: [] };
+        this.#inspect();
+      });
+    }
+  }
+
+  #fitView(): void {
+    if (!this.#canvas.clientWidth) {
+      return;
+    }
+    this.#fitting = true;
+    try {
+      this.#canvas.zoomToFit(this.presenting ? Infinity : 1);
+    } finally {
+      this.#fitting = false;
+    }
+  }
+
+  #canvasEvents(): void {
+    const canvas = this.#canvas;
+    canvas.addEventListener(
+      'keydown',
+      (e) => {
+        if (this.#connecting && e.key === 'Escape') {
+          e.stopImmediatePropagation();
+          this.#connecting = undefined;
+          this.requestUpdate();
+        }
+      },
+      true,
+    );
+    this.#resize = new ResizeObserver(() => {
+      if (this.#autoFit || this.presenting) {
+        this.#fitView();
+      }
+      this.#positionToolbar();
+    });
+    this.#resize.observe(canvas);
+    canvas.addEventListener('scroll', () => this.#positionToolbar());
+    canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        this.#source = false;
+        const source = this.#connecting;
+        if (!source) {
+          return;
+        }
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const target = (e.composedPath()[0] as Element)
+          .closest('.dd-node')
+          ?.getAttribute('data-id');
+        if (target && source !== target) {
+          this.#connecting = undefined;
+          this.#change(() => this.#session!.connect(source, target));
+          this.requestUpdate();
+        }
+      },
+      true,
+    );
+    canvas.addEventListener('contextmenu', (e) => {
+      if (this.presenting) {
+        return;
+      }
+      e.preventDefault();
+      this.#source = false;
+      const el = (e.composedPath()[0] as Element).closest('.dd-node,.dd-edge');
+      const id = el?.getAttribute('data-id');
+      const selected = canvas.selection;
+      if (!id || (!selected.elements.includes(id) && !selected.relationships.includes(id))) {
+        canvas.selection =
+          el?.classList.contains('dd-node') && id
+            ? { elements: [id], relationships: [] }
+            : { elements: [], relationships: id ? [id] : [] };
+        this.#reveal(canvas.selection);
+        this.#inspect();
+      }
+      void this.updateComplete.then(() => {
+        const anchor = this.querySelector<HTMLElement>('.context-anchor')!;
+        anchor.style.left = e.clientX + 'px';
+        anchor.style.top = e.clientY + 'px';
+        showMenu(this.querySelector('[data-menu-for=context]')!, anchor);
+      });
+    });
+  }
+
+  protected override updated(): void {
+    requestAnimationFrame(() => this.#positionToolbar());
+  }
+
+  #positionToolbar(): void {
+    const toolbar = this.querySelector<HTMLElement>('.selection-tools');
+    if (!toolbar) {
+      return;
+    }
+    const bounds = this.#canvas.selectionBounds();
+    const stage = this.#canvas.getBoundingClientRect();
+    const visible =
+      bounds &&
+      bounds.right > stage.left &&
+      bounds.left < stage.right &&
+      bounds.top < stage.bottom &&
+      bounds.bottom > stage.top;
+    toolbar.hidden = !visible;
+    if (!bounds || !visible) {
+      return;
+    }
+    const width = toolbar.offsetWidth;
+    const height = toolbar.offsetHeight;
+    const x = Math.max(
+      stage.left + 6,
+      Math.min(bounds.left + (bounds.width - width) / 2, stage.right - width - 6),
+    );
+    const y = bounds.top + (bounds.height - height) / 2;
+    const choices = [
+      new DOMRect(x, bounds.top - height - 16, width, height),
+      new DOMRect(x, bounds.bottom + 14, width, height),
+      new DOMRect(bounds.right + 20, y, width, height),
+      new DOMRect(bounds.left - width - 20, y, width, height),
+      // On a narrow canvas, leave room for a label directly above the shape.
+      new DOMRect(bounds.left + bounds.width / 2 + 40, bounds.top - height - 16, width, height),
+      new DOMRect(
+        bounds.left + bounds.width / 2 - width - 40,
+        bounds.top - height - 16,
+        width,
+        height,
+      ),
+    ].filter(
+      (box) =>
+        box.left >= stage.left &&
+        box.right <= stage.right &&
+        box.top >= stage.top + 4 &&
+        box.bottom <= stage.bottom - 6,
+    );
+    const position = choices.length
+      ? this.#canvas.toolbarPosition(choices)
+      : new DOMRect(x, stage.top + 4);
+    toolbar.style.left = position.left - stage.left + 'px';
+    toolbar.style.top = position.top - stage.top + 'px';
+  }
+
+  #context(one: boolean, line: boolean) {
+    const any = !!(this.selection.elements || this.selection.relationships);
+    const actions = line
+      ? [
+          ['edit-label', 'Edit label', 'rename'],
+          ['reverse', 'Reverse', 'reverse'],
+          ['style', 'Style', 'properties-pane'],
+        ]
+      : one
+        ? [
+            ['rename', 'Rename', 'rename'],
+            ['connect', 'Connect', 'connect'],
+            ['duplicate', 'Duplicate', 'duplicate'],
+          ]
+        : [
+            ['fit', 'Size to fit', 'fit'],
+            ['duplicate', 'Duplicate', 'duplicate'],
+            ['delete', 'Delete', 'clear'],
+          ];
+    return html` ${
+      this.#connecting
+        ? html`<div class="connecting">
+              Choose a target shape <button data-action="cancel">Cancel</button>
+            </div>`
+        : any
+          ? html`<div class="selection-tools" role="toolbar" aria-label="Selection">
+                ${actions.map(([action, label, icon]) => html`<button data-action=${action}>${i(icon!)}${label}</button>`)}
+                <button data-menu="context" aria-label="More">${i('more')}</button>
+              </div>`
+          : nothing
+    }
+      ${this.#scenario() !== undefined && this.#steps.rows.length === 0 ? html`<button class="tool first-shape" data-action="sequence-steps">Add a step in Properties</button>` : this.#model && !Object.keys(this.#model.elements).length ? html`<button class="tool first-shape" data-action="add-shape">${i('plus')}Add your first shape</button>` : nothing}
+      <span class="context-anchor"></span>
+      <div class="menu" data-menu-for="context" role="menu" hidden>
+        ${
+          any
+            ? html`${actions.map(([a, l]) => item(a!, l!))}
+                ${one ? html`${item('edit-label', 'Edit label')}${item('add-port', 'Add port')}${item('fit', 'Size to fit')}` : nothing}
+                <hr />
+                ${!line ? html`${item('cut', 'Cut')}${item('copy', 'Copy')}` : nothing}
+                ${one || line ? item('delete', 'Delete', { danger: true }) : nothing}`
+            : html`${item('add-shape', 'Add shape…')}${item('paste', 'Paste', { disabled: !this.#clip })}${item('select-all', 'Select all')}${item('zoom-fit', 'Fit view', { value: 'once' })}`
+        }
+      </div>`;
   }
 }
 

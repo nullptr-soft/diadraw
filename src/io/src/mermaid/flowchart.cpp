@@ -173,7 +173,7 @@ namespace {
 
 } // namespace
 
-void read_flowchart(const Doc& doc, ModelBuilder& b)
+void Reader::read_flowchart()
 {
     // `subgraph id [Title]` (the title may hold quotes: `[The "first" one]`), `subgraph "Title"`,
     // `subgraph Title`.

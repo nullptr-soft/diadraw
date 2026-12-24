@@ -46,6 +46,9 @@ namespace {
         std::string label;
         std::optional<Element> element;
         std::optional<Relationship> line;
+
+        /// The sample's box in its cell, at the kind's own proportions where it has them.
+        [[nodiscard]] Box sample_box(const Box& cell, const RenderOptions& options) const;
     };
 
     /// `user_task` → `User task`, `c4:browserapp` → `Browserapp`: the last part of a kind's name.
@@ -417,22 +420,21 @@ namespace {
             rows.header + static_cast<double>(listed.size()) * rows.row + kBottom };
     }
 
-    /// The sample's box in its cell, at the kind's own proportions where it has them.
-    Box sample_box(const Entry& entry, const Box& cell, const RenderOptions& options)
+    Box Entry::sample_box(const Box& cell, const RenderOptions& options) const
     {
         double w = kSampleW - 8, h = kSampleH;
-        if (entry.element) {
+        if (element) {
             const std::optional<KindArt> art
-                = options.kinds ? library_kind(*entry.element, options.kinds) : std::nullopt;
+                = options.kinds ? library_kind(*element, options.kinds) : std::nullopt;
             std::optional<std::pair<double, double>> own;
             if (art && art->drawing) {
                 own = { art->drawing->width, art->drawing->height };
             } else if (art && art->width && art->height) {
                 own = { *art->width, *art->height };
-            } else if (base_shape(entry.element->shape ? entry.element->shape
-                               : art                   ? art->shape
-                                                       : std::nullopt,
-                           entry.element->kind)
+            } else if (base_shape(element->shape ? element->shape
+                               : art             ? art->shape
+                                                 : std::nullopt,
+                           element->kind)
                 == "person") {
                 own = { 1,
                     1 }; // a stick figure, which leaves room under it for the name it has not
@@ -518,7 +520,7 @@ std::string legend_svg(const Decoration& legend, const Box& box, const ResolvedV
         if (entry.element) {
             Element e = *entry.element;
             e.id = id;
-            geometry.nodes.set(id, sample_box(entry, cell, options));
+            geometry.nodes.set(id, entry.sample_box(cell, options));
             samples.elements.push_back(std::move(e));
         } else if (entry.line) {
             Relationship r = *entry.line;

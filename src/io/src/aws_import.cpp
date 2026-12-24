@@ -159,11 +159,12 @@ namespace {
     /// `line`: the meaning of the last of those files included before it, as PlantUML expands a
     /// macro with the definition in force there; the table's own when neither is. A file that
     /// another file includes counts at that outer include's line.
-    const AwsName* shared_name(const plantuml::Ctx& ctx, const AwsName& name, int line)
+    const AwsName* shared_name(const plantuml::Parser& parser, const AwsName& name, int line)
     {
         const bool large = name.name.view().ends_with("_LARGE");
         std::string key;
-        for (auto it = ctx.library_includes.rbegin(); it != ctx.library_includes.rend(); ++it) {
+        for (auto it = parser.library_includes.rbegin(); it != parser.library_includes.rend();
+            ++it) {
             if (it->line > line) {
                 continue;
             }
@@ -190,9 +191,9 @@ namespace {
 
 } // namespace
 
-bool plantuml::aws_type_argument(const Ctx& ctx, std::string_view macro)
+bool plantuml::aws_type_argument(const Parser& parser, std::string_view macro)
 {
-    if (!ctx.has_library(kAwsLibrary)) {
+    if (!parser.has_library(kAwsLibrary)) {
         return false;
     }
     const AwsName* name = icon_kinds::find_macro<AwsName>(kAwsPlantUmlNames, macro);
@@ -200,9 +201,9 @@ bool plantuml::aws_type_argument(const Ctx& ctx, std::string_view macro)
 }
 
 bool plantuml::aws_kind(
-    Ctx& ctx, const std::string& key, std::string_view macro, int line, bool unlabelled)
+    Parser& parser, const std::string& key, std::string_view macro, int line, bool unlabelled)
 {
-    if (!ctx.has_library(kAwsLibrary)) {
+    if (!parser.has_library(kAwsLibrary)) {
         return false;
     }
     const AwsName* row = icon_kinds::find_macro<AwsName>(kAwsPlantUmlNames, macro);
@@ -210,13 +211,13 @@ bool plantuml::aws_kind(
         return false;
     }
     // An alternative's own name is `MACRO@folder`; the macro's stays the row's.
-    const AwsName* name = row->flags & kAwsShared ? shared_name(ctx, *row, line) : row;
+    const AwsName* name = row->flags & kAwsShared ? shared_name(parser, *row, line) : row;
     std::string alias(kAwsLibrary);
     if (uses_library(*name)) {
         const std::string library(kAwsLibrary);
-        alias = ctx.b.use_library(library, "^1", library);
+        alias = parser.b.use_library(library, "^1", library);
     }
-    ctx.b.patch(key, [&](Element& e) {
+    parser.b.patch(key, [&](Element& e) {
         make_kind(*name, row->name.view(), alias, false, e.kind, e.shape, e.classifiers, e.facts);
         e.properties.erase("icon");
         e.properties.erase("iconLibrary");

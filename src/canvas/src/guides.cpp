@@ -13,12 +13,6 @@ namespace {
     /// target's give or take rounding.
     constexpr double kSame = 1e-6;
 
-    bool finite(const Box& b)
-    {
-        return std::isfinite(b.x) && std::isfinite(b.y) && std::isfinite(b.width)
-            && std::isfinite(b.height);
-    }
-
     /// A box's three lines across x (left, centre, right) or across y (top, middle, bottom).
     std::array<double, 3> lines(const Box& b, bool across_x)
     {
@@ -33,7 +27,7 @@ GuideIndex::GuideIndex(std::span<const Box> targets)
 {
     boxes_.reserve(targets.size());
     for (const Box& b : targets) {
-        if (finite(b)) {
+        if (b.finite()) {
             boxes_.push_back(b);
         }
     }
@@ -139,7 +133,7 @@ void GuideIndex::collect(
 GuideSnap GuideIndex::shift(const Box& moving, double tolerance) const
 {
     GuideSnap out;
-    if (boxes_.empty() || !finite(moving) || !std::isfinite(tolerance) || tolerance < 0) {
+    if (boxes_.empty() || !moving.finite() || !std::isfinite(tolerance) || tolerance < 0) {
         return out;
     }
     out.dx = nearest(xs_, lines(moving, true), tolerance);
@@ -162,7 +156,7 @@ GuideSnap GuideIndex::snap(const Box& moving, double tolerance) const
 std::vector<Guide> GuideIndex::guides(const Box& placed, bool vertical, bool horizontal) const
 {
     std::vector<Guide> out;
-    if (boxes_.empty() || !finite(placed)) {
+    if (boxes_.empty() || !placed.finite()) {
         return out;
     }
     if (vertical) {

@@ -188,6 +188,67 @@ void ChoiceEntry::show_text(const std::string& text, bool keep_typing)
     entry_.set_text(text);
 }
 
+// ── TextField ────────────────────────────────────────────────────────────────────────────────
+
+TextField::TextField(bool multiline, const std::string& placeholder)
+    : FieldControl(Gtk::Orientation::VERTICAL, 0)
+{
+    if (multiline) {
+        view_ = Gtk::make_managed<Gtk::TextView>();
+        view_->set_wrap_mode(Gtk::WrapMode::WORD_CHAR);
+        view_->set_size_request(-1, 72);
+        view_->add_css_class("view");
+        view_->set_left_margin(6);
+        view_->set_right_margin(6);
+        view_->set_top_margin(4);
+        view_->set_bottom_margin(4);
+        auto frame = Gtk::make_managed<Gtk::Frame>();
+        frame->set_child(*view_);
+        append(*frame);
+    } else {
+        entry_ = Gtk::make_managed<Gtk::Entry>();
+        entry_->set_placeholder_text(placeholder);
+        entry_->signal_activate().connect([this] { settle(); });
+        append(*entry_);
+    }
+    on_leave(input(), [this] { settle(); });
+    on_escape(input(), [this] { // puts the field back
+        const std::string committed = shown_;
+        show_text(committed, false);
+    });
+}
+
+Gtk::Widget& TextField::input()
+{
+    return view_ ? static_cast<Gtk::Widget&>(*view_) : static_cast<Gtk::Widget&>(*entry_);
+}
+
+std::string TextField::text() const
+{
+    return view_ ? std::string(view_->get_buffer()->get_text(true))
+                 : std::string(entry_->get_text());
+}
+
+void TextField::show_text(const std::string& text, bool keep_typing)
+{
+    shown_ = text; // what Escape puts back, also while the field keeps what is typed
+    if (keep_typing && editing()) {
+        return;
+    }
+    if (view_) {
+        view_->get_buffer()->set_text(text);
+    } else {
+        entry_->set_text(text);
+    }
+}
+
+void TextField::settle()
+{
+    if (text() != shown_) {
+        notify();
+    }
+}
+
 // ── TagsField ────────────────────────────────────────────────────────────────────────────────
 
 TagsField::TagsField()
@@ -683,7 +744,7 @@ StyleEditor::StyleEditor(dd::StyleTarget target)
             }
             c.choice = Gtk::make_managed<Gtk::DropDown>(Gtk::StringList::create(labels));
             auto d = c.choice;
-            if (dd::host::style_sample(k, "")) {
+            if (k.sample("")) {
                 // Ends and dash patterns show a preview of the line beside their name.
                 auto factory = Gtk::SignalListItemFactory::create();
                 factory->signal_setup().connect([](const Glib::RefPtr<Gtk::ListItem>& item) {
@@ -708,7 +769,7 @@ StyleEditor::StyleEditor(dd::StyleTarget target)
                         return;
                     }
                     label->set_text(k.choices[at].label);
-                    auto sample = dd::host::style_sample(k, k.choices[at].value);
+                    auto sample = k.sample(k.choices[at].value);
                     // Shared: the slot may be copied, and every copy draws the same preview.
                     auto preview
                         = std::make_shared<dd::host::LinePreview>(sample.value_or(dd::Style { }));

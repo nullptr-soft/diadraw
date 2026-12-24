@@ -35,8 +35,8 @@ namespace {
 /// a port's side for a line at a port, or off another side where that one is taken (but at a loop,
 /// always off the limit the line is at, whether or not it is free). A straight line
 /// joins them, long enough for the label. Containers and lanes stay as the fixed layout drew them.
-void place_fixed_connectors(Geometry& g, const std::vector<LayoutNode>& connectors,
-    const std::vector<LayoutEdge>& stubs, const ResolvedView& view)
+void LayoutFinish::place_fixed_connectors(
+    const std::vector<LayoutNode>& connectors, const std::vector<LayoutEdge>& stubs)
 {
     if (connectors.empty()) {
         return;
@@ -174,7 +174,7 @@ namespace {
 /// Routes each line that ends on a line, once the line it ends on has its route: from its
 /// element's outline, or the middle of a line, to the middle of the line it ends on, through the
 /// waypoints its route hint gives. Then the dashed line of each element attached to a line.
-void route_lines_on_lines(Geometry& g, const ResolvedView& view, const Measure& measure)
+void LayoutFinish::route_lines_on_lines()
 {
     std::map<std::string, const RouteHint*, std::less<>> hints;
     bool any = false;
@@ -270,7 +270,7 @@ void route_lines_on_lines(Geometry& g, const ResolvedView& view, const Measure& 
 /// In an automatic layout a straight or `perpendicular` line is drawn from where the engine put
 /// its ends, not along the engine's route: the engine still ranks and places by it. Linear in the
 /// lines; no line goes round another box, as in a fixed view.
-void route_by_edge_style(Geometry& g, const LayoutGraph& graph)
+void LayoutFinish::route_by_edge_style()
 {
     auto drawn_by_style = [](const LayoutEdge& e) {
         return (e.routing == EdgeRouting::Straight || e.routing == EdgeRouting::Perpendicular)

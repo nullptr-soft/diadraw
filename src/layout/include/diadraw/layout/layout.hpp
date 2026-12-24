@@ -150,8 +150,9 @@ inline constexpr double kParallelLineGap = 4;
 /// apart and centred on it, ordered so that they cross as little as possible where they leave it.
 /// Each run keeps its direction and the runs beside it keep theirs. An end moves only along a
 /// side of an unturned box that is not in `outlined` (the nodes drawn smaller than their boxes,
-/// whose lines end on the outline); an end at a port stays, and so does a line an exclusive arc
-/// crosses. A moved line keeps its points as routed in EdgeRoute::routed.
+/// whose lines end on the outline), an end at a port along its port's outer side; an end at a
+/// table's row stays, and so does a line an exclusive arc crosses. A moved line keeps its points as
+/// routed in EdgeRoute::routed.
 void separate_parallel_lines(Geometry& geometry, const LayoutGraph& graph,
     const std::set<std::string, std::less<>>& outlined = { }, double gap = kParallelLineGap);
 /// Drops points that lie on a straight line between their neighbours.

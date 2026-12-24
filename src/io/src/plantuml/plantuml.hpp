@@ -57,8 +57,9 @@ inline double& count(Counts& counts, const std::string& key)
     return counts.emplace_back(key, 0).second;
 }
 
-/// What a diagram parser works with.
-struct Ctx {
+/// The parser of one PlantUML diagram: the lines it reads, what it has read so far, and a
+/// parse_* member for each diagram type.
+struct Parser {
     ModelBuilder& b;
     const std::vector<SourceLine>& lines;
     const std::vector<std::string>& libraries;
@@ -95,11 +96,23 @@ struct Ctx {
     /// Counts a styling statement kept only as passthrough.
     void style(int line, const std::string& what);
     [[nodiscard]] bool has_library(std::string_view name) const;
-};
 
-/// Adds the view of what a diagram parser read (its included elements less the hidden ones, its
-/// hints, steps and direction), named `name`; false, adding none, when it has nothing to show.
-[[nodiscard]] bool add_view(Ctx& ctx, const std::string& name);
+    /// Adds the view of what this parser read (its included elements less the hidden ones, its
+    /// hints, steps and direction), named `name`; false, adding none, when it has nothing to show.
+    [[nodiscard]] bool add_view(const std::string& name);
+    /// The shape for an icon-library macro (`Lambda(…)`).
+    [[nodiscard]] std::string icon_shape(std::string_view icon);
+    /// Statements every diagram type shares: how many lines were consumed (0 when not one).
+    [[nodiscard]] std::size_t common(std::size_t i);
+
+    // The diagram parsers: each reads `lines` as a diagram of its type into `b`.
+    void parse_structural();
+    void parse_sequence();
+    void parse_activity();
+    void parse_legacy_activity();
+    void parse_c4();
+    void parse_tree();
+};
 
 // ── common.ts ──────────────────────────────────────────────────────────────────────────────────
 
@@ -109,8 +122,6 @@ std::string plain_label(std::string_view text);
 /// Makes an element the uml library's kind `id` (`uml:class`), with the library's `use`; the
 /// kind draws it, so its shape goes.
 void make_uml_element(ModelBuilder& b, ElementInit& init, std::string_view id);
-/// The shape for an icon-library macro (`Lambda(…)`).
-std::string icon_shape(Ctx& ctx, std::string_view icon);
 /// Strips `'` line comments and `/' … '/` block comments.
 std::string strip_comments(std::string_view source);
 
@@ -135,9 +146,6 @@ struct KeywordSpec {
 /// Element kinds for PlantUML element keywords (component, deployment and use case diagrams).
 const std::vector<std::pair<std::string, KeywordSpec>>& element_keywords();
 const KeywordSpec* element_keyword(std::string_view keyword);
-
-/// Statements every diagram type shares: how many lines were consumed (0 when not one).
-std::size_t common(Ctx& ctx, const std::vector<SourceLine>& lines, std::size_t i);
 
 struct Arrow {
     bool dashed = false;
@@ -173,14 +181,5 @@ std::string first_word(std::string_view t);
 std::string utf16_prefix(std::string_view s, std::size_t n);
 /// `s.split(',')`, untrimmed.
 std::vector<std::string> split(std::string_view s, char sep);
-
-// ── The diagram parsers ────────────────────────────────────────────────────────────────────────
-
-void parse_structural(Ctx& ctx, const std::string& type);
-void parse_sequence(Ctx& ctx);
-void parse_activity(Ctx& ctx);
-void parse_legacy_activity(Ctx& ctx);
-void parse_c4(Ctx& ctx);
-void parse_tree(Ctx& ctx, const std::string& kind);
 
 } // namespace dd::io::plantuml

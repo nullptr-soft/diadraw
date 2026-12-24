@@ -29,6 +29,8 @@
 
 #include "diadraw/base/geometry.hpp"
 #include "diadraw/base/ordered_map.hpp"
+#include "diadraw/base/result.hpp"
+#include "diadraw/base/string_map.hpp"
 
 namespace dd {
 
@@ -36,65 +38,6 @@ using ElementId = std::string;
 using RelationshipId = std::string;
 using GroupId = std::string;
 using ViewId = std::string;
-
-/// Ordered `key → value` pairs, as a JavaScript `Record<string, string>` keeps them.
-class StringMap {
-public:
-    StringMap() = default;
-    StringMap(std::initializer_list<std::pair<std::string, std::string>> items)
-    {
-        for (const auto& [k, v] : items) {
-            set(k, v);
-        }
-    }
-
-    [[nodiscard]] const std::string* find(std::string_view key) const
-    {
-        for (const auto& [k, v] : items_) {
-            if (k == key) {
-                return &v;
-            }
-        }
-        return nullptr;
-    }
-    void set(std::string key, std::string value)
-    {
-        for (auto& [k, v] : items_) {
-            if (k == key) {
-                v = std::move(value);
-                return;
-            }
-        }
-        items_.emplace_back(std::move(key), std::move(value));
-    }
-    /// Removes `key`; whether it was there.
-    bool erase(std::string_view key)
-    {
-        return std::erase_if(items_, [&](const auto& item) { return item.first == key; }) > 0;
-    }
-    [[nodiscard]] bool empty() const { return items_.empty(); }
-    [[nodiscard]] std::size_t size() const { return items_.size(); }
-    [[nodiscard]] auto begin() const { return items_.begin(); }
-    [[nodiscard]] auto end() const { return items_.end(); }
-
-    /// Same pairs in any order.
-    friend bool operator==(const StringMap& a, const StringMap& b)
-    {
-        if (a.size() != b.size()) {
-            return false;
-        }
-        for (const auto& [k, v] : a.items_) {
-            const std::string* o = b.find(k);
-            if (!o || *o != v) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-private:
-    std::vector<std::pair<std::string, std::string>> items_;
-};
 
 /// Free-form properties attached to model items.
 using Properties = StringMap;
@@ -252,6 +195,25 @@ struct Element {
     }
 
     bool operator==(const Element&) const = default;
+
+    /// The lines of the element's compartment `compartment`, or nullptr when it has none.
+    [[nodiscard]] const std::vector<std::string>* compartment_lines(
+        std::string_view compartment) const;
+    /// Adds a line to the element's compartment `compartment`, which comes last if it is new.
+    void add_compartment_line(std::string_view compartment, std::string line);
+    /// Sets the lines of the element's compartment `compartment`, keeping its place; no lines
+    /// removes it.
+    void set_compartment_lines(std::string_view compartment, std::vector<std::string> lines);
+    /// Puts the element's compartments in `order` (a declared kind's, `declared_compartments`), any
+    /// others after them as they were, so they draw in it.
+    void order_compartments(const std::vector<std::string>& order);
+    /// Whether an element was written without a name of its own: none, or its id's last part, which
+    /// is what an element written without one is named (src/model/src/views_c4.cpp).
+    [[nodiscard]] bool written_without_name() const;
+    /// Why its compartments cannot be stored: one whose name is not a compartment's, one with
+    /// no lines, or one named twice. Adding and updating an element refuse with this message
+    /// (src/model/src/operations.cpp).
+    [[nodiscard]] std::optional<std::string> compartments_problem() const;
 };
 
 /// A c4 instance drawn as another element: its style is that element's (`of`, shared by its
@@ -304,11 +266,11 @@ struct RelationshipEnd {
             && qualifiers.empty();
     }
     bool operator==(const RelationshipEnd&) const = default;
-};
 
-/// An end's facts over a preset's: each fact the end says wins, the others come from `preset`
-/// (a kind's ends, such as `uml:composes`'s composite source).
-RelationshipEnd end_over_preset(const RelationshipEnd& preset, const RelationshipEnd& end);
+    /// This end's facts over a preset's: each fact this end says wins, the others come from
+    /// `preset` (a kind's ends, such as `uml:composes`'s composite source).
+    [[nodiscard]] RelationshipEnd over_preset(const RelationshipEnd& preset) const;
+};
 
 struct Relationship {
     RelationshipId id;
@@ -336,6 +298,10 @@ struct Relationship {
     bool implied = false;
 
     bool operator==(const Relationship&) const = default;
+
+    /// Whether this is one of the lines in the set or arc `group`: it is `in` it, and does not end
+    /// on it.
+    [[nodiscard]] bool line_in(std::string_view group) const;
 };
 
 /// A named boundary around elements that is not itself part of the model's hierarchy.
@@ -748,16 +714,16 @@ struct KindSelector {
     std::optional<std::string> kind;
     std::optional<std::string> tag;
     bool operator==(const KindSelector&) const = default;
+
+    /// The selector string for this (`kind:container tag:legacy`).
+    [[nodiscard]] Selector text() const;
+    /// Whether `e` has this kind and tag (each when it is given). A kind picks the elements of
+    /// every kind built on it: `lineage` is the element's (kind_lineage), and empty stands for its
+    /// written kind alone.
+    [[nodiscard]] bool matches(const Element& e, std::span<const std::string> lineage = { }) const;
 };
-/// The selector string for a kind selector (`kind:container tag:legacy`).
-Selector make_selector(const KindSelector& selector);
 /// The kind and tag a selector string picks by; nullopt for `*` and element ids.
 std::optional<KindSelector> parse_kind_selector(std::string_view selector);
-/// Whether `e` has the selector's kind and tag (each when it is given). A kind picks the elements
-/// of every kind built on it: `lineage` is the element's (kind_lineage), and empty stands for its
-/// written kind alone.
-bool matches(
-    const KindSelector& selector, const Element& e, std::span<const std::string> lineage = { });
 
 struct View {
     ViewId id;
@@ -783,6 +749,13 @@ struct View {
     /// Notes, free text and boxes drawn on this view only, in source order.
     std::vector<Decoration> decorations;
 
+    /// The scope a name written in the view resolves from: its `of` element, or the top level
+    /// (empty) for a view of everything or of a scenario.
+    [[nodiscard]] std::string_view names_from() const
+    {
+        return scope && !scenario ? std::string_view(*scope) : std::string_view();
+    }
+
     bool operator==(const View&) const = default;
 };
 
@@ -793,6 +766,9 @@ struct LibraryUse {
     std::string range = "*";
     std::string alias;
     bool operator==(const LibraryUse&) const = default;
+
+    /// `name@range`, or just `name` for `*`.
+    [[nodiscard]] std::string spec() const;
 };
 
 /// `alias:id` as its library names it, whatever alias the document gives the library: `uml:class`
@@ -830,13 +806,26 @@ struct StyleRule {
     Style style;
 
     bool operator==(const StyleRule&) const = default;
+
+    /// Whether the rule's `kind` may be an element's id or a line's name, which follow renames: a
+    /// rule for elements that names something. `style relationship <kind>` names a kind only.
+    [[nodiscard]] bool names_by_id() const;
+    /// Whether a style rule applies to an element or a relationship. A rule for a kind applies to
+    /// the items of every kind built on it: `lineage` is the item's kind_lineage, and empty stands
+    /// for its written kind alone.
+    [[nodiscard]] bool applies_to(
+        const Element& element, std::span<const std::string> lineage = { }) const;
+    [[nodiscard]] bool applies_to(
+        const Relationship& relationship, std::span<const std::string> lineage = { }) const;
+    /// Why a `style` block cannot be added as it is (a relationship block naming a kind, a kind or
+    /// a key that is not a name, an empty tag), or nothing; adding or updating one checks this
+    /// (src/model/src/operations.cpp).
+    [[nodiscard]] std::optional<Error> problem() const;
 };
 
-/// Whether the rule's `kind` may be an element's id or a line's name, which follow renames: a
-/// rule for elements that names something. `style relationship <kind>` names a kind only.
-[[nodiscard]] inline bool names_by_id(const StyleRule& rule)
+inline bool StyleRule::names_by_id() const
 {
-    return rule.target == StyleTarget::Elements && rule.kind.has_value();
+    return target == StyleTarget::Elements && kind.has_value();
 }
 
 /// `theme brand extends dark { … }`: a named set of colours a document declares (or a library
@@ -888,9 +877,6 @@ struct SharedEnd {
 /// The element every one of `lines` ends on (an exclusive arc's), the first line's source before
 /// its target; nothing for no lines or when they have none in common.
 [[nodiscard]] const ElementId* common_end(const std::vector<const Relationship*>& lines);
-/// Whether `r` is one of the lines in the set or arc `group`: it is `in` it, and does not end on
-/// it.
-[[nodiscard]] bool line_in(const Relationship& r, std::string_view group);
 
 /// `[A-Za-z_][A-Za-z0-9_]*`: one name, as an element's or a view's is written.
 bool is_name(std::string_view s);
@@ -907,13 +893,6 @@ const KindDef* find_kind(const std::vector<KindDef>& kinds, std::string_view nam
 [[nodiscard]] Style declared_kind_style(
     const std::vector<KindDef>& kinds, std::span<const std::string> declared);
 
-/// The lines of the element's compartment `name`, or nullptr when it has none.
-[[nodiscard]] const std::vector<std::string>* compartment_lines(
-    const Element& element, std::string_view name);
-/// Adds a line to the element's compartment `name`, which comes last if it is new.
-void add_compartment_line(Element& element, std::string_view name, std::string line);
-/// Sets the lines of the element's compartment `name`, keeping its place; no lines removes it.
-void set_compartment_lines(Element& element, std::string_view name, std::vector<std::string> lines);
 /// The compartments the declared kind `kind` and the declared kinds it is built on add, the
 /// furthest base's first, each once. Empty for a kind the document does not declare.
 [[nodiscard]] std::vector<std::string> declared_compartments(
@@ -925,9 +904,6 @@ void set_compartment_lines(Element& element, std::string_view name, std::vector<
 /// compartments come in the order the chain declares them. Elements of other kinds stay as they
 /// are. A cycle of bases stops at the first repeat.
 void apply_declared_kind(const std::vector<KindDef>& kinds, Element& element);
-/// Puts the element's compartments in `order` (a declared kind's, `declared_compartments`), any
-/// others after them as they were, so they draw in it.
-void order_compartments(Element& element, const std::vector<std::string>& order);
 
 /// What the libraries say about their kinds, for the model: the kind each is built on, and
 /// whether it is closed.
@@ -1084,7 +1060,21 @@ std::pair<RelationshipEnd, RelationshipEnd> effective_ends(const std::vector<Kin
 Style relationship_kind_style(const std::vector<KindDef>& kinds,
     const std::optional<std::string>& kind, const RelationshipKindResolver& library = { });
 
+/// Where a name is written, which decides the bare words it cannot be: a scenario step keeps
+/// `lost`, `found` and `new` longer (a message end reads the first two as its keywords, and `new`
+/// before a name); an `in` list after its first group ends at a clause's word
+/// (`ends_a_group_list`); any other reference (`on`, an `in` list's first group) can be any name.
+enum class NameUse { Step, Reference, LaterGroup };
+
+/// A set of names, looked up by std::string_view without a copy.
+using NameSet = std::unordered_set<std::string, StringHash, std::equal_to<>>;
+
 struct Model {
+    /// `model "Order system"`: what the model is called, as a document title; none when the
+    /// `model` statement gives no label.
+    std::optional<std::string> title;
+    /// `model … description "…"`: what the model is about, in a sentence or a few paragraphs.
+    std::optional<std::string> description;
     OrderedMap<Element> elements;
     OrderedMap<Relationship> relationships;
     OrderedMap<Group> groups;
@@ -1103,41 +1093,106 @@ struct Model {
     std::vector<KindDef> kinds;
 
     bool operator==(const Model&) const = default;
+
+    /// Ids of the element and all its descendants, parents first.
+    [[nodiscard]] std::vector<ElementId> descendants_of(std::string_view id) const;
+    /// What removing the element `id` removes: it and its descendants, then each element attached
+    /// to one of them (`on`) with its own, and so on. Parents come before their children.
+    [[nodiscard]] std::vector<ElementId> removed_with(std::string_view id) const;
+    /// The relationships that end on one of `ids` (`note -[uml:annotates]-> enrol`), and those that
+    /// end on them in turn, in the model's order: what removing those relationships takes with it.
+    [[nodiscard]] std::vector<RelationshipId> lines_on(
+        const std::set<std::string, std::less<>>& ids) const;
+    /// Whether the relationship `id` ends, directly or through the lines it ends on, on `target`:
+    /// a line cannot end on itself, or on a line that ends on it.
+    [[nodiscard]] bool ends_on(std::string_view id, std::string_view target) const;
+    /// Whether the element `inner` is inside `outer` at any depth, by its parents (which an
+    /// imported model sets without dotted ids). The walk is bounded, as parents read from JSON may
+    /// form a cycle.
+    [[nodiscard]] bool is_inside(std::string_view inner, std::string_view outer) const;
+    /// The new id of the element `id` and of each of its descendants when `id` becomes `to`: the
+    /// renamed part of a dotted id is swapped, an id that does not start with the element's stays.
+    [[nodiscard]] std::map<ElementId, ElementId, std::less<>> renamed_ids(
+        std::string_view id, std::string_view to) const;
+    /// The shortest name that `id` is written by from a scope with these prefixes: the one a
+    /// reference there resolves back to `id`, and not a word `use` reads otherwise. When no name
+    /// relative to the scope does (an element nearer the scope takes each, or the only one is such
+    /// a word), the id anchored at the top level, `.` and the full id (root_anchored), which
+    /// always does.
+    [[nodiscard]] std::string name_in_scope(
+        const std::vector<std::string_view>& prefixes, const ElementId& id, NameUse use) const;
+    /// The element `written` reads as from a scope with these prefixes, as a reference resolves:
+    /// innermost prefix first, first match wins; one anchored at the top level (`.shop.db`)
+    /// is the element with that full id wherever it is written. Nothing when no element has that
+    /// name.
+    [[nodiscard]] std::optional<ElementId> resolve_in_scope(
+        const std::vector<std::string_view>& prefixes, std::string_view written) const;
+    /// Whether `name` is a kind's name, which no element, line or scenario may take, at any level
+    /// of nesting: a built-in kind, `relationship`, `async`, `tag`, a kind the document declares,
+    /// the alias of a library it uses, or a kind some element or line is written with. Then a
+    /// selector word means one thing (docs/decisions/a-kinds-name-is-not-an-id.md).
+    [[nodiscard]] bool is_kind_name(std::string_view name) const;
+    /// The same, with the model's kinds_in_use worked out once by a caller that asks about many
+    /// names.
+    [[nodiscard]] bool is_kind_name(std::string_view name, const NameSet& in_use) const;
+    /// Whether some element or relationship is written with kind `name`, or the document declares
+    /// it. A style block that names an element only follows the element's renames while this is
+    /// false: otherwise the block styles that kind too, and renaming the element must not take it
+    /// away from the kind.
+    [[nodiscard]] bool kind_in_use(std::string_view name) const;
+    /// Every name kind_in_use is true for, worked out once, for callers that ask about many names.
+    [[nodiscard]] NameSet kinds_in_use() const;
+    /// The element that `on line`, written in the block where element `id` is declared, names
+    /// instead of the line `line`: a name resolves from the innermost block outwards, and an
+    /// element's name wins over a line's. Nothing when the name reaches the line.
+    [[nodiscard]] std::optional<ElementId> element_named_instead(
+        std::string_view id, std::string_view line) const;
+    /// The id of a line that ends on a line `picked(id)` picks, or of an element on one: what names
+    /// it. Nothing when nothing does.
+    template <class Picks>
+        requires std::predicate<const Picks&, std::string_view>
+    [[nodiscard]] std::optional<std::string> named_by(const Picks& picked) const;
+    /// The same for one line.
+    [[nodiscard]] std::optional<std::string> named_by(std::string_view id) const;
+    /// The lines `picked(id)` picks, in the model's order, each after the picked lines it ends on,
+    /// so that adding them back in this order finds each end. A ring, which no operation makes,
+    /// comes last as it is.
+    template <class Picks>
+        requires std::predicate<const Picks&, std::string_view>
+    [[nodiscard]] std::vector<const Relationship*> ends_first(const Picks& picked) const;
+    /// Whether the document uses the c4 library, so that its instances need looking at.
+    [[nodiscard]] bool uses_c4() const;
+    /// Whether `kind` comes down to the c4 library's `instance`, whatever alias the library has
+    /// (src/model/src/views_c4.cpp).
+    [[nodiscard]] bool is_c4_instance(std::string_view kind) const;
+    /// What a c4 instance is drawn as: the element its first `of` names, when that is not an
+    /// instance itself; nothing for anything else.
+    [[nodiscard]] const Element* c4_instance_target(const Element& instance) const;
+    /// Whether a new element or scenario may not take `id`: an element, a scenario or a line has
+    /// it, it names a kind or a style block (whose block would start naming the new one too), or a
+    /// message of a scenario has its last name (a constraint naming the message would read as it).
+    [[nodiscard]] bool id_taken(std::string_view id) const;
+    /// An id for a new child of `parent` (or a top-level element) that is not taken yet.
+    [[nodiscard]] ElementId fresh_element_id(
+        std::string_view base, const std::optional<ElementId>& parent = { }) const;
+    /// An id for a new view that no view has yet: `view1`, `view2`, …
+    [[nodiscard]] ViewId fresh_view_id() const;
 };
 
-/// Whether the document uses the c4 library, so that its instances need looking at.
-[[nodiscard]] bool uses_c4(const Model& model);
-/// Whether `kind` comes down to the c4 library's `instance`, whatever alias the library has
-/// (src/model/src/views_c4.cpp).
-[[nodiscard]] bool is_c4_instance(const Model& model, std::string_view kind);
-/// What a c4 instance is drawn as: the element its first `of` names, when that is not an instance
-/// itself; nothing for anything else.
-[[nodiscard]] const Element* c4_instance_target(const Model& model, const Element& instance);
-/// Whether an element was written without a name of its own: none, or its id's last part, which
-/// is what an element written without one is named.
-[[nodiscard]] bool written_without_name(const Element& element);
+/// A reference that starts with a `.` names an element by its full id from the top level,
+/// wherever it is written: inside `shop { … }`, `.db` is the top-level `db` even when `shop` has a
+/// `db` of its own (docs/decisions/a-reference-can-start-at-the-top-level.md).
+/// The full id a reference anchored at the top level names (`.shop.db` → `shop.db`), or nothing
+/// for one that is not anchored.
+[[nodiscard]] std::optional<std::string_view> root_anchored(std::string_view written);
+/// Whether a reference's parts, as the lowering reads them, are anchored at the top level: an empty
+/// first part (the `.` before the name) and at least one more.
+[[nodiscard]] bool is_root_anchored(const std::vector<std::string>& path);
+/// `id` anchored at the top level: `.` and the id.
+[[nodiscard]] std::string anchored_at_root(std::string_view id);
 
 /// A scope's prefixes, innermost first, as names resolve from it (`a.b` → `a.b`, `a`, ``).
 [[nodiscard]] std::vector<std::string_view> scope_prefixes(std::string_view scope);
-/// Where a name is written, which decides the bare words it cannot be: a scenario step keeps
-/// `lost`, `found` and `new` longer (a message end reads the first two as its keywords, and `new`
-/// before a name); an `in` list after its first group ends at a clause's word
-/// (`ends_a_group_list`); any other reference (`on`, an `in` list's first group) can be any name.
-enum class NameUse { Step, Reference, LaterGroup };
-/// The shortest name that `id` is written by from a scope with these prefixes: the one a reference
-/// there resolves back to `id`, and not a word `use` reads otherwise. The full id when no shorter
-/// name does, which an element there may take (`resolve_in_scope` tells).
-[[nodiscard]] std::string name_in_scope(const Model& model,
-    const std::vector<std::string_view>& prefixes, const ElementId& id, NameUse use);
-/// The element `written` reads as from a scope with these prefixes, as a reference resolves:
-/// innermost prefix first, first match wins. Nothing when no element has that name.
-[[nodiscard]] std::optional<ElementId> resolve_in_scope(
-    const Model& model, const std::vector<std::string_view>& prefixes, std::string_view written);
-/// Moves the first group whose full id `ends_a_group_list` (a top-level group, which can only be
-/// written so) to the front, keeping the others' order: where the text writes it, so a model keeps
-/// the order its text reads back with. A nested group written like one elsewhere is written by a
-/// longer path there (`name_in_scope` with NameUse::LaterGroup), so it keeps its place.
-void put_clause_word_first(std::vector<ElementId>& groups);
 
 // ── Helpers ───────────────────────────────────────────────────────────────────────────────────
 
@@ -1155,76 +1210,53 @@ std::string default_library_alias(std::string_view name);
 /// The same for a list of `use`s (a resolved view's).
 [[nodiscard]] std::optional<std::string> library_alias(
     const std::optional<std::vector<LibraryUse>>& uses, std::string_view name);
-/// `name@range`, or just `name` for `*`.
-std::string library_spec(const LibraryUse& use);
 /// A key that changes exactly when the `use` lines do (`spec as alias`, one per line): what a host
 /// caches its resolved libraries by.
 std::string library_uses_key(const std::optional<std::vector<LibraryUse>>& uses);
 
-/// The element that `on line`, written in the block where element `id` is declared, names
-/// instead of the line `line`: a name resolves from the innermost block outwards, and an
-/// element's name wins over a line's. Nothing when the name reaches the line.
-inline std::optional<ElementId> element_named_instead(
-    const Model& model, std::string_view id, std::string_view line)
+inline std::optional<ElementId> Model::element_named_instead(
+    std::string_view id, std::string_view line) const
 {
     for (auto dot = id.rfind('.'); dot != std::string_view::npos && dot > 0;
         dot = id.rfind('.', dot - 1)) {
         std::string candidate(id.substr(0, dot));
         candidate.append(".").append(line);
-        if (model.elements.contains(candidate)) {
+        if (elements.contains(candidate)) {
             return candidate;
         }
     }
     return std::nullopt;
 }
 
-/// Ids of the element and all its descendants, parents first.
-std::vector<ElementId> descendants_of(const Model& model, std::string_view id);
-/// What removing the element `id` removes: it and its descendants, then each element attached to
-/// one of them (`on`) with its own, and so on. Parents come before their children.
-std::vector<ElementId> removed_with(const Model& model, std::string_view id);
-/// The relationships that end on one of `ids` (`note -[uml:annotates]-> enrol`), and those that
-/// end on them in turn, in the model's order: what removing those relationships takes with it.
-std::vector<RelationshipId> lines_on(
-    const Model& model, const std::set<std::string, std::less<>>& ids);
-/// Whether the relationship `id` ends, directly or through the lines it ends on, on `target`:
-/// a line cannot end on itself, or on a line that ends on it.
-bool ends_on(const Model& model, std::string_view id, std::string_view target);
-/// The id of a line that ends on a line `picked(id)` picks, or of an element on one: what names
-/// it. Nothing when nothing does.
 template <class Picks>
     requires std::predicate<const Picks&, std::string_view>
-std::optional<std::string> named_by(const Model& model, const Picks& picked)
+inline std::optional<std::string> Model::named_by(const Picks& picked) const
 {
-    for (const auto& r : model.relationships) {
+    for (const auto& r : relationships) {
         if ((r.source.relationship && picked(*r.source.relationship))
             || (r.target.relationship && picked(*r.target.relationship))) {
             return r.id;
         }
     }
-    for (const auto& e : model.elements) {
+    for (const auto& e : elements) {
         if (e.on_relationship && picked(*e.on_relationship)) {
             return e.id;
         }
     }
     return std::nullopt;
 }
-/// The same for one line.
-inline std::optional<std::string> named_by(const Model& model, std::string_view id)
+inline std::optional<std::string> Model::named_by(std::string_view id) const
 {
-    return named_by(model, [id](std::string_view line) { return line == id; });
+    return named_by([id](std::string_view line) { return line == id; });
 }
 
-/// The lines `picked(id)` picks, in the model's order, each after the picked lines it ends on, so
-/// that adding them back in this order finds each end. A ring, which no operation makes, comes
-/// last as it is.
 template <class Picks>
     requires std::predicate<const Picks&, std::string_view>
-std::vector<const Relationship*> ends_first(const Model& model, const Picks& picked)
+inline std::vector<const Relationship*> Model::ends_first(const Picks& picked) const
 {
     std::vector<const Relationship*> waiting;
     bool on_lines = false;
-    for (const auto& r : model.relationships) {
+    for (const auto& r : relationships) {
         if (picked(r.id)) {
             waiting.push_back(&r);
             on_lines = on_lines || r.source.relationship || r.target.relationship;
@@ -1259,13 +1291,6 @@ std::vector<const Relationship*> ends_first(const Model& model, const Picks& pic
 }
 /// Whether `id` is `ancestor` or, by its dotted path, inside it (`shop.web` is inside `shop`).
 bool is_within(std::string_view id, std::string_view ancestor);
-/// Whether the element `inner` is inside `outer` at any depth, by its parents (which an imported
-/// model sets without dotted ids). The walk is bounded, as parents read from JSON may form a cycle.
-bool is_inside(const Model& model, std::string_view inner, std::string_view outer);
-/// The new id of the element `id` and of each of its descendants when `id` becomes `to`: the
-/// renamed part of a dotted id is swapped, an id that does not start with the element's stays.
-std::map<ElementId, ElementId, std::less<>> renamed_ids(
-    const Model& model, std::string_view id, std::string_view to);
 
 /// The element with its defaults filled in (name = id).
 Element make_element(ElementId id, std::string kind, std::optional<std::string> name = { },
@@ -1281,13 +1306,6 @@ inline constexpr std::string_view kDrawioIdProperty = "drawio.id";
 /// else a look is a style rule.
 bool keeps_inline_look(const Properties& properties);
 
-/// Whether a style rule applies to an element or a relationship. A rule for a kind applies to the
-/// items of every kind built on it: `lineage` is the item's kind_lineage, and empty stands for
-/// its written kind alone.
-bool style_applies(
-    const StyleRule& rule, const Element& element, std::span<const std::string> lineage = { });
-bool style_applies(const StyleRule& rule, const Relationship& relationship,
-    std::span<const std::string> lineage = { });
 /// The style an item gets from the rules: `*` rules first, then kind rules, then tag rules, then
 /// rules that name the element (later rules win within each step; of two kind rules, the one
 /// for the nearer kind in `lineage` wins). Inline styles are not included. Empty when no rule
@@ -1396,15 +1414,6 @@ private:
     std::array<Cache, 2> cache_; // elements, lines
 };
 
-/// Whether some element or relationship is written with kind `name`, or the document declares it. A
-/// style block that names an element only follows the element's renames while this is false:
-/// otherwise the block styles that kind too, and renaming the element must not take it away from
-/// the kind.
-bool kind_in_use(const Model& model, std::string_view name);
-/// Every name kind_in_use is true for, for callers that ask about many names.
-using NameSet = std::unordered_set<std::string, StringHash, std::equal_to<>>;
-NameSet kinds_in_use(const Model& model);
-
 /// The thirteen kinds every document has, in the order of the reference's table (svg's
 /// kind_shapes gives each its shape).
 inline constexpr std::string_view kBuiltinKinds[] = { "person", "system", "container", "component",
@@ -1417,14 +1426,6 @@ inline constexpr std::string_view kPortKind = "port";
 /// kind or a library's kind built on it is one too.
 bool is_port_kind(const std::vector<KindDef>& kinds, std::string_view kind,
     const KindBaseResolver& library = { });
-
-/// Whether `name` is a kind's name, which no element, line or scenario may take, at any level
-/// of nesting: a built-in kind, `relationship`, `async`, `tag`, a kind the document declares, the
-/// alias of a library it uses, or a kind some element or line is written with. Then a selector
-/// word means one thing (docs/decisions/a-kinds-name-is-not-an-id.md).
-bool is_kind_name(const Model& model, std::string_view name);
-/// The same, with the model's kinds_in_use worked out once by a caller that asks about many names.
-bool is_kind_name(const Model& model, std::string_view name, const NameSet& in_use);
 
 /// The part of a dotted id after its last dot: `database` for `shop.database`.
 [[nodiscard]] inline std::string_view last_name(std::string_view id)

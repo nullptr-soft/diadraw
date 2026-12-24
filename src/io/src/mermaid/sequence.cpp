@@ -181,7 +181,7 @@ namespace {
 
 } // namespace
 
-void read_sequence(const Doc& doc, ModelBuilder& b)
+void Reader::read_sequence()
 {
     static const Regex kParticipant(R"re(^(create\s+)?(participant|actor)\s)re", "i");
     static const Regex kConfigType(R"re(type"?\s*:\s*"?(\w+))re");

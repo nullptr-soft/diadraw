@@ -1453,11 +1453,18 @@ namespace {
         /// blocks: a UML entry point's or a pin's name goes under it. Empty when neither sets one.
         std::string vertical_label_position;
         std::string label_position;
+
+        /// The face the label is measured in: Inter, or draw.io's Helvetica for an imported look,
+        /// in its weight.
+        [[nodiscard]] Face label_face() const;
+        /// The paint as SVG attributes: fill, stroke, its width, dashes and opacity.
+        [[nodiscard]] std::string attrs() const;
+        /// The font family the label is drawn in: its own, draw.io's for an imported look, else
+        /// the theme's (empty).
+        [[nodiscard]] std::string_view label_family() const;
     };
 
-    /// The face `p`'s label is measured in: Inter, or draw.io's Helvetica for an imported look, in
-    /// its weight.
-    Face label_face(const Paint& p) { return face_of(p.bold, p.drawio); }
+    Face Paint::label_face() const { return face_of(bold, drawio); }
 
     /// An item's inline style over the style its `style` blocks give it.
     struct Look {
@@ -1478,6 +1485,11 @@ namespace {
             const std::string* v = get(key);
             return v ? js_to_number(*v) : fallback;
         }
+
+        /// Whether a name in this look is drawn bold: a model element's is unless its style says
+        /// otherwise (`bold`, or fontStyle's bit 1); one with an inline style (`styled`) only when
+        /// it says so. element_paint draws by it and create_measure measures by it.
+        [[nodiscard]] bool draws_bold(bool styled) const;
     };
 
     /// The fontStyle bits of each code point of `name` that fontRuns (`count:bits,…`, counting code
@@ -1517,13 +1529,10 @@ namespace {
         return none;
     }
 
-    /// Whether a name in `st` is drawn bold: a model element's is unless its style says otherwise
-    /// (`bold`, or fontStyle's bit 1); one with an inline style (`styled`) only when it says so.
-    /// element_paint draws by it and create_measure measures by it.
-    [[nodiscard]] bool draws_bold(const Look& st, bool styled)
+    bool Look::draws_bold(bool styled) const
     {
-        const bool font_set = st.get("bold") || st.get("fontStyle");
-        return font_set ? st.is("bold", "1") || (js_to_int32(st.number("fontStyle", 0)) & 1) == 1
+        const bool font_set = get("bold") || get("fontStyle");
+        return font_set ? is("bold", "1") || (js_to_int32(number("fontStyle", 0)) & 1) == 1
                         : !styled;
     }
 
@@ -1585,7 +1594,7 @@ namespace {
         }
         // draw.io's text is 12px unless its style says otherwise.
         p.font_size = st.number("fontSize", styled ? 12 : t.font_size);
-        p.bold = draws_bold(st, styled);
+        p.bold = st.draws_bold(styled);
         p.italic = is("italic", "1") || (font_style & 2) == 2;
         p.underline = (font_style & 4) == 4;
         p.strike = (font_style & 8) == 8;
@@ -1621,15 +1630,15 @@ namespace {
         return p;
     }
 
-    std::string paint_attrs(const Paint& p)
+    std::string Paint::attrs() const
     {
-        std::string out = "fill=\"" + p.fill + "\" stroke=\"" + p.stroke + "\" stroke-width=\""
-            + num(p.stroke_width) + "\"";
-        if (p.dashed) {
-            out += " stroke-dasharray=\"" + escape_xml(p.dash_pattern) + "\"";
+        std::string out = "fill=\"" + fill + "\" stroke=\"" + stroke + "\" stroke-width=\""
+            + num(stroke_width) + "\"";
+        if (dashed) {
+            out += " stroke-dasharray=\"" + escape_xml(dash_pattern) + "\"";
         }
-        if (p.opacity < 1) {
-            out += " opacity=\"" + num(p.opacity) + "\"";
+        if (opacity < 1) {
+            out += " opacity=\"" + num(opacity) + "\"";
         }
         return out;
     }
@@ -1658,19 +1667,21 @@ namespace {
         /// The runs of `text` when they differ in fontStyle (fontRuns): their bits stand for the
         /// line's and the paint's.
         std::vector<Span> spans;
+
+        /// The width of the line as text_block draws it: each run in its own weight, in Inter or,
+        /// for an imported look (`drawio`), in Helvetica.
+        [[nodiscard]] double width(bool drawio = false) const;
     };
 
-    /// The width of `l` as text_block draws it: each run in its own weight, in Inter or, for an
-    /// imported look (`drawio`), in Helvetica.
-    double line_width(const Line& l, bool drawio = false)
+    double Line::width(bool drawio) const
     {
-        if (l.spans.empty()) {
+        if (spans.empty()) {
             return text_width(
-                l.text, l.size, face_of(l.font_style ? (*l.font_style & 1) != 0 : l.bold, drawio));
+                text, size, face_of(font_style ? (*font_style & 1) != 0 : bold, drawio));
         }
         double w = 0;
-        for (const auto& sp : l.spans) {
-            w += text_width(sp.text, l.size, face_of((sp.font_style & 1) != 0, drawio));
+        for (const auto& sp : spans) {
+            w += text_width(sp.text, size, face_of((sp.font_style & 1) != 0, drawio));
         }
         return w;
     }
@@ -1685,14 +1696,12 @@ namespace {
         return total;
     }
 
-    /// The font family a label in `p` is drawn in: its own, draw.io's for an imported look, else
-    /// the theme's (empty).
-    std::string_view label_family(const Paint& p)
+    std::string_view Paint::label_family() const
     {
-        if (!p.font_family.empty()) {
-            return p.font_family;
+        if (!font_family.empty()) {
+            return font_family;
         }
-        return p.drawio ? kDrawioFontFamily : std::string_view { };
+        return drawio ? kDrawioFontFamily : std::string_view { };
     }
 
     std::string text_block(const std::vector<Line>& lines, const Box& b, const Paint& p,
@@ -1712,7 +1721,7 @@ namespace {
         for (const auto& l : lines) {
             double h = line_height(l.size);
             if (!l.spans.empty()) {
-                out += text_open({ x, y + h / 2 }, l.size, t, anchor, label_family(p)) + " fill=\""
+                out += text_open({ x, y + h / 2 }, l.size, t, anchor, p.label_family()) + " fill=\""
                     + p.text + "\">";
                 for (const auto& sp : l.spans) {
                     const int bits = sp.font_style;
@@ -1724,7 +1733,7 @@ namespace {
             } else if (!l.text.empty()) {
                 TextOpts o;
                 o.anchor = anchor;
-                o.family = label_family(p);
+                o.family = p.label_family();
                 const bool bold = l.font_style ? (*l.font_style & 1) != 0 : l.bold;
                 if (bold) {
                     o.weight = "600";
@@ -2090,6 +2099,11 @@ namespace {
         const std::optional<std::string>* title = nullptr;
         std::span<const std::string> lines;
         bool keep_empty = false;
+
+        /// Whether the section has a title line.
+        [[nodiscard]] bool titled() const;
+        /// Its height: the title line, then one line per row (one when empty and kept), and room.
+        [[nodiscard]] double height() const;
     };
 
     /// A compartment box's text. The lines are the element's own, and the headings its kind's: both
@@ -2101,6 +2115,14 @@ namespace {
         std::vector<Section> sections;
         /// The lines drawn in a dashed box over the top right corner (a template's parameters).
         std::span<const std::string> corner;
+
+        /// The name's compartment: its stereotype line and name, under the template's parameters'
+        /// box when there is one.
+        [[nodiscard]] double head_height() const;
+        /// The whole box's height: its head and every section.
+        [[nodiscard]] double height() const;
+        /// The size of the dashed box of a template's parameters.
+        [[nodiscard]] Size corner_size(const Theme& t) const;
     };
 
     /// `notation` is the element's, from notation_of, and `stereotype` its kind's, from the library
@@ -2117,7 +2139,7 @@ namespace {
         c.sections.reserve((kind ? kind->compartments.size() : 0) + e.compartments.size());
         if (kind) {
             for (const auto& k : kind->compartments) {
-                const std::vector<std::string>* lines = compartment_lines(e, k.name);
+                const std::vector<std::string>* lines = e.compartment_lines(k.name);
                 if (k.corner) {
                     if (lines) {
                         c.corner = *lines;
@@ -2143,51 +2165,75 @@ namespace {
 
     constexpr double kLine = 16;
 
-    bool titled(const Section& s) { return s.title && *s.title; }
+    bool Section::titled() const { return title && *title; }
 
-    double section_height(const Section& s)
+    double Section::height() const
     {
-        const double lines
-            = static_cast<double>(std::max<std::size_t>(s.keep_empty ? 1 : 0, s.lines.size()));
-        return (titled(s) ? kLine : 0) + lines * kLine + 8;
+        const double rows
+            = static_cast<double>(std::max<std::size_t>(keep_empty ? 1 : 0, lines.size()));
+        return (titled() ? kLine : 0) + rows * kLine + 8;
     }
 
-    /// The name's compartment: its stereotype line and name, under the template's parameters' box
-    /// when there is one.
-    double head_height(const ClassContent& c)
+    double ClassContent::head_height() const
     {
-        const double corner
-            = c.corner.empty() ? 0 : static_cast<double>(c.corner.size()) * kLine + 8;
-        return (c.stereotype ? 40 : 28) + corner;
+        const double corner_height
+            = corner.empty() ? 0 : static_cast<double>(corner.size()) * kLine + 8;
+        return (stereotype ? 40 : 28) + corner_height;
     }
 
-    double class_height(const ClassContent& c)
+    double ClassContent::height() const
     {
-        double total = head_height(c);
-        for (const auto& s : c.sections) {
-            total += section_height(s);
+        double total = head_height();
+        for (const auto& s : sections) {
+            total += s.height();
         }
         return total;
     }
 
-    /// The size of the dashed box of a template's parameters.
-    Size corner_size(const ClassContent& c, const Theme& t)
+    Size ClassContent::corner_size(const Theme& t) const
     {
         double widest = 0;
-        for (const auto& l : c.corner) {
+        for (const auto& l : corner) {
             widest = std::max(widest, text_width(l, t.small_font_size + 1));
         }
-        return { std::ceil(widest + 16), static_cast<double>(c.corner.size()) * kLine + 8 };
+        return { std::ceil(widest + 16), static_cast<double>(corner.size()) * kLine + 8 };
     }
+
+    /// No children's boxes to ask for: a header with nothing placed in it.
+    struct NoKids {
+        std::span<const Box> operator()() const { return { }; }
+    };
+
+    /// Draws one element as the scene styles it: `rules` is what the view's style rules say of it,
+    /// and `palette` its theme's paint for its kind. Each member draws one way of showing it, in
+    /// the box it is given.
+    struct NodePainter {
+        const Element& e;
+        const Theme& t;
+        const Style& rules;
+        const NodeStyle& palette;
+
+        /// The element's paint: its style over the rules and the palette (element_paint).
+        [[nodiscard]] Paint paint() const { return element_paint(e, t, rules, &palette); }
+        [[nodiscard]] std::string class_box(const KindArt* kind, const Box& b,
+            std::string_view notation, const std::optional<std::string>& stereotype) const;
+        [[nodiscard]] std::string table_box(const Box& b) const;
+        [[nodiscard]] std::string table_row(const KindArt* kind, double column, const Box& b) const;
+        [[nodiscard]] std::string library_node(const Box& b, const ShapeArt& art) const;
+        template <class Kids = NoKids>
+        [[nodiscard]] std::string styled_container(const Box& b,
+            std::optional<bool> side_header = std::nullopt, const Kids& kids = { }) const;
+        [[nodiscard]] std::string uml_container_node(std::string_view notation,
+            const std::string& base, const Box& b, const std::optional<std::string>& keyword) const;
+    };
 
     /// An object's name is underlined, a class's is not. A kind drawn as a rounded box keeps its
     /// corners (a UML state). `notation` and `stereotype` are as for class_content.
-    std::string class_box(const Element& e, const KindArt* kind, const Box& b, const Theme& t,
-        const Style& rules, const NodeStyle& palette, std::string_view notation,
-        const std::optional<std::string>& stereotype)
+    std::string NodePainter::class_box(const KindArt* kind, const Box& b, std::string_view notation,
+        const std::optional<std::string>& stereotype) const
     {
         const bool object = notation == "uml:object";
-        Paint p = element_paint(e, t, rules, &palette);
+        Paint p = paint();
         ClassContent c = class_content(e, kind, notation, stereotype);
         const bool rounded = base_shape(e.shape ? e.shape
                                      : kind     ? kind->outline
@@ -2196,9 +2242,9 @@ namespace {
             == "rounded";
         std::string out = "<rect x=\"" + num(b.x) + "\" y=\"" + num(b.y) + "\" width=\""
             + num(b.width) + "\" height=\"" + num(b.height) + "\"" + (rounded ? " rx=\"10\"" : "")
-            + " " + paint_attrs(p) + "/>";
+            + " " + p.attrs() + "/>";
         double cx = b.x + b.width / 2;
-        const double head = head_height(c);
+        const double head = c.head_height();
         if (c.stereotype) {
             TextOpts o;
             o.italic = true;
@@ -2221,7 +2267,7 @@ namespace {
         for (const auto& s : c.sections) {
             out += line(y);
             double first = y + 12;
-            if (titled(s)) {
+            if (s.titled()) {
                 TextOpts heading;
                 heading.italic = true;
                 out += text(**s.title, { cx, first }, p.text, t.small_font_size, t, heading);
@@ -2231,12 +2277,12 @@ namespace {
                 out += text(s.lines[i], { b.x + 8, first + static_cast<double>(i) * kLine }, p.text,
                     t.small_font_size + 1, t, start);
             }
-            y += section_height(s);
+            y += s.height();
         }
         if (!c.corner.empty()) {
             // In the top right corner, as UML draws a template's parameters, inside the box so that
             // the scene's bounds, clipping and hit-testing hold it.
-            const Size size = corner_size(c, t);
+            const Size size = c.corner_size(t);
             const double x = b.x + b.width - size.width;
             const double top = b.y;
             out += "<rect x=\"" + num(x) + "\" y=\"" + num(top) + "\" width=\"" + num(size.width)
@@ -2256,6 +2302,11 @@ namespace {
     /// What a row shows for its facts in its marks column: `PK,FK`, each mark once.
     struct RowMarks {
         std::string text;
+
+        /// The width of a row's marks column: none when its kind marks nothing, else room for every
+        /// mark its kind draws at once (`PK,FK`) or for this row's, whichever is wider. Its table
+        /// draws all its rows with the widest of them (render_scene), so their names line up.
+        [[nodiscard]] double mark_column(const KindArt* kind, double font_size) const;
     };
 
     RowMarks row_marks(const Element& e, const KindArt* kind)
@@ -2265,10 +2316,7 @@ namespace {
 
     constexpr double kMarkColumn = 34;
 
-    /// The width of a row's marks column: none when its kind marks nothing, else room for every
-    /// mark its kind draws at once (`PK,FK`) or for this row's, whichever is wider. Its table draws
-    /// all its rows with the widest of them (render_scene), so their names line up.
-    double mark_column(const RowMarks& marks, const KindArt* kind, double font_size)
+    double RowMarks::mark_column(const KindArt* kind, double font_size) const
     {
         if (!kind || kind->marks.empty()) {
             return 0;
@@ -2288,14 +2336,14 @@ namespace {
         }
         return std::ceil(
             std::max({ kMarkColumn, text_width(all, font_size, Face::InterSemiBold) + 12,
-                text_width(marks.text, font_size, Face::InterSemiBold) + 12 }));
+                text_width(text, font_size, Face::InterSemiBold) + 12 }));
     }
 
     /// The size a row asks of its table: its marks, its name and its classifiers on one line.
     Size row_size(const Element& e, const KindArt* kind, const Theme& t)
     {
         const RowMarks marks = row_marks(e, kind);
-        double width = mark_column(marks, kind, t.small_font_size)
+        double width = marks.mark_column(kind, t.small_font_size)
             + text_width(e.name, t.small_font_size + 1) + 16;
         if (auto types = classifier_line(e.classifiers, "", "")) {
             width += text_width(*types, t.small_font_size) + 16;
@@ -2304,11 +2352,10 @@ namespace {
     }
 
     /// A table's box: its name in a header, a line under it; its rows draw themselves (table_row).
-    std::string table_box(const Element& e, const Box& b, const Theme& t, const Style& rules,
-        const NodeStyle& palette)
+    std::string NodePainter::table_box(const Box& b) const
     {
-        Paint p = element_paint(e, t, rules, &palette);
-        std::string out = shape_svg("rect", b, paint_attrs(p), p.rounded, p.shape);
+        Paint p = paint();
+        std::string out = shape_svg("rect", b, p.attrs(), p.rounded, p.shape);
         const double head = std::min(kTableHeader, b.height);
         TextOpts title;
         title.weight = "600";
@@ -2322,10 +2369,9 @@ namespace {
 
     /// A row of a table: its marks, its name (underlined for a key) and its classifiers on the
     /// right.
-    std::string table_row(const Element& e, const KindArt* kind, double column, const Box& b,
-        const Theme& t, const Style& rules, const NodeStyle& palette)
+    std::string NodePainter::table_row(const KindArt* kind, double column, const Box& b) const
     {
-        Paint p = element_paint(e, t, rules, &palette);
+        Paint p = paint();
         const RowMarks marks = row_marks(e, kind);
         const double y = b.y + b.height / 2 + 4;
         // A clear box, so the row takes clicks.
@@ -2459,7 +2505,7 @@ namespace {
         return "<rect x=\"" + num(b.x) + "\" y=\"" + num(b.y) + "\" width=\"" + num(b.width)
             + "\" height=\"" + num(b.height)
             + "\" fill=\"none\" stroke=\"none\" pointer-events=\"all\"/>"
-            + shape_svg("person", Box { b.x, b.y, b.width, figure_h }, paint_attrs(p))
+            + shape_svg("person", Box { b.x, b.y, b.width, figure_h }, p.attrs())
             + text_block(
                 lines, Box { b.x, b.y + figure_h, b.width, b.height - figure_h }, label, t);
     }
@@ -2470,8 +2516,7 @@ namespace {
         const std::string& shape, bool description = true,
         const std::optional<std::string>& keyword = std::nullopt);
 
-    std::string library_node(const Element& e, const Box& b, const ShapeArt& art, const Theme& t,
-        const Style& rules, const NodeStyle& palette)
+    std::string NodePainter::library_node(const Box& b, const ShapeArt& art) const
     {
         std::string default_view_box = "0 0 " + js_number_string(art.width.value_or(48)) + " "
             + js_number_string(art.height.value_or(48));
@@ -2493,13 +2538,13 @@ namespace {
                 + "\" preserveAspectRatio=\"" + aspect + "\" overflow=\"visible\">"
                 + recolor(art, e.style) + "</svg>" +
                 // The name sits over the drawing; a description there would cover it.
-                node_label(e, b, element_paint(e, t, rules, &palette), t, "rect", false);
+                node_label(e, b, paint(), t, "rect", false);
         }
         if (art.label_inside) {
-            Paint p = element_paint(e, t, rules, &palette);
+            Paint p = paint();
             p.text = t.label_text;
             auto lines = lines_of(
-                wrap_text(e.name, b.width - 12, p.font_size, label_face(p)), p.font_size, p.bold);
+                wrap_text(e.name, b.width - 12, p.font_size, p.label_face()), p.font_size, p.bold);
             Paint centred = p;
             centred.vertical_align = "middle";
             centred.align = "center";
@@ -2509,7 +2554,7 @@ namespace {
                 + art.body.value_or("undefined") + "</svg>" + text_block(lines, b, centred, t);
         }
         Size natural = icon_size(art);
-        double line_h = element_paint(e, t, rules, &palette).font_size * 1.25;
+        double line_h = paint().font_size * 1.25;
         // A box sized to the drawing alone gets the drawing filling it and the label underneath.
         bool outside = b.height < natural.height + 8 + line_h;
         double scale = outside ? std::min(b.width / natural.width, b.height / natural.height) : 1;
@@ -2517,14 +2562,14 @@ namespace {
         double x = b.x + (b.width - icon.width) / 2;
         double y = outside ? b.y + (b.height - icon.height) / 2 : b.y + 4;
         std::string view_box = art.view_box.value_or(default_view_box);
-        Paint p = element_paint(e, t, rules, &palette);
+        Paint p = paint();
         p.fill = "none";
         p.stroke = "none";
         p.vertical_align = "top";
         auto tech = tech_line(e);
         double wrap_width = outside ? std::max(b.width + 60, 100.0) : b.width - 8;
         auto lines = lines_of(
-            wrap_text(e.name, wrap_width, p.font_size, label_face(p)), p.font_size, p.bold);
+            wrap_text(e.name, wrap_width, p.font_size, p.label_face()), p.font_size, p.bold);
         if (tech) {
             lines.push_back({ *tech, t.small_font_size, false });
         }
@@ -2665,10 +2710,10 @@ namespace {
     {
         if (!p.font_runs.empty()) {
             if (auto bits = font_run_bits(p.font_runs, e.name); !bits.empty()) {
-                return wrap_styled_name(e.name, bits, width, p.font_size, p.bold, label_face(p));
+                return wrap_styled_name(e.name, bits, width, p.font_size, p.bold, p.label_face());
             }
         }
-        const Face face = label_face(p);
+        const Face face = p.label_face();
         if (p.line_font_styles.empty()) {
             return lines_of(wrap_text(e.name, width, p.font_size, face), p.font_size, p.bold);
         }
@@ -2737,7 +2782,7 @@ namespace {
         const double h = lines_height(out.lines) + 8; // text_block's insets
         double w = 0;
         for (const auto& line : out.lines) {
-            w = std::max(w, line_width(line, p.drawio));
+            w = std::max(w, line.width(p.drawio));
         }
         w = std::min(200.0, w + 8);
         const double cx = port.x + port.width / 2, cy = port.y + port.height / 2;
@@ -2770,8 +2815,8 @@ namespace {
     }
 
     /// Where the first line that ends at each port turns: its first point off the straight run out
-    /// of the port. One pass over the view's lines, so a render costs O(lines), not O(ports ×
-    /// lines).
+    /// of the port, moved as if the line left from the port's middle. One pass over the view's
+    /// lines, so a render costs O(lines), not O(ports × lines).
     std::unordered_map<std::string_view, Point> port_turns(
         const ResolvedView& view, const Geometry& geometry)
     {
@@ -2784,10 +2829,14 @@ namespace {
             if (!box) {
                 return;
             }
-            const double cx = box->x + box->width / 2, cy = box->y + box->height / 2;
+            // Measured from the line's own end, which is level with its run out of the port
+            // wherever separate_parallel_lines moved it along the port's side.
+            const Point end = *first;
             for (auto it = first; it != last; ++it) {
-                if (std::fabs(it->x - cx) > 1 && std::fabs(it->y - cy) > 1) {
-                    out.emplace(port, *it);
+                if (std::fabs(it->x - end.x) > 1 && std::fabs(it->y - end.y) > 1) {
+                    // As seen from the port's middle, which place_port_label compares it with.
+                    const double cx = box->x + box->width / 2, cy = box->y + box->height / 2;
+                    out.emplace(port, Point { it->x - (end.x - cx), it->y - (end.y - cy) });
                     return;
                 }
             }
@@ -2899,17 +2948,17 @@ namespace {
         Box tab;
         if (container) {
             std::string name = frame_container_name(e);
-            tab = frame_container_tab(b, name, p.font_size, label_face(p), p.shape);
+            tab = frame_container_tab(b, name, p.font_size, p.label_face(), p.shape);
             lines.push_back({ std::move(name), p.font_size, p.bold });
         } else {
             // The name is measured only when the tab fits it.
             const double natural
-                = p.shape.tab_width ? 0 : frame_tab_width(e.name, p.font_size, label_face(p));
+                = p.shape.tab_width ? 0 : frame_tab_width(e.name, p.font_size, p.label_face());
             const double width = frame_tab(b, natural, 0, p.shape).width;
             // A tab of a set width wraps the name to all of it, as draw.io does; one that fits the
             // name keeps room for the cut corner.
             const double wrap = p.shape.tab_width ? width - 4 : width - kFrameTabCut - 10;
-            lines = lines_of(wrap_text(e.name, std::max(20.0, wrap), p.font_size, label_face(p)),
+            lines = lines_of(wrap_text(e.name, std::max(20.0, wrap), p.font_size, p.label_face()),
                 p.font_size, p.bold);
             tab = frame_tab(b, width, std::ceil(lines_height(lines) + 8), p.shape);
         }
@@ -2918,14 +2967,14 @@ namespace {
         const bool inside = tab.width <= b.width;
         const std::string label = text_block(lines,
             Box { tab.x, tab.y, std::max(0.0, tab.width - kFrameTabCut / 2), tab.height }, p, t);
-        return frame_svg(b, tab, paint_attrs(p), inside, p.shape.body_fill)
+        return frame_svg(b, tab, p.attrs(), inside, p.shape.body_fill)
             + (inside ? label : "<g pointer-events=\"none\">" + label + "</g>");
     }
 
     /// A lifeline with its name in the head, which shows the name only (as draw.io draws it).
     std::string lifeline_node(const Element& e, const Box& b, const Paint& p, const Theme& t)
     {
-        return lifeline_svg(b, paint_attrs(p), p.shape)
+        return lifeline_svg(b, p.attrs(), p.shape)
             + node_label(e, lifeline_head(b, p.shape), p, t, "rect", false);
     }
 
@@ -2991,22 +3040,16 @@ namespace {
         return std::nullopt;
     }
 
-    /// No children's boxes to ask for: a header with nothing placed in it.
-    struct NoKids {
-        std::span<const Box> operator()() const { return { }; }
-    };
-
     /// A container drawn as its own shape (styled imports): the label sits at the top, or where its
     /// style's verticalAlign puts it (no description: it would cover the children). A lane the
     /// layout placed (`side_header`) has its name where the layout left room for it, whatever its
     /// style says. A one-line header its children (`kids()`, their boxes as placed, asked for only
     /// then) reach into moves beside them (header_clear_of).
-    template <class Kids = NoKids>
-    std::string styled_container(const Element& e, const Box& b, const Theme& t, const Style& rules,
-        const NodeStyle& palette, std::optional<bool> side_header = std::nullopt,
-        const Kids& kids = { })
+    template <class Kids>
+    std::string NodePainter::styled_container(
+        const Box& b, std::optional<bool> side_header, const Kids& kids) const
     {
-        Paint p = element_paint(e, t, rules, &palette);
+        Paint p = paint();
         std::string shape = base_shape(e.shape, e.kind);
         if (shape == "invisible") {
             return "";
@@ -3038,7 +3081,7 @@ namespace {
             for (const auto& l : split_lines(e.name)) {
                 lines.push_back({ l, p.font_size, p.bold });
             }
-            return shape_svg(shape, b, paint_attrs(p), p.rounded, p.shape)
+            return shape_svg(shape, b, p.attrs(), p.rounded, p.shape)
                 + text_block(lines, header, p, t);
         }
         if (shape == "swimlane" && horizontal && *horizontal == "0") {
@@ -3050,30 +3093,30 @@ namespace {
             if (p.bold) {
                 o.weight = "600";
             }
-            o.family = label_family(p);
+            o.family = p.label_family();
             if (p.shape.size) {
-                return shape_svg(shape, b, paint_attrs(p), p.rounded, p.shape)
+                return shape_svg(shape, b, p.attrs(), p.rounded, p.shape)
                     + "<g transform=\"rotate(-90 " + num(cx) + " " + num(cy) + ")\">"
                     + text(e.name, { cx, cy }, p.text, p.font_size, t, o) + "</g>";
             }
             return "<rect x=\"" + num(b.x) + "\" y=\"" + num(b.y) + "\" width=\"" + num(b.width)
-                + "\" height=\"" + num(b.height) + "\" " + paint_attrs(p) + "/>" + "<path d=\"M"
+                + "\" height=\"" + num(b.height) + "\" " + p.attrs() + "/>" + "<path d=\"M"
                 + num(b.x + head) + "," + num(b.y) + " V" + num(b.y + b.height) + "\" "
-                + replace_fill(paint_attrs(p), "fill=\"none\"") + "/>"
-                + "<g transform=\"rotate(-90 " + num(cx) + " " + num(cy) + ")\">"
+                + replace_fill(p.attrs(), "fill=\"none\"") + "/>" + "<g transform=\"rotate(-90 "
+                + num(cx) + " " + num(cy) + ")\">"
                 + text(e.name, { cx, cy }, p.text, p.font_size, t, o) + "</g>";
         }
         // A container whose style places its label (draw.io imports: in the middle by default) puts
         // it there, as a leaf would; otherwise the label sits in a header at the top.
         if (shape != "swimlane"
             && (style_value(e.style, "verticalAlign") || rules.find("verticalAlign"))) {
-            return shape_svg(shape, b, paint_attrs(p), p.rounded, p.shape)
+            return shape_svg(shape, b, p.attrs(), p.rounded, p.shape)
                 + node_label(e, b, p, t, shape, false);
         }
         Paint q = p;
         q.vertical_align = "middle";
         if (shape == "swimlane") {
-            return shape_svg(shape, b, paint_attrs(p), p.rounded, p.shape)
+            return shape_svg(shape, b, p.attrs(), p.rounded, p.shape)
                 + text_block({ { e.name, p.font_size, p.bold } },
                     Box { b.x, b.y, b.width, std::min(26.0, b.height) }, q, t);
         }
@@ -3084,7 +3127,7 @@ namespace {
             white_space = rules.find("whiteSpace");
         }
         std::vector<Line> lines = white_space && *white_space == "wrap"
-            ? lines_of(wrap_text(e.name, std::max(20.0, b.width - 12), p.font_size, label_face(p)),
+            ? lines_of(wrap_text(e.name, std::max(20.0, b.width - 12), p.font_size, p.label_face()),
                   p.font_size, p.bold)
             : std::vector<Line> { { e.name, p.font_size, p.bold } };
         const double need = std::max(24.0, std::ceil(lines_height(lines) + 8));
@@ -3097,14 +3140,14 @@ namespace {
         // A folder with a tab of its own (a CMMN case plan model) has its name in the tab.
         if (shape == "folder" && (p.shape.tab_width || p.shape.tab_height)) {
             header = folder_tab(b, p.shape);
-            return shape_svg(shape, b, paint_attrs(p), p.rounded, p.shape)
+            return shape_svg(shape, b, p.attrs(), p.rounded, p.shape)
                 + text_block(lines, header, q, t);
         }
         if (lines.size() == 1 && !e.name.empty()) {
             if (const std::span<const Box> placed = kids(); reaches_into(header, placed)) {
                 // The box the name is drawn in, as measured in its weight (text_block's: 4 in from
                 // a side it is aligned to), and the room a gap must hold for it.
-                const double width = text_width(e.name, p.font_size, label_face(p)),
+                const double width = text_width(e.name, p.font_size, p.label_face()),
                              height = p.font_size * 1.25;
                 const double x = q.align == "left" ? header.x + 4
                     : q.align == "right"           ? header.x + header.width - 4 - width
@@ -3118,8 +3161,7 @@ namespace {
                 }
             }
         }
-        return shape_svg(shape, b, paint_attrs(p), p.rounded, p.shape)
-            + text_block(lines, header, q, t);
+        return shape_svg(shape, b, p.attrs(), p.rounded, p.shape) + text_block(lines, header, q, t);
     }
 
     /// The steps of a loop's body the flow enters and leaves by: the boxes of the loop's children
@@ -3223,7 +3265,7 @@ namespace {
         const Element& e, const Box& b, const LoopBody& body, const Paint& p, const Theme& t)
     {
         const auto [begin, end] = loop_limits(b, e.name, p.font_size);
-        const std::string paint = paint_attrs(p);
+        const std::string paint = p.attrs();
         std::string flow;
         // A line down from (x0, y0) to (x1, y1), bending halfway.
         auto line = [&](double x0, double y0, double x1, double y1) {
@@ -3321,15 +3363,13 @@ namespace {
     /// with them in its tab, a node's box in three dimensions with them on its face, a state's
     /// rounded box with a line under them. A folder's tab takes the fill; the rest is unfilled, as
     /// a boundary is, so what it holds shows, unless its `bodyFill` gives it a colour.
-    std::string uml_container_node(const Element& e, std::string_view notation,
-        const std::string& base, const Box& b, const Theme& t, const Style& rules,
-        const NodeStyle& palette, const std::optional<std::string>& keyword)
+    std::string NodePainter::uml_container_node(std::string_view notation, const std::string& base,
+        const Box& b, const std::optional<std::string>& keyword) const
     {
-        Paint p = element_paint(e, t, rules, &palette);
+        Paint p = paint();
         const std::string_view body_fill
             = p.shape.body_fill.empty() ? std::string_view("none") : p.shape.body_fill;
-        const std::string body
-            = replace_fill(paint_attrs(p), "fill=\"" + std::string(body_fill) + "\"");
+        const std::string body = replace_fill(p.attrs(), "fill=\"" + std::string(body_fill) + "\"");
         std::vector<Line> lines;
         if (keyword) {
             lines.emplace_back(*keyword, t.small_font_size, false);
@@ -3349,13 +3389,13 @@ namespace {
             // The tab fits the title; the body starts under it.
             double widest = 0;
             for (const auto& l : lines) {
-                widest = std::max(widest, line_width(l, head.drawio));
+                widest = std::max(widest, l.width(head.drawio));
             }
             const double th = std::min(b.height, uml_folder_tab(lines));
             const double tw = std::min(b.width, std::max(60.0, widest + 16));
             const Box tab { b.x, b.y, tw, th };
             return "<rect x=\"" + num(tab.x) + "\" y=\"" + num(tab.y) + "\" width=\""
-                + num(tab.width) + "\" height=\"" + num(tab.height) + "\" " + paint_attrs(p) + "/>"
+                + num(tab.width) + "\" height=\"" + num(tab.height) + "\" " + p.attrs() + "/>"
                 + "<rect x=\"" + num(b.x) + "\" y=\"" + num(b.y + th) + "\" width=\"" + num(b.width)
                 + "\" height=\"" + num(std::max(0.0, b.height - th)) + "\" " + body + "/>"
                 + text_block(lines, label_area(tab, head, "rect"), head, t)
@@ -3380,7 +3420,7 @@ namespace {
             + uml_marks(notation, face, p.stroke, p.fill, t);
         if (state) {
             out += "<path d=\"M" + num(b.x) + "," + num(b.y + h) + " H" + num(b.x + b.width) + "\" "
-                + replace_fill(paint_attrs(p), "fill=\"none\"") + "/>";
+                + replace_fill(p.attrs(), "fill=\"none\"") + "/>";
         }
         return out;
     }
@@ -3418,17 +3458,25 @@ namespace {
         std::string kind;
         std::string color;
         bool filled = true;
+
+        /// The marker's id: its kind, filled or open, its colour, and whether it is a start marker.
+        [[nodiscard]] std::string id(bool start) const;
+        /// The shape of an end in its box: the line comes in from the left along y=5 and ends at
+        /// x=9 (x=19 in a wide box).
+        [[nodiscard]] std::string shape(const Theme& t) const;
+        /// The `<marker>` element that draws this end.
+        [[nodiscard]] std::string def(bool start, const Theme& t) const;
     };
 
-    std::string marker_id(const MarkerSpec& m, bool start)
+    std::string MarkerSpec::id(bool start) const
     {
-        std::string color;
-        for (char c : m.color) {
+        std::string safe;
+        for (char c : color) {
             if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
-                color.push_back(c);
+                safe.push_back(c);
             }
         }
-        return "dd-m-" + m.kind + "-" + (m.filled ? "f" : "o") + "-" + color + (start ? "-s" : "");
+        return "dd-m-" + kind + "-" + (filled ? "f" : "o") + "-" + safe + (start ? "-s" : "");
     }
 
     /// The ends that take two symbols (a minimum and a maximum) get a box twice as long.
@@ -3437,37 +3485,35 @@ namespace {
         return kind == "ERoneToMany" || kind == "ERzeroToOne" || kind == "ERzeroToMany";
     }
 
-    /// The shape of an end in its box: the line comes in from the left along y=5 and ends at x=9
-    /// (x=19 in a wide box).
-    std::string marker_shape(const MarkerSpec& m, const Theme& t)
+    std::string MarkerSpec::shape(const Theme& t) const
     {
-        std::string fill = m.filled ? m.color : t.surface;
+        std::string fill = filled ? color : t.surface;
         auto lines = [&](const std::string& d) {
-            return "<path d=\"" + d + "\" fill=\"none\" stroke=\"" + m.color
+            return "<path d=\"" + d + "\" fill=\"none\" stroke=\"" + color
                 + "\" stroke-width=\"1.4\"/>";
         };
         auto shape = [&](const std::string& d, const std::string& paint) {
-            return "<path d=\"" + d + "\" fill=\"" + paint + "\" stroke=\"" + m.color + "\"/>";
+            return "<path d=\"" + d + "\" fill=\"" + paint + "\" stroke=\"" + color + "\"/>";
         };
         auto ring = [&](double cx, double r) {
             return "<circle cx=\"" + num(cx) + "\" cy=\"5\" r=\"" + num(r) + "\" fill=\""
-                + t.surface + "\" stroke=\"" + m.color + "\" stroke-width=\"1.4\"/>";
+                + t.surface + "\" stroke=\"" + color + "\" stroke-width=\"1.4\"/>";
         };
-        const std::string& k = m.kind;
+        const std::string& k = kind;
         if (k == "open") {
-            return "<path d=\"M1,1 L9,5 L1,9\" fill=\"none\" stroke=\"" + m.color
+            return "<path d=\"M1,1 L9,5 L1,9\" fill=\"none\" stroke=\"" + color
                 + "\" stroke-width=\"1.4\"/>";
         }
         if (k == "dash") {
-            return "<path d=\"M2,9 L6,1\" fill=\"none\" stroke=\"" + m.color
+            return "<path d=\"M2,9 L6,1\" fill=\"none\" stroke=\"" + color
                 + "\" stroke-width=\"1.4\"/>";
         }
         if (k == "diamond") {
-            return "<path d=\"M0,5 L5,1 L10,5 L5,9 z\" fill=\"" + fill + "\" stroke=\"" + m.color
+            return "<path d=\"M0,5 L5,1 L10,5 L5,9 z\" fill=\"" + fill + "\" stroke=\"" + color
                 + "\"/>";
         }
         if (k == "oval") {
-            return "<circle cx=\"5\" cy=\"5\" r=\"4\" fill=\"" + fill + "\" stroke=\"" + m.color
+            return "<circle cx=\"5\" cy=\"5\" r=\"4\" fill=\"" + fill + "\" stroke=\"" + color
                 + "\"/>";
         }
         if (k == "async") {
@@ -3513,17 +3559,16 @@ namespace {
             return ring(6, 3.5) + lines("M19,0 L12,5 L19,10");
         }
         return "<path d=\"M0,0 L10,5 L0,10 z\" fill=\""
-            + (m.kind == "block" && !m.filled ? t.surface : m.color) + "\" stroke=\"" + m.color
-            + "\"/>";
+            + (kind == "block" && !filled ? t.surface : color) + "\" stroke=\"" + color + "\"/>";
     }
 
-    std::string marker_def(const MarkerSpec& m, bool start, const Theme& t)
+    std::string MarkerSpec::def(bool start, const Theme& t) const
     {
-        bool wide = wide_marker(m.kind);
-        return "<marker id=\"" + marker_id(m, start) + "\" viewBox=\"0 0 " + (wide ? "20" : "10")
+        bool wide = wide_marker(kind);
+        return "<marker id=\"" + id(start) + "\" viewBox=\"0 0 " + (wide ? "20" : "10")
             + " 10\" refX=\"" + (wide ? "19" : "9") + "\" refY=\"5\" markerWidth=\""
             + (wide ? "14" : "7") + "\" markerHeight=\"7\" orient=\""
-            + (start ? "auto-start-reverse" : "auto") + "\">" + marker_shape(m, t) + "</marker>";
+            + (start ? "auto-start-reverse" : "auto") + "\">" + shape(t) + "</marker>";
     }
 
     /// Markers in first-use order, as a JavaScript Map keeps them.
@@ -3651,7 +3696,7 @@ namespace {
         const double r = std::min(b.width, b.height) / 2;
         const Point c = b.center();
         std::string out = "<circle cx=\"" + num(c.x) + "\" cy=\"" + num(c.y) + "\" r=\"" + num(r)
-            + "\" " + paint_attrs(p) + "/>";
+            + "\" " + p.attrs() + "/>";
         if (look.is_union) {
             // A cup, drawn rather than written: not every font a PNG or a PDF is drawn with has the
             // sign.
@@ -4020,8 +4065,8 @@ namespace {
                 return "";
             }
             MarkerSpec spec { k, stroke_color, !(fill && *fill == "0") };
-            std::string id = marker_id(spec, start);
-            markers.add(id, [&] { return marker_def(spec, start, t); });
+            std::string id = spec.id(start);
+            markers.add(id, [&] { return spec.def(start, t); });
             return std::string(" marker-") + (start ? "start" : "end") + "=\"url(#" + id + ")\"";
         };
         std::string start_marker = marker(st.get("startArrow"), st.get("startFill"), true);
@@ -4290,8 +4335,8 @@ namespace {
             // A create message is dashed with an open head, as a reply is.
             const bool open = m.style != MessageStyle::Sync || m.create;
             MarkerSpec spec { open ? "open" : "classic", ink, true };
-            std::string id = marker_id(spec, false);
-            markers.add(id, [&] { return marker_def(spec, false, t); });
+            std::string id = spec.id(false);
+            markers.add(id, [&] { return spec.def(false, t); });
             std::string dash
                 = m.style == MessageStyle::Reply || m.create ? " stroke-dasharray=\"6 4\"" : "";
             out.push_back("<path class=\"dd-message\" d=\"" + path_d(m.points)
@@ -4382,8 +4427,8 @@ namespace {
         }
         if (!seq.orderings.empty()) {
             MarkerSpec spec { "classic", ink, true };
-            std::string id = marker_id(spec, false);
-            markers.add(id, [&] { return marker_def(spec, false, t); });
+            std::string id = spec.id(false);
+            markers.add(id, [&] { return spec.def(false, t); });
             for (const auto& o : seq.orderings) {
                 if (o.size() < 2) {
                     continue;
@@ -4533,7 +4578,7 @@ namespace {
         if (d.kind == DecorationKind::Box) {
             out = "<rect x=\"" + num(b.x) + "\" y=\"" + num(b.y) + "\" width=\"" + num(b.width)
                 + "\" height=\"" + num(b.height) + "\"" + (p.rounded ? " rx=\"8\"" : "") + " "
-                + paint_attrs(p) + "/>";
+                + p.attrs() + "/>";
             if (d.text && !d.text->empty()) {
                 TextOpts o;
                 o.anchor = "start";
@@ -4546,11 +4591,11 @@ namespace {
             return out;
         }
         if (d.kind == DecorationKind::Note) {
-            out = shape_svg("note", b, paint_attrs(p));
+            out = shape_svg("note", b, p.attrs());
         } else if (p.fill != "none" || p.stroke != "none") {
             out = "<rect x=\"" + num(b.x) + "\" y=\"" + num(b.y) + "\" width=\"" + num(b.width)
                 + "\" height=\"" + num(b.height) + "\"" + (p.rounded ? " rx=\"6\"" : "") + " "
-                + paint_attrs(p) + "/>";
+                + p.attrs() + "/>";
         }
         bool note = d.kind == DecorationKind::Note;
         std::optional<double> wrap = note ? std::optional<double>(b.width - 16)
@@ -4661,7 +4706,7 @@ Face name_face(const Element& e)
     if (!e.style) {
         return Face::InterSemiBold;
     }
-    return face_of(draws_bold(Look { e.style, no_rules() }, true), true);
+    return face_of(Look { e.style, no_rules() }.draws_bold(true), true);
 }
 
 Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver kinds)
@@ -4710,7 +4755,7 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
                     widest = std::max(widest, text_width(*c.stereotype, theme.font_size));
                 }
                 for (const auto& section : c.sections) {
-                    if (titled(section)) {
+                    if (section.titled()) {
                         widest
                             = std::max(widest, text_width(**section.title, theme.small_font_size));
                     }
@@ -4721,9 +4766,9 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
                 double width = std::max(100.0, std::ceil(widest + 24));
                 // The template's parameters' box sits over the corner, not over the name.
                 if (!c.corner.empty()) {
-                    width = std::max(width, corner_size(c, theme).width + 40);
+                    width = std::max(width, c.corner_size(theme).width + 40);
                 }
-                return { width, class_height(c) };
+                return { width, c.height() };
             }
         }
         // The kind's own size and hidden name, unless the element draws as a shape of its own (as
@@ -4910,7 +4955,7 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
         }
         double widest = 0;
         for (const auto& l : lines) {
-            widest = std::max(widest, line_width(l, element.style.has_value()));
+            widest = std::max(widest, l.width(element.style.has_value()));
         }
         const double text_h = lines_height(lines) + 8; // text_block's insets
         // The text's width, with a margin. Capped, so a word too long to wrap still runs past the
@@ -5554,8 +5599,8 @@ namespace {
         for (const auto& e : view_.elements) {
             if (auto table = geometry_.row_tables.find(e.id); table != geometry_.row_tables.end()) {
                 double& column = columns_[table->second];
-                column = std::max(column,
-                    mark_column(row_marks(e, kind_art(e)), kind_art(e), t_.small_font_size));
+                column = std::max(
+                    column, row_marks(e, kind_art(e)).mark_column(kind_art(e), t_.small_font_size));
             }
         }
         if (!tables_.empty()) {
@@ -5597,8 +5642,10 @@ namespace {
         auto table = geometry_.row_tables.find(e.id);
         const double column = table != geometry_.row_tables.end()
             ? columns_[table->second]
-            : mark_column(row_marks(e, kind), kind, t_.small_font_size);
-        std::string out = table_row(e, kind, column, b, t_, rules, palette);
+            : row_marks(e, kind).mark_column(kind, t_.small_font_size);
+        std::string out
+            = NodePainter { .e = e, .t = t_, .rules = rules, .palette = palette }.table_row(
+                kind, column, b);
         if (key_lines_.count(e.id)) {
             if (const Box* box = geometry_.nodes.find(table->second)) {
                 const Paint p = element_paint(e, t_, rules, &palette);
@@ -5718,7 +5765,7 @@ namespace {
             if (const Box* frame = geometry_.nodes.find(e.id)) {
                 const Paint p = element_paint(e, t_, rules_for(e));
                 boxes.push_back(frame_container_tab(
-                    *frame, frame_container_name(e), p.font_size, label_face(p), p.shape));
+                    *frame, frame_container_name(e), p.font_size, p.label_face(), p.shape));
             }
         }
         for (const auto& r : geometry_.edges) {
@@ -5936,10 +5983,10 @@ namespace {
         const KindArt* library, const Box& box, const std::string& attrs, const Style& rules,
         const NodeStyle& palette)
     {
+        const NodePainter painter { .e = element, .t = t_, .rules = rules, .palette = palette };
         const std::string base = base_shape(element.shape, element.kind);
         if (base == "table" && tables_.count(element.id)) {
-            add_back(
-                "<g " + attrs + ">" + table_box(element, box, t_, rules, palette) + "</g>", box);
+            add_back("<g " + attrs + ">" + painter.table_box(box) + "</g>", box);
             return;
         }
         if (geometry_.row_tables.count(element.id)) {
@@ -5947,11 +5994,11 @@ namespace {
             return;
         }
         if (base == "frame") {
-            const Paint p = element_paint(element, t_, rules, &palette);
+            const Paint p = painter.paint();
             push_frame(element, box, p,
                 "<g " + attrs + ">" + frame_node(element, box, p, t_, true) + "</g>");
         } else if (base == "looplimit") {
-            const Paint p = element_paint(element, t_, rules, &palette);
+            const Paint p = painter.paint();
             add_back("<g " + attrs + ">"
                     + loop_container(element, box, loop_flows().body(element.id, geometry_), p, t_)
                     + "</g>",
@@ -5962,16 +6009,16 @@ namespace {
                 side_header = lane->second;
             }
             add_back("<g " + attrs + ">"
-                    + styled_container(element, box, t_, rules, palette, side_header,
-                        [&] { return kids_of(element.id); })
+                    + painter.styled_container(
+                        box, side_header, [&] { return kids_of(element.id); })
                     + (library ? bpmn_extras(declared, library->notation, box, view_, t_)
                                : std::string())
                     + "</g>",
                 box);
         } else if (const std::string& n = notation(element); uml_container(n)) {
             add_back("<g " + attrs + ">"
-                    + uml_container_node(element, n, base, box, t_, rules, palette,
-                        uml_keyword_line(element, n, kind_stereotype(element)))
+                    + painter.uml_container_node(
+                        n, base, box, uml_keyword_line(element, n, kind_stereotype(element)))
                     + "</g>",
                 box);
         } else if ((base == "octagon" || base == "folder")
@@ -5981,8 +6028,8 @@ namespace {
             // whether a library's kind or a document's. A shape a style block or the element itself
             // gives draws the boundary, as any other shape does on a container.
             add_back("<g " + attrs + ">"
-                    + styled_container(element, box, t_, rules, palette, std::nullopt,
-                        [&] { return kids_of(element.id); })
+                    + painter.styled_container(
+                        box, std::nullopt, [&] { return kids_of(element.id); })
                     + "</g>",
                 box);
         } else {
@@ -6014,11 +6061,12 @@ namespace {
             front_.push_back("<g " + attrs + ">" + row_svg(element, box, rules, palette) + "</g>");
             return;
         }
+        const NodePainter painter { .e = element, .t = t_, .rules = rules, .palette = palette };
         if (const KindArt* kind = kind_art(element); draws_compartments(element, kind)) {
             add_node(index,
                 "<g " + attrs + ">"
-                    + class_box(element, kind, box, t_, rules, palette, notation_of(element, kind),
-                        kind_stereotype(element))
+                    + painter.class_box(
+                        kind, box, notation_of(element, kind), kind_stereotype(element))
                     + "</g>",
                 box);
             return;
@@ -6041,14 +6089,14 @@ namespace {
         }
         if (art && art->body && !art->body->empty()) {
             add_node(index,
-                "<g " + attrs + ">" + library_node(element, box, *art, t_, rules, palette)
+                "<g " + attrs + ">" + painter.library_node(box, *art)
                     + (library ? bpmn_extras(declared, library->notation, box, view_, t_)
                                : std::string())
                     + "</g>",
                 box);
             return;
         }
-        Paint p = element_paint(element, t_, rules, &palette);
+        Paint p = painter.paint();
         std::string shape = base_shape(art && art->base ? art->base : element.shape, element.kind);
         // Whether a person is a stick figure changes its size, so it is decided as layout measured
         // it: by the element's own style and its kind's look, not by style blocks, which measure
@@ -6065,7 +6113,7 @@ namespace {
         }
         if (auto label = port_labels_.find(element.id); label != port_labels_.end()) {
             front_.push_back("<g " + attrs + ">"
-                + shape_svg(shape, box, paint_attrs(p), p.rounded, p.shape)
+                + shape_svg(shape, box, p.attrs(), p.rounded, p.shape)
                 + port_label(label->second, p, t_) + "</g>");
             return;
         }
@@ -6113,7 +6161,7 @@ namespace {
             lane.shape = shape;
             std::optional<bool> side_header;
             if (p.shape.sideways && !p.shape.size
-                && box.height < text_width(element.name, p.font_size, label_face(p)) + 8) {
+                && box.height < text_width(element.name, p.font_size, p.label_face()) + 8) {
                 side_header = false;
             }
             const bool sideways = p.shape.sideways && !side_header;
@@ -6130,7 +6178,9 @@ namespace {
             Paint q = p;
             q.vertical_align = "top";
             add_node(index,
-                "<g " + attrs + ">" + styled_container(lane, box, t_, rules, palette, side_header)
+                "<g " + attrs + ">"
+                    + NodePainter { .e = lane, .t = t_, .rules = rules, .palette = palette }
+                        .styled_container(box, side_header)
                     + (lines.empty() || body.width <= 0 || body.height <= 0
                             ? std::string()
                             : text_block(lines, body, q, t_))
@@ -6146,7 +6196,7 @@ namespace {
             return;
         }
         const std::string& n = notation(element);
-        const std::string paint = paint_attrs(p);
+        const std::string paint = p.attrs();
         std::string outline = declared.shape ? std::string() : uml_outline(n, box, paint, p.stroke);
         if (outline.empty()) {
             outline = shape_svg(shape, box, paint, p.rounded, p.shape);
@@ -6526,8 +6576,8 @@ namespace {
             // The ends as the line's kind presets them under what the line says (`uml:composes`).
             std::optional<std::pair<RelationshipEnd, RelationshipEnd>> merged;
             if (const auto* preset = end_preset(r)) {
-                merged.emplace(end_over_preset(preset->first, r.source_end),
-                    end_over_preset(preset->second, r.target_end));
+                merged.emplace(r.source_end.over_preset(preset->first),
+                    r.target_end.over_preset(preset->second));
             }
             const RelationshipEnd& source_end = merged ? merged->first : r.source_end;
             const RelationshipEnd& target_end = merged ? merged->second : r.target_end;
@@ -6583,8 +6633,8 @@ namespace {
             const std::string& kind_notation = line_notation(r);
             std::optional<std::pair<RelationshipEnd, RelationshipEnd>> merged;
             if (const auto* preset = end_preset(r)) {
-                merged.emplace(end_over_preset(preset->first, r.source_end),
-                    end_over_preset(preset->second, r.target_end));
+                merged.emplace(r.source_end.over_preset(preset->first),
+                    r.target_end.over_preset(preset->second));
             }
             const RelationshipEnd& source_end = merged ? merged->first : r.source_end;
             const RelationshipEnd& target_end = merged ? merged->second : r.target_end;

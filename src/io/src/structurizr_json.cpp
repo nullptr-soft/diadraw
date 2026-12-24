@@ -1,7 +1,6 @@
 // Port of packages/import/src/structurizr/json.ts.
 
 #include <algorithm>
-#include <cmath>
 #include <functional>
 
 #include "diadraw/base/json.hpp"
@@ -28,87 +27,10 @@ namespace {
             : std::nullopt;
     }
 
-    /// JavaScript `String(v)`; `undefined` for a missing value.
-    std::string js_string(const Json* v)
-    {
-        if (!v) {
-            return "undefined";
-        }
-        if (v->is_null()) {
-            return "null";
-        }
-        if (v->is_bool()) {
-            return v->as_bool() ? "true" : "false";
-        }
-        if (v->is_number()) {
-            return js_number_string(v->as_number());
-        }
-        if (v->is_string()) {
-            return v->as_string();
-        }
-        if (v->is_array()) {
-            std::string out;
-            bool first = true;
-            for (const auto& x : v->as_array()) {
-                if (!first) {
-                    out += ",";
-                }
-                first = false;
-                if (!x.is_null()) {
-                    out += js_string(&x);
-                }
-            }
-            return out;
-        }
-        return "[object Object]";
-    }
-
     /// `String(v ?? fallback)`.
     std::string js_string_or(const Json* v, const std::string& fallback)
     {
         return !v || v->is_null() ? fallback : js_string(v);
-    }
-
-    /// JavaScript `Number(v)`.
-    double js_number(const Json* v)
-    {
-        if (!v) {
-            return std::nan("");
-        }
-        if (v->is_null()) {
-            return 0;
-        }
-        if (v->is_bool()) {
-            return v->as_bool() ? 1 : 0;
-        }
-        if (v->is_number()) {
-            return v->as_number();
-        }
-        if (v->is_string()) {
-            return js_to_number(v->as_string());
-        }
-        if (v->is_array()) {
-            return js_to_number(js_string(v));
-        }
-        return std::nan("");
-    }
-
-    /// JavaScript truthiness of a value.
-    bool js_truthy(const Json* v)
-    {
-        if (!v || v->is_null()) {
-            return false;
-        }
-        if (v->is_bool()) {
-            return v->as_bool();
-        }
-        if (v->is_number()) {
-            return v->as_number() != 0 && !std::isnan(v->as_number());
-        }
-        if (v->is_string()) {
-            return !v->as_string().empty();
-        }
-        return true;
     }
 
     /// An array index key (`"0"`, `"17"`): such keys come first in a JavaScript object, ascending.
