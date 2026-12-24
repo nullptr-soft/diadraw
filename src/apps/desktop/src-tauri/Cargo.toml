@@ -1,6 +1,6 @@
 [package]
 name = "diadraw-desktop"
-version = "0.0.25"
+version = "0.0.26"
 description = "DiaDraw desktop app"
 license = "MIT"
 edition = "2021"

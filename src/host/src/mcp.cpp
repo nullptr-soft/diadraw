@@ -315,7 +315,7 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
     }
 
     /// A document a tool works on: its text and the file it is (or would be) in.
-    struct Document {
+    struct ToolDocument {
         std::string source;
         std::string file;
         bool on_disk = false;
@@ -347,7 +347,7 @@ namespace {
 
         /// The document of `source` or `path`; an error message when there is neither or it cannot
         /// be read.
-        Result<Document> load(const Json& args, const char* untitled) const
+        Result<ToolDocument> load(const Json& args, const char* untitled) const
         {
             const std::string* source = string_arg(args, "source");
             const std::string* path = string_arg(args, "path");
@@ -360,10 +360,10 @@ namespace {
                 if (!text) {
                     return fail("cannot read ", file);
                 }
-                return Document { std::move(*text), std::move(file), true };
+                return ToolDocument { std::move(*text), std::move(file), true };
             }
             if (source) {
-                return Document { *source, resolve(untitled), false };
+                return ToolDocument { *source, resolve(untitled), false };
             }
             return fail("give the document as `source` (its text) or `path` (a file)");
         }

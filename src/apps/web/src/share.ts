@@ -1,4 +1,4 @@
-import { WEBSITE_URL } from './help-pages';
+import { WEBSITE_URL } from './help-pages.ts';
 
 /** Shareable links keep the whole document in the URL hash, deflated and base64url-encoded. */
 const PREFIX = 'v1:';
