@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 #include <map>
 #include <set>
+#include <string>
 #include <tuple>
 
 #include "diadraw/dsl/parse.hpp"
@@ -508,18 +509,190 @@ TEST(ParallelLines, SpreadsLinesOutOfOnePortAcrossItsSide)
 
 TEST(ParallelLines, LeavesABundleWithTwoEndsAtAPortTooSmallForItAsRouted)
 {
-    // 4 px apart, the two ends would lie on the corners of a port 4 px high, not on its side.
+    // Even squeezed to 2 px apart, the two ends would lie on the corners of a port 2 px high, not
+    // on its side.
     LayoutGraph graph;
     Geometry g = routed(graph,
-        { { "a->d", { { 2, 100 }, { 400, 100 } } },
-            { "a->b", { { 2, 100 }, { 200, 100 }, { 200, 200 } } } });
-    g.nodes.set("out", box(-2, 98, 4, 4));
+        { { "a->d", { { 1, 100 }, { 400, 100 } } },
+            { "a->b", { { 1, 100 }, { 200, 100 }, { 200, 200 } } } });
+    g.nodes.set("out", box(-1, 99, 2, 2));
     graph.edges[0].source_port = "out";
     graph.edges[1].source_port = "out";
     separate_parallel_lines(g, graph, { }, 4);
-    EXPECT_EQ(points_of(g, "a->d"), (std::vector<Point> { { 2, 100 }, { 400, 100 } }));
+    EXPECT_EQ(points_of(g, "a->d"), (std::vector<Point> { { 1, 100 }, { 400, 100 } }));
     EXPECT_EQ(
-        points_of(g, "a->b"), (std::vector<Point> { { 2, 100 }, { 200, 100 }, { 200, 200 } }));
+        points_of(g, "a->b"), (std::vector<Point> { { 1, 100 }, { 200, 100 }, { 200, 200 } }));
+}
+
+TEST(ParallelLines, SqueezesLinesOutOfAPortTooSmallForThemAGapApart)
+{
+    // Five lines 4 px apart take 16 px, more than port "out" is high: 3 px apart they fit.
+    LayoutGraph graph;
+    std::vector<std::pair<std::string, std::vector<Point>>> lines;
+    for (int i = 0; i < 5; ++i) {
+        const double far = 100 + 40.0 * i;
+        lines.push_back({ "a->" + std::to_string(i), { { 7, 100 }, { far, 100 }, { far, 300 } } });
+    }
+    Geometry g = routed(graph, lines);
+    g.nodes.set("out", box(-7, 93, 14, 14));
+    for (auto& e : graph.edges) {
+        e.source_port = "out";
+    }
+    separate_parallel_lines(g, graph, { }, 4);
+    std::set<double> ys;
+    for (int i = 0; i < 5; ++i) {
+        ys.insert(points_of(g, "a->" + std::to_string(i)).front().y);
+    }
+    EXPECT_EQ(ys, (std::set<double> { 94, 97, 100, 103, 106 }));
+}
+
+namespace {
+
+    /// Proper crossings between the segments of different lines.
+    int crossings(const Geometry& g)
+    {
+        auto cross = [](Point o, Point a, Point b) {
+            return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+        };
+        auto proper = [&](Point a, Point b, Point c, Point d) {
+            const double d1 = cross(c, d, a), d2 = cross(c, d, b), d3 = cross(a, b, c),
+                         d4 = cross(a, b, d);
+            return ((d1 > 1e-6 && d2 < -1e-6) || (d1 < -1e-6 && d2 > 1e-6))
+                && ((d3 > 1e-6 && d4 < -1e-6) || (d3 < -1e-6 && d4 > 1e-6));
+        };
+        const auto ids = g.edges.keys();
+        int n = 0;
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            for (std::size_t j = i + 1; j < ids.size(); ++j) {
+                const auto& p = g.edges.find(ids[i])->points;
+                const auto& q = g.edges.find(ids[j])->points;
+                for (std::size_t s = 1; s < p.size(); ++s) {
+                    for (std::size_t t = 1; t < q.size(); ++t) {
+                        if (proper(p[s - 1], p[s], q[t - 1], q[t])) {
+                            ++n;
+                        }
+                    }
+                }
+            }
+        }
+        return n;
+    }
+
+    /// Box c with port p on its top side, and boxes 24 px square above it at `xs`, each joined to
+    /// p at right angles, or by a `perpendicular` line for those in `perpendicular` (from 1).
+    std::string port_fan(const std::vector<int>& xs, const std::vector<int>& perpendicular)
+    {
+        std::string text;
+        for (std::size_t i = 1; i <= xs.size(); ++i) {
+            const bool square
+                = std::ranges::find(perpendicular, static_cast<int>(i)) != perpendicular.end();
+            text += "style l" + std::to_string(i) + " {\n  edgeStyle "
+                + (square ? "perpendicular" : "orthogonalEdgeStyle") + "\n}\n";
+        }
+        text += "model {\n  c = process \"C\" {\n    p = port \"P\"\n  }\n";
+        for (std::size_t i = 1; i <= xs.size(); ++i) {
+            const auto n = std::to_string(i);
+            text += "  i" + n + " = process \"" + n + "\"\n  l" + n + " = c.p -> i" + n + "\n";
+        }
+        text += "}\nview v {\n  include *\n  layout fixed\n  pin c at 20, 40 size 136, 52\n"
+                "  pin c.p at 81, 33\n";
+        for (std::size_t i = 1; i <= xs.size(); ++i) {
+            text += "  pin i" + std::to_string(i) + " at " + std::to_string(xs[i - 1])
+                + ", -40 size 24, 24\n";
+        }
+        return text + "}\n";
+    }
+
+} // namespace
+
+TEST(ParallelLines, TurnsLinesOutOfOnePortInTheOrderTheyReachOut)
+{
+    // Lines 1 and 4 slant out of their stubs to the outer boxes, 2 and 3 turn at right angles to
+    // the inner ones: these turn past the stubs' tips, so none crosses another.
+    Geometry g = lay_out(port_fan({ 20, 50, 100, 132 }, { 1, 4 }), "v");
+    EXPECT_EQ(crossings(g), 0);
+    EXPECT_FALSE(any_shared_track(g));
+    // Line 5, at right angles, reaches further than the slanted line 1: it turns before line 1's
+    // stub ends.
+    Geometry five = lay_out(port_fan({ 20, 50, 100, 132, -20 }, { 1, 4 }), "v");
+    EXPECT_EQ(crossings(five), 0);
+    EXPECT_FALSE(any_shared_track(five));
+}
+
+TEST(ParallelLines, WidensAPortForMoreLinesThanItHoldsSqueezed)
+{
+    // A 14 px port holds seven lines 2 px apart; with eight it grows to 16 px along its side.
+    Geometry seven = lay_out(port_fan({ -80, -40, 0, 40, 80, 120, 160 }, { }), "v");
+    EXPECT_EQ(seven.nodes.find("c.p")->width, 14);
+    EXPECT_FALSE(any_shared_track(seven));
+    Geometry eight = lay_out(port_fan({ -80, -40, 0, 40, 80, 120, 160, 200 }, { }), "v");
+    const Box* p = eight.nodes.find("c.p");
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(p->width, 16);
+    EXPECT_EQ(p->height, 14);
+    EXPECT_FALSE(any_shared_track(eight));
+    for (const auto& id : eight.edges.keys()) {
+        const Point end = eight.edges.find(id)->points.front();
+        EXPECT_GT(end.x, p->x) << id;
+        EXPECT_LT(end.x, p->x + p->width) << id;
+    }
+}
+
+TEST(ParallelLines, KeepsAPortsWrittenSizeAndItsSizeInATree)
+{
+    // A port whose size is written, by `size` or by its pin, keeps it, its lines squeezed as close
+    // as they fit or left as routed; so does one in a tree, which spreads no lines.
+    const std::vector<int> xs { -80, -40, 0, 40, 80, 120, 160, 200 };
+    std::string text = port_fan(xs, { });
+    text.insert(text.rfind('}'), "  size c.p 10, 10\n");
+    Geometry sized = lay_out(text, "v");
+    const Box* p = sized.nodes.find("c.p");
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(p->width, 10);
+    EXPECT_EQ(p->height, 10);
+    std::string by_pin = port_fan(xs, { });
+    by_pin.replace(by_pin.find("pin c.p at 81, 33"), 17, "pin c.p at 81, 34 size 12, 12");
+    Geometry pinned = lay_out(by_pin, "v");
+    const Box* q = pinned.nodes.find("c.p");
+    ASSERT_NE(q, nullptr);
+    EXPECT_EQ(*q, (Box { 81, 34, 12, 12 }));
+    std::string tree = port_fan(xs, { });
+    tree.replace(tree.find("layout fixed"), 12, "layout tree");
+    Geometry in_tree = lay_out(tree, "v");
+    const Box* t = in_tree.nodes.find("c.p");
+    ASSERT_NE(t, nullptr);
+    EXPECT_EQ(t->width, 14);
+}
+
+TEST(ParallelLines, KeepsAWidenedPortWhereItsPinPutsIt)
+{
+    // The pin is the top left of the port as drawn. Pinned off its owner's side, a widened port
+    // goes back onto it; pinned where it was then drawn, as a drag writes it, it stays there.
+    const std::vector<int> xs { -80, -40, 0, 40, 80, 120, 160, 200 };
+    std::string off = port_fan(xs, { });
+    off.replace(off.find("pin c.p at 81, 33"), 17, "pin c.p at 81, 10");
+    const Box drawn = *lay_out(off, "v").nodes.find("c.p");
+    EXPECT_EQ(drawn, (Box { 81, 33, 16, 14 }));
+    std::string again = port_fan(xs, { });
+    again.replace(again.find("pin c.p at 81, 33"), 17,
+        "pin c.p at " + std::to_string(static_cast<int>(drawn.x)) + ", "
+            + std::to_string(static_cast<int>(drawn.y)));
+    EXPECT_EQ(*lay_out(again, "v").nodes.find("c.p"), drawn);
+}
+
+TEST(Ports, DetoursAPerpendicularLineToTheSideItReachesBest)
+{
+    // The line to i3, below and to the right of c, would leave the port up and round c's right
+    // side to i3's left side, which faces c: it goes round to i3's top instead, with two bends.
+    const std::string text = port_fan({ 20, 50, 180 }, { 3 });
+    Geometry g = lay_out(
+        text.substr(0, text.rfind("pin i3")) + "pin i3 at 180, 100 size 24, 24\n}\n", "v");
+    const auto pts = points_of(g, "l3");
+    ASSERT_GE(pts.size(), 2u);
+    EXPECT_EQ(pts.back(), (Point { 192, 100 }));
+    // Its stubs, and two bends between them.
+    EXPECT_EQ(pts.size(), 6u);
+    EXPECT_TRUE(g.edges.find("l3")->stubs);
 }
 
 TEST(ParallelLines, LaysOutNoTwoLinesOnOneTrack)
@@ -1615,40 +1788,6 @@ TEST(LayeredEngine, AnAlignAddedToAnUnchangedLayoutLayersItsNodesTogether)
     EXPECT_DOUBLE_EQ(g.nodes.find("c")->center().y, g.nodes.find("d")->center().y);
 }
 
-namespace {
-
-    /// Proper crossings between the segments of different lines.
-    int crossings(const Geometry& g)
-    {
-        auto cross = [](Point o, Point a, Point b) {
-            return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-        };
-        auto proper = [&](Point a, Point b, Point c, Point d) {
-            const double d1 = cross(c, d, a), d2 = cross(c, d, b), d3 = cross(a, b, c),
-                         d4 = cross(a, b, d);
-            return ((d1 > 1e-6 && d2 < -1e-6) || (d1 < -1e-6 && d2 > 1e-6))
-                && ((d3 > 1e-6 && d4 < -1e-6) || (d3 < -1e-6 && d4 > 1e-6));
-        };
-        const auto ids = g.edges.keys();
-        int n = 0;
-        for (std::size_t i = 0; i < ids.size(); ++i) {
-            for (std::size_t j = i + 1; j < ids.size(); ++j) {
-                const auto& p = g.edges.find(ids[i])->points;
-                const auto& q = g.edges.find(ids[j])->points;
-                for (std::size_t s = 1; s < p.size(); ++s) {
-                    for (std::size_t t = 1; t < q.size(); ++t) {
-                        if (proper(p[s - 1], p[s], q[t - 1], q[t])) {
-                            ++n;
-                        }
-                    }
-                }
-            }
-        }
-        return n;
-    }
-
-} // namespace
-
 TEST(LayeredEngine, KeepsTheNodesOfAContainerWhoseLinesLeaveItInPlace)
 {
     // The lines from `updater` out of the system are routed after the system is laid out, round its
@@ -2342,6 +2481,204 @@ view v { include * }
     // draw.io's sequence style draws no line of its own here: the layout routes it.
     EXPECT_EQ(routing["q"], EdgeRouting::Default);
     EXPECT_EQ(routing["d"], EdgeRouting::Default);
+}
+
+TEST(Ports, KeepTheOrderTheyAreDeclaredInOnASide)
+{
+    // The lines are written in another order than the ports: the ports still come in the order
+    // they are declared, and the layout puts the boxes they lead to in that order too, so no two
+    // lines cross.
+    const char* source = R"(model {
+  api = component "API" {
+    a = port
+    b = port
+    c = port
+    d = port
+  }
+  i1 = process "1"
+  i2 = process "2"
+  i3 = process "3"
+  i4 = process "4"
+  api.c -> i1
+  api.a -> i2
+  api.d -> i3
+  api.b -> i4
+}
+view v {
+  include *
+}
+)";
+    Geometry g = lay_out(source, "v");
+    const Box& api = *g.nodes.find("api");
+    std::vector<double> xs;
+    for (const char* port : { "api.a", "api.b", "api.c", "api.d" }) {
+        const Box& p = *g.nodes.find(port);
+        EXPECT_DOUBLE_EQ(p.y + p.height / 2, api.y + api.height) << port;
+        xs.push_back(p.x);
+    }
+    EXPECT_TRUE(std::is_sorted(xs.begin(), xs.end()));
+    xs.clear();
+    for (const char* box : { "i2", "i4", "i1", "i3" }) {
+        xs.push_back(g.nodes.find(box)->x);
+    }
+    EXPECT_TRUE(std::is_sorted(xs.begin(), xs.end()));
+    EXPECT_EQ(crossings(g), 0);
+}
+
+TEST(Ports, KeepTheOrderTheyAreDeclaredInDownASide)
+{
+    // Left to right, the ports on the API's east side are read from the top: a above b above c,
+    // and the boxes they lead to in that order, whatever order the lines are written in.
+    const char* source = R"(model {
+  api = component "API" {
+    a = port
+    b = port
+    c = port
+  }
+  i1 = process "1"
+  i2 = process "2"
+  i3 = process "3"
+  api.c -> i1
+  api.a -> i2
+  api.b -> i3
+}
+view v {
+  include *
+  layout layered direction right
+}
+)";
+    Geometry g = lay_out(source, "v");
+    std::vector<double> ys;
+    for (const char* port : { "api.a", "api.b", "api.c" }) {
+        ys.push_back(g.nodes.find(port)->y);
+    }
+    EXPECT_TRUE(std::is_sorted(ys.begin(), ys.end()));
+    ys.clear();
+    for (const char* box : { "i2", "i3", "i1" }) {
+        ys.push_back(g.nodes.find(box)->y);
+    }
+    EXPECT_TRUE(std::is_sorted(ys.begin(), ys.end()));
+    EXPECT_EQ(crossings(g), 0);
+}
+
+TEST(Ports, KeepTheirNewOrderWhenLaidOutAgain)
+{
+    // b is moved above a in the model and a box is added, so the layout starts from the last
+    // order and keeps it unless another crosses clearly less: the boxes still swap with the
+    // ports rather than keep their places and cross.
+    auto four = [](const char* ports, const char* more) {
+        return std::string("model {\n  api = component \"API\" {\n") + ports
+            + "  }\n  i1 = process \"1\"\n  i2 = process \"2\"\n  i3 = process \"3\"\n"
+              "  i4 = process \"4\"\n"
+            + more
+            + "  api.a -> i1\n  api.b -> i2\n  api.c -> i3\n  api.d -> i4\n}\n"
+              "view v {\n  include *\n}\n";
+    };
+    auto lay_out_after = [](const std::string& source, const Geometry* previous) {
+        auto parsed = dsl::parse(source);
+        EXPECT_TRUE(parsed.diagnostics.empty());
+        auto view = dd::test::ok(resolve_view(parsed.model, "v"));
+        return layout_nodes(view, create_measure(), previous);
+    };
+    const Geometry before = lay_out_after(
+        four("    a = port\n    b = port\n    c = port\n    d = port\n", ""), nullptr);
+    const Geometry after = lay_out_after(
+        four("    b = port\n    a = port\n    c = port\n    d = port\n", "  z = process \"Z\"\n"),
+        &before);
+    EXPECT_LT(after.nodes.find("api.b")->x, after.nodes.find("api.a")->x);
+    EXPECT_LT(after.nodes.find("i2")->x, after.nodes.find("i1")->x);
+    EXPECT_EQ(crossings(after), 0);
+}
+
+TEST(Ports, OnASideTheFlowDoesNotLeaveByDoNotOrderTheBoxes)
+{
+    // a is on the east side of a downward flow, declared first: its line is routed from there
+    // afterwards, and the boxes below are ordered by b and c, on the bottom side, alone.
+    const char* source = R"(model {
+  api = component "API" {
+    a = port
+    b = port
+    c = port
+  }
+  ia = process "A"
+  ib = process "B"
+  ic = process "C"
+  api.c -> ic
+  api.a -> ia
+  api.b -> ib
+}
+style api.a { side east }
+view v {
+  include *
+}
+)";
+    Geometry g = lay_out(source, "v");
+    EXPECT_LT(g.nodes.find("api.b")->x, g.nodes.find("api.c")->x);
+    EXPECT_LT(g.nodes.find("ib")->x, g.nodes.find("ic")->x);
+}
+
+TEST(Ports, CrossedLinesBetweenTwoBoxesStillLetTheOthersBeOrdered)
+{
+    // p and q lead to t and s of x, two layers down, so their lines cross whatever the order;
+    // r's line, beside them, still takes its place in port order, and nothing else crosses.
+    const char* source = R"(model {
+  api = component "API" {
+    p = port
+    q = port
+    r = port
+  }
+  x = component "X" {
+    s = port
+    t = port
+  }
+  m = process "M"
+  i = process "I"
+  api.r -> i
+  api.p -> x.t
+  api.q -> x.s
+  api -> m
+  m -> x
+}
+view v {
+  include *
+}
+)";
+    Geometry g = lay_out(source, "v");
+    EXPECT_LT(g.nodes.find("api.p")->x, g.nodes.find("api.q")->x);
+    EXPECT_LT(g.nodes.find("api.q")->x, g.nodes.find("api.r")->x);
+    EXPECT_LT(g.nodes.find("x.s")->x, g.nodes.find("x.t")->x);
+    EXPECT_GT(g.nodes.find("x")->y, g.nodes.find("m")->y);
+    EXPECT_EQ(crossings(g), 1);
+}
+
+TEST(Ports, KeepTheDeclaredOrderAroundAPinnedOne)
+{
+    // a's line goes right and b's left, but a is declared first, so it stays left of b; the
+    // pinned c keeps its place. In a fixed layout the boxes stay where they are pinned, so the
+    // two lines cross: pinning a or b is how to have it the other way.
+    const char* source = R"(model {
+  api = component "API" {
+    a = port
+    b = port
+    c = port
+  }
+  i1 = process "1"
+  i2 = process "2"
+  api.a -> i2
+  api.b -> i1
+}
+view v {
+  include *
+  layout fixed
+  pin api at 0, 0 size 300, 60
+  pin i1 at 0, 200 size 40, 40
+  pin i2 at 260, 200 size 40, 40
+  pin api.c at 233, 53
+}
+)";
+    Geometry g = lay_out(source, "v");
+    EXPECT_LT(g.nodes.find("api.a")->x, g.nodes.find("api.b")->x);
+    EXPECT_DOUBLE_EQ(g.nodes.find("api.c")->x, 233);
 }
 
 } // namespace layout_test

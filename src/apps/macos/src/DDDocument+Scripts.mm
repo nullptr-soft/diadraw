@@ -288,12 +288,16 @@ public:
         NSTextView* text = p_.text_view;
         [p_.canvas.window makeFirstResponder:text];
         NSString* typed = ns(keys);
+        // Scripts turn off grouping by event. Keep each keys step separate from earlier typing.
+        [text breakUndoCoalescing];
+        [p_.document.undoManager beginUndoGrouping];
         // One key at a time, as the keyboard types them (a character beyond the BMP is one key).
         for (NSUInteger at = 0; at < typed.length;) {
             NSRange key = [typed rangeOfComposedCharacterSequenceAtIndex:at];
             [text insertText:[typed substringWithRange:key] replacementRange:text.selectedRange];
             at = NSMaxRange(key);
         }
+        [p_.document.undoManager endUndoGrouping];
         return true;
     }
     bool press_text_key(const std::string& key) override
@@ -309,8 +313,15 @@ public:
             return false;
         }
         [p_.canvas.window makeFirstResponder:p_.text_view];
-        [p_.text_view
-            doCommandBySelector:found->second]; // the delegate's list first, as a key press
+        // Navigation must not leave an empty step in the undo history.
+        if (key == "enter" || key == "tab") {
+            [p_.text_view breakUndoCoalescing];
+            [p_.document.undoManager beginUndoGrouping];
+            [p_.text_view doCommandBySelector:found->second];
+            [p_.document.undoManager endUndoGrouping];
+        } else {
+            [p_.text_view doCommandBySelector:found->second];
+        }
         return true;
     }
     dd::canvas::CompletionList completions() override { return [p_.completion list]; }

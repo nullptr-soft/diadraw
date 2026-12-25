@@ -26,5 +26,21 @@ its side a style key, `style a.http { side north }`.
   their lines at the port's outer edge, and reroutes a line that would cross the owner to get
   there. The port's name is drawn outside, beside it, away from where its line turns. These
   names are not yet checked against line labels.
+- **Ports on one side keep the order they are declared in** (principle 5). A port used to sit where
+  the layout first ended its line, so a relayout, or a pin that moved a box, could swap two ports
+  nobody touched. Now the ports without a pin take those places in declared order, a pinned one
+  keeping its own, and the layered engine weighs where each line leaves its port when it orders a
+  layer (a line at a port on the side the flow leaves or enters by), so the boxes the lines lead to
+  come in that order too. The order is the model's, as a layer starts in the order its boxes are
+  declared; a view changes it with a `pin`. The other layouts do not reorder boxes for it, and in a
+  fixed view two lines may cross where the ports used to follow them.
 - **Importers**: PlantUML's `port`, `portin` and `portout` in a component become children of kind
   `port`. `port`, `north`, `south`, `east` and `west` are no longer keywords.
+- **A port may be unlabelled** (December 2026), as UML allows an unnamed port (UML 2.5.1,
+  11.3.4). It is written with an empty label, `p = port ""`, the one way any element is written
+  without a label of its own (see [the reference's terms](../dsl/README.md)), and the apps write
+  that for any element when its Name is cleared on the canvas or in the inspector (before,
+  the canvas dropped the edit and the inspector put the identifier back). A port without a label,
+  `p = port`, still draws its identifier: making it draw none was rejected, because the model
+  cannot tell `p = port` from `p = port "p"`, so the same model would draw two ways (principles 3
+  and 5) and the printer would drop a label written as the port's own identifier.

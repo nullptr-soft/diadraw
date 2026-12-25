@@ -86,8 +86,9 @@ describe('inspector fields', () => {
     ).toEqual(['Java', 'Spring']);
   });
 
-  it('falls back to the identifier for an empty name', () => {
-    expect(applyFields(db, { ...fieldsOf(db), name: ' ' }).name).toBe('db');
+  it('reads an emptied name as an empty label, which draws none', () => {
+    expect(applyFields(db, { ...fieldsOf(db), name: ' ' }).name).toBe('');
+    expect(applyFields(db, { ...fieldsOf(db), name: 'db' }).name).toBe('db');
   });
 
   it('keeps an empty style, which still draws the element as its own shape', () => {

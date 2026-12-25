@@ -56,6 +56,11 @@ namespace {
             for (const auto& format : kExportFormats) {
                 menu->append(std::string(format.label), "win.export-" + std::string(format.ext));
             }
+        } else if (id == "grid-size") {
+            for (int size : host::kGridSizes) {
+                menu->append_item(
+                    menu_item_with_target(std::to_string(size), "win.grid-size", size));
+            }
         } else if (id == "indent-size") {
             for (int size : host::kIndentSizes) {
                 menu->append_item(
@@ -183,7 +188,8 @@ void set_shortcuts(Gtk::Application& app)
 {
     for_each_gtk_command([&app](const host::Command& command) {
         std::string keys = command.shortcut_text(host::ShortcutStyle::gtk);
-        if (keys.empty() || command.kind == host::CommandKind::submenu
+        // The canvas owns Shift+A. A global binding would take it from text fields.
+        if (command.id == "add-shape" || keys.empty() || command.kind == host::CommandKind::submenu
             || command.kind == host::CommandKind::inline_list) {
             return;
         }

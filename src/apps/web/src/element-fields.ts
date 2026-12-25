@@ -306,7 +306,6 @@ export function applyFields(
   fields: ElementFields,
   isLine: (name: string) => boolean = () => false,
 ): Element {
-  const local = localId(element);
   const properties: Record<string, string> = {};
   for (const line of fields.props.split('\n')) {
     const eq = line.indexOf('=');
@@ -319,7 +318,8 @@ export function applyFields(
   const out: { -readonly [K in keyof Element]: Element[K] } = {
     ...element,
     kind: fields.kind.trim(),
-    name: fields.name.trim() || local,
+    // An emptied name is an empty label (`""`): the element has no name of its own.
+    name: fields.name.trim(),
     tags: listOf(fields.tags),
     properties,
   };

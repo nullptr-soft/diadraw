@@ -14,6 +14,7 @@ add_executable(diadraw_macos MACOSX_BUNDLE
   "${DIADRAW_ICNS}"
   src/main.mm
   src/DDDocument.mm
+  src/DDPresentation.mm
   src/DDDocument+Window.mm
   src/DDDocument+Files.mm
   src/DDDocument+Scripts.mm

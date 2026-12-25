@@ -1,3 +1,5 @@
+import { WEBSITE_URL } from './help-pages.ts';
+
 /** Shareable links keep the whole document in the URL hash, deflated and base64url-encoded. */
 const PREFIX = 'v1:';
 
@@ -37,14 +39,6 @@ async function readAtMost(
   return out;
 }
 
-async function pipe(
-  data: Uint8Array<ArrayBuffer>,
-  stream: CompressionStream | DecompressionStream,
-): Promise<Uint8Array<ArrayBuffer>> {
-  const out = new Blob([data]).stream().pipeThrough(stream);
-  return new Uint8Array(await new Response(out).arrayBuffer());
-}
-
 function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (const b of bytes) {
@@ -58,8 +52,24 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(binary, (c) => c.charCodeAt(0));
 }
 
-export async function encodeSource(source: string): Promise<string> {
-  const packed = await pipe(new TextEncoder().encode(source), new CompressionStream('deflate-raw'));
+/** Desktop webviews use a private origin. A link must open in the public web editor. */
+export async function shareUrl(source: string, current: string, desktop: boolean): Promise<string> {
+  const url = desktop ? new URL('app/', WEBSITE_URL) : new URL(current);
+  const data = new Blob([source]);
+  if (data.size > MAX_SHARED_SOURCE_BYTES) {
+    throw new Error('The diagram exceeds the 8 MiB share limit. Share the .draw file instead.');
+  }
+  url.hash = await encodeBlob(data);
+  return url.href;
+}
+
+export function encodeSource(source: string): Promise<string> {
+  return encodeBlob(new Blob([source]));
+}
+
+async function encodeBlob(data: Blob): Promise<string> {
+  const stream = data.stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const packed = new Uint8Array(await new Response(stream).arrayBuffer());
   return PREFIX + toBase64Url(packed);
 }
 

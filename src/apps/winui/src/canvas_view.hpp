@@ -7,6 +7,7 @@
 
 #include "winrt.hpp"
 
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -43,6 +44,8 @@ public:
     void delete_selection();
     /// Select All (Ctrl+A): every node and line drawn.
     void select_all();
+    /// Shift+A belongs to the canvas, never to the inline editor.
+    std::function<void()> add_shape;
 
     [[nodiscard]] bool editing() const { return edit_.has_value(); }
     /// Finishes an open inline edit with `text` (for test scripts); false when none is open.

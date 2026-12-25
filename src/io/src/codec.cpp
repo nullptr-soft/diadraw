@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 
 #include "diadraw/base/text.hpp"
 #include "miniz.h"
@@ -198,17 +199,40 @@ std::uint32_t crc32(std::string_view bytes, std::uint32_t crc)
     return ~crc;
 }
 
+namespace {
+
+    bool append_deflated(std::string& out, std::string_view bytes)
+    {
+        std::size_t size = 0;
+        std::unique_ptr<void, decltype(&std::free)> data(
+            tdefl_compress_mem_to_heap(
+                // miniz subtracts input pointers even when flushing an empty stream.
+                bytes.empty() ? "" : bytes.data(), bytes.size(), &size,
+                TDEFL_DEFAULT_MAX_PROBES * 4),
+            &std::free);
+        if (!data) {
+            return false;
+        }
+        out.append(static_cast<const char*>(data.get()), size);
+        return true;
+    }
+
+} // namespace
+
+Result<std::string> compress_raw(std::string_view bytes)
+{
+    std::string out;
+    if (!append_deflated(out, bytes)) {
+        return fail("Could not compress the diagram.");
+    }
+    return out;
+}
+
 std::string gzip(std::string_view bytes)
 {
-    std::size_t out_len = 0;
-    void* deflated = tdefl_compress_mem_to_heap(bytes.data(), bytes.size(), &out_len,
-        TDEFL_DEFAULT_MAX_PROBES * 4 | TDEFL_GREEDY_PARSING_FLAG * 0);
     std::string out(
         "\x1F\x8B\x08\x00\x00\x00\x00\x00\x02\xFF", 10); // no name, max compression, unknown OS
-    if (deflated) {
-        out.append(static_cast<const char*>(deflated), out_len);
-        std::free(deflated);
-    }
+    append_deflated(out, bytes);
     auto le32 = [&](std::uint32_t v) {
         for (int i = 0; i < 4; ++i) {
             out.push_back(static_cast<char>((v >> (8 * i)) & 0xFF));
@@ -244,6 +268,22 @@ std::string base64_encode(std::string_view bytes)
         out.push_back('=');
     }
     return out;
+}
+
+std::string base64url(std::string_view bytes)
+{
+    std::string s = base64_encode(bytes);
+    for (char& c : s) {
+        if (c == '+') {
+            c = '-';
+        } else if (c == '/') {
+            c = '_';
+        }
+    }
+    while (!s.empty() && s.back() == '=') {
+        s.pop_back();
+    }
+    return s;
 }
 
 std::string sha256(std::string_view bytes)

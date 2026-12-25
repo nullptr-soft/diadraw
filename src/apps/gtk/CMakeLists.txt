@@ -19,6 +19,7 @@ endif()
 add_executable(diadraw_gtk
   src/main.cpp
   src/window.cpp
+  src/presentation.cpp
   src/window_build.cpp
   src/window_files.cpp
   src/window_script.cpp

@@ -27,7 +27,7 @@ element's id.
 | ------------- | ------------------------------ | ------------------------------------------------------------------------------------ |
 | Id            | the identifier before `=`      | a name such as `orders`; every reference to the element follows (see below)          |
 | Kind          | the kind after `=`             | `container`, `database`, `person`, … or a library's `alias:kind`                     |
-| Name          | the label in quotes            | any text; left empty, the label is the element's identifier                          |
+| Name          | the label in quotes            | left empty, an empty label (`""`): no text of its own; type the Id to show it again  |
 | Classifiers   | one `classifier "…"` per entry | comma-separated: `entity, Java`                                                      |
 | Shape         | `shape …` in `style ID { … }`  | a base shape such as `cylinder` or `hexagon`, or a library's shape                   |
 | Tags          | one `tag "…"` per tag          | comma-separated: `external, legacy`                                                  |

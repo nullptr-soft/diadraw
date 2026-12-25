@@ -263,6 +263,25 @@ namespace {
 
 const Command* find_command(std::string_view id) { return locate(id).command; }
 
+bool matches_add_shape(App app, const ShortcutKeys& pressed)
+{
+    static const auto* command = find_command("add-shape");
+    if (!command || !command->available_in(app) || pressed.key.size() != 1) {
+        return false;
+    }
+    static const auto mac = command->shortcut_keys(App::mac);
+    static const auto windows = command->shortcut_keys(App::windows);
+    const auto& keys = app == App::mac ? mac : windows;
+    if (!keys || keys->key.size() != 1 || keys->shift != pressed.shift || keys->alt != pressed.alt
+        || ascii_lower(keys->key[0]) != ascii_lower(pressed.key[0])) {
+        return false;
+    }
+    if (app == App::mac) {
+        return keys->primary == pressed.primary && keys->ctrl == pressed.ctrl;
+    }
+    return app == App::windows && !pressed.primary && (keys->primary || keys->ctrl) == pressed.ctrl;
+}
+
 const CommandGroup* command_group_of(std::string_view id) { return locate(id).group; }
 
 const CommandMenu* command_menu_of(std::string_view id) { return locate(id).menu; }

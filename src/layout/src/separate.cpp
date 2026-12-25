@@ -22,6 +22,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -40,6 +41,12 @@ namespace {
         /// Runs that share less than this along the track only touch: they are not drawn on one
         /// another. A run before or after a moved one keeps at least this length.
         constexpr double kMinShared = 1;
+        /// A bundle that does not fit is tried this many times closer, the last at the gap
+        /// kMinParallelLineGap is of kParallelLineGap.
+        constexpr int kSqueezeSteps = 4;
+        /// How much further from a fan's end a line turns than a slanted line of the fan that
+        /// reaches further out to the same side.
+        constexpr double kFanStep = kPerpendicularStub / 2;
 
         /// The straight, axis-aligned run of one line between two of its points.
         struct TrackRun {
@@ -60,6 +67,9 @@ namespace {
                 = nullptr; ///< the box its first point lies on, when that end may move along it
             const Box* to = nullptr; ///< the same for its last point
             bool held = false; ///< a line an exclusive arc crosses stays as routed
+            bool stubs = false; ///< a `perpendicular` line's: its first and last runs keep a stub
+            bool from_port = false,
+                 to_port = false; ///< whether its first or last point is at a port
             bool changed = false;
 
             /// Whether run `r` of this line may move across its track by `by`: an end of the line
@@ -96,23 +106,67 @@ namespace {
 
         /// How many times `a` and `b` would cross where they leave their shared track, with `a`
         /// drawn on the lower side of it and `b` on the higher: a line that turns across the
-        /// other's side before the other's run ends crosses it.
+        /// other's side before the other's run ends crosses it, and so do two that turn toward
+        /// each other's side at the same place, or toward the same side there with the outer one
+        /// going on more steeply than the inner one, further along the track for each pixel across
+        /// it (a slanted segment outside a right-angled turn).
         int crossings_below(
             std::span<const TrackLine> lines, const TrackRun& a, const TrackRun& b, bool vertical)
         {
+            // How `r` turns off where it ends at `p`, if it does: which way across the track, and
+            // how steeply it goes on (how far on along the track per pixel across).
+            struct Turn {
+                int way;
+                double steep;
+            };
+            auto turn_at = [&](const TrackRun& r, double p) -> std::optional<Turn> {
+                const TrackLine& line = lines[r.line];
+                for (std::size_t end : { r.first, r.first + 1 }) {
+                    const Point at = line.points[end];
+                    if (std::fabs(along_track(at, vertical) - p) > kSameTrack) {
+                        continue;
+                    }
+                    const int way = line.turn_off(r, end, vertical);
+                    if (way == 0) {
+                        continue;
+                    }
+                    const Point next = line.points[end == r.first ? end - 1 : end + 1];
+                    const double on
+                        = (along_track(next, vertical) - p) * (p >= (r.lo + r.hi) / 2 ? 1 : -1);
+                    return Turn { way, on / std::fabs(across_track(next, vertical) - r.at) };
+                }
+                return std::nullopt;
+            };
+            auto inside = [](const TrackRun& r, double p) {
+                return p > r.lo + kSameTrack && p < r.hi - kSameTrack;
+            };
             int n = 0;
             for (std::size_t end : { a.first, a.first + 1 }) {
-                double p = along_track(lines[a.line].points[end], vertical);
-                if (lines[a.line].turn_off(a, end, vertical) > 0 && p > b.lo + kSameTrack
-                    && p < b.hi - kSameTrack) {
+                const double p = along_track(lines[a.line].points[end], vertical);
+                if (lines[a.line].turn_off(a, end, vertical) <= 0) {
+                    continue;
+                }
+                if (inside(b, p)) {
                     ++n;
+                } else if (auto other = turn_at(b, p)) {
+                    const auto own = turn_at(a, p);
+                    if (other->way < 0 || (own && own->steep < other->steep)) {
+                        ++n;
+                    }
                 }
             }
             for (std::size_t end : { b.first, b.first + 1 }) {
-                double p = along_track(lines[b.line].points[end], vertical);
-                if (lines[b.line].turn_off(b, end, vertical) < 0 && p > a.lo + kSameTrack
-                    && p < a.hi - kSameTrack) {
+                const double p = along_track(lines[b.line].points[end], vertical);
+                if (lines[b.line].turn_off(b, end, vertical) >= 0) {
+                    continue;
+                }
+                if (inside(a, p)) {
                     ++n;
+                } else if (auto other = turn_at(a, p); other && other->way < 0) {
+                    const auto own = turn_at(b, p);
+                    if (own && own->steep < other->steep) {
+                        ++n;
+                    }
                 }
             }
             return n;
@@ -308,12 +362,23 @@ namespace {
             if (pairs.empty()) {
                 return;
             }
+            // A bundle too wide for the side its ends move along (most often a port's, which holds
+            // four lines kParallelLineGap apart) is drawn closer, down to kMinParallelLineGap for
+            // the default gap. The slots depend on the order only, not on the gap.
+            // The ordered slots fit at the full gap in nearly every bundle: the unordered ones are
+            // built only once a step needs them.
+            const std::vector<int> ordered = slots_of(lines, bundle, pairs, true, vertical);
+            std::optional<std::vector<int>> unordered;
+            constexpr double kClosest = kMinParallelLineGap / kParallelLineGap;
             std::optional<std::vector<double>> offset;
-            for (bool ordered : { true, false }) {
-                offset = offsets_of(lines, bundle,
-                    slots_of(lines, bundle, pairs, ordered, vertical), gap, vertical);
-                if (offset) {
-                    break;
+            for (int step = 0; step <= kSqueezeSteps && !offset; ++step) {
+                const double closer = gap * (1 - step * (1 - kClosest) / kSqueezeSteps);
+                offset = offsets_of(lines, bundle, ordered, closer, vertical);
+                if (!offset) {
+                    if (!unordered) {
+                        unordered = slots_of(lines, bundle, pairs, false, vertical);
+                    }
+                    offset = offsets_of(lines, bundle, *unordered, closer, vertical);
                 }
             }
             if (!offset) {
@@ -386,6 +451,179 @@ namespace {
                     k = m;
                 }
                 i = j;
+            }
+        }
+
+        /// One end of a line in a fan: the lines that leave one point (a port's middle, a side's)
+        /// the same way, then turn to one side or the other.
+        struct FanEnd {
+            Point at; ///< the fan's point
+            Point way; ///< a unit vector along an axis, the way out of it
+            std::size_t line;
+            bool front; ///< the line's first point is the fan's; else its last
+            double out; ///< how far from the fan's point the line turns
+            double reach; ///< how far to the side it then goes, on its next segment
+            int side; ///< which side it turns to: -1 or +1
+            bool slanted; ///< its next segment slants, as one out of a `perpendicular` stub does
+            bool port; ///< the fan's point is a port's
+            /// The furthest out its turn may move: a line whose next segment runs square to the
+            /// way out and then on out may turn anywhere along its first run, as long as the run
+            /// after the turn keeps kPerpendicularStub; 0 for one whose turn may not move.
+            double furthest = 0;
+        };
+
+        /// The points of `line` from the end `front` names, by index from that end.
+        Point& from_end(TrackLine& line, bool front, std::size_t k)
+        {
+            return line.points[front ? k : line.points.size() - 1 - k];
+        }
+
+        /// The end of `line` that `front` names as an end of a fan, if it leaves its first point
+        /// along an axis and then turns to a side.
+        std::optional<FanEnd> fan_end(TrackLine& line, std::size_t index, bool front)
+        {
+            const std::size_t n = line.points.size();
+            if (n < 3) {
+                return std::nullopt;
+            }
+            const Point p0 = from_end(line, front, 0), p1 = from_end(line, front, 1),
+                        p2 = from_end(line, front, 2);
+            const double dx = p1.x - p0.x, dy = p1.y - p0.y;
+            if ((std::fabs(dx) > kSameTrack) == (std::fabs(dy) > kSameTrack)) {
+                return std::nullopt; // slanted, or no first run
+            }
+            const Point way = std::fabs(dx) > kSameTrack ? Point { dx > 0 ? 1.0 : -1.0, 0 }
+                                                         : Point { 0, dy > 0 ? 1.0 : -1.0 };
+            // The next segment, along the way out and to the side (the way turned a quarter).
+            const double along = (p2.x - p1.x) * way.x + (p2.y - p1.y) * way.y;
+            const double across = (p2.x - p1.x) * -way.y + (p2.y - p1.y) * way.x;
+            if (std::fabs(across) <= kSameTrack) {
+                return std::nullopt;
+            }
+            FanEnd end { p0, way, index, front, std::fabs(dx) + std::fabs(dy), std::fabs(across),
+                across > 0 ? 1 : -1, std::fabs(along) > kSameTrack,
+                front ? line.from_port : line.to_port };
+            // A `perpendicular` line's turn moves only where it runs on past its stub's tip.
+            const bool past_stub = !line.stubs || end.out > kPerpendicularStub + kSameTrack;
+            if (!end.slanted && n >= 4 && !line.held && past_stub) {
+                const Point p3 = from_end(line, front, 3);
+                const double on = (p3.x - p2.x) * way.x + (p3.y - p2.y) * way.y;
+                const double aside = (p3.x - p2.x) * -way.y + (p3.y - p2.y) * way.x;
+                if (on > kSameTrack && std::fabs(aside) <= kSameTrack) {
+                    end.furthest = end.out + on - kPerpendicularStub;
+                }
+            }
+            return end;
+        }
+
+        /// Lines that leave one point and turn to the same side cross unless the one that reaches
+        /// further turns first. A slanted segment out of a `perpendicular` stub turns where its
+        /// stub ends, but a right-angled line can turn anywhere along its first run. In a fan out
+        /// of a port or with a slanted line, a right-angled turn moves out to the furthest turn of
+        /// the lines that reach further, kFanStep past a slanted one's, or kFanStep before the
+        /// turn of a slanted line that reaches less far, while that keeps it clear of the boxes.
+        /// Right-angled turns at the same place are left to the spread, which orders them.
+        void stagger_fans(std::span<TrackLine> lines, const OrderedMap<Box>& boxes)
+        {
+            std::vector<FanEnd> ends;
+            for (std::size_t l = 0; l < lines.size(); ++l) {
+                for (bool front : { true, false }) {
+                    if (auto end = fan_end(lines[l], l, front)) {
+                        ends.push_back(*end);
+                    }
+                }
+            }
+            // Fans: ends the same way out of one point, found by sorting on kSameTrack cells (the
+            // ends at one port or side share their point exactly). The line and the end break
+            // ties, so the same drawing always gives the same order.
+            auto key = [](const FanEnd& e) {
+                return std::tuple { e.way.x, e.way.y, std::round(e.at.x / kSameTrack),
+                    std::round(e.at.y / kSameTrack), e.line, e.front };
+            };
+            std::sort(ends.begin(), ends.end(),
+                [&](const FanEnd& a, const FanEnd& b) { return key(a) < key(b); });
+            std::vector<bool> moved(lines.size(), false);
+            std::vector<double> before;
+            for (std::size_t first = 0; first < ends.size();) {
+                std::size_t last = first + 1;
+                while (last < ends.size() && ends[last].way == ends[first].way
+                    && std::fabs(ends[last].at.x - ends[first].at.x) <= kSameTrack
+                    && std::fabs(ends[last].at.y - ends[first].at.y) <= kSameTrack) {
+                    ++last;
+                }
+                const auto fan = std::span(ends).subspan(first, last - first);
+                first = last;
+                // Only fans out of a port, or with a slanted line: the engines order the turns of
+                // the right-angled lines they route out of one side themselves.
+                if (fan.size() < 2 || std::none_of(fan.begin(), fan.end(), [](const FanEnd& e) {
+                        return e.slanted || e.port;
+                    })) {
+                    continue;
+                }
+                // Furthest reach first.
+                std::stable_sort(fan.begin(), fan.end(),
+                    [](const FanEnd& a, const FanEnd& b) { return a.reach > b.reach; });
+                const Point way = fan.front().way;
+                for (int side : { -1, 1 }) {
+                    // The furthest out each may turn and still turn before the slanted lines that
+                    // reach less far: kFanStep before the nearest of their turns.
+                    before.assign(fan.size(), std::numeric_limits<double>::infinity());
+                    for (std::size_t i = fan.size() - 1; i-- > 0;) {
+                        const FanEnd& next = fan[i + 1];
+                        before[i] = before[i + 1];
+                        if (next.side == side && next.slanted) {
+                            before[i] = std::min(before[i], next.out - kFanStep);
+                        }
+                    }
+                    double past = 0; // the nearest a line may turn without crossing those before
+                    for (std::size_t i = 0; i < fan.size(); ++i) {
+                        FanEnd& end = fan[i];
+                        if (end.side != side) {
+                            continue;
+                        }
+                        TrackLine& line = lines[end.line];
+                        const double nearest = line.stubs ? kPerpendicularStub : kFanStep;
+                        double want = end.out;
+                        if (want > before[i] && before[i] >= nearest) {
+                            want = before[i];
+                        }
+                        want = std::max(want, past);
+                        if (want != end.out && end.furthest > 0 && want <= end.furthest
+                            && !moved[end.line]) {
+                            // The turn moves along the first run, as long as no new piece of the
+                            // line runs into a box the line did not already cross there.
+                            const Point p0 = from_end(line, end.front, 0);
+                            const Point p1 = from_end(line, end.front, 1);
+                            const Point p2 = from_end(line, end.front, 2);
+                            const Point p3 = from_end(line, end.front, 3);
+                            const double by = want - end.out;
+                            const Point q1 { p1.x + way.x * by, p1.y + way.y * by };
+                            const Point q2 { p2.x + way.x * by, p2.y + way.y * by };
+                            const Box reach = Box { p1.x, p1.y, 0, 0 }
+                                                  .united({ q1.x, q1.y, 0, 0 })
+                                                  .united({ q2.x, q2.y, 0, 0 })
+                                                  .united({ p2.x, p2.y, 0, 0 });
+                            const Box around_turn = reach.inflated(1);
+                            const bool clear
+                                = std::none_of(boxes.begin(), boxes.end(), [&](const Box& b) {
+                                      return b.overlaps(around_turn) && !b.crossed_by(p0, p1)
+                                          && !b.crossed_by(p1, p2) && !b.crossed_by(p2, p3)
+                                          && (b.crossed_by(p1, q1) || b.crossed_by(q1, q2)
+                                              || b.crossed_by(q2, p2));
+                                  });
+                            if (clear) {
+                                from_end(line, end.front, 1) = { round2(q1.x), round2(q1.y) };
+                                from_end(line, end.front, 2) = { round2(q2.x), round2(q2.y) };
+                                end.out = want;
+                                moved[end.line] = true;
+                                line.changed = true;
+                            }
+                        }
+                        // A right-angled turn may share a place with the next (the spread orders
+                        // them); a slanted one leaves room for the next to turn past it.
+                        past = std::max(past, end.out + (end.slanted ? kFanStep : 0));
+                    }
+                }
             }
         }
 
@@ -484,6 +722,9 @@ void separate_parallel_lines(Geometry& geometry, const LayoutGraph& graph,
             continue;
         }
         TrackLine line { &e.id, simplify(route->points) };
+        line.stubs = route->stubs;
+        line.from_port = e.source_port.has_value();
+        line.to_port = e.target_port.has_value();
         if (line.points.size() < 2) {
             continue;
         }
@@ -503,6 +744,7 @@ void separate_parallel_lines(Geometry& geometry, const LayoutGraph& graph,
         }
         lines.push_back(std::move(line));
     }
+    stagger_fans(lines, geometry.nodes);
     // Horizontal runs first, then vertical ones from the points as the first pass left them.
     spread_tracks(lines, gap, false);
     spread_tracks(lines, gap, true);

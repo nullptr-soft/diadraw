@@ -20,10 +20,15 @@ and a new window, or a reload of the web app, shows both again.
 
 ## Presenting
 
-The web app has a presentation mode: **Present** at the top right, **View ▸ Presentation mode**,
-or ⌥⌘P (Ctrl+Alt+P). It hides the menus, the toolbar and both sides, turns the window full
-screen and fits the diagram to it. The arrow keys, Page Up and Page Down (or the bar at the
-bottom) step through the document's views, and Escape ends it. It changes nothing in your text.
+- In the web app, choose **View ▸ Present** or press Ctrl+Enter (⌘Enter on Mac).
+- On macOS, choose **View ▸ Presentation Mode** or press ⌥⌘P.
+- On Windows, choose **View ▸ Presentation Mode** or press Ctrl+Shift+P.
+- In GTK, choose **Presentation Mode** in the main menu or press Ctrl+Alt+P.
+
+The drawing fills the screen with a small bar below it. Use **Previous** and **Next**, the
+left and right arrows, or Page Up and Page Down to move through the views. Space advances
+one view. After the last view you return to the first. Press Escape or choose **Exit** to
+return to editing the view on screen. Presenting leaves the diagram text unchanged.
 
 ## Where the diagram sits
 

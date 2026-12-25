@@ -252,13 +252,18 @@ std::string describe_hint(
 
 // ── Content ──
 
-void Canvas::show(const editor::ViewRender& render)
+std::optional<draw::DisplayList> render_page(const editor::ViewRender& render)
 {
     std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\""
         + js_number_string(render.scene.width) + "\" height=\""
         + js_number_string(render.scene.height) + "\" viewBox=\"" + render.scene.view_box + "\">"
         + render.scene.content + "</svg>";
-    list_ = draw::display_list_from_svg(svg);
+    return draw::display_list_from_svg(svg);
+}
+
+void Canvas::show(const editor::ViewRender& render)
+{
+    list_ = render_page(render);
     // The renderer paints the background first, a rect that belongs to no diagram item; with the
     // grid shown it goes under the grid instead.
     background_.reset();
@@ -2305,7 +2310,8 @@ void Canvas::commit_edit(const Edit& edit, const std::string& text)
         return;
     }
     if (!edit.relationship) {
-        if (!t.empty() && callbacks.renamed) {
+        // An emptied name is an empty label (`""`): the element has no name of its own.
+        if (callbacks.renamed) {
             callbacks.renamed(edit.id, t);
         }
     } else if (callbacks.relabelled) {

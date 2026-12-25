@@ -174,6 +174,33 @@ TEST(Commands, EnablesByTheSelection)
     EXPECT_TRUE(command_enabled(CommandWhen::views, { .views = 2 }));
 }
 
+TEST(Commands, MatchesTheMacCanvasShortcutWithoutTakingModifiedLetters)
+{
+    ShortcutKeys pressed { .shift = true, .key = "a" };
+    EXPECT_TRUE(matches_add_shape(App::mac, pressed));
+    pressed.key = "A";
+    EXPECT_TRUE(matches_add_shape(App::mac, pressed));
+    pressed.primary = true;
+    EXPECT_FALSE(matches_add_shape(App::mac, pressed));
+    pressed.primary = false;
+    pressed.shift = false;
+    EXPECT_FALSE(matches_add_shape(App::mac, pressed));
+}
+
+TEST(Commands, WindowsCanvasShortcutLeavesControlAndAltGrAlone)
+{
+    ShortcutKeys pressed { .shift = true, .key = "A" };
+    EXPECT_TRUE(matches_add_shape(App::windows, pressed));
+    pressed.ctrl = true;
+    EXPECT_FALSE(matches_add_shape(App::windows, pressed));
+    pressed.alt = true;
+    EXPECT_FALSE(matches_add_shape(App::windows, pressed));
+    pressed.ctrl = false;
+    EXPECT_FALSE(matches_add_shape(App::windows, pressed));
+    pressed = { .primary = true, .shift = true, .key = "A" };
+    EXPECT_FALSE(matches_add_shape(App::windows, pressed));
+}
+
 // The built-in file: no line dropped as malformed, and the commands each app already has.
 TEST(Commands, BuiltInFileReadsWhole)
 {
@@ -191,7 +218,7 @@ TEST(Commands, BuiltInFileReadsWhole)
     EXPECT_EQ(titles, (std::vector<std::string> { "File", "Edit", "View", "Help" }));
     // Every command in order: each app's handlers are keyed by these ids, so a renamed or dropped
     // one must show up here first.
-    EXPECT_EQ(ids,
+    ASSERT_EQ(ids,
         (std::vector<std::string> { "new", "open", "import", "import-without-drawio-properties",
             "examples", "save", "save-as", "cloud", "export", "share", "undo", "redo", "add-shape",
             "rename-element", "add-port", "add-provided-interface", "add-required-interface",
@@ -200,15 +227,24 @@ TEST(Commands, BuiltInFileReadsWhole)
             "properties-panel", "grid", "grid-size", "guides", "zoom-in", "zoom-out", "zoom-actual",
             "zoom-fit", "new-view", "new-scenario", "rename-view", "remove-view", "open-inside",
             "present", "help-pages", "help", "report-bug", "send-feedback", "about" }));
-    for (std::string_view id :
-        { "open", "save", "undo", "redo", "add-port", "fit", "grid", "zoom-fit", "about" }) {
+    for (std::string_view id : { "open", "save", "undo", "redo", "add-port", "fit", "grid",
+             "grid-size", "zoom-fit", "about" }) {
         const Command* c = find_command(id);
         ASSERT_NE(c, nullptr) << id;
         EXPECT_EQ(c->apps, kAllApps) << id;
     }
     EXPECT_EQ(find_command("nothing"), nullptr);
-    EXPECT_TRUE(find_command("share")->available_in(App::web));
-    EXPECT_FALSE(find_command("share")->available_in(App::gtk));
+    const auto* present = find_command("present");
+    EXPECT_EQ(present->apps, kAllApps);
+    EXPECT_EQ(present->shortcut_text(ShortcutStyle::windows), "Ctrl+Shift+P");
+    EXPECT_EQ(present->shortcut_text(ShortcutStyle::gtk), "<Primary><Alt>p");
+    EXPECT_EQ(present->shortcut_text(ShortcutStyle::mac), "⌥⌘P");
+    const auto* add = find_command("add-shape");
+    EXPECT_EQ(add->apps, kAllApps);
+    EXPECT_EQ(add->shortcut_text(ShortcutStyle::windows), "Shift+A");
+    EXPECT_EQ(add->shortcut_text(ShortcutStyle::gtk), "<Shift>a");
+    EXPECT_EQ(add->shortcut_text(ShortcutStyle::mac), "⇧A");
+    EXPECT_EQ(find_command("share")->apps, kAllApps);
     EXPECT_EQ(find_command("redo")->shortcut_text(ShortcutStyle::gtk), "<Primary><Shift>z");
     EXPECT_EQ(find_command("help")->shortcut_text(ShortcutStyle::mac), "⌘?");
     EXPECT_EQ(

@@ -100,6 +100,7 @@ double shown_grid_step();
 
 // What the gesture scripts' shell (DDDocument+Scripts.mm) calls.
 - (void)syncFromText;
+- (void)syncPendingText;
 - (void)refresh;
 - (void)checkNotationChanged;
 - (void)inspect;

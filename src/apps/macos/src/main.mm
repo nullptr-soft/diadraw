@@ -79,10 +79,12 @@ SEL command_action(std::string_view id)
         { "save", @selector(saveDocument:) },
         { "save-as", @selector(duplicateDocument:) },
         { "cloud", @selector(showCloudStorage:) },
+        { "share", @selector(shareLink:) },
         { "undo", @selector(undo:) },
         { "redo", @selector(redo:) },
         { "clear-canvas", @selector(clearCanvas:) },
         { "rename-element", @selector(renameElement:) },
+        { "add-shape", @selector(addShape:) },
         { "add-port", @selector(addPort:) },
         { "add-provided-interface", @selector(addProvidedInterface:) },
         { "add-required-interface", @selector(addRequiredInterface:) },
@@ -100,6 +102,7 @@ SEL command_action(std::string_view id)
         { "zoom-in", @selector(zoomIn:) },
         { "zoom-out", @selector(zoomOut:) },
         { "zoom-actual", @selector(zoomActual:) },
+        { "present", @selector(presentDiagram:) },
         { "zoom-fit", @selector(zoomToFit:) },
         { "new-view", @selector(newView:) },
         { "new-scenario", @selector(newScenario:) },
@@ -200,7 +203,7 @@ NSMenu* entries_of(std::string_view id, NSString* title)
             [menu addItem:entry];
         }
     } else if (id == "grid-size") {
-        for (int size : { 5, 10, 20, 40 }) {
+        for (int size : dd::host::kGridSizes) {
             NSMenuItem* entry
                 = item([NSString stringWithFormat:@"%d", size], @selector(chooseGridSize:), @"");
             entry.tag = size;
@@ -251,7 +254,10 @@ void add_command(NSMenu* menu, const dd::host::Command& command)
         // Save As is Duplicate here, which opens a copy rather than saving to another file.
         const bool duplicate = command.id == "save-as";
         NSMenuItem* entry = item(duplicate ? @"Duplicate" : label, action, @"");
-        set_shortcut(entry, command);
+        // Shift+A is a printable character. Only the canvas handles it.
+        if (command.id != "add-shape") {
+            set_shortcut(entry, command);
+        }
         if (!command.tip.empty() && !duplicate) {
             entry.toolTip = ns(command.tip);
         }

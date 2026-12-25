@@ -17,12 +17,28 @@ presentation only (principle 1): nothing is added to the model or to what a user
   in a shared run.
 - **Ends stay on their boxes**: an end moves along a side of its box, and only while it stays on it
   and its run leaves the box across that side. An end at a port moves the same way along the port's
-  outer side, so lines out of one port leave it side by side; a port too small for its bundle (a 14
-  px port holds four lines) leaves the bundle as routed. An end at a table's row, or on a round,
-  diamond or turned shape (whose line ends on the outline), does not move, and the other runs of its
-  bundle are spread beside it; a bundle with two such ends is left as routed. A run moves only as
-  far as the runs before and after it keep their direction, and a line an exclusive arc crosses
-  stays as routed. A label on a moved run moves with it.
+  outer side, so lines out of one port leave it side by side. An end at a table's row, or on a
+  round, diamond or turned shape (whose line ends on the outline), does not move, and the other
+  runs of its bundle are spread beside it; a bundle with two such ends is left as routed. A run
+  moves only as far as the runs before and after it keep their direction, and a line an exclusive
+  arc crosses stays as routed. A label on a moved run moves with it.
+- **A bundle that does not fit is squeezed, then its port grows**: a bundle too wide for the side
+  it leaves is drawn closer, an eighth of the gap at a time down to half of it (2 px,
+  `kMinParallelLineGap`), and a port with more lines than it holds 2 px apart grows along its
+  side (`place_ports`): a 14 px port holds four lines 4 px apart, up to seven closer, and eight
+  make it 16 px. The owner chose squeezing before growing, so most ports keep their size. A port
+  whose size is written (`size`, or `pin … at … size`) keeps it, and so does one in a `tree` or
+  `sequence` view, which spreads no lines; a side too small even at 2 px leaves the bundle as
+  routed.
+- **A fan turns in the order it reaches out**: lines that leave one point (a port's middle, a
+  side's) and turn the same way cross unless the one that reaches further turns first. A
+  `perpendicular` line turns where its 16 px stub ends, but a right-angled line can turn anywhere
+  along its first run. So in a fan out of a port, or with such a slanted line, each right-angled
+  turn moves out to the furthest turn of the lines that reach further, 8 px past a slanted one's,
+  or to 8 px before the stub of a slanted line that reaches less far, while it keeps clear of the
+  boxes. Other fans (the lines a layered engine routes out of one side) keep the engine's turns.
+  Where two lines turn the same way at one place, the spread draws on the outside the one that goes
+  on less steeply, a right-angled turn outside a slanted one.
 - **Fewest crossings first, then narrowest**: each run takes the lowest slot clear of the runs it
   overlaps and on its side of them. On a long track where each line is better below the one
   before, that steps the lines down across the track; where that is wider than the runs around
@@ -43,7 +59,8 @@ presentation only (principle 1): nothing is added to the model or to what a user
   Stuckey, Graph Drawing 2009, as libavoid does it), with a fixed offset instead of its solver.
   On the showcase and corpus diagrams (99 views) the overlapping pairs of lines went from 116 to 9;
   most of the rest end on round BPMN shapes.
-- **Left for later**: a gap that grows with the room there is; spreading the ends of lines that
+- **Left for later**: a gap that grows with the room there is (it only shrinks where a bundle
+  does not fit); spreading the ends of lines that
   meet a box at one point along its side, as the layered engine already does within its
   channels; carrying an end on a round shape along its outline; slanted runs; and a way to keep
   a bus on purpose, which would be a `layout` option of the view or a style rule, not something

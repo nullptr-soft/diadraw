@@ -48,9 +48,12 @@ The words this reference uses:
 - A **relationship** connects two elements (`web -> db`); the canvas draws it as a **line**.
 - An element's **name** is the identifier before `=` (`web`); its **label** is the quoted text
   after the kind (`"Web app"`), which the canvas shows. Without a label, the name is shown, or
-  the kind's own label for a library kind that draws it ([`kindLabel`](../libraries.md#element-kinds)). Its
-  **id** is the dotted path of names (`shop.web`), which the inspector shows as Id. The model and
-  JSON keep the label in the field `name`.
+  the kind's own label for a library kind that draws it
+  ([`kindLabel`](../libraries.md#element-kinds)). An empty label (`""`) is no label of the
+  element's own, and the name is not shown either: it draws no text, or the kind's label, or for a
+  `c4:instance` the label of what it is `of`. Its **id** is the dotted path of names
+  (`shop.web`), which the inspector shows as Id. The model and JSON keep the label in the field
+  `name`.
 - A relationship's **label** is its quoted text (`"writes"`); its **name** is the optional
   identifier before `=` (`writes = web -> db`), which becomes its id.
 - A **classifier** is a short line beside an element's label that says what the element is

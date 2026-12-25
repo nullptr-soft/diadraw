@@ -109,7 +109,8 @@ nodes; the renderer supplies a `Measure` that matches its theme.
 `sequence` views lay out lifelines and messages. A **constraint pass** then applies hints the
 engine could not (`pin … at`, `align`, pins across layers), pushes overlapped nodes aside, refits
 containers and reroutes the touched edges with the orthogonal router. Lines whose straight runs
-share a track are then drawn side by side, 4 px apart (`separate_parallel_lines`, every layout but
+share a track are then drawn side by side, 4 px apart and closer where they do not fit
+(`separate_parallel_lines`, every layout but
 `sequence` and `tree`; see [the decision](decisions/lines-on-one-track-are-drawn-side-by-side.md)).
 Given the **previous layout**, the engine keeps the diagram steady across edits.
 

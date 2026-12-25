@@ -106,8 +106,9 @@ square to its nearest side, and a line to a port leaves square to the port's sid
 laid out automatically, a straight or `perpendicular` line is drawn from where its ends were
 placed and does not go round other boxes. A line to itself or to a table row keeps its own
 route. Where a stub at a port would cut through the port's owner, the line keeps its stubs and
-goes round the owner between them, unless you gave it bend points. draw.io has no such style:
-the export writes the stubs' ends as waypoints, so draw.io draws the line the same, and the import
+goes round the owner between them, unless you gave it bend points; its other end, at a box, then
+takes the side of that box the shortest way round reaches, unless a `route`'s `from` or `to`
+fixes it or the box is turned. draw.io has no such style: the export writes the stubs' ends as waypoints, so draw.io draws the line the same, and the import
 takes them off again.
 
 ## Things to know

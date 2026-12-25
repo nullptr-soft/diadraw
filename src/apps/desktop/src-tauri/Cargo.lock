@@ -514,7 +514,7 @@ dependencies = [
 
 [[package]]
 name = "diadraw-desktop"
-version = "0.0.24"
+version = "0.0.26"
 dependencies = [
  "serde",
  "serde_json",

@@ -345,10 +345,7 @@ namespace {
         return { at, outward(nearest_side(b, local)).rotated({ 0, 0 }, degrees) };
     }
 
-    Point SideExit::stub_tip() const
-    {
-        return { at.x + out.x * kPerpendicularStub, at.y + out.y * kPerpendicularStub };
-    }
+    Point SideExit::stub_tip() const { return dd::stub_tip(at, out); }
 
 } // namespace
 

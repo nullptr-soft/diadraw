@@ -40,13 +40,13 @@ save-as	do	Save As…	Primary+Shift+S	always	mac,gtk,windows	Save the diagram in
 cloud	do	Cloud Storage…	-	always	all	Open or save diagrams in Google Drive or OneDrive
 ---
 export	menu	Export	-	always	all	Save the view as SVG or PNG, or every view as draw.io or BPMN
-share	do	Share Link	-	always	web	Copy a link that opens this diagram
+share	do	Share Link	-	always	all	Copy a link that opens this diagram
 
 # Edit
 undo	do	Undo	Primary+Z	always	all	-
 redo	do	Redo	Primary+Shift+Z | windows Primary+Y	always	all	-
 ---
-add-shape	do	Add Shape…	Shift+A	always	web	Show the kinds of element to add, with their pictures
+add-shape	do	Add Shape…	Shift+A	always	all	Show the kinds of element to add, with their pictures
 rename-element	do	Rename Element…	F2	one-element	mac,gtk,windows	Rename the selected element, or the one named at the text cursor
 add-port	do	Add Port	-	one-element	all	Add a port to the selected element, drawn on its edge
 add-provided-interface	do	Add Provided Interface	-	one-element	all	Add an interface the selected element or port provides, drawn as a ball
@@ -69,7 +69,7 @@ text-pane	switch	Show Text Pane	Primary+B	always	all	Show or hide the text
 properties-panel	switch	Show Properties Panel	Primary+Alt+B | windows Primary+Shift+B	always	all	Show or hide the properties
 ---
 grid	switch	Show Grid	Primary+'	always	all	Show the grid that drags and resizes line up with
-grid-size	menu	Grid Size	-	always	mac,web	The grid's step (choosing one shows the grid)
+grid-size	menu	Grid Size	-	always	all	The grid's step (choosing one shows the grid)
 guides	switch	Snap to Guides	-	always	all	Line a dragged box up with the others drawn
 ---
 zoom-in	do	Zoom In	Primary+Plus	always	all	-
@@ -83,7 +83,7 @@ rename-view	do	Rename View…	-	always	mac,gtk,windows	-
 remove-view	do	Remove View	-	views	mac,gtk,windows	-
 open-inside	do	Open Inside	-	one-element	all	Open the view that shows what the selected element holds
 ---
-present	do	Presentation Mode	Primary+Alt+P	always	web	Present the diagram full screen; the arrows step through the views
+present	do	Presentation Mode	Primary+Alt+P | windows Primary+Shift+P	always	all	Present the diagram full screen; the arrows step through the views
 
 # Help
 help-pages	items	Help Pages	-	always	all	The guides on the DiaDraw website

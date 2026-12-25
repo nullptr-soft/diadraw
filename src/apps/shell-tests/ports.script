@@ -4,3 +4,7 @@ add-port shop
 add-port shop.port1
 add-port nowhere
 undo
+# The new port is selected and inspected: clearing its name leaves an empty label, which draws
+# none (Ports.OneWithAnEmptyLabelHasNoName).
+add-port shop
+set name

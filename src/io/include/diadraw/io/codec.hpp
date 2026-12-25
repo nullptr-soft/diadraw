@@ -35,10 +35,14 @@ Result<std::string> gunzip(std::string_view bytes, std::size_t limit = kMaxInfla
 std::string describe_size(std::size_t bytes);
 /// Whether a decompressor's error is the one for output past its limit (not malformed input).
 bool is_too_large(const Error& error);
+/// Raw deflate (RFC 1951), as the web app reads from a share link.
+[[nodiscard]] Result<std::string> compress_raw(std::string_view bytes);
 /// gzip-compresses bytes (deflate at the best compression level, no file name).
 std::string gzip(std::string_view bytes);
 /// Standard base64 with padding (`btoa`, `Buffer.toString('base64')`).
 std::string base64_encode(std::string_view bytes);
+/// URL-safe base64 without padding.
+[[nodiscard]] std::string base64url(std::string_view bytes);
 /// The SHA-256 digest of bytes (32 raw bytes).
 std::string sha256(std::string_view bytes);
 /// CRC-32 (IEEE), as gzip and PNG use it.

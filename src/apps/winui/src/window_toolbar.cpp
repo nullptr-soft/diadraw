@@ -5,6 +5,7 @@
 
 #include <shellapi.h>
 
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <optional>
@@ -177,9 +178,30 @@ namespace {
 
 } // namespace
 
+void DocumentWindow::set_grid(dd::host::GridSettings grid)
+{
+    grid_ = grid;
+    grid_item_.IsChecked(grid.visible);
+    for (std::size_t i = 0; i < grid_sizes_.size(); ++i) {
+        grid_sizes_[i].IsChecked(dd::host::kGridSizes[i] == grid.size);
+    }
+    canvas_.canvas().set_grid(grid.step());
+    canvas_.redraw();
+}
+
+void DocumentWindow::set_guides(bool on)
+{
+    guides_item_.IsChecked(on);
+    canvas_.canvas().set_guides(on);
+}
+
 UIElement DocumentWindow::build_toolbar()
 {
     // What each command of the table (host/commands.hpp) runs here.
+    canvas_.add_shape = [this] {
+        add_button_.IsChecked(true);
+        add_panel_.show(true);
+    };
     const std::map<std::string_view, std::function<void()>> runs = {
         { "new", actions_.new_document },
         { "open", actions_.open },
@@ -188,10 +210,12 @@ UIElement DocumentWindow::build_toolbar()
         { "save", [this] { save(); } },
         { "save-as", [this] { save_as(); } },
         { "cloud", [this] { show_cloud(); } },
+        { "share", [this] { share_link(); } },
         { "undo", [this] { undo(); } },
         { "redo", [this] { redo(); } },
         { "clear-canvas", [this] { ask_clear_canvas(); } },
         { "rename-element", [this] { ask_rename_element(); } },
+        { "add-shape", canvas_.add_shape },
         { "add-port", [this] { ask_add_port(); } },
         { "add-provided-interface", [this] { ask_add_interface(true); } },
         { "add-required-interface", [this] { ask_add_interface(false); } },
@@ -226,6 +250,7 @@ UIElement DocumentWindow::build_toolbar()
         { "zoom-in", [this] { canvas_.set_zoom(canvas_.zoom() * 1.25); } },
         { "zoom-out", [this] { canvas_.set_zoom(canvas_.zoom() / 1.25); } },
         { "zoom-actual", [this] { canvas_.set_zoom(1); } },
+        { "present", [this] { present_diagram(); } },
         { "zoom-fit", [this] { canvas_.zoom_to_fit(); } },
         { "new-view", [this] { ask_new_view(); } },
         { "new-scenario", [this] { ask_new_scenario(); } },
@@ -241,18 +266,13 @@ UIElement DocumentWindow::build_toolbar()
     };
 
     // The on-off commands: each item flips its own check mark, and the window decides it.
-    // The grid, every 10 diagram units: drags, resizes and bend points line up with it.
     grid_item_.Click([this](auto const&, auto const&) {
-        canvas_.canvas().set_grid(canvas_.canvas().grid() > 0 ? 0 : 10);
-        grid_item_.IsChecked(canvas_.canvas().grid() > 0);
-        canvas_.redraw();
+        set_grid({ grid_.size, !grid_.visible });
+        keep_grid_ = !dd::host::write_grid(grid_);
     });
-    // Alignment guides: a dragged box lines up with the others drawn; on from the start.
-    canvas_.canvas().set_guides(true);
-    guides_item_.IsChecked(true);
     guides_item_.Click([this](auto const&, auto const&) {
-        canvas_.canvas().set_guides(!canvas_.canvas().guides());
-        guides_item_.IsChecked(canvas_.canvas().guides());
+        set_guides(!canvas_.canvas().guides());
+        keep_guides_ = !dd::host::write_guides(canvas_.canvas().guides());
     });
     // The window's two sides, as VS Code's side bars.
     for (Side* side : { &text_side_, &panel_side_ }) {
@@ -287,6 +307,21 @@ UIElement DocumentWindow::build_toolbar()
                      { L"PDF…", "pdf" }, { L"draw.io…", "drawio" }, { L"BPMN…", "bpmn" } }) {
                 sub.Items().Append(
                     menu_item(label, [this, e = std::string(ext)] { export_as(e); }));
+            }
+        } else if (id == "grid-size") {
+            // WinUI groups radio items across windows on the same UI thread.
+            const auto group
+                = winrt::hstring(L"grid-size-") + winrt::to_hstring(window_.AppWindow().Id().Value);
+            for (int size : dd::host::kGridSizes) {
+                RadioMenuFlyoutItem item;
+                item.Text(winrt::to_hstring(size));
+                item.GroupName(group);
+                item.Click([this, size](auto const&, auto const&) {
+                    set_grid({ size, true });
+                    keep_grid_ = !dd::host::write_grid(grid_);
+                });
+                sub.Items().Append(item);
+                grid_sizes_.push_back(item);
             }
         } else if (id == "indent-size") {
             for (int size : dd::host::kIndentSizes) {
@@ -328,7 +363,8 @@ UIElement DocumentWindow::build_toolbar()
                   MenuFlyoutItem item = menu_item(label.c_str(), run->second);
                   // The text box undoes and redoes itself (window.cpp), so these two only name
                   // their keys.
-                  if (command.id == "undo" || command.id == "redo") {
+                  // Shift+A is scoped to the canvas so labels and source can still type A.
+                  if (command.id == "undo" || command.id == "redo" || command.id == "add-shape") {
                       item.KeyboardAcceleratorTextOverride(
                           wide(command.shortcut_text(dd::host::ShortcutStyle::windows)));
                   } else {
@@ -417,6 +453,8 @@ UIElement DocumentWindow::build_toolbar()
         }
         menu.Items().Append(bar);
     }
+    set_grid(dd::host::read_grid());
+    set_guides(dd::host::read_guides());
     set_indent_size(dd::host::read_indent_size(), false);
     set_wrap(dd::host::read_wrap(), false);
     set_check_notation(dd::host::read_check_notation(), false);

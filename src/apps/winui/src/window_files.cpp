@@ -2,14 +2,86 @@
 
 #include "window.hpp"
 
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
+
 #include <filesystem>
 #include <fstream>
+#include <memory>
+#include <string>
 #include <utility>
 
 #include "diadraw/base/text.hpp"
 #include "files.hpp"
+#include "host/share.hpp"
 
 namespace dd::winui {
+
+winrt::fire_and_forget DocumentWindow::share_link()
+{
+    using namespace winrt::Microsoft::UI::Xaml;
+    using namespace winrt::Microsoft::UI::Xaml::Controls;
+    using namespace winrt::Windows::ApplicationModel::DataTransfer;
+    if (asking_) {
+        co_return;
+    }
+    std::weak_ptr<char> alive = alive_;
+    try {
+        // Snapshot the live buffer even if the last keystroke has not been parsed yet.
+        auto link = dd::host::share_link(box_text());
+        if (!link) {
+            flash(link.error().message, true);
+            co_return;
+        }
+        asking_ = true;
+        ContentDialog dialog;
+        dialog.XamlRoot(root_.XamlRoot());
+        dialog.Title(winrt::box_value(L"Share Link"));
+        dialog.PrimaryButtonText(L"Copy Link");
+        dialog.CloseButtonText(L"Cancel");
+        dialog.DefaultButton(ContentDialogButton::Close);
+        StackPanel body;
+        body.Spacing(8);
+        TextBlock detail;
+        detail.TextWrapping(TextWrapping::Wrap);
+        detail.Text(wide(std::string(dd::host::kShareDetail)));
+        body.Children().Append(detail);
+        TextBox address;
+        address.Header(winrt::box_value(L"Diagram link"));
+        address.IsReadOnly(true);
+        auto url = wide(*link);
+        address.Text(url);
+        body.Children().Append(address);
+        TextBlock error;
+        error.TextWrapping(TextWrapping::Wrap);
+        body.Children().Append(error);
+        dialog.Content(body);
+        dialog.PrimaryButtonClick(
+            [address, error, url](auto const&, ContentDialogButtonClickEventArgs const& args) {
+                try {
+                    DataPackage data;
+                    data.SetText(url);
+                    Clipboard::SetContent(data);
+                    Clipboard::Flush();
+                } catch (const winrt::hresult_error&) {
+                    args.Cancel(true);
+                    error.Text(L"Could not copy the link. Copy the selected text with Ctrl+C.");
+                    address.Focus(FocusState::Programmatic);
+                    address.SelectAll();
+                }
+            });
+        auto result = co_await dialog.ShowAsync();
+        if (!alive.expired() && result == ContentDialogResult::Primary) {
+            flash("Link copied");
+        }
+    } catch (const winrt::hresult_error&) {
+        if (!alive.expired()) {
+            flash("Could not open Share Link", true);
+        }
+    }
+    if (!alive.expired()) {
+        asking_ = false;
+    }
+}
 
 void DocumentWindow::update_title()
 {

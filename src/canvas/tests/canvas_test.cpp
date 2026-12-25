@@ -201,13 +201,16 @@ TEST_F(CanvasTest, DoubleClickEditsNodesAndEdges)
     EXPECT_EQ(edit->value, "name of db");
     canvas.commit_edit(*edit, "  name of db "); // unchanged: nothing
     canvas.commit_edit(*edit, "Order store");
+    canvas.commit_edit(*edit, " \n "); // emptied: an empty label, which draws no name
     auto l = canvas.label_point("user->shop");
     ASSERT_TRUE(l);
     canvas.press(l->x, l->y, 2, { }, &edit);
     ASSERT_TRUE(edit);
     EXPECT_TRUE(edit->relationship);
     canvas.commit_edit(*edit, "");
-    EXPECT_EQ(log, (std::vector<std::string> { "rename db Order store", "relabel user->shop -" }));
+    EXPECT_EQ(log,
+        (std::vector<std::string> {
+            "rename db Order store", "rename db ", "relabel user->shop -" }));
 }
 
 TEST_F(CanvasTest, ANameEditTakesSeveralLines)

@@ -1,4 +1,5 @@
 ok   provided-interface shop.api
+ok   set name IPayment
 ok   required-interface web
 ok   switch-interface web->interface2
 ok   switch-interface shop.api->interface1
@@ -13,7 +14,7 @@ model {
     api = port "API"
   }
   web = component "Web"
-  interface1 = uml:interface "New interface"
+  interface1 = uml:interface "IPayment"
   shop.api -[uml:provides]-> interface1
   interface2 = uml:interface "New interface"
   web -[uml:provides]-> interface2

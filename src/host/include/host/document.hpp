@@ -99,6 +99,8 @@ struct ElementFields {
 };
 
 /// The element with `fields` applied to it (the parts of `element` the fields do not cover stay).
+/// An empty Name is an empty label (`""`): the element has no name of its own (a kind that draws
+/// its label, or a C4 instance, draws that instead).
 /// `model` tells whether an edited `on` names an element or a line; without it, an element.
 Element apply_fields(Element element, const ElementFields& fields, const Model* model = nullptr);
 ElementFields fields_of(const Element& element);

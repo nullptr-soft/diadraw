@@ -110,6 +110,10 @@ struct CommandMenu {
 /// The command `id` in the built-in menus, or null.
 [[nodiscard]] const Command* find_command(std::string_view id);
 
+/// Match a printable Add Shape shortcut only when the canvas has focus. On Windows,
+/// Control is the primary modifier and Windows keys are reserved for the system.
+[[nodiscard]] bool matches_add_shape(App app, const ShortcutKeys& pressed);
+
 /// The group of the menus that holds the command `id` (the menu beside the native apps' view
 /// picker shows the one with `new-view`), or null when no command has that id.
 [[nodiscard]] const CommandGroup* command_group_of(std::string_view id);

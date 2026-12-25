@@ -106,6 +106,7 @@ export const appearanceOptions = (
 /** Reusable form for short editor commands. Keep the submit in the original click
  * so file pickers and clipboard writes retain browser user activation. */
 export class EditorDialog extends LightElement {
+  #version = 0;
   #title = '';
   #body: TemplateResult = html``;
   #accept = '';
@@ -118,6 +119,7 @@ export class EditorDialog extends LightElement {
     accept: string,
     run: (choice: string, fields: FormData) => void,
   ): void {
+    this.#version++;
     this.#title = title;
     this.#body = body;
     this.#accept = accept;
@@ -128,6 +130,59 @@ export class EditorDialog extends LightElement {
     const dialog = this.querySelector('dialog')!;
     dialog.showModal();
     dialog.querySelector<HTMLInputElement>('input[autofocus]')?.select();
+  }
+
+  /** A delayed compression or clipboard response must never replace a newer dialog. */
+  async share(
+    name: string,
+    link: Promise<string>,
+    sameDocument: () => boolean,
+    flash: (message: string) => void,
+  ): Promise<void> {
+    let version = ++this.#version;
+    const current = () =>
+      this.isConnected &&
+      this.#version === version &&
+      sameDocument() &&
+      !document.querySelector('dialog[open]');
+    let url: string;
+    try {
+      url = await link;
+    } catch (error) {
+      if (current()) {
+        flash(String(error));
+      }
+      return;
+    }
+    if (!current()) {
+      return;
+    }
+    const field = html`<label>Diagram link<input readonly autofocus .value=${url} /></label>`;
+    this.show(
+      'Share link',
+      html`<strong>${name}</strong>
+        <p>Anyone with the link can read the entire source, including comments and unsaved edits.</p>
+        ${field}`,
+      'Copy link',
+      async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+          if (current()) {
+            flash('Link copied');
+          }
+        } catch {
+          if (current()) {
+            this.show(
+              'Copy the link manually',
+              html`<strong>${name}</strong><p>Clipboard access was denied. Copy the selected link.</p>${field}`,
+              '',
+              () => {},
+            );
+          }
+        }
+      },
+    );
+    version = this.#version;
   }
 
   #submit(e: SubmitEvent): void {

@@ -3,12 +3,15 @@ ok   add-port shop
 FAIL add-port shop.port1
 FAIL add-port nowhere
 ok   undo
+ok   add-port shop
+ok   set name
 --- text
 // a comment that must survive
 model {
   user = person "Customer"
   shop = system "Shop" {
     port1 = port "New port"
+    port2 = port ""
   }
   db = database "Orders"
   user -> shop "browses"

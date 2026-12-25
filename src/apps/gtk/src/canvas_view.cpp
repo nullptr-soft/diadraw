@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "canvas_accessible.hpp"
+#include "host/commands.hpp"
 #include "painter.hpp"
 
 namespace dd::gtk {
@@ -75,6 +76,15 @@ CanvasView::CanvasView()
         },
         false);
     area_->add_controller(keys);
+
+    // Scope the printable shortcut to the drawing area, outside the label editor.
+    if (const auto* add = host::find_command("add-shape")) {
+        auto shortcut = Gtk::ShortcutController::create();
+        shortcut->add_shortcut(Gtk::Shortcut::create(
+            Gtk::ShortcutTrigger::parse_string(add->shortcut_text(host::ShortcutStyle::gtk)),
+            Gtk::NamedAction::create("win.add-shape")));
+        area_->add_controller(shortcut);
+    }
 
     // Ctrl+scroll and pinch zoom.
     auto scroll = Gtk::EventControllerScroll::create();

@@ -24,6 +24,33 @@ namespace dd::host {
 /// when it cannot be written; the app keeps the value for this run.
 bool write_setting(const std::filesystem::path& file, std::string_view key, std::string_view value);
 
+/// Choosing a spacing shows the grid. Hiding it keeps the spacing for the next toggle.
+inline constexpr int kGridSizes[] = { 5, 10, 20, 40 };
+struct GridSettings {
+    int size = 10;
+    bool visible = false;
+    double custom_step = 0; ///< Script-only spacing outside the menu, never persisted.
+    [[nodiscard]] double step() const
+    {
+        return visible ? (custom_step > 0 ? custom_step : size) : 0;
+    }
+
+    /// Keep the last menu size when a script hides the grid or asks for a custom step.
+    [[nodiscard]] GridSettings for_step(double spacing) const
+    {
+        for (int choice : kGridSizes) {
+            if (spacing == choice) {
+                return { choice, true };
+            }
+        }
+        return { size, spacing > 0, spacing };
+    }
+};
+[[nodiscard]] GridSettings read_grid(const std::filesystem::path& file = settings_file());
+bool write_grid(GridSettings grid, const std::filesystem::path& file = settings_file());
+[[nodiscard]] bool read_guides(const std::filesystem::path& file = settings_file());
+bool write_guides(bool on, const std::filesystem::path& file = settings_file());
+
 /// Format Document's indent size (`format.indent`), 1 to 8; dsl::kDefaultIndentSize when it is not
 /// set or not valid.
 [[nodiscard]] int read_indent_size(const std::filesystem::path& file = settings_file());

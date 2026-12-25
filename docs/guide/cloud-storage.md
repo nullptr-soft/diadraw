@@ -26,6 +26,15 @@ you can:
 If a sign-in has run out when you save, the dialog opens on that service and asks you to sign in
 again; then save once more.
 
+## Sharing a copy by link
+
+In the web app or on macOS, Linux and Windows, choose **File ▸ Share Link** and then **Copy Link**.
+Anyone with the link can open a copy in the web app. The link contains the entire source,
+including comments, other views and unsaved edits. Later changes stay in your own document.
+
+DiaDraw creates the link on your device. You can share a local file this way without signing in.
+If the source exceeds 8 MiB or a messaging app cuts off a long link, send the `.draw` file instead.
+
 ## Where diagrams go, and what DiaDraw can see
 
 DiaDraw asks each service for the least access it offers:

@@ -18,6 +18,9 @@
 @interface DDDocument (Public)
 /// File › Cloud Storage…: Google Drive and OneDrive in a sheet.
 - (IBAction)showCloudStorage:(id)sender;
+- (IBAction)presentDiagram:(id)sender;
+/// File › Share Link: copy a snapshot of the editor text for the web app.
+- (IBAction)shareLink:(id)sender;
 /// Runs a test script against the canvas (see DIADRAW_SCRIPT in main.mm); returns a log.
 - (NSString*)runScript:(NSString*)script;
 @end

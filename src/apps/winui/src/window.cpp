@@ -327,10 +327,7 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
         show_caret_diagnostic();
     });
     text_.PreviewKeyDown([this](auto const&, KeyRoutedEventArgs const& e) {
-        auto ctrl = winrt::Microsoft::UI::Input::InputKeyboardSource::GetKeyStateForCurrentThread(
-            VirtualKey::Control);
-        const bool control = (ctrl & winrt::Windows::UI::Core::CoreVirtualKeyStates::Down)
-            == winrt::Windows::UI::Core::CoreVirtualKeyStates::Down;
+        const bool control = key_down(VirtualKey::Control);
         if (completion_.key_down(
                 e.Key(), control)) { // the list's keys while it shows, and Ctrl+Space
             e.Handled(true);
@@ -485,20 +482,31 @@ DocumentWindow::DocumentWindow(AppActions actions, std::string path, const std::
     };
 
     window_.Closed([this](auto const&, auto const&) {
+        end_presentation(true);
         canvas_.close();
         if (on_closed) {
             on_closed();
         }
     });
-    // Another window may have turned Check Notation on or off while this one was in the background:
-    // the settings file has the latest.
+    // Reload preferences changed by another window, keeping local choices if a write failed.
     activated_ = window_.Activated(
         winrt::auto_revoke, [this](auto const&, WindowActivatedEventArgs const& e) {
             if (e.WindowActivationState() == WindowActivationState::Deactivated
-                || keep_check_notation_) {
+                || canvas_.scripted) {
                 return;
             }
-            set_check_notation(dd::host::read_check_notation(), false);
+            if (!keep_grid_) {
+                auto grid = dd::host::read_grid();
+                if (grid.visible != grid_.visible || grid.size != grid_.size) {
+                    set_grid(grid);
+                }
+            }
+            if (!keep_guides_) {
+                set_guides(dd::host::read_guides());
+            }
+            if (!keep_check_notation_) {
+                set_check_notation(dd::host::read_check_notation(), false);
+            }
         });
 
     load(text.empty() && path_.empty() ? kDefaultText : normalize_line_breaks(text));
@@ -811,6 +819,7 @@ bool DocumentWindow::add_port(const std::string& owner)
     }
     canvas_.canvas().set_selection({ { created }, { } });
     canvas_.redraw();
+    inspect();
     return true;
 }
 
@@ -837,6 +846,7 @@ bool DocumentWindow::add_interface(const std::string& owner, bool provided)
     }
     canvas_.canvas().set_selection({ { created }, { } });
     canvas_.redraw();
+    inspect();
     return true;
 }
 

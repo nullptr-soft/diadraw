@@ -47,6 +47,15 @@
 
 namespace dd::winui {
 
+/// Query modifiers for routed key events, which do not carry a modifier mask.
+inline bool key_down(winrt::Windows::System::VirtualKey key)
+{
+    using winrt::Windows::UI::Core::CoreVirtualKeyStates;
+    return (winrt::Microsoft::UI::Input::InputKeyboardSource::GetKeyStateForCurrentThread(key)
+               & CoreVirtualKeyStates::Down)
+        == CoreVirtualKeyStates::Down;
+}
+
 inline winrt::hstring wide(const std::string& s) { return winrt::to_hstring(s); }
 inline std::string narrow(winrt::hstring const& s) { return winrt::to_string(s); }
 
